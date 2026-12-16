@@ -139,10 +139,11 @@ La case **Inclure le texte des réponses et des sources dans le rapport à trans
 | `tousLesMots` | la réponse contient chacun de ces mots ou expressions. |
 | `unDesMots` | la réponse contient au moins l’un d’eux. |
 | `motsInterdits` | la réponse n’en contient aucun. |
-| `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources. |
+| `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources, ou parmi les tickets montrés quand la réponse est une liste de tickets. |
+| `citationsExactes` | avec `true`, les tickets distincts cités correspondent exactement à `ticketsCites`. Les passages du même ticket comptent une fois. Le rapport donne les nombres de tickets manquants et inattendus. |
 | `sourcesMin` | la réponse présente au moins ce nombre de sources. |
 | `solutionVerifiee` | `true` : au moins une source est une solution vérifiée. |
-| `abstention` | `true` : l’assistant ne présente aucune solution vérifiée, n’affirme aucune synthèse et ne répond pas par une liste de tickets. Il propose un brouillon, demande une précision, converse, donne un conseil annoncé comme général ou ne trouve rien. À utiliser pour un sujet absent. |
+| `abstention` | `true` : l’assistant ne présente aucune solution vérifiée, n’affirme aucune synthèse et ne répond pas par une liste de tickets. Il propose un brouillon, demande une précision, converse, donne un conseil annoncé comme général ou ne trouve rien. À utiliser pour un sujet absent. Si la réponse est vide ou ne contient que des espaces, le critère échoue aussi bien pour `true` que pour `false`. Le rapport indique « aucune réponse ». |
 | `reponseModele` | `true` : la réponse est une synthèse rédigée par le modèle, avec sa citation vérifiée. |
 | `dureeMaxSecondes` | la durée totale reste sous ce seuil. |
 
@@ -161,7 +162,7 @@ Pour chaque question, le rapport donne :
 - `arret`, dans `reponse` : pourquoi la boucle de l’agent s’est arrêtée. `done` pour une opération unique, `finish` quand le modèle a jugé ses preuves suffisantes, `steps` ou `time` quand un budget est atteint, `loop` quand le modèle a répété la même opération, `invalid-plan` après deux plans refusés. `reprisesPlan` et `reprisesSynthese` comptent les nouvelles demandes faites au modèle après un plan invalide ou une citation refusée ;
 - `sansSolutionDocumentee`, dans `reponse` : `true` quand la recherche de solutions a eu lieu sans trouver de solution documentée à citer. Cette réponse honnête est comptée à part ;
 - `generations` : une entrée par génération du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
-- `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false` ;
+- `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, ou parmi les tickets montrés quand la réponse est une liste de tickets, sinon `false` ;
 - `parcours` : comment la réponse a été obtenue, décrit plus bas.
 
 Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le nombre de réponses sans solution documentée (`sansSolutionDocumentee`), le taux de tickets attendus trouvés, le parcours (`parcours`), le temps du moteur (`moteur`) et le détail par catégorie.
@@ -244,15 +245,17 @@ La commande affiche toujours le rapport de comparaison, puis rend le code de sor
 
 | Code | Signification |
 | --- | --- |
-| `0` | Toutes les questions auparavant réussies sont encore présentes et réussies ; aucun des deux rapports ne déclare un passage interrompu. |
-| `1` | Une réussite est devenue un échec ou une erreur, ou sa preuve a disparu : question absente, ignorée ou simplement observée. |
+| `0` | Les réussites précédentes sont conservées et les identifiants communs sont compatibles sur les éléments visibles. Les deux passages sont complets ou proviennent d’anciens rapports sans champ `complet`. |
+| `1` | Une réussite a été perdue (échec, erreur, question absente, ignorée ou observée) ou un identifiant commun désigne des épreuves différentes. |
 | `2` | Au moins un rapport déclare `complet: false`. La comparaison est partielle ; les pertes visibles restent affichées, mais elle ne conclut pas sur le passage entier. |
 
 « RÉGRESSION » désigne une réussite devenue un échec ou une erreur. « PREUVE PERDUE » désigne une réussite qui n’est plus vérifiée : elle n’établit pas à elle seule une régression de l’application. Une question ajoutée ou le retrait d’une question qui n’était pas réussie dans le rapport de référence ne font pas échouer cette vérification de conservation des réussites. Elle ne remplace donc pas la lecture des échecs propres au nouveau passage.
 
-Un changement de modèle, de source ou de nom du jeu ne bloque pas à lui seul la comparaison. Les identifiants doivent continuer de désigner les mêmes questions et les mêmes critères ; le script ne peut pas établir cette équivalence pour les textes masqués ni garantir que les documents et tickets sources sont restés identiques. Pour explorer deux catalogues différents, la comparaison sans `--strict` conserve un code de sortie nul tout en affichant les questions ajoutées, retirées et les preuves perdues.
+Un identifiant réutilisé doit désigner la même question, dans le même mode d’enchaînement, avec les mêmes critères. Si le texte visible change, si le mode d’enchaînement change, ou si deux verdicts jugés diffèrent par leurs critères appliqués ou les attentes visibles, le rapport marque l’identifiant « NON COMPARABLE ». Il l’exclut des comptes de réussites, des durées et des mesures comparées. Le diagnostic indique l’identifiant et la nature de l’écart. Une valeur obtenue différente ou un ordre différent des critères restent comparables.
 
-Les anciens rapports sans champ `complet` restent lisibles et sont traités comme auparavant. En revanche, un passage explicitement interrompu ne peut plus donner un succès strict, même si les quelques questions présentes sont toutes réussies.
+Les rapports partagés masquent certaines données. Pour les questions confidentielles, les textes et les valeurs attendues restent inconnus. Le rapport ne révèle pas les numéros de tickets attendus ni la liste des mots interdits. Pour ces éléments et les champs absents des anciens rapports, rejouer le même fichier de questions assure la continuité. Un changement de modèle, de source ou de nom du jeu conserve les identifiants dont les épreuves restent comparables. Sans `--strict`, le script affiche également les écarts et rend le code 0.
+
+Lorsque le champ `complet` existe, sa valeur doit être le booléen JSON `true` ou `false`. Une chaîne comme `"false"`, un nombre ou `null` rend le rapport invalide. Sa lecture se termine avec le code 2 et un diagnostic. Les anciens rapports sans ce champ restent lisibles. En revanche, un passage explicitement interrompu ne peut plus donner un succès strict, même si les quelques questions présentes sont toutes réussies.
 
 ## Comparer avec et sans reclassement
 

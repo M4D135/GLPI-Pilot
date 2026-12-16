@@ -1,0 +1,185 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Composant de génération, macOS CPU",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-9b-distill",
+  "raisonnement": "fast",
+  "reglageMoteur": "fast",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 111.82300939999999,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 25840.9,
+          "tokensRepris": 0,
+          "tokensPrompt": 229,
+          "lecturePromptMs": 55304.59,
+          "tokensGeneres": 71,
+          "generationMs": 29874.21,
+          "premiereSortieMs": 81524.3,
+          "totalMs": 111777.1
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 14.8287066,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 128,
+          "lecturePromptMs": 7411.43,
+          "tokensGeneres": 48,
+          "generationMs": 7231.14,
+          "premiereSortieMs": 7465.9,
+          "totalMs": 14825
+        }
+      ]
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 8.1374538,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 58,
+          "lecturePromptMs": 5079.25,
+          "tokensGeneres": 21,
+          "generationMs": 2988.23,
+          "premiereSortieMs": 5088.6,
+          "totalMs": 8136.7
+        }
+      ]
+    },
+    {
+      "id": "contradiction",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 9.5274733,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 122,
+          "lecturePromptMs": 6320.85,
+          "tokensGeneres": 21,
+          "generationMs": 3144.48,
+          "premiereSortieMs": 6331.7,
+          "totalMs": 9526.5
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 22.872822199999998,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 135,
+          "lecturePromptMs": 6027.44,
+          "tokensGeneres": 58,
+          "generationMs": 16630.3,
+          "premiereSortieMs": 6047.7,
+          "totalMs": 22871.9
+        }
+      ]
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 42.807515200000005,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 93,
+          "lecturePromptMs": 6878.19,
+          "tokensGeneres": 53,
+          "generationMs": 35631.16,
+          "premiereSortieMs": 6953.3,
+          "totalMs": 42805.7
+        }
+      ]
+    }
+  ]
+}

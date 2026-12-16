@@ -25,7 +25,31 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
 public sealed record RelaisSheetSource(string Title, string Text);
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
 /// keep it.</summary>
-public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date);
+public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date)
+{
+    public string State { get; init; } = "";
+    public DateTimeOffset? Observed { get; init; }
+    internal bool Open { get; init; }
+    internal string ContentHash { get; init; } = "";
+    public IReadOnlyList<RelaisMentionPassage> Passages { get; init; } = [];
+
+    // Excerpts for inspecting this ticket. They are never sources or steps of the answer.
+    internal RelaisTicketMention WithPassages(IReadOnlySet<string> terms, string solution, string observation, string section)
+    {
+        var passages = new List<RelaisMentionPassage>();
+        void Add(string label, string text)
+        {
+            if (text.Length == 0 || terms.Count == 0) return;
+            var excerpt = TicketLibraryRelaisAssistant.Passage(text, terms);
+            if (TicketLibraryResolutionService.RelaisContentWords(excerpt).Any(terms.Contains) && !passages.Any(p => p.Texte == excerpt))
+                passages.Add(new(label, excerpt));
+        }
+        Add("Rubrique Solution", solution);
+        Add(section, observation);
+        return this with { Passages = passages };
+    }
+}
+public sealed record RelaisMentionPassage(string Section, string Texte);
 /// <summary>A follow-up offered under an answer. <paramref name="Broad"/> asks for every solution, without clarification.</summary>
 public sealed record RelaisSuggestion(string Label, string Question, bool Broad = false);
 public sealed record RelaisLocalStep(string Label);
@@ -34,6 +58,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<RelaisLocalPoint> Points { get; init; } = [];
     public IReadOnlyList<RelaisTicketMention> Similar { get; init; } = [];
     public int SimilarCount { get; init; }
+    /// <summary>The tickets listed are the ones the question asks about, not others close to it.</summary>
+    public bool Named { get; init; }
     public IReadOnlyList<RelaisSuggestion> Suggestions { get; init; } = [];
     public IReadOnlyList<RelaisLocalStep> Steps { get; init; } = [];
     public string StopReason { get; init; } = "";
@@ -67,6 +93,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal Action<string>? Early { get; init; }
     /// <summary>The model reads the message and does not write: the steps of the sources are shown as they are.</summary>
     internal bool Quotes { get; init; }
+    /// <summary>The model says whether each ticket found is the problem asked about; otherwise the search decides alone.</summary>
+    internal bool Reads { get; init; } = true;
     /// <summary>The person asked to search a message that the reading took for conversation: it is searched as a question.</summary>
     internal bool Search { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
@@ -80,6 +108,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     /// <summary>Explicitly imported local documents. Never provided to an end-user request.</summary>
     internal RelaisDocumentRecall? Documents { get; init; }
+    internal RelaisThread? CheckedThread { get; init; }
     internal RelaisConversationArchive? Conversations { get; init; }
     internal IReadOnlyList<RelaisDocumentMatch> FoundDocuments { get; set; } = [];
     /// <summary>What the memory does to this question; null without it.</summary>
@@ -92,6 +121,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
 
 public sealed partial class TicketLibraryStore
 {
+    internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
     private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
@@ -143,6 +173,7 @@ public sealed partial class TicketLibraryStore
         {
             ct.ThrowIfCancellationRequested();
             var document = Read(c, tx, key);
+            RelaisRead?.Invoke(nameof(RelaisTicketsAsync));
             if (!TicketLibraryResolutionService.Eligible(document) || document!.Installation != installation || document.Conflicts > 0) continue;
             var solutions = new List<TicketLibraryCitation>();
             using (var command = Command(c, tx, "SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND json_extract(citation_json,'$.isSolution')=1 ORDER BY chunk_id LIMIT 64", ("$key", key)))
@@ -166,6 +197,7 @@ public sealed partial class TicketLibraryStore
     internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
     {
         var stamp = RelaisStamp(c, installation);
+        RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
             if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
         var closures = RelaisClosures.Learn(RelaisSolutionTexts(c, installation, ct), ct);
@@ -206,13 +238,24 @@ public sealed partial class TicketLibraryStore
         return vocabulary;
     }, ct);
 
-    // Changes with any ticket of the installation saved, replaced, solved again or deleted.
+    // Changes with the complete, current solved tickets learnt by the caches.
     private static string RelaisStamp(SqliteConnection c, string installation)
     {
-        using var command = Command(c, null, "SELECT COUNT(*),TOTAL(local_revision),TOTAL(details_current),TOTAL(COALESCE(status_code,0)),COALESCE(MAX(rowid),0) FROM ticket_library_tickets WHERE installation=$installation", ("$installation", installation));
+        using var command = Command(c, null, "SELECT ticket_key,local_revision,status_code FROM ticket_library_tickets WHERE installation=$installation AND status_code IN (5,6) AND details_current=1 AND detail_complete=1 ORDER BY status_code,ticket_key", ("$installation", installation));
         using var reader = command.ExecuteReader();
-        reader.Read();
-        return string.Join('|', Enumerable.Range(0, 5).Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture)));
+        using var stamp = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        Span<byte> version = stackalloc byte[20];
+        while (reader.Read())
+        {
+            var key = Encoding.UTF8.GetBytes(reader.GetString(0));
+            // Length-prefixed identities distinguish simultaneous arrivals and departures.
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(version, key.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[4..], reader.GetInt64(1));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[12..], reader.GetInt64(2));
+            stamp.AppendData(version);
+            stamp.AppendData(key);
+        }
+        return Convert.ToHexString(stamp.GetHashAndReset());
     }
 
     // The first fragment of every solution row of the installation's solved tickets, with the ticket title.
@@ -288,10 +331,28 @@ public static class TicketLibraryRelaisAssistant
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
+        if (talk.Write is not null && RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
+        {
+            RelaisJournal.Settled(RelaisMessage.Describe);
+            return clarification;
+        }
+        // A follow-up on the ticket named just before stays on it, however it is worded.
+        if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisReading.ContinuedTicket(question, currentThread) is null
+            && RelaisIncidentIntent.Query(question) is { } incidents)
+        {
+            RelaisJournal.Settled(RelaisIncidentIntent.Incident, incidents.Text);
+            var excluded = incidents.AsksRemedy ? (currentThread?.Said ?? []).Concat(talk.Recall?.Failed ?? Enumerable.Empty<string>()).ToHashSet(StringComparer.Ordinal) : null;
+            var answer = await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk),
+                RelaisAnswer.Remembered(RelaisAnswer.Confirmation(talk)), RelaisAnswer.Title(talk, question), excluded).ConfigureAwait(false);
+            if (answer.Sources.Count > 0) talk.Figures.Retold(answer.Sources.Count, 0);
+            return answer;
+        }
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
-            try { return await RelaisAnswer.AskAsync(store, installation, question, talk, publicOnly, ct, progress).ConfigureAwait(false); }
+            // Only the nested call can reuse this check. The caller may use the same talk again.
+            var request = currentThread is not null && talk.Documents is not null ? talk with { CheckedThread = currentThread } : talk;
+            try { return await RelaisAnswer.AskAsync(store, installation, question, request, publicOnly, ct, progress, broad).ConfigureAwait(false); }
             catch (Exception error) when (RelaisAnswer.Failed(error))
             {
                 ct.ThrowIfCancellationRequested();
@@ -329,12 +390,15 @@ public static class TicketLibraryRelaisAssistant
         var vocabulary = publicOnly ? new RelaisVocabulary() : await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
         // Only the conversation itself makes a message a question about its answer: previous questions hold no answer to explain.
         var reading = RelaisMessage.Read(question, talk.Thread?.Text ?? "", vocabulary.Common);
-        if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp && !publicOnly && talk.Documents is { } documentLibrary
             && (await documentLibrary.SearchAsync(question, null, ct).ConfigureAwait(false)).Any(match => match.Certain))
             reading = new(RelaisMessage.Search, question);
+        var vague = reading.Kind == RelaisMessage.Describe
+            || reading.Kind == RelaisMessage.Search && RelaisIncidentIntent.Clarification(question, talk.Thread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is not null;
+        RelaisJournal.Settled(vague ? RelaisMessage.Describe : reading.Kind, reading.Query);
+        if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
-        if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
+        if (vague) return Describe(vocabulary, publicOnly);
         if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
         var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();
@@ -371,7 +435,9 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Recall is { Failed.Count: > 0 } lived)
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
                 left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
-        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words));
+        var procedure = RelaisAdministrativeClosure.RequestsProcedure(question);
+        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words))
+            && !(procedure && RelaisAdministrativeClosure.Only(solution));
         var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)
@@ -409,8 +475,8 @@ public static class TicketLibraryRelaisAssistant
         var most = found.GroupBy(v => shown[v]).ToDictionary(group => group.Key, group => group.Max(v => v.Coverage));
         var tier = found.Where(v => v.Coverage >= (most[shown[v]] >= 3 ? most[shown[v]] - 1 : most[shown[v]])).ToList();
         var documented = tier.Where(v => v.Best is not null).OrderBy(v => vector is null ? 0 : keys.IndexOf(v.Document.Key)).ThenByDescending(v => v.Score)
-            .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
-        var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.Date)
+            .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.RankingDate).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
+        var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.RankingDate)
             .ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         steps.Add(new($"{Count(documented.Count, "ticket avec une solution documentée", "tickets avec une solution documentée")}, "
             + $"{Count(undocumented.Count, "ticket", "tickets")} sans solution documentée (clôture répétée ou sans action)"
@@ -652,7 +718,7 @@ public static class TicketLibraryRelaisAssistant
 
     /// <summary>The passage of an excerpt to highlight: the sentence naming most requested terms, otherwise the first one,
     /// joined to the next while short. It is always an exact slice of the excerpt.</summary>
-    internal static string Passage(string excerpt, IReadOnlySet<string> terms)
+    internal static string Passage(string excerpt, IReadOnlySet<string> terms, bool coverAnswer = false)
     {
         var spans = new List<(int Start, int End)>();
         void Add(int start, int end)
@@ -671,6 +737,26 @@ public static class TicketLibraryRelaisAssistant
         var index = Enumerable.Range(0, spans.Count).OrderByDescending(i => Hits(spans[i])).ThenBy(i => i).First();
         var (start, end) = spans[index];
         for (var next = index + 1; end - start < 80 && next < spans.Count && spans[next].End - start <= 320; next++) end = spans[next].End;
+        // Under a single citation several sentences may support different parts of the answer.
+        // Add an adjacent sentence only when the wider exact slice supplies additional evidence.
+        if (coverAnswer && terms.Count > 0)
+        {
+            var words = spans.Select(span => TicketLibraryResolutionService.RelaisContentWords(excerpt[span.Start..span.End]).Where(terms.Contains).ToArray()).ToArray();
+            var best = words.Skip(index).TakeWhile((_, offset) => spans[index + offset].End <= end).SelectMany(group => group).Distinct().Count();
+            var minimumGain = best + 1;
+            for (var first = index; first >= 0 && spans[index].End - spans[first].Start <= 320; first--)
+            {
+                var covered = new HashSet<string>(StringComparer.Ordinal);
+                for (var last = first; last < spans.Count && spans[last].End - spans[first].Start <= 320; last++)
+                {
+                    covered.UnionWith(words[last]);
+                    if (last < index || covered.Count < minimumGain || covered.Count < best
+                        || covered.Count == best && spans[last].End - spans[first].Start >= end - start) continue;
+                    best = covered.Count;
+                    (start, end) = (spans[first].Start, spans[last].End);
+                }
+            }
+        }
         if (end - start > 320)
         {
             var cut = excerpt.LastIndexOf(' ', start + 319, 280);

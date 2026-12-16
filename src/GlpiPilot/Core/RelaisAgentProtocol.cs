@@ -62,6 +62,9 @@ internal static class RelaisAgentProtocol
     private static string[] Words(string text) => DashboardService.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
     private static bool Among(string word, IEnumerable<string> known) => known.Any(other => other.StartsWith(word[..Math.Min(5, word.Length)], StringComparison.Ordinal));
     private static readonly string[] CalendarNames = [.. CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.DayNames.Concat(CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.MonthNames).SelectMany(Words)];
+    private const string WrittenNumber = @"(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|septante|huitante|nonante|cents?|mille)";
+    private static readonly Regex WrittenDuration = new(@"\b" + WrittenNumber + @"(?: (?:et )?" + WrittenNumber
+        + @")* (?:dernier(?:e)?s? |prochain(?:e)?s? )?(?:jours?|journees?|semaines?|mois|ans?|annees?)\b");
     /// <summary>What the request names, or the search it continues, filters; nothing else does: a small model copies the labels and the
     /// dates it reads elsewhere, writes one label in two filters, and leaves out a period named in full.</summary>
     internal static RelaisAgentMove NamedFilters(RelaisAgentMove move, string question, DateTime today, string before = "", RelaisLiveQuery? continued = null)
@@ -81,7 +84,8 @@ internal static class RelaisAgentProtocol
         var periods = Periods(today, question);
         var full = periods.Where(period => (" " + string.Join(' ', asked) + " ").Contains(" " + DashboardService.Normalize(period.Key) + " ", StringComparison.Ordinal)).ToArray();
         string from = move.DateFrom, to = move.DateTo;
-        if (periods.Count == 0 && continued.DateFrom.Length + continued.DateTo.Length == 0 && !asked.Any(word => word.Any(char.IsDigit) || CalendarNames.Contains(word))) from = to = "";
+        if (periods.Count == 0 && continued.DateFrom.Length + continued.DateTo.Length == 0
+            && !asked.Any(word => word.Any(char.IsDigit) || CalendarNames.Contains(word)) && !WrittenDuration.IsMatch(Requested(question))) from = to = "";
         else if (from.Length + to.Length == 0 && full.Length == 1 && !asked.Any(word => word is "depuis" or "avant" or "apres" or "jusqu"))
         { from = full[0].Value[..10]; to = full[0].Value[^10..]; }
         var taken = labels.Values.SelectMany(Words).Concat(full.SelectMany(period => Words(period.Key))).ToArray();

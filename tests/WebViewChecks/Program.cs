@@ -26,6 +26,12 @@ internal static partial class Program
         Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", _root);
         try
         {
+            if (args.Contains("--relais-history-only"))
+            {
+                await CheckRelaisHistoryInterfaceAsync();
+                Console.WriteLine($"{_passed}/{_passed} conversation history WebView checks passed.");
+                return;
+            }
             if (args.Contains("--workspace-grid-only"))
             {
                 await CheckWorkspaceGridInterfaceAsync(args);

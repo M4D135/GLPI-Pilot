@@ -1,0 +1,52 @@
+{
+  "qualificationSha256": "f7c1172e8662111afef461a5dce6cb89e8e9ceb5502eacad469fef52f5bda354",
+  "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "sourceCommit": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+  "archives": [
+    {
+      "name": "GLPI-Pilot_5.9.0_PROD_Windows-x64.zip",
+      "edition": "PROD",
+      "bytes": 2006861162,
+      "sha256": "5e4f75b9698dcc09bc7a54d827ae0d73e3a9f295e1867b598a1fcdfdbdb7a040",
+      "sourceCommit": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+      "files": 8292,
+      "manifestFiles": 8291,
+      "uncompressedBytes": 3441752207,
+      "knowledgeFiles": 7391,
+      "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+      "knowledgeManifestSha256": "10cc3861a812c8f4d437cd86b1161f9771e2aa9346db7af7f7b8a24cea2de364",
+      "verifiedSourceFiles": 135,
+      "cygwinFiles": 7243,
+      "gguf": [
+        "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf"
+      ],
+      "bgeSha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+      "opencodeSha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6",
+      "webview2": "bundled-native-x64"
+    },
+    {
+      "name": "GLPI-Pilot_5.9.0_PROD-LIGHT_Windows-x64.zip",
+      "edition": "PROD-LIGHT",
+      "bytes": 1552100196,
+      "sha256": "ff69abd0016081e56a6dc9ce276acc63f5d70dcc7d6f0d7f3fed55dea12f46dc",
+      "sourceCommit": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+      "files": 7966,
+      "manifestFiles": 7965,
+      "uncompressedBytes": 2378439700,
+      "knowledgeFiles": 7391,
+      "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+      "knowledgeManifestSha256": "10cc3861a812c8f4d437cd86b1161f9771e2aa9346db7af7f7b8a24cea2de364",
+      "verifiedSourceFiles": 135,
+      "cygwinFiles": 7243,
+      "gguf": [
+        "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf"
+      ],
+      "bgeSha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+      "opencodeSha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6",
+      "webview2": "evergreen-installed"
+    }
+  ],
+  "verifiedMemberCrc": true,
+  "extraction": false,
+  "executedBinaries": false
+}

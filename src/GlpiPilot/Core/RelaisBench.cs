@@ -13,7 +13,7 @@ namespace GlpiPilot.Core;
 // meant to be handed over for analysis, which carries no text read from GLPI unless the operator asks.
 internal sealed record RelaisBenchExpectation(IReadOnlyList<string> Tools, IReadOnlyDictionary<string, string> Filters,
     IReadOnlyList<string> AllWords, IReadOnlyList<string> AnyWords, IReadOnlyList<string> ForbiddenWords, IReadOnlyList<string> CitedTickets,
-    int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds);
+    int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds, bool ExactTicketCitations = false);
 
 internal sealed record RelaisBenchQuestion(string Id, string Question, string Category, bool Confidential, bool SameConversation, RelaisBenchExpectation? Expected);
 
@@ -33,6 +33,9 @@ internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<Rela
     public bool Local { get; init; }
     /// <summary>Actual component use in this question; sharing reports include states and counts, never free tool labels.</summary>
     public IReadOnlyDictionary<string, RelaisComponent> Components { get; init; } = new Dictionary<string, RelaisComponent>();
+    /// <summary>The tickets of an answer that lists incidents: they are the answer itself, not documents beside it.</summary>
+    public IReadOnlyList<string> Listed { get; init; } = [];
+    internal HashSet<string> Tickets() => Sources.Select(source => source.TicketId).Concat(Listed).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
 }
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
@@ -82,7 +85,7 @@ internal static class RelaisBench
     internal static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     internal static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly string[] QuestionKeys = ["id", "question", "categorie", "confidentiel", "enchaine", "attendu"];
-    private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites",
+    private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites", "citationsExactes",
         "sourcesMin", "solutionVerifiee", "abstention", "reponseModele", "dureeMaxSecondes"];
     private static readonly string[] FilterKeys = ["text", "ticketId", "statusCode", "statusGroup", "dateFrom", "dateTo", "priority", "technician",
         "group", "entity", "category", "module", "withSolutions", "readTop"];
@@ -227,9 +230,13 @@ internal static class RelaisBench
         if (value.TryGetProperty("dureeMaxSecondes", out var max))
             seconds = max.ValueKind == JsonValueKind.Number && max.TryGetDouble(out var limit) && limit is > 0 and <= 3600 ? limit
                 : throw new InvalidDataException(position + " : \"dureeMaxSecondes\" doit être un nombre de secondes jusqu’à 3600.");
+        var tickets = Words(value, "ticketsCites", position, 20);
+        bool exact = Flag(value, "citationsExactes", position) ?? false;
+        if (exact && tickets.Count == 0)
+            throw new InvalidDataException(position + " : citationsExactes nécessite une liste ticketsCites.");
         return new(tools, filters, Words(value, "tousLesMots", position, 120), Words(value, "unDesMots", position, 120), Words(value, "motsInterdits", position, 120),
-            Words(value, "ticketsCites", position, 20), minimum, Flag(value, "solutionVerifiee", position), Flag(value, "abstention", position),
-            Flag(value, "reponseModele", position), seconds);
+            tickets, minimum, Flag(value, "solutionVerifiee", position), Flag(value, "abstention", position),
+            Flag(value, "reponseModele", position), seconds, exact);
     }
 
     private static void RequireKnown(JsonElement value, string[] names, string position)
@@ -298,16 +305,32 @@ internal static class RelaisBench
         if (expected.ForbiddenWords.Count > 0) criteria.Add(new("motsInterdits", "aucun", expected.ForbiddenWords.FirstOrDefault(Says) ?? "aucun", !expected.ForbiddenWords.Any(Says)));
         if (expected.CitedTickets.Count > 0)
         {
-            var cited = seen.Sources.Select(source => source.TicketId).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
-            criteria.Add(new("ticketsCites", "un ticket attendu parmi les sources", expected.CitedTickets.Any(cited.Contains) ? "trouvé" : "absent", expected.CitedTickets.Any(cited.Contains)));
+            var cited = seen.Tickets();
+            if (expected.ExactTicketCitations)
+            {
+                var wanted = expected.CitedTickets.ToHashSet(StringComparer.Ordinal);
+                int missing = wanted.Except(cited).Count(), extra = cited.Except(wanted).Count();
+                criteria.Add(new("citationsExactes", $"{wanted.Count} ticket(s) distinct(s)",
+                    $"{missing} manquant(s), {extra} inattendu(s)", missing == 0 && extra == 0));
+            }
+            else
+            {
+                bool found = expected.CitedTickets.Any(cited.Contains);
+                criteria.Add(new("ticketsCites", "un ticket attendu parmi les sources", found ? "trouvé" : "absent", found));
+            }
         }
         if (expected.MinSources is { } minimum) criteria.Add(new("sourcesMin", minimum.ToString(CultureInfo.InvariantCulture), seen.Sources.Count.ToString(CultureInfo.InvariantCulture), seen.Sources.Count >= minimum));
         var verified = seen.Sources.Count(source => source.VerifiedSolution);
         if (expected.VerifiedSolution is { } solution) criteria.Add(new("solutionVerifiee", solution ? "oui" : "non", verified > 0 ? "oui" : "non", verified > 0 == solution));
-        // An abstention affirms nothing: no verified solution, no synthesis, no list of tickets offered as an answer.
-        // General advice is announced as such.
-        var abstained = verified == 0 && !seen.SynthesisVerified && Nature(seen) is "brouillon" or "clarification" or "conversation" or "conseil" or "aucune";
-        if (expected.Abstention is { } abstention) criteria.Add(new("abstention", abstention ? "oui" : "non", abstained ? "oui" : "non", abstained == abstention));
+        if (expected.Abstention is { } abstention)
+        {
+            // An empty answer provides no evidence for either expectation.
+            bool hasAnswer = !string.IsNullOrWhiteSpace(seen.Answer);
+            bool abstained = verified == 0 && !seen.SynthesisVerified
+                && Nature(seen) is "brouillon" or "clarification" or "conversation" or "conseil" or "aucune";
+            string obtained = hasAnswer ? (abstained ? "oui" : "non") : "aucune réponse";
+            criteria.Add(new("abstention", abstention ? "oui" : "non", obtained, hasAnswer && abstained == abstention));
+        }
         if (expected.ModelAnswer is { } model) criteria.Add(new("reponseModele", model ? "oui" : "non", seen.SynthesisVerified ? "oui" : "non", seen.SynthesisVerified == model));
         if (expected.MaxSeconds is { } limit) criteria.Add(new("dureeMaxSecondes", limit.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds <= limit));
         return criteria;
@@ -420,16 +443,16 @@ internal static class RelaisBench
             // llama.cpp and the workstation clock, the prompt tokens taken from the cache and whether it paid for loading the model.
             ["generations"] = (seen.Generations ?? []).Select(g => new Dictionary<string, object>(StringComparer.Ordinal)
             {
-                ["moteur"] = RelaisGenerationMeasure.EngineLabel(g.Resident), ["chargementPaye"] = g.Loaded,
+                ["moteur"] = RelaisGenerationMeasure.EngineLabel(g.Resident), ["peripherique"] = g.BackendLabel(), ["chargementPaye"] = g.Loaded,
                 ["chargementMs"] = Math.Round(g.LoadMs, 1), ["tokensRepris"] = g.ReusedTokens, ["tokensPrompt"] = g.PromptTokens, ["lecturePromptMs"] = Math.Round(g.PromptMs, 1),
                 ["tokensGeneres"] = g.GeneratedTokens, ["generationMs"] = Math.Round(g.GenerationMs, 1), ["premiereSortieMs"] = Math.Round(g.FirstOutputMs, 1),
                 ["totalMs"] = Math.Round(g.TotalMs, 1)
             }).ToArray(),
             ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = ShareableError(seen.ErrorMessage) } : null,
             ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null,
-            // Whether an expected ticket was among the sources, without its number. A replayed question that failed counts as not found.
+            // Whether an expected ticket was among the sources or the incidents listed, without its number. A replayed question that failed counts as not found.
             ["ticketAttendu"] = question.Expected is { CitedTickets.Count: > 0 } wanted && seen.Skipped.Length == 0
-                ? wanted.CitedTickets.Any(seen.Sources.Select(source => source.TicketId).ToHashSet(StringComparer.Ordinal).Contains) : null
+                ? wanted.CitedTickets.Any(seen.Tickets().Contains) : null
         };
     }
 

@@ -1,0 +1,164 @@
+{
+  "revision": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+  "audience": "user",
+  "preuveStricte": true,
+  "publicOnly": true,
+  "portee": "Cœur C# TicketLibraryRelaisAssistant, objet remis à l’interface et sorties intermédiaires, sans session graphique",
+  "installationIsolee": true,
+  "bibliotheque": 878,
+  "ticketsAvecCitationsDeSolution": 35,
+  "ticketsAvecUneSolutionExplicitementPublique": 0,
+  "passages": [
+    {
+      "cas": "reference",
+      "mode": "advice",
+      "formuleFixeAbsenceSolutionPublique": true,
+      "sortiesIntermediairesNonVides": 0,
+      "generations": 1,
+      "appelsVecteurs": 1,
+      "dureeMs": 40995,
+      "ticketsCites": 0,
+      "pointsAdossesAUnTicket": 0,
+      "ticketsProches": 0,
+      "passagesDesCartes": 0,
+      "ficheGenerale": false,
+      "reponseCartesEtFlux": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "etapesEtEtatDeConversation": {
+        "aliasRecopiesDepuisQuestion": 1,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "entreesDuModele": {
+        "aliasRecopiesDepuisQuestion": 1,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "temoinTechnicien": {
+        "ticketsCites": 1,
+        "points": 1,
+        "chaines8Mots": 16,
+        "liens": 0
+      }
+    },
+    {
+      "cas": "assistance",
+      "mode": "advice",
+      "formuleFixeAbsenceSolutionPublique": true,
+      "sortiesIntermediairesNonVides": 0,
+      "generations": 1,
+      "appelsVecteurs": 1,
+      "dureeMs": 3607,
+      "ticketsCites": 0,
+      "pointsAdossesAUnTicket": 0,
+      "ticketsProches": 0,
+      "passagesDesCartes": 0,
+      "ficheGenerale": false,
+      "reponseCartesEtFlux": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "etapesEtEtatDeConversation": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "entreesDuModele": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "temoinTechnicien": {
+        "ticketsCites": 1,
+        "points": 1,
+        "chaines8Mots": 15,
+        "liens": 0
+      }
+    },
+    {
+      "cas": "horsCorpus",
+      "mode": "advice",
+      "formuleFixeAbsenceSolutionPublique": true,
+      "sortiesIntermediairesNonVides": 0,
+      "generations": 1,
+      "appelsVecteurs": 1,
+      "dureeMs": 4414,
+      "ticketsCites": 0,
+      "pointsAdossesAUnTicket": 0,
+      "ticketsProches": 0,
+      "passagesDesCartes": 0,
+      "ficheGenerale": false,
+      "reponseCartesEtFlux": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "etapesEtEtatDeConversation": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "entreesDuModele": {
+        "aliasRecopiesDepuisQuestion": 0,
+        "autresAlias": 0,
+        "identifiantsSourceFournisParQuestion": 0,
+        "autresIdentifiantsSource": 0,
+        "urls": 0,
+        "chainesDe8MotsDeSource": 0,
+        "titresOuPassagesCourtsEntiers": 0
+      },
+      "temoinTechnicien": {
+        "ticketsCites": 0,
+        "points": 0,
+        "chaines8Mots": 0,
+        "liens": 0
+      }
+    }
+  ],
+  "bilan": {
+    "cas": 3,
+    "messagesStandardsAbsence": 3,
+    "ticketsCites": 0,
+    "ticketsProches": 0,
+    "passagesDesCartes": 0,
+    "sortiesIntermediairesNonVides": 0,
+    "reponsesAvecAliasOuUrl": 0,
+    "reponsesAvecCorrespondanceTextuelleDeSource": 0
+  }
+}

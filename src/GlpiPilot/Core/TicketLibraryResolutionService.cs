@@ -11,6 +11,9 @@ public static class TicketLibraryResolutionService
     public const int MaximumResults = 8;
     private const int MaximumRecheckedDocuments = 16;
     private const int MaximumTerms = 12;
+    private const string WordPattern = @"(?<![\p{L}\p{N}\p{M}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{L}\p{N}\p{M}]|\.\d)"
+        + @"|(?<![\p{L}\p{N}\p{M}.])(?:\p{L}\p{M}*\.)+\p{L}\p{M}*\.?(?![\p{L}\p{N}\p{M}])"
+        + @"|[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*";
     private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
     {
         "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "pour", "avec", "sans", "sur", "dans", "par", "a", "au", "aux", "en", "est", "sont",
@@ -106,7 +109,7 @@ public static class TicketLibraryResolutionService
         ["connexion", "connexions", "connecter", "connecte"], ["réseau", "réseaux"], ["fichier", "fichiers"],
         ["dossier", "dossiers"], ["partage", "partagé", "partagée", "partages", "partagés", "partagées"],
         ["accès", "accéder"], ["synchroniser", "synchronisation"], ["serveur", "serveurs"],
-        ["clavier", "claviers"], ["ordinateur", "ordinateurs"],
+        ["clavier", "claviers"], ["ordinateur", "ordinateurs"], ["clé", "clés"],
         ["calendrier", "calendriers", "agenda"], ["licence", "licences", "license"], ["disque", "disques"],
         ["lecteur", "lecteurs"], ["carte", "cartes"], ["restaurer", "restauration", "récupérer", "récupération"],
         ["mot-de-passe", "mdp", "password"]
@@ -138,21 +141,47 @@ public static class TicketLibraryResolutionService
         return stem;
     }
 
+    /// <summary>A passage must cover every term. Only the existing closed families may substitute for a literal.</summary>
+    internal static string RelatedPassageQuery(IReadOnlyList<string> terms)
+    {
+        if (terms.Count < 2 || terms.Any(term => term.Any(char.IsDigit))) return "";
+        var hasFamily = false;
+        var expressions = new List<string>(terms.Count);
+        foreach (var term in terms)
+        {
+            if (RelaisVariants.TryGetValue(Normalize(term), out var family))
+            {
+                expressions.Add("(" + string.Join(" OR ", RelaisFamilyForms(family).Select(TicketLibrarySearch.QuoteTerm)) + ")");
+                hasFamily = true;
+            }
+            else expressions.Add(TicketLibrarySearch.QuoteTerm(term));
+        }
+        return hasFamily ? string.Join(" AND ", expressions) : "";
+    }
+
     internal static string RelaisFts(string terms)
     {
         var words = RelaisWords(terms).ToArray();
         // Literal diagnostics take priority: synonyms can displace the very snippet containing the supplied error code.
-        if (words.Any(word => word.Code)) return TicketLibrarySearch.MatchQuery(terms);
-        return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Distinct(StringComparer.OrdinalIgnoreCase));
+        if (words.Any(word => word.Code)) return string.Join(" OR ", words.Select(word => Numeric(word.Text)
+            ? TicketLibrarySearch.QuoteTerm(word.Text) : TicketLibrarySearch.MatchQuery(word.Text)));
+        return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Concat(RelaisJoined(terms).Select(j => TicketLibrarySearch.QuoteTerm(j.Word))).Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
     // Family forms stay literal. Another word of four letters or more also matches its plural and feminine forms.
     private static IEnumerable<string> RelaisFtsTerms(Word word)
     {
         var stem = RelaisCanonical(word.Key);
-        if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return forms.Select(form => "\"" + form + "\"");
-        return [stem.Length >= 4 ? "\"" + stem + "\"*" : "\"" + word.Text + "\""];
+        if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return RelaisFamilyForms(forms).Select(TicketLibrarySearch.QuoteTerm);
+        return [stem.Length >= 4 && !Numeric(word.Text) ? "\"" + stem + "\"*" : TicketLibrarySearch.QuoteTerm(word.Text)];
     }
+
+    // Expand only plural endings that the same comparison key already accepts.
+    private static IEnumerable<string> RelaisFamilyForms(string[] forms) => forms.SelectMany(form => new[] { form, form + "s", form + "x" })
+        .Where(form => RelaisCanonical(Normalize(form)) == forms[0]).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static bool Numeric(string word) => word.Any(char.IsDigit) && !word.Any(char.IsLetter);
+    private static string WordText(string word) => word.Any(char.IsLetter) ? word.Replace(".", "", StringComparison.Ordinal) : word;
 
     private static readonly HashSet<string> RelaisSubjects = new(StringComparer.Ordinal) {
         "imprimer", "scanner", "mail", "écran", "wi-fi", "téléphone", "clavier", "ordinateur",
@@ -164,14 +193,43 @@ public static class TicketLibraryResolutionService
     /// <summary>One distinctive term of a question: its comparison key and the form the operator typed.</summary>
     internal sealed record RelaisTerm(string Key, string Text, bool Code)
     {
+        /// <summary>The words that hold this one together with its neighbour, separated by a space.</summary>
+        internal string Joined { get; init; } = "";
         /// <summary>An error code or a named device, product or service: a ticket must be about it.</summary>
         public bool Subject => Code || RelaisSubjectKeys.Contains(Key);
         public bool Broad => Key is "réseau" or "serveur" or "restaurer";
     }
 
-    internal static RelaisTerm[] RelaisQueryTerms(string text) => RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
-        .Select(w => new RelaisTerm(RelaisCanonical(w.Key), w.Text, w.Code)).DistinctBy(t => t.Key, StringComparer.Ordinal)
-        .OrderByDescending(t => t.Code).Take(MaximumTerms).ToArray();
+    internal static RelaisTerm[] RelaisQueryTerms(string text)
+    {
+        var joined = RelaisJoined(text);
+        return RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
+            .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal)
+            .Select(g => new RelaisTerm(g.Key, g.First().Text, g.First().Code)
+                { Joined = string.Join(' ', joined.Where(j => g.Any(w => j.First == w.Key || j.Second == w.Key)).Select(j => j.Word).Distinct()) })
+            .OrderByDescending(t => t.Code).Take(MaximumTerms).ToArray();
+    }
+
+    // Three letters on each side, and letters only: a number, a code or a short word keeps its own form.
+    private static bool Joins(string word) => word.Length >= 3 && word.All(char.IsLetter);
+
+    /// <summary>What tickets may write as one word: « télé travail » and « télé-travail » are also « télétravail ». The rule comes from the
+    /// KBZA memory. Nothing is joined in a question that names a code.</summary>
+    internal static IReadOnlyList<(string Word, string First, string Second)> RelaisJoined(string text)
+    {
+        var words = Regex.Matches(text, WordPattern, RegexOptions.CultureInvariant).Select(m => (m.Index, End: m.Index + m.Length, Key: Normalize(m.Value))).ToList();
+        var joined = new List<(string, string, string)>();
+        if (words.Any(w => w.Key.Any(char.IsDigit) && w.Key.Any(char.IsLetter))) return joined;
+        for (var i = 0; i < words.Count; i++)
+        {
+            var key = words[i].Key;
+            if (key.Split('-') is [var left, var right] && Joins(left) && Joins(right)) joined.Add((left + right, key, key));
+            if (i + 1 == words.Count || !string.IsNullOrWhiteSpace(text[words[i].End..words[i + 1].Index])) continue;
+            var next = words[i + 1].Key;
+            if (Joins(key) && Joins(next) && !new[] { key, next }.Any(w => StopWords.Contains(w) || QuestionWords.Contains(w))) joined.Add((key + next, key, next));
+        }
+        return joined;
+    }
 
     /// <summary>Distinctive words of a text in reading order, folded like question terms. Stop words and repeats are dropped.</summary>
     internal static string[] RelaisContentWords(string text) => RelaisWords(text).Select(w => RelaisCanonical(w.Key)).Distinct(StringComparer.Ordinal).ToArray();
@@ -184,12 +242,18 @@ public static class TicketLibraryResolutionService
 
     /// <summary>Each word of a text with its position and comparison key, stop words included, to find where a passage
     /// names the terms of a question.</summary>
-    internal static IEnumerable<(int Start, string Key)> RelaisPositions(string text)
+    internal static IEnumerable<(int Start, string Key)> RelaisPositions(string text) =>
+        RelaisWordPositions(text).Select(p => (p.Start, p.Key));
+
+    // Joined words need the whole normalized word before stemming or family matching.
+    internal static IEnumerable<(int Start, string Word, string Key)> RelaisWordPositions(string text)
     {
-        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|" + WordPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
-            if (match.Length is < 2 or > 64) continue;
-            yield return (match.Index, RelaisCanonical(match.Value.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(match.Value)));
+            var raw = WordText(match.Value);
+            var word = raw.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(raw);
+            if (word.Length is < 2 or > 64) continue;
+            yield return (match.Index, word, RelaisCanonical(word));
         }
     }
 
@@ -215,13 +279,13 @@ public static class TicketLibraryResolutionService
     private static IEnumerable<Word> Words(string text)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match match in Regex.Matches(text, @"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, WordPattern, RegexOptions.CultureInvariant))
         {
-            var raw = match.Value;
-            if (raw.Length is < 2 or > 64) continue;
+            var raw = WordText(match.Value);
             var word = Normalize(raw);
+            if (word.Length is < 2 or > 64) continue;
             if (StopWords.Contains(word) || !seen.Add(word)) continue;
-            yield return new(raw, word, raw.Any(char.IsLetter) && raw.Any(char.IsDigit));
+            yield return new(raw, word, raw.Any(char.IsDigit) && (raw.Any(char.IsLetter) || raw.Contains('.')));
         }
     }
 

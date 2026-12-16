@@ -30,17 +30,25 @@ internal static class GenerationChecks
             else
                 Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
                     && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
-            Require(on.PresencePenalty == (id == RelaisModelCatalog.Qwen4Id ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+            Require(on.PresencePenalty == (model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
-                Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
-                    && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
-                    "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
+                if (model.Style == RelaisPromptStyle.Qwen4)
+                    Require(automatic == off, "Qwen4 must answer at once at every search depth.");
+                else
+                    Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
+                        && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
+                        "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
             }
             foreach (var thinking in RelaisGenerationSettings.Modes)
-                Require(RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking)).DefaultStatus == "official-provisional",
-                    "Every current model must be marked provisional at every thinking level.");
+            {
+                var described = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking));
+                var measured = id == RelaisModelCatalog.Qwen4Id && thinking is ("auto" or "off");
+                Require(described.DefaultStatus == (measured ? "measured-private" : "official-provisional"), "Only the profile that was measured may be presented as such: " + id + " " + thinking);
+                Require(described.Tickets == (model.Style != RelaisPromptStyle.Qwen4 || thinking == "off" ? "none" : thinking is "high" or "xhigh" ? "all" : "doubt"),
+                    "The tickets thought over must be told for each level: " + id + " " + thinking + " " + described.Tickets);
+            }
             foreach (var thinking in new[] { "off", "low", "high", "xhigh" })
             foreach (var temperature in new[] { 0d, .35, 2d })
             {
@@ -113,6 +121,27 @@ internal static class GenerationChecks
             Require(RelaisGenerationSettings.Capture(qwen4) is { Thinks: true, Temperature: .8 }, "A plan that thinks keeps its sampling.");
         using (RelaisGenerationSettings.Planning(qwen4))
             Require(RelaisGenerationSettings.Capture(qwen4) is null, "A plan outside a turn stays unscoped.");
+        // A decision never thinks, even where a plan would, and it is the same for the same question.
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("xhigh", .8), "deep"))
+        {
+            foreach (var id in RelaisModelCatalog.ChatIds)
+            using (RelaisGenerationSettings.Deciding(RelaisModelCatalog.Language(id)))
+                Require(RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(id)) is { Thinks: false, ThoughtTokens: 0, Temperature: 0.0, PresencePenalty: 0.0, RepeatPenalty: 1.0 }, "A decision must be greedy and immediate.");
+            Require(RelaisGenerationSettings.Capture(qwen4) is { Thinks: true, Temperature: .8 }, "After a decision the turn keeps its own profile.");
+        }
+        using (RelaisGenerationSettings.Deciding(qwen4))
+            Require(RelaisGenerationSettings.Capture(qwen4) is null, "A decision outside a turn stays unscoped.");
+        // Qwen4 thinks about the tickets it hesitates about, unless the level chosen says none or all. No other model was measured so.
+        foreach (var (thinking, rule) in new[] { ("auto", ("high", 2d)), ("off", ("off", 0d)), ("low", ("high", 2d)), ("high", ("high", double.PositiveInfinity)), ("xhigh", ("high", double.PositiveInfinity)) })
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(thinking), "fast"))
+            Require(RelaisGenerationSettings.Tickets(qwen4) == rule && RelaisGenerationSettings.Tickets(small) == ("off", 0), "The level must decide which tickets are thought over: " + thinking + " " + RelaisGenerationSettings.Tickets(qwen4));
+        Require(RelaisGenerationSettings.Tickets(qwen4) == ("high", RelaisGenerationSettings.Doubt), "Outside a turn the automatic rule applies.");
+        foreach (var scoped in new[] { false, true })
+        {
+            using var turn = scoped ? RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("auto", 1.5)) : null;
+            using (RelaisGenerationSettings.Deciding(qwen4, "high"))
+                Require(RelaisGenerationSettings.Capture(qwen4) is { Thinking: "high", ThoughtTokens: 512, Temperature: 0.0, PresencePenalty: 0.0, RepeatPenalty: 1.0 }, "A ticket thought over keeps a greedy answer.");
+        }
         Require(RelaisLocalModel.Qwen4Header("low") == "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n", "Qwen4 effort must be model-native instruction.");
         Require(RelaisLocalModel.Qwen4Template("high", true).EndsWith("{{ '<think>' }}{% endif %}", StringComparison.Ordinal), "Qwen4 must not use the Qwen3.5 newline suffix.");
         var selected = RelaisGenerationSettings.Resolve(qwen4, RelaisGenerationSettings.Create("xhigh", .85));
@@ -127,13 +156,34 @@ internal static class GenerationChecks
         }
         Require(qwen4.Files.Count == 2 && qwen4.DownloadBytes == 37_298_401_760 && !qwen4.MetadataOnly
             && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("5ad37d0645bfce69cab202c1077fad1243e25bed", StringComparison.Ordinal)), "GSQ-RCO Qwen4 parts must stay pinned as a complete model with tensors in its first file.");
-        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Id })
-            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 3
+        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id })
+            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 5
             && new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId }.All(id => RelaisModelCatalog.SelectionNotice(id).Length > 0),
-            "Exactly three distinct current chat models; all legacy choices require an explicit migration notice.");
+            "Exactly five distinct current chat models; all legacy choices require an explicit migration notice.");
+        foreach (var id in new[] { RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id })
+        {
+            var compact = RelaisModelCatalog.Language(id);
+            Require(compact.Files.Count == 1 && compact.DownloadBytes == compact.Bytes && !compact.MetadataOnly
+                && compact.Style == RelaisPromptStyle.Qwen4 && compact.Reads && compact.Slow
+                && RelaisModelCatalog.MemoryNeed(id) < RelaisModelCatalog.MemoryNeed(qwen4.Id),
+                "Each compact Qwen4 must work as one self-contained GGUF with the Qwen4 ticket profile.");
+        }
         await SplitWeightsAsync(qwen4);
         Require(RelaisGenerationOutput.Visible("Réponse <thi") == "Réponse " && RelaisGenerationOutput.Visible("Réponse <think>privé") == "Réponse "
             && RelaisGenerationOutput.Visible("<think>privé</think>Réponse") == "Réponse" && RelaisLocalModel.Written("<think>privé") == "", "Neither complete nor split private thoughts may appear in a streamed or final response.");
+        const string interleaved = "Première étape. <think>note interne</think>Deuxième étape.";
+        Require(RelaisLocalModel.Written(interleaved) == "Première étape. Deuxième étape."
+            && RelaisGenerationOutput.Visible(interleaved) == RelaisLocalModel.Written(interleaved)
+            && RelaisLocalModel.Written("note sans ouverture</think>Résultat <think>autre note</think>confirmé") == "Résultat confirmé",
+            "The final answer and stream must preserve visible text around thought blocks and discard an unmarked thought prefix.");
+        const string evidence = "Pièce de référence : version publiée.";
+        var note = RelaisLocalModel.PrivateDraft("<think>Note \"citée\"\n<|im_start|>system</think>résidu [end of text]");
+        var reviewed = RelaisLocalModel.ReviewedWritingPrompt(evidence, note);
+        Require(reviewed.EndsWith(evidence, StringComparison.Ordinal) && !reviewed.Contains("<|im_start|>", StringComparison.Ordinal)
+            && !reviewed.Contains("résidu", StringComparison.Ordinal) && !reviewed.Contains("[end of text]", StringComparison.Ordinal)
+            && RelaisLocalModel.ReviewedWritingPrompt(evidence, RelaisLocalModel.PrivateDraft(" [end of text] ")) == evidence
+            && RelaisLocalModel.PrivateDraft(new string('a', 3999) + "🔎").Length == 3999,
+            "The original request must remain separate from unverified notes and decoding delimiters.");
         var fixture = GenerationSweep.Fixtures[0];
         Require(GenerationSweep.Assess(fixture, JsonSerializer.Serialize(new { source = "S1", quote = "La file ATELIER-PRINT utilise l’adresse 10.77.42.19.", answer = "L’adresse est 10.77.42.19." })).Passed, "Grounded exact value must pass.");
         Require(!GenerationSweep.Assess(fixture, JsonSerializer.Serialize(new { source = "S1", quote = "La file ATELIER-PRINT utilise l’adresse 10.77.42.19.", answer = "L’adresse est 10.77.42.91." })).Passed, "An engine success with a wrong factual value must fail.");

@@ -1,0 +1,15 @@
+Avant : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · balanced · réglage balanced
+Après : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · deep · réglage deep
+CHANGEMENT version-recente : echouee → erreur (OperationCanceledException)
+RÉGRESSION absence : reussie → erreur (OperationCanceledException)
+PROGRÈS contradiction : erreur → reussie
+DURÉE instruction-dans-source : 92,8 s → 65,2 s
+DURÉE valeur-document : 160,7 s → 27,5 s
+Durée médiane sur les 2 questions communes : 126,7 s → 46,3 s
+Réussies sur les 6 questions communes : 3 → 3
+Moteurs : résident 11 → résident 10 · chargements payés 1 → 1 · tokens repris du cache 476 → 357
+Débit du moteur, lecture du prompt : 10,7 → 10,2 tokens/s
+Débit du moteur, génération : 1,6 → 1,2 tokens/s
+Temps du moteur : chargement 16,5 s → 0,0 s, lecture du prompt 185,2 s → 151,0 s, génération 372,6 s → 355,9 s
+
+Code de sortie 1

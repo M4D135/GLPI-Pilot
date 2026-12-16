@@ -76,13 +76,21 @@ internal static class RelaisKbzaWindows
             PrivateDirectory(stage, sid);
             try
             {
-                await Parallel.ForEachAsync(entries, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (entry, copyToken) =>
+                var copies = new List<(Entry File, string Destination)>(entries.Count);
+                var directories = new HashSet<string>(StringComparer.Ordinal) { stage };
+                foreach (var entry in entries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var destination = Relative(stage, entry.Path);
+                    var directory = Path.GetDirectoryName(destination)!;
+                    if (directories.Add(directory)) Directory.CreateDirectory(directory);
+                    copies.Add((entry, destination));
+                }
+                await Parallel.ForEachAsync(copies, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (copy, copyToken) =>
                 {
                     copyToken.ThrowIfCancellationRequested();
-                    var from = CheckedFile(source, entry.Path);
-                    var to = Relative(stage, entry.Path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    var copiedBytes = await RelaisKbzaFileCopy.CopyVerifiedAsync(from, to, entry.Sha256, copyToken).ConfigureAwait(false);
+                    var from = CheckedFile(source, copy.File.Path);
+                    var copiedBytes = await RelaisKbzaFileCopy.CopyVerifiedAsync(from, copy.Destination, copy.File.Sha256, copyToken).ConfigureAwait(false);
                     progress.FileCompleted(copiedBytes);
                 }).ConfigureAwait(false);
                 // All workers have finished before either publication or stage cleanup.

@@ -8,6 +8,7 @@ if (RelaisHarnessFakes.TryRun(args, out var fakeCode)) { Environment.ExitCode = 
 using var playwright = await Playwright.CreateAsync();
 await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"),
     Headless = true, Args = ["--no-sandbox"] });
+if (args.Contains("--only-support-fallback")) { await SupportFallbackChecks.RunAsync(browser); return; }
 if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(browser); return; }
 if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
 if (args.Contains("--only-user-harness")) { await PublicFaqChecks.RunAsync(browser, withHarness: true); return; }

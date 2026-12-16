@@ -1,0 +1,26 @@
+{
+  "modele": "bge-m3",
+  "taille": 437778496,
+  "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+  "hote": "macOS arm64",
+  "commande": "dotnet TicketResolutionChecks.dll --relais-install-check <pack> bge-m3",
+  "profil": "temporaire isolé",
+  "etapes": [
+    {
+      "essai": "reprise-https",
+      "code": 0
+    },
+    {
+      "essai": "reparation",
+      "code": 0
+    },
+    {
+      "essai": "relance-apres-reparation",
+      "code": 0
+    }
+  ],
+  "octetsPartielsTransfert": 402653184,
+  "empreinteCopieAlteree": "8c9c20d902575af06bbd17b7d24ec63b06652963cb68c7b5245d62a87a2c73fa",
+  "copieAltereePreservee": true,
+  "empreinteReparee": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06"
+}

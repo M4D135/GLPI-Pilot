@@ -1,0 +1,4 @@
+878 tickets, 425 cas éligibles, 661 observations.
+878 tickets, 329 cas éligibles, 551 observations.
+plein 6e462427088f4e7297fc01e7417662d48a88a6562270e56693c3398cd2e5d38d 425 cas, rangs et effectifs identiques
+masque 487357b6c67cfb9d164cda1269e1b96cd6ddab5cc84c0fe3c30cca2e280c568b 329 cas, rangs et effectifs identiques

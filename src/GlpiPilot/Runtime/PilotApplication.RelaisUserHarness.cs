@@ -38,7 +38,7 @@ public sealed partial class PilotApplication
         // CurrentAsync checked the sources after generation, including publication. Check the owner again even when only FAQ was read
         // and no ticket scope was established.
         await RequireRelaisUserTurnAsync(chat, ct);
-        var (text, used, _) = RelaisHarnessAnswer.Sourced(result, tools);
+        var (text, used, _) = RelaisHarnessAnswer.Sourced(result, tools, turn.Question, chat.Thread, turn.Talk.Recall);
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0; probe.Figures = null; }
         if (used.Count == 0)

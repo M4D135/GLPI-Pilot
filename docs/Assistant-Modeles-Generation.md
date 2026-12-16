@@ -2,15 +2,19 @@
 
 ## Catalogue de chat de la 5.9
 
-Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Ce lot prépare la 5.9 sans modifier le numéro de version de l’application ni le modèle Qwen3.5-2B livré dans les packs et utilisé par défaut en CI ; ce changement appartient au lot C.
+Le catalogue visible contient cinq modèles par taille de téléchargement croissante. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Les packs privés PROD et PROD-LIGHT 5.9.0 embarquent OpenCode, KBZA et les poids BGE. Sur un profil neuf, l’opérateur choisit et installe séparément son modèle de chat. [Qualification Windows des deux éditions](chantier-5.9/COORDINATION-QUALIFICATION-20261212.md).
 
 | Taille | Modèle et identifiant | Fichiers | Téléchargement | Mémoire estimée |
 | --- | --- | --- | ---: | ---: |
 | Mini | Qwen3.8-4B distillé, `qwen3.8-4b-distill` | GGUF Q4_K_M existant | 2 783 446 304 octets | 4,1 Gio |
 | Moyen | Qwen3.8-9B distillé, `qwen3.8-9b-distill` | GGUF Q4_K_M | 5 780 090 176 octets | 8,2 Gio |
+| Compact | Qwen4-35B-A3B, `qwen4-35b-a3b-iq2-xxs` | IQ2_XXS, un GGUF | 21 205 237 280 octets | 11,1 Gio |
+| Intermédiaire | Qwen4-35B-A3B, `qwen4-35b-a3b-iq3-xxs` | IQ3_XXS, un GGUF | 25 363 502 368 octets | 15 Gio |
 | Gros | Qwen4-35B-A3B, `qwen4-35b-a3b` | GSQ-RCO IQ3_XXS et table n-gram Q8_0 | 37 298 401 760 octets | 16,5 Gio |
 
-La qualité de réponse est prioritaire dans cet ordre de choix par poste. Aucune mesure de qualité, de mémoire ni de vitesse sous Windows n’existe encore pour le moyen et le gros. Le besoin du moyen reprend **comme estimation** les 8,2 Gio mesurés pour Qwen3.5-9B Q4_K_M, dont il partage l’architecture. Le besoin du gros estime 14,5 Gio pour les poids en mémoire, plus le contexte et les tampons. Le mini conserve ses fichiers et son estimation antérieure de 4,1 Gio. Ces trois besoins restent hors de la liste des besoins mesurés.
+La qualité de réponse est prioritaire dans cet ordre de choix par poste. Les deux variantes compactes se choisissent manuellement. Le besoin du moyen reprend **comme estimation** les 8,2 Gio mesurés pour Qwen3.5-9B Q4_K_M, dont il partage l’architecture. Le besoin du gros estime 14,5 Gio pour les poids en mémoire, plus le contexte et les tampons. Le mini conserve ses fichiers et son estimation antérieure de 4,1 Gio. Ces cinq besoins restent hors de la liste des besoins mesurés.
+
+Les [deux GGUF OpenferenceLabs](https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF/tree/e197df45894e3c6a0f6bdb76647ea2afbbec8f44) intègrent chacun une table n-gram de 11 520 258 048 octets. L’estimation suppose une lecture sur SSD et ajoute environ 2 Gio aux autres poids pour le contexte et les tampons. Le pic réel et la qualité sur Windows restent à mesurer pour ces deux fichiers. Seul le GSQ-RCO bénéficie des mesures antérieures de Qwen4.
 
 ### Conseil par poste
 
@@ -26,7 +30,7 @@ La sélection conserve son propre repli. Sans choix valide enregistré, l’appl
 
 ### Compatibilité des installations existantes
 
-Qwen3.5-2B et Qwen3.5-9B quittent la liste proposée mais leurs entrées restent lisibles et installables. Une sélection enregistrée de ces modèles est conservée lorsque les poids sont présents ; elle reste utilisable avec une invitation à choisir l’un des trois modèles actuels. Son nom et son état installé restent affichés dans les composants, les préférences et le résumé des réglages, sans ajouter de quatrième carte au catalogue. Leurs profils mesurés et les protections du 2B sont conservés. Les autres anciens identifiants restent également dans l’inventaire de compatibilité. Aucun poids d’utilisateur n’est supprimé.
+Qwen3.5-2B et Qwen3.5-9B quittent la liste proposée mais leurs entrées restent lisibles et installables. Une sélection enregistrée de ces modèles est conservée lorsque les poids sont présents ; elle reste utilisable avec une invitation à choisir l’un des cinq modèles actuels. Son nom et son état installé restent affichés dans les composants, les préférences et le résumé des réglages, sans ajouter de carte supplémentaire au catalogue. Leurs profils mesurés et les protections du 2B sont conservés. Les autres anciens identifiants restent également dans l’inventaire de compatibilité. Aucun poids d’utilisateur n’est supprimé.
 
 L’identifiant `qwen4-35b-a3b` désigne désormais la variante GSQ-RCO IQ3_XXS. Les anciens fichiers Q2_K ne satisfont pas l’installation de cette nouvelle variante et ne sont pas effacés par le changement de catalogue.
 
@@ -80,7 +84,7 @@ Ces valeurs reprennent le [cahier du lot R](chantier-5.9/LOT-R-RECLASSEUR.md), s
 
 Dans Réglages › Assistant, la carte « Reclassement des résultats » permet d’installer, de vérifier et de retirer ce composant. Le téléchargement est explicite et reprenable, avec la vérification d’intégrité déjà employée pour BGE. L’import du reclasseur n’en fait pas le modèle de chat courant. Le retrait se limite à ses propres poids et téléchargements incomplets ; il ne supprime ni modèle de chat, ni BGE-M3, ni conversation. Un téléchargement partiel reste retirable après réouverture des réglages. Retirer les poids conserve le choix de la case ; l’absence du composant suffit à rétablir l’ordre habituel.
 
-La case « Reclasser les souvenirs, tickets et documents » est **décochée par défaut** et enregistrée comme les autres préférences de l’assistant. Elle concerne les souvenirs KBZA et les recherches de conversations, et depuis le lot R3b les tickets résolus et les documents locaux de la réponse rédigée par le modèle. Le reclasseur ordonne alors un vivier de 10 candidats ; les tickets qui contiennent ce que le message nomme exactement restent en tête. Le nombre de sources lues ne change pas. La réponse affiche le composant « Reclasseur · Ordre des sources » : utilisé, ou repli avec sa raison. Pour les souvenirs, BGE-M3 doit aussi être disponible, car le pont reclasse les candidats de son connecteur de recherche par le sens ; installer le reclasseur seul ne change pas le rappel lexical. Sans choix activé, sans poids ou sans moteur résident disponible, l’ordre actuel de recherche reste utilisé. Un calcul refusé, absent ou dont les scores ne correspondent pas aux textes laisse le pont conserver son ordre de fusion. Les droits et preuves sont toujours vérifiés par les chemins existants.
+La case « Reclasser les souvenirs, tickets et documents » est **cochée par défaut** et enregistrée comme les autres préférences de l’assistant. Elle concerne les souvenirs KBZA et les recherches de conversations, et depuis le lot R3b les tickets résolus et les documents locaux de la réponse rédigée par le modèle. Le reclasseur ordonne alors un vivier de 10 candidats ; les tickets qui contiennent ce que le message nomme exactement restent en tête. Le nombre de sources lues ne change pas. La réponse affiche le composant « Reclasseur · Ordre des sources » : utilisé, ou repli avec sa raison. Pour les souvenirs, BGE-M3 doit aussi être disponible, car le pont reclasse les candidats de son connecteur de recherche par le sens ; installer le reclasseur seul ne change pas le rappel lexical. Sans choix activé, sans poids ou sans moteur résident disponible, l’ordre actuel de recherche reste utilisé. Un calcul refusé, absent ou dont les scores ne correspondent pas aux textes laisse le pont conserver son ordre de fusion. Les droits et preuves sont toujours vérifiés par les chemins existants.
 
 Q8_0 est retenu pour la première mesure conformément à la priorité donnée à la qualité. Q4_K_M n’est pas ajouté dans ce lot. **Le gain de justesse, la mémoire et le délai sur le poste cible ne sont pas encore mesurés** : aucun défaut automatique ni promesse de vitesse n’en est déduit.
 
@@ -100,7 +104,7 @@ Le workflow `relais-v5-check.yml` installe le composant par `--relais-install-ch
 
 Le moteur épinglé est [llama.cpp b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077), commit `9b2d8001a3c9a1451e5de7cc480833801b8f4b82`. L’ancien b12921 précède [l’intégration de Qwen4, PR 33626](https://github.com/ggml-org/llama.cpp/pull/33626).
 
-Archive Windows CPU x64 : `llama-b13077-bin-win-cpu-x64.zip`, 25 640 500 octets, SHA-256 `19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26`. L’archive a été téléchargée et vérifiée ; les 26 fichiers du sous-ensemble distribué sont épinglés dans `build-tools/relais/runtime.sha256`. Les structures de l’API native ont été comparées entre les deux en-têtes officiels ; leur disposition reste identique. L’essai ABI avec les DLL effectivement distribuées a ensuite réussi dans le [run Windows des modèles](benchmarks/2026-12-09-models-windows.md). Le convertisseur de grammaires a aussi été recompilé et les grammaires régénérées à partir des sources épinglées b13077.
+Archive Windows CPU x64 : `llama-b13077-bin-win-cpu-x64.zip`, 25 640 500 octets, SHA-256 `19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26`. L’archive a été téléchargée et vérifiée ; les 26 fichiers du sous-ensemble distribué sont épinglés dans `build-tools/relais/runtime.sha256`. Les structures de l’API native ont été comparées entre les deux en-têtes officiels ; leur disposition reste identique. L’essai ABI avec les DLL effectivement distribuées a ensuite réussi dans le [run Windows des modèles](benchmarks/2026-12-09-models-windows.md). La bibliothèque de la puce graphique vient de la même release : voir [Puce graphique Intel sous Windows x64](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md). Le convertisseur de grammaires a aussi été recompilé et les grammaires régénérées à partir des sources épinglées b13077.
 
 ## Profondeur de recherche et réflexion
 
@@ -116,17 +120,32 @@ Deux réglages distincts sont appliqués.
 | Réflexion approfondie | Budget privé de 512 tokens ; effort natif `high` pour Qwen4. |
 | Réflexion maximale | Budget privé de 1 024 tokens ; effort natif `xhigh` pour Qwen4. |
 
-Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour le moyen et Qwen4, « Automatique » garde la correspondance rapide → `off`, équilibrée → `low`, approfondie → `high`. Le mini conserve son style `Direct` : sa réflexion reste désactivée, y compris si un niveau explicite a été choisi. Le réglage fin des modes est un autre lot.
+Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour le moyen, « Automatique » garde la correspondance rapide → `off`, équilibrée → `low`, approfondie → `high`. Qwen4 a sa propre règle, décrite plus bas. Le mini conserve son style `Direct` : sa réflexion reste désactivée, y compris si un niveau explicite a été choisi. Le réglage fin des modes est un autre lot.
 
 Les anciens Qwen3.5-2B et Qwen3.5-9B conservent leur défaut mesuré sans réflexion à toutes les profondeurs de recherche ; leurs budgets de recherche restent distincts et un choix explicite de réflexion reste respecté. Le moyen, comme Qwen3.5, ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
 
-Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
+### Qwen4 : réfléchir aux tickets, pas aux phrases
+
+Pour chaque ticket trouvé, Qwen4 dit par « oui » ou « non » s’il décrit le problème demandé. Le moteur mesure de combien il préfère l’un à l’autre. Quand les deux réponses sont proches, le modèle hésite, et c’est là qu’il se trompe le plus.
+
+| Réflexion du modèle | Rédaction | Avis sur un ticket |
+| --- | --- | --- |
+| Automatique | directe | réflexion seulement en cas d’hésitation (écart inférieur à 2) |
+| Désactivée | directe | direct |
+| Légère | 128 tokens de réflexion | réflexion seulement en cas d’hésitation |
+| Approfondie, Maximale | 512 ou 1 024 tokens | réflexion sur chaque ticket |
+
+La règle vient de 479 tickets, chacun jugé trois fois par un grand modèle : sans réflexion, Qwen4 se trompe 39 fois. Réfléchir aux 34 tickets sur lesquels il hésite corrige dix erreurs et n’en crée aucune. Une réflexion plus courte, ou une hésitation définie plus largement, en crée. La rédaction, elle, donne les mêmes réponses avec et sans réflexion, en plus de temps : « Automatique » rédige donc directement. Les durées sont dans [Puce graphique Intel sous Windows x64](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md#mesures).
+
+Les autres modèles n’ont pas cette mesure : leurs avis restent directs.
+
+Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte, dans la même lecture de la demande. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
 
 L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixes exacts sont appliqués au chemin natif et au CLI. Le serveur OpenCode utilise le modèle Jinja et les options natives d’effort et de budget.
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les trois modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, jamais avec un statut de mesure. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
+La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les cinq modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
 
 | Modèle actuel et mode | Température | Top-p | Top-k | Présence | Origine du choix |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -136,7 +155,7 @@ La température personnalisée accepte toute valeur finie de 0 à 2 et reste pri
 | Gros Qwen4, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence Qwen4 déjà appliquée. |
 | Gros Qwen4, avec réflexion | 1,0 | 0,95 | 20 | 0 | Référence Qwen4 déjà appliquée. |
 
-Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les trois modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
+Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les cinq modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
 
 ### Mesures historiques conservées
 

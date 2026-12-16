@@ -1,0 +1,95 @@
+{
+  "source": "1ae0c7cced60e4783c0e139769b47ae6387605ce",
+  "platform": "cygwin",
+  "qualification": "passed",
+  "windowsQualified": true,
+  "reportSha256": "f7c1172e8662111afef461a5dce6cb89e8e9ceb5502eacad469fef52f5bda354",
+  "kbzaCommit": "eb476750d385bd7911fe1b364b14ba60db80aec8",
+  "manifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "bridgeSha256": "ed670a31652d8785b3342e93131bf9a78a2da96a877da5421307eab09127667e",
+  "bgeSha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+  "capabilities": {
+    "runtimePrimitives": true,
+    "budgetPrimitives": false,
+    "boundedKbzaSearch": false
+  },
+  "journalChecks": {
+    "captureRecallAfterRestart": true,
+    "conversationScopes": true,
+    "correctionAndConsolidation": true,
+    "forgetNoResurrection": true,
+    "vectorProjection": true,
+    "crossAccountAcl": true,
+    "dependenciesClosed": true,
+    "cancellation": true
+  },
+  "steps": [
+    {
+      "name": "prepare",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "ea39c4f020970c3c2e2d2cbfca9be28be701b76007907586bdd38d5173b54de1",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "convert-paths",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "90a0b53a38a89cc244cc27db1724e949de03cec6b87c094703e6af2a94fb2ef0",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "runtime-probe",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "3816ee64cb3d2936ab6b547a64897867e32bb7aa2e50d4119c37209495fa83ff",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "dependency-closure",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "4d495449f28ff560d23b4a5fe28e5ee8481835be096e8d2ab97de202670a5671",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "bridge-conformance",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "da9d1aa10a64a422507cabf141788b875624f3a9d3621844ba0316852c65a4ba"
+    },
+    {
+      "name": "runtime-integration",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "281ee0bc05c79eb3ae8a447fb093bdc7c0323ab5a0ac679e2742fae133a4b6f7",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "real-bge-and-cancellation",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "2e210fd5e780ed9ed5a7433d799ebbb218bf94d1b71514b2629a09ca3a170319",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "second-account-acl",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "ef875d35fb56764752210b0dbdd39b155932b9e92df9b0d631154fabd00598ac",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "final-component-verification",
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutSha256": "f06f8634eee8b69e5943f49efa9679834a43bb61aca7d86360a79959c2792d83",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "notQualified": [
+    "upstream_bounded_search_budget",
+    "public_redistribution"
+  ]
+}

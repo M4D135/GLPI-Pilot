@@ -149,6 +149,7 @@ internal sealed partial class WindowsWebViewFixture
                     Check(await page.EvaluateAsync<bool>("async()=>!(await (await import('/js/bridge.js')).api.call('deployment.state')).offer.available"),
                         "Keeping the existing profile suppresses the same deployment file/version offer in a new native process.");
                 await CheckNativeKbzaAsync(page, restarted: true);
+                await CheckOptionalChatInstallationAsync(page);
                 await NavigateAsync(page, "terrain-reference");
                 await page.GetByLabel("Type", new() { Exact = true }).SelectOptionAsync("site");
                 await page.GetByRole(AriaRole.Cell, new() { Name = "Site fictif Sud", Exact = true }).WaitForAsync();

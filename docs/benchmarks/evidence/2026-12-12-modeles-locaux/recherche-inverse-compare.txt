@@ -1,0 +1,6 @@
+Avant : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · sans objet · réglage activé
+Après : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · sans objet · réglage désactivé
+Durée médiane sur les 5 questions communes : 0,9 s → 0,0 s
+Réussies sur les 5 questions communes : 5 → 5
+
+Code de sortie 0

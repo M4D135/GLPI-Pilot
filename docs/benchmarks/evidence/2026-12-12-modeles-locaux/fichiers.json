@@ -1,0 +1,88 @@
+[
+  {
+    "hosts": [
+      "macos"
+    ],
+    "file": "models/qwen3.8-4b-distill-q4_k_m.gguf",
+    "bytes": 2783446304,
+    "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+    "url": "https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF/resolve/391fc7d103e3942a408def3e4f51c2f85d464417/Qwen3.8-4B-Q4_K_M.gguf",
+    "catalogueId": "qwen3.8-4b-distill",
+    "role": "poids de génération Q4_K_M"
+  },
+  {
+    "hosts": [
+      "macos"
+    ],
+    "file": "models/qwen3.8-9b-distill-q4_k_m.gguf",
+    "bytes": 5780090176,
+    "sha256": "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+    "url": "https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF/resolve/760121cd70bb4c36b2b5ec58eb765e0df5987efe/Qwen3.8-9B-Q4_K_M.gguf",
+    "catalogueId": "qwen3.8-9b-distill",
+    "role": "poids de génération Q4_K_M"
+  },
+  {
+    "hosts": [
+      "macos"
+    ],
+    "file": "models/bge-m3-q4_k_m.gguf",
+    "bytes": 437778496,
+    "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+    "url": "https://huggingface.co/gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf",
+    "catalogueId": "bge-m3",
+    "role": "encodeur de passages Q4_K_M"
+  },
+  {
+    "hosts": [
+      "macos"
+    ],
+    "file": "models/bge-reranker-v2-m3-q8_0.gguf",
+    "bytes": 635676416,
+    "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+    "url": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf",
+    "catalogueId": "bge-reranker-v2-m3",
+    "role": "reclasseur Q8_0"
+  },
+  {
+    "hosts": [
+      "macos"
+    ],
+    "file": "llama-b13077-bin-macos-arm64.tar.gz",
+    "bytes": 17200162,
+    "sha256": "c482ded2152632a99384d3e54e59fd961e4c70230b10ecad4bb4b2a5dc65d8a9",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-macos-arm64.tar.gz",
+    "role": "archive llama.cpp b13077 macOS arm64"
+  },
+  {
+    "hosts": [
+      "spark"
+    ],
+    "file": "llama-b13077-bin-ubuntu-arm64.tar.gz",
+    "bytes": 19369289,
+    "sha256": "004a211a19f9e842c9c261759a8925417aa65024578f1adc6d5d6196f6399e96",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-ubuntu-arm64.tar.gz",
+    "role": "archive llama.cpp b13077 Linux arm64 CPU"
+  },
+  {
+    "hosts": [
+      "spark"
+    ],
+    "file": "models/qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf",
+    "bytes": 15537914144,
+    "sha256": "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+    "url": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "catalogueId": "qwen4-35b-a3b",
+    "role": "poids de génération GSQ-RCO IQ3_XXS"
+  },
+  {
+    "hosts": [
+      "spark"
+    ],
+    "file": "models/qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf",
+    "bytes": 21760487616,
+    "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+    "url": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "catalogueId": "qwen4-35b-a3b",
+    "role": "table n-gram Q8_0"
+  }
+]

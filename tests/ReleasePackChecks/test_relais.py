@@ -54,6 +54,7 @@ class RelaisPackChecks(unittest.TestCase):
         self.assertIn('bin/LICENSE-LLVM-OpenMP', keys)
         self.assertIn('licenses/llama.cpp-MIT.txt', keys)
         self.assertIn('decision/licenses/LICENSE', keys)
+        self.assertEqual({k for k in keys if k.startswith('graphics/')}, {'graphics/ggml-vulkan.dll'})
         self.assertIn('decision/runtime/openvino_intel_npu_plugin.dll', keys)
         self.assertIn('decision/intent.bin', keys)
         self.assertFalse(any(k.endswith('.gguf') for k in keys))

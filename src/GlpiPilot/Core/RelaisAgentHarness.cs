@@ -46,6 +46,8 @@ internal sealed class RelaisAgentHarness
     internal required Func<RelaisPlanContext, CancellationToken, Task<RelaisAgentDecision>> Plan { get; init; }
     // The flag tells whether a recoverable failure may come back as an observation; otherwise it must throw.
     internal required Func<RelaisAgentMove, bool, CancellationToken, Task<RelaisAgentObservation>> Execute { get; init; }
+    // Ticket sources read before the loop or inside another tool.
+    internal Func<bool>? HasReadTicket { get; init; }
     // The argument is empty on the first request, the rule reminder on the retry.
     internal Func<string, CancellationToken, Task<RelaisAnswerAttempt>>? Synthesize { get; init; }
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -95,8 +97,15 @@ internal sealed class RelaisAgentHarness
                     PlanRetries++; rejection = error.Message;
                 }
             }
-            Decisions.Add(decision);
             var move = decision.Move;
+            // A ticket cannot supply an unverified answer through the planner's clarification.
+            if (move.Tool == RelaisStop.Clarify && (HasReadTicket?.Invoke() == true || Observations.Any(o =>
+                o.Tickets.Length > 0 || !o.Failed && o.Tool == "read" && o.Results > 0)))
+            {
+                move = move with { Text = "" };
+                decision = decision with { Move = move };
+            }
+            Decisions.Add(decision);
             if (move.Tool is RelaisStop.Workspace or RelaisStop.Clarify or RelaisStop.Finish) return move.Tool;
             if (!seen.Add(move) && move.Tool != "next") return RelaisStop.Loop;
             // A slow planner may use up the time on its own: what was observed is kept, nothing new starts.
