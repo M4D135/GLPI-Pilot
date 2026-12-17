@@ -15,6 +15,28 @@ public sealed partial class BrowserService
             if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',user.title||'',user.getAttribute('aria-label')||'']);
           }
           if(!controls.some(c=>c[1])&&!context.some(c=>c.some(Boolean)))return '';
+          if(a.observed){
+            // A stable lookup must bind an account, its profile and entity as
+            // well as the ordinary per-session proof. Never take identity from
+            // a ticket body, a search result or a free text input.
+            const chrome=e=>!e.closest('main,#itil-form,#tabsbody,.timeline-item,.h_item,.rich_text_container,.search-results');
+            const menus=[...document.querySelectorAll('#header_top,.user-menu,.user-dropdown,[data-testid=user-menu]')].filter(e=>visible(e)&&chrome(e));
+            const label=e=>(e.getAttribute('title')||e.getAttribute('aria-label')||e.textContent||'').trim().replace(/\s+/g,' ');
+            const account=menus.flatMap(e=>[e.getAttribute('data-user-id'),e.getAttribute('data-users-id'),e.getAttribute('data-login'),
+              ...[...e.querySelectorAll('.dropdown-header,.user-name,[data-testid=user-name],a[href*="preference.php"]')].filter(chrome)
+                .flatMap(x=>[label(x),(x.textContent||'').trim(),x.getAttribute('data-user-id')])])
+              .filter(x=>x&&x.length<=300&&!/^(preferences?|mes preferences|my settings|my preferences|profil|profile|settings|compte|account|0)$/i.test(x.normalize('NFD').replace(/\p{M}/gu,'')));
+            const scopeControls=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id]')]
+              .filter(chrome).filter(e=>e.value&&(!e.matches('input[type=radio],input[type=checkbox]')||e.checked)).map(e=>[e.name,e.value]);
+            const current=selector=>[...document.querySelectorAll(selector)].filter(e=>chrome(e)&&visible(e)).map(label).filter(Boolean);
+            const summary=menus.flatMap(e=>[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2')].filter(chrome).map(label)).filter(Boolean);
+            const profile=[...current('#profile-selector'),...scopeControls.filter(([k])=>['newprofile','profiles_id'].includes(k)),
+              ...menus.flatMap(e=>[...e.querySelectorAll('.dropdown-item.active[href*="newprofile="],.profile-name')].filter(chrome).map(label)).filter(Boolean),...summary];
+            const entity=[...current('#global_entity_select,.entity-select,.entity-dropdown'),...scopeControls.filter(([k])=>k==='active_entity'),
+              ...summary.filter(s=>/\S\s+\/\s+\S/.test(s))];
+            if(!account.length||!profile.length||!entity.length)return '';
+            return JSON.stringify([JSON.stringify([controls,context]),JSON.stringify([account,profile,entity,scopeControls])]);
+          }
           return JSON.stringify([controls,context]);
         }
         """;
@@ -110,6 +132,19 @@ public sealed partial class BrowserService
             return links.length===1?links[0].searchParams.get('sort'):'';
           };
           const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12');
+          // GLPI search option 19 is the native ticket modification date. A
+          // caption, opening date (15), hidden cell or joined field is not proof.
+          const modificationColumns=columns.map((e,i)=>optionIds[i]==='19'&&e.getAttribute('data-nosort')!=='true'
+            &&(!e.dataset.itemtype||e.dataset.itemtype==='Ticket')?i:-1).filter(i=>i>=0);
+          const modified=row=>{
+            if(modificationColumns.length!==1||[...row.cells].some(c=>c.colSpan!==1||c.rowSpan!==1))return '';
+            const cell=row.cells[modificationColumns[0]];
+            if(!visible(cell)||cell.querySelector('table')||cell.dataset.searchoptId&&cell.dataset.searchoptId!=='19')return '';
+            const times=[...cell.querySelectorAll('time[datetime]')].filter(visible);
+            if(times.length>1)return '';
+            const value=times.length?times[0].dateTime.trim():cell.innerText.trim();
+            return /^\d{2,4}[-/]\d{2}[-/]\d{2,4}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/.test(value)?value:'';
+          };
           const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>visible(r)&&r.closest('table')===table&&!Array.from(r.cells).every(c=>c.localName==='th'));
           if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[]};}
           if(entries.length!==Math.min(size,total-start))return fail('pager');
@@ -146,7 +181,7 @@ public sealed partial class BrowserService
               result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
                 Location:datum(s=>/^(lieu|site|localisation|location)$/.test(s)),
                 Equipment:datum(s=>/^(equipements?|materiel|elements? associes?|associated items?|equipment)$/.test(s)),
-                Created:datum((_,field)=>field==='15')});
+                Created:datum((_,field)=>field==='15'),LastModifiedRaw:modified(row)});
           }
           if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
           return {Error:'',Total:total,Size:size,Rows:result};

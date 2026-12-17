@@ -75,8 +75,8 @@ internal static class RelaisActionChecks
             var started = await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.BalancedId });
             Require(started.GetProperty("started").GetBoolean() && started.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId, "The download must start and return at once.");
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            // The resident engine stopped before the first byte and stays stopped while the weights arrive.
-            Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisLocalModel.PackWrites == 1, "A download must stop the resident engine of the local model first.");
+            // The installer fixture is deliberately stalled before publication.
+            Require(RelaisLocalModel.Unloads == unloads && RelaisLocalModel.PackWrites == 0, "Downloading another model must leave the current engine available.");
             // The weights are still arriving and another operation is served.
             var install = (await f.Call("relais.agent.status")).GetProperty("install");
             Require(install.GetProperty("state").GetString() == "downloading" && install.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId

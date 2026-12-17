@@ -305,14 +305,19 @@ internal static partial class RelaisModelCatalog
         return new { files, available, required, enough = available >= required };
     }
 
-    internal static async Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null)
+    internal static async Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null,
+        Func<Action?, Task>? activate = null)
     {
         using var http = NewDownloadClient();
         var model = Get(modelId);
-        await InstallFileAsync(packRoot, model, StorageDirectory(packRoot, model, writing: true), http, ct, received).ConfigureAwait(false);
+        await InstallFileAsync(packRoot, model, StorageDirectory(packRoot, model, writing: true), http, ct, received, activate).ConfigureAwait(false);
     }
 
-    internal static async Task InstallFileAsync(string packRoot, RelaisModelFile model, string directory, HttpClient http, CancellationToken ct, IProgress<long>? received = null)
+    // Only the final replacement and selection need the desktop engine. The file lease
+    // remains held from initial verification until activation finishes. A null action
+    // indicates an already verified installation that may still need to be selected.
+    internal static async Task InstallFileAsync(string packRoot, RelaisModelFile model, string directory, HttpClient http, CancellationToken ct,
+        IProgress<long>? received = null, Func<Action?, Task>? activate = null)
     {
         ct.ThrowIfCancellationRequested();
         if (!File.Exists(ExecutablePath(packRoot))) throw new InvalidOperationException("Installez le moteur llama.cpp du pack Relais avant les poids.");
@@ -324,9 +329,17 @@ internal static partial class RelaisModelCatalog
             var existing = Path.Combine(directory, part.FileName);
             if (File.Exists(existing) && await MatchesAsync(existing, part, ct).ConfigureAwait(false)) verified.Add(part.FileName);
         }
-        if (verified.Count == model.Files.Count) { received?.Report(model.DownloadBytes); return; }
-        foreach (var bundled in BundledWeightsDirectories(packRoot, model).Where(folder => !string.Equals(folder, directory, StringComparison.OrdinalIgnoreCase)))
-            if (await CompleteDirectoryAsync(bundled, model, ct).ConfigureAwait(false)) { received?.Report(model.DownloadBytes); return; }
+        var installed = verified.Count == model.Files.Count;
+        if (!installed)
+            foreach (var bundled in BundledWeightsDirectories(packRoot, model).Where(folder => !string.Equals(folder, directory, StringComparison.OrdinalIgnoreCase)))
+                if (await CompleteDirectoryAsync(bundled, model, ct).ConfigureAwait(false)) { installed = true; break; }
+        if (installed)
+        {
+            received?.Report(model.DownloadBytes);
+            ct.ThrowIfCancellationRequested();
+            if (activate is not null) await activate(null).ConfigureAwait(false);
+            return;
+        }
         var remaining = model.Files.Where(part => !verified.Contains(part.FileName))
             .Sum(part => Math.Max(0, part.Bytes - PartialBytes(Path.Combine(directory, part.FileName) + ".partial", part.Bytes)));
         if (new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace < remaining)
@@ -345,8 +358,14 @@ internal static partial class RelaisModelCatalog
             completed += part.Bytes;
         }
         ct.ThrowIfCancellationRequested();
-        // The entry file is published last, after all companion files passed their complete SHA-256 checks.
-        foreach (var (partial, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(partial, destination);
+        void ReplaceVerifiedFiles()
+        {
+            ct.ThrowIfCancellationRequested();
+            // The entry file is published last. Do not cancel between the parts of a model.
+            foreach (var (partial, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(partial, destination);
+        }
+        if (activate is null) ReplaceVerifiedFiles();
+        else await activate(ReplaceVerifiedFiles).ConfigureAwait(false);
     }
 
     private sealed class BytesProgress(Action<long> report) : IProgress<long> { public void Report(long value) => report(value); }
@@ -454,7 +473,7 @@ internal static partial class RelaisModelCatalog
         const long chunk = 256L * 1024 * 1024;
         var end = segmented ? Math.Min(model.Bytes, offset + chunk) - 1 : model.Bytes - 1;
         using var request = new HttpRequestMessage(HttpMethod.Get, model.DownloadUrl);
-        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/5.9.8");
+        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/5.9.9");
         request.Headers.AcceptEncoding.ParseAdd("identity");
         if (segmented || offset > 0) request.Headers.Range = new RangeHeaderValue(offset, segmented ? end : null);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);

@@ -58,6 +58,7 @@ public static class LocalDatabaseMaintenance
     {
         AdministrationCapabilities.Require(); path = TicketLibraryStore.ValidateDatabasePath(path);
         await using var db = new SqliteConnection(Connection(path)); await db.OpenAsync(ct);
+        TicketLibraryStore.Execute(db, null, "PRAGMA secure_delete=ON");
         using var transaction = db.BeginTransaction(deferred: false);
         if (await Fingerprint(db, transaction, ct) != expected.Fingerprint) throw new InvalidOperationException("La base locale a changé depuis l’aperçu. Actualisez le bilan avant de confirmer.");
         var folder = Path.Combine(Path.GetDirectoryName(path)!, "Backups"); Directory.CreateDirectory(folder);
@@ -91,6 +92,8 @@ public static class LocalDatabaseMaintenance
             ct.ThrowIfCancellationRequested(); await using var command = db.CreateCommand(); command.Transaction = transaction;
             command.CommandText = "DELETE FROM \"" + name.Replace("\"", "\"\"") + "\""; await command.ExecuteNonQueryAsync(ct);
         }
+        if (tables.Contains("ticket_library_relais_observed"))
+            TicketLibraryStore.RebuildRelaisObservedIndex(db, transaction);
         if (expected.IncludeTeam)
         {
             await using var metadata = db.CreateCommand(); metadata.Transaction = transaction;

@@ -201,7 +201,7 @@ public sealed partial class BrowserService
             throw new InvalidOperationException("Ce module ne figure pas dans le menu GLPI du profil actif.");
         var url = ObjectListUrl(settings.PortalUrl, key);
         var context = await ObjectSessionAsync(settings, ct);
-        var page = await context.NewPageAsync();
+        var page = await NewWorkPageAsync(context, ct);
         OwnTicketPage(page);
         try { return await ReadNativeObjectPageAsync(page, url, key, offset, false, settings, ct); }
         catch (PlaywrightException) { throw new InvalidOperationException("GLPI ne confirme pas la liste et les droits de ce module."); }
@@ -214,7 +214,7 @@ public sealed partial class BrowserService
         var baseUrl = ObjectListUrl(settings.PortalUrl, key);
         var installation = ObjectIdentity.Installation(settings.PortalUrl);
         var context = await ObjectSessionAsync(settings, ct).ConfigureAwait(false);
-        var page = await context.NewPageAsync().ConfigureAwait(false);
+        var page = await NewWorkPageAsync(context, ct).ConfigureAwait(false);
         OwnTicketPage(page);
         Task<GlpiObjectListPage> ReadPage(int start) => ReadNativeObjectPageAsync(page, baseUrl, key, start, includeFields, settings, ct);
         IPage? detail = null;
@@ -239,7 +239,7 @@ public sealed partial class BrowserService
                 {
                     if (detail is null)
                     {
-                        detail = await context.NewPageAsync().ConfigureAwait(false);
+                        detail = await NewWorkPageAsync(context, ct).ConfigureAwait(false);
                         OwnTicketPage(detail);
                     }
                     foreach (var row in part.Rows)

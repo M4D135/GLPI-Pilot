@@ -9,15 +9,17 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct)
     {
         if (turn.User || string.IsNullOrWhiteSpace(words)) return [];
+        var learned = await FindObservedRelaisAsync(turn, words, ct);
+        if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
-        if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return [];
+        if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return learned;
         var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct).ConfigureAwait(false);
         var index = await TicketLibrary.ReadSearchableIndexAsync(source, scope, ct).ConfigureAwait(false);
         if (index.RunId.Length == 0 || index.Indexed == 0 || index.Scope != scope || index.Installation != turn.Chat.Installation)
         {
             turn.Trace("index", "Aucun index de titres utilisable pour cette session. Recherche directe dans GLPI.");
-            return [];
+            return learned;
         }
         var lexical = await TicketLibrary.SearchTicketIndexAsync(index.RunId, scope, words, 40, ct: ct).ConfigureAwait(false);
         var semantic = turn.Vector is null ? [] : (await TicketLibrary.SearchTicketIndexMeaningAsync(index.RunId, scope, turn.Vector, 40, ct).ConfigureAwait(false)).Items;
@@ -29,12 +31,12 @@ public sealed partial class PilotApplication
         turn.Trace("index", "Recherche dans " + index.Indexed.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))
             + " titres indexés" + (index.Complete ? " · collecte complète pour le filtre choisi" : " · index partiel")
             + " : " + byKey.Count + " pistes. Les détails seront vérifiés dans GLPI.");
-        return ranking.Where(byKey.ContainsKey).Select(key => byKey[key]).Take(40).ToList();
+        return learned.Take(20).Concat(ranking.Where(byKey.ContainsKey).Select(key => byKey[key])).Concat(learned.Skip(20)).DistinctBy(hit => hit.Key).Take(60).ToList();
     }
 
     private static IReadOnlyList<RelaisAgentMove> RelaisIncidentSearches(RelaisIncidentIntent.Request request)
     {
-        if (request.StatusCodes.Count == 0) return [new("search", Text: request.Text)];
+        if (request.StatusCodes.Count == 0) return [new("search", Text: request.Text, StatusGroup: "closed"), new("search", Text: request.Text)];
         if (request.StatusCodes.SequenceEqual(new[] { 1, 2, 3, 4 })) return [new("search", Text: request.Text, StatusGroup: "active")];
         if (request.StatusCodes.SequenceEqual(new[] { 5, 6 })) return [new("search", Text: request.Text, StatusGroup: "closed")];
         return request.StatusCodes.Select(status => new RelaisAgentMove("search", Text: request.Text, StatusCode: status)).ToList();
@@ -67,6 +69,7 @@ public sealed partial class PilotApplication
                     trace("search", "Recherche d’incidents GLPI · " + DescribeRelaisQuery(query));
                     var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
+                    await ObserveRelaisPageAsync(chat, page, ct);
                     foreach (var hit in page.Rows) direct.TryAdd(hit.Id, hit);
                 }
                 catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
@@ -88,7 +91,7 @@ public sealed partial class PilotApplication
                 if (found.Count >= (request.OneExample ? 1 : 5) || RelaisTurnFacts.Exhausted) break;
                 try
                 {
-                    var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
+                    var detail = await ReadAndIndexRelaisAsync(chat, hit.Id, ct);
                     BindRelaisScope(chat, detail.Scope);
                     var observed = TicketLibraryResolutionService.RelaisContentWords(hit.Title + " " + detail.Problem);
                     if (keys.Count == 0 || !keys.IsSubsetOf(observed)) continue;
@@ -120,7 +123,7 @@ public sealed partial class PilotApplication
                         BindRelaisScope(chat, page.Scope);
                         var hit = page.Rows.FirstOrDefault(row => row.Id == candidate.Ticket.Id);
                         if (hit is null) continue;
-                        var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
+                        var detail = await ReadAndIndexRelaisAsync(chat, hit.Id, ct);
                         BindRelaisScope(chat, detail.Scope);
                         string Held(string section) => section == "Titre du ticket" ? hit.Title : section == RelaisIncidentIntent.SolutionSection
                             ? string.Join('\n', detail.Evidence.Where(e => e.IsSolution).Select(e => e.Text)) : detail.Problem;

@@ -315,9 +315,7 @@ public sealed partial class BrowserService
                 catch (PlaywrightException)
                 { Report(new("session", "restore-unconfirmed", "Le filtre affiché n’est pas encore lisible ; il sera observé dans la page dédiée avant la collecte.")); }
             }
-            var pending = _context.NewPageAsync();
-            try { page = await pending.WaitAsync(ct); }
-            catch (OperationCanceledException) { _ = CloseLateTicketPageAsync(pending); throw; }
+            page = await NewWorkPageAsync(_context, ct);
             OwnTicketPage(page);
             activity = new(page, source, settings.ListTimeoutSeconds, Report);
             await NavigateLibraryListAsync(page, source.AbsoluteUri, "open-list", activity, ct);
@@ -682,9 +680,7 @@ public sealed partial class BrowserService
                   || Regex.IsMatch(pair.Key, @"\A(?:is_deleted|as_map|browse|savedsearches_id|start|list_limit|glpilist_limit|sort(?:\[\d+\])?|order(?:\[\d+\])?)\z", RegexOptions.CultureInvariant)
                   || pair.Key == "reset" && pair.Value == "reset")))
                 return Unconfirmed("Le filtre précédent contient des paramètres non reconnus ; la restauration n’a pas été envoyée.");
-            var pending = _context.NewPageAsync();
-            try { restorePage = await pending.WaitAsync(restoreToken); }
-            catch (OperationCanceledException) { _ = CloseLateTicketPageAsync(pending); throw; }
+            restorePage = await NewWorkPageAsync(_context, restoreToken);
             OwnTicketPage(restorePage);
             activity = new(restorePage, source, settings.ListTimeoutSeconds, report);
             activity.BeginPhase("restore");

@@ -10,29 +10,40 @@ namespace GlpiPilot.Core;
 // installé par l’utilisateur (chemin différent) n’est jamais énuméré ni réduit.
 internal static class BrowserWindowFallback
 {
-    private const int SW_RESTORE = 9, SW_MINIMIZE = 6;
+    private const int SW_RESTORE = 9, SW_SHOWMINNOACTIVE = 7;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     public static bool TrySetWindow(string expectedTitle, bool restore)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(expectedTitle)) return false;
         var root = BrowserChannels.BundledFirefoxDirectory();
         if (root is null) return false;
-        var touched = false;
+        bool IsBundledWindow(IntPtr handle)
+        {
+            var executable = WindowExecutablePath(handle);
+            return executable != null &&
+                (executable.Equals(Path.Combine(root, "firefox", "firefox.exe"), StringComparison.OrdinalIgnoreCase)
+                || executable.Equals(Path.Combine(root, "firefox.exe"), StringComparison.OrdinalIgnoreCase));
+        }
+        bool Matches(IntPtr handle)
+        {
+            if (!Native.IsWindowVisible(handle) || !IsBundledWindow(handle)) return false;
+            var caption = Caption(handle);
+            return caption.Equals(expectedTitle, StringComparison.Ordinal)
+                || caption.StartsWith(expectedTitle + " — ", StringComparison.Ordinal)
+                || caption.StartsWith(expectedTitle + " - ", StringComparison.Ordinal);
+        }
+        IntPtr match = IntPtr.Zero;
         foreach (var handle in TopLevelWindows())
         {
-            if (!Native.IsWindowVisible(handle)) continue;
-            var executable = WindowExecutablePath(handle);
-            if (executable is null) continue;
-            if (!executable.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            // Sans titre attendu, on ne réduit rien : mieux vaut une fenêtre visible qu'une fenêtre perdue.
-            if (string.IsNullOrWhiteSpace(expectedTitle)) return false;
-            var caption = Caption(handle);
-            if (caption.Length == 0) continue;
-            if (!caption.Contains(expectedTitle, StringComparison.OrdinalIgnoreCase)) continue;
-            touched |= Native.ShowWindow(handle, restore ? SW_RESTORE : SW_MINIMIZE);
+            if (!Matches(handle)) continue;
+            // Une deuxième correspondance rend le ciblage ambigu, notamment pendant le SSO.
+            if (match != IntPtr.Zero) return false;
+            match = handle;
         }
-        return touched;
+        if (match == IntPtr.Zero || !Matches(match)) return false;
+        if (!restore && Native.IsIconic(match)) return true;
+        return Native.ShowWindow(match, restore ? SW_RESTORE : SW_SHOWMINNOACTIVE);
     }
 
     private static IEnumerable<IntPtr> TopLevelWindows()
@@ -73,6 +84,7 @@ internal static class BrowserWindowFallback
 
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int command);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
         [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);

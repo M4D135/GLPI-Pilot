@@ -1,4 +1,4 @@
-import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
+import { el, button, confirm as confirmAction, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
 import { openPilot, pilotIntent } from './relais-pilot.js';
 import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
@@ -265,7 +265,7 @@ async function run(request, reply) {
   const summary = el('summary', { text: 'Traitement de la demande' });
   const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches }, summary, components.node);
   const componentNodes = (pending = false) => {
-    if (!pending && components.searchOnly()) { summary.textContent = 'Recherche sans modèle'; technical.dataset.searchOnly = 'true'; technical.open = true; }
+    if (!pending && components.searchOnly()) { summary.textContent = 'Rédaction indisponible'; technical.dataset.searchOnly = 'true'; technical.open = true; }
     return pending || !components.node.hidden ? [technical] : [];
   };
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
@@ -295,6 +295,23 @@ async function run(request, reply) {
   chat.pending = { controller, requestId, reply, step, clock, show, early, components, recall, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
   activity('Recherche en cours');
+  function draftingFailed(result) {
+    if (!result?.draftIssue) return false;
+    reply.node.classList.add('is-error');
+    const receipt = liveReceipt(result);
+    reply.bubble.replaceChildren(...componentNodes(),
+      el('strong', { text: 'Rédaction indisponible' }),
+      el('p', { class: 'assistant-error', text: result.draftIssue }),
+      ...(receipt ? [receipt] : []),
+      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]));
+    return true;
+  }
+  function modelLabel(result) {
+    if (!result?.modelDraft) return [];
+    return [el('p', { class: 'assistant-label', text: result.modelExplanation
+      ? 'Synthèse du modèle local · OpenCode et KBZA · à vérifier dans les sources'
+      : 'Réponse du modèle local · OpenCode et KBZA' })];
+  }
   const unwatch = watchQuestion(api, chat.pending);
   env.page?.paint();
   // A message taken for a word to the memory may be asked as it is.
@@ -328,6 +345,7 @@ async function run(request, reply) {
       if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
       // What speaks to the memory is neither a question nor a part of the exchange.
       components.finish(result.components);
+      if (draftingFailed(result)) return;
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
@@ -354,7 +372,7 @@ async function run(request, reply) {
           local.unshift(check.node);
         } else if (check) local.push(check.node);
       }
-      reply.bubble.replaceChildren(...componentNodes(), ...failedNote(result.notice), ...failedNote(result.historyNotice), ...local, ...generationNote(result),
+      reply.bubble.replaceChildren(...componentNodes(), ...(result.modelDraft ? [] : failedNote(result.notice)), ...failedNote(result.historyNotice), ...modelLabel(result), ...local, ...generationNote(result),
         ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
@@ -368,6 +386,7 @@ async function run(request, reply) {
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
         components.finish(answer.components);
+        if (draftingFailed(answer)) return;
         if (answer.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(answer, place('live'), ask)); return; }
         chat.livePermissions = { ...request.permissions, recall: recall && !request.omitMemory };
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
@@ -375,7 +394,7 @@ async function run(request, reply) {
       }
       if (!env.user && answer && documentsEnabled() && !request.only) recordGuideUse(answer, request.text);
       if (!env.user && answer?.timing) answer.localTiming = recordTiming(agent, answer.timing);
-      reply.bubble.replaceChildren(...(answer ? componentNodes() : []), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
+      reply.bubble.replaceChildren(...(answer ? componentNodes() : []), ...(answer?.modelDraft ? [] : failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label)), ...failedNote(answer?.historyNotice), ...modelLabel(answer), ...liveReply(answer, action, request, reply), ...generationNote(answer),
         ...[memory.learning?.(answer?.learning, place('live')), judged(answer ?? action)].filter(Boolean));
     }
   } catch (error) {
@@ -763,13 +782,29 @@ function liveReceipt(answer) {
     1: 'nouveaux', 2: 'attribués', 3: 'planifiés', 4: 'en attente', 5: 'résolus', 6: 'clos' };
   const filters = Array.isArray(x.filters) ? x.filters : [];
   const scope = [...new Set(filters.map(f => statuses[f.status]).filter(Boolean))].join(' / ');
-  const detail = [activity, scope, consulted || solutions || sheets ? plural(solutions, 'solution GLPI citée', 'solutions GLPI citées') : '',
+  const coverage = [];
+  if (Number.isSafeInteger(x.closedRead) && Number.isSafeInteger(x.activeRead) && x.read) {
+    const group = (name, read, fixed) => name + ' · ' + formatNumber(read) + (read === 1 ? ' fiche relue' : ' fiches relues')
+      + ', ' + formatNumber(fixed) + ' avec solution';
+    if (x.closedRead || filters.some(f => ['all', 'closed', '5', '6'].includes(f.status)))
+      coverage.push(group('Résolus et clos', x.closedRead, x.closedWithSolution));
+    if (x.activeRead || filters.some(f => ['all', 'active', '1', '2', '3', '4'].includes(f.status)))
+      coverage.push(group('Actifs', x.activeRead, x.activeWithSolution));
+    const other = x.read - x.activeRead - x.closedRead;
+    if (other > 0) coverage.push('Statut non confirmé · ' + formatNumber(other));
+  }
+  if (x.knowledgeMatch) coverage.unshift('Résolution retrouvée par KBZA et vérifiée dans GLPI');
+  if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
+  const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? plural(solutions, 'solution GLPI citée', 'solutions GLPI citées') : '',
     sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
   const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
     x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
     x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', 'Durée ' + elapsed(x.elapsedMs)].filter(Boolean);
+  if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé sur ce poste', 'titres indexés sur ce poste'));
+  if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée sur ce poste', 'fiches indexées sur ce poste'));
+  if (x.observedIndexFailed) info.push('Index local indisponible pour cette recherche. Les lectures GLPI restent utilisables.');
   if (filters.length) {
-    info.push('Recherche côté GLPI dans les entités autorisées, indépendamment du tableau chargé');
+    info.push('Recherche directe GLPI dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Une solution présente dans une fiche peut ne pas répondre à la question');
     for (const f of filters) {
       const field = f.field === 'title' ? 'Titre' : f.field === 'description' ? 'Description' : 'Filtre';
       info.push(field + ' (' + (statuses[f.status] || 'statut ciblé') + ') · ' +
@@ -783,7 +818,7 @@ function liveReceipt(answer) {
       (statuses[t.status] || 'statuts filtrés') + ' · ' + (t.complete ? 'complet pour ses filtres' : 'partiel') +
       ' · ' + formatNumber(t.embedded) + ' titres avec vecteur');
   }
-  return el('details', { class: 'assistant-meta' }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
+  return el('details', { class: 'assistant-meta', open: !!x.incomplete || !!answer.draftIssue }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
 }
 
 function liveReply(answer, action, request, reply) {
@@ -1041,6 +1076,18 @@ export async function renderRelais(ctx) {
   useMemory.addEventListener('change', () => { savePreference('memory', useMemory.checked ? 'on' : 'off'); paint(); });
   learnMemory.addEventListener('change', () => savePreference('learning', learnMemory.checked ? 'on' : 'off'));
   keepHistory.addEventListener('change', () => { savePreference('history', keepHistory.checked ? 'on' : 'off'); paint(); });
+  const indexStatus = el('span', { class: 'help', role: 'status' });
+  const forgetIndex = user ? null : button('Effacer l’index du chat', async () => {
+    if ((!!chat.pending || chat.sending) || !await confirmAction('Effacer l’index local de cette session GLPI ?',
+      'Les titres et fiches indexés automatiquement pour ce compte et ces entités seront effacés sur ce poste. La bibliothèque, les conversations et les souvenirs KBZA sont gérés séparément.', 'Effacer')) return;
+    if (signal.aborted || (!!chat.pending || chat.sending)) return;
+    forgetIndex.disabled = true;
+    try {
+      const result = await api.call('relais.observed.forget', { confirmed: true }, { signal });
+      indexStatus.textContent = 'Index du chat effacé · ' + formatNumber(result.count) + ' entrée(s) supprimée(s).';
+    } catch (error) { indexStatus.textContent = error.message || 'Impossible d’effacer cet index.'; }
+    finally { forgetIndex.disabled = (!!chat.pending || chat.sending); }
+  });
   const preferences = el('details', { class: 'assistant-conversation-preferences' },
     el('summary', { text: 'Modèle, réflexion et mémoire' }),
     el('p', { class: 'help', text: user ? 'Le modèle disponible dépend de la configuration de ce poste.'
@@ -1050,6 +1097,7 @@ export async function renderRelais(ctx) {
     el('label', {}, useMemory, ' Autoriser le rappel KBZA pour l’IA conversationnelle'),
     el('label', {}, keepHistory, ' Conserver mes conversations pour les retrouver et les continuer'),
     el('label', {}, learnMemory, ' Apprendre de mes conversations'),
+    user ? null : el('div', {}, el('p', { class: 'help', text: 'En direct, avec rappel, conservation et apprentissage, le chat indexe les titres et les fiches consultés sur ce poste. Pour effacer cet index, connectez-vous au même périmètre GLPI.' }), forgetIndex, indexStatus),
     el('p', { class: 'help', text: 'Vous pouvez conserver les échanges sans en extraire de nouveaux souvenirs. Si la conservation est désactivée, les nouveaux échanges ne sont pas enregistrés ni appris.' }),
     el('p', { class: 'help', text: 'Les réponses proposées sont conservées comme propositions. Une résolution n’est retenue comme confirmée que si son résultat est établi. Les souvenirs peuvent être consultés, corrigés et oubliés.' }));
   const documentSwitch = user ? null : el('input', { type: 'checkbox', checked: documentsEnabled() });
@@ -1230,6 +1278,7 @@ export async function renderRelais(ctx) {
     const noModel = !recallEnabled();
     generation.update({ disabled: busy || noModel });
     useMemory.disabled = keepHistory.disabled = busy;
+    if (forgetIndex) forgetIndex.disabled = busy;
     learnMemory.disabled = busy || !keepHistory.checked;
     learnMemory.checked = learns();
     if (oneShot) oneShot.disabled = busy;

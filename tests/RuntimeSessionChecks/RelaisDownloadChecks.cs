@@ -32,7 +32,7 @@ internal static class RelaisDownloadChecks
             await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.DistilledId });
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var status = await f.Call("relais.agent.status");
-            Require(status.GetProperty("vectors").GetProperty("paused").GetBoolean(), "Indexing must pause while the installer owns the engine.");
+            Require(!status.GetProperty("vectors").GetProperty("paused").GetBoolean() && RelaisLocalModel.PackWrites == 0, "Network preparation must leave BGE available.");
             var current = status.GetProperty("install");
             Require(current.GetProperty("state").GetString() == "downloading" && current.GetProperty("received").GetInt64() == 0
                 && current.GetProperty("message").GetString()!.Contains("Vérification", StringComparison.Ordinal),

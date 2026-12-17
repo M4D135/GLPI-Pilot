@@ -62,9 +62,9 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         var uri = await EnsureBrowserContextAsync(settings, cancellationToken, background);
         var context = _context ?? throw new InvalidOperationException("Le navigateur piloté n’est pas disponible.");
-        var page = _freshCollectionPageRequired ? await NewCollectionPageAsync(context)
+        var page = _freshCollectionPageRequired ? await NewCollectionPageAsync(context, cancellationToken)
             : ActivePage ?? context.Pages.FirstOrDefault(p => CanUseCollectionPage(p) && TargetUrlPolicy.SamePage(p.Url, _targetUrl))
-            ?? context.Pages.FirstOrDefault(CanUseCollectionPage) ?? await NewCollectionPageAsync(context);
+            ?? context.Pages.FirstOrDefault(CanUseCollectionPage) ?? await NewCollectionPageAsync(context, cancellationToken);
         _freshCollectionPageRequired = false;
         SetActivePage(page);
         if (BackgroundMode) await SetPageWindowAsync(page, false, cancellationToken);
@@ -132,6 +132,10 @@ public sealed partial class BrowserService : IAsyncDisposable
                     {
                         Headless = false,
                         AcceptDownloads = true,
+                        FirefoxUserPrefs = background ? new Dictionary<string, object>
+                        {
+                            ["browser.tabs.loadInBackground"] = true
+                        } : null,
                         ViewportSize = ViewportSize.NoViewport,
                         Timeout = 45000
                     });
@@ -147,12 +151,13 @@ public sealed partial class BrowserService : IAsyncDisposable
                         AcceptDownloads = true,
                         ViewportSize = ViewportSize.NoViewport,
                         Timeout = 45000,
-                        Args = background ? new[] { "--window-size=1280,900" } : new[] { "--start-maximized" }
+                        Args = background ? new[] { "--start-minimized", "--window-size=1280,900" } : new[] { "--start-maximized" }
                     });
                 }
                 _channel = settings.BrowserChannel;
                 _profileInstallation = installation;
                 _presentationWarningLogged = false;
+                _inactiveTargetWarningLogged = false;
                 ConfigureContext(_context);
                 // Minimize the dedicated window while the short launch guard is held.
                 // Other windows are handled after it has been released.

@@ -26,6 +26,8 @@ public sealed partial class PilotApplication
         public string Title { get; init; } = "";
         public string NativeStatus { get; init; } = "";
         public string NativeDate { get; init; } = "";
+        // Exact body of one visible follow-up, distinct from a verified GLPI solution.
+        public string Intervention { get; init; } = "";
         public bool TitleFromDetail { get; init; }
         public string Problem { get; init; } = "";
         /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
@@ -194,6 +196,65 @@ public sealed partial class PilotApplication
         }
     }
 
+    // A request to grant access and a failure of an existing service can name
+    // the same product. Compare the reported symptoms, not the remedy applied.
+    private sealed class RelaisIncidentFocus
+    {
+        private static readonly Regex AccessRequest = new(
+            @"\b(?:(?:demand\w*|donn\w*|accord\w*|attribu\w*|ajout\w*|cre\w*|ouvrir|ouverture|activ\w*|besoin|obtenir|fournir|mise en place)\b.{0,42}\b(?:droits?|acces|comptes?|habilitations?|autorisations?|permissions?)|(?:nouveaux?|nouvel|nouvelle|premier) (?:arrivants?|utilisateurs?|comptes?|acces|habilitation)|habiliter|habilitation)\b", RegexOptions.CultureInvariant);
+        private static readonly Regex Failure = new(
+            @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
+        private static readonly Regex SignIn = new(
+            @"\b(?:(?:de|re)?connexions?|(?:de|re)?connect\w*|authentifi\w*|login|ouverture de session|identifiants?|mot de passe|acces (?:impossible|refuse\w*|bloque\w*)|plus (?:d )?acces|acceder)\b", RegexOptions.CultureInvariant);
+        private readonly bool _signIn;
+        internal bool Incident { get; }
+        internal RelaisIncidentFocus(string question, bool incident)
+        {
+            var text = DashboardService.Normalize(question);
+            _signIn = SignIn.IsMatch(text);
+            Incident = (incident || Failure.IsMatch(text) || Regex.IsMatch(text,
+                @"\b(?:resolutions?|solutions?|resoudre|corriger|reparer|resolu|regle|depanner|precedents?|remedier|correctifs?)\b",
+                RegexOptions.CultureInvariant)) && !GrantOnly(text);
+        }
+        private static bool GrantOnly(string text) => AccessRequest.IsMatch(text) && !Failure.IsMatch(text);
+        internal bool Unrelated(string title, string problem) =>
+            Incident && GrantOnly(DashboardService.Normalize(title + " " + problem));
+        internal bool Unrelated(string title, RelaisLiveDetail detail) =>
+            Unrelated(title, detail.Problem) || Incident && !Failure.IsMatch(DashboardService.Normalize(title + " " + detail.Problem))
+                && detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" && e.Visibility != "Privée" &&
+                    Unrelated(title, e.Body));
+        internal int Symptom(string report)
+        {
+            if (!Incident) return 0;
+            var text = DashboardService.Normalize(report);
+            if (GrantOnly(text)) return -1;
+            var failure = Failure.IsMatch(text);
+            if (_signIn && SignIn.IsMatch(text)) return failure ? 3 : 2;
+            return failure ? 1 : 0;
+        }
+
+        // A task or follow-up can document an attempt, never confer solution status.
+        // Keep its single original block for the date, visibility and citation anchor.
+        internal static RelaisLiveEvidence? FollowUp(RelaisLiveDetail detail)
+        {
+            if (detail.Reserve.Length > 0 || detail.Evidence.Any(e => e.Reserve.Length > 0)) return null;
+            foreach (var item in detail.Evidence)
+            {
+                if (item.Event is not ("Suivi" or "Tâche") || item.Visibility == "Privée" || item.Body.Length == 0) continue;
+                var text = DashboardService.Normalize(item.Body);
+                if (item.Body.Contains('?') || Regex.IsMatch(text,
+                    @"\b(?:si|pourrait|devrait|prevu\w*|a tester|a faire|a confirmer|a prevoir|en attente|merci de|sans succes|ne fonctionne (?:pas|plus)|non (?:effectue|resolu|fait)|pas (?:encore )?(?:effectue|resolu|fait))\b")) continue;
+                if (RelaisAttribution.RecordedOperation(item.Body) || RelaisAttribution.RecordedOutcome(item.Body) ||
+                    Regex.IsMatch(text, @"\b(?:(?:correctif|patch|mise a jour|correction|reinitialisation|reinstallation|reconfiguration|redemarrage) (?:a ete )?(?:appliqu|install|effectu|realis|fait)e?s?"
+                        + @"|(?:application|installation|mise en place) (?:du|d un) (?:correctif|patch)|(?:ai|avons|a) (?:applique|installe) (?:le|un) (?:patch|correctif)"
+                        + @"|(?:connexion|acces|service|fonctionnement|authentification|test) (?:est |a ete )?(?:retabli\w*|confirme\w*|fonctionnel\w*|valide\w*|ok)"
+                        + @"|(?:confirme|confirment) (?:le bon fonctionnement|(?:que )?(?:ca |cela |tout )?(?:fonctionne|marche)))\b"))
+                    return item;
+            }
+            return null;
+        }
+    }
+
     /// <summary>What GLPI and the kept tickets hold about a question, at most three pieces. What this workstation keeps is read only as far
     /// as the session still sees it in GLPI.</summary>
     private async Task<List<RelaisPiece>> SearchRelaisPiecesAsync(RelaisTurn turn, CancellationToken ct, bool liveFirst = false)
@@ -240,8 +301,40 @@ public sealed partial class PilotApplication
         liveFirst |= !user && !RelaisDocumentsOnly(DashboardService.Normalize(turn.Question));
         var requested = RelaisAttribution.ReferencedIds(original);
         if (requested.Count == 0) requested = RelaisAttribution.ReferencedIds(turn.ScopedQuestion);
+        var incident = !user && !turn.Listing ? RelaisIncidentSubject(original, chat.Thread) : "";
+        var intent = new RelaisIncidentFocus(user || turn.Listing ? "" : original, incident.Length > 0);
+        bool Unrelated(string id, string title, string problem) => !requested.Contains(id) && intent.Unrelated(title, problem);
+        pieces.RemoveAll(piece => Unrelated(piece.Source.TicketId, piece.Title, piece.Problem));
         var onlyRequested = !user && requested.Count > 0 && (RelaisAttribution.Choose(original, [], []).Exclusive
             || RelaisAttribution.Choose(turn.ScopedQuestion, [], []).Exclusive);
+        // A revalidated resolution can answer a repeat incident without a new global
+        // search. Never short-circuit a specific filter, an explicit refresh or a failed attempt.
+        if (intent.Incident && !user && !filtered && !turn.Listing && !reading.Failed && !turn.Asked.Failed &&
+            requested.Count == 0 && Observation is not null && !Regex.IsMatch(DashboardService.Normalize(original),
+                @"\b(?:actualise|recherche a nouveau|nouveaux|recents|derniers|aujourd hui|tous les tickets|en direct)\b"))
+        {
+            var match = new RelaisTitleFocus(original, new[] { incident, turn.Question, reading.Subject });
+            if (match.Anchored)
+            {
+                foreach (var (detail, passage) in RelaisKbzaSolutions)
+                {
+                    if (detail.Hit is not { } hit || Known(RelaisTicketKey(hit.Id, hit.Url)) || detail.Reserve.Length > 0 ||
+                        LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is not (5 or 6) ||
+                        !match.Evaluate(hit.Title + " " + detail.Problem).Complete || intent.Symptom(hit.Title + " " + detail.Problem) <= 0 ||
+                        intent.Unrelated(hit.Title, detail) || RelaisAdministrativeClosure.Only(passage) ||
+                        !detail.Evidence.Any(e => e.IsSolution && e.PublicSolution && e.Reserve.Length == 0 && e.Text == passage)) continue;
+                    BindRelaisScope(chat, detail.Scope);
+                    var recalledPiece = RelaisTicketPiece(chat, detail, hit.Title, passage, "Solution GLPI retrouvée par KBZA · #" + detail.Id)
+                        with { NativeStatus = hit.Status, NativeDate = hit.Created };
+                    var selected = await RankRelaisCandidatesAsync(turn.Talk, original, new[] { recalledPiece }, item => item.Text, ct);
+                    if (selected.Length == 0) continue;
+                    chat.CompletedReads.Add(hit.Id);
+                    RelaisTurnFacts.Current?.KnowledgeMatch();
+                    turn.Trace("memory", "Résolution retrouvée par KBZA, accès et contenu vérifiés dans GLPI.");
+                    return selected.ToList();
+                }
+            }
+        }
         if (!user && liveFirst) await ReadTitlesAsync();
         if (!filtered && !onlyRequested && pieces.Count < RelaisThresholds.Tickets && !RelaisTurnFacts.Exhausted) await Try(ReadKeptAsync);
         // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
@@ -285,13 +378,15 @@ public sealed partial class PilotApplication
                 members.Select(m => RelaisAttributionItem.Of(m.View, user)).ToList(), turn.Talk.Recall);
             var sources = choice.Evidence.Concat(choice.Nearby).Distinct().Select(index => members[index])
                 .Select(m => TicketLibraryRelaisAssistant.Source(m.View, m.Group, user));
-            await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key)), async source =>
+            await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key) &&
+                !((turn.Asked.Failed || reading.Failed) && chat.CompletedReads.Contains(s.Ticket.Id))), async source =>
             {
                 if (turn.Refused) return false;
                 var retained = false;
                 await Try(async () =>
                 {
                     if (await CorroborateRelaisAsync(chat, source, ct) is not { } seen) return;
+                    if (!requested.Contains(seen.Detail.Id) && intent.Unrelated(seen.Title, seen.Detail)) return;
                     pieces.Add(RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id, turn.Ranking.Closeness(source.Key)) with { Precise = cases[source.Group].Precise });
                     retained = true;
                 });
@@ -302,11 +397,11 @@ public sealed partial class PilotApplication
         async Task ReadTitlesAsync()
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(original).ToHashSet(StringComparer.Ordinal);
-            var incident = RelaisIncidentSubject(original, chat.Thread);
             var focus = new RelaisTitleFocus(original, new[] { incident, turn.Question, reading.Subject, reading.Search }.Concat(turn.Talk.Recall?.Widened ?? []));
             var terms = focus.Terms;
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
             var indexed = new HashSet<string>(StringComparer.Ordinal);
+            var active = new HashSet<string>(StringComparer.Ordinal);
             var historical = new HashSet<string>(StringComparer.Ordinal);
             var native = new HashSet<string>(StringComparer.Ordinal);
             var describedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -327,7 +422,7 @@ public sealed partial class PilotApplication
                 int checks = 0;
                 foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct))
                 {
-                    if (Known(hit.Key)) continue;
+                    if (Known(hit.Key) || reading.Failed && chat.CompletedReads.Contains(hit.Seed.Ticket.Id)) continue;
                     var id = hit.Seed.Ticket.Id;
                     if (native.Contains(id)) { indexed.Add(id); continue; }
                     if (filtered)
@@ -351,7 +446,8 @@ public sealed partial class PilotApplication
                 }
             }
             if (!onlyRequested && !liveFirst) await Try(AddIndexAsync);
-            bool UsefulTitle(RelaisLiveHit hit) => focus.Evaluate(hit.Title).Complete;
+            bool UsefulTitle(RelaisLiveHit hit) => focus.Evaluate(hit.Title).Complete &&
+                (!intent.Incident || intent.Symptom(hit.Title) > 0);
             async Task<bool> ReadTitlePageAsync(RelaisLiveQuery query)
             {
                 var more = false;
@@ -360,55 +456,78 @@ public sealed partial class PilotApplication
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
                     var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
+                    await ObserveRelaisPageAsync(chat, page, ct);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     chat.ResumeScope = page.Scope; chat.PagesRead++;
                     more = page.NextCursor.Length > 0;
                     if (more && (query.StatusGroup.Length == 0 || chat.ResumePage is null)) chat.ResumePage = (query, page);
                     foreach (var hit in page.Rows)
                     {
-                        if (Known(RelaisTicketKey(hit.Id, hit.Url))) continue;
+                        if (Known(RelaisTicketKey(hit.Id, hit.Url)) || reading.Failed && chat.CompletedReads.Contains(hit.Id)) continue;
                         hits[hit.Id] = hit;
                         native.Add(hit.Id);
                         if (query.Description) describedIds.Add(hit.Id);
-                        if (query.StatusGroup == "closed" || query.StatusCode is 5 or 6 ||
-                            LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6) historical.Add(hit.Id);
+                        var statusCode = LibraryCollectionScopePlanner.ParseStatusCode(hit.Status);
+                        if (statusCode is 5 or 6 || statusCode is null && (query.StatusGroup == "closed" || query.StatusCode is 5 or 6))
+                        { historical.Add(hit.Id); active.Remove(hit.Id); }
+                        else if (statusCode is >= 1 and <= 4 || statusCode is null && query.StatusGroup == "active")
+                        { historical.Remove(hit.Id); active.Add(hit.Id); }
                     }
                 });
                 return more;
             }
+            // Query the solved/closed group before any unrestricted page, even if the
+            // latter would fit on one page. Leave time to open those earlier incidents.
+            var historyFirst = !filtered && !turn.Listing && intent.Incident;
+            var searchTime = System.Diagnostics.Stopwatch.StartNew();
+            bool SaveReadTime() => historyFirst && historical.Count > 0 && RelaisTurnFacts.Current is { } time
+                && time.Exploration <= searchTime.Elapsed;
+            if (historyFirst && !onlyRequested && terms.Length > 0 && !RelaisTurnFacts.Exhausted)
+                await ReadTitlePageAsync(filter with { Text = terms[0], StatusGroup = "closed" });
             for (var i = 0; !onlyRequested && i < terms.Length; i++)
             {
                 if (RelaisTurnFacts.Exhausted || i >= 2 && !terms[i].Any(char.IsDigit) && hits.Values.Any(UsefulTitle)) break;
                 var more = await ReadTitlePageAsync(filter with { Text = terms[i] });
-                // Recent open tickets can occupy the entire first page. Ask GLPI for the
-                // matching solved and closed cases directly, without scanning the full portal.
-                if (i == 0 && more && !filtered && !turn.Listing && !RelaisTurnFacts.Exhausted)
+                // A truncated all-status page may contain only older cases.
+                if (i == 0 && more && historyFirst && !active.Any(id => UsefulTitle(hits[id]))
+                    && !RelaisTurnFacts.Exhausted && !SaveReadTime())
+                    await ReadTitlePageAsync(filter with { Text = terms[i], StatusGroup = "active" });
+                if (i == 0 && more && !historyFirst && !filtered && !turn.Listing && !RelaisTurnFacts.Exhausted)
                     await ReadTitlePageAsync(filter with { Text = terms[i], StatusGroup = "closed" });
+                if (SaveReadTime() || historyFirst && historical.Any(id => UsefulTitle(hits[id]))) break;
             }
+            // An active title match must not prevent finding the solution of an
+            // earlier incident whose product appears only in its description.
+            if (historyFirst && !onlyRequested && terms.Length > 0 && !RelaisTurnFacts.Exhausted && !SaveReadTime()
+                && !historical.Any(id => UsefulTitle(hits[id])))
+                await ReadTitlePageAsync(filter with { Text = terms[0], Description = true, StatusGroup = "closed" });
             if (!onlyRequested && !turn.User && liveFirst && terms.Length > 0 && !hits.Values.Any(UsefulTitle)
-                && !RelaisTurnFacts.Exhausted && incident.Length > 0)
+                && !RelaisTurnFacts.Exhausted && !SaveReadTime() && incident.Length > 0)
             {
                 await ReadTitlePageAsync(filter with { Text = terms[0], Description = true });
             }
             // The complete title index can cover years beyond the first native results.
             // These are only leads. Each retained ticket must be opened again in the current scope.
-            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted) await Try(AddIndexAsync);
+            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted && !SaveReadTime()) await Try(AddIndexAsync);
             foreach (var source in cited.Where(p => !p.Unranked && !Known(p.Key) && (!onlyRequested || requested.Contains(p.Source.TicketId))).Select(p => p.Source))
                 hits.TryAdd(source.TicketId, new(source.TicketId, TitleOf(source), "", source.Url));
             if (hits.Count == 0) return;
             // The titles closest to the question by their words, and by their meaning where that is possible.
             var matches = hits.Values.ToDictionary(hit => hit.Id, hit => focus.Evaluate(hit.Title), StringComparer.Ordinal);
-            bool Relevant(string id) => matches[id].Specific || describedIds.Contains(id);
-            var byWords = hits.Keys.OrderByDescending(id => matches[id].Codes)
-                .ThenByDescending(id => matches[id].Complete).ThenByDescending(id => matches[id].Products)
+            var symptoms = hits.Values.ToDictionary(hit => hit.Id, hit => intent.Symptom(hit.Title), StringComparer.Ordinal);
+            bool Relevant(string id) => symptoms[id] >= 0 && (matches[id].Specific || describedIds.Contains(id));
+            bool Precedent(string id) => historical.Contains(id) && Relevant(id);
+            var byWords = hits.Keys.OrderByDescending(Relevant).ThenByDescending(id => matches[id].Codes)
+                .ThenByDescending(id => symptoms[id]).ThenByDescending(id => matches[id].Complete).ThenByDescending(id => matches[id].Products)
                 .ThenByDescending(id => matches[id].Details).ThenByDescending(id => describedIds.Contains(id))
                 .ThenByDescending(id => matches[id].Devices).ThenByDescending(historical.Contains)
                 .ThenByDescending(indexed.Contains).ToArray();
             // The lexical prefix can contain the same title dozens of times. Reserve
             // room for distinct descriptions, historical results and the title index.
             string TitleKey(string id) => DashboardService.Normalize(hits[id].Title);
-            var named = requested.Where(hits.ContainsKey).Union(byWords.DistinctBy(TitleKey).Take(22))
-                .Union(byWords.Where(id => historical.Contains(id) && Relevant(id)).Take(5))
+            var currentMatches = byWords.Where(id => historyFirst && active.Contains(id) && Relevant(id)).Take(2).ToArray();
+            var precedents = byWords.Where(Precedent).DistinctBy(TitleKey).Take(5).ToArray();
+            var named = requested.Where(hits.ContainsKey).Union(precedents).Union(currentMatches).Union(byWords.DistinctBy(TitleKey).Take(22))
                 .Union(byWords.Where(describedIds.Contains).Take(5)).Union(byWords.Where(indexed.Contains).Take(8))
                 .Union(byWords).Take(40).ToArray();
             var vectors = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, named.Select(id => hits[id].Title).ToArray(), ct);
@@ -419,18 +538,21 @@ public sealed partial class PilotApplication
             if (vectors is not null) turn.Talk.Meaning.Tickets(named.Select(id => RelaisTicketKey(id, hits[id].Url)));
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
-            var candidates = requested.Where(hits.ContainsKey).Union(byWords.Where(Relevant).Take(2))
-                .Union(ranking.Where(id => historical.Contains(id) && Relevant(id)).Take(2))
+            var candidates = requested.Where(hits.ContainsKey).Union(precedents.Take(2)).Union(currentMatches.Take(1)).Union(byWords.Where(Relevant).Take(2))
+                .Union(ranking.Where(Precedent).Take(2))
                 .Union(ranking.Where(id => indexed.Contains(id) && Relevant(id)).Take(1))
                 .Union(ranking.Where(describedIds.Contains).Take(1)).Union(ranking.DistinctBy(TitleKey)).Union(ranking).Take(12).ToArray();
             candidates = await RankRelaisCandidatesAsync(turn.Talk, original, candidates, id => hits[id].Title, ct,
                 id => requested.Contains(id));
             // Preserve reranker order within each evidence tier. A historical ticket gets
             // a place only when it matches the request. Named tickets always come first.
-            var ordered = candidates.Where(id => !requested.Contains(id)).OrderByDescending(id => matches[id].Codes)
-                .ThenByDescending(id => matches[id].Complete).ThenByDescending(Relevant).ToArray();
-            candidates = requested.Where(hits.ContainsKey).Union(ordered.Take(1))
-                .Union(ordered.Where(id => historical.Contains(id) && Relevant(id)).Take(1))
+            var ordered = candidates.Where(id => !requested.Contains(id)).OrderByDescending(Relevant)
+                .ThenByDescending(id => matches[id].Codes).ThenByDescending(id => symptoms[id])
+                .ThenByDescending(id => matches[id].Complete).ToArray();
+            var previous = ordered.Where(Precedent).ToArray();
+            candidates = requested.Where(hits.ContainsKey)
+                .Union(previous.Take(historyFirst ? 1 : 0)).Union(ordered.Take(1))
+                .Union(previous.Take(historyFirst ? 2 : 1)).Union(ordered.Where(currentMatches.Contains).Take(1))
                 .Union(ordered.Where(id => indexed.Contains(id) && Relevant(id)).Take(1))
                 .Union(ordered.DistinctBy(TitleKey)).Union(ordered).Take(12).ToArray();
             RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
@@ -444,7 +566,7 @@ public sealed partial class PilotApplication
                         || inspected >= RelaisTurnFacts.Candidates) return;
                     inspected++;
                     turn.Trace("read", "Lecture de la fiche GLPI #" + hit.Id);
-                    var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
+                    var detail = await ReadAndIndexRelaisAsync(chat, hit.Id, ct);
                     BindRelaisScope(chat, detail.Scope);
                     chat.PendingReads.Remove(hit.Id); chat.CompletedReads.Add(hit.Id);
                     chat.ResumeScope = detail.Scope;
@@ -452,6 +574,7 @@ public sealed partial class PilotApplication
                     if (detail.Id != hit.Id || detail.Url != hit.Url) return;
                     var liveTitle = detail.Evidence.FirstOrDefault(e => e.Label == "Titre")?.Text;
                     var titleText = !string.IsNullOrWhiteSpace(liveTitle) ? liveTitle : hit.Title;
+                    if (!requested.Contains(hit.Id) && intent.Unrelated(titleText, detail)) return;
                     // A nearby title is only a lead. Confirm the named application and
                     // code against the opened ticket before accepting a proposed fix.
                     if (!requested.Contains(hit.Id) && focus.Anchored &&
@@ -459,10 +582,26 @@ public sealed partial class PilotApplication
                             .Concat(detail.Evidence.Select(e => e.Text)))).Specific) return;
                     // The solution that documents a fix and speaks most of the question.
                     var title = TicketLibraryResolutionService.RelaisContentWords(titleText).ToHashSet(StringComparer.Ordinal);
-                    var solution = detail.Evidence.Where(e => e.IsSolution).Select(e => (e.Text, Words: TicketLibraryResolutionService.RelaisContentWords(e.Text)))
-                        .Where(e => closures.Documents(e.Words, title) || requested.Contains(hit.Id) && RelaisAttribution.RecordedOperation(e.Text)).OrderByDescending(e => e.Words.Count(words.Contains)).Select(e => e.Text).FirstOrDefault();
+                    var matchingIncident = !requested.Contains(hit.Id) && intent.Incident &&
+                        intent.Symptom(titleText + " " + detail.Problem) > 0;
+                    var solution = detail.Evidence.Where(e => e.IsSolution && (!matchingIncident || !RelaisAdministrativeClosure.Only(e.Text)))
+                        .Select(e => (e.Text, Words: TicketLibraryResolutionService.RelaisContentWords(e.Text)))
+                        .Where(e => closures.Documents(e.Words, title) || (requested.Contains(hit.Id) || matchingIncident) && RelaisAttribution.RecordedOperation(e.Text))
+                        .OrderByDescending(e => e.Words.Count(words.Contains)).Select(e => e.Text).FirstOrDefault();
                     if (solution is not null) read.Add((RelaisTicketPiece(chat, detail, titleText, solution, RelaisTitle(hit.Id, titleText))
                         with { NativeStatus = hit.Status, NativeDate = hit.Created }, RelaisVectors.Text(titleText, "", detail.Problem, solution)));
+                    else if (matchingIncident && RelaisIncidentFocus.FollowUp(detail) is { } followUp)
+                    {
+                        var displayed = RelaisVectors.Flat(titleText);
+                        var source = CiteRelais(chat, RelaisTitle(hit.Id, displayed), followUp.Body, detail.Id, detail.Url,
+                            verifiedSolution: false, detail: detail, block: followUp);
+                        read.Add((new RelaisPiece("Suivi lu dans le ticket, sans solution GLPI confirmée :\n" + source.Text, source)
+                        {
+                            Title = displayed, NativeStatus = hit.Status, NativeDate = hit.Created, Intervention = source.Text,
+                            TitleFromDetail = !string.IsNullOrWhiteSpace(liveTitle), Problem = detail.Problem,
+                            Told = "Suivi du ticket « " + displayed + " », sans solution GLPI confirmée"
+                        }, RelaisVectors.Text(titleText, "", detail.Problem, source.Text)));
+                    }
                     else
                     {
                         var observed = string.Join("\n", new[] { detail.Reserve, detail.Problem }.Concat(detail.Evidence
@@ -482,8 +621,11 @@ public sealed partial class PilotApplication
             // How close each one read is, as a kept ticket is.
             var closeness = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, read.Select(r => r.Text).ToArray(), ct);
             if (closeness is not null) turn.Talk.Meaning.Tickets(read.Select(item => item.Piece.Key));
+            int ReportMatch(RelaisPiece piece) => intent.Symptom(piece.Title + " " + piece.Problem);
             foreach (var i in Enumerable.Range(0, read.Count).OrderByDescending(i => requested.Contains(read[i].Piece.Source.TicketId))
                 .ThenByDescending(i => read[i].Piece.Source.VerifiedSolution)
+                .ThenByDescending(i => ReportMatch(read[i].Piece))
+                .ThenByDescending(i => read[i].Piece.Intervention.Length > 0)
                 .ThenByDescending(i => historical.Contains(read[i].Piece.Source.TicketId)))
             {
                 double? close = closeness is null ? null : RelaisVectors.Cosine(turn.Vector, closeness[i]);
@@ -583,6 +725,13 @@ public sealed partial class PilotApplication
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
         var observations = attribution.Nearby.Select(index => tickets[index]).ToList();
+        if (!turn.User && !attribution.Exclusive && !asked.Failed)
+        {
+            // A documented attempt remains inspectable even when there is no verified
+            // solution. The attribution rules still control every claim about a fix.
+            var attempts = tickets.Where((piece, i) => piece.Intervention.Length > 0 && !attribution.Excluded.Contains(i));
+            observations = attempts.Union(observations).ToList();
+        }
         if (observations.Count == 0 && !attribution.Exclusive && !turn.User && !asked.Failed && turn.Vector is not null)
         {
             // A strong semantic match with a named object may be offered for inspection even if its symptom was paraphrased.

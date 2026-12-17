@@ -177,7 +177,7 @@ public sealed partial class BrowserService
                 return new("not-needed", "Aucune commande de colonnes n’a été envoyée ; la sauvegarde sans modification est clôturée.");
             }
             if (_context is null) return ColumnRecoveryPending("browser-unavailable", "La session GLPI est fermée. La restauration des colonnes sera vérifiée à la prochaine connexion.", progress);
-            recoveryPage = await NewCollectionPageAsync(_context);
+            recoveryPage = await NewCollectionPageAsync(_context, ct);
             return await RestoreTemporaryColumnsOnPageAsync(recoveryPage, record, effective, progress, ct,
                 allowAuthentication: false, restored => { confirmedRemovals = restored; confirmProgress?.Invoke(); });
         }

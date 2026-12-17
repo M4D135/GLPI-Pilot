@@ -115,13 +115,44 @@ public sealed partial class PilotApplication
         });
     }
 
+    // Independent of the application queue: a long GLPI collection must not block
+    // activation. A question holds this gate through its last OpenCode invocation.
+    private readonly SemaphoreSlim _relaisModelPublication = new(1, 1);
+
+    private Task InstallRelaisWeightsAsync(string root, string id, CancellationToken ct, IProgress<long> progress) =>
+        RelaisModelCatalog.InstallAsync(root, id, ct, progress, async replace =>
+        {
+            var select = id is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId);
+            if (replace is null && !select) return;
+            await _relaisModelPublication.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                if (replace is null && RelaisModelCatalog.SelectedId(root) == id)
+                {
+                    RelaisModelCatalog.Select(root, id);
+                    return;
+                }
+                // Lock order is always publication, then inference. This also drains
+                // background vectors and releases any model mapped by the old server.
+                using var paused = QuietRelais(forPack: true);
+                await RelaisLocalModel.ChangeRuntimeAsync(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    replace?.Invoke();
+                    if (select) RelaisModelCatalog.Select(root, id);
+                }, ct).ConfigureAwait(false);
+            }
+            finally { _relaisModelPublication.Release(); }
+        });
+
     /// <summary>Nothing runs in the background until the returned object is disposed.</summary>
-    private IDisposable QuietRelais()
+    private IDisposable QuietRelais(bool forPack = false)
     {
         lock (_relaisBackground)
         {
             _relaisWarming?.Cancel();
-            return QuietRelaisDocuments(RelaisIndexForWork().Pause());
+            return QuietRelaisDocuments(RelaisIndexForWork().Pause(forPack));
         }
     }
 

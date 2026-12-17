@@ -43,7 +43,7 @@ public sealed partial class PilotApplication
     private static bool LiveRetryFeedback(string text) => FailedSupportAttempt(text) ||
         Regex.IsMatch(DashboardService.Normalize(text),
             @"^(?:non )?(?:(?:ca|cela) (?:n a (?:toujours )?(?:pas (?:suffi|marche|fonctionne)|rien change)|(?:ne )?suffit (?:toujours )?pas)|" +
-            @"toujours (?:pareil|le meme probleme)|sans succes|pas mieux|(?:une )?autre (?:piste|solution)|une alternative)$",
+            @"toujours (?:pareil|le meme probleme)|(?:(?:c|ce) (?:n )?est |c |toujours )?(?:pas|non) resolu[e]?|pas regle|sans succes|pas mieux|(?:une )?autre (?:piste|solution)|une alternative)$",
             RegexOptions.CultureInvariant);
 
     // Take the technician's words from this live conversation only. The model's answer,

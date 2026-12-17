@@ -195,7 +195,7 @@ function updateReception(refresh=false){
  function paint(data={}){
   if(generation!==receptionGeneration)return;
   const lines=(s.quality?.receptionComplete?'Réception complète · ':'')+number(received)+' reçues · '+number(s.rows)+' chargées'+(limited?' (limite '+number(s.rows)+')':'');
-  receptionBar.textContent='Tableau chargé · '+lines+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées';
+  receptionBar.textContent='Tableau · '+number(s.rows)+' lignes · Index local · '+number(data.indexedSolutions)+' solutions · Recherche GLPI indépendante';
   receptionBar.title='Le nombre de lignes du tableau ne limite pas la recherche directe de l’Assistant dans GLPI. '+lines+'. '+(data.startedAt?'Dernier passage de la bibliothèque du '+new Date(data.startedAt).toLocaleString('fr-FR')+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées dans '+number(data.withIndexedSolution)+' fiches confirmées.':'Le tiret signale une mesure non documentée dans ce contexte.');
  }
  paint();

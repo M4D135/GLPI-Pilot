@@ -124,9 +124,7 @@ public sealed partial class BrowserService
             if (_context == null) throw new InvalidOperationException("Le navigateur piloté n’est pas disponible.");
             if (TicketPage == null)
             {
-                var pending = _context.NewPageAsync();
-                try { page = await pending.WaitAsync(ct); }
-                catch (OperationCanceledException) { _ = CloseLateTicketPageAsync(pending); throw; }
+                page = await NewWorkPageAsync(_context, ct);
                 OwnTicketPage(page);
                 _ticketPage = page;
             }
