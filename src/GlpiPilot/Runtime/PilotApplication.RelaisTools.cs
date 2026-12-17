@@ -53,7 +53,9 @@ public sealed partial class PilotApplication
         var recall = await RelaisSettledAsync(chat,question,ct);
         bool Left(string ticket,string url) => RelaisRecall.Leaves(recall,RelaisTicketKey(ticket,url));
         var read = new List<string>(); var sections = 0;
-        async Task Read(string ticket) { sections += await ReadAgentTicketAsync(chat,ticket,settings,trace,ct); read.Add(ticket); }
+        var subject = chat.ResumeIncident.Length > 0 ? chat.ResumeIncident :
+            chat.Audience != "user" && RelaisIncidentSubject(question, chat.Thread).Length > 0 ? question : "";
+        async Task Read(string ticket) { sections += await ReadAgentTicketAsync(chat,ticket,settings,trace,ct,subject); read.Add(ticket); }
         RelaisAgentObservation Seen(int results,int total = 0) => new(plan.Tool,results,total,string.Join(",",read.Take(6)),sections);
         switch (plan.Tool)
         {
@@ -161,15 +163,20 @@ public sealed partial class PilotApplication
     }
 
     // Returns the number of cited sections.
-    private async Task<int> ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct)
+    private async Task<int> ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct,string incident)
     {
         trace("read","Lecture de la fiche GLPI #" + id);
         var detail = await ReadAndIndexRelaisAsync(chat,id,ct);
         BindRelaisScope(chat,detail.Scope);
         chat.PendingReads.Remove(id); chat.CompletedReads.Add(id);
         var cited = 0;
+        var intent = incident.Length > 0 ? new RelaisIncidentFocus(incident, true) : null;
+        var title = RelaisConfirmedTitle(detail, "");
         foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
-        { CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,
+        {
+            if (intent is not null && (evidence.AdministrativeClosure ||
+                evidence.VerifiedRemedy && (intent.Unrelated(title, detail) || !intent.Applicable(title, detail, evidence)))) continue;
+            CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,
             evidence.Body.Length > 0 ? evidence.Body : evidence.Text,detail.Id,detail.Url,evidence.VerifiedRemedy && !RelaisAdministrativeClosure.Only(evidence.Text), detail, evidence); cited++; }
         if (chat.Audience != "user" && detail.Reserve.Length > 0)
         {

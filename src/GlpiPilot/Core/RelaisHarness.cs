@@ -70,7 +70,7 @@ internal static class RelaisHarnessStop
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
-        UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "la réponse citait une source qui n’a pas été lue", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
+        UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "une référence ne correspondait pas aux extraits vérifiés", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
         Component => "le composant s’est arrêté", _ => "le composant a refusé la demande"
     };
 }
@@ -371,7 +371,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         {
             folder = new(asked.Folder);
             hub = new(RelaisTools.Definitions(names.ToArray()));
-            await File.WriteAllTextAsync(folder.ConfigFile, RelaisHarnessConfig.Write(server.Port, RelaisHarnessServer.Context, asked.Relay.Count > 0 ? asked.Relay : RelaisMcpRelay.Command(), sampling: server.Sampling), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(folder.ConfigFile, RelaisHarnessConfig.Write(server.Port, RelaisHarnessServer.Context,
+                asked.Relay.Count > 0 ? asked.Relay : RelaisMcpRelay.Command(),
+                names.Count == 0 ? RelaisHarnessConfig.ReviewInstructions : RelaisHarnessConfig.Instructions, server.Sampling), ct).ConfigureAwait(false);
             child = RelaisHarnessChild.Start(asked.Component, asked.ComponentArguments, folder.Work, folder.Environment(hub.Environment().Append(new(RelaisHarnessConfig.KeyVariable, server.Key))));
             hub.Only(child.Owns);
             Component? opened = null;
@@ -436,7 +438,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var calls = new HashSet<string>(StringComparer.Ordinal);
         var toolProgress = new Dictionary<string, int>(StringComparer.Ordinal);
         int served = 0, retries = 0;
-        bool writing = false, sentence = false, continued = false;
+        bool writing = false, sentence = false, continued = false, correcting = false;
         int whole = 0, wordsForCalls = -1;
         double firstWord = 0;
         string stop = "", answered = "";
@@ -474,7 +476,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         {
             sentence |= piece.AsSpan().IndexOfAny(".!?…\n") >= 0;
             // After a search-only turn, publish the follow-up only after its sources have been checked.
-            if (written is null || continued || !sentence || !piece.Any(char.IsWhiteSpace)) return;
+            if (written is null || continued || correcting || tools.DraftPositions is not null || !sentence || !piece.Any(char.IsWhiteSpace)) return;
             sentence = piece[^1] is '.' or '!' or '?' or '…';
             var shown = RelaisHarnessText.Shown(text.ToString(), tools.Tickets, tools.Knows);
             if (shown.Length > whole && !RelaisHarnessText.OnlyAnnouncesSearch(shown)) written(shown);
@@ -486,6 +488,12 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             {
                 // Text written before a call announces it, and is not the answer.
                 Forget();
+                if (correcting)
+                {
+                    call.Answer.TrySetResult(new("Aucune lecture supplémentaire pendant la correction.", Failed: true));
+                    stop = RelaisHarnessStop.Invented;
+                    return;
+                }
                 if (++served > question.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
                 active = clock.Elapsed;
                 string name = RelaisTools.Known(call.Call.Name) ? call.Call.Name : "other";
@@ -630,10 +638,43 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     if (events.Reader.TryPeek(out _)) continue;
                     if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
                     (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
+                    var positions = tools.DraftPositions;
+                    var draft = positions is null ? answered : RelaisHarnessText.NumberDraft(answered, positions, true);
+                    var invalidCitation = draft is null || RelaisHarnessText.Invented(answered, tools.Knows).Count > 0;
+                    if (invalidCitation)
+                    {
+                        // Keep the original ACP session and its exact evidence. One correction only,
+                        // without another search, a fresh time budget or reusing the rejected prose.
+                        var ids = tools.SourceIds;
+                        if (correcting || !interactive || claimed || current.Acp.Refused != refusedBefore || tools.Action is not null ||
+                            positions is null && ids.Count == 0)
+                        { stop = RelaisHarnessStop.Invented; break; }
+                        var allowed = positions is not null ? RelaisHarnessText.DraftInstructions(positions)
+                            : "Cite seulement les extraits lus avec les repères " + string.Join(" ", ids.Select(id => "[" + id + "]")) + ".";
+                        ct.ThrowIfCancellationRequested();
+                        correcting = true;
+                        Forget();
+                        answered = "";
+                        stage("OpenCode corrige une référence avec les extraits déjà lus.");
+                        active = clock.Elapsed;
+                        asked = current.Acp.RequestAsync("session/prompt", Prompt(session,
+                            "Une référence n’a pas pu être vérifiée. Réécris la réponse complète sans appel d’outil. "
+                            + allowed + " Vérifie chaque affirmation dans son extrait. Retire celles sans appui au lieu de changer leur référence. "
+                            + "Sans référence utile, réponds uniquement par une question de clarification sans proposer de manipulation."), CancellationToken.None);
+                        Report("question.retry", elapsed, Math.Max(served, calls.Count));
+                        continue;
+                    }
+                    // Dropping the citation while keeping an unsupported assertion is not a correction.
+                    if (correcting && !(answered.EndsWith('?') && RelaisHarnessClaims.SentenceEnd(answered, 0) == answered.Length))
+                    {
+                        var supported = positions is not null ? draft != answered
+                            : RelaisHarnessAnswer.HasSearchResult(answered, RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count, tools);
+                        if (!supported) { stop = RelaisHarnessStop.Invented; break; }
+                    }
                     if (!RelaisHarnessText.OnlyAnnouncesSearch(answered)) break;
 
                     // An ACP end_turn may contain only an announcement. Keep the same question, scope, clock and call budgets.
-                    if (continued || Math.Max(served, calls.Count) >= question.Calls) { stop = RelaisHarnessStop.UnfinishedSearch; break; }
+                    if (continued || correcting || tools.AllowedNames.Count == 0 || Math.Max(served, calls.Count) >= question.Calls) { stop = RelaisHarnessStop.UnfinishedSearch; break; }
                     ct.ThrowIfCancellationRequested();
                     continued = true;
                     Forget();
@@ -667,7 +708,6 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
                 int cited = RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count;
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
-                    : RelaisHarnessText.Invented(answered, tools.Knows).Count > 0 ? RelaisHarnessStop.Invented
                     : continued && !RelaisHarnessAnswer.HasSearchResult(answered, cited, tools) ? RelaisHarnessStop.UnfinishedSearch
                     : !tools.Rests(cited) ? RelaisHarnessStop.Reading
                     : !await tools.CurrentAsync(ct).ConfigureAwait(false) ? RelaisHarnessStop.Changed : "";
@@ -684,7 +724,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
         var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
-        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
+        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries + (correcting ? 1 : 0), current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
     }
 
     // True once the question ended. The component answers the question it was asked to cancel.

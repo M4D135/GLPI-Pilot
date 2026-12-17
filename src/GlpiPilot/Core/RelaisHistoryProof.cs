@@ -16,6 +16,7 @@ internal static class RelaisHistoryProof
         + @"|provisoir\w*|temporaire\w*|momentanement|pour (?:le moment|l instant)|en test|a l essai|essai de|tentative|essay\w*|tente\w*"
         + @"|preconis\w*|propos\w*|conseill\w*|recommand\w*|prevu\w*|planifi\w*|programmee?s?|envisag\w*|annul\w*"
         + @"|il faut|il faudra|doit|doivent|vais|allons|demande (?:de|la|le|une?)|demandee|besoin de|merci de|pouvez vous|afin que|pour que"
+        + @"|necessaire\w*|a (?:renouveler|reinitialiser|reinstaller|reconfigurer|remplacer|refaire)"
         + @"|t (?:il|elle)|est ce que|attends?|attendons|souhait\w*|voudrai\w*|a venir"
         + @"|(?:confirmer|confirmez|verifier|verifiez) que|a (?:faire|prevoir|effectuer|realiser|programmer|tester|confirmer|verifier|valider)|reste a|sera|seront|demain"
         + @"|mais|cependant|pourtant|toutefois|partiel\w*|mal|seulement|uniquement|a moitie|par intermittence|une fois sur deux|ko|hs|echec\w*|echou\w*"
@@ -29,11 +30,14 @@ internal static class RelaisHistoryProof
         + @"|services?|serveurs?|postes?|pc|ordinateurs?|machines?|clients?|applications?|logiciels?|programmes?|pilotes?|drivers?"
         + @"|versions?|correctifs?|patchs?|parametres?|configurations?|regles?|fichiers?|bases?|registres?"
         + @"|reseaux?|cartes?|connexions?|vpn|wifi|wi fi|dns|ip|proxy|routeurs?|switchs?|bornes?|ports?|cables?|prises?"
+        + @"|authentification|mfa|2fa|jetons?|tokens?|appairage|authenticator|tunnels?"
         + @"|imprimantes?|impressions?|files?|spouleurs?|scanners?|boites?|messagerie|outlook|navigateurs?|extensions?"
         + @"|ecrans?|disques?|batteries?|alimentations?|capteurs?|connecteurs?|condensateurs?|modules?|equipements?|peripheriques?");
     private static readonly Regex Operation = Words(
         @"(?:remplace|change|redemarre|reinitialise|reinstalle|desinstalle|installe|reconfigure|configure|corrige|repare"
-        + @"|debloque|reactive|active|desactive|rebranche|branche|reconnecte|recree|supprime|ajoute|vide|purge|nettoye|modifie|applique|deploye|resynchronise)e?s?"
+        + @"|debloque|reactive|active|desactive|rebranche|branche|reconnecte|recree|supprime|ajoute|vide|purge|nettoye|modifie|applique|deploye|resynchronise"
+        + @"|deverrouille|renouvele|importe|appaire|reappaire|reassocie|reenrole)e?s?"
+        + @"|deverrouillage|renouvellement|reappairage|reassociation|reenrolement|appairage (?:refait|effectue|realise)"
         + @"|mise?s? a jour|remplacement|changement|redemarrage|reinitialisation|reinstallation|desinstallation|installation"
         + @"|reconfiguration|correction|reparation|deblocage|reactivation|rebranchement|reconnexion|recreation|suppression|ajout|vidage|purge|nettoyage|modification|deploiement|resynchronisation"
         + @"|relance (?:du |de la |le |la )?(?:service|spouleur|serveur|application)");
@@ -48,24 +52,31 @@ internal static class RelaisHistoryProof
         + @"|(?:" + Function + @") (?:est |sont )?ok"
         + @"|(?:re)?fonctionne(?:nt)? (?:de nouveau|a nouveau|normalement|correctement|maintenant|parfaitement)"
         + @"|(?:acces|connexion|impression|service|fonctionnement) (?:au |aux |a la |du |d |de |de la |de l )?\w+ (?:est |a ete )?(?:retabli\w*|operationnel\w*|ok)"
-        + @"|(?:je|il|elle|utilisateur|utilisatrice|demandeur) (?:peux|peut) (?:a nouveau |de nouveau |maintenant )?(?:imprimer|se connecter|me connecter|acceder|ouvrir|envoyer|recevoir)"
-        + @"|tests? (?:d |de |du )?(?:impression|connexion|acces|envoi|authentification|fonctionnement|fonctionnels?) (?:ok|reussi\w*|concluant\w*|valide\w*)"
+        + @"|(?:je|il|elle|utilisateur|utilisatrice|demandeur) (?:peux|peut|arrive (?:a nouveau |de nouveau )?a) (?:a nouveau |de nouveau |maintenant )?(?:imprimer|se connecter|me connecter|acceder|ouvrir|envoyer|recevoir)"
+        + @"|tests? (?:d |de |du )?(?:impression|connexion(?: (?:au )?vpn)?|acces|envoi|authentification|fonctionnement|fonctionnels?|vpn) (?:ok|reussi\w*|concluant\w*|valide\w*)"
         + @"|retour a la normale|tout est rentre dans l ordre");
 
     // A temporal sequence alone cannot connect e.g. a printer change to a VPN recovery.
+    private static readonly Regex SignIn = Words(@"vpn|connexion|(?:me |se )connecter");
+    private static readonly Regex Credentials = Words(@"comptes?|sessions?|mot de passe|mdp|authentification|certificats?|mfa|2fa|jetons?|tokens?|appairage|authenticator");
+    private static readonly Regex Network = Words(@"vpn|reseau\w*|wi fi|wifi|connexion\w*|connecter|proxy|routeur\w*|dns");
     private static readonly Regex[] Subjects =
     [
         Words(@"imprim\w*|impression\w*|spouleur\w*|toner"),
-        Words(@"vpn|reseau\w*|wi fi|wifi|connexion\w*|connecter|proxy|routeur\w*|dns"),
+        Network,
         Words(@"messagerie|outlook|mails?|courriels?|envoi|reception|boite"),
-        Words(@"comptes?|sessions?|mot de passe|mdp|authentification|certificats?"),
+        Credentials,
         Words(@"ecrans?|affichage|moniteurs?"),
         Words(@"scanners?|numeris\w*")
     ];
+    // A login repair can be confirmed by an explicit sign-in result, not by an
+    // unrelated statement that the network or a different device works again.
     private static bool Compatible(string action, string outcome)
     {
         var targets = Subjects.Where(r => r.IsMatch(action)).ToArray();
-        return targets.Length == 0 || !Subjects.Any(r => r.IsMatch(outcome)) || targets.Any(r => r.IsMatch(outcome));
+        return targets.Length == 0 || !Subjects.Any(r => r.IsMatch(outcome)) || targets.Any(r => r.IsMatch(outcome))
+            || targets is [var target] && target == Credentials && SignIn.IsMatch(outcome)
+               && !Subjects.Any(r => r != Network && r.IsMatch(outcome));
     }
 
     internal static bool Confirms(string action, string outcome)

@@ -414,7 +414,7 @@ public sealed partial class PilotApplication
         if (await WriteRelaisAsync(turn, found, advise: false, ct, searched: true) is { } verified) return verified;
         ct.ThrowIfCancellationRequested();
         var answer = turn.SearchIncomplete
-            ? "La recherche dans GLPI est incomplète. Certaines lectures ont échoué et je n’ai pas pu vérifier de solution. Réessayez la recherche."
+            ? "Je n’ai pas pu vérifier de solution dans les fiches relues. La recherche reste partielle. " + RelaisMissingDetail(turn.Question)
             : "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. " + RelaisMissingDetail(turn.Question);
         return AnsweredRelais(turn, [], answer, subject, (_, _) => "");
     }
@@ -439,6 +439,7 @@ public sealed partial class PilotApplication
             _searched = true;
             // A local title hit is not a GLPI search. Query the portal first, then supplement
             // with local candidates that pass the existing live rights and content checks.
+            if (initial && asked.Reading.Subject.Length > 0) asked = asked with { Listing = false };
             var readings = await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct, liveFirst: true), ct);
             if (initial) { Initial = asked; InitialPieces = readings; }
             var found = readings.Where(piece => piece.Source.TicketId.Length > 0).ToList();
@@ -461,10 +462,14 @@ public sealed partial class PilotApplication
             // creates a passage that does not exist in GLPI and cannot be highlighted reliably.
             var prior = Tickets.FirstOrDefault(t => t.Id == ticket);
             var status = detail.Hit?.Status is { Length: > 0 } observed ? observed : prior?.Status ?? "";
-            var fix = ActiveReport(status) ? null : detail.Evidence.FirstOrDefault(e => e.VerifiedRemedy);
+            var title = RelaisConfirmedTitle(detail, prior?.Title ?? "");
+            var original = turn.Request.Length > 0 ? turn.Request : turn.Question;
+            var incident = RelaisIncidentSubject(original, chat.Thread).Length > 0;
+            var intent = new RelaisIncidentFocus(incident ? original : "", incident);
+            var fix = ActiveReport(status) || intent.Unrelated(title, detail) ? null : detail.Evidence.FirstOrDefault(e =>
+                e.VerifiedRemedy && e.Reserve.Length == 0 && intent.Applicable(title, detail, e));
             var closure = fix is null ? detail.Evidence.FirstOrDefault(e => e.AdministrativeClosure) : null;
             var notes = detail.Evidence.Where(e => !e.VerifiedRemedy && e.Event != "Solution").Select(e => e.Text.Trim()).Where(text => text.Length > 0);
-            var title = Tickets.FirstOrDefault(t => t.Id == ticket)?.Title ?? "";
             string written = fix?.Text ?? "", others = string.Join(" · ", new[] { detail.Reserve }.Concat(notes).Where(s => s.Length > 0));
             var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;
             if (closure != null) problem = "Clôture administrative sans résolution technique. " + closure.Text + "\n" + problem;

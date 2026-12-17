@@ -43,6 +43,7 @@ public sealed partial class PilotApplication
         public HashSet<string> CompletedReads { get; } = new(StringComparer.Ordinal);
         public DateTimeOffset ResumeUntil { get; set; }
         public string ResumeScope { get; set; } = "";
+        public string ResumeIncident { get; set; } = "";
         public int PagesRead { get; set; }
         public (RelaisLiveQuery Query, RelaisLivePage Page)? ResumePage { get; set; }
         public bool CanResume => ResumeScope == Scope && Scope.Length > 0 && ResumeUntil > DateTimeOffset.UtcNow
@@ -449,7 +450,7 @@ public sealed partial class PilotApplication
             chat.PendingReads.Clear();
             if (!LiveRetryFeedback(question)) chat.CompletedReads.Clear();
             chat.PagesRead = 0;
-            chat.ResumeUntil = default; chat.ResumeScope = ""; chat.ResumePage = null;
+            chat.ResumeUntil = default; chat.ResumeScope = ""; chat.ResumePage = null; chat.ResumeIncident = "";
         }
         var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue; var selected = chat.SelectedTicket;
         var ticketRead = false;
@@ -493,7 +494,7 @@ public sealed partial class PilotApplication
                     foreach (var ticket in chat.PendingReads.Take(RelaisTurnFacts.Candidates).ToArray())
                     {
                         if (RelaisTurnFacts.Exhausted) break;
-                        await ReadAgentTicketAsync(chat, ticket, Settings.Copy(), Trace, ct);
+                        await ReadAgentTicketAsync(chat, ticket, Settings.Copy(), Trace, ct, chat.ResumeIncident);
                     }
                     await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.ResumeScope, ct);
                     if (FindRelaisConversation(chat.Id) != chat) throw new RelaisScopeChangedException("Droits modifiés pendant la reprise.");

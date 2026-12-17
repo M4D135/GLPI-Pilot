@@ -24,7 +24,20 @@ internal static class RelaisAdministrativeClosure
         + @"|" + Silence + @" nous (?:cloturons|fermons) " + CaseName + @")"
         + @"(?: apres (?:une|deux|trois|plusieurs|[1-9]) relances?)?\z", RegexOptions.CultureInvariant);
     private static readonly Regex Signature = new(@"\bdepartement (?:de la )?production informatiques?\b", RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> Courtesy = new("bonjour bonsoir merci bien bonne fin journee soiree salutation salutations sinceres meilleures cordialement madame monsieur personne equipe le la les de du des centre service services support assistance bureau departement guichet informatique informatiques technique techniques techniciens correspondant correspondants".Split(' '), StringComparer.Ordinal);
+    private static readonly HashSet<string> Courtesy = new("bonjour bonsoir merci bien bonne fin journee soiree egalement aussi salutation salutations sinceres meilleures cordialement madame monsieur personne equipe le la les de du des centre service services support assistance bureau departement guichet informatique informatiques technique techniques techniciens correspondant correspondants".Split(' '), StringComparer.Ordinal);
+    // Keep consent and greetings separate from the technical vocabulary. A line break or
+    // punctuation between the agreement, the closing sentence and the sign-off is immaterial.
+    private static readonly Regex Consent = new(
+        @"\b(?:(?:votre|son) (?:accord|validation|confirmation)|(?:accord|validation|confirmation) (?:du demandeur|de la demandeuse|de l utilisateur|de l utilisatrice|du client)|comme convenu|suite a notre echange(?: telephonique)?)\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ShortConsentClosure = new(
+        @"\b(?:(?:clos|close|cloturee?|fermee?|fermeture) (?:avec|apres|suite a|sur) (?:l |la )?accord|accord (?:pour (?:la )?cloture|de cloture))\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex Salutation = new(
+        @"\A(?:(?:je vous souhaite|nous vous souhaitons|en vous souhaitant) (?:une? )?)?(?:(?:egalement|aussi) )?"
+        + @"(?:tres )?(?:bon|bonne|agreable) (?:fin de )?(?:journee|soiree|apres midi|week end|weekend)"
+        + @"(?: a vous| a toute l equipe)?(?: aussi| egalement)?\z",
+        RegexOptions.CultureInvariant);
     // Closed vocabulary: a single unrecognised detail, command or action keeps the entire solution eligible.
     private static readonly HashSet<string> Administrative = new(("""
         a absence accord accordons administratif administrative apres assistance au aucun aucune aujourdhui aux
@@ -39,8 +52,12 @@ internal static class RelaisAdministrativeClosure
         support sur t technicien techniciens technique ticket tickets toutefois un une validation votre vous
         ayant complementaire complementaires eu informations information invite invitons hesitez je perdure persiste
         permettons pouvez procedons recu renseignements vouloir
+        allons aussi clore desormais egalement fermeture j ai present presente procede confirmation
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
-    private static readonly Regex Closed = new(@"\b(?:(?:ticket|dossier|incident|demande) (?:a ete |est |sera )?(?:clos|cloture[er]?|ferme[er]?|resolu[e]?)|(?:clotur(?:e|er|ons)|ferm(?:e|er|ons)) (?:donc )?(?:de )?(?:(?:ce|cette|votre|notre|le|la|du) )?(?:ticket|dossier|demande|incident))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Closed = new(
+        @"\b(?:(?:ticket|dossier|incident|demande) (?:a (?:donc )?ete |est |sera )?(?:donc |desormais )?(?:clos|close|cloture[er]?|ferme[er]?|resolue?)"
+        + @"|(?:clos|clore|clotur(?:e|er|ons)|ferm(?:e|er|ons|eture)) (?:donc )?(?:de )?(?:(?:ce|cette|votre|notre|le|la|du) )?(?:presente? )?(?:ticket|dossier|demande|incident))\b",
+        RegexOptions.CultureInvariant);
 
     internal static bool RequestsProcedure(string question)
     {
@@ -64,8 +81,11 @@ internal static class RelaisAdministrativeClosure
     internal static bool States(string text)
     {
         var normalized = Normalize(text);
-        return Closed.IsMatch(normalized) || IsShortClosure(normalized);
+        return Closed.IsMatch(normalized) || IsShortClosure(normalized) || WithConsent(normalized);
     }
+
+    private static bool WithConsent(string text) => text.Contains("accord", StringComparison.Ordinal) &&
+        ShortConsentClosure.IsMatch(Consent.Replace(string.Join(' ', Token.Matches(text).Select(m => m.Value)), "accord"));
 
     private static bool IsShortClosure(string text) =>
         (text.Contains("reponse", StringComparison.Ordinal) || text.Contains("retour", StringComparison.Ordinal))
@@ -85,13 +105,16 @@ internal static class RelaisAdministrativeClosure
     {
         var normalized = Normalize(text);
         if (IsShortClosure(normalized)) return true;
-        if (!Closed.IsMatch(normalized)) return false;
+        if (!Closed.IsMatch(normalized) && !WithConsent(normalized)) return false;
         normalized = Regex.Replace(normalized, @"\baujourd['’]hui\b", "aujourdhui", RegexOptions.CultureInvariant);
         foreach (var clause in normalized.Split(['.', '!', '?', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var phrase = Signature.Replace(string.Join(' ', Token.Matches(clause).Select(m => m.Value)), "departement informatique");
+            if (Salutation.IsMatch(phrase)) continue;
+            var consent = Consent.IsMatch(phrase);
+            if (consent) phrase = Consent.Replace(phrase, "accord");
             var reopening = Reopen.IsMatch(phrase);
-            var administrative = Closed.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
+            var administrative = consent || Closed.IsMatch(phrase) || ShortConsentClosure.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
                 || phrase is "si le probleme perdure" or "si le probleme persiste";
             var words = (reopening ? Reopen.Replace(phrase, "demande") : phrase).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (!words.All(administrative ? Administrative.Contains : Courtesy.Contains)) return false;

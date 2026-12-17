@@ -8,11 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 5.9.13 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.13)**
+**[Télécharger GLPI-Pilot 5.9.14 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.14)**
 
-Vous avez déjà la 5.9.11 ou la 5.9.12 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.13/GLPI-Pilot_5.9.11-vers-5.9.13_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous avez déjà la 5.9.11, la 5.9.12 ou la 5.9.13 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.14/GLPI-Pilot_5.9.11-vers-5.9.14_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
 
-[Synchroniser tous les tickets et préparer une copie pour ses collègues](docs/RELEASE-5.9.13.md)
+[Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets et préparer une copie pour ses collègues](docs/RELEASE-5.9.13.md)
 
 ### Première installation
 

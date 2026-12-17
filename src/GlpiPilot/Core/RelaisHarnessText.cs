@@ -117,6 +117,37 @@ internal static class RelaisHarnessText
     /// only a text holds was not read.</summary>
     internal static List<string> Invented(string text, Func<string, bool> known) => References(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
 
+    // The final draft sees lettered cards, not the identifiers of the search tools.
+    // The reranker can reorder or skip cards. Never infer a letter from a number or a list offset.
+    internal static string DraftInstructions(IReadOnlyCollection<int> positions) => positions.Count == 0
+        ? "Aucune source à citer. Ne donne aucun identifiant ni repère."
+        : "Cite les extraits correspondants uniquement avec les repères "
+            + string.Join(" ", positions.Select(i => $"({(char)('A' + i - 1)})"))
+            + ". N’utilise ni référence chiffrée, ni numéro de ticket, ni autre repère.";
+
+    private static readonly Regex DraftMarker = new(
+        @"(?:(?<square>\[)|\()\s*(?<ref>[A-Z])(?:\s*(?:[,;/]|et)\s*(?<ref>[A-Z]))*\s*(?(square)\]|\))", RegexOptions.CultureInvariant);
+    private static readonly Regex UnsupportedMarker = new(
+        @"[\[\]]|\(\s*(?:sources?\b|rep[èe]res?\b|(?:[A-Z]?\d+|[A-Z])\s*[,;/)])|\b(?:source|rep[èe]re)\s+(?:n[°º]\s*)?[A-Z]?\d+\b", Options);
+
+    internal static string? NumberDraft(string text, IReadOnlyCollection<int> positions, bool numbered)
+    {
+        if (UnsupportedMarker.IsMatch(DraftMarker.Replace(text, ""))) return null;
+        var invalid = false;
+        var result = DraftMarker.Replace(text, match =>
+        {
+            var labels = new List<string>();
+            foreach (Capture marker in match.Groups["ref"].Captures)
+            {
+                var position = marker.Value[0] - 'A' + 1;
+                if (!positions.Contains(position)) { invalid = true; return ""; }
+                labels.Add(numbered ? $"[{position}]" : $"(source {position})");
+            }
+            return string.Join(" ", labels);
+        });
+        return invalid ? null : result;
+    }
+
     private static List<Mention> References(string text) => Mentions(text).Concat(Regex.Matches(text, @"\[(?<ids>\s*[DCA][0-9]{1,20}(?:\s*(?:[,;/]|et)\s*[DCA][0-9]{1,20})*)\s*\]", Options)
         .SelectMany(bracket => Regex.Matches(bracket.Groups["ids"].Value, @"[DCA][0-9]{1,20}", Options)
             .Select(id => new Mention(bracket.Groups["ids"].Index + id.Index, id.Length, id.Value.ToUpperInvariant(), true, bracket.Index, bracket.Length))))
