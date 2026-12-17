@@ -70,7 +70,7 @@ export async function renderDataWorkspace(ctx) {
     toolbar(button(simulation ? 'Collecter la simulation' : 'Exporter la recherche affichée', async () => {
       // Retrying replaces this card's previous failure, without clearing the journal or other alerts.
       for (const notice of live.querySelectorAll(':scope > .notice.danger[role="alert"]')) notice.remove();
-      await saveConnection(); await call('collect.run', { displayedSearch: true }); await ctx.refresh();
+      await saveConnection(); await call('collect.run', { displayedSearch: true, explicitExport: true }); await ctx.refresh();
     }, { primary: simulation, icon: 'download' }),
       simulation ? null : button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run', { fullHistory: true }); await ctx.refresh(); }, { primary: true, icon: 'refresh' }),
       simulation ? null : button('Ouvrir GLPI complet', async () => { await prepareConnection(); await call('collect.connect'); }, { icon: 'arrow' }),

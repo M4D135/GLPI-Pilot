@@ -6,6 +6,7 @@ namespace GlpiPilot.Core;
 
 public sealed class AutomaticExtractionService(BrowserService browser)
 {
+    internal int? PreviousLiveRows { get; init; }
     public event Action<string>? Log;
     public event Action<string>? NativeFileSaved;
     public event Action<AutomaticRunPhase>? PhaseChanged;
@@ -77,6 +78,8 @@ public sealed class AutomaticExtractionService(BrowserService browser)
         var searchVerified = TargetUrlPolicy.IncludesSearch(page.Url, navigation.PortalUrl);
         Stage("Recherche du tableau mémorisé…", AutomaticRunPhase.Search);
         var table = await browser.WaitForAutoTableAsync(page, navigation, ct);
+        if (PreviousLiveRows is > 0 && settings.ExpectedTotal is null)
+            await browser.CheckInheritedHistoryAsync(page, settings.PortalUrl, PreviousLiveRows.Value, ct);
         var tableToRemember = SnapshotTableSelection(table);
         rememberBaseline(tableToRemember);
         var preparation = await browser.PrepareColumnsAsync(table, settings, progress, ct);

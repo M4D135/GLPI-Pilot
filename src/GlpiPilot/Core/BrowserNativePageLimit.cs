@@ -132,7 +132,7 @@ public sealed partial class BrowserService
         internal NativeTicketPageLimitEvidence Evidence() => new(Scope, Count, Start, Limit, Headers, Ids);
     }
 
-    private sealed record NativeTicketPageLimitOutcome(int? AppliedLimit, bool Changed, string Message, bool Attempted);
+    private sealed record NativeTicketPageLimitOutcome(int? AppliedLimit, bool Changed, string Message, bool Attempted, int? IncreasedTotal);
 
     public async Task<NativeTicketPageLimitPreparation> PrepareNativeTicketPageLimitAsync(
         TableChoice table, AppSettings settings, IProgress<ExtractionProgress>? progress, CancellationToken ct)
@@ -146,11 +146,13 @@ public sealed partial class BrowserService
     }
 
     private async Task<NativeTicketPageLimitOutcome> PrepareNativeTicketPageLimitOnPageAsync(
-        IPage page, IFrame frame, Uri source, string selector, AppSettings settings, Action<LibraryIndexProgress> report, CancellationToken ct, int maximumPageSize = int.MaxValue)
+        IPage page, IFrame frame, Uri source, string selector, AppSettings settings, Action<LibraryIndexProgress> report, CancellationToken ct,
+        int maximumPageSize = int.MaxValue, int? inventoryTotal = null)
     {
         var attempted = false;
+        int? increasedTotal = null;
         NativeTicketPageLimitOutcome Finish(int? limit, bool changed, string message)
-        { report(new("page-limit", "page-limit", message)); return new(limit, changed, message, attempted); }
+        { report(new("page-limit", "page-limit", message)); return new(limit, changed, message, attempted, increasedTotal); }
         if (!source.AbsolutePath.EndsWith("/front/ticket.php", StringComparison.Ordinal))
             return Finish(null, false, "Réglage natif du nombre de tickets par page non reconnu ; poursuite avec la pagination disponible.");
         Task<NativeTicketPageLimitDom> Read() => ReadJsonAsync<NativeTicketPageLimitDom>(frame, NativeTicketPageLimitScript,
@@ -205,9 +207,24 @@ public sealed partial class BrowserService
                     }
                     if (settled.ElapsedMilliseconds >= 350)
                     {
-                        if (NativeTicketPageLimitPolicy.Refusal(before.Evidence(), last.Evidence()) is { } refusal)
+                        var initial = before.Evidence();
+                        var requestedLimit = int.Parse(fresh.Value, CultureInfo.InvariantCulture);
+                        if (NativeTicketPageLimitPolicy.ScopeRefusal(initial, observed) is { } refusal)
                             throw new GlpiLibraryIndexException("page-limit", "index-scope", refusal + " La collecte a été arrêtée avant la lecture des fiches.");
-                        if (last.Limit == int.Parse(fresh.Value, CultureInfo.InvariantCulture))
+                        if (last.Count != before.Count)
+                        {
+                            // A count change alone is not evidence of a different profile or entity.
+                            // On refusal the library can still restore the verified original filter.
+                            if (!NativeTicketPageLimitPolicy.VerifiedGrowth(initial, observed, inventoryTotal, requestedLimit))
+                                throw new GlpiLibraryIndexException("page-limit", "index-count",
+                                    $"Le total GLPI est passé de {before.Count:N0} à {last.Count:N0} pendant le réglage. Lecture arrêtée sans relancer la recherche.");
+                            if (GlobalCountLimit(settings, last.Count) is { } limitProblem)
+                                throw new GlpiLibraryIndexException("page-limit", "index-limit", limitProblem);
+                            increasedTotal = last.Count;
+                            report(new("page-limit", "count-updated",
+                                $"Total GLPI passé de {before.Count:N0} à {last.Count:N0} tickets. Périmètre et début de liste vérifiés. Lecture poursuivie."));
+                        }
+                        if (last.Limit == requestedLimit)
                             return Finish(last.Limit, last.Limit != before.Limit, $"Pagination native vérifiée : {last.Limit:N0} tickets par page. Le réglage est conservé dans la session GLPI ; les fiches restent lues une par une.");
                         return Finish(last.Limit, last.Limit != before.Limit, $"GLPI a conservé {last.Limit:N0} tickets par page ; poursuite avec la limite réellement vérifiée, sans renvoyer le réglage.");
                     }

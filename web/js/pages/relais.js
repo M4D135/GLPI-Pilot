@@ -1043,8 +1043,12 @@ export async function renderRelais(ctx) {
     onDelete: id => { if (chat.id === id) newConversation(); },
     onRename: value => { if (chat.id === value.id) { chat.title = value.title; const title = chat.thread.querySelector('.assistant-history-title'); if (title) title.textContent = value.title; } }
   });
-  const historyPanel = el('details', { class: 'assistant-history-panel', open: window.matchMedia('(min-width: 1150px)').matches }, el('summary', { text: 'Mes conversations' }), history.node);
+  root.classList.add('assistant-layout');
+  const historyPanel = el('details', { class: 'assistant-history-panel' }, el('summary', { text: 'Mes conversations' }), history.node);
   root.append(el('div', { class: 'assistant-workspace' }, historyPanel, page));
+  // Follow the actual two-column layout, including zoom and the navigation rail.
+  // Choose only the initial state so resizing never overrides a manual toggle.
+  historyPanel.open = getComputedStyle(historyPanel).position === 'sticky';
 
   input.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;

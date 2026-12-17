@@ -24,6 +24,19 @@ internal static partial class Program
             await ClickNavigationAsync(ui.Page, "relais");
             await WaitForNavigationTargetAsync(ui.Page, "relais");
             await ui.Page.Locator("#assistant-input").WaitForAsync();
+            var usable = await ui.Page.Locator(".assistant-workspace").EvaluateAsync<bool>("""
+                grid => {
+                  const width = element => element.getBoundingClientRect().width;
+                  const available = grid.parentElement.clientWidth;
+                  const chat = grid.querySelector('.assistant');
+                  const input = chat.querySelector('#assistant-input');
+                  return width(grid) >= Math.min(available, 1220) - 2
+                    && width(chat) >= Math.min(available - 2, 540)
+                    && width(input) >= Math.min(available * .45, 280)
+                    && grid.scrollWidth <= grid.clientWidth + 2;
+                }
+                """);
+            if (!usable) throw new InvalidDataException("La conversation ou le champ de saisie est trop étroit.");
         }
         static ILocator Open(IPage page, string question) =>
             page.GetByRole(AriaRole.Button, new() { Name = "Ouvrir " + question, Exact = true });

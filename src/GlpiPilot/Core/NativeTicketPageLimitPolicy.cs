@@ -16,12 +16,33 @@ internal static class NativeTicketPageLimitPolicy
         && left.Headers.SequenceEqual(right.Headers) && left.Ids.SequenceEqual(right.Ids);
 
     // Keep diagnostics free of ticket IDs, column labels, search values and portal addresses.
-    internal static string? Refusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after)
+    internal static string? Refusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after) =>
+        ScopeRefusal(before, after) ?? (before.Count == after.Count ? null
+            : "Le total de tickets annoncé par GLPI a changé pendant le réglage de la pagination.");
+
+    // Only the all-status inventory may take a larger baseline before reading its first page.
+    // The entire old first page must still be the prefix of a complete ascending page.
+    internal static bool VerifiedGrowth(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after,
+        int? inventoryTotal, int requestedLimit)
+    {
+        if (inventoryTotal != before.Count || after.Count <= before.Count || before.Start != 0
+            || after.Limit != requestedLimit || after.Limit <= before.Limit || before.Ids.Count == 0
+            || before.Ids.Count != Math.Min(before.Limit, before.Count)
+            || after.Ids.Count != Math.Min(after.Limit, after.Count)
+            || ScopeRefusal(before, after) != null || !before.Ids.SequenceEqual(after.Ids.Take(before.Ids.Count))) return false;
+        ulong previous = 0;
+        foreach (var id in after.Ids)
+        {
+            if (!ulong.TryParse(id, out var current) || current <= previous) return false;
+            previous = current;
+        }
+        return true;
+    }
+
+    internal static string? ScopeRefusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after)
     {
         if (after.Scope != before.Scope)
             return "Le filtre ou le périmètre GLPI a changé pendant le réglage de la pagination.";
-        if (after.Count != before.Count)
-            return "Le total de tickets annoncé par GLPI a changé pendant le réglage de la pagination.";
         if (after.Start != 0)
             return "La liste GLPI ne commence plus à la première page après le réglage de la pagination.";
         if (!after.Headers.SequenceEqual(before.Headers))

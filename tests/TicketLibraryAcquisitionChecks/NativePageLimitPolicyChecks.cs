@@ -60,7 +60,19 @@ internal static class NativePageLimitPolicyChecks
             if (!ok) failures++;
             Console.WriteLine((ok ? "PASS " : "FAIL ") + check.Name);
         }
-        var total = checks.Length + barriers.Length + observations.Length;
+        var larger = expanded with { Count = 101 };
+        var growth = new (NativeTicketPageLimitEvidence Page, int? Baseline, bool Expected)[]
+        {
+            (larger, 100, true), (larger, null, false), (larger, 99, false),
+            (larger with { Start = 1 }, 100, false), (larger with { Count = 99 }, 100, false),
+            (larger with { Scope = "different" }, 100, false),
+            (larger with { Ids = ["1", "3", "2", "4", "5"] }, 100, false),
+            (larger with { Ids = ["1", "2", "4", "5", "6"] }, 100, false),
+            (larger with { Ids = ["1", "2", "3", "4", "4"] }, 100, false)
+        };
+        foreach (var check in growth)
+            if (NativeTicketPageLimitPolicy.VerifiedGrowth(before, check.Page, check.Baseline, 5) != check.Expected) failures++;
+        var total = growth.Length + checks.Length + barriers.Length + observations.Length;
         Console.WriteLine($"{total - failures}/{total} native page limit policy checks passed.");
         return failures == 0 ? 0 : 1;
     }

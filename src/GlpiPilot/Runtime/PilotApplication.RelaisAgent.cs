@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -812,7 +813,16 @@ public sealed partial class PilotApplication
                 HttpRequestError.NameResolutionError => "L’adresse du dépôt du modèle ne peut pas être résolue. Vérifiez la connexion et le DNS du poste.",
                 HttpRequestError.SecureConnectionError => "La connexion sécurisée au dépôt du modèle a échoué. Vérifiez les certificats et l’éventuel proxy du poste.",
                 HttpRequestError.ProxyTunnelError => "Le proxy n’a pas établi la connexion au dépôt du modèle. Vérifiez son accès depuis ce poste.",
-                _ => "Le dépôt du modèle est injoignable. Vérifiez la connexion."
+                _ when error.GetBaseException() is SocketException socket => socket.SocketErrorCode switch
+                {
+                    SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain =>
+                        "Adresse du dépôt de modèles introuvable (DNS). Vérifiez la connexion Internet du poste.",
+                    SocketError.ConnectionRefused => "Connexion au dépôt de modèles refusée. Vérifiez les règles réseau et le proxy.",
+                    SocketError.TimedOut => "Le dépôt de modèles ne répond pas dans le délai prévu.",
+                    _ => "Le dépôt du modèle est injoignable. Vérifiez l’accès à Internet et le proxy du poste."
+                },
+                HttpRequestError.ConnectionError => "Connexion au dépôt de modèles impossible. Vérifiez l’accès à Internet et le proxy du poste.",
+                _ => "Le dépôt du modèle est injoignable. Vérifiez l’accès à Internet et le proxy du poste."
             }
         };
         return cause + " Le téléchargement reste reprenable.";

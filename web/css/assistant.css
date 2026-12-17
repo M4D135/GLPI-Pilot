@@ -343,7 +343,14 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-conversations .toolbar { flex-wrap: wrap; gap: 6px; }
 .assistant-conversations .assistant-conversation .toolbar > button { padding: 5px 8px; font-size: 12px; }
 
-.assistant-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; max-width: 1220px; margin-inline: auto; min-width: 0; }
+/* The host is a column flexbox. Auto inline margins disable stretching, and
+   size containment removes intrinsic width. Give the grid a definite width. */
+.assistant-layout { width: 100%; min-width: 0; container: assistant-layout / inline-size; }
+.assistant-workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px;
+  width: 100%; max-width: 1220px; min-width: 0; margin-inline: auto;
+}
+.assistant-workspace > .assistant { width: 100%; min-width: 0; container: assistant-chat / inline-size; }
 .assistant-history-panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface); }
 .assistant-history-panel > summary { cursor: pointer; font-weight: 650; }
 .assistant-history-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -351,8 +358,8 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-history-panel .assistant-conversations { max-height: 55dvh; overflow-y: auto; padding: 2px; }
 .assistant-history-title { font-size: 18px; margin-block: 4px 18px; overflow-wrap: anywhere; }
 .assistant-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (min-width: 1150px) {
-  .assistant-workspace { grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); }
+@container assistant-layout (min-width: 820px) {
+  .assistant-workspace { grid-template-columns: clamp(220px, 25%, 270px) minmax(0, 1fr); }
   .assistant-history-panel { position: sticky; top: 0; }
   .assistant-history-panel .assistant-conversations { max-height: calc(100dvh - var(--topbar) - 190px); }
 }
@@ -396,11 +403,12 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant .assistant-source button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .assistant :is(button,summary,.assistant-msg,.assistant-source) { scroll-margin-block: 12px max(120px, 26dvh); }
 .assistant-msg.is-assistant .assistant-bubble, .assistant-composer { grid-template-columns: minmax(0, 1fr); }
-.assistant .assistant-input { width: 0; min-width: 0; flex: 1 1 0; }
+.assistant .assistant-input { width: 100%; min-width: 0; flex: 1 1 0%; }
 .assistant-compose-box { min-width: 0; max-width: 100%; }
-.assistant-workspace { container-type: inline-size; }
-@container (max-width: 670px) {
+@container assistant-layout (max-width: 670px) {
   .assistant { gap: 8px; }
+}
+@container assistant-chat (max-width: 670px) {
   .assistant .assistant-avatar, .assistant .assistant-bar-gap { display: none; }
   .assistant .assistant-switch { flex-wrap: wrap; max-width: 100%; }
   .assistant .assistant-bar, .assistant .assistant-row, .assistant .assistant-compose-box { gap: 6px; }
@@ -419,7 +427,8 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
     max-width: 100%; min-width: 0; overflow-wrap: anywhere;
   }
   .assistant-workspace :is(.assistant-action,.assistant-bubble,.assistant-source) pre { white-space: pre-wrap; }
-  .assistant .assistant-send { min-width: 40px; min-height: 40px; padding-inline: 10px; }
+  .assistant .assistant-send { min-width: 40px; min-height: 40px; padding-inline: 10px; white-space: nowrap; }
+  .assistant .assistant-switch button { overflow-wrap: normal; }
 }
 @media (max-height: 580px) {
   .assistant .assistant-input { max-height: 20dvh; }
