@@ -23,7 +23,8 @@ public sealed partial class PilotApplication
         {
             this.recall = recall; host = app; this.args = args; revision = app.Revision;
             question = live && !app.RelaisPublic && !token.IsCancellationRequested ? Text(args, "question", 2000).Trim() : "";
-            Current.Value = question.Length > 0 && RelaisIncidentSubject(question, null).Length > 0 ? this : null;
+            // Bare feedback has no standalone topic for a cross-conversation memory lookup.
+            Current.Value = question.Length > 0 && !LiveRetryFeedback(question) && RelaisIncidentSubject(question, null).Length > 0 ? this : null;
         }
         internal static bool Postpone(string subject) => Current.Value is { completing: false } && subject.Length > 0;
         internal async Task CompleteAsync(object? result, CancellationToken ct)

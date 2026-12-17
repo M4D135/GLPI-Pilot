@@ -92,13 +92,15 @@ public sealed partial class PilotApplication
             : await WriteRelaisAsync(turn, alternatives, advise: false, ct, searched: true);
         if (result is null)
         {
-            var message = turn.SearchIncomplete
+            var message = turn.SearchIncomplete || RelaisTurnFacts.Current is { HasConsulted: false }
                 ? "La recherche dans GLPI est incomplète. Je n’ai pas pu vérifier d’autre solution. "
                 : "Je n’ai trouvé aucune autre solution vérifiable dans les tickets GLPI consultés. ";
             result = AnsweredRelais(turn, [], message + RelaisMissingDetail(turn.Question), subject, (_, _) => "");
         }
         // Keep the original incident for subsequent attempts and an explicit draft.
         chat.SupportIssue = turn.Request;
+        if (chat.Thread is { } current)
+            chat.Thread = current with { Root = RelaisVectors.Cut(turn.Request, RelaisThread.QuestionCharacters) };
         return result;
     }
 
