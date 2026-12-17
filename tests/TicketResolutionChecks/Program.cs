@@ -113,6 +113,7 @@ try
     }
     if (args is ["--relais-downloads-only"])
     {
+        await Check("Relais local · adoption hors ligne et réparation de la paire Qwen4", () => RelaisModelChecks.AdoptionAsync(root));
         await Check("Relais local · inventaire GGUF, reprise, empreinte, réparation et fichiers conservés", () => RelaisModelChecks.StorageAsync(root));
         await Check("Relais local · catalogue et conseil selon la mémoire", () => RelaisModelChecks.Advice(root));
         await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
@@ -153,6 +154,7 @@ try
     await Check("Assistant approfondi · une seule copie du modèle : moteur prêté, repris, refusé pendant une installation", () => RelaisHarnessChecks.ExclusiveAsync(Path.Combine(root, "harnais-exclusif")));
     await Check("Assistant approfondi · bouton Arrêter, repos, préchauffage, fin de l’application", () => RelaisHarnessChecks.CancelsAsync(Path.Combine(root, "harnais-arrets")));
     if (args is ["--harnais"]) { Console.WriteLine($"{passed}/{total} harness checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return; }
+    await Check("Relais local · adoption hors ligne et réparation de la paire Qwen4", () => RelaisModelChecks.AdoptionAsync(root));
     await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
     await Check("Relais local · modèle conseillé selon la mémoire du poste, génération Qwen, délai des modèles lents et Bonsaï épinglé", () => RelaisModelChecks.Advice(root));
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));

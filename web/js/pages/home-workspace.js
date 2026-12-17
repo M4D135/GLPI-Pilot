@@ -43,6 +43,49 @@ export async function renderHomeWorkspace(ctx){
  const scopeControls=el('div',{class:'home-scope-controls toolbar'});
  root.append(scopeControls);
  const counters=el('div',{class:'home-counters','aria-label':'Repères de la journée'});
+ // The GLPI inventory is independent of the selected teams and personal queue.
+ const totalValue=el('strong',{class:'metric-value',text:'—'});
+ const totalDetail=el('div',{class:'home-glpi-detail','aria-live':'polite'});
+ const totalStatus=el('span',{role:'status'}),totalActions=toolbar();
+ const totalCard=el('section',{class:'home-glpi-total','aria-label':'Total GLPI',dataset:{metricKind:'glpi-total'}},
+  el('div',{class:'home-glpi-amount'},icon('database'),el('div',{},el('span',{class:'metric-label',text:'Total GLPI'}),totalValue)),
+  el('div',{class:'home-glpi-info'},totalDetail,totalStatus),totalActions);
+ let totalRevision=0;
+ const countTickets=button('Compter dans GLPI',()=>loadTotal(true),{icon:'refresh',title:'Lire le compteur tous statuts sans charger les fiches ni remplacer le tableau.'});
+ const openIndex=button('Index des titres',()=>navigate('data',{panel:'collection',focus:'search-index'}),{icon:'search'});
+ const openHistory=button('Préparer les fiches',()=>navigate('data',{panel:'collection',fullHistory:true,focus:'history'}),
+  {icon:'layers',title:'Prévisualiser la collecte des fiches complètes, y compris les tickets résolus et clos.'});
+ async function loadTotal(refresh=false){
+  if(disposed||signal?.aborted)return;
+  const session=state.session,revision=++totalRevision;
+  totalCard.hidden=isSimulation(session)||!!session.fileSource||!!session.historical&&!session.cachedSource;
+  if(totalCard.hidden)return;
+  if(!refresh){totalValue.textContent='—';totalActions.replaceChildren();totalDetail.replaceChildren();}
+  else if(session.cachedSource)return;
+  totalStatus.textContent=refresh?'Comptage dans GLPI…':'Lecture du dernier total…';
+  try{
+   const result=await call('library.tickets.total',{refresh});
+   if(disposed||signal?.aborted||revision!==totalRevision)return;
+   const known=result.total!=null;
+   totalStatus.textContent='';
+   totalValue.textContent=known?formatNumber(result.total):'—';
+   const titles=result.indexed==null?'':formatNumber(result.indexed)+(result.indexed>1?' titres indexés':' titre indexé')+(result.complete?' · index complet':' · index partiel');
+   const date=known&&result.observedAt?'Vérifié le '+formatDate(result.observedAt):'';
+   replaceChildren(totalDetail,
+    el('span',{text:known&&!refresh?'Tous statuts hors corbeille dans les entités autorisées.':result.message}),
+    date||titles?el('span',{class:'help',text:[date,titles].filter(Boolean).join(' · ')}):null,
+    session.cachedSource?el('span',{class:'help',text:'Pour recompter, choisissez « Revenir au GLPI Live » dans le bloc du cache local.'}):null);
+   if(session.cachedSource||!result.canRefresh)replaceChildren(totalActions,
+    session.cachedSource?null:button('Gérer la source',()=>navigate('data'),{icon:'layers'}));
+   else if(!totalActions.contains(countTickets))replaceChildren(totalActions,countTickets,openIndex,openHistory);
+  }catch(error){
+   if(disposed||signal?.aborted||revision!==totalRevision)return;
+   totalStatus.textContent=error.name==='AbortError'||error.code==='CANCELLED'?'Comptage annulé.':error.message;
+   if(!refresh)replaceChildren(totalActions,button('Réessayer',()=>loadTotal(),{icon:'refresh'}));
+  }
+ }
+ const stopTotalSession=api.on('session.changed',()=>loadTotal());
+ const stopTotalIndex=api.on('library.index.progress',event=>{if(['completed','attention'].includes(event?.state))void loadTotal();});
  const priorityContent=el('div'),alertContent=el('div'),tourContent=el('div');
  const search=input('',{placeholder:'Ticket, titre, ville ou notes','aria-label':'Rechercher dans les priorités',maxLength:300});
  const scopes=['Aujourd’hui','Tickets attribués','File personnelle','Épinglés','Rappels à traiter','Reportés','Tous les conservés'];
@@ -71,10 +114,10 @@ export async function renderHomeWorkspace(ctx){
  }
  function paintCounters(){
   const stats=overview?.metrics||[],get=key=>stats.find(item=>item.key===key)?.value;
-  const entries=[['active','Tickets actifs',get('active'),'ticket'],['unassigned','Sans technicien',get('unassigned'),'users'],['overdue','Échéance dépassée',get('overdue'),'bell'],['calendar','Interventions · 7 jours',agenda?.summary?.interventions,'calendar']];
+  const entries=[['active','Tickets actifs du tableau',get('active'),'ticket'],['unassigned','Sans technicien',get('unassigned'),'users'],['overdue','Échéance dépassée',get('overdue'),'bell'],['calendar','Interventions · 7 jours',agenda?.summary?.interventions,'calendar']];
   replaceChildren(counters,...entries.map(([key,label,value,symbol])=>{const node=button('',safe(async()=>{
    if(key==='calendar')return navigate('interventions');if(!overview?.token)return;const result=await call('workplace.overview.rows',{token:overview.token,key});await navigate('records',{indices:result.rows,revision:result.revision});
-  }),{disabled:value==null,attributes:{class:'button home-counter metric',dataset:{openPanel:key,metricKind:key,metricKnown:String(value!=null)}}});replaceChildren(node,el('span',{class:'home-counter-emblem','aria-hidden':'true'},icon(symbol)),el('span',{},el('strong',{class:'metric-value',text:value==null?'—':formatNumber(value)}),el('span',{class:'metric-label',text:label})));return node;}));
+  }),{disabled:value==null,attributes:{class:'button home-counter metric',dataset:{openPanel:key,metricKind:key,metricKnown:String(value!=null)}}});replaceChildren(node,el('span',{class:'home-counter-emblem','aria-hidden':'true'},icon(symbol)),el('span',{},el('strong',{class:'metric-value',text:value==null?'—':formatNumber(value)}),el('span',{class:'metric-label',text:label})));return node;}),totalCard);
  }
  async function loadOverview(){
   overview=await call('workplace.overview',{...shared,mine:preference.personal&&!!state.settings.dashboard.personalTechnician});if(disposed)return;
@@ -177,11 +220,11 @@ export async function renderHomeWorkspace(ctx){
  async function loadCards(){
   const load=async(task,target)=>{try{await task;}catch(error){if(!disposed&&!signal?.aborted&&error.name!=='AbortError')showError(target,error);}};
   await Promise.all([load(loadCache(),priorityContent),load(loadDay(true),priorityContent),load(loadAlerts(),alertContent),
-   load(loadOverview(),priorityContent),load(loadCalendar(),tourContent),
+   load(loadOverview(),priorityContent),load(loadCalendar(),tourContent),loadTotal(),
    load(call('dashboard.business.bootstrap').then(value=>{if(!disposed&&!signal?.aborted){bootstrap=value;paintScope();}}),priorityContent)]);
   if(disposed||signal?.aborted)return;
   const panel=ctx.params?.panel||ctx.params?.section;if(panel==='alert-rules')editRules();else if(panel==='templates')editTemplates();else if(panel==='reminders'||panel==='preferences')editReminders();else if(panel==='briefing')showBriefing();else if(['priorities','alerts','tours'].includes(panel))anchor(panel);
  }
  void loadCards().catch(error=>{if(!disposed&&!signal?.aborted)notify(error.message,'danger');});
- return ()=>{disposed=true;window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
+ return ()=>{disposed=true;stopTotalSession();stopTotalIndex();window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
 }

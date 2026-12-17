@@ -36,6 +36,7 @@ internal sealed class RelaisHarnessServer : IDisposable
     /// <summary>False once it was stopped, or ended by itself.</summary>
     private static RelaisHarnessServer? activeCuda;
     internal static bool CudaActive => Volatile.Read(ref activeCuda) is { Alive: true };
+    internal long? CpuMilliseconds { get { lock (gate) return child?.CpuMilliseconds; } }
     internal bool Alive { get { lock (gate) return !stopped && child is { Alive: true }; } }
 
     internal static string ExecutablePath(string packRoot) => Path.GetFullPath(Path.Combine(packRoot, "bin", OperatingSystem.IsWindows() ? "llama-server.exe" : "llama-server"));
@@ -116,7 +117,7 @@ internal sealed class RelaisHarnessServer : IDisposable
         {
             if (stopped) throw Taken();
             if (!Alive) throw new IOException("Le moteur local d’OpenCode s’est arrêté au démarrage.");
-            if (clock.Elapsed > limit) throw new TimeoutException("Le moteur local d’OpenCode n’a pas démarré à temps.");
+            if (limit != Timeout.InfiniteTimeSpan && clock.Elapsed > limit) throw new TimeoutException("Le moteur local d’OpenCode n’a pas démarré à temps.");
             await Task.Delay(100, ct).ConfigureAwait(false);
         }
         if (cuda)

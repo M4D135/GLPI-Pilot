@@ -30,6 +30,7 @@ public sealed partial class PilotApplication
 
     private void RegisterTicketSearchIndexOperations()
     {
+        Register("library.tickets.total", TicketTotalAsync);
         Register("library.index.get", async (_, ct) =>
         {
             RequireTicketSearchIndex(live: false);
@@ -195,6 +196,7 @@ public sealed partial class PilotApplication
                         {
                             job.Checkpoint = await job.Store.SetSearchIndexStateAsync(state.RunId, "completed",
                                 $"Index complet du filtre vérifié : {state.Indexed:N0} titres et lignes. Les détails sont lus à la demande ; les droits GLPI sont revérifiés dans la conversation.", ct);
+                            RememberTicketTotal(job.Checkpoint);
                             break;
                         }
                     }
@@ -203,6 +205,7 @@ public sealed partial class PilotApplication
                         ? scripted(job.Settings, state, false, step)
                         : Browser.ReadTicketSearchIndexPageAsync(job.Settings, state, step, job.Preferences.SourceDateOrder));
                     job.Checkpoint = await job.Store.AppendSearchIndexPageAsync(state.RunId, page, ct);
+                    if (state.Expected != page.Total) RememberTicketTotal(job.Checkpoint);
                     SearchIndexProgress(job, "working", "index", job.Checkpoint.Message);
                 }
                 var latest = await job.Store.ReadSearchIndexScheduleAsync(job.Checkpoint.SourceKey, ct);

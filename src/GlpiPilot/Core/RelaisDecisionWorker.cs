@@ -68,7 +68,9 @@ internal sealed class RelaisDecisionWorker : IDisposable
     private async Task<string[]> ReadDevicesAsync(CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(ResponseLimit);
+        // Status probes have no caller token. Only a cancellable interactive turn
+        // may wait for a cold native driver without a fixed deadline.
+        if (!RelaisTurnFacts.WaitForModel || !ct.CanBeCanceled) limit.CancelAfter(ResponseLimit);
         using var killOnTimeout = limit.Token.Register(Kill);
         try
         {
@@ -95,7 +97,7 @@ internal sealed class RelaisDecisionWorker : IDisposable
     private async Task<float[]> InferAsync(float[] features, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(ResponseLimit);
+        if (!RelaisTurnFacts.WaitForModel || !ct.CanBeCanceled) limit.CancelAfter(ResponseLimit);
         using var killOnTimeout = limit.Token.Register(Kill);
         try
         {

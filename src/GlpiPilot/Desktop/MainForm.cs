@@ -15,6 +15,7 @@ internal sealed class MainForm : Form, IPilotHost
     private readonly PilotApplication _application;
     private readonly WebBridge _bridge;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationTokenSource _messageLoop = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15000 };
     private readonly System.Windows.Forms.Timer _browserLaunchTimer = new() { Interval = 3000 };
     private readonly NotifyIcon _notification = new();
@@ -102,7 +103,9 @@ internal sealed class MainForm : Form, IPilotHost
             StartupDiagnostics.Step("Initialisation du moteur WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(runtime,
                 Path.Combine(AppPaths.DataRoot, "WebView2"), options).WaitAsync(TimeSpan.FromSeconds(60));
+            if (_closing || _closed) return;
             await _web.EnsureCoreWebView2Async(environment).WaitAsync(TimeSpan.FromSeconds(60));
+            if (_closing || _closed) return;
             var core = _web.CoreWebView2;
             core.Settings.AreHostObjectsAllowed = false; core.Settings.AreDevToolsEnabled = test;
             core.Settings.AreDefaultContextMenusEnabled = false; core.Settings.IsStatusBarEnabled = false;
@@ -139,6 +142,7 @@ internal sealed class MainForm : Form, IPilotHost
             _timer.Start();
             _ = MonitorReadyAsync();
         }
+        catch (Exception) when (_closing || _closed) { }
         catch (Exception error) { ExitCode = 1; Program.ReportStartupFailure(error); Close(); }
     }
 
@@ -256,14 +260,18 @@ internal sealed class MainForm : Form, IPilotHost
     }
     private Task<T> UiAsync<T>(Func<T> action)
     {
-        if (_closed || IsDisposed) return Task.FromException<T>(new ObjectDisposedException(nameof(MainForm)));
+        if (_closed || IsDisposed || _messageLoop.IsCancellationRequested) return Task.FromException<T>(new ObjectDisposedException(nameof(MainForm)));
         if (!InvokeRequired) { try { return Task.FromResult(action()); } catch (Exception error) { return Task.FromException<T>(error); } }
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         try { BeginInvoke(() => { try { completion.TrySetResult(action()); } catch (Exception error) { completion.TrySetException(error); } }); }
         catch (Exception error) { completion.TrySetException(error); }
-        return completion.Task;
+        return completion.Task.WaitAsync(_messageLoop.Token);
     }
-    private async Task<T> UiTaskAsync<T>(Func<Task<T>> action) => await await UiAsync(action).ConfigureAwait(false);
+    private async Task<T> UiTaskAsync<T>(Func<Task<T>> action)
+    {
+        var pending = await UiAsync(action).ConfigureAwait(false);
+        return await pending.WaitAsync(_messageLoop.Token).ConfigureAwait(false);
+    }
     public Task<string?> OpenFileAsync(string title, string filter) => UiAsync(() => { using var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true, Multiselect = false }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null; });
     public Task<string[]> OpenFilesAsync(string title, string filter) => UiAsync(() => { using var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true, Multiselect = true }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileNames : []; });
     public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => UiAsync(() => { using var dialog = new SaveFileDialog { Title = title, Filter = filter, FileName = Path.GetFileName(suggestedName), AddExtension = true, OverwritePrompt = true, InitialDirectory = _application.Settings.ExportFolder }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null; });
@@ -393,12 +401,29 @@ internal sealed class MainForm : Form, IPilotHost
         _timer.Stop(); _lifetime.Cancel();
         SystemEvents.SessionSwitch -= SessionChanged; SystemEvents.PowerModeChanged -= PowerChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
-        return _shutdown = StopServicesAsync();
+        // Service cleanup must also complete when the WinForms message loop has already exited.
+        return _shutdown = Task.Run(StopServicesAsync);
     }
     private async Task StopServicesAsync()
     {
         try { await _bridge.DisposeAsync(); }
         finally { await _application.DisposeAsync(); }
+    }
+    internal void AfterMessageLoop()
+    {
+        if (_closed) return;
+        // An exception or WM_QUIT can bypass FormClosing. No queued UI callback can run now.
+        _closing = true;
+        _messageLoop.Cancel();
+        try { ShutdownAsync().GetAwaiter().GetResult(); }
+        catch (Exception error) { AppPaths.AppendLog("Arrêt de l’hôte Windows : " + AppPaths.SafeError(error)); }
+        finally { ReleaseWindowResources(); }
+    }
+    private void ReleaseWindowResources()
+    {
+        _closed = true;
+        _notification.Dispose(); _timer.Dispose(); _browserLaunchTimer.Dispose();
+        _web.Dispose(); _lifetime.Dispose(); _messageLoop.Dispose();
     }
     private void RestorePlacement()
     {
@@ -465,6 +490,6 @@ internal sealed class MainForm : Form, IPilotHost
             }
         }
         catch (Exception error) { AppPaths.AppendLog("Fermeture : " + AppPaths.SafeError(error)); }
-        finally { _closed = true; _notification.Dispose(); _timer.Dispose(); _browserLaunchTimer.Dispose(); _web.Dispose(); _lifetime.Dispose(); Close(); }
+        finally { ReleaseWindowResources(); Close(); }
     }
 }

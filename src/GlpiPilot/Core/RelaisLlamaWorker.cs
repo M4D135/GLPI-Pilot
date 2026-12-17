@@ -145,7 +145,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             // Diagnostics of the engine may quote the request: drained, never kept outside the checks.
             _ = child.StandardError.BaseStream.CopyToAsync(diagnostics ?? Stream.Null);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(ReadyLimit);
+            if (!RelaisLocalModel.WaitForModel || !ct.CanBeCanceled) limit.CancelAfter(ReadyLimit);
             using var kill = limit.Token.Register(worker.Kill);
             try
             {

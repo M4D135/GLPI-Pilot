@@ -21,6 +21,15 @@ internal sealed class RelaisHarnessChild : IDisposable
     internal Stream Input => process.StandardInput.BaseStream;
     internal Stream Output => process.StandardOutput.BaseStream;
     internal int Id { get; private init; }
+    // Read only the processor time of our own llama-server child.
+    internal long? CpuMilliseconds
+    {
+        get
+        {
+            try { process.Refresh(); return (long)process.TotalProcessorTime.TotalMilliseconds; }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException) { return null; }
+        }
+    }
     internal bool Alive
     {
         get { try { return ended == 0 && !process.HasExited; } catch (Exception e) when (e is InvalidOperationException or Win32Exception) { return false; } }

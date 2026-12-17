@@ -44,14 +44,18 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
 
     internal async Task<JsonObject> CallAsync(RelaisKbzaScope scope, string action, object arguments, bool embeddings,
-        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null, bool rerank = false)
+        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null, bool rerank = false,
+        bool waitForModel = false)
     {
         if (!Installed) throw new InvalidOperationException("Le composant KBZA complet n’est pas installé sur ce poste.");
         // The one-time private runtime copy has its own bounded preparation
         // deadline. It must not consume the twenty-second journal operation.
         var runtime = await RuntimeAsync(ct).ConfigureAwait(false);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(deadline ?? TimeSpan.FromSeconds(20));
+        // In the foreground this pipe also waits for GLPI rights checks, BGE
+        // and reranking. Cancellation closes it. EOF, bad frames and failed
+        // processes remain errors. Only non-interactive operations have a timer.
+        if (!waitForModel || !ct.CanBeCanceled) limit.CancelAfter(deadline ?? TimeSpan.FromSeconds(20));
         var token = limit.Token;
         var script = Path.Combine(Root, "glpi_bridge.py");
         var upstream = Path.Combine(Root, "upstream");

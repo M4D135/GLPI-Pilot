@@ -10,7 +10,8 @@ namespace GlpiPilot.Core;
 // weights. MemoryEstimated: that need was not measured yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
-    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false, int FileCount = 1);
+    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false, int FileCount = 1,
+    bool CanAdopt = false);
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
@@ -229,12 +230,18 @@ internal static partial class RelaisModelCatalog
     {
         bool engine = File.Exists(ExecutablePath(packRoot));
         var recommended = RecommendedId(memory);
-        return ChatIds.Select(Language).Select(model => new RelaisModelOption(model.Id, model.Name, model.DownloadBytes, WeightsPath(packRoot, model) is not null,
-            engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
-            MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
-            // The free memory of the moment does not cover the model, whatever the installed memory allows.
-            memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
-            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model), Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count)).ToArray();
+        return ChatIds.Select(Language).Select(model =>
+        {
+            bool installed = WeightsPath(packRoot, model) is not null;
+            bool canAdopt = !installed && AdoptionDirectory(packRoot, model) is not null;
+            return new RelaisModelOption(model.Id, model.Name, model.DownloadBytes, installed,
+                engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
+                MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
+                // The free memory of the moment does not cover the model, whatever the installed memory allows.
+                memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
+                !MeasuredNeeds.Contains(model.Id), installed ? "" : WeightsIssue(packRoot, model, canAdopt),
+                Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count, CanAdopt: canAdopt);
+        }).ToArray();
     }
 
     /// <summary>The search by meaning, as the list shows the models.</summary>
@@ -288,14 +295,17 @@ internal static partial class RelaisModelCatalog
         long required = 0;
         foreach (var model in models)
         {
+            var directory = StorageDirectory(PackDirectory, model);
             var bundled = false;
             foreach (var folder in BundledWeightsDirectories(PackDirectory, model))
-                if (await CompleteDirectoryAsync(folder, model, ct)) { bundled = true; break; }
+                if (!string.Equals(folder, directory, StringComparison.OrdinalIgnoreCase) && await CompleteDirectoryAsync(folder, model, ct))
+                { bundled = true; break; }
             foreach (var part in model.Files)
             {
                 ct.ThrowIfCancellationRequested();
-                var path = Path.Combine(StorageDirectory(PackDirectory, model), part.FileName);
-                bool present = bundled || (File.Exists(path) && await MatchesAsync(path, part, ct));
+                var path = Path.Combine(directory, part.FileName);
+                bool present = bundled || (File.Exists(path) && await MatchesAsync(path, part, ct))
+                    || await VerifiedBrowserFileAsync(directory, part, ct) is not null;
                 long remaining = present ? 0 : Math.Max(0L, part.Bytes - PartialBytes(path + ".partial", part.Bytes));
                 required += remaining;
                 files.Add(new { name = part.FileName, verified = present, remaining, size = part.Bytes });
@@ -303,6 +313,17 @@ internal static partial class RelaisModelCatalog
         }
         var available = new DriveInfo(Path.GetPathRoot(StorageDirectory(PackDirectory, Get(id)))!).AvailableFreeSpace;
         return new { files, available, required, enough = available >= required };
+    }
+
+    private static async Task<RemovalFile?> VerifiedBrowserFileAsync(string directory, RelaisModelFile part, CancellationToken ct)
+    {
+        if (BrowserAlias(directory, part) is not { } path) return null;
+        var source = InspectRemovalFile(path);
+        if (!await MatchesAsync(path, part, ct).ConfigureAwait(false)) return null;
+        var target = Path.Combine(directory, part.FileName);
+        if (File.Exists(target) || Directory.Exists(target))
+            throw new InvalidDataException("Le fichier " + part.FileName + " empêche le renommage du GGUF vérifié. Conservez-le sous un autre nom puis réessayez.");
+        return source;
     }
 
     internal static async Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null,
@@ -324,13 +345,19 @@ internal static partial class RelaisModelCatalog
         var target = Path.Combine(directory, model.FileName);
         using var lease = LockDirectory(directory, target);
         var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var aliases = new List<(RemovalFile Source, string Target)>();
         foreach (var part in model.Files)
         {
             var existing = Path.Combine(directory, part.FileName);
             if (File.Exists(existing) && await MatchesAsync(existing, part, ct).ConfigureAwait(false)) verified.Add(part.FileName);
+            else if (await VerifiedBrowserFileAsync(directory, part, ct).ConfigureAwait(false) is { } source)
+            {
+                aliases.Add((source, existing));
+                verified.Add(part.FileName);
+            }
         }
-        var installed = verified.Count == model.Files.Count;
-        if (!installed)
+        var installed = verified.Count == model.Files.Count && aliases.Count == 0;
+        if (verified.Count != model.Files.Count)
             foreach (var bundled in BundledWeightsDirectories(packRoot, model).Where(folder => !string.Equals(folder, directory, StringComparison.OrdinalIgnoreCase)))
                 if (await CompleteDirectoryAsync(bundled, model, ct).ConfigureAwait(false)) { installed = true; break; }
         if (installed)
@@ -362,7 +389,11 @@ internal static partial class RelaisModelCatalog
         {
             ct.ThrowIfCancellationRequested();
             // The entry file is published last. Do not cancel between the parts of a model.
-            foreach (var (partial, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(partial, destination);
+            foreach (var (partial, destination) in prepared.AsEnumerable().Reverse())
+                if (destination != target) PublishWeights(partial, destination);
+            if (aliases.Count > 0) PublishLocalNames(aliases);
+            foreach (var (partial, destination) in prepared)
+                if (destination == target) PublishWeights(partial, destination);
         }
         if (activate is null) ReplaceVerifiedFiles();
         else await activate(ReplaceVerifiedFiles).ConfigureAwait(false);
@@ -423,13 +454,16 @@ internal static partial class RelaisModelCatalog
         return true;
     }
 
-    private static async Task<bool> MatchesAsync(string path, RelaisModelFile model, CancellationToken ct)
+    private static async Task<bool> MatchesAsync(string path, RelaisModelFile model, CancellationToken ct,
+        IProgress<long>? progress = null, long done = 0)
     {
+        UpdateService.EnsureNoLinks(path);
         await using var file = File.OpenRead(path);
         var matches = false;
         if (file.Length == model.Bytes)
         {
-            var hash = await SHA256.HashDataAsync(file, ct).ConfigureAwait(false);
+            var hash = progress is null ? await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)
+                : await HashAndCopyAsync(file, Stream.Null, done, progress, ct).ConfigureAwait(false);
             matches = Convert.ToHexString(hash).Equals(model.Sha256, StringComparison.OrdinalIgnoreCase);
         }
         RememberWeightsCheck(path, matches);

@@ -133,7 +133,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     private void Report(string phase, Stopwatch clock, int calls = 0, string tool = "", string stop = "", int characters = 0)
     {
         // An optional diagnostic must not turn a successful answer, or its cancellation, into a failure.
-        try { Trace?.Invoke(new(phase, clock.Elapsed.TotalMilliseconds, calls, tool, stop, characters)); }
+        try
+        {
+            if (phase != "question.pulse") Trace?.Invoke(new(phase, clock.Elapsed.TotalMilliseconds, calls, tool, stop, characters));
+            if (!phase.StartsWith("warm.", StringComparison.Ordinal))
+                RelaisTurnFacts.Current?.Activity?.Invoke(phase, calls, tool, characters,
+                    phase == "question.pulse" ? engine?.CpuMilliseconds : null);
+        }
         catch (Exception) { }
     }
 
@@ -189,7 +195,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         ct = linked.Token;
         var clock = Stopwatch.StartNew();
         Report("question.wait", clock);
-        if (!await EnterAsync(limits.Engine + limits.Component, ct).ConfigureAwait(false))
+        var interactive = RelaisTurnFacts.WaitForModel;
+        if (!await EnterAsync(interactive ? Timeout.InfiniteTimeSpan : limits.Engine + limits.Component, ct).ConfigureAwait(false))
         {
             Report("question.stop", clock, stop: RelaisHarnessStop.Time);
             return RelaisHarnessResult.Failed(RelaisHarnessStop.Time) with { TotalMs = clock.Elapsed.TotalMilliseconds };
@@ -202,18 +209,32 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             bool open = false;
             try
             {
-                var current = await StartAsync(tools.AllowedNames, stage, () => { stop = RelaisHarnessStop.Component; Report("engine.ready", clock); }, ct).ConfigureAwait(false);
+                var current = await StartAsync(tools.AllowedNames, stage, () => { stop = RelaisHarnessStop.Component; Report("engine.ready", clock); }, ct, interactive).ConfigureAwait(false);
                 (started, open) = (clock.Elapsed.TotalMilliseconds, true);
                 Report("component.ready", clock);
                 // The tools are checked before every question: without them, the component would answer all the same.
                 stop = RelaisHarnessStop.Tools;
-                if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) throw new TimeoutException();
+                if (launch().OwnTools)
+                {
+                    if (interactive)
+                    {
+                        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        var ready = current.Hub.ReadyAsync(Timeout.InfiniteTimeSpan, connecting.Token);
+                        try
+                        {
+                            if (await Task.WhenAny(ready, current.Acp.Closed).ConfigureAwait(false) != ready ||
+                                !await ready.ConfigureAwait(false)) throw new IOException("La liaison avec les outils a été interrompue.");
+                        }
+                        finally { connecting.Cancel(); }
+                    }
+                    else if (!await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) throw new TimeoutException();
+                }
                 Report("tools.ready", clock);
                 stop = RelaisHarnessStop.Component;
                 stage(Thinking);
                 var result = await TurnAsync(current, prompt, known, tools, stage, written, started, limits.ForQuestion(reasoning), clock, ct).ConfigureAwait(false);
                 result = Note(result);
-                Report("question.stop", clock, result.Calls, stop: result.Stop);
+                Report("question.stop", clock, result.Calls, stop: result.Stop, characters: result.Text.Length);
                 return result with { TotalMs = clock.Elapsed.TotalMilliseconds };
             }
             // Whatever fails, a folder that is refused as well as a process that ends, leaves the question to the usual path and counts.
@@ -319,7 +340,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
     }
 
-    private async Task<Component> StartAsync(IReadOnlyList<string> names, Action<string> stage, Action engineReady, CancellationToken ct)
+    private async Task<Component> StartAsync(IReadOnlyList<string> names, Action<string> stage, Action engineReady, CancellationToken ct, bool interactive = false)
     {
         var asked = launch();
         if (engine is null || engine.Weights != asked.Weights || !engine.SameSettings(asked.Weights) || !await engine.HealthyAsync(ct).ConfigureAwait(false))
@@ -329,8 +350,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             StopEngine();
             // The server's health clock starts only after the previous engine has been handed over.
             using var start = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            start.CancelAfter(limits.Engine);
-            engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, limits.Engine, start.Token).ConfigureAwait(false);
+            var startup = interactive ? Timeout.InfiniteTimeSpan : limits.Engine;
+            start.CancelAfter(startup);
+            engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, startup, start.Token).ConfigureAwait(false);
             awaitingFirstQwen4Prompt = engine.Sampling?.Qwen4 ??
                 (RelaisModelCatalog.LanguageForWeights(asked.Weights)?.Style == RelaisPromptStyle.Qwen4);
         }
@@ -339,10 +361,10 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         if (component is not null && component.Serves(tools, engine.Port) && (!asked.OwnTools || component.Hub.Ready)) return component;
         stage(Preparing);
         StopComponent();
-        return component = await OpenAsync(asked, engine, names, tools, ct).ConfigureAwait(false);
+        return component = await OpenAsync(asked, engine, names, tools, ct, interactive).ConfigureAwait(false);
     }
 
-    private async Task<Component> OpenAsync(RelaisHarnessLaunch asked, RelaisHarnessServer server, IReadOnlyList<string> names, string tools, CancellationToken ct)
+    private async Task<Component> OpenAsync(RelaisHarnessLaunch asked, RelaisHarnessServer server, IReadOnlyList<string> names, string tools, CancellationToken ct, bool interactive)
     {
         RelaisHarnessFolder? folder = null; RelaisMcpHub? hub = null; RelaisHarnessChild? child = null; RelaisAcpClient? acp = null;
         try
@@ -360,7 +382,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             });
             Volatile.Write(ref opened, new(folder, hub, child, acp, tools, server.Port, RelaisChatPolicy.Current?.Fingerprint ?? ""));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(limits.Component);
+            if (!interactive) limit.CancelAfter(limits.Component);
             try
             {
                 var answer = await acp.RequestAsync("initialize", new { protocolVersion = 1, clientCapabilities = new { fs = new { readTextFile = false, writeTextFile = false }, terminal = false } }, limit.Token).ConfigureAwait(false);
@@ -396,7 +418,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         string session;
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            limit.CancelAfter(limits.Component);
+            if (!RelaisTurnFacts.WaitForModel) limit.CancelAfter(limits.Component);
             try { session = await SessionAsync(current, limit.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Le composant ne répond plus."); }
         }
@@ -421,7 +443,24 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         bool claimed = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
+        var interactive = RelaisTurnFacts.WaitForModel;
         var firstReading = question.FirstReading(awaitingFirstQwen4Prompt);
+        var nextCheck = TimeSpan.Zero;
+        // Only the explicit, separate ACP thought stream can populate the local viewer.
+        // Never parse prompts, private drafts, tool arguments, stdout or answer tokens.
+        var notes = new StringBuilder();
+        var noteAt = TimeSpan.Zero;
+        void FlushNotes(bool end = true)
+        {
+            try
+            {
+                var send = RelaisTurnFacts.Current?.ModelNote;
+                if (notes.Length != 0) send?.Invoke(notes.ToString());
+                if (end) send?.Invoke("");
+            }
+            catch (Exception) { /* The optional panel must never affect inference. */ }
+            notes.Clear();
+        }
         awaitingFirstQwen4Prompt = false;
         bool warmingReported = false;
         Report("question.prompt", elapsed);
@@ -453,7 +492,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 Report("tool.begin", elapsed, served, name);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, call.Call.Cancelled);
                 var left = question.Turn - clock.Elapsed;
-                limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
+                // Native operations retain their network and scope guards. The time
+                // already spent decoding must not cancel the next tool immediately.
+                if (!interactive) limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
                 var reading = tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token);
                 try
                 {
@@ -482,7 +523,21 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             var update = (JsonElement)item;
             switch (RelaisAcpClient.Text(update, "sessionUpdate"))
             {
+                case "agent_thought_chunk":
+                    if (RelaisTurnFacts.Current?.ModelNote is not null && update.TryGetProperty("content", out var note)
+                        && note.ValueKind == JsonValueKind.Object && RelaisAcpClient.Text(note, "type") == "text")
+                    {
+                        var chunk = RelaisAcpClient.Text(note, "text");
+                        if (chunk.Length <= 8192) notes.Append(chunk);
+                        if (clock.Elapsed >= noteAt || notes.Length >= 1024)
+                        {
+                            FlushNotes(false);
+                            noteAt = clock.Elapsed + TimeSpan.FromMilliseconds(250);
+                        }
+                    }
+                    break;
                 case "agent_message_chunk":
+                    if (noteAt != TimeSpan.Zero) { FlushNotes(); noteAt = TimeSpan.Zero; }
                     if (!update.TryGetProperty("content", out var content) || RelaisAcpClient.Text(content, "type") != "text") break;
                     var piece = RelaisAcpClient.Text(content, "text");
                     // Empty chunks, thinking and metadata are not progress on the answer. Preserve whitespace in the text, but a
@@ -540,11 +595,25 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 var first = firstWord == 0 && served == 0 && calls.Count == 0 && retries == 0;
                 var silence = (writing ? limits.Frozen : first ? firstReading : limits.Reading) - (now - active);
                 var left = question.Turn - now;
-                if (left <= TimeSpan.Zero) { stop = RelaisHarnessStop.Time; break; }
-                if (silence <= TimeSpan.Zero) { stop = writing ? RelaisHarnessStop.Frozen : RelaisHarnessStop.Silent; break; }
+                if (interactive && now >= nextCheck)
+                {
+                    if (!asked.IsCompleted && (current.Acp.Closed.IsCompleted || !current.Child.Alive))
+                    { stop = RelaisHarnessStop.Component; break; }
+                    if (!asked.IsCompleted && engine is not { Alive: true })
+                    { stop = RelaisHarnessStop.Engine; break; }
+                    Report("question.pulse", elapsed, Math.Max(served, calls.Count), characters: text.Length);
+                    nextCheck = now + TimeSpan.FromSeconds(3);
+                    if (!warmingReported && !writing && now >= limits.Reading)
+                    {
+                        warmingReported = true;
+                        stage("Le modèle local calcule encore la réponse. Vous pouvez le laisser terminer ou cliquer sur Arrêter.");
+                    }
+                }
+                if (!interactive && left <= TimeSpan.Zero) { stop = RelaisHarnessStop.Time; break; }
+                if (!interactive && silence <= TimeSpan.Zero) { stop = writing ? RelaisHarnessStop.Frozen : RelaisHarnessStop.Silent; break; }
                 // A single status change explains the longer initial wait. Neither this
                 // message nor metadata, whitespace or hidden reasoning restart the clock.
-                if (first && !warmingReported && firstReading > limits.Reading)
+                if (!interactive && first && !warmingReported && firstReading > limits.Reading)
                 {
                     if (now < limits.Reading) silence = limits.Reading - now;
                     else
@@ -577,12 +646,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (lost.IsCompleted) { stop = await Task.WhenAny(current.Acp.Closed, Task.Delay(500, ct)).ConfigureAwait(false) == current.Acp.Closed ? RelaisHarnessStop.Component : RelaisHarnessStop.Tools; break; }
                 if (more is null or { IsCompleted: true }) more = events.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
                 using var pause = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                await Task.WhenAny(asked, more, lost, Task.Delay(silence < left ? silence : left, pause.Token)).ConfigureAwait(false);
+                await Task.WhenAny(asked, more, lost, Task.Delay(interactive ? nextCheck - now : silence < left ? silence : left, pause.Token)).ConfigureAwait(false);
                 pause.Cancel();
             }
         }
         finally
         {
+            if (!ct.IsCancellationRequested && stop.Length == 0) FlushNotes();
             current.Updated = null;
             events.Writer.TryComplete();
             while (events.Reader.TryRead(out var item)) if (item is Asked late) late.Answer.TrySetResult(new("La question est terminée.", Failed: true));

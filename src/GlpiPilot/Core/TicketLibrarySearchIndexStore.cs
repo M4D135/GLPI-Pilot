@@ -94,6 +94,29 @@ public sealed partial class TicketLibraryStore
         }, ct);
     }
 
+    // The home page only needs the receipt. Do not initialize a vector model or touch
+    // title rows. A filtered run can coexist with the preceding completed inventory.
+    internal Task<TicketSearchIndexState> ReadTicketTotalIndexAsync(string sourceKey, CancellationToken ct)
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200);
+        return Run(c =>
+        {
+            var latest = LatestSearchIndex(c, sourceKey);
+            if (latest.RunId.Length == 0 || latest.Expected is not null && latest.Filter == new TicketSearchIndexFilter()) return latest;
+            using var command = Command(c, null, """
+                SELECT run_id FROM ticket_search_index_runs WHERE source_key=$source AND state='completed' AND run_id<>$run
+                ORDER BY started_at DESC,run_id DESC LIMIT 1
+                """, ("$source", sourceKey), ("$run", latest.RunId));
+            if (command.ExecuteScalar() is string previousId)
+            {
+                var previous = ReadSearchIndex(c, null, previousId);
+                if (previous.Complete && previous.Filter == new TicketSearchIndexFilter() && previous.Installation == latest.Installation
+                    && (latest.Scope.Length == 0 || previous.Scope == latest.Scope)) return previous;
+            }
+            return latest;
+        }, ct);
+    }
+
     /// <summary>Select one generation for a freshly verified GLPI scope. Never merge rows from different filters or runs.</summary>
     public Task<TicketSearchIndexState> ReadSearchableIndexAsync(string sourceKey, string expectedScope, CancellationToken ct = default)
     {
@@ -169,7 +192,7 @@ public sealed partial class TicketLibraryStore
             insert.Parameters["$metadata"].Value = string.Join(" ", seed.IndexValues.Count > 0 ? seed.IndexValues : seed.Fields.Values);
             insert.Parameters["$hash"].Value = SearchIndexTextHash(seed); insert.Parameters["$seed"].Value = json; insert.ExecuteNonQuery();
         }
-        state = state with { Scope = page.Scope, Expected = page.Total, Indexed = ordinal, NextStart = ordinal, LastStart = page.Start,
+        state = state with { Scope = page.Scope, Expected = page.Total, TotalObservedAt = DateTimeOffset.UtcNow, Indexed = ordinal, NextStart = ordinal, LastStart = page.Start,
             PageSize = page.PageSize, LastPageHash = page.Hash, FirstPageHash = page.Start == 0 ? page.Hash : state.FirstPageHash,
             FirstPageRows = page.Start == 0 ? page.Rows.Count : state.FirstPageRows,
             LastTicketId = page.Rows.Count > 0 ? page.Rows[^1].Ticket.Id : state.LastTicketId, Pages = state.Pages + (extend ? 0 : 1),
@@ -186,7 +209,8 @@ public sealed partial class TicketLibraryStore
         using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
         if (status == "completed" && (state.Scope.Length == 0 || state.Expected != state.Indexed || state.Pages == 0))
             throw new InvalidDataException("La pagination complète de l’index n’est pas confirmée.");
-        state = state with { State = status, Message = message, UpdatedAt = DateTimeOffset.UtcNow };
+        var now = DateTimeOffset.UtcNow;
+        state = state with { State = status, Message = message, UpdatedAt = now, TotalObservedAt = status == "completed" ? now : state.TotalObservedAt };
         SaveSearchIndexState(c, tx, state); ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
     }, ct);
 

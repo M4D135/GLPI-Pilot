@@ -175,6 +175,10 @@ internal sealed class RelaisTurnFacts : IDisposable
     private int _queries, _empty, _checks, _memoryRanked, _sourcesRanked;
     private long? _firstRead;
     private readonly int _limit;
+    // On a CPU workstation, a slow decode is not an error. Real chat requests keep
+    // per-operation safeguards and call limits, but no wall clock for the whole turn.
+    internal bool Interactive { get; init; }
+    internal static bool WaitForModel => Current is { Interactive: true, Measuring: false };
     internal static RelaisTurnFacts? Current => Slot.Value;
     internal RelaisTurnFacts(string reasoning)
     {
@@ -184,7 +188,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal TimeSpan Remaining => TimeSpan.FromMilliseconds(Math.Max(0, _limit * 1000L - _clock.ElapsedMilliseconds));
     private int _documentsRanked;
     internal static readonly AsyncLocal<bool> DocumentRanking = new();
-    internal TimeSpan Exploration => TimeSpan.FromMilliseconds(Math.Max(0, (_limit - 12) * 1000L - _clock.ElapsedMilliseconds));
+    internal TimeSpan Exploration => Interactive ? TimeSpan.FromSeconds(_limit - 12) : TimeSpan.FromMilliseconds(Math.Max(0, (_limit - 12) * 1000L - _clock.ElapsedMilliseconds));
     internal static bool Exhausted => Current is { } facts && facts.Exploration <= TimeSpan.Zero;
     // A bench-only override. Live questions keep all shipped search thresholds.
     internal string Trial { get; init; } = "standard";
@@ -234,6 +238,9 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal bool Incomplete { get; set; }
     internal Action<string>? Progress { get; set; }
     internal Action<string>? FirstFact { get; set; }
+    // Transient UI channel only. Never include these callbacks or their payloads in Summary or a recording.
+    internal Action<string, int, string, int, long?>? Activity { get; set; }
+    internal Action<string>? ModelNote { get; set; }
     private int _announced;
     internal void Search(bool check, int total, RelaisLiveQuery? query = null, int rows = 0, bool more = false)
     {
@@ -249,6 +256,15 @@ internal sealed class RelaisTurnFacts : IDisposable
             Instrument(check ? "count" : "search", total);
             if (check) _checks++;
             else { _queries++; if (total == 0) _empty++; }
+        }
+        if (!check && query is not null)
+        {
+            var scope = query.StatusCode switch
+            {
+                1 => "nouveaux", 2 => "attribués", 3 => "planifiés", 4 => "en attente", 5 => "résolus", 6 => "clos",
+                _ => query.StatusGroup switch { "closed" => "résolus et clos", "active" => "actifs", _ => "tous statuts" }
+            };
+            Progress?.Invoke($"GLPI · {scope} · {total:N0} résultats · {rows:N0} lignes reçues" + (more ? " · autres pages disponibles" : ""));
         }
         if (!check && total > 0 && Interlocked.Exchange(ref _announced, 1) == 0)
             FirstFact?.Invoke($"Première recherche GLPI · {total} résultat(s) pour ce filtre. Pertinence à vérifier.");
@@ -295,7 +311,7 @@ internal sealed class RelaisTurnFacts : IDisposable
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             closedWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
             activeWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
-            firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
+            firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = Interactive ? (int?)null : _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }
     public void Dispose() => Slot.Value = _previous;

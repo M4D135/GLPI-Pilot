@@ -255,7 +255,7 @@ public sealed partial class PilotApplication
                 using var sampler = new RelaisBenchResources();
                 stopped = sampler.Finish(0);
             }
-            var hardware = RelaisDecision.Status();
+            var hardware = DecisionStatus();
             var header = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["numeroEssai"] = run.Id, ["sourcesStables"] = stable, ["empreinteSources"] = stable ? run.Stamp : null,

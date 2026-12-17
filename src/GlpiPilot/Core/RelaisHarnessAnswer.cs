@@ -67,10 +67,11 @@ internal static class RelaisHarnessAnswer
         string question = "", RelaisThread? thread = null, RelaisRecall? recall = null)
     {
         IReadOnlyCollection<string> allowed = tools.SourceIds;
-        var nearby = tools.Tickets.ToList();
-        if (RelaisChatPolicy.StrictEvidence && question.Length > 0 && tools.Tickets.Count > 0)
+        // A symptom found in an active ticket cannot displace the evidence of a documented fix.
+        var nearby = tools.Tickets.Where(ticket => ticket.Observation is null).ToList();
+        if (RelaisChatPolicy.StrictEvidence && question.Length > 0 && nearby.Count > 0)
         {
-            var tickets = tools.Tickets;
+            var tickets = nearby;
             var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(question, thread), thread?.Cited ?? [],
                 tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
                     t.IndexOnly ? "" : t.Solution)).ToList(), recall);
@@ -157,11 +158,13 @@ internal static class RelaisHarnessAnswer
             sources.Add(source);
             points.Add(new(source.Key, "", []));
         }
-        return new(cited.Count > 0 ? "written" : "advice", text, sources)
+        var answer = new RelaisLocalAnswer(cited.Count > 0 ? "written" : "advice", text, sources)
         {
             Points = points, Unverified = RelaisChatPolicy.StrictEvidence ? [] : result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
             Similar = others.Select(t => new RelaisTicketMention(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, t.Date)).ToList(), SimilarCount = others.Count,
             Thread = RelaisThread.After(thread, question, question, text, points.Select(point => point.SourceKey))
         };
+        return tools.Counted ? answer : TicketLibraryRelaisAssistant.WithActiveLeads(answer,
+            tools.Tickets.Select(t => t.Observation).OfType<RelaisTicketMention>().ToList());
     }
 }

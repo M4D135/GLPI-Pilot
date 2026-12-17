@@ -268,6 +268,7 @@ public sealed partial class PilotApplication
                 var index = await Browser.CountGlobalLibraryTicketsAsync(globalSettings, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 globalTotal = index.ExpectedTotal ?? throw new InvalidOperationException("GLPI n’a pas confirmé le total de la recherche.");
+                RememberTicketTotal(context, index);
                 var before = index.FilteredTotal is int filtered ? $"Avant réinitialisation : {filtered:N0}. " : "";
                 globalMessage = before + $"Après réinitialisation : {globalTotal:N0} tickets tous statuts, hors corbeille, dans les entités actives.";
                 limit = BrowserService.GlobalCountLimit(globalSettings, globalTotal.Value);

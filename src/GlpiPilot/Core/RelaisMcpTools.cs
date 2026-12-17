@@ -167,6 +167,8 @@ internal sealed record RelaisToolTicket(string Id, string Url, string Title, str
     public RelaisSolutionSource? Source { get; init; }
     public string Hash { get; init; } = "";
     public bool IndexOnly { get; init; }
+    // An unresolved incident can be inspected but cannot be numbered as a source of a fix.
+    internal RelaisTicketMention? Observation { get; init; }
 }
 
 internal sealed record RelaisToolDocument(string Id, RelaisDocumentSource Source);
@@ -200,7 +202,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal List<RelaisToolDocument> Documents { get; } = [];
     internal List<RelaisToolConversation> Conversations { get; } = [];
     internal List<RelaisToolHelp> Help { get; } = [];
-    internal IReadOnlyList<string> SourceIds => Tickets.Where(ticket => !ticket.IndexOnly).Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).Concat(Conversations.Select(conversation => conversation.Id)).Concat(Help.Where(help => help.Read).Select(help => help.Id)).ToList();
+    internal IReadOnlyList<string> SourceIds => Tickets.Where(ticket => !ticket.IndexOnly && ticket.Observation is null).Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).Concat(Conversations.Select(conversation => conversation.Id)).Concat(Help.Where(help => help.Read).Select(help => help.Id)).ToList();
     internal List<RelaisRecalled> Recalled { get; } = [];
     /// <summary>A ticket the answer may name: shown by a tool, or by a souvenir, or named before the question was asked.</summary>
     internal bool Knows(string ticket) => ticket.StartsWith('A') ? Help.Any(help => help.Id == ticket && help.Read) : ticket.StartsWith('C') ? Conversations.Any(conversation => conversation.Id == ticket) : ticket.StartsWith('D') ? Documents.Any(document => document.Id == ticket)
@@ -333,13 +335,13 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
                 var found = (await SearchAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).ToList();
                 foreach (var ticket in found) Show(ticket);
                 return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.IndexOnly ? "" : Description(t)) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
-                    : t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
+                    : t.Observation is not null ? ActiveNotice : t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
             case RelaisTools.Read:
                 if (!Knows(call.Ticket)) return new("Ce ticket n’a pas été trouvé par une recherche et la personne ne l’a pas nommé.", Failed: true);
                 if (await ReadAsync(call.Ticket, ct).ConfigureAwait(false) is not { } read) return new("Ticket " + call.Ticket + " introuvable ou non lisible.", Failed: true);
                 Show(read);
                 return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 420) : "")
-                    + (read.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(read.Solution, 700) : "\nAucune solution écrite."));
+                    + (read.Observation is not null ? ActiveNotice : read.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(read.Solution, 700) : "\nAucune solution écrite."));
             case RelaisTools.Count:
                 var count = await CountAsync(call, ct).ConfigureAwait(false);
                 if (count.StartsWith("Total : ", StringComparison.Ordinal)) Counts.Add(count);
@@ -356,6 +358,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         }
     }
 
+    private const string ActiveNotice = "\nTicket actif au relevé. Symptôme uniquement, aucune résolution confirmée. Ne pas citer comme solution.";
     private static string Description(RelaisToolTicket ticket) => ticket.Problem.Length == 0 ? "" : "\nSymptôme lu : " + RelaisTools.Line(ticket.Problem, 180);
 
     private static string Head(RelaisToolTicket ticket) => string.Join(" · ", new[] { "[" + ticket.Id + "] " + RelaisTools.Line(ticket.Title, 110), RelaisTools.Line(ticket.Category, 60), ticket.Status, RelaisTools.Line(ticket.ObservedDate, 40),
@@ -412,28 +415,59 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     {
         int known = Tickets.FindIndex(t => t.Id == ticket.Id);
         if (known < 0) Tickets.Add(ticket);
+        // Keep the first revision for the final consistency check across a status change.
+        else if (Tickets[known].Observation is not null || ticket.Observation is not null) return;
         else if (ticket.Solution.Length + ticket.Problem.Length >= Tickets[known].Solution.Length + Tickets[known].Problem.Length) Tickets[known] = ticket with { Source = ticket.Source ?? Tickets[known].Source };
     }
 }
 
-/// <summary>The tools over the kept tickets of one installation, with the search and the thresholds of the written answers. A ticket that the
-/// search leaves out, because it was opened again or is no longer confirmed, is not read either.</summary>
+/// <summary>One installation. Solved tickets provide evidence, current active tickets provide observations only.</summary>
 internal sealed class RelaisLibraryTools(TicketLibraryStore store, string installation, RelaisTalk talk, RelaisNamed? named = null)
     : RelaisToolbox(talk.Recall?.Recalling(installation, publicOnly: false), named, talk)
 {
+    private string OriginalQuestion => Named.Written.Split('\n', 2)[0];
+    private RelaisIncidentIntent.Request? OperatorScope => OriginalQuestion.Length > 0 ? RelaisIncidentIntent.Query(OriginalQuestion) : null;
+
     protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
     {
+        // Keep the operator's status constraint even if the model reformulates its search.
+        if (RelaisChatPolicy.Current?.Audience == "user" || string.IsNullOrWhiteSpace(installation)) return [];
+        var requested = OperatorScope;
+        var scope = requested is { StatusCodes.Count: > 0 } ? requested : RelaisIncidentIntent.Query(question);
+        List<RelaisTicketMention> active = requested is null && OriginalQuestion.Length > 0 && !RelaisIncidentIntent.AllowsLocalLeads(OriginalQuestion)
+            ? [] : await RelaisIncidentIntent.LocalLeadsAsync(store, installation, question, ct, scope, Conversation!.Recall?.Failed).ConfigureAwait(false);
+        if (scope is { StatusCodes.Count: > 0 } && !scope.StatusCodes.Any(code => code is 5 or 6)) return active.Select(Observation).ToList();
         var vector = await RelaisRecall.VectorAsync(Conversation!, installation, publicOnly: false, question, question, ct).ConfigureAwait(false);
         var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question, recall: Conversation!.Recall, meaningRun: Conversation.Meaning).ConfigureAwait(false);
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct, rank: Conversation.Rank).ConfigureAwait(false);
-        return cases.Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
+        var resolved = cases.Where(found => scope is not { StatusCodes.Count: > 0 }
+            || found.Ticket.Document.Seed.StatusCode is int code && scope.StatusCodes.Contains(code))
+            .Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
+        // Even a short tool result should keep a solution first and leave room for current reports.
+        if (active.Count > 0) resolved.InsertRange(Math.Min(1, resolved.Count), active.Select(Observation));
+        return resolved;
     }
 
     protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
     {
+        if (RelaisChatPolicy.Current?.Audience == "user" || string.IsNullOrWhiteSpace(installation)) return null;
+        var scope = OperatorScope;
+        bool Allowed(TicketLibraryDocument item) => scope is not { StatusCodes.Count: > 0 }
+            || item.Seed.StatusCode is int code && scope.StatusCodes.Contains(code);
         var key = TicketLibraryRules.Key(new TicketReference(ticket, installation + "/front/ticket.form.php?id=" + ticket));
         if (await store.RelaisTicketsAsync(installation, [key], ct).ConfigureAwait(false) is not [var (document, solutions)])
-            return await store.GetAsync(key, ct).ConfigureAwait(false) is { } kept && kept.Installation == installation ? throw new RelaisToolException("La fiche conservée du ticket " + ticket + " n’est plus à jour ou n’est pas résolue : elle n’est pas lue.") : null;
+        {
+            var kept = await store.GetAsync(key, ct).ConfigureAwait(false);
+            if (kept is null || kept.Installation != installation) return null;
+            if (!TicketLibraryRelaisAssistant.ActiveDocument(kept, installation))
+                throw new RelaisToolException("La fiche conservée du ticket " + ticket + " n’est plus à jour ou n’est pas confirmée.");
+            if (!Allowed(kept)) return null;
+            var text = RelaisIncidentDescriptions.Start(RelaisTicketView.Description(kept));
+            var passage = text.Length > 0 ? new RelaisMentionPassage("Description du ticket", text) : new RelaisMentionPassage("Titre du ticket", kept.Seed.Title);
+            var lead = RelaisNamedTickets.Mention(kept, new HashSet<string>(), passage);
+            return Observation(lead with { Passages = [passage] });
+        }
+        if (!Allowed(document)) return null;
         var view = RelaisTicketView.Read(document, solutions, await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false), publicOnly: false);
         view.Best = view.Solutions.OrderByDescending(s => s.Documented).ThenByDescending(s => s.Actions).FirstOrDefault();
         // The written solutions, then the follow-ups where there is none.
@@ -445,6 +479,13 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
             Problem = RelaisTicketView.Description(document) + (Of(kind => !kind.Equals("Solution", StringComparison.OrdinalIgnoreCase) && !kind.StartsWith("Description", StringComparison.OrdinalIgnoreCase)) is { Length: > 0 } follow ? " Suivis : " + follow : "")
         };
     }
+
+    private static RelaisToolTicket Observation(RelaisTicketMention lead) =>
+        new(lead.Ticket.Id, lead.Ticket.Url, lead.Title, Status: lead.State, Problem: lead.Passages[0].Texte)
+        {
+            Observation = lead, Hash = lead.ContentHash,
+            ObservedDate = lead.Observed is { } date ? "relevé du " + RelaisNamedTickets.Day(date) : ""
+        };
 
     private static RelaisToolTicket Ticket(RelaisTicketView view, string solution)
     {
@@ -458,8 +499,11 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
     {
         if (!await base.CurrentAsync(ct).ConfigureAwait(false)) return false;
         if (!await store.RelaisSourcesCurrentAsync(installation, Tickets.Select(t => t.Source).OfType<RelaisSolutionSource>().ToList(), ct).ConfigureAwait(false)) return false;
-        var now = await store.RelaisTicketsAsync(installation, Tickets.Select(KeyOf).ToList(), ct).ConfigureAwait(false);
-        return Tickets.All(t => now.Any(n => n.Document.Key == KeyOf(t) && n.Document.ContentHash == t.Hash));
+        foreach (var active in Tickets.Select(t => t.Observation).OfType<RelaisTicketMention>())
+            if (!await TicketLibraryRelaisAssistant.CurrentLeadAsync(store, installation, active, ct).ConfigureAwait(false)) return false;
+        var solved = Tickets.Where(t => t.Observation is null).ToList();
+        var now = await store.RelaisTicketsAsync(installation, solved.Select(KeyOf).ToList(), ct).ConfigureAwait(false);
+        return solved.All(t => now.Any(n => n.Document.Key == KeyOf(t) && n.Document.ContentHash == t.Hash));
     }
     private static string KeyOf(RelaisToolTicket ticket) => TicketLibraryRules.Key(new TicketReference(ticket.Id, ticket.Url));
 

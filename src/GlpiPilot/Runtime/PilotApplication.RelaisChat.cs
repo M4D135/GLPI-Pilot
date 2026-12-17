@@ -72,6 +72,48 @@ public sealed partial class PilotApplication
         return RelaisGenerationSettings.Create(Text(args, "thinking", 16, "auto"), temperature);
     }
 
+    // Forward only explicit ACP activity to the current technical chat. This path
+    // bypasses the trial journal, response object, search index and KBZA entirely.
+    private void AttachOpenCodeActivity(RelaisTurnFacts facts, string requestId, CancellationToken ct)
+    {
+        if (requestId.Length == 0 || !facts.Interactive || facts.Measuring || ConversationOnly || IsTestMode) return;
+        var revision = Revision;
+        var audience = OperatorView().Active;
+        var space = RelaisMemorySpace();
+        bool Current() => !ct.IsCancellationRequested && !_disposed && !SessionLocked && !ConversationOnly && !IsTestMode
+            && Revision == revision && audience == OperatorView().Active && RelaisMemorySpace() == space;
+        facts.Activity = (phase, calls, tool, characters, cpuMs) =>
+        {
+            if (Current()) Publish("relais.opencode", new { requestId, phase, calls, tool, characters, cpuMs });
+        };
+        // Fragments can split a sensitive value. Hold a line until a newline
+        // or the end of the ACP segment and suppress the whole line on doubt.
+        var pending = "";
+        var previous = "";
+        var remaining = 16384;
+        facts.ModelNote = fragment =>
+        {
+            if (remaining <= 0 || !Current()) return;
+            if (fragment.Length > remaining) { pending = ""; remaining = 0; return; }
+            remaining -= fragment.Length;
+            var input = pending + fragment;
+            var split = fragment.Length == 0 ? input.Length : input.LastIndexOf('\n') + 1;
+            if (fragment.Length != 0)
+                foreach (var boundary in new[] { ". ", "? ", "! ", "。", "！", "？" })
+                {
+                    var found = input.LastIndexOf(boundary, StringComparison.Ordinal);
+                    if (found >= 0) split = Math.Max(split, found + boundary.Length);
+                }
+            pending = input[split..];
+            if (split == 0) return;
+            var note = input[..split];
+            var safe = RelaisMemorySecrets.Found(previous + note) is null;
+            previous = note.Length > 256 ? note[^256..] : note;
+            if (Current()) Publish("relais.opencode", new { requestId, phase = "model.note",
+                note = safe ? note : "[Passage sensible masqué] " });
+        };
+    }
+
     private async Task<object?> AnswerWithChatPolicyAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
         if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour utiliser le chat.");
@@ -79,8 +121,9 @@ public sealed partial class PilotApplication
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
         await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
-        using var facts = new RelaisTurnFacts(reasoning);
+        using var facts = new RelaisTurnFacts(reasoning) { Interactive = OpenCodeControlsChat };
         var requestId = Text(args, "requestId", 80);
+        AttachOpenCodeActivity(facts, requestId, ct);
         if (live && requestId.Length > 0 && !RelaisPublic && !ConversationOnly)
         {
             facts.Progress = label => { if (!ct.IsCancellationRequested && !SessionLocked) Publish("relais.agent.progress", new { requestId, tool = "read", label }); };

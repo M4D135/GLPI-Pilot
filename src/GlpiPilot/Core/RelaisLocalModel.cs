@@ -61,6 +61,10 @@ internal sealed class RelaisLocalModel
     // Set by the test bench around one question. It flows with the asynchronous calls of that question only,
     // so every other request keeps the exact engine process and output handling of before.
     private static readonly AsyncLocal<Action<RelaisGenerationMeasure>?> Observer = new();
+    // A queued projection can inherit the turn that requested it. Mark the async
+    // inference itself so the child startup and retries retain background limits.
+    private static readonly AsyncLocal<bool> BackgroundInference = new();
+    internal static bool WaitForModel => !BackgroundInference.Value && RelaisTurnFacts.WaitForModel;
     internal static IDisposable Observe(Action<RelaisGenerationMeasure> observer)
     {
         var previous = Observer.Value;
@@ -459,6 +463,7 @@ internal sealed class RelaisLocalModel
     internal async Task WarmAsync(RelaisWriting writing, CancellationToken ct)
     {
         if (!Installed || _device is not null) return;
+        BackgroundInference.Value = true;
         writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try { if (!HandedOver) await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
@@ -475,6 +480,7 @@ internal sealed class RelaisLocalModel
     /// resident engine. In the background it takes fewer threads.</summary>
     internal static async Task<byte[][]?> VectorsAsync(string packRoot, IReadOnlyList<string> texts, CancellationToken ct, bool background = false)
     {
+        BackgroundInference.Value = background;
         var weights = RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Meaning);
         if (texts.Count == 0 || weights is null) return null;
         int threads = background ? Math.Max(1, RelaisEngineTuning.DefaultThreads / 2) : RelaisEngineTuning.DefaultThreads;
@@ -494,6 +500,7 @@ internal sealed class RelaisLocalModel
     /// keeps the order of the search by meaning.</summary>
     internal static async Task<float[]?> RankAsync(string packRoot, string weights, string question, IReadOnlyList<string> passages, CancellationToken ct, bool background = false)
     {
+        BackgroundInference.Value = background;
         if (passages.Count is 0 or > MaxRankedPassages || question.Length == 0 || !File.Exists(weights)) return null;
         int threads = background ? Math.Max(1, RelaisEngineTuning.DefaultThreads / 2) : RelaisEngineTuning.DefaultThreads;
         await Inference.WaitAsync(ct).ConfigureAwait(false);
@@ -631,7 +638,8 @@ internal sealed class RelaisLocalModel
     {
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(allowed);
+        var interactive = WaitForModel && ct.CanBeCanceled;
+        if (!interactive) limit.CancelAfter(allowed);
         if (RetryAllocation.TryGetValue(request.Weights, out long retryAt))
         {
             if (Environment.TickCount64 < retryAt) return null;
@@ -649,8 +657,8 @@ internal sealed class RelaisLocalModel
             // A text already begun on screen is given once, whole, at the end.
             StopResident();
             ct.ThrowIfCancellationRequested();
-            var remaining = allowed - clock.Elapsed;
-            if (remaining <= TimeSpan.Zero) throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
+            var remaining = interactive ? allowed : allowed - clock.Elapsed;
+            if (!interactive && remaining <= TimeSpan.Zero) throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
             return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true);
         }
         RelaisLlamaReply reply;
@@ -797,7 +805,7 @@ internal sealed class RelaisLocalModel
         if (device is not null) { start.ArgumentList.Add("--device"); start.ArgumentList.Add(device); }
         if (cuda) foreach (var argument in RelaisCudaRuntime.FitArguments) start.ArgumentList.Add(argument);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(_model.GenerationLimit);
+        if (!WaitForModel || !ct.CanBeCanceled) limit.CancelAfter(_model.GenerationLimit);
         using var process = new Process { StartInfo = start };
         ct.ThrowIfCancellationRequested();
         var observer = Observer.Value;

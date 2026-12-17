@@ -44,6 +44,7 @@ public sealed partial class PilotApplication
             await RememberSourceAsync(locations.Data, settings, locations, ct, requireCache: true).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             SetResult(locations.Data, locations, context: settings);
+            RememberTicketTotal(LibraryCaptureContext(settings, LibrarySettings), index);
             SettingsContextChanged();
             await ArchiveActiveAsync(ct).ConfigureAwait(false);
             EvaluateAlerts(ct);

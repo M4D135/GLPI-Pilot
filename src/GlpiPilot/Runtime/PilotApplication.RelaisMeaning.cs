@@ -19,7 +19,7 @@ public sealed partial class PilotApplication
         var option = RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory);
         var index = _relaisIndex;
         int ready = index?.Ready ?? 0, total = index?.Total ?? 0;
-        bool working = index?.Working ?? false, paused = SessionLocked || (index?.Paused ?? false);
+        bool working = index?.Working ?? false, paused = RelaisSleeping || SessionLocked || (index?.Paused ?? false);
         var state = !option.Installed ? "absent" : !option.EngineInstalled ? "unavailable" : paused ? "paused"
             : working ? "indexing" : index?.Problem is "failed" or "unavailable" ? index.Problem
             : index?.Observed != true ? "preparing" : ready < total ? "partial" : "ready";
@@ -29,6 +29,7 @@ public sealed partial class PilotApplication
             "unavailable" when !option.EngineInstalled => "Le moteur local est absent. Extrayez tout le ZIP en gardant le dossier wad à côté de GLPI-Pilot.exe.",
             "unavailable" when ready == total && total > 0 => "Les tickets résolus sont prêts. BGE n’a pas pu terminer l’indexation des autres contenus. Les vecteurs déjà calculés sont conservés.",
             "unavailable" => "Le moteur BGE n’a pas pu préparer l’index. La recherche continue par les mots ; les vecteurs déjà préparés restent conservés.",
+            "paused" when RelaisSleeping => "Moteurs déchargés. Les vecteurs restent sur le disque jusqu’à la reprise.",
             "paused" when index?.PausedForPack == true => "BGE est en pause pendant la mise à jour des modèles. L’indexation reprendra automatiquement.",
             "paused" => "La préparation BGE est en pause pendant la question ou le verrouillage de la session ; elle reprend ensuite.",
             "indexing" when ready == total && total > 0 => "BGE prépare les autres contenus en arrière-plan. Les tickets résolus sont déjà utilisables.",
@@ -47,6 +48,7 @@ public sealed partial class PilotApplication
         // The Assistant page opens: its first answer should not wait for what never changes.
         Register("relais.warm", (args, _) =>
         {
+            if (RelaisSleeping) return Task.FromResult<object?>(null);
             using var policy = RelaisChatPolicy.Use(CurrentRelaisChat());
             using var generation = RelaisGenerationSettings.Use(RelaisGenerationOf(args), RelaisReasoningOf(args));
             if (Flag(args, "useModel", true) && !RelaisDocumentsPreparing)
@@ -68,7 +70,7 @@ public sealed partial class PilotApplication
 
     private void WakeRelaisIndex()
     {
-        if (_disposed || IsSimulationInstance || SessionLocked || !RelaisMeaningInstalled || !File.Exists(LibrarySettings.DatabasePath)) return;
+        if (RelaisSleeping || IsSimulationInstance || SessionLocked || !RelaisMeaningInstalled || !File.Exists(LibrarySettings.DatabasePath)) return;
         RelaisIndexForWork().Wake();
     }
 
@@ -92,12 +94,13 @@ public sealed partial class PilotApplication
     {
         if (OpenCodeControlsChat) return;
         var model = RelaisModel();
-        if (_disposed || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
+        if (RelaisSleeping || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
+        var background = RelaisBackgroundToken;
         CancellationTokenSource warming;
         lock (_relaisBackground)
         {
             if (_relaisWarming is not null) return;
-            _relaisWarming = warming = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            _relaisWarming = warming = CancellationTokenSource.CreateLinkedTokenSource(background);
         }
         _ = Task.Run(async () =>
         {
@@ -106,7 +109,7 @@ public sealed partial class PilotApplication
                 foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes))
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? _lifetime.Token : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? background : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.
@@ -181,13 +184,16 @@ public sealed partial class PilotApplication
         var input = RelaisVectors.Cut(question);
         using var quiet = QuietRelais();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
-        if (remaining <= TimeSpan.Zero)
+        if (!RelaisTurnFacts.WaitForModel)
         {
-            meaning.Unavailable("Le délai de préparation de la question est épuisé.");
-            return;
+            var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
+            if (remaining <= TimeSpan.Zero)
+            {
+                meaning.Unavailable("Le délai de préparation de la question est épuisé.");
+                return;
+            }
+            limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
         }
-        limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
         byte[]? vector;
         try
         {

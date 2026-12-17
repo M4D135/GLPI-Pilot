@@ -53,6 +53,8 @@ public sealed record TicketSearchIndexState
     public TicketSearchIndexFilter Filter { get; init; } = new();
     public string State { get; init; } = "idle";
     public int? Expected { get; init; }
+    // Pausing, resuming and vector preparation also update UpdatedAt without reading GLPI.
+    public DateTimeOffset? TotalObservedAt { get; init; }
     public int Indexed { get; init; }
     public int Pages { get; init; }
     public int PageSize { get; init; }

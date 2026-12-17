@@ -4,6 +4,7 @@ using GlpiPilot.Runtime;
 internal static class RelaisMeaningRuntimeChecks
 {
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Relais meaning: unload survives status and warm until explicit resume releases the pending index", SleepAsync),
         ("Relais meaning: the first question holds a delayed index wake until the last foreground pause ends", async () =>
         {
             await using var fixture = new SessionFixture();
@@ -12,6 +13,27 @@ internal static class RelaisMeaningRuntimeChecks
         ("Relais meaning: simulation holds the normal index across replacement and cancellation until every pause ends", SimulationAsync),
         ("Relais meaning: closing a simulation releases its pause without restarting the normal index", SimulationCloseAsync)
     ];
+
+    private static async Task SleepAsync()
+    {
+        await using var f = new SessionFixture(loadResult: false);
+        using var background = new SimulationBackgroundProbe(f.App);
+        Require(!(await f.Call("relais.agent.status")).GetProperty("sleeping").GetBoolean(), "A new assistant session started asleep.");
+        Require((await f.Call("relais.agent.unload")).GetProperty("sleeping").GetBoolean(), "The unload operation did not confirm sleep.");
+        background.Held("explicit unload");
+        var asleep = await f.Call("relais.agent.status");
+        Require(asleep.GetProperty("sleeping").GetBoolean() && asleep.GetProperty("vectors").GetProperty("paused").GetBoolean(),
+            "The status must expose sleep and keep the vector index paused.");
+        await f.Call("relais.warm", new { useModel = true });
+        Require((await f.Call("relais.agent.status")).GetProperty("sleeping").GetBoolean(),
+            "Opening the assistant must not resume engines after an explicit unload.");
+        background.Held("status and warm while asleep");
+        Require(!(await f.Call("relais.agent.resume")).GetProperty("sleeping").GetBoolean(), "Explicit resume left the assistant asleep.");
+        await background.ResumedAsync();
+        var awake = await f.Call("relais.agent.status");
+        Require(!awake.GetProperty("sleeping").GetBoolean() && !awake.GetProperty("vectors").GetProperty("paused").GetBoolean(),
+            "The status must expose the resumed index.");
+    }
 
     private static async Task SimulationAsync()
     {

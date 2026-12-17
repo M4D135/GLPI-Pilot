@@ -46,6 +46,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private readonly object _executionAdmission = new();
     private readonly Dictionary<Task, CancellationTokenSource> _pendingExecutions = new();
     private readonly HashSet<CancellationTokenSource> _assistantQuestions = new();
+    private readonly HashSet<CancellationTokenSource> _ticketCounts = new();
     private AppSettings _savedSettings;
     private AppSettings? _resultContext;
     private sealed record LocalFileTestContext(ExtractionResult? Previous, CityEnrichmentResult? Locations, SnapshotDocument? Historical,
@@ -85,7 +86,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             {
                 _sessionLocked = value;
                 if (value)
-                    foreach (var question in _assistantQuestions.ToArray()) question.Cancel();
+                    foreach (var question in _assistantQuestions.Concat(_ticketCounts).ToArray()) question.Cancel();
             }
             ReconsiderRelaisDocumentWork();
             ReconsiderTicketSearchIndexWork();
@@ -134,6 +135,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         : this(host, publish, settings, browser, snapshots, null) { }
     private PilotApplication(IPilotHost host, Action<string, object?> publish, AppSettings? settings, BrowserService? browser, SnapshotStore? snapshots, string? simulationRoot)
     {
+        _relaisBackgroundLifetime = new(_lifetime.Token);
         _simulationRoot = simulationRoot;
         _preferredAudience = ReadAudience();
         Host = host; _publish = publish; Settings = settings?.Copy() ?? AppSettings.Load();
@@ -142,6 +144,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         Browser.Log += Log; Browser.ConnectionProgress += message => Publish("operation.progress", new { message });
         RegisterFoundationOperations(); RegisterAnalyticsOperations(); RegisterWorkplaceOperations(); RegisterTerrainOperations(); RegisterCalendarOperations(); RegisterIdentityOperations(); RegisterFieldPreparationOperations(); RegisterComponentOperations();
         RegisterRelaisDocumentOperations();
+        RegisterRelaisSleepOperations();
         if (IsSimulationInstance) { RegisterSimulationOperations(); RegisterSimulationIntegrations(); }
         else NotificationPolicy.CanNotify = () => !IsTestMode && !SessionLocked && !AutomationPolicy.IsQuiet(Settings.Automation, DateTimeOffset.Now);
     }
@@ -166,8 +169,15 @@ public sealed partial class PilotApplication : IAsyncDisposable
             var ownedArguments = arguments.Clone();
             var question = operation is "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
             if (question && SessionLocked) throw new OperationCanceledException("La session est verrouillée.");
+            // Stop running and queued inferences before waiting for admission. Collections,
+            // model downloads and durable KBZA writes have separate cancellation paths.
+            if (operation == "relais.agent.unload" && !IsTestMode)
+                foreach (var request in _assistantQuestions.ToArray())
+                    try { request.Cancel(); }
+                    catch (AggregateException) { AppPaths.AppendLog("Un rappel d’annulation de l’assistant a échoué. Le déchargement continue."); }
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
-            if (question) _assistantQuestions.Add(linked);
+            if (UsesAssistantEngine(operation)) _assistantQuestions.Add(linked);
+            if (operation == "library.tickets.total") _ticketCounts.Add(linked);
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingExecutions.Add(finished.Task, linked);
             if (ownsCollection) _collectionRequestReserved = true;
@@ -187,7 +197,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // may proceed. Keep profile, storage, lifecycle and cancellation checks.
             if (_simulation is null && !IsSimulationInstance && operation is
                 ("relais.agent.install" or "relais.agent.install.status" or "relais.agent.install.cancel"
-                 or "relais.install.plan" or "relais.agent.browser"))
+                 or "relais.install.plan" or "relais.agent.browser" or "relais.agent.transfer.cancel"))
             {
                 cancellation.Token.ThrowIfCancellationRequested();
                 CheckOperatorOperation(operation);
@@ -202,7 +212,10 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // is still cancelling the rest of the queue. Do not start a queued
             // handler until that admission/cancellation pass has finished.
             lock (_executionAdmission)
-            { cancellation.Token.ThrowIfCancellationRequested(); _isBusy = true; CurrentOperation = operation; }
+            {
+                if (_disposed) throw new OperationCanceledException(cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested(); _isBusy = true; CurrentOperation = operation;
+            }
             CheckOperatorOperation(operation);
             using var operatorScope = AdministrationCapabilities.Enter(OperatorView().Active);
             Publish("operation.state", new { busy = true, operation });
@@ -214,6 +227,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
             if (operation.StartsWith("admin.", StringComparison.Ordinal)) AdministrationCapabilities.Require();
             EnsureCachedSourceOperationAllowed(operation);
             EnsureSourceOperationAllowed(operation);
+            if (UsesAssistantEngine(operation) || operation is "relais.documents.process" or "library.index.embed")
+                ResumeRelais();
             return await handler(arguments, cancellation.Token).ConfigureAwait(false);
         }
         finally
@@ -233,7 +248,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 {
                     if (ReferenceEquals(_startupCollectionCancellation, cancellation)) _startupCollectionCancellation = null;
                     if (ownsCollection) _collectionRequestReserved = false;
-                    _assistantQuestions.Remove(cancellation);
+                    _assistantQuestions.Remove(cancellation); _ticketCounts.Remove(cancellation);
                     _pendingExecutions.Remove(finished.Task); cancellation.Dispose(); finished.TrySetResult();
                 }
             }
@@ -365,7 +380,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private void Publish(string eventName, object? data)
     {
         if (_disposed) return;
-        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "relais.kbza.ready") _publish(eventName, data);
+        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "relais.kbza.ready" or "relais.power") _publish(eventName, data);
         // Tickets came in or changed: the search by meaning follows.
         if (eventName == "library.changed") WakeRelaisIndex();
     }
@@ -426,45 +441,53 @@ public sealed partial class PilotApplication : IAsyncDisposable
         {
             if (_disposeTask is not null) return new(_disposeTask);
             ClearRelaisFiles();
-            _disposed = true; _lifetime.Cancel(); Jobs.Dispose();
-            _disposeTask = DrainAndDisposeAsync(_pendingExecutions.Keys.ToArray());
+            _disposed = true;
+            // Stop admitting work immediately. Never invoke native cancellation callbacks
+            // or wait for a worker while holding the admission lock it needs on exit.
+            var pending = _pendingExecutions.Keys.ToArray();
+            _disposeTask = Task.Run(() => DrainAndDisposeAsync(pending));
             return new(_disposeTask);
         }
     }
     private async Task DrainAndDisposeAsync(Task[] pending)
     {
+        var steps = new ShutdownSteps();
+        steps.Run(_lifetime.Cancel);
+        steps.Run(Jobs.Dispose);
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
-        await Task.WhenAll(pending).ConfigureAwait(false);
-        if (_relaisJournal is { } journal) await journal.DrainAsync().ConfigureAwait(false);
-        lock (_relaisBackground) _relaisIndex?.Close();
-        await StopDocumentJobAsync().ConfigureAwait(false);
-        await StopTicketSearchIndexAsync().ConfigureAwait(false);
-        await StopKbzaAsync().ConfigureAwait(false);
-        await CloseRelaisHarnessAsync().ConfigureAwait(false);
+        await steps.WaitAsync(() => Task.WhenAll(pending)).ConfigureAwait(false);
+        if (_relaisJournal is { } journal) await steps.WaitAsync(journal.DrainAsync).ConfigureAwait(false);
+        RelaisVectorIndex? index;
+        lock (_relaisBackground) index = _relaisIndex;
+        if (index is not null) steps.Run(index.Close);
+        await steps.WaitAsync(StopDocumentJobAsync).ConfigureAwait(false);
+        await steps.WaitAsync(StopTicketSearchIndexAsync).ConfigureAwait(false);
+        await ReleaseEnginesAsync(steps, closing: true).ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
         Task? relaisInstall;
         lock (_relaisInstallGate) relaisInstall = _relaisInstall?.Completion;
-        if (relaisInstall is not null) await relaisInstall.ConfigureAwait(false);
+        if (relaisInstall is not null) await steps.WaitAsync(() => relaisInstall).ConfigureAwait(false);
         try
         {
             if (_simulation is { } simulation)
             {
-                try { await simulation.DisposeAsync().ConfigureAwait(false); }
-                finally { _simulation = null; ReleaseSimulationRelaisPause(); }
+                await steps.WaitAsync(() => simulation.DisposeAsync().AsTask()).ConfigureAwait(false);
+                _simulation = null;
+                steps.Run(ReleaseSimulationRelaisPause);
             }
             using var storageScope = _simulationRoot is null ? null : AppPaths.EnterSimulation(_simulationRoot);
             try { ClearLibraryBootstrapPreview(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-            _relaisDecision?.Dispose();
-            // A simulation shares the engine of the application it runs in.
-            if (!IsSimulationInstance) await RelaisLocalModel.UnloadAsync().ConfigureAwait(false);
-            await Browser.DisposeAsync().ConfigureAwait(false);
+            steps.Run(() => _sleepingTitles?.Dispose());
+            steps.Run(() => _sleepingVectors?.Dispose());
+            await steps.WaitAsync(() => Browser.DisposeAsync().AsTask()).ConfigureAwait(false);
         }
         finally
         {
             if (!IsSimulationInstance) NotificationPolicy.CanNotify = () => true;
-            else DeleteSimulationFolder(_simulationRoot!);
-            _lifetime.Dispose(); _execution.Dispose(); _relaisModelPublication.Dispose();
+            else steps.Run(() => DeleteSimulationFolder(_simulationRoot!));
+            _relaisBackgroundLifetime.Dispose(); _lifetime.Dispose(); _execution.Dispose(); _relaisModelPublication.Dispose();
         }
+        steps.Check();
     }
 }

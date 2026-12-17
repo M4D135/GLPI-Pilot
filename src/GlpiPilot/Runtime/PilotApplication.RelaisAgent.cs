@@ -185,7 +185,7 @@ public sealed partial class PilotApplication
         {
             var root = RelaisModelCatalog.PackDirectory;
             if (ConversationOnly)
-                return new { profile = OperatorView(), available = RelaisOnline,
+                return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline,
                     installation = RelaisOnline ? ObjectIdentity.InstallationKey(Settings.PortalUrl) : "",
                     canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl) };
             object? titleCoverage = null;
@@ -207,8 +207,8 @@ public sealed partial class PilotApplication
             var legacyModels = RelaisModelCatalog.RemovableLegacyIds(root)
                 .Select(key => new { id = key, name = RelaisModelCatalog.Language(key).Name }).ToArray();
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
-            return new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
-                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
+            return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
+                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = DecisionStatus(),
                 meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), rankingIssue = RelaisRankingIssue(), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id), titleCoverage, titleActivity = RelaisOnline ? TicketSearchIndexActivity(TicketSearchIndexSourceKey()) : null,
                 version = AppPaths.ApplicationVersion };
         });
@@ -323,6 +323,23 @@ public sealed partial class PilotApplication
             {
                 var result = await Task.Run(() => RelaisModelCatalog.ExportMasterAsync(parent, token, progress), token);
                 return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes };
+            });
+        });
+        Register("relais.agent.adopt", async (args, ct) =>
+        {
+            RequireRelaisPreferences();
+            var modelId = Text(args, "modelId", 80);
+            if (modelId != RelaisModelCatalog.Qwen4Id) throw new InvalidOperationException("Choisissez le modèle Qwen4 GSQ-RCO.");
+            return await TransferModelsAsync(ct, async (token, progress) =>
+            {
+                var pack = RelaisModelCatalog.PackDirectory;
+                using (QuietRelais(forPack: true))
+                using (await RelaisLocalModel.WritingPackAsync(token))
+                {
+                    await RelaisModelCatalog.AdoptLocalAsync(pack, modelId, token, progress).ConfigureAwait(false);
+                    RelaisModelCatalog.Select(pack, modelId);
+                }
+                return new { cancelled = false, modelId };
             });
         });
         Register("relais.agent.import", async (_, ct) =>
@@ -823,7 +840,7 @@ public sealed partial class PilotApplication
                     .Concat(sources)).DistinctBy(s => s.Key).Take(reasoning == "fast" ? 5 : 9).ToArray();
                 if (_relaisProbe is { } written) written.SynthesisTried = true;
                 using var final = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                if (RelaisTurnFacts.Current is { } timing) final.CancelAfter(timing.Remaining);
+                if (RelaisTurnFacts.Current is { Interactive: false } timing) final.CancelAfter(timing.Remaining);
                 try { answer = await harness.AnswerAsync(final.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested && final.IsCancellationRequested)
                 {
