@@ -8,6 +8,8 @@ public sealed partial class PilotApplication
 {
     private void RegisterLibraryResolutionOperations()
     {
+        RegisterRelaisFileOperations();
+        RegisterRelaisWorkOperations();
         RegisterRelaisChatOperations();
         RegisterRelaisAgentOperations();
         RegisterRelaisMeaningOperations();
@@ -54,6 +56,7 @@ public sealed partial class PilotApplication
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
         var orchestrated = useModel && OperatorView().Active != "user";
         DescribeRelaisHarnessUse(componentModel, useModel);
+        if (OpenCodeControlsChat && RelaisModelBarrier() is not null) orchestrated = false;
         using var again = orchestrated ? RelaisDeepAgain(componentModel, ct) : null;
         if (orchestrated && RelaisHarnessReady(componentModel))
         {

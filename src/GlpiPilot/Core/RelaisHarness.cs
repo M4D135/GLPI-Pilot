@@ -60,12 +60,14 @@ internal sealed record RelaisHarnessLimits
 /// <summary>Why a question ended without an answer.</summary>
 internal static class RelaisHarnessStop
 {
+    internal const string Dependency = "dependency";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed;
     internal static string Told(string stop) => stop switch
     {
+        Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
         UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "la réponse citait une source qui n’a pas été lue", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",

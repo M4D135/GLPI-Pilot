@@ -7,14 +7,28 @@ import { kbzaMemoryPanel } from './assistant-kbza.js';
 const SHOWN = 30;
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-export function assistantMemoryPanel({ api, signal }) {
+export function assistantMemoryPanel({ api, signal, onChange }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
   let state = null, shown = SHOWN;
   const status = el('p', { class: 'help assistant-settings-status', role: 'status', tabIndex: -1 });
   const enabled = el('input', { type: 'checkbox', checked: readPreference('memory') === 'on' });
-  enabled.addEventListener('change', () => { savePreference('memory', enabled.checked ? 'on' : 'off'); status.textContent = 'Préférence enregistrée sur ce poste.'; });
-  const learning = el('input', { type: 'checkbox', checked: readPreference('learning') === 'on' });
-  learning.addEventListener('change', () => { savePreference('learning', learning.checked ? 'on' : 'off'); status.textContent = learning.checked ? 'Les prochains échanges seront conservés dans le journal privé KBZA disponible pour cet espace.' : 'Les prochains échanges ne seront pas ajoutés au journal KBZA. La mémoire déjà conservée reste consultable.'; });
+  enabled.addEventListener('change', () => {
+    savePreference('memory', enabled.checked ? 'on' : 'off');
+    status.textContent = enabled.checked ? 'Rappel KBZA autorisé. Les choix de conservation restent inchangés.' : 'Recherche sans modèle. Les choix de conservation restent inchangés.';
+    onChange?.();
+  });
+  const history = el('input', { type: 'checkbox', checked: readPreference('history') === 'on' });
+  const learning = el('input', { type: 'checkbox', disabled: !history.checked, checked: history.checked && readPreference('learning') === 'on' });
+  history.addEventListener('change', () => {
+    savePreference('history', history.checked ? 'on' : 'off');
+    learning.disabled = !history.checked;
+    learning.checked = history.checked && readPreference('learning') === 'on';
+    status.textContent = history.checked ? 'Conservation autorisée dans le journal privé KBZA.' : 'Les prochains échanges ne seront ni conservés ni appris.';
+  });
+  learning.addEventListener('change', () => {
+    savePreference('learning', learning.checked ? 'on' : 'off');
+    status.textContent = learning.checked ? 'Extraction de propositions autorisée.' : 'Apprentissage désactivé. Les échanges peuvent toujours être conservés.';
+  });
   const kbza = kbzaMemoryPanel({ api, signal });
   const search = input('', { type: 'search', placeholder: 'Mot de la phrase, du sens ou de la source' });
   const kind = select([{ value: '', label: 'Tous les types' }, ...KINDS, { value: 'solution', label: 'Solutions' }], '');
@@ -34,9 +48,10 @@ export function assistantMemoryPanel({ api, signal }) {
   }, { danger: true });
   for (const control of [search, kind]) control.addEventListener('input', () => { shown = SHOWN; draw(); });
   const element = el('div', { class: 'assistant-memory-settings' },
-    el('p', { class: 'help', text: 'Les consignes, le vocabulaire et les retours explicitement retenus se gèrent ici. Ils restent chiffrés par le compte Windows. Le journal KBZA conserve séparément les échanges quand l’apprentissage est activé ; ses propositions restent citées et vérifiables.' }),
-    field('Utiliser la mémoire dans la conversation', enabled, 'Sans elle, les questions sont posées comme si rien n’était retenu ; ce qui est retenu reste ici.'),
-    field('Apprendre de chaque conversation avec KBZA', learning, 'Conserver les messages et extraire des propositions issues de vos déclarations. Les réponses du modèle ne deviennent pas des faits établis.'),
+    el('p', { class: 'help', text: 'Les consignes, le vocabulaire et les retours explicitement retenus se gèrent ici. Ils restent chiffrés par le compte Windows. Le rappel, la conservation et l’apprentissage se règlent séparément.' }),
+    field('Autoriser le rappel KBZA', enabled, 'Indispensable au modèle conversationnel. Sans rappel, la recherche continue sans modèle. Ce choix n’active aucun enregistrement.'),
+    field('Conserver mes conversations', history, 'Permet de retrouver et de reprendre les échanges dans le journal privé KBZA.'),
+    field('Apprendre de mes conversations', learning, 'Permet d’extraire des propositions des échanges conservés. Une réponse du modèle reste une proposition.'),
     kbza.element, el('h3', { text: 'Souvenirs explicitement retenus' }), locked, pending, filter, summary, list, toolbar(more, save, erase), status);
 
   function found() {
@@ -125,5 +140,5 @@ export function assistantMemoryPanel({ api, signal }) {
     await kbza.load();
   }
   draw();
-  return { element, load };
+  return { element, load, refreshKbza: kbza.load };
 }

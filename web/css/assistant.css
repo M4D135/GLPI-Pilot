@@ -449,3 +449,28 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant .assistant-hint:not(.is-warning) { display: none; }
   .assistant .assistant-status-fold[open] { max-height: 30dvh; overflow-y: auto; }
 }
+
+/* The file workshop is a separate local editor. Keep wide source tables inside the preview. */
+.assistant-files-dialog.modal { width: min(1040px, calc(100vw - 24px)); }
+.assistant-files-dialog [hidden], .assistant-files-dialog .modal-actions:empty { display: none !important; }
+.assistant-files-dialog .modal-body { min-width: 0; }
+.assistant-files-panel, .assistant-files-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.assistant-files-panel:empty, .assistant-files-progress:empty { display: none; }
+.assistant-files-panel :is(h3, p, fieldset) { margin: 0; }
+.assistant-files-panel fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.assistant-files-panel textarea { width: 100%; min-height: 4.5rem; resize: vertical; }
+.assistant-files-panel .toolbar { flex-wrap: wrap; }
+.assistant-files-panel .button { white-space: normal; }
+.assistant-files-text, .assistant-files-preview td { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-files-text { max-height: 40dvh; overflow: auto; unicode-bidi: plaintext; }
+.assistant-files-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; max-height: 32dvh; overflow-y: auto; }
+.assistant-files-columns label { display: flex; align-items: flex-start; gap: 8px; padding: 4px; }
+.assistant-files-columns input { flex-shrink: 0; }
+.assistant-files-preview { min-width: 0; max-height: 36dvh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.assistant-files-preview .data-table td { min-width: 8rem; max-width: 32rem; white-space: pre-wrap; vertical-align: top; }
+.assistant-files-progress { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 8px; }
+.assistant-files-work[inert] { opacity: .8; }
+@media (max-width: 620px) {
+  .assistant-files-dialog .modal-body { padding: 12px; }
+  .assistant-files-panel .toolbar > .button { flex: 1 1 150px; }
+}

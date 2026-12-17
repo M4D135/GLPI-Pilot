@@ -2,7 +2,9 @@
 // storage the values chosen stay valid until the application closes.
 // Engine selection is common to live and cached requests. Older model/rerank switches
 // no longer govern it. Memory, history and source choices remain independent.
-export const assistantEngines = Object.freeze({ useModel: true, rerank: true });
+export function assistantEngines(recall = readPreference('memory') === 'on') {
+  return { useModel: recall, memory: recall, rerank: true };
+}
 const keys = {
   reasoning: 'glpi-pilot:relais:reasoning', decision: 'glpi-pilot:relais:decision-mode',
   source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation',
@@ -15,7 +17,9 @@ const session = new Map();
 
 export function readPreference(name) {
   let value = session.get(name);
-  try { value = localStorage.getItem(keys[name]) ?? value; } catch { /* The session value stands in. */ }
+  if (!session.has(name)) {
+    try { value = localStorage.getItem(keys[name]); } catch { /* Use the default until a choice is made. */ }
+  }
   const allowed = choices[name];
   return allowed ? (allowed.includes(value) ? value : allowed[0]) : String(value ?? '');
 }

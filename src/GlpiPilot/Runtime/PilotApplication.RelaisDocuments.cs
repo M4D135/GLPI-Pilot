@@ -368,6 +368,32 @@ public sealed partial class PilotApplication
         finally { job.Cancellation.Dispose(); }
     }
 
+    // A background document batch has no user question or conversation to recall.
+    // Check the private runtime and the local scope without sending document text
+    // into KBZA. This request is read-only and has no GLPI, web or disk tools.
+    private async Task<string> ReadWithOpenCodeAsync(string modelId, string prompt, CancellationToken ct)
+    {
+        RequireRelaisDocuments();
+        if (!await WaitForKbzaAsync("", ct) || !RelaisHarnessReady(modelId) ||
+            !RelaisMeaningInstalled || RelaisRankingIssue() is not null)
+            throw new InvalidDataException("La préparation nécessite OpenCode, KBZA, BGE et le reclasseur. Le texte reste consultable.");
+        var owner = RelaisMemoryOwner();
+        var revision = Revision;
+        var scope = RelaisKbzaScope.Of(RelaisKbzaScope.LocalInstallation, false, owner);
+        var status = await KbzaCallAsync(scope, "glpi-status", new { }, false, new("", ""), ct, background: true);
+        if (status["erasurePending"]?.GetValue<bool>() == true || !KbzaReadyForUse() || revision != Revision || owner != RelaisMemoryOwner())
+            throw new InvalidDataException("L’espace KBZA n’est pas disponible pour ce document.");
+        await VerifyRelaisHarnessAsync(modelId, ct);
+        RequireRelaisDocuments();
+        var result = await RelaisHarnessHost().AskAsync(RelaisRagPreparation.Writing.Instructions + "\n"
+            + RelaisLocalModel.Sealed(prompt), "", new RelaisReviewTools(), _ => { }, null, ct, "balanced");
+        ct.ThrowIfCancellationRequested();
+        RequireRelaisDocuments();
+        if (owner != RelaisMemoryOwner() || revision != Revision || !result.Answered || result.Refused != 0 || result.Claimed)
+            throw new InvalidDataException("OpenCode n’a pas proposé d’analyse vérifiable pour ce lot.");
+        return result.Text;
+    }
+
     private async Task PrepareDocumentAsync(RelaisDocumentJob job, RelaisDocumentItem item)
     {
         var ct = job.Cancellation.Token;
@@ -399,7 +425,7 @@ public sealed partial class PilotApplication
                         {
                             var prompt = RelaisRagPreparation.Prompt(item.Name, batch);
                             var raw = RelaisDocumentTestAnalysis is { } scripted ? await scripted(prompt, deadline.Token)
-                                : await model.WriteAsync(RelaisRagPreparation.Writing, prompt, deadline.Token);
+                                : await ReadWithOpenCodeAsync(modelId, prompt, deadline.Token);
                             return RelaisRagPreparation.Read(raw, batch);
                         }
                         catch (OperationCanceledException) when (!step.IsCancellationRequested)

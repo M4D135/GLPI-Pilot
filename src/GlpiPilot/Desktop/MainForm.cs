@@ -269,6 +269,31 @@ internal sealed class MainForm : Form, IPilotHost
     public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => UiAsync(() => { using var dialog = new SaveFileDialog { Title = title, Filter = filter, FileName = Path.GetFileName(suggestedName), AddExtension = true, OverwritePrompt = true, InitialDirectory = _application.Settings.ExportFolder }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null; });
     public Task<string?> PickFolderAsync(string title) => UiAsync(() => { using var dialog = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null; });
     public async Task SetClipboardAsync(string text) => await UiAsync(() => { Clipboard.SetText(text); return true; });
+    public Task<(string? File, string? Text)> ReadRelaisClipboardAsync() => UiAsync<(string? File, string? Text)>(() =>
+    {
+        // A web message alone cannot grant access to the Windows clipboard.
+        if (_application.SessionLocked || MessageBox.Show(this,
+            "Joindre le fichier ou le texte actuellement copié à l’outil de fichiers de l’Assistant ?",
+            "Coller depuis Windows", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)
+            != DialogResult.OK || _application.SessionLocked) return (null, null);
+        if (Clipboard.ContainsFileDropList())
+        {
+            var paths = Clipboard.GetFileDropList();
+            if (paths.Count != 1 || string.IsNullOrEmpty(paths[0]))
+                throw new InvalidDataException("Copiez un seul fichier à la fois.");
+            return (paths[0], null);
+        }
+        return (null, Clipboard.GetText(TextDataFormat.UnicodeText));
+    });
+    public Task ShowRelaisFolderAsync(string directory) => UiAsync(() =>
+    {
+        if (_application.SessionLocked || !Directory.Exists(directory)) throw new IOException("Dossier inaccessible.");
+        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+            { UseShellExecute = false };
+        start.ArgumentList.Add(directory);
+        using var explorer = Process.Start(start);
+        return true;
+    });
     public Task OpenExternalAsync(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || uri.UserInfo.Length > 0) throw new InvalidDataException("Lien externe invalide.");

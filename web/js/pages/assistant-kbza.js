@@ -160,7 +160,7 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
   query.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void search(); } });
   const element = el('section', { class: 'assistant-kbza-memory', 'aria-label': 'Mémoire KBZA' },
     el('h3', { text: 'Conversations et mémoire KBZA' }),
-    el('p', { class: 'help', text: 'KBZA conserve les échanges de cet espace, retrouve leurs passages et extrait des propositions citées. Une réponse de l’assistant reste une réponse proposée ; elle ne devient pas un fait établi. Le rappel par les mots fonctionne aussi sans modèle de conversation.' }),
+    el('p', { class: 'help', text: 'Selon vos choix, KBZA conserve les échanges de cet espace, retrouve leurs passages et extrait des propositions citées. Le rappel fonctionne sans modèle. Le modèle conversationnel attend que KBZA soit opérationnel et que le rappel soit vérifié.' }),
     scopeField, summary, field('Retrouver un échange', query), controls,
     toolbar(button('Vérifier / réessayer', () => load(true), { icon: 'refresh' }), clearSpace), output, status);
 
@@ -175,7 +175,11 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
       controls.hidden = !state.available; query.disabled = !state.available;
       clearSpace.disabled = state.installed !== true;
       clearSpace.querySelector('span').textContent = state.erasurePending ? 'Reprendre l’effacement de cet espace…' : 'Effacer tout cet espace…';
-      if (!state.available) { summary.textContent = state.message || 'Le composant KBZA complet est indisponible sur ce poste.'; output.replaceChildren(); return; }
+      if (!state.available) {
+        summary.textContent = state.state === 'preparing' ? 'Préparation de KBZA en cours. Le modèle attend la fin de la préparation et la vérification du rappel.'
+          : (state.message || 'Le composant KBZA complet est indisponible sur ce poste.') + ' Recherche sans modèle.';
+        output.replaceChildren(); return;
+      }
       const journal = state.journal || {}, engine = state.engine || {}, vectors = engine.native_status || {};
       summary.textContent = [plural(journal.session_count || 0, 'conversation', 'conversations'),
         plural(journal.event_count || 0, 'message conservé', 'messages conservés'),

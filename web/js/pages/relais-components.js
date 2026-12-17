@@ -1,5 +1,7 @@
 import { el, badge, formatNumber } from '../ui.js';
 
+export const assistantRequirements = 'L’IA conversationnelle exige OpenCode, KBZA complet avec le rappel activé, BGE et le reclasseur. Le modèle attend la préparation de KBZA et la vérification du rappel. Si un moteur manque ou si le rappel est désactivé, la recherche continue sans modèle.';
+
 // Availability belongs to the workstation. Use belongs to one reply and is reported by the host only.
 const labels = { opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire', meaning: 'BGE · Recherche par le sens',
   rerank: 'Reclasseur · Ordre des sources' };
@@ -29,15 +31,13 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, documents, kbza, source = 'live' } = {}) {
+  function update({ agent, library, harness, documents, kbza, recall = true, source = 'live' } = {}) {
     const ranked = !!agent?.ranking?.installed;
     set('ranking', !agent ? 'Lecture de l’état…' : !ranked ? 'À installer' : agent.rankingIssue ? 'Installé · à vérifier' : 'Installé · activé',
       agent?.rankingIssue || 'Le classement est demandé à chaque question. La réponse précise si des sources ont pu être classées.',
       ranked && !agent?.rankingIssue ? 'ready' : 'muted');
     const selected = selectedAssistantModel(agent);
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
-    set('model', model || (agent ? 'À installer' : 'Lecture de l’état…'),
-      model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', model ? 'ready' : 'muted');
     const meaning = agent?.meaning, vectors = agent?.vectors || {};
     const meaningInstalled = typeof vectors.installed === 'boolean' ? vectors.installed : !!meaning?.installed;
     const indexState = { paused: 'Indexation en pause', preparing: 'Index en préparation', partial: 'Index partiel', failed: 'Indexation interrompue', unavailable: 'Moteur indisponible' };
@@ -75,11 +75,24 @@ export function assistantComponents({ navigate, compact = false } = {}) {
       : indexed || documentIndex ? '' : 'Recherche par le sens ; aucune source indexée sur ce poste.'),
       documentError && documentError.trim() + ' Les tickets et passages déjà prêts restent disponibles.'].filter(Boolean).join(' ');
     set('meaning', meaningState, meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
-    set('kbza', !kbza ? 'Lecture de l’état…' : kbza.unreadable ? 'État indisponible' : !kbza.installed ? 'Pack à compléter'
+    set('kbza', !recall ? 'Rappel désactivé' : !kbza ? 'Lecture de l’état…' : kbza.unreadable ? 'État indisponible' : !kbza.installed ? 'Pack à compléter'
       : kbza.state === 'preparing' ? 'Préparation en cours' : !kbza.available ? 'À vérifier' : kbza.working ? 'Indexation des échanges' : 'Disponible',
-      kbza?.state === 'preparing' ? kbza.message : kbza?.available ? 'Conversations, rappel, consolidation, corrections et oubli. Fonctionne sans modèle de chat.'
-        : 'Ouvrir les réglages de mémoire pour vérifier le journal et ses index.', kbza?.available ? 'ready' : 'muted');
+      !recall ? 'Recherche sans modèle. La conservation reste un choix séparé.' : kbza?.state === 'preparing' ? 'Le modèle attend la préparation de KBZA et la vérification du rappel.' : kbza?.available ? 'Conversations, rappel, consolidation, corrections et oubli. Fonctionne sans modèle de chat.'
+        : 'Ouvrir les réglages de mémoire pour vérifier le journal et ses index.', recall && kbza?.available ? 'ready' : 'muted');
     const usable = harness?.available && harness.installed && harness.enabled && !harness.suspended && harness.engineInstalled && harness.modelReady;
+    const unavailable = [
+      harness && !harness.unreadable && !usable && 'OpenCode',
+      kbza && !kbza.unreadable && !kbza.available && kbza.state !== 'preparing' && 'KBZA',
+      (vectors.installed === false || vectors.installed == null && meaning?.installed === false || vectors.state === 'unavailable') && 'BGE',
+      (agent?.ranking?.installed === false || agent?.rankingIssue) && 'reclasseur'
+    ].filter(Boolean);
+    const reason = !recall ? 'rappel KBZA désactivé' : unavailable.length ? 'à vérifier · ' + unavailable.join(', ') : '';
+    const pending = kbza?.state === 'preparing';
+    const ready = model && !reason && !pending && usable && kbza?.available && ranked && meaningInstalled;
+    set('model', model || (agent ? 'À installer' : 'Lecture de l’état…'),
+      reason ? 'Recherche sans modèle · ' + reason + '.' : pending ? 'En attente de KBZA et du rappel.'
+        : !model ? 'Choisir le modèle de réponse.' : ready ? 'OpenCode peut rédiger après vérification du rappel.' : 'Vérification des moteurs requise.',
+      ready ? 'ready' : 'muted');
     set('opencode', !harness ? 'Lecture de l’état…' : harness.unreadable ? 'État indisponible' : !harness.available ? 'Indisponible' : !harness.installed ? 'À installer'
       : !harness.enabled ? 'Activation requise' : harness.suspended ? 'Suspendu' : !usable ? 'À compléter' : 'Prêt pour les questions',
       !harness ? 'Son utilisation sera indiquée pour chaque réponse.' : harness.unreadable ? 'Ouvrir les réglages pour vérifier le composant.' : !harness.available ? 'Composant indisponible sur ce poste.'
@@ -92,9 +105,10 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   return { node, update };
 }
 
-export function replyComponents({ privateTurn = false } = {}) {
+export function replyComponents({ privateTurn = false, recall = true, preparing = false } = {}) {
   const node = el('section', { class: 'assistant-components-used', 'aria-label': 'Moteurs de cette réponse', hidden: true });
   let latest = {}, finished = false;
+  const searchOnly = () => latest.opencode?.state === 'fallback' && /recherche sans modèle/i.test(latest.opencode.detail || '');
   function update(components, { complete = false, stopped = false } = {}) {
     if (finished) return node;
     finished = complete || stopped;
@@ -113,9 +127,17 @@ export function replyComponents({ privateTurn = false } = {}) {
       if (state === 'waiting' && id === 'kbza' && privateTurn) {
         label = 'Hors périmètre'; detail = 'Rappel et conservation désactivés pour cette demande.';
       }
+      else if (state === 'waiting' && !recall && id === 'kbza') {
+        label = 'Rappel désactivé'; detail = 'La conservation est gérée séparément.';
+      }
+      else if (state === 'waiting' && !recall && id === 'opencode') {
+        label = 'Recherche sans modèle'; detail = 'Le modèle exige le rappel KBZA.';
+      }
+      else if (state === 'waiting' && preparing && id === 'kbza') detail = 'Le modèle attend la préparation de KBZA et la vérification du rappel.';
       else if (state === 'waiting') detail = 'En attente du compte rendu du moteur.';
       else if (state === 'stopped' && entry?.state !== 'stopped') detail = 'Demande interrompue avant le compte rendu final.';
       else if (state === 'unreported') detail = 'Le moteur n’a transmis aucun compte rendu final.';
+      else if (id === 'opencode' && searchOnly()) label = 'Recherche sans modèle';
       else if (vectorized) { label = 'Question vectorisée'; tone = 'accent'; }
       else if (prepared) { label = 'Textes préparés'; tone = 'accent'; }
       else if (id === 'rerank' && state === 'skipped' && /aucune? (source|candidat|passage)/i.test(detail)) label = 'Aucun candidat';
@@ -128,5 +150,5 @@ export function replyComponents({ privateTurn = false } = {}) {
     return node;
   }
   update();
-  return { node, update, finish: components => update(components, { complete: true }) };
+  return { node, update, searchOnly, finish: components => update(components, { complete: true }) };
 }
