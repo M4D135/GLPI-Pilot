@@ -5,6 +5,7 @@ namespace GlpiPilot.Core;
 /// <summary>One ticket as this audience is allowed to see it. An observation without a solution has an empty Solution.</summary>
 internal sealed record RelaisAttributionItem(string Key, string TicketId, string Title, string Problem, string Solution)
 {
+    internal string? Confirmation { get; init; }
     internal static RelaisAttributionItem Of(RelaisTicketView ticket, bool publicOnly) => new(ticket.Document.Key,
         publicOnly ? "" : ticket.Document.Seed.Ticket.Id, publicOnly ? "" : ticket.Document.Seed.Title,
         publicOnly ? "" : RelaisTicketView.Description(ticket.Document), ticket.Excerpt);
@@ -389,7 +390,9 @@ internal static class RelaisAttribution
         var exclusive = comparison || ids.Count > 0 && !Regex.IsMatch(normalized, @"\(\s*(?:ticket|dossier|incident)\s") || ids.Count == 0 && ContinuesTicket(question);
         var inScope = Enumerable.Range(0, items.Count).Where(i => !exclusive || (ids.Count > 0
             ? ids.Contains(items[i].TicketId) : previousTicketKeys.Contains(items[i].Key))).ToList();
-        var available = inScope.Where(i => !string.IsNullOrWhiteSpace(items[i].Solution)).ToList();
+        var fit = !exclusive && items.Count > 0 ? new RelaisRemedyFit(question) : null;
+        var available = inScope.Where(i => !string.IsNullOrWhiteSpace(items[i].Solution) &&
+            (fit is null || ids.Contains(items[i].TicketId) || !fit.Conflicts(items[i].Solution, items[i].Confirmation))).ToList();
         if (comparison) return new(available, inScope, true, available.Count == 0 ? "Je ne dispose pas de passage vérifié pour les tickets cités." : "", false);
         if ((broad || Alternatives.IsMatch(question)) && !exclusive) return new(available, inScope, false, "", false);
 

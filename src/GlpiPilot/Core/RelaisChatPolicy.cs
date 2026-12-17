@@ -152,6 +152,11 @@ internal sealed class RelaisTurnFacts : IDisposable
     private readonly RelaisTurnFacts? _previous = Slot.Value;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unrelatedRemedies = new(StringComparer.Ordinal);
+    internal void UnrelatedRemedy(string ticketId)
+    {
+        lock (_read) _unrelatedRemedies.Add(ticketId);
+    }
     // Counts describe independent server filters. Never add their totals or expose search text.
     private object? _titles;
     private int _observedTitles, _observedDetails, _reusedDetails;
@@ -315,6 +320,7 @@ internal sealed class RelaisTurnFacts : IDisposable
             observedTitles = _observedTitles, observedDetails = _observedDetails, reusedDetails = _reusedDetails,
             observedIndexFailed = _indexFailed, knowledgeMatch = _knowledgeMatch,
             administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
+            unrelatedRemedies = _unrelatedRemedies.Count,
             closedRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             closedWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),

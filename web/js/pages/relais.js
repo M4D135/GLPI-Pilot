@@ -309,18 +309,19 @@ async function run(request, reply) {
     if (!env.user && request.source === 'live' && result.readingsVerified && result.conversationId) {
       const seen = new Set();
       for (const source of result.sources || []) {
-        if (!source.ticketId || seen.has(source.ticketId) || !source.verifiedSolution || !source.text || source.document || source.conversation) continue;
+        if (!source.ticketId || seen.has(source.ticketId) || !source.verifiedSolution || source.administrativeClosure ||
+            source.context?.reserve || !source.text || source.document || source.conversation) continue;
         const point = result.points?.find(p => !p.sheet && !p.document && !p.conversation && p.sourceKey === source.key);
         if (result.points?.length && !point) continue;
         seen.add(source.ticketId);
-        cards.push(liveCard(source, cards.length + 1, result.conversationId, result.observedAt, point?.quote));
+        cards.push(liveCard(source, cards.length + 1, result.conversationId, result.observedAt, point?.quote, true));
       }
     }
     reply.bubble.replaceChildren(...componentNodes(),
       el('strong', { text: 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
       ...(receipt ? [receipt] : []),
-      ...(cards.length ? [el('strong', { text: 'Extraits des solutions GLPI · applicabilité à vérifier' }), sourcesBlock(cards)] : []),
+      ...(cards.length ? [el('strong', { text: 'Extraits de tickets vérifiés · à comparer avec le problème signalé' }), sourcesBlock(cards)] : []),
       suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]));
     return true;
   }
@@ -818,7 +819,7 @@ function liveReceipt(answer) {
   const coverage = [];
   if (Number.isSafeInteger(x.closedRead) && Number.isSafeInteger(x.activeRead) && x.read) {
     const group = (name, read, fixed) => name + ' · ' + formatNumber(read) + (read === 1 ? ' fiche relue' : ' fiches relues')
-      + ', ' + formatNumber(fixed) + ' avec solution';
+      + ', ' + formatNumber(fixed) + ' avec résolution dans la fiche';
     if (x.closedRead || filters.some(f => ['all', 'closed', '5', '6'].includes(f.status)))
       coverage.push(group('Résolus et clos', x.closedRead, x.closedWithSolution));
     if (x.activeRead || filters.some(f => ['all', 'active', '1', '2', '3', '4'].includes(f.status)))
@@ -829,6 +830,7 @@ function liveReceipt(answer) {
   if (x.knowledgeMatch) coverage.unshift('Résolution retrouvée par KBZA et vérifiée dans GLPI');
   if (x.historyResolutions > 0) coverage.push(plural(x.historyResolutions, 'fiche avec résultat confirmé dans l’historique', 'fiches avec résultat confirmé dans l’historique'));
   if (x.administrativeClosures > 0) coverage.push(plural(x.administrativeClosures, 'clôture administrative écartée', 'clôtures administratives écartées'));
+  if (x.unrelatedRemedies > 0) coverage.push(plural(x.unrelatedRemedies, 'résolution écartée faute de lien avec le problème', 'résolutions écartées faute de lien avec le problème'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
   const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'solution GLPI repérée', 'solutions GLPI repérées') : plural(solutions, 'solution GLPI citée', 'solutions GLPI citées')) : '',
     sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
@@ -967,13 +969,14 @@ function answerText(text, refs) {
   node.append(text.trimEnd().slice(last));
   return node;
 }
-function liveCard(source, number, conversation, observedAt, quote) {
+function liveCard(source, number, conversation, observedAt, quote, draftFailed = false) {
   if (source.conversation) return conversationCard(source.conversation, number);
   if (source.document) return documentCard(source.document, number, quote);
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),
     el('p', { class: 'assistant-meta' }, source.administrativeClosure ? badge('Clôture administrative · sans résolution')
+      : draftFailed ? badge('Extrait du ticket · pertinence à vérifier')
       : source.verifiedSolution ? badge(['Suivi', 'Tâche'].includes(source.context?.event) ? 'Résolution dans l’historique' : 'Solution documentée', 'success')
         : source.ticketId ? badge('Piste · résolution à vérifier') : null,
       el('span', { text: 'GLPI en direct' + (observedAt ? ' · ' + formatDate(observedAt) : '') })),

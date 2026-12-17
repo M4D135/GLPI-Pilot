@@ -200,6 +200,8 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal static readonly IReadOnlyList<string> Names = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare, RelaisTools.SearchDocuments, RelaisTools.ReadDocument, RelaisTools.SearchConversations, RelaisTools.ReadConversation];
     internal static readonly IReadOnlyList<string> UserNames = [RelaisTools.SearchHelp, RelaisTools.ReadHelp, RelaisTools.Recall, RelaisTools.SearchConversations, RelaisTools.ReadConversation];
     internal virtual IReadOnlyList<string> AllowedNames => Names;
+    /// <summary>Visible card positions for the final drafting pass only. Null for search, routing and other tasks.</summary>
+    internal IReadOnlyCollection<int>? DraftPositions { get; init; }
     internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];
@@ -457,7 +459,11 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         var vector = await RelaisRecall.VectorAsync(Conversation!, installation, publicOnly: false, question, question, ct).ConfigureAwait(false);
         var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question, recall: Conversation!.Recall, meaningRun: Conversation.Meaning).ConfigureAwait(false);
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct, rank: Conversation.Rank).ConfigureAwait(false);
-        var resolved = cases.Where(found => found.Ticket.Best is { } best && !RelaisAdministrativeClosure.Only(best))
+        var asked = OriginalQuestion.Length > 0 ? OriginalQuestion : question;
+        var fit = new RelaisRemedyFit(asked);
+        var namedIds = RelaisAttribution.ReferencedIds(asked);
+        var resolved = cases.Where(found => found.Ticket.Best is { } best && !RelaisAdministrativeClosure.Only(best)
+            && (namedIds.Contains(found.Ticket.Document.Seed.Ticket.Id) || !fit.Conflicts(found.Ticket.Excerpt)))
             .Where(found => scope is not { StatusCodes.Count: > 0 }
             || found.Ticket.Document.Seed.StatusCode is int code && scope.StatusCodes.Contains(code))
             .Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
@@ -487,11 +493,15 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         }
         if (!Allowed(document)) return null;
         var view = RelaisTicketView.Read(document, solutions, await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false), publicOnly: false);
-        view.Best = view.Solutions.OrderByDescending(s => s.Documented).ThenByDescending(s => s.Citation.IsSolution)
+        var fit = new RelaisRemedyFit(OriginalQuestion);
+        var namedTicket = RelaisAttribution.ReferencedIds(OriginalQuestion).Contains(ticket);
+        view.Best = view.Solutions.Where(s => !s.Citation.IsAdministrativeClosure && !RelaisAdministrativeClosure.Only(s) &&
+            (namedTicket || !fit.Conflicts(string.Concat(s.Parts.Select(p => p.Excerpt)))))
+            .OrderByDescending(s => s.Documented).ThenByDescending(s => s.Citation.IsSolution)
             .ThenByDescending(s => s.Actions).FirstOrDefault();
         var solution = view.Best is { } best ? string.Concat(best.Parts.Select(p => p.Excerpt)) : "";
         var problem = RelaisTicketView.Description(document);
-        var history = RelaisAttribution.ReferencedIds(OriginalQuestion).Contains(ticket) && !RelaisAdministrativeClosure.RequestsProcedure(OriginalQuestion);
+        var history = namedTicket && !RelaisAdministrativeClosure.RequestsProcedure(OriginalQuestion);
         var follow = new List<string>();
         var withheld = false;
         foreach (var section in document.Detail!.Sections.Where(s => s.Kind == "timeline"))
