@@ -16,7 +16,7 @@ export function createDistribution(ctx, assistant) {
     element: card('MasterPack', el('p', { text: 'La préparation d’une copie nécessite un profil technique ou administrateur hors simulation.' })),
     load() {}
   };
-  let choices = [], scope = '', available = false, history, loading = false, copying = false, initialized = false;
+  let choices = [], scope = '', available = false, history, rates, loading = false, copying = false, initialized = false;
   const saved = () => !Array.from(ctx.root.querySelectorAll('.form-grid')).some(form => form.pilotHasUnsavedChanges?.());
   const portalHost = () => {
     try { return new URL(state.settings?.portalUrl).host; } catch { return ''; }
@@ -70,14 +70,14 @@ export function createDistribution(ctx, assistant) {
     include.disabled = busy || !canExport;
     authorize.disabled = busy || !include.checked;
     privateData.hidden = !include.checked;
-    cacheBge.update(canExport && include.checked ? history : null);
+    cacheBge.update(canExport && include.checked ? history : null, rates);
     cacheInfo.textContent = canExport ? 'Sur ce poste · ' + historyFigures(history) : !portal.checked ? 'Le cache nécessite le portail correspondant.'
       : 'Pour inclure des fiches, ouvrez une session GLPI en direct avec un index disponible, puis actualisez les modèles.';
     exportPack.disabled = busy || !selected().length || !permitted() || (include.checked && !authorize.checked);
     exportPack.textContent = include.checked ? 'Préparer un MasterPack privé…' : 'Préparer le MasterPack…';
   }
   for (const control of [portal, include, authorize]) control.addEventListener('change', paintCache);
-  watchTicketHistory(ctx, ({ model }) => { history = model; paintCache(); });
+  watchTicketHistory(ctx, channel => { history = channel.model; rates = channel.rates; paintCache(); });
   function paintSelection(preferred = primary.value) {
     const list = selected(), bytes = list.reduce((sum, item) => sum + item.downloadBytes, 0);
     primary.replaceChildren(...list.map(item => el('option', { text: item.name, value: item.id, selected: item.id === preferred })));

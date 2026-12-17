@@ -106,10 +106,14 @@
 .ticket-history-line [role=status]{color:var(--accent)}
 .ticket-history-line .button{margin-inline-start:auto;height:auto;white-space:normal}
 .ticket-history-counts:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:8px 18px}
-.ticket-history-bge:not([hidden]){display:grid;min-width:0;gap:7px;line-height:1.5;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ticket-history-bge:not([hidden]){display:grid;min-width:0;padding-block:8px;border-block:1px solid var(--border);gap:7px;line-height:1.5;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .ticket-history-bge .help{margin:0;font-size:11px}
 .ticket-history-bge .ticket-history-line span{color:var(--muted)}
-.ticket-history-meter:not([hidden]){display:grid;align-content:end;gap:3px;min-width:0}
+.ticket-history-meter:not([hidden]){display:grid;grid-template-rows:auto auto 1fr;gap:4px;min-width:0}
+.ticket-history-pace{font-size:11px;line-height:1.45;color:var(--muted)}
+.ticket-history-warning:not(:empty){border-inline-start:3px solid var(--warning,currentColor);padding-inline-start:9px;font-weight:600}
+.ticket-history-bge :empty:not(progress){display:none}
+@media(max-width:620px){.ticket-history-line .button{flex:1 1 100%;margin-inline-start:0}.ticket-history-counts:not([hidden]){grid-template-columns:1fr}}
 .ticket-history-meter progress{width:100%;height:8px;accent-color:var(--accent-solid)}
 .ticket-history>.ticket-history-counts .ticket-history-meter:nth-child(2) progress{accent-color:var(--success)}
 .ticket-history :empty:not(progress){display:none}

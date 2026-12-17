@@ -19,6 +19,9 @@ internal sealed record HistorySync
     public int Indexed { get; set; }
     public long Ordinal { get; set; }
     public TicketSearchIndexState? Cursor { get; set; }
+    // Keep the original finish line across pauses. Expected remains the last
+    // observed native count for all intermediate boundary checks.
+    public int? FirstTotal { get; set; }
     public DateOnly? Since { get; set; }
     public DateTimeOffset? LastFull { get; set; }
     public DateTimeOffset? LastScanAt { get; set; }
@@ -44,6 +47,7 @@ internal sealed record HistorySync
         }
         Since = !NoDateFilter && Watermark is { } mark && LastFull > now.AddDays(-7) && mark <= now
             ? DateOnly.FromDateTime(mark.UtcDateTime).AddDays(-1) : null;
+        FirstTotal = null;
         Cursor = new() { RunId = Guid.NewGuid().ToString("N"), Scope = Scope, Installation = Installation,
             SourceKey = Source, State = "running", StartedAt = now, UpdatedAt = now };
     }
@@ -102,6 +106,12 @@ public sealed partial class TicketLibraryStore
             var existing = JsonSerializer.Deserialize<HistorySync>(json, TicketLibraryRules.Json);
             if (existing == null || existing.Installation != installation || existing.Source != source || existing.Scope != scope)
                 throw new InvalidDataException("Le cache d’historique ne correspond plus à la source.");
+            var titleIndex = ReadSearchIndex(c, tx, existing.Run);
+            if (titleIndex.Installation != installation || titleIndex.Scope != scope ||
+                titleIndex.SourceKey != HistorySync.IndexKey(source, scope))
+                throw new TicketSyncScopeException("L’index des titres ne correspond plus à l’historique.");
+            EnsureSearchIndexVectorModel(c, tx, titleIndex);
+            ct.ThrowIfCancellationRequested();
             tx.Commit();
             return existing;
         }
@@ -190,85 +200,139 @@ public sealed partial class TicketLibraryStore
 
     private static void SaveHistoryTitles(SqliteConnection c, SqliteTransaction tx, HistorySync s)
     {
-        var index = ReadSearchIndex(c, tx, s.Run);
+        var index = EnsureSearchIndexVectorModel(c, tx, ReadSearchIndex(c, tx, s.Run));
         var complete = s.LastFull != null && s.Cursor == null && s.Total == s.Indexed && s.LastFull == s.LastScanAt;
         SaveSearchIndexState(c, tx, index with { Indexed = s.Indexed, Expected = s.Total, TotalObservedAt = s.LastFull,
-            Embedded = (int)ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$r AND embedded=1", ("$r", s.Run)),
             State = complete ? "completed" : "running", UpdatedAt = DateTimeOffset.UtcNow });
         SaveHistory(c, tx, s);
     }
+
+    // A long browser request can return after another reader has committed a
+    // replacement checkpoint. Never replay that page over a newer receipt.
+    private static HistorySync StoredHistory(SqliteConnection c, SqliteTransaction tx, HistorySync state)
+    {
+        using var cmd = Command(c, tx, "SELECT data FROM history_pass WHERE run=$r", ("$r", state.Run));
+        if (cmd.ExecuteScalar() is not string json ||
+            JsonSerializer.Deserialize<HistorySync>(json, TicketLibraryRules.Json) is not { } saved ||
+            saved.Source != state.Source || saved.Scope != state.Scope || saved.Installation != state.Installation || saved.Run != state.Run)
+            throw new TicketSyncScopeException("L’origine de l’historique a changé pendant la lecture.");
+        return saved;
+    }
+
+    private static bool SameHistoryCheckpoint(HistorySync saved, HistorySync state, bool replaceInterruptedPass = false) =>
+        saved.Ordinal == state.Ordinal && saved.Indexed == state.Indexed && saved.LastScanAt == state.LastScanAt &&
+        (state.Cursor is { Pages: 0 } ? saved.Cursor == null || replaceInterruptedPass :
+            saved.Cursor?.RunId == state.Cursor?.RunId && saved.Cursor?.NextStart == state.Cursor?.NextStart &&
+            saved.Cursor?.LastPageHash == state.Cursor?.LastPageHash);
 
     internal Task AppendHistoryAsync(HistorySync s, TicketSearchIndexPage page, CancellationToken ct) => Run(c =>
     {
         var cursor = s.Cursor ?? throw new InvalidOperationException();
         var delta = s.Since != null;
-        if (page.Scope != s.Scope) throw new TicketSyncScopeException("Changement de périmètre pendant la lecture.");
+        if (page.Scope != s.Scope || cursor.Scope != s.Scope || cursor.SourceKey != s.Source || cursor.Installation != s.Installation)
+            throw new TicketSyncScopeException("Changement de périmètre pendant la lecture.");
         var extend = !delta && cursor.Pages > 0 && cursor.NextStart == cursor.Expected && cursor.NextStart - cursor.LastStart < cursor.PageSize;
         var committed = extend ? cursor.NextStart - cursor.LastStart : 0;
-        if (page.Start != (extend ? cursor.LastStart : cursor.NextStart) || page.Total is < 0 or > CaptureTicketLimit ||
+        if (page.Start < 0 || page.Start != (extend ? cursor.LastStart : cursor.NextStart) || page.Total is < 0 or > CaptureTicketLimit ||
+            page.Total < cursor.Expected || committed < 0 ||
             page.PageSize is < 1 or > 1000 || page.Rows.Count != Math.Min(page.Total - page.Start, page.PageSize) ||
             cursor.Pages > 0 && (page.Rows.Count <= committed || page.PageSize != cursor.PageSize) ||
             extend && (page with { Rows = page.Rows.Take(committed).ToArray() }).Hash != cursor.LastPageHash)
             throw new TicketSyncDriftException("La page ne correspond plus au point de reprise.");
+        // A delta can overlap its previous page when an older ID has just
+        // changed. A full pass must advance strictly even across a restart.
+        ulong previous = 0;
+        if (!delta && cursor.NextStart > 0 &&
+            !ulong.TryParse(cursor.LastTicketId, NumberStyles.None, CultureInfo.InvariantCulture, out previous))
+            throw new TicketSyncDriftException("La dernière borne GLPI enregistrée est illisible.");
+        var pending = s with { FirstTotal = s.FirstTotal ?? cursor.Expected ?? page.Total };
         using var tx = c.BeginTransaction();
+        // A fresh manual inventory may supersede an interrupted automatic one.
+        if (!SameHistoryCheckpoint(StoredHistory(c, tx, s), s, replaceInterruptedPass: true))
+            throw new TicketSyncDriftException("Une page plus récente de l’historique est déjà enregistrée.");
         foreach (var seed in page.Rows.Skip(committed))
         {
             ct.ThrowIfCancellationRequested();
-            PutHistoryTitle(c, tx, s, seed, cursor.RunId, delta);
+            if (!ulong.TryParse(seed.Ticket.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var current) || current <= previous)
+                throw new TicketSyncDriftException("La page GLPI contient un doublon ou des identifiants hors ordre.");
+            previous = current;
+            PutHistoryTitle(c, tx, pending, seed, cursor.RunId, delta);
         }
         var next = page.Start + page.Rows.Count;
-        s.Cursor = cursor with { Indexed = next, NextStart = next, LastStart = page.Start, PageSize = page.PageSize,
-            Pages = cursor.Pages + (extend ? 0 : 1), LastPageHash = page.Hash, Expected = page.Total,
-            FirstPageHash = page.Start == 0 ? page.Hash : cursor.FirstPageHash,
+        // Do not chase an unbounded tail of new IDs. Keep this entire native
+        // page and verify its boundaries. Stop early only when every cached
+        // title is in this prefix, so no unvisited title can be withdrawn.
+        // Never clip a delta: older IDs may have shifted behind its cursor.
+        var finishPrefix = !delta && !s.NoDateFilter && next >= pending.FirstTotal && pending.Indexed == next;
+        var hash = page.Hash;
+        pending.Cursor = cursor with { Indexed = next, NextStart = next, LastStart = page.Start, PageSize = page.PageSize,
+            Pages = cursor.Pages + (extend ? 0 : 1), LastPageHash = hash, Expected = finishPrefix ? next : page.Total,
+            FirstPageHash = page.Start == 0 ? hash : cursor.FirstPageHash,
             FirstPageRows = page.Start == 0 ? page.Rows.Count : cursor.FirstPageRows,
             LastTicketId = page.Rows.LastOrDefault()?.Ticket.Id ?? cursor.LastTicketId, UpdatedAt = DateTimeOffset.UtcNow };
-        if (!delta) s.Total = page.Total;
-        SaveHistoryTitles(c, tx, s); ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+        if (!delta) pending.Total = page.Total;
+        SaveHistoryTitles(c, tx, pending); ct.ThrowIfCancellationRequested(); tx.Commit();
+        // An interrupted write leaves both the durable and live cursors at
+        // the previous page. A retry in the same process needs no rollback.
+        s.Indexed = pending.Indexed; s.Ordinal = pending.Ordinal; s.Total = pending.Total;
+        s.Cursor = pending.Cursor; s.FirstTotal = pending.FirstTotal;
+        return true;
     }, ct);
 
-    internal Task FinishHistoryScanAsync(HistorySync s, CancellationToken ct, bool catchUp = false) => Run(c =>
+    internal Task FinishHistoryScanAsync(HistorySync s, CancellationToken ct, bool catchUp = false, int? observedTotal = null) => Run(c =>
     {
         var pass = s.Cursor ?? throw new InvalidOperationException();
         if (pass.NextStart != pass.Expected || pass.Pages == 0) throw new TicketSyncDriftException("Lecture incomplète.");
         using var tx = c.BeginTransaction();
+        if (!SameHistoryCheckpoint(StoredHistory(c, tx, s), s))
+            throw new TicketSyncDriftException("La liste vérifiée a été remplacée pendant la lecture de ses bornes.");
         var now = DateTimeOffset.UtcNow;
+        var pending = s with { Cursor = null, FirstTotal = null, LastScanAt = now, Watermark = pass.StartedAt };
         if (s.Since == null)
         {
+            var observed = observedTotal ?? s.Total ?? pass.NextStart;
+            if (observed < pass.NextStart || observed > CaptureTicketLimit)
+                throw new TicketSyncDriftException("Le total GLPI n’est plus compatible avec la liste vérifiée.");
+            catchUp |= observed > pass.NextStart;
             // Withdraw titles only after both boundaries and the count have been verified.
             if (ScalarLong(c, tx, "SELECT COUNT(*) FROM history_queue WHERE run=$r AND seen=$p", ("$r", s.Run), ("$p", pass.RunId)) != pass.Expected)
                 throw new TicketSyncDriftException("Le nombre de tickets distincts a changé.");
-            using (var removed = Command(c, tx, "SELECT ticket_key FROM history_queue WHERE run=$r AND seen<>$p", ("$r", s.Run), ("$p", pass.RunId)))
-            using (var rows = removed.ExecuteReader())
-                while (rows.Read())
-                {
-                    ct.ThrowIfCancellationRequested();
-                    RevokeHistoryBody(c, tx, s.Scope, rows.GetString(0));
-                }
-            Execute(c, tx, """
-                DELETE FROM ticket_search_index_rows WHERE run_id=$r AND ticket_key IN
-                    (SELECT ticket_key FROM history_queue WHERE run=$r AND seen<>$p)
-                """, ("$r", s.Run), ("$p", pass.RunId));
-            Execute(c, tx, "DELETE FROM history_queue WHERE run=$r AND seen<>$p", ("$r", s.Run), ("$p", pass.RunId));
-            s.Indexed = pass.NextStart; s.Total = pass.Expected; s.LastFull = now;
+            if (s.Indexed != pass.NextStart)
+            {
+                using (var removed = Command(c, tx, "SELECT ticket_key FROM history_queue WHERE run=$r AND seen<>$p", ("$r", s.Run), ("$p", pass.RunId)))
+                using (var rows = removed.ExecuteReader())
+                    while (rows.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        RevokeHistoryBody(c, tx, s.Scope, rows.GetString(0));
+                    }
+                Execute(c, tx, """
+                    DELETE FROM ticket_search_index_rows WHERE run_id=$r AND ticket_key IN
+                        (SELECT ticket_key FROM history_queue WHERE run=$r AND seen<>$p)
+                    """, ("$r", s.Run), ("$p", pass.RunId));
+                Execute(c, tx, "DELETE FROM history_queue WHERE run=$r AND seen<>$p", ("$r", s.Run), ("$p", pass.RunId));
+            }
+            pending.Indexed = pass.NextStart; pending.Total = observed; pending.LastFull = now;
         }
-        s.Cursor = null; s.LastScanAt = now;
         // Never advance to the *end* of a long scan. A ticket on page 1 can change on page 182.
-        s.Watermark = pass.StartedAt;
         // Even a stable count can hide changes to the first pages of a long
         // inventory. Only full scans request immediate catch-up: a slow delta
         // must always yield time to detail reads.
         var catchUpNow = s.Since == null && (catchUp || now - pass.StartedAt >= TimeSpan.FromMinutes(30));
-        s.NextAt = s.NoDateFilter ? now.AddDays(1) : catchUpNow ? now : now.AddMinutes(30);
-        SaveHistoryTitles(c, tx, s); ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+        pending.NextAt = s.NoDateFilter ? now.AddDays(1) : catchUpNow ? now : now.AddMinutes(30);
+        SaveHistoryTitles(c, tx, pending); ct.ThrowIfCancellationRequested(); tx.Commit();
+        s.Cursor = null; s.FirstTotal = null; s.LastScanAt = now; s.Watermark = pending.Watermark;
+        s.Indexed = pending.Indexed; s.Total = pending.Total; s.LastFull = pending.LastFull; s.NextAt = pending.NextAt;
+        return true;
     }, ct);
 
     internal Task ResetHistoryPassAsync(HistorySync s, bool noFilter, CancellationToken ct) => Run(c =>
     {
         // Reload the committed state: an invalid page may have rolled back after preparing rows.
         using var tx = c.BeginTransaction();
-        using var cmd = Command(c, tx, "SELECT data FROM history_pass WHERE run=$r", ("$r", s.Run));
-        var saved = JsonSerializer.Deserialize<HistorySync>((string)cmd.ExecuteScalar()!, TicketLibraryRules.Json)!;
-        saved.Cursor = null; saved.NextAt = null; saved.NoDateFilter |= noFilter;
+        var saved = StoredHistory(c, tx, s);
+        if (!SameHistoryCheckpoint(saved, s)) return false;
+        saved.Cursor = null; saved.FirstTotal = null; saved.NextAt = null; saved.NoDateFilter |= noFilter;
         if (noFilter) saved.RetryDateFilterAt = DateTimeOffset.UtcNow.AddDays(7);
         SaveHistory(c, tx, saved); tx.Commit(); return true;
     }, ct);

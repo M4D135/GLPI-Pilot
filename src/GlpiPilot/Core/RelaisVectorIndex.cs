@@ -111,34 +111,61 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     private async Task<bool> PassAsync(CancellationToken ct)
     {
         var library = store();
-        var wanted = await library.RelaisVectorsWantedAsync(RelaisVectors.Model, ct).ConfigureAwait(false);
+        var counts = await library.RefreshVectorQueueAsync(ct).ConfigureAwait(false);
         lock (_gate) _observed = true;
-        Report(wanted.Count(w => !w.Published && w.Current), wanted.Count(w => !w.Published));
+        Report(counts.Ready, counts.Total);
         var known = await library.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false);
         foreach (var batch in Sheets().Where(s => known.GetValueOrDefault(s.Key)?.ContentHash != s.ContentHash).Chunk(Batch))
             if (!await KeepAsync(library, batch.Select(s => (s.Key, false, s.ContentHash, s.VectorText)).ToList(), ct).ConfigureAwait(false)) return false;
-        foreach (var batch in wanted.Where(w => !w.Current).Chunk(Batch))
+        // A page is bounded independently of corpus size. A source may have
+        // changed since selection, so check the hash again before inference.
+        for (int audience = 0; audience <= 2; audience++)
         {
-            var texts = new List<(string Source, bool Published, string Hash, string Text)>();
-            foreach (var group in batch.GroupBy(w => (w.Installation, w.Published)))
-                foreach (var (document, solutions) in await library.RelaisTicketsAsync(group.Key.Installation, group.Select(w => w.Key).ToList(), ct).ConfigureAwait(false))
-                    texts.Add((document.Key, group.Key.Published, document.ContentHash, RelaisVectors.Text(document, solutions, group.Key.Published)));
-            if (texts.Count > 0 && !await KeepAsync(library, texts, ct).ConfigureAwait(false)) return false;
-            // A ticket that cannot be cited any more needs no vector.
-            int asked = batch.Count(w => !w.Published), made = texts.Count(t => !t.Published);
-            if (asked > 0) Report(Ready + made, Total - (asked - made));
+            long before = long.MaxValue;
+            while (true)
+            {
+                var page = await library.NextVectorJobsAsync(audience, before, ct).ConfigureAwait(false);
+                if (page.Count == 0) break;
+                before = page[^1].Position;
+                foreach (var batch in page.Chunk(Batch))
+                {
+                    if (audience == 2)
+                    {
+                        if (!await DescribeAsync(library, batch, ct).ConfigureAwait(false)) return false;
+                        continue;
+                    }
+                    var published = audience == 1;
+                    var texts = new List<(string Source, bool Published, string Hash, string Text)>();
+                    foreach (var group in batch.GroupBy(w => w.Installation))
+                    {
+                        var hashes = group.ToDictionary(w => w.Key, w => w.Hash, StringComparer.Ordinal);
+                        var tickets = await library.RelaisTicketsAsync(group.Key, hashes.Keys.ToList(), ct).ConfigureAwait(false);
+                        foreach (var (document, solutions) in tickets)
+                        {
+                            if (hashes.GetValueOrDefault(document.Key) != document.ContentHash ||
+                                published && !solutions.Any(s => s.IsPublicSolution && s.IsSolution)) continue;
+                            texts.Add((document.Key, published, document.ContentHash, RelaisVectors.Text(document, solutions, published)));
+                        }
+                    }
+                    if (texts.Count > 0 && !await KeepAsync(library, texts, ct).ConfigureAwait(false)) return false;
+                    if (!published) Report(Ready + texts.Count, Total - (batch.Length - texts.Count));
+                }
+            }
         }
-        // Then what each ticket describes, open ones included: a search for an incident compares it.
-        foreach (var batch in (await library.RelaisDescriptionsWantedAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Chunk(Batch))
-        {
-            var rows = new List<(string Source, string Hash, string Text)>();
-            foreach (var key in batch)
-                if (await library.GetAsync(key, ct).ConfigureAwait(false) is { } document)
-                    rows.Add((document.Key, document.ContentHash, RelaisVectors.Text(document.Seed.Title, "", RelaisTicketView.Description(document), "")));
-            if (rows.Count == 0) continue;
-            if (await MakeAsync(rows.Select(r => r.Text).ToList(), ct).ConfigureAwait(false) is not { } made) return false;
-            await library.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Select((r, i) => new RelaisVectorRow(r.Source, false, r.Hash, made[i])).ToList(), CancellationToken.None).ConfigureAwait(false);
-        }
+        return true;
+    }
+
+    private async Task<bool> DescribeAsync(TicketLibraryStore library, RelaisVectorJob[] batch, CancellationToken ct)
+    {
+        var rows = new List<(string Source, string Hash, string Text)>();
+        foreach (var job in batch)
+            if (await library.GetAsync(job.Key, ct).ConfigureAwait(false) is { Conflicts: 0, DetailComplete: true } document
+                && document.ContentHash == job.Hash && TicketLibraryRules.IsContentConfirmed(document))
+                rows.Add((job.Key, job.Hash, RelaisVectors.Text(document.Seed.Title, "", RelaisTicketView.Description(document), "")));
+        if (rows.Count == 0) return true;
+        if (await MakeAsync(rows.Select(r => r.Text).ToList(), ct).ConfigureAwait(false) is not { } made) return false;
+        await library.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Select((r, i) =>
+            new RelaisVectorRow(r.Source, false, r.Hash, made[i])).ToList(), CancellationToken.None).ConfigureAwait(false);
         return true;
     }
 

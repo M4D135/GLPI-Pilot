@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -5,7 +6,8 @@ namespace GlpiPilot.Core;
 
 internal sealed record HistoryPassage(string Key, string Revision, string Hash, string Text, bool Solution);
 internal sealed record HistoryPassageBatch(IReadOnlyList<HistoryPassage> Items, bool More);
-internal sealed record HistoryPassageProgress(int Tickets, int ReadyTickets, int Passages, int ReadyPassages, int Solutions, int ReadySolutions);
+internal sealed record HistoryPassageProgress(int Tickets, int ReadyTickets, int Passages, int ReadyPassages,
+    int Solutions, int ReadySolutions, int Queued, int Skipped);
 internal sealed record HistoryPassageHit(string Key, string Id, bool Solution, double Score);
 
 public sealed partial class TicketLibraryStore
@@ -108,10 +110,24 @@ public sealed partial class TicketLibraryStore
                 """, ("$r", state.Run), ("$n", limit)) < limit)
         {
             var keys = new List<string>();
-            using (var work = Command(c, tx, "SELECT ticket_key FROM history_bge_work WHERE run=$r LIMIT 8", ("$r", state.Run)))
+            using (var work = Command(c, tx, "SELECT ticket_key FROM history_bge_work WHERE run=$r ORDER BY rowid LIMIT 8", ("$r", state.Run)))
             using (var rd = work.ExecuteReader())
                 while (rd.Read()) keys.Add(rd.GetString(0));
-            foreach (var key in keys) PrepareHistoryTicket(c, tx, state, key, ct);
+            foreach (var key in keys)
+            {
+                // Discard only the attempted derivative. A corrupt document
+                // must not roll back valid neighbours on every automatic retry.
+                tx.Save("document");
+                try { PrepareHistoryTicket(c, tx, state, key, ct); }
+                catch (Exception ex) when (ex is InvalidDataException or JsonException)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    tx.Rollback("document");
+                    Execute(c, tx, "DELETE FROM history_bge_tickets WHERE run=$r AND ticket_key=$k", ("$r", state.Run), ("$k", key));
+                    Execute(c, tx, "DELETE FROM history_bge_work WHERE run=$r AND ticket_key=$k", ("$r", state.Run), ("$k", key));
+                }
+                tx.Release("document");
+            }
         }
 
         var items = new List<HistoryPassage>();
@@ -135,6 +151,7 @@ public sealed partial class TicketLibraryStore
     {
         if (vectors.Length != items.Count || vectors.Any(v => !ValidPassageVector(v))) return false;
         using var tx = c.BeginTransaction();
+        var saved = 0;
         for (int i = 0; i < items.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -147,22 +164,37 @@ public sealed partial class TicketLibraryStore
                    AND EXISTS (SELECT 1 FROM history_bge_tickets WHERE run=$r AND ticket_key=$k AND revision=$rev)
                 """, ("$v", vectors[i]), ("$r", state.Run), ("$k", item.Key), ("$h", item.Hash),
                 ("$s", item.Solution), ("$text", item.Text), ("$rev", item.Revision)) == 1)
+            {
                 Execute(c, tx, """
                     UPDATE history_bge_tickets SET ready=ready+1,done=done+$s WHERE run=$r AND ticket_key=$k
                     """, ("$r", state.Run), ("$k", item.Key), ("$s", item.Solution));
+                saved++;
+            }
         }
         ct.ThrowIfCancellationRequested();
         tx.Commit();
-        return true;
+        // A whole batch displaced by a concurrent write is not progress.
+        return saved > 0 || items.Count == 0;
     }, ct);
 
     internal Task<HistoryPassageProgress> HistoryPassageProgressAsync(HistorySync state, CancellationToken ct) => Run(c =>
     {
+        // Seed an existing 5.9.16 run once. Subsequent refreshes only read
+        // counters, in a single snapshot with the passage receipts.
+        if (ScalarLong(c, null, "SELECT EXISTS(SELECT 1 FROM history_bge_backlog WHERE run=$r)", ("$r", state.Run)) == 0)
+            Execute(c, null, """
+                INSERT OR IGNORE INTO history_bge_backlog
+                SELECT run,(SELECT COUNT(*) FROM history_queue WHERE run=$r AND pending=0),
+                    (SELECT COUNT(*) FROM history_bge_work WHERE run=$r)
+                FROM history_pass WHERE run=$r
+                """, ("$r", state.Run));
         using var command = Command(c, null, """
-            SELECT tickets,complete,total,ready,solutions,done FROM history_bge_counts WHERE run=$r
+            SELECT COALESCE(tickets,0),COALESCE(complete,0),COALESCE(total,0),COALESCE(ready,0),
+                   COALESCE(solutions,0),COALESCE(done,0),queued,MAX(0,confirmed-queued-COALESCE(tickets,0))
+            FROM history_bge_backlog LEFT JOIN history_bge_counts USING(run) WHERE run=$r
             """, ("$r", state.Run));
         using var rd = command.ExecuteReader();
         return rd.Read() ? new HistoryPassageProgress(rd.GetInt32(0), rd.GetInt32(1), rd.GetInt32(2),
-            rd.GetInt32(3), rd.GetInt32(4), rd.GetInt32(5)) : new(0, 0, 0, 0, 0, 0);
+            rd.GetInt32(3), rd.GetInt32(4), rd.GetInt32(5), rd.GetInt32(6), rd.GetInt32(7)) : new(0, 0, 0, 0, 0, 0, 0, 0);
     }, ct);
 }

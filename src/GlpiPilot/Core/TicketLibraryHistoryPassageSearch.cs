@@ -5,22 +5,32 @@ namespace GlpiPilot.Core;
 public sealed partial class TicketLibraryStore
 {
     internal Task<(IReadOnlyList<HistoryPassageHit> Items, int Compared)> SearchHistoryPassagesAsync(
-        string installation, string scope, byte[] query, int limit, CancellationToken ct) => Run(c =>
+        string installation, string scope, byte[] query, int limit, CancellationToken ct,
+        IReadOnlySet<string>? excludedIds = null) => Run(c =>
     {
         CheckObservationScope(installation, scope);
-        return Interruptible(c, ct, () => ClosestPassages(c, installation, scope, query, limit, 0, ct));
+        return Interruptible(c, ct, () => ClosestPassages(c, installation, scope, query, limit, 0, ct, excludedIds));
     }, ct);
 
     // One streaming pass over the current vectors. CROSS JOIN keeps the windows
     // of each receipt together. No temp sort of blobs, JSON reads or ticket texts.
     // One long discussion cannot fill the shortlist on its own.
     private static (IReadOnlyList<HistoryPassageHit> Items, int Compared) ClosestPassages(SqliteConnection c,
-        string installation, string? scope, byte[] query, int limit, int statuses, CancellationToken ct)
+        string installation, string? scope, byte[] query, int limit, int statuses, CancellationToken ct,
+        IReadOnlySet<string>? excludedIds = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         var comparison = new RelaisVectors.IndexQuery(query);
         var compared = 0;
-        var best = new PriorityQueue<HistoryPassageHit, double>();
+        // A ticket can occur in two saved inventories. Deduplicate *before*
+        // the cut so a continuation still gets a full set of unread leads.
+        var best = new Dictionary<string, HistoryPassageHit>(StringComparer.Ordinal);
+        static double Priority(HistoryPassageHit hit) => hit.Score + (hit.Solution ? .03 : 0);
+        var ordered = new SortedSet<HistoryPassageHit>(Comparer<HistoryPassageHit>.Create((a, b) =>
+        {
+            var delta = Priority(b).CompareTo(Priority(a));
+            return delta != 0 ? delta : string.CompareOrdinal(a.Key, b.Key);
+        }));
         using var select = Command(c, null, """
             SELECT t.rowid,p.solution,p.vector,t.ticket_key,t.ticket_id
             FROM history_pass h
@@ -35,12 +45,23 @@ public sealed partial class TicketLibraryStore
         using var reader = select.ExecuteReader();
         long? current = null;
         HistoryPassageHit? winner = null;
-        double rank = 0;
+        double rank = 0, minimum = 0;
         void Flush()
         {
             if (winner == null) return;
-            best.Enqueue(winner, rank);
-            if (best.Count > limit) best.Dequeue();
+            if (!best.TryGetValue(winner.Key, out var previous) || Priority(previous) < rank)
+            {
+                if (previous != null) ordered.Remove(previous);
+                best[winner.Key] = winner;
+                ordered.Add(winner);
+                if (best.Count > limit)
+                {
+                    var last = ordered.Max!;
+                    ordered.Remove(last);
+                    best.Remove(last.Key);
+                }
+                if (best.Count == limit) minimum = Priority(ordered.Max!);
+            }
             winner = null;
             rank = 0;
         }
@@ -49,20 +70,23 @@ public sealed partial class TicketLibraryStore
             ct.ThrowIfCancellationRequested();
             long row = reader.GetInt64(0);
             if (current != row) { Flush(); current = row; }
-            var score = comparison.Compare(reader.GetFieldValue<byte[]>(2));
+            // SQLite owns the bytes until the next step. Consume them immediately
+            // to avoid a managed 1 KiB allocation for every passage in the cache.
+            var score = comparison.Compare(SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 2));
             compared++;
             if (score <= 0) continue;
             bool solution = reader.GetBoolean(1);
             // Prefer a documented remedy between similar candidates. Keep the
             // original cosine for every downstream confidence threshold.
             var priority = score + (solution ? .03 : 0);
-            if (priority <= rank || best.Count >= limit && best.TryPeek(out _, out var minimum) && priority <= minimum) continue;
+            if (priority <= rank || priority < minimum) continue;
+            var id = reader.GetString(4);
+            if (excludedIds?.Contains(id) == true) continue;
             rank = priority;
-            winner = new(reader.GetString(3), reader.GetString(4), solution, score);
+            winner = new(reader.GetString(3), id, solution, score);
         }
         Flush();
-        return (best.UnorderedItems.OrderByDescending(x => x.Priority).ThenBy(x => x.Element.Key, StringComparer.Ordinal)
-            .Select(x => x.Element).DistinctBy(x => x.Key).ToArray(), compared);
+        return (ordered.ToArray(), compared);
     }
 
     // Offline technical search uses the same local installation and status

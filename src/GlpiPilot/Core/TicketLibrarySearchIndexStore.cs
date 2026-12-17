@@ -28,6 +28,29 @@ public sealed partial class TicketLibraryStore
         CREATE TABLE IF NOT EXISTS ticket_search_index_vectors (
           scope TEXT NOT NULL,ticket_key TEXT NOT NULL,text_hash TEXT NOT NULL,model TEXT NOT NULL,vector BLOB NOT NULL,
           PRIMARY KEY(scope,ticket_key,text_hash,model));
+        -- Count the already prepared titles once per legacy run. From then on
+        -- the receipt follows the same transaction as the rows, including a
+        -- replaced revision, a withdrawal, or a replayed BGE batch.
+        CREATE TABLE IF NOT EXISTS ticket_search_index_progress (
+          run_id TEXT PRIMARY KEY REFERENCES ticket_search_index_runs(run_id) ON DELETE CASCADE,
+          embedded INTEGER NOT NULL CHECK(embedded>=0));
+        INSERT INTO ticket_search_index_progress(run_id,embedded)
+          SELECT r.run_id,(SELECT COUNT(*) FROM ticket_search_index_rows i WHERE i.run_id=r.run_id AND i.embedded=1)
+          FROM ticket_search_index_runs r
+          WHERE NOT EXISTS(SELECT 1 FROM ticket_search_index_progress p WHERE p.run_id=r.run_id);
+        CREATE TRIGGER IF NOT EXISTS ticket_search_progress_start AFTER INSERT ON ticket_search_index_runs BEGIN
+          INSERT INTO ticket_search_index_progress VALUES(NEW.run_id,0);
+        END;
+        CREATE TRIGGER IF NOT EXISTS ticket_search_progress_add AFTER INSERT ON ticket_search_index_rows WHEN NEW.embedded=1 BEGIN
+          UPDATE ticket_search_index_progress SET embedded=embedded+1 WHERE run_id=NEW.run_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS ticket_search_progress_drop AFTER DELETE ON ticket_search_index_rows WHEN OLD.embedded=1 BEGIN
+          UPDATE ticket_search_index_progress SET embedded=embedded-1 WHERE run_id=OLD.run_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS ticket_search_progress_change AFTER UPDATE OF embedded ON ticket_search_index_rows
+          WHEN OLD.embedded<>NEW.embedded BEGIN
+          UPDATE ticket_search_index_progress SET embedded=embedded+NEW.embedded-OLD.embedded WHERE run_id=NEW.run_id;
+        END;
         CREATE TABLE IF NOT EXISTS ticket_search_index_settings (source_key TEXT PRIMARY KEY, settings_json TEXT NOT NULL);
         """;
 
@@ -43,11 +66,19 @@ public sealed partial class TicketLibraryStore
     private static TicketSearchIndexState ReadSearchIndex(SqliteConnection c, SqliteTransaction? tx, string runId)
     {
         CheckSearchIndexRun(runId);
-        using var command = Command(c, tx, "SELECT state_json FROM ticket_search_index_runs WHERE run_id=$run", ("$run", runId));
-        return command.ExecuteScalar() is string json
-            ? JsonSerializer.Deserialize<TicketSearchIndexState>(json, TicketLibraryRules.Json) ?? throw new InvalidDataException("État d’index illisible.")
-            : throw new InvalidDataException("Ce passage d’index n’existe plus.");
+        using var command = Command(c, tx, """
+            SELECT r.state_json,p.embedded FROM ticket_search_index_runs r
+            JOIN ticket_search_index_progress p ON p.run_id=r.run_id WHERE r.run_id=$run
+            """, ("$run", runId));
+        using var row = command.ExecuteReader();
+        if (!row.Read()) throw new InvalidDataException("Ce passage d’index n’existe plus.");
+        var state = JsonSerializer.Deserialize<TicketSearchIndexState>(row.GetString(0), TicketLibraryRules.Json)
+            ?? throw new InvalidDataException("État d’index illisible.");
+        // A receipt-only reader must never advertise old-model coverage.
+        return state with { Embedded = state.VectorModel == RelaisVectors.Model ? row.GetInt32(1) : 0 };
     }
+    private static int SearchIndexEmbedded(SqliteConnection c, SqliteTransaction tx, string runId) =>
+        checked((int)ScalarLong(c, tx, "SELECT embedded FROM ticket_search_index_progress WHERE run_id=$run", ("$run", runId)));
     private static void SaveSearchIndexState(SqliteConnection c, SqliteTransaction tx, TicketSearchIndexState state) =>
         Execute(c, tx, "UPDATE ticket_search_index_runs SET state=$state,updated_at=$at,state_json=$json WHERE run_id=$run",
             ("$state", state.State), ("$at", state.UpdatedAt!.Value.ToString("O", CultureInfo.InvariantCulture)),
@@ -149,9 +180,24 @@ public sealed partial class TicketLibraryStore
     {
         if (state.VectorModel == RelaisVectors.Model) return state;
         using var tx = c.BeginTransaction();
-        Execute(c, tx, "UPDATE ticket_search_index_rows SET embedded=0 WHERE run_id=$run", ("$run", state.RunId));
-        state = state with { VectorModel = RelaisVectors.Model, Embedded = 0, UpdatedAt = DateTimeOffset.UtcNow };
-        SaveSearchIndexState(c, tx, state); tx.Commit(); return state;
+        // A page or BGE worker may have committed between the read and the lock.
+        state = EnsureSearchIndexVectorModel(c, tx, ReadSearchIndex(c, tx, state.RunId));
+        tx.Commit(); return state;
+    }
+
+    private static TicketSearchIndexState EnsureSearchIndexVectorModel(SqliteConnection c, SqliteTransaction tx, TicketSearchIndexState state)
+    {
+        if (state.VectorModel == RelaisVectors.Model) return state;
+        // Reuse only scoped vectors of the new model for the exact text. This
+        // also handles a pack imported during a model upgrade or rollback.
+        Execute(c, tx, """
+            UPDATE ticket_search_index_rows AS i SET embedded=EXISTS(
+              SELECT 1 FROM ticket_search_index_vectors v WHERE v.scope=$scope AND v.ticket_key=i.ticket_key
+                AND v.text_hash=i.text_hash AND v.model=$model)
+            WHERE i.run_id=$run
+            """, ("$run", state.RunId), ("$scope", state.Scope), ("$model", RelaisVectors.Model));
+        state = state with { VectorModel = RelaisVectors.Model, Embedded = SearchIndexEmbedded(c, tx, state.RunId), UpdatedAt = DateTimeOffset.UtcNow };
+        SaveSearchIndexState(c, tx, state); return state;
     }
 
     public Task<TicketSearchIndexState> AppendSearchIndexPageAsync(string runId, TicketSearchIndexPage page, CancellationToken ct = default) => Run(c =>
@@ -160,7 +206,7 @@ public sealed partial class TicketLibraryStore
         if (page.Total is < 0 or > CaptureTicketLimit || page.Start < 0 || page.Start > page.Total || page.PageSize is < 1 or > 1000
             || page.Rows.Count != Math.Min(page.PageSize, page.Total - page.Start))
             throw new InvalidDataException("La page de l’index ne correspond pas au total et à la plage GLPI. La limite de capacité est d’un million de titres ; aucun dépassement n’est présenté comme complet.");
-        using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
+        using var tx = c.BeginTransaction(); var state = EnsureSearchIndexVectorModel(c, tx, ReadSearchIndex(c, tx, runId));
         // GLPI may acquire more tickets while verifying its last, short page. Extend that
         // native page atomically, retaining only an identical prefix of committed tickets.
         var extend = state.Pages > 0 && state.NextStart == state.Expected && state.NextStart - state.LastStart < state.PageSize;
@@ -196,8 +242,7 @@ public sealed partial class TicketLibraryStore
             PageSize = page.PageSize, LastPageHash = page.Hash, FirstPageHash = page.Start == 0 ? page.Hash : state.FirstPageHash,
             FirstPageRows = page.Start == 0 ? page.Rows.Count : state.FirstPageRows,
             LastTicketId = page.Rows.Count > 0 ? page.Rows[^1].Ticket.Id : state.LastTicketId, Pages = state.Pages + (extend ? 0 : 1),
-            Embedded = state.Embedded + checked((int)ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND embedded=1 AND ordinal >= $start",
-                ("$run", runId), ("$start", state.NextStart))),
+            Embedded = SearchIndexEmbedded(c, tx, runId),
             UpdatedAt = DateTimeOffset.UtcNow, Message = $"{ordinal:N0} / {page.Total:N0} titres et lignes du tableau conservés ; aucun détail téléchargé." };
         SaveSearchIndexState(c, tx, state); ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
     }, ct);
@@ -224,7 +269,7 @@ public sealed partial class TicketLibraryStore
         var from = " FROM ticket_search_index_rows r" + (fts ? " JOIN ticket_search_index_fts ON ticket_search_index_fts.rowid=r.row_id" : "");
         var where = " WHERE r.run_id=$run" + (numeric.Length > 0 ? " AND r.ticket_id=$id" : fts ? " AND ticket_search_index_fts MATCH $match" : "");
         var parameters = new (string Name, object? Value)[] { ("$run", runId), ("$id", numeric), ("$match", match), ("$limit", limit), ("$offset", offset) };
-        var total = ScalarLong(c, null, "SELECT COUNT(*)" + from + where, parameters);
+        var total = !fts && numeric.Length == 0 ? state.Indexed : ScalarLong(c, null, "SELECT COUNT(*)" + from + where, parameters);
         using var command = Command(c, null, "SELECT r.ticket_key,r.seed_json,r.text_hash" + from + where + " ORDER BY "
             + (fts ? "bm25(ticket_search_index_fts,5.0,2.0,1.0)," : "") + "r.ordinal DESC LIMIT $limit OFFSET $offset", parameters);
         using var reader = command.ExecuteReader(); var items = new List<TicketSearchIndexHit>();
@@ -262,20 +307,26 @@ public sealed partial class TicketLibraryStore
     {
         if (batch.Count is < 1 or > 32 || batch.Any(item => item.Vector is not { Length: 1024 } || item.Vector.All(value => value == 0)))
             throw new InvalidDataException("Le lot de vecteurs BGE de l’index est invalide.");
-        using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
+        using var tx = c.BeginTransaction(); var state = EnsureSearchIndexVectorModel(c, tx, ReadSearchIndex(c, tx, runId));
         var added = 0;
+        using var save = Command(c, tx, """
+            INSERT OR REPLACE INTO ticket_search_index_vectors
+            SELECT $scope,ticket_key,text_hash,$model,$vector FROM ticket_search_index_rows
+            WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash
+            """, ("$scope", state.Scope), ("$run", runId), ("$key", ""), ("$hash", ""),
+            ("$model", RelaisVectors.Model), ("$vector", Array.Empty<byte>()));
+        using var mark = Command(c, tx, "UPDATE ticket_search_index_rows SET embedded=1 WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash AND embedded=0",
+            ("$run", runId), ("$key", ""), ("$hash", ""));
         foreach (var (key, textHash, vector) in batch)
         {
             ct.ThrowIfCancellationRequested();
-            if (ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash",
-                    ("$run", runId), ("$key", key), ("$hash", textHash)) != 1) return false;
-            Execute(c, tx, "INSERT OR REPLACE INTO ticket_search_index_vectors VALUES($scope,$key,$hash,$model,$vector)",
-                ("$scope", state.Scope), ("$key", key), ("$hash", textHash), ("$model", RelaisVectors.Model), ("$vector", vector));
-            using var mark = Command(c, tx, "UPDATE ticket_search_index_rows SET embedded=1 WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash AND embedded=0",
-                ("$run", runId), ("$key", key), ("$hash", textHash));
+            save.Parameters["$key"].Value = mark.Parameters["$key"].Value = key;
+            save.Parameters["$hash"].Value = mark.Parameters["$hash"].Value = textHash;
+            save.Parameters["$vector"].Value = vector;
+            if (save.ExecuteNonQuery() != 1) return false;
             added += mark.ExecuteNonQuery();
         }
-        if (added != 0) SaveSearchIndexState(c, tx, state with { Embedded = state.Embedded + added, VectorModel = RelaisVectors.Model, UpdatedAt = DateTimeOffset.UtcNow });
+        if (added != 0) SaveSearchIndexState(c, tx, state with { Embedded = SearchIndexEmbedded(c, tx, runId), UpdatedAt = DateTimeOffset.UtcNow });
         ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
     }, ct);
 
@@ -299,7 +350,9 @@ public sealed partial class TicketLibraryStore
         using var reader = command.ExecuteReader(); var nearest = new PriorityQueue<TicketSearchIndexHit, double>(); var compared = 0;
         while (reader.Read())
         {
-            ct.ThrowIfCancellationRequested(); var score = comparison.Compare((byte[])reader[3]); compared++;
+            ct.ThrowIfCancellationRequested();
+            var score = comparison.Compare(SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 3));
+            compared++;
             if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum) continue;
             nearest.Enqueue(SearchIndexHit(reader) with { Score = score }, score); if (nearest.Count > limit) nearest.Dequeue();
         }

@@ -22,6 +22,29 @@ public sealed partial class PilotApplication
     private static bool OptionalIndexFailure(Exception error) => error is IOException or UnauthorizedAccessException
         or SqliteException or Npgsql.NpgsqlException or InvalidDataException;
 
+    // Not all GLPI themes expose the profile and entity selectors needed
+    // for a durable index. Failure to obtain them forbids index reads but
+    // need not prevent a native search with its own live authorization.
+    private async Task<(string Titles, string History)> RelaisIndexScopesAsync(RelaisConversation chat,
+        AppSettings settings, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try { return await Browser.ReadTicketSearchScopesAsync(settings, ct); }
+        catch (TicketSyncScopeException) { throw new RelaisScopeChangedException("Le périmètre de l’historique GLPI a changé."); }
+        catch (Exception error) when (error is not RelaisScopeChangedException && (OptionalIndexFailure(error) ||
+            error is InvalidOperationException or TimeoutException or Microsoft.Playwright.PlaywrightException))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (chat.Revision != Revision || SessionLocked || chat.Scope.Length > 0 && !await RelaisTurnHoldsAsync(chat, ct))
+                throw new RelaisScopeChangedException("La session GLPI ne peut plus être vérifiée.");
+            RelaisTurnFacts.Current?.IndexFailed();
+            return ("", "");
+        }
+    }
+
+    private static bool PassageQueryReady(byte[]? query) =>
+        query is { Length: 1024 } && query.AsSpan().ContainsAnyExcept((byte)0);
+
     // Let the incident lookup, OpenCode tools and any later direct search share
     // one scan of the original question during this request. A reformulation can
     // change the native searches but cannot broaden the history scope.
@@ -29,7 +52,7 @@ public sealed partial class PilotApplication
         string scope, string question, byte[]? vector, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (scope.Length == 0 || chat.Audience == "user" || Observation is not { } run ||
+        if (scope.Length == 0 || chat.Audience == "user" || Observation is not { StorageFailed: false } run ||
             chat.Revision != Revision || RelaisDocumentsOnly(DashboardService.Normalize(question))) return [];
         Lazy<Task<IReadOnlyList<string>>> lookup;
         lock (run)
@@ -53,18 +76,23 @@ public sealed partial class PilotApplication
 
         async Task<IReadOnlyList<string>> ScanAsync()
         {
-            var query = vector ?? await RelaisAnswer.VectorAsync(talk, question, ct);
-            if (query is null) return [];
-            CheckScope();
             var facts = RelaisTurnFacts.Current;
-            facts?.Progress?.Invoke("BGE compare la demande aux passages de l’historique GLPI indexés sur ce poste.");
             try
             {
-                var (items, compared) = await TicketLibrary.SearchHistoryPassagesAsync(chat.Installation, scope, query, 40, ct);
+                var query = vector ?? await RelaisAnswer.VectorAsync(talk, question, ct);
+                if (query is null || !PassageQueryReady(query)) return [];
+                CheckScope();
+                // Snapshot before the database worker starts. Filtering the
+                // returned 40 alone would starve later turns of new tickets.
+                var excluded = chat.CompletedReads.ToHashSet(StringComparer.Ordinal);
+                facts?.Progress?.Invoke(excluded.Count == 0
+                    ? "BGE compare la demande aux passages de l’historique GLPI indexés sur ce poste."
+                    : $"BGE recherche d’autres pistes en écartant {excluded.Count:N0} fiches déjà lues.");
+                var (items, compared) = await TicketLibrary.SearchHistoryPassagesAsync(chat.Installation, scope, query, 40, ct, excluded);
                 ct.ThrowIfCancellationRequested();
                 CheckScope();
                 var valid = items.Where(hit => hit.Id is { Length: > 0 and <= 20 } && hit.Id[0] != '0' &&
-                    hit.Id.All(char.IsAsciiDigit) && hit.Key == RelaisTicketKey(hit.Id,
+                    !excluded.Contains(hit.Id) && hit.Id.All(char.IsAsciiDigit) && hit.Key == RelaisTicketKey(hit.Id,
                         chat.Installation + "/front/ticket.form.php?id=" + hit.Id)).ToArray();
                 var distinct = valid.Select(hit => hit.Id).Distinct(StringComparer.Ordinal).ToArray();
                 facts?.ContentInventory(compared, valid);
@@ -75,9 +103,10 @@ public sealed partial class PilotApplication
                 }
                 return distinct;
             }
-            catch (Exception error) when (OptionalIndexFailure(error))
+            catch (Exception error) when (OptionalIndexFailure(error) || error is TimeoutException or InvalidCastException)
             {
                 ct.ThrowIfCancellationRequested();
+                CheckScope();
                 facts?.IndexFailed();
                 facts?.Progress?.Invoke("Index des passages indisponible. La recherche continue dans GLPI.");
                 return [];
