@@ -300,15 +300,19 @@ public sealed partial class PilotApplication
                 LibraryProgress("Lecture de l’index de tous les statuts dans les entités accessibles…");
                 // The index can span many GLPI pages before the first ticket is examined: show its progress instead of a frozen zero.
                 var indexPhase = mode == "resume" ? "Revalidation de l’index" : "Lecture de l’index accessible";
-                var lastIndexPage = 0;
                 var indexProgress = new InlineProgress<ExtractionProgress>(p =>
                 {
                     var message = p.Pages > 0 ? $"{indexPhase} · page {p.Pages:N0} · {p.Rows:N0}{(p.Expected is int expected ? $" / {expected:N0}" : "")} ticket(s) indexé(s)" : indexPhase;
                     CollectionProgress(s => s with { Phase = message, PhaseCode = "index" });
-                    if (p.Pages > lastIndexPage) { lastIndexPage = p.Pages; CollectionDiagnostic(journal, "index", indexPhase, "index-page", message, changePhase: false); }
                 });
-                void IndexDiagnostic(LibraryIndexProgress p) => CollectionDiagnostic(journal, p.Phase, p.PhaseLabel, p.Category, p.Message,
-                    p.Category == "restore-unconfirmed" ? "warning" : "info");
+                void IndexDiagnostic(LibraryIndexProgress p)
+                {
+                    if (p.Category == "page-read")
+                        CollectionDiagnostic(journal, "index", indexPhase, "index-page", p.Message, changePhase: false);
+                    else
+                        CollectionDiagnostic(journal, p.Phase, p.PhaseLabel, p.Category, p.Message,
+                            p.Category == "restore-unconfirmed" ? "warning" : "info");
+                }
                 var index = await Browser.ReadTicketLibraryIndexAsync(settings, indexProgress, ct, preferences.SourceDateOrder, IndexDiagnostic).ConfigureAwait(false);
                 index.RequireFullInventory();
                 foreach (var seed in index.Tickets) NormalizeLibraryDate(seed, preferences);

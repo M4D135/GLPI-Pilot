@@ -122,6 +122,7 @@ string ListHtml(Uri uri, FixtureOptions options)
         (options.NoModification ? "" : "<td>" + Escape(options.Modified) + "</td>") + (options.DuplicateModification ? "<td>22/10/2026 14:31</td>" : "") + "<td>Catégorie fictive</td></tr>"));
     if (options.Empty) rows = "<tr><td colspan='4'>Aucun élément trouvé</td></tr>";
     var next = new UriBuilder(uri); var pairs = TicketReferenceResolver.ParseQuery(uri).Where(pair => pair.Key != "start").ToList(); pairs.Add(new("start", "2"));
+    if (options.AmbiguousOffset) pairs.Add(new("start", "0"));
     if (options.UnsafeNext) pairs.Add(new("delete", "1"));
     next.Query = string.Join("&", pairs.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
     var pager = all && start == 0 && count > 2 ? "<div class='search-pager'><p class='page-infos'>1-2/3</p><a class='page-link-next' data-start='2' href='" + Escape(next.Uri.AbsoluteUri) + "'>Suivant</a></div>" : "";
@@ -569,7 +570,12 @@ async Task Glpi95Index()
 }
 async Task AllStatuses()
 {
-    await using var s = await Setup(); var result = await Index(s);
+    await using var s = await Setup();
+    var messages = new ConcurrentQueue<LibraryIndexProgress>();
+    var result = await s.Service.ReadTicketLibraryIndexAsync(s.Settings, null, CancellationToken.None, diagnostic: messages.Enqueue);
+    var pages = messages.Where(item => item.Category == "page-read").ToArray();
+    Require(pages.Length == 2 && pages[0].Message.Contains("2/3") && pages[1].Message.Contains("3/3"),
+        "Le journal doit confirmer chaque plage une seule fois avec le nombre de tickets lus.");
     Require(result.Complete && result.AllStatuses && result.ExpectedTotal == 3 && result.PagesRead == 2 && result.Tickets.Count == 3, "Index Tous incomplet.");
     Require(result.Tickets.Select(t => t.Ticket.Id).SequenceEqual(new[] { "41", "42", "43" }), "Identités résolue/close absentes.");
     Require(result.Tickets.Select(t => t.StatusCode).SequenceEqual(new int?[] { 1, 5, 6 }), "Statuts natifs non conservés.");
@@ -641,6 +647,11 @@ async Task LimitsAndDuplicates()
     await using var limited = await Setup(); limited.Settings.MaxRows = 1;
     try { await Index(limited); throw new Exception("Le plafond de lignes aurait produit un index tronqué."); }
     catch (GlpiLibraryIndexException error) when (error.Category == "index-limit") { }
+    await using var ambiguous = await Setup(new() { AmbiguousOffset = true });
+    var partial = await Index(ambiguous);
+    Require(!partial.Complete && partial.PagesRead == 1 && partial.Tickets.Count == 2 &&
+        !ambiguous.Requests.Any(url => TicketReferenceResolver.ParseQuery(new Uri(url)).Count(pair => pair.Key == "start") > 1),
+        "Une page suivante ambiguë a été demandée ou déclarée complète.");
     await using var duplicate = await Setup(new() { Duplicate = true }); var second = await Index(duplicate);
     Require(!second.Complete && second.Tickets.Count == 2, "Doublon d’identité déclaré complet.");
 }
@@ -926,6 +937,7 @@ sealed class FixtureOptions
     public bool NoModification { get; init; }
     public bool DuplicateModification { get; init; }
     public string Modified { get; init; } = "22/10/2026 14:30";
+    public bool AmbiguousOffset { get; init; }
     public bool UnsafeNext { get; init; }
     public bool ChangeScope { get; init; }
     public bool Duplicate { get; init; }

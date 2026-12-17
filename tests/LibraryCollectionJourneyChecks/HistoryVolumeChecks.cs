@@ -76,7 +76,7 @@ internal static class HistoryVolumeChecks
             return;
         }
         var watch = Stopwatch.StartNew();
-        await Call("collect.run", new {});
+        await Call("collect.run", new { fullHistory = true });
         var elapsed = watch.Elapsed;
         if (app.Result?.Rows.Count != total || app.Result.Quality?.ReceptionComplete != true || !app.Result.Complete || offsets.Count != (total + pageSize - 1) / pageSize) throw new Exception("Inventaire incomplet.");
         foreach (var (scope, expected) in new[] { ("all", total), ("active", active), ("completed", total - active), ("unknown", 0) })

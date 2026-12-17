@@ -21,6 +21,36 @@ public sealed record LibraryIndexProgress(string Phase, string Category, string 
     };
 }
 
+// The UI follows every heartbeat. A journal entry describes a transition, not a timer tick.
+// One instance belongs to one index read, including restoration of the previous filter.
+internal sealed class LibraryIndexDisplay(TimeProvider? time = null)
+{
+    private readonly TimeProvider _clock = time ?? TimeProvider.System;
+    private long _started;
+    private bool _waiting;
+
+    public (LibraryIndexProgress Notice, bool Record) Present(LibraryIndexProgress notice, int pages, int rows, int? total)
+    {
+        if (notice.Category == "phase-start")
+        {
+            _started = _clock.GetTimestamp();
+            _waiting = false;
+        }
+        var pending = notice.Category == "request-pending";
+        var record = !pending || !_waiting;
+        if (pending) _waiting = true;
+        if (notice.Phase == "page" && (pending || notice.Category == "phase-start"))
+        {
+            var step = $"Page {pages + 1:N0} · " + (total is int count ? $"{rows:N0}/{count:N0} tickets lus · " : "");
+            var detail = pending
+                ? $"attente GLPI depuis {(long)_clock.GetElapsedTime(_started).TotalSeconds:N0} s · Annuler pour arrêter"
+                : "lecture en cours…";
+            return (notice with { Message = step + detail }, pending && record);
+        }
+        return (notice, record);
+    }
+}
+
 /// <summary>A failed index operation, distinct from reading an individual ticket. Messages are supplied by the reader.</summary>
 public sealed class GlpiLibraryIndexException(string phase, string category, string message) : InvalidOperationException(message)
 {

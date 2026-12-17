@@ -8,9 +8,9 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-[Guide des changements et essais manuels](docs/RELEASE-5.9.5.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
+[Guide des changements et essais manuels](docs/RELEASE-5.9.6.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
 
-**5.9.5 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
+**5.9.6 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
 
 **[Télécharger GLPI Pilot pour Windows x64 (.zip)](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot_PROD-LIGHT_Windows-x64.zip)**
 
@@ -64,6 +64,7 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 ### Technicien
 
 - **Assistant** : une question écrite comme elle vient, une réponse rédigée à partir des tickets résolus et des fiches intégrées, avec ses sources, en direct comme hors connexion ; recherches en direct, lecture des fiches, préparation de suivis, tâches, solutions et changements de priorité, de statut ou d’affectation. Sans modèle de langue, les solutions documentées des fiches conservées sont citées mot pour mot. Les précédents internes autorisés sont consultables.
+- **Actualisation** · GLPI Live collecte la recherche courante avec ses filtres. Pour lire tous les statuts, choisissez explicitement **Données → Actualiser tout l’historique**. Le journal indique les pages et le nombre de tickets lus.
 - **Recherche dans l’historique** : **Données → Actualiser tout l’historique** charge tous les statuts visibles dans les entités actives, hors corbeille. **Chercher dans les fiches** étend la recherche aux contenus déjà collectés, notamment aux solutions.
 - **Collecte des fiches** : collecte maître de l’historique complet, réglage **Grand volume**, reprise d’un passage avec son périmètre d’origine et bilan des fiches examinées et confirmées.
 - **Bibliothèque** : cache SQLite local des tickets, recherche des précédents résolus avec citations exactes, **Ctrl+K** pour retrouver tickets, écrans et actions.

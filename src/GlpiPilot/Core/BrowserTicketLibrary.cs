@@ -272,12 +272,18 @@ public sealed partial class BrowserService
         var restoreAllowed = true;
         var restoreSkipped = "Le périmètre GLPI a changé ; le filtre précédent n’a pas été réappliqué à ce nouveau contexte.";
         var phase = "session";
+        var display = new LibraryIndexDisplay();
         void Report(LibraryIndexProgress notice)
         {
             phase = notice.Phase;
-            progress?.Report(new(result.PagesRead, result.Tickets.Count, result.ExpectedTotal, notice.Message));
-            Log?.Invoke("BIBLIOTHÈQUE · " + notice.Message);
-            diagnostic?.Invoke(notice);
+            // DOM ready alone does not prove that the expected range was returned.
+            if (phase == "page" && notice.Category == "request-complete") return;
+            var (update, record) = display.Present(notice, result.PagesRead, result.Tickets.Count, result.ExpectedTotal);
+            progress?.Report(new(result.PagesRead, result.Tickets.Count, result.ExpectedTotal, update.Message));
+            if (!record) return;
+            // The collection journal already forwards its events to the session log.
+            if (diagnostic is not null) diagnostic(update);
+            else Log?.Invoke("BIBLIOTHÈQUE · " + update.Message);
         }
         GlpiLibraryIndexException Failure(string category, string message)
         {
@@ -514,10 +520,15 @@ public sealed partial class BrowserService
                     foreach (var (name, position) in columns) seed.Fields[name] = row.Values[position];
                     result.Tickets.Add(seed);
                 }
-                result.PagesRead++;
-                progress?.Report(new(result.PagesRead, result.Tickets.Count, result.ExpectedTotal,
-                    targeted ? "Vérification des tickets sélectionnés…" : "Indexation des tickets de tous les statuts…"));
                 if (result.Limitations.Count > 0) break;
+                result.PagesRead++;
+                var scopeLabel = targeted ? "Sélection" : "Tous statuts";
+                Report(new("page", "page-read", $"{scopeLabel} · page {result.PagesRead:N0} lue · {result.Tickets.Count:N0}/{result.ExpectedTotal:N0} tickets lus"));
+                if (snapshot.NextUrl.Length > 0 && result.Tickets.Count >= snapshot.Count)
+                {
+                    result.Limitations.Add("GLPI propose encore une page après le total annoncé. Lecture arrêtée sans relance.");
+                    break;
+                }
                 if (snapshot.NextUrl.Length == 0 && (targeted || snapshot.Start + snapshot.Rows.Count >= snapshot.Count))
                 {
                     result.Complete = result.Tickets.Count == result.ExpectedTotal;
@@ -539,8 +550,11 @@ public sealed partial class BrowserService
                     nextAddress = new UriBuilder(current) { Query = string.Join('&', parameters) }.Uri.AbsoluteUri;
                 }
                 var next = ValidateLibraryListUrl(nextAddress, source, allowReset: true);
-                if (snapshot.NextUrl.Length > 0 && snapshot.NextStart != expectedStart || !TicketReferenceResolver.ParseQuery(next).Any(pair => pair.Key == "start" && pair.Value == expectedStart.ToString(CultureInfo.InvariantCulture)))
-                { result.Limitations.Add("Le lien Suivant ne correspond pas à la plage suivante attendue."); break; }
+                var starts = TicketReferenceResolver.ParseQuery(next).Where(pair => pair.Key == "start").ToArray();
+                if (expectedStart <= snapshot.Start || starts.Length != 1
+                    || starts[0].Value != expectedStart.ToString(CultureInfo.InvariantCulture)
+                    || snapshot.NextUrl.Length > 0 && snapshot.NextStart != expectedStart)
+                { result.Limitations.Add("Le lien Suivant ne mène pas à la plage attendue. Lecture arrêtée sans relance."); break; }
                 await NavigateLibraryListAsync(page, next.AbsoluteUri, "page", activity, ct);
             }
             result.Limitations = result.Limitations.Distinct(StringComparer.Ordinal).ToList();

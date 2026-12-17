@@ -8,11 +8,12 @@ module.exports = async ({ page, reset, ok }) => {
     const fixture = sourceNavigation;
     const ctx = {
       signal: controller.signal, state: { session: { loaded: true, cachedSource: true } },
-      api: { call: async operation => {
+      api: { call: async (operation, args) => {
         fixture.calls.push(operation);
         if (operation === 'cache.state') return { available: true, sourceKind: 'glpi', title: 'Relevé synthétique', rows: 12,
           complete: true, extractedAt: '2026-11-10T08:00:00Z', savedAt: '2026-11-10T08:00:00Z' };
         if (operation === 'collect.run') {
+          if (args?.displayedSearch !== true || args.fullHistory) throw Error('Unexpected inventory from cache');
           if (fixture.fail) throw Error('Échec synthétique de collecte');
           return { session: { loaded: true, rows: 14 } };
         }
