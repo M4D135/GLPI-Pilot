@@ -185,7 +185,7 @@ public static class TicketLibraryResolutionService
 
     private static readonly HashSet<string> RelaisSubjects = new(StringComparer.Ordinal) {
         "imprimer", "scanner", "mail", "écran", "wi-fi", "téléphone", "clavier", "ordinateur",
-        "calendrier", "licence", "disque", "lecteur", "casque", "photocopieur", "vpn", "internet",
+        "calendrier", "licence", "disque", "lecteur", "casque", "photocopieur", "vpn", "internet", "proxy",
         "windows", "linux", "macos", "outlook", "excel", "word", "teams", "chrome", "firefox", "sap", "citrix", "mot-de-passe"
     };
     private static readonly HashSet<string> RelaisSubjectKeys = RelaisSubjects.Select(subject => RelaisCanonical(Normalize(subject))).ToHashSet(StringComparer.Ordinal);

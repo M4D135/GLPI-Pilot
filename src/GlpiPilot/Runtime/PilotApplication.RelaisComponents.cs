@@ -82,11 +82,16 @@ public sealed partial class PilotApplication
         finally { _relaisExecution.Value = previous; finished?.Invoke(execution.Snapshot); }
     }
 
-    private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask)
+    private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask, CancellationToken ct)
     {
-        var (result, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), ask, rerank: Flag(args, "rerank")).ConfigureAwait(false);
-        var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
-        if (answer is null) return result;
+        var (value, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), async () =>
+        {
+            await PrepareRelaisQuestionAsync(Text(args, "question", 128 * 1024).Trim(), ct).ConfigureAwait(false);
+            var result = await ask().ConfigureAwait(false);
+            return await FinishRelaisOrchestrationAsync(args, result, ct).ConfigureAwait(false);
+        }, rerank: true).ConfigureAwait(false);
+        var answer = JsonSerializer.SerializeToNode(value, RelaisJson) as JsonObject;
+        if (answer is null) return value;
         answer["components"] = JsonSerializer.SerializeToNode(components, RelaisJson);
         return answer;
     }

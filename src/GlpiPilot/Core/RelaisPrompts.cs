@@ -317,10 +317,10 @@ internal static class RelaisPrompts
         answer.StartsWith(NearApplication, StringComparison.Ordinal) ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
     /// <summary>What the application says before an advice no ticket supports, then before an answer drawn from its sheets alone. Once
     /// something was offered, it says that the tickets hold nothing else.</summary>
-    internal static string GeneralMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus. Piste générale du modèle, à vérifier :"
-        : "Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :";
-    internal static string SheetsMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus ; d’après une fiche générale :"
-        : "Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :";
+    internal static string GeneralMark(bool again) => again ? "Les tickets lus ne confirment pas d’autre solution. Conseil général du modèle à vérifier."
+        : "Les tickets lus ne confirment aucune solution. Conseil général du modèle à vérifier.";
+    internal static string SheetsMark(bool again) => again ? "Les tickets consultés ne confirment pas d’autre solution. Voici une autre piste issue des fiches intégrées."
+        : "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées.";
 
     /// <summary>Sources told step by step, each step as it is written. One entry alone is no procedure to be stuck in.</summary>
     internal static string StepByStep(IEnumerable<(string Source, IReadOnlyList<string> Steps)> told)

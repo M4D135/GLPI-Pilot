@@ -819,8 +819,11 @@ internal static class RelaisIncidentIntent
         if (kept.Count > 0 && topic.Rare.Count > 0)
             kept.AddRange(supported.Skip(kept.Count).Where(m => m.Named && m.Coverage >= best.Coverage - 1 && m.Coverage * 2 > keys.Count && m.Subjects == best.Subjects
                 && literalRanks.GetValueOrDefault(m.Mention.Key, int.MaxValue) == 0));
-        var found = new Found(kept.Select(m => m.Mention).ToList(), topic, candidates.Count);
-        // The reranker only judges what the words alone cannot place: a ticket they support stands as it is.
+        // The wording already establishes eligibility. Scores may change order within
+        // that set, never displace a supported ticket with a weaker match.
+        var supportedOrder = await RelaisRankRun.OrderAsync(rank, request.Text, kept.ToArray(),
+            item => item.Mention.Title + "\n" + item.Description, ct).ConfigureAwait(false);
+        var found = new Found(supportedOrder.Select(m => m.Mention).ToList(), topic, candidates.Count);
         if (rank is null || found.Kept.Count > 0) return found;
         var pool = ranked.Where(m => m.Touched).Take(RelaisThresholds.DescribedPool).ToList();
         if (pool.Count == 0) return found;

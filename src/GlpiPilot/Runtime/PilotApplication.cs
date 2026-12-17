@@ -180,6 +180,21 @@ public sealed partial class PilotApplication : IAsyncDisposable
         try
         {
             using var storageScope = _simulationRoot is null ? null : AppPaths.EnterSimulation(_simulationRoot);
+            // A GLPI navigation (including an unreachable intranet outside the VPN) must
+            // not hold the catalogue hostage. Only these independent, gated operations
+            // may proceed. Keep profile, storage, lifecycle and cancellation checks.
+            if (_simulation is null && !IsSimulationInstance && operation is
+                ("relais.agent.install" or "relais.agent.install.status" or "relais.agent.install.cancel"
+                 or "relais.install.plan" or "relais.agent.browser"))
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                CheckOperatorOperation(operation);
+                RequireRelaisPreferences();
+                using var modelScope = AdministrationCapabilities.Enter(OperatorView().Active);
+                EnsureCachedSourceOperationAllowed(operation);
+                EnsureSourceOperationAllowed(operation);
+                return await handler(arguments, cancellation.Token).ConfigureAwait(false);
+            }
             await _execution.WaitAsync(cancellation.Token).ConfigureAwait(false); entered = true;
             // Cancellation may release the preceding operation's semaphore while it
             // is still cancelling the rest of the queue. Do not start a queued

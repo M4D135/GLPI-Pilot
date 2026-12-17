@@ -207,7 +207,11 @@ internal static partial class RelaisModelCatalog
         await using (var output = new FileStream(partial, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 131072, useAsync: true))
         {
             if (output.Length > file.Bytes) output.SetLength(0);
-            if (output.Length < file.Bytes) await DownloadAsync(output, file, http ?? Downloads, ct, received).ConfigureAwait(false);
+            if (output.Length < file.Bytes)
+            {
+                using var fresh = http is null ? NewDownloadClient() : null;
+                await DownloadAsync(output, file, http ?? fresh!, ct, received).ConfigureAwait(false);
+            }
             else received?.Report(file.Bytes);
             await output.FlushAsync(ct).ConfigureAwait(false);
         }

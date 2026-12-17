@@ -33,6 +33,7 @@ public sealed partial class PilotApplication
         public string Conversation { get; } = conversation;
         public string RequestId { get; } = requestId;
         public string Scope { get; set; } = "";
+        public bool ScopeChanged { get; set; }
         public int Checks { get; set; }
         public int Skipped { get; set; }
     }
@@ -95,27 +96,72 @@ public sealed partial class PilotApplication
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
     /// be asked as it is, whatever it looks like.</summary>
     private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
-        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct));
+        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct);
 
     private async Task<object?> AskWithMemoryCoreAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
-        if (SessionLocked || !Flag(args, "memory") || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
+        if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+        if (!Flag(args, "memory", true) || args.TryGetProperty("branchRefs", out _))
+        {
+            ReportRelaisComponent("kbza", "skipped", "Rappel des souvenirs désactivé pour cette demande.");
+            return await ask(args, ct).ConfigureAwait(false);
+        }
+        // Validate the same actor and the same live conversation before any recall, including
+        // short requests which never reach an agent search or an OpenCode tool.
+        var published = RelaisPublic;
+        var revision = Revision;
+        var conversation = Text(args, "conversationId", 64);
+        var chat = live && conversation.Length > 0 ? FindRelaisConversation(conversation) : null;
+        if (live)
+        {
+            var audience = OperatorView().Active;
+            var requested = Text(args, "audience", 16, audience);
+            if (!RelaisOnline || (requested == "it" ? "tech" : requested) != audience || conversation.Length > 0 && chat is null)
+                return await ask(args, ct).ConfigureAwait(false);
+        }
         string owner;
-        // Who is not known has no memory: the question is asked, and refused, as it would be without one.
         try { owner = RelaisMemoryOwner(); }
         catch (InvalidOperationException) { return await ask(args, ct).ConfigureAwait(false); }
-        if (!Flag(args, "plain") && await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, owner, ct)).ConfigureAwait(false) is { } card) return card;
-        var sight = new RelaisSight(Text(args, "conversationId", 64), Text(args, "requestId", 80));
-        var recall = RelaisRecallOf(live, owner, sight, Flag(args, "rerank"), Text(args, "omitMemory", 200));
+        if (RelaisMemory.Available && !Flag(args, "plain") &&
+            await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, owner, ct)).ConfigureAwait(false) is { } card) return card;
+        var sight = new RelaisSight(conversation, Text(args, "requestId", 80));
+        void Current()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (sight.ScopeChanged || SessionLocked || revision != Revision || published != RelaisPublic ||
+                live && !RelaisOnline ||
+                owner != RelaisMemoryOwner() || chat is not null && FindRelaisConversation(conversation) != chat)
+                throw new RelaisScopeChangedException("La session ou les droits ont changé pendant le rappel.");
+        }
+        var rerank = RelaisTurnFacts.Current?.Measuring != true || Flag(args, "rerank");
+        var recall = RelaisRecallOf(live, owner, sight, rerank, Text(args, "omitMemory", 200));
+        var previous = _relaisRecall.Value;
         object? result;
         _relaisRecall.Value = recall;
-        using var postponed = new DeferredRelaisRecall(this, recall, live, args, ct);
         try
         {
+            var question = Text(args, "question", 2000).Trim();
+            if (!published && chat is not null && LiveRetryFeedback(question) && LiveIncidentForRetry(chat).Length > 0)
+                question = chat.PreviousQuestion;
+            if (question.Length > 0)
+            {
+                var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);
+                Current();
+                await RelaisRecall.SettleAsync(RelaisAgentTalk(), installation, published, question, ct).ConfigureAwait(false);
+                Current();
+                if (live && !published && sight.Scope.Length > 0)
+                {
+                    await Browser.VerifyRelaisScopeAsync(Settings.Copy(), sight.Scope, ct).ConfigureAwait(false);
+                    Current();
+                    if (chat is not null) BindRelaisScope(chat, sight.Scope);
+                    recall.LiveScope = sight.Scope;
+                }
+                recall.KeepForTurn();
+            }
             result = await ask(args, ct).ConfigureAwait(false);
-            await postponed.CompleteAsync(result, ct).ConfigureAwait(false);
+            Current();
         }
-        finally { _relaisRecall.Value = null; }
+        finally { _relaisRecall.Value = previous; }
         ShownRelais(result, live);
         var steps = sight.Skipped == 0 ? recall.Steps : [.. recall.Steps, $"Mémoire : {(sight.Skipped == 1 ? "un souvenir lié à un ticket n’a pas été vérifié" : sight.Skipped + " souvenirs liés à un ticket n’ont pas été vérifiés")} dans GLPI, et n’a pas servi."];
         if (recall.Notes.Count == 0 && steps.Count == 0) return result;
@@ -163,7 +209,13 @@ public sealed partial class PilotApplication
             var page = await Browser.SearchRelaisLiveAsync(Settings.Copy(), new(TicketId: item.TicketId), null, ct);
             var expected = sight.Scope.Length > 0 ? sight.Scope : FindRelaisConversation(sight.Conversation)?.Scope ?? "";
             // Rights that changed since prove nothing.
-            if (page.Scope.Length == 0 || expected.Length > 0 && page.Scope != expected) return false;
+            if (page.Scope.Length == 0) return false;
+            if (expected.Length > 0 && page.Scope != expected)
+            {
+                // A failed bridge callback can otherwise look like a simple empty recall.
+                sight.ScopeChanged = true;
+                throw new RelaisScopeChangedException("Le périmètre GLPI a changé pendant le rappel.");
+            }
             sight.Scope = page.Scope;
             var seen = page.Rows.Count == 1 && RelaisTicketKey(page.Rows[0].Id, page.Rows[0].Url) == item.Ticket;
             if (_relaisSeen.Count >= 64) _relaisSeen.Clear();

@@ -436,7 +436,7 @@
    "erreur vpn",
    "accès distant ko"
   ],
-  "reponse": "1. Vérifier d'abord qu'un site web s'ouvre ; à l'hôtel, passer la page d'accueil du Wi-Fi. 2. Fermer complètement le client VPN et le relancer, puis redémarrer. 3. Vérifier l'heure du poste, le mot de passe et la double authentification. 4. Essayer le partage de connexion du téléphone. Noter le message exact et l'heure dans le ticket."
+  "reponse": "1. Vérifier si une page web s’ouvre avant la connexion VPN. 2. Fermer complètement le client VPN, puis le rouvrir et réessayer une fois. 3. Si la connexion échoue encore, relever l’étape du blocage, le message exact et l’heure. Ne communiquer ni mot de passe ni code de validation."
  },
  {
   "titre": "VPN qui se coupe",
@@ -463,7 +463,7 @@
    "proxy",
    "le navigateur ne passe plus"
   ],
-  "reponse": "1. Paramètres > Réseau et Internet > Proxy : comparer avec un collègue ; hors de l'entreprise, « Utiliser un serveur proxy » est souvent à désactiver. 2. Relancer le VPN. 3. Redémarrer le navigateur. Sur un poste géré, le réglage vient de l'entreprise : noter le message exact dans un ticket."
+  "reponse": "1. Relever le message exact du navigateur et vérifier si plusieurs sites sont concernés. 2. Consulter les paramètres de proxy sans modifier la configuration du poste. 3. Si l’erreur persiste, transmettre le message, l’heure et le nom du navigateur au support."
  },
  {
   "titre": "Lecteur réseau absent ou en croix rouge",

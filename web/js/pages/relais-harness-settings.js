@@ -1,5 +1,5 @@
 import { el, button, card, toolbar, badge, confirm, formatNumber } from '../ui.js';
-// The complete pack bundles and enables OpenCode. A deliberate opt-out remains available.
+// The host owns OpenCode activation and reports failures and suspension.
 const megabytes = bytes => formatNumber(bytes / 1e6, { maximumFractionDigits: 0 }) + ' Mo';
 
 export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
@@ -8,7 +8,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
   const state = el('div', { class: 'row' }), help = el('p', { class: 'help' }), progress = el('div', { class: 'row relais-model-progress' });
   const notice = el('p', { class: 'help assistant-settings-status', role: 'status' }), actions = el('div');
   const node = card('OpenCode · Recherche et lecture',
-    el('p', { class: 'help', text: 'Avec le modèle local, OpenCode choisit les recherches, lit les tickets et documents utiles et rassemble les sources avant la réponse. Il utilise la recherche par le sens de BGE lorsqu’elle est disponible. Il intervient pour résoudre un problème en mode Rapide, Équilibré ou Approfondi, en direct et hors connexion. La conversation montre ce qu’il fait et signale tout repli.' }),
+    el('p', { class: 'help', text: 'OpenCode pilote le modèle local dans tous les modes de raisonnement, en direct et hors connexion. La conversation indique les recherches et les lectures effectuées ainsi que les éventuels replis.' }),
     state, help, progress, notice, actions);
 
   async function run(name, args, done) {
@@ -30,7 +30,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
       suspended ? 'Il a échoué plusieurs fois de suite : il ne sert plus jusqu’à sa relance.' : '',
       status.engineInstalled ? '' : 'Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.',
       status.modelReady ? '' : 'Le modèle compatible n’est pas prêt : choisissez et installez un modèle de conversation adapté au poste dans le catalogue.',
-      on && !suspended && status.engineInstalled && status.modelReady ? 'Prêt ne signifie pas déjà utilisé : chaque réponse indique ses recherches, ses lectures ou la raison pour laquelle le parcours habituel a répondu.' : '']).filter(Boolean).join(' ');
+      on && !suspended && status.engineInstalled && status.modelReady ? 'Consultez « Traitement de la demande » sous chaque question pour vérifier son utilisation.' : '']).filter(Boolean).join(' ');
     help.hidden = !help.textContent; progress.hidden = !busy;
     if (busy) {
       const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + status.name }), label = el('span', { class: 'help' });
@@ -45,18 +45,14 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
     }
     const importArchive = button('Importer l’archive…', async () => {
       const imported = await call('relais.harness.import');
-      if (!signal.aborted && !imported?.cancelled) await run('relais.harness.status', {}, 'Le composant est installé. Il reste à l’activer.');
+      if (!signal.aborted && !imported?.cancelled) await run('relais.harness.status', {}, 'Composant installé.');
     }, { icon: 'folder' });
-    const remove = button('Retirer', async () => {
-      if (await confirm('Retirer ' + status.name + ' ?', 'Ses fichiers sont supprimés de ce poste. Le parcours habituel continue de répondre.', 'Retirer'))
-        await run('relais.harness.remove', {}, 'Le composant est retiré de ce poste.');
-    });
-    actions.replaceChildren(toolbar(...(!status.installed ? [button('Télécharger (' + megabytes(status.downloadBytes) + ')', download, { icon: 'download', primary: true }), importArchive]
-      : !on ? [turnOn('Activer'), ...(!status.bundled ? [remove] : [])]
-        : [...(suspended ? [turnOn('Relancer')] : []), button('Désactiver', () => run('relais.harness.enable', { on: false }, 'Le parcours habituel répond à toutes les questions.')), ...(!status.bundled ? [remove] : [])])));
+    actions.replaceChildren();
+    if (!status.installed) actions.append(toolbar(button('Télécharger (' + megabytes(status.downloadBytes) + ')', download, { icon: 'download', primary: true }), importArchive));
+    else if (!on || suspended) actions.append(turnOn(suspended ? 'Relancer' : 'Activer'));
   }
   async function download() {
-    if (!await confirm('Télécharger ' + status.name + ' ?', 'Le téléchargement de ' + megabytes(status.downloadBytes) + ' se poursuit en arrière-plan. Interrompu, il reprend où il s’est arrêté. Le composant reste désactivé jusqu’à son activation.', 'Télécharger')) return;
+    if (!await confirm('Télécharger ' + status.name + ' ?', 'Le téléchargement de ' + megabytes(status.downloadBytes) + ' se poursuit en arrière-plan et peut être repris après une interruption.', 'Télécharger')) return;
     // Shown before the call: the host can report the end of a short download before it answers.
     status.install = { received: 0, total: status.downloadBytes, state: 'downloading' }; notice.textContent = ''; draw();
     try { await call('relais.harness.install'); }
@@ -72,7 +68,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
       const started = status.install?.state !== 'downloading';
       status.install = event;
       if (event.state === 'downloading') { if (started || !showInstall) draw(); else showInstall(); return; }
-      const done = event.state === 'installed' ? 'Le composant est installé. Il reste à l’activer.' : event.message || 'Le téléchargement s’est arrêté.';
+      const done = event.state === 'installed' ? 'Composant installé.' : event.message || 'Le téléchargement s’est arrêté.';
       try { await run('relais.harness.status', {}, done); }
       catch (error) { if (!signal.aborted) { notice.textContent = error?.message || done; draw(); } }
     });

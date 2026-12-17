@@ -38,6 +38,72 @@ public sealed partial class PilotApplication
     private static readonly Regex NewTicketRequest = new(@"^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:cr[ée]{1,2}[rz]?|ouvr(?:e|ir|ez)|pr[ée]par(?:e|er|ez)|d[ée]clar(?:e|er|ez))\s+(?:(?:moi|nous)\s+)?(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)\b\s*(?:(?:pour|sur)\s+|[:–-]\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static bool FailedSupportAttempt(string text) => Regex.IsMatch(DashboardService.Normalize(text),
         @"^(?:non[, ]+)?(?:(?:ca|cela) (?:ne )?(?:marche|fonctionne) (?:toujours )?pas|(?:le )?probleme persiste|toujours (?:la meme erreur|en panne)|cela n a rien change)[.! ]*$");
+    // Only a complete, subjectless reply can continue the incident automatically.
+    // A named new problem, a source restriction or an action must keep its own route.
+    private static bool LiveRetryFeedback(string text) => FailedSupportAttempt(text) ||
+        Regex.IsMatch(DashboardService.Normalize(text),
+            @"^(?:non )?(?:(?:ca|cela) (?:n a (?:toujours )?(?:pas (?:suffi|marche|fonctionne)|rien change)|(?:ne )?suffit (?:toujours )?pas)|" +
+            @"toujours (?:pareil|le meme probleme)|sans succes|pas mieux|(?:une )?autre (?:piste|solution)|une alternative)$",
+            RegexOptions.CultureInvariant);
+
+    // Take the technician's words from this live conversation only. The model's answer,
+    // a restored history and a remembered issue from another topic are never a search query.
+    private static string LiveIncidentForRetry(RelaisConversation chat)
+    {
+        if (chat.Audience == "user" || chat.Thread is not { IsOpen: false } ||
+            chat.SupportIssue.Length == 0 && chat.Scope.Length == 0) return "";
+        var previous = chat.PreviousQuestion;
+        if (previous.Length == 0 || LiveRetryFeedback(previous) || SplitRelaisRequest(previous).Action.Length > 0 ||
+            RelaisAgentProtocol.NamesStatus(previous) || RelaisConversationEvidence.Requested(previous)) return "";
+        return RelaisIncidentSubject(previous, null);
+    }
+
+    private async Task<object> RetryRelaisIncidentAsync(RelaisTurn turn, string subject, CancellationToken ct)
+    {
+        var chat = turn.Chat;
+        var thread = chat.Thread ?? throw new InvalidOperationException("La conversation a changé.");
+        if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        if (FindRelaisConversation(chat.Id) != chat || SessionLocked)
+            throw new RelaisScopeChangedException("La session a changé avant la relance.");
+
+        // Search and attribute the original problem, not the feedback. Failed + FollowUp
+        // excludes every ticket already offered for this topic before GLPI chooses its candidates.
+        turn.Reading = new(RelaisReading.FollowUp, subject, turn.Question, Failed: true);
+        RelaisJournal.Understood(turn.Reading, turn.Question);
+        if (OpenCodeControlsChat) ReportRelaisComponent("opencode", "working", "Préparation des nouveaux résultats GLPI pour OpenCode.");
+        turn.Stage("Je cherche une autre solution dans GLPI");
+        turn.Trace("retry", "Reprise du problème initial dans GLPI en écartant les pistes déjà proposées.");
+        var tried = chat.Citations.Where(c => c.VerifiedSolution && c.TicketId.Length > 0 &&
+                thread.Said.Contains(RelaisTicketKey(c.TicketId, c.Url)))
+            .Select(c => c.Text).Concat(chat.Cited.Select(p => p.Source.Text))
+            .Select(text => RelaisVectors.Flat(text)).Where(text => text.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Question, ct);
+        var found = await SearchRelaisPiecesAsync(turn, ct, liveFirst: true);
+        ct.ThrowIfCancellationRequested();
+        if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        if (FindRelaisConversation(chat.Id) != chat || SessionLocked || !ReferenceEquals(chat.Thread, thread))
+            throw new RelaisScopeChangedException("Le contexte de la conversation a changé pendant la relance.");
+
+        // A second ticket may simply copy the same procedure verbatim.
+        var alternatives = found.Where(p => p.Source.VerifiedSolution && p.Source.TicketId.Length > 0 &&
+            !thread.Said.Contains(p.Key) && tried.Add(RelaisVectors.Flat(p.Source.Text))).ToList();
+        var result = alternatives.Count == 0 ? null
+            : await WriteRelaisAsync(turn, alternatives, advise: false, ct, searched: true);
+        if (result is null)
+        {
+            var message = turn.SearchIncomplete || RelaisTurnFacts.Current is { HasConsulted: false }
+                ? "La recherche dans GLPI est incomplète. Je n’ai pas pu vérifier d’autre solution. "
+                : "Je n’ai trouvé aucune autre solution vérifiable dans les tickets GLPI consultés. ";
+            result = AnsweredRelais(turn, [], message + RelaisMissingDetail(turn.Question), subject, (_, _) => "");
+        }
+        // Keep the original incident for subsequent attempts and an explicit draft.
+        chat.SupportIssue = turn.Request;
+        if (chat.Thread is { } current)
+            chat.Thread = current with { Root = RelaisVectors.Cut(turn.Request, RelaisThread.QuestionCharacters) };
+        return result;
+    }
+
     private static bool IsSupportQuestion(string text) => Regex.IsMatch(DashboardService.Normalize(text),
         @"\b(?:ne (?:fonctionne|marche|demarre|repond) (?:plus|pas)|impossible de|je n arrive pas|je ne peux (?:plus|pas)|comment (?:resoudre|depanner|corriger)|besoin d aide|j ai (?:un probleme|une panne|un souci))\b");
     private static SupportDraft DraftFromRequest(string question,string previous)

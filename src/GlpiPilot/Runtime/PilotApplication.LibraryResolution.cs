@@ -44,9 +44,10 @@ public sealed partial class PilotApplication
         // The conversation page shows the step in progress, as for a live answer.
         var requestId = Text(args, "requestId", 80);
         Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
-        var useModel = Flag(args, "useModel") && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
+        var useModel = (OpenCodeControlsChat || Flag(args, "useModel")) && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
-        var talk = RelaisTalkOf(args, "cache", model, useModel ? RelaisWriterOf(model) : null);
+        var talk = RelaisTalkOf(args, "cache", model, useModel && !OpenCodeControlsChat ? RelaisWriterOf(model) : null);
+        if (OpenCodeControlsChat) talk = talk with { Quotes = true };
         var notice = "";
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
         var reasoning = Text(args, "reasoning", 16, "balanced");

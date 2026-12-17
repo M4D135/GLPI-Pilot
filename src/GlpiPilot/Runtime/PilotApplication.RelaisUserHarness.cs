@@ -139,7 +139,7 @@ public sealed partial class PilotApplication
                 var found = await app.SearchRelaisPiecesAsync(asked, ct);
                 turn.Refused |= asked.Refused;
                 var beside = RelaisAnswer.Beside(asked.Asked, question, found.Select(piece => (piece.Title, piece.Closeness)).ToList(), found.Any(piece => piece.Precise),
-                    await RelaisSheets.RankAsync(app.TicketLibrary, turn.Talk.Sheets, question, asked.Vector, ct, turn.Talk.Recall, turn.Talk.Meaning), turn.Talk.Sheets);
+                    await RelaisSheets.RankAsync(app.TicketLibrary, turn.Talk.Sheets, question, asked.Vector, ct, turn.Talk.Recall, turn.Talk.Meaning, turn.Talk.Rank), turn.Talk.Sheets);
                 var sheets = beside.Sheets.Select(sheet => RelaisSheetPiece(turn.Chat, sheet));
                 var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).Where(piece => piece.Source.Text.Length > 0).Take(3);
                 var result = new List<RelaisHelpSource>();

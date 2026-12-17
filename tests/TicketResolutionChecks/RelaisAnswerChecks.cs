@@ -1768,6 +1768,17 @@ internal static class RelaisAnswerChecks
             && Counted(0, 1) == "Lecture de 1 fiche intégrée" && Counted(0, 0) == "Rien", "Ce qui a été lu.");
         // One sheet close enough beside the tickets, two when no ticket tells the problem and the second is closer still.
         // The sheet comes first when it is clearly closer than every ticket read, unless a ticket holds what the message names exactly.
+        var tunnel = new RelaisSheet(501, "Connexion VPN", ["échec de connexion au VPN"], "Vérifier le client.");
+        var intermediary = new RelaisSheet(502, "Serveur proxy", ["échec de connexion au proxy"], "Relancer le VPN.");
+        var singleSubject = RelaisAnswer.Beside(new("connexion vpn impossible"), "connexion proxy", [], false,
+            [(intermediary, .92), (tunnel, .83)], [intermediary, tunnel]);
+        Require(singleSubject.Sheets.Count == 1 && singleSubject.Sheets[0] == tunnel,
+            "Une mention dans la solution ou dans la reformulation ne suffit pas à introduire un autre service.");
+
+        var twoSubjects = RelaisAnswer.Beside(new("connexion vpn et proxy"), "", [], false,
+            [(tunnel, .92), (intermediary, .83)], [intermediary, tunnel]);
+        Require(twoSubjects.Sheets.Count == 2, "Les deux services sont explicitement demandés.");
+
         string Beside(double?[] tickets, bool precise, params double?[] closeness)
         {
             var found = RelaisAnswer.Beside(new(""), "", tickets.Select(t => ("", t)).ToList(), precise, sheets.Select((sheet, i) => (sheet, closeness[i])).ToList(), sheets);

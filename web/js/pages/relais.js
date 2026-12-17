@@ -1,7 +1,7 @@
 import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
-import { ticketDraftEditor } from './relais-ticket-draft.js';
+import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
-import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
+import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
 import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
@@ -25,13 +25,13 @@ const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors 
 const chat = {
   // The last exchange over the kept tickets, as the host gave it: it goes back with the next question, and nothing else keeps it.
   thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null,
-  pending: null, preview: null, draft: null, sending: false, readOnly: false, title: '', scope: new AbortController()
+  pending: null, preview: null, draft: null, incident: null, sending: false, readOnly: false, title: '', scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
 const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, harness: null, documents: null, kbza: null, installations: [], page: null };
 const memory = relaisMemory({ env, control });
 const remembers = () => readPreference('memory') === 'on';
-const learns = () => readPreference('learning') === 'on';
+const learns = () => keepsHistory() && readPreference('learning') === 'on';
 const keepsHistory = () => readPreference('history') === 'on';
 const documentsEnabled = () => !env.user && readPreference('documents') === 'on';
 const hasDocuments = () => documentsEnabled() && (env.documents
@@ -90,7 +90,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext({ keepHistory = false } = {}) {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
+  chat.liveId = ''; chat.liveRevision = null; chat.incident = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
   chat.resumedSubject = ''; chat.branchRefs = null; chat.isolated = false;
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   proofReturn = null; chat.scope.abort(); chat.scope = new AbortController();
@@ -177,10 +177,33 @@ function freshLiveContext() {
   const reason = revision !== chat.liveRevision ? 'Le relevé GLPI a changé : la conversation en direct repart de zéro.'
     : Date.now() - chat.liveUsed > LIVE_IDLE ? 'Plus de 20 minutes sans question : la conversation en direct repart de zéro.' : '';
   if (!reason) return;
-  invalidatePreview(); retireDraft(); chat.liveId = ''; chat.liveRevision = null;
+  invalidatePreview(); retireDraft(); chat.liveId = ''; chat.liveRevision = null; chat.incident = null;
   append(el('p', { class: 'assistant-divider', text: reason }));
 }
 
+function draftEditor(draft, conversationId) {
+  return ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId,
+    draft, hold: busy => { chat.sending = busy; env.page?.paint(); } });
+}
+// An explicit request for a new ticket opens local fields, never an action on an existing GLPI ticket.
+function openRequest(incident = chat.incident) {
+  if (env.user || chat.source !== 'live' || chat.pending || chat.sending || !env.page?.ready()) return false;
+  const conversation = chat.liveId;
+  freshLiveContext();
+  if (conversation !== chat.liveId) incident = null;
+  invalidatePreview();
+  if (!chat.draft?.editing) {
+    retireDraft();
+    const reply = assistantMessage();
+    chat.draft = draftEditor(incident || incidentDraft(''), chat.liveId);
+    reply.bubble.append(el('p', { class: 'assistant-note', text: 'Complétez le brouillon sans données sensibles. La création nécessite un aperçu puis votre confirmation.' }),
+      el('div', { class: 'assistant-action' }, chat.draft.element));
+    append(operatorMessage('Créer une demande'), reply.node);
+  }
+  chat.draft.open();
+  env.page.settle(chat.draft.element.closest('.assistant-msg'));
+  return true;
+}
 function send(question, options = {}) {
   const text = String(question ?? '').trim();
   if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
@@ -199,6 +222,11 @@ function send(question, options = {}) {
     resetContext(); chat.isolated = !!(options.only || options.withoutMemory || options.omitMemory);
   }
   if (chat.source === 'live') freshLiveContext();
+  if (!env.user && chat.source === 'live') {
+    if (/^(?:merci de |peux-tu |pouvez-vous )?cr[ée]e[rz]? (?:une (?:nouvelle )?demande|un (?:nouveau )?(?:ticket|incident))\s*[.!?]?$/i.test(text.replace(/\s+/g, ' ')))
+      return openRequest();
+    chat.incident = incidentDraft(text, chat.incident);
+  }
   invalidatePreview(); retireDraft();
   const reply = assistantMessage();
   append(operatorMessage(options.display || text), reply.node);
@@ -220,7 +248,8 @@ async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
   // The host names each step; the text then grows above it.
   const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
-  const components = replyComponents();
+  const noRecall = !!(request.only || request.withoutMemory || request.branch || request.continuing);
+  const components = replyComponents({ privateTurn: noRecall && !(request.branch && keepsHistory()) || !remembers() && !keepsHistory() });
   const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches },
     el('summary', { text: 'Traitement de la demande' }), components.node);
   const componentNodes = (pending = false) => pending || !components.node.hidden ? [technical] : [];
@@ -246,7 +275,7 @@ async function run(request, reply) {
     env.page?.follow(reply.node);
   };
   const { api, state } = env, signal = controller.signal;
-  const estimate = !env.user && request.source === 'live' && !request.only && readPreference('model') === 'on' ? turnEstimate(env.agent) : '';
+  const estimate = !env.user && request.source === 'live' && !request.only ? turnEstimate(env.agent) : '';
   if (estimate) reply.bubble.append(el('small', { class: 'assistant-estimate', text: estimate }));
   chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
@@ -255,7 +284,6 @@ async function run(request, reply) {
   env.page?.paint();
   // A message taken for a word to the memory may be asked as it is.
   const plain = { ...(request.plain ? { plain: true } : {}), ...(request.search ? { search: true } : {}) }, ask = () => send(request.text, { display: request.display, plain: true });
-  const noRecall = !!(request.only || request.withoutMemory || request.branch || request.continuing);
   const scopeOptions = noRecall ? { memory: false, learn: false, history: !!request.branch && keepsHistory(), plain: true,
     ...(request.branch ? { branchRefs: chat.branchRefs } : {}),
     ...(request.only || request.continuing ? { documents: false, sheets: false } : {}) } : request.omitMemory ? {
@@ -278,17 +306,17 @@ async function run(request, reply) {
     }
     if (request.source === 'cache') {
       let result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
-        thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference(), ...scopeOptions }, { signal });
+        thread: chat.exchange, ...assistantEngines, sheets: readPreference('sheets') === 'on', broad: !!request.broad,
+        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference(), ...scopeOptions }, { signal });
       if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
       // What speaks to the memory is neither a question nor a part of the exchange.
-      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
+      components.finish(result.components);
+      if (result.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
       if (!env.user && documentsEnabled() && !request.only) recordGuideUse(result, request.text);
-      components.update(result.components);
       if (!env.user && !result.sources?.length && !result.points?.length && !result.similar?.length && !['chat', 'describe', 'memory'].includes(result.mode))
         result = { ...result, notice: [result.notice, 'Recherche locale uniquement. Une absence dans l’index de ce poste ne permet pas de conclure sur GLPI.'].filter(Boolean).join(' ') };
       const local = localReply(result, request, reply);
@@ -318,18 +346,18 @@ async function run(request, reply) {
       signal.throwIfAborted();
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...readGenerationPreference(), ...plain, ...scopeOptions, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), ...assistantEngines, ...readGenerationPreference(), ...plain, ...scopeOptions, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
-        if (answer.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(answer, place('live'), ask)); return; }
+        components.finish(answer.components);
+        if (answer.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(answer, place('live'), ask)); return; }
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
       if (!env.user && answer && documentsEnabled() && !request.only) recordGuideUse(answer, request.text);
-      components.update(answer?.components);
       if (!env.user && answer?.timing) answer.localTiming = recordTiming(agent, answer.timing);
-      reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
+      reply.bubble.replaceChildren(...(answer ? componentNodes() : []), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
         ...[memory.learning?.(answer?.learning, place('live')), judged(answer ?? action)].filter(Boolean));
     }
   } catch (error) {
@@ -337,7 +365,7 @@ async function run(request, reply) {
     const stopped = signal.aborted || error?.name === 'AbortError';
     const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
       : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
-    components.update(null, true);
+    components.update(null, { stopped: true });
     reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
     if (stopped) {
       invalidatePreview(); retireDraft();
@@ -388,7 +416,7 @@ async function offerVerifiedExtracts(reply, requestId, scope) {
 // Every reasoning mode can use OpenCode. The host chooses the actual path and reports it for this reply.
 function reasoning() { return !env.user ? { reasoning: readPreference('reasoning') } : {}; }
 function generationNote(answer) {
-  return answer?.generation && readPreference('model') === 'on' && !['chat', 'describe', 'memory'].includes(answer.mode)
+  return answer?.generation && !['chat', 'describe', 'memory'].includes(answer.mode)
     ? [el('p', { class: 'assistant-note', text: 'Réglages du modèle : ' + generationLabel(answer.generation) })] : [];
 }
 // While a trial is recorded, the operator judges each answer where it is read.
@@ -549,7 +577,7 @@ function writtenReply(result, text, request, cardOf, open) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
   const points = (result.points || []).filter(point => !env.user || !point.document && !sources.get(point.sourceKey)?.document);
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
-    : point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
+    : point.sheet ? sheetCard(point.sheet, index + 1, point.quote) : cardOf(point, index + 1, sources));
   // Nothing was found, and the application says so itself.
   const unknown = result.mode === 'advice' && !result.mark;
   return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
@@ -573,13 +601,19 @@ function memoryRow(result, answer, request, points = null) {
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {
-  return env.user ? [{ label: 'Ça ne marche toujours pas', run: () => send('Ça ne marche toujours pas') }, create]
-    : [{ label: 'Ça n’a pas suffi', run: () => send('Ça n’a pas suffi.') }];
+  return env.user ? [{ label: 'Poursuivre le dépannage', run: () => send('Ça ne marche toujours pas') }, userCreate]
+    : [{ label: 'Chercher une autre piste', run: () => send('Ça n’a pas suffi.') }];
 }
-const create = { label: 'Créer une demande', run: () => send('Créer une demande') };
+const userCreate = { label: 'Créer une demande', run: () => send('Créer une demande') };
 function elsewhere(request) {
   const next = [];
-  if (chat.source === 'live') next.push(create);
+  if (chat.source === 'live') {
+    const incident = chat.incident, scope = chat.scope, conversation = chat.liveId;
+    next.push(env.user ? userCreate : { label: userCreate.label, run: () => {
+      if (scope.signal.aborted || conversation !== chat.liveId) { env.page?.hint('Le contexte a changé. Demandez un nouveau brouillon dans le fil actuel.'); return; }
+      openRequest(incident);
+    } });
+  }
   if (chat.source === 'live' && !env.user && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
     switchSource('cache'); send(request.text, { display: request.display });
   } });
@@ -594,11 +628,13 @@ function elsewhere(request) {
 function searchAnyway(request) {
   return [{ label: 'Chercher dans les sources', run: () => send(request.text, { display: request.display, search: true }) }, ...elsewhere(request)];
 }
-function sheetCard(sheet, number = 0) {
+function sheetCard(sheet, number = 0, quote = '') {
   return el('article', { class: 'assistant-source is-sheet', tabIndex: -1, 'aria-label': (number ? 'Source ' + number + ' · ' : '') + 'fiche intégrée' },
     el('header', { class: 'assistant-source-head' }, number ? el('span', { class: 'assistant-source-n', text: String(number) }) : null,
       el('strong', { class: 'assistant-source-title', text: 'Fiche intégrée · ' + sheet.title })),
-    el('p', { class: 'assistant-meta', text: 'Savoir général livré avec l’application' }), passage(sheet.text));
+    el('p', { class: 'assistant-meta', text: 'Savoir général livré avec l’application' }),
+    sheet.text ? el('details', { class: 'assistant-trace' }, el('summary', { text: 'Lire l’extrait intégral' }),
+      el('p', { class: 'assistant-passage' }, ...passageParts(sheet.text, quote, 0))) : null);
 }
 
 function documentCard(document, number, quote = '') {
@@ -628,9 +664,9 @@ function localReply(result, request, reply) {
   }
   const points = (result.points || []).filter(point => !env.user || !point.document), sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
-    : point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
+    : point.sheet ? sheetCard(point.sheet, index + 1, point.quote) : localCard(point, index + 1, sources));
   const parts = [el('p', { class: 'assistant-lead', text: result.message }), recallNotes(result, request)];
-  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.document || point.conversation) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
+  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.sheet || point.document || point.conversation) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
     if (point.conversation) return el('li', {}, el('q', { text: point.quote || point.conversation.text }), ' ', refChip(index + 1, cards[index]),
       el('span', { class: 'assistant-point-from', text: 'Conversation · ' + point.conversation.title + ' · ' + formatDate(point.conversation.at) }));
@@ -695,17 +731,40 @@ function recallNotes(answer, request) {
 function liveReceipt(answer) {
   const x = answer?.consultation;
   if (!x || env.user) return null;
-  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution).map(s => s.ticketId)).size;
-  const detail = !x.searches && !x.lookups && !x.read ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
+  // Written answers carry built-in sheets in points only. Several citations can refer to the same ticket.
+  const points = answer.points || [];
+  const sheets = new Set(points.filter(p => p.sheet).map(p => p.sourceKey || p.sheet.title)).size;
+  const cited = new Set(points.filter(p => !p.sheet && !p.document && !p.conversation).map(p => p.sourceKey));
+  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && !s.document && !s.conversation &&
+    (!points.length || cited.has(s.key))).map(s => s.ticketId)).size;
+  const consulted = x.searches || x.lookups || x.read;
+  const activity = !consulted ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
     : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
-      [x.searches + ' recherche' + (x.searches === 1 ? '' : 's'), x.read + (x.read === 1 ? ' fiche relue' : ' fiches relues'),
-        solutions + (solutions === 1 ? ' solution citée' : ' solutions citées')].join(' · ');
+      [x.searches + ' recherche' + (x.searches === 1 ? '' : 's'), x.read + (x.read === 1 ? ' ticket relu' : ' tickets relus')].join(' · ');
+  const statuses = { all: 'tous statuts, résolus et clos inclus', closed: 'résolus et clos', active: 'actifs',
+    1: 'nouveaux', 2: 'attribués', 3: 'planifiés', 4: 'en attente', 5: 'résolus', 6: 'clos' };
+  const filters = Array.isArray(x.filters) ? x.filters : [];
+  const scope = [...new Set(filters.map(f => statuses[f.status]).filter(Boolean))].join(' / ');
+  const detail = [activity, scope, consulted || solutions || sheets ? plural(solutions, 'solution GLPI citée', 'solutions GLPI citées') : '',
+    sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
   const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
     x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
     x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', 'Durée ' + elapsed(x.elapsedMs)].filter(Boolean);
-  const coverage = env.agent?.titleCoverage;
-  if (coverage) info.push('Index local ' + (coverage.complete ? 'complet pour ses filtres' : 'partiel') + ' · ' +
-    [shortDate(coverage.updatedAt), coverage.status === 'all' ? 'tous statuts' : coverage.status, coverage.entity, coverage.group, coverage.dateFrom, coverage.dateTo].filter(Boolean).join(' · '));
+  if (filters.length) {
+    info.push('Recherche côté GLPI dans les entités autorisées, indépendamment du tableau chargé');
+    for (const f of filters) {
+      const field = f.field === 'title' ? 'Titre' : f.field === 'description' ? 'Description' : 'Filtre';
+      info.push(field + ' (' + (statuses[f.status] || 'statut ciblé') + ') · ' +
+        formatNumber(f.total) + ' correspondance(s), ' + formatNumber(f.rows) + ' ligne(s) reçue(s)' + (f.more ? ', autres pages disponibles' : ''));
+    }
+  }
+  if (x.titles) {
+    const t = x.titles;
+    info.push((t.previous ? 'Dernier index complet consulté pendant l’actualisation' : 'Index local consulté') + ' · ' +
+      formatNumber(t.count) + (t.expected > 0 ? ' / ' + formatNumber(t.expected) : '') + ' titres · ' +
+      (statuses[t.status] || 'statuts filtrés') + ' · ' + (t.complete ? 'complet pour ses filtres' : 'partiel') +
+      ' · ' + formatNumber(t.embedded) + ' titres avec vecteur');
+  }
   return el('details', { class: 'assistant-meta' }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
 }
 
@@ -734,8 +793,7 @@ function liveReply(answer, action, request, reply) {
     if (cards.length) parts.push(sourcesBlock(cards));
     if (answer.ticketDraft) {
       // While GLPI creates the ticket the conversation is neither reset nor continued: its receipt must reach the thread.
-      chat.draft = ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId: conversation,
-        draft: answer.ticketDraft, hold: busy => { chat.sending = busy; env.page?.paint(); } });
+      chat.draft = draftEditor(answer.ticketDraft, conversation);
       parts.push(el('div', { class: 'assistant-action' }, chat.draft.element));
     }
     if (!env.user) parts.push(trace(answer.steps, stopNote(answer) || LIVE_STOPS[answer.stopReason] || '', answer.observedAt));
@@ -769,7 +827,7 @@ function liveReply(answer, action, request, reply) {
       answer.consultation?.searches && !answer.sources?.length)
     parts.push(el('p', { class: 'assistant-note', text: 'Aucune fiche relue. Précisez le code d’erreur ou le nom du service pour cibler la prochaine recherche.' }));
   if (!env.user && (answer?.searchIncomplete || answer?.consultation?.incomplete))
-    parts.push(el('p', { class: 'assistant-note', text: 'Recherche partielle. Certaines lectures n’ont pas abouti. Seuls les passages vérifiés sont à retenir.' }));
+    parts.push(el('p', { class: 'assistant-note', text: 'Recherche partielle. Seuls les passages vérifiés sont retenus. D’autres tickets peuvent correspondre.' }));
   if (answer?.memory?.length && (answer.consultation || !isWritten(answer))) parts.push(recallNotes(answer, request));
   if (!env.user && answer && !action && !answer.ticketDraft && !answer.talk && answer.mode !== 'memory') {
     const cards = parts.filter(Boolean).flatMap(part => [...(part.querySelectorAll?.('.assistant-source') || [])]);
@@ -940,11 +998,9 @@ export async function renderRelais(ctx) {
   const searchDepth = user ? null : el('select', { 'aria-label': 'Profondeur de recherche' },
     ...[['fast', 'Rapide'], ['balanced', 'Équilibrée'], ['deep', 'Approfondie']].map(([value, text]) => el('option', { value, text, selected: value === readPreference('reasoning') })));
   searchDepth?.addEventListener('change', () => { savePreference('reasoning', searchDepth.value); void readGeneration(); });
-  const useModel = el('input', { type: 'checkbox', checked: readPreference('model') === 'on' });
   const useMemory = el('input', { type: 'checkbox', checked: remembers() });
   const learnMemory = el('input', { type: 'checkbox', checked: learns() });
   const keepHistory = el('input', { type: 'checkbox', checked: keepsHistory() });
-  useModel.addEventListener('change', () => { savePreference('model', useModel.checked ? 'on' : 'off'); paint(); });
   useMemory.addEventListener('change', () => savePreference('memory', useMemory.checked ? 'on' : 'off'));
   learnMemory.addEventListener('change', () => savePreference('learning', learnMemory.checked ? 'on' : 'off'));
   keepHistory.addEventListener('change', () => { savePreference('history', keepHistory.checked ? 'on' : 'off'); paint(); });
@@ -952,8 +1008,7 @@ export async function renderRelais(ctx) {
     el('summary', { text: 'Modèle, réflexion et mémoire' }),
     el('p', { class: 'help', text: user ? 'Votre chat utilise le modèle installé et autorisé sur ce poste.'
       : 'Modèle sélectionné : ' + (selectedAssistantModel(agent)?.name || 'aucun modèle installé') + '. Le catalogue se trouve dans Réglages › Assistant.' }),
-    el('label', {}, useModel, ' Utiliser le modèle local'),
-    el('p', { class: 'help', text: 'Sans modèle, la recherche, la lecture des sources et la mémoire restent disponibles. Les réponses reprennent les extraits trouvés.' }),
+    el('p', { class: 'help', text: 'OpenCode pilote le modèle local. BGE prépare la question et le reclasseur trie les sources disponibles. KBZA respecte vos choix de mémoire et de conservation.' }),
     searchDepth ? el('label', {}, 'Profondeur de recherche ', searchDepth) : null, generation.node,
     el('label', {}, useMemory, ' Utiliser la mémoire dans cette conversation'),
     el('label', {}, keepHistory, ' Conserver mes conversations pour les retrouver et les continuer'),
@@ -1108,7 +1163,9 @@ export async function renderRelais(ctx) {
       clearOmission(); hintWarning('Question modifiée. Choisissez à nouveau les sources.'); return;
     }
     if (send(input.value, mode === 'omit' ? { omitMemory: omit.item } : mode === 'branch' ? { branch: true } : mode === 'isolated' ? { withoutMemory: true } : mode ? { only: mode } : {})) {
-      clearOmission(); if (oneShot) oneShot.value = ''; input.value = ''; fit(); input.focus(); }
+      clearOmission(); if (oneShot) oneShot.value = ''; input.value = ''; fit();
+      if (!chat.draft?.editing) input.focus();
+    }
   }
   function ready() { return !chat.readOnly && (chat.source === 'live' ? !!env.agent?.available : !user); }
   function paintHint(text = '') {
@@ -1120,9 +1177,10 @@ export async function renderRelais(ctx) {
   function paint() {
     if (signal.aborted) return;
     const live = chat.source === 'live', available = ready(), busy = !!chat.pending || chat.sending;
-    generation.update({ disabled: busy || !useModel.checked });
-    useModel.disabled = useMemory.disabled = keepHistory.disabled = busy;
+    generation.update({ disabled: busy });
+    useMemory.disabled = keepHistory.disabled = busy;
     learnMemory.disabled = busy || !keepHistory.checked;
+    learnMemory.checked = learns();
     if (oneShot) oneShot.disabled = busy;
     history.node.inert = busy; history.node.setAttribute('aria-busy', String(busy));
     if (searchDepth) searchDepth.disabled = busy;
@@ -1132,7 +1190,7 @@ export async function renderRelais(ctx) {
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Conversation et mémoire de ce poste';
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
     queue?.show(env, !!chat.pending);
     if (documentSwitch) {
       documentSwitch.checked = documentsEnabled(); documentSwitch.disabled = busy;
@@ -1246,12 +1304,12 @@ export async function renderRelais(ctx) {
     const generation = ++harnessRead;
     const [latest, kbza] = await Promise.all([
       api.call('relais.harness.status', {}, { signal }).catch(() => null),
-      api.call('relais.kbza.status', { source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation, ...(readPreference('rerank') === 'on' ? { rerank: true } : {}) }, { signal }).catch(() => ({ unreadable: true }))
+      api.call('relais.kbza.status', { source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation, rerank: true }, { signal }).catch(() => ({ unreadable: true }))
     ]);
     if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
     env.harness = latest || { unreadable: true };
     env.kbza = kbza;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
   }
   // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
   function settle(node) {
@@ -1287,7 +1345,7 @@ export async function renderRelais(ctx) {
   const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
     if (!event || !env.agent || signal.aborted) return;
     env.agent.vectors = event;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
   });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;
@@ -1359,7 +1417,7 @@ export async function renderRelais(ctx) {
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
   if (!user) { void refreshComponents(); void journal.load(); }
-  void Promise.resolve(api.call('relais.warm', { useModel: readPreference('model') === 'on', ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  void Promise.resolve(api.call('relais.warm', { ...assistantEngines, ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
   return leave;
 }
 

@@ -20,6 +20,7 @@ export async function renderDataWorkspace(ctx) {
   let revision = state.session.revision;
   const selectedSource = state.settings.sources.find(item => item.id === state.settings.activeSourceId);
   const receipt = extractionStatus(state.session);
+  const historyLoaded = state.session.provenance?.method === 'ticket-history-index';
   const hero = el('section', { class: 'hero workspace-intro data-intro' }, el('div', {},
     el('h2', { text: simulation ? demo ? 'Sources de démonstration' : 'Fichier en simulation' : 'Sources de données' }),
     state.session.loaded ? el('div', { class: 'data-current-origin', 'data-current-origin': 'true' }, el('span', { text: 'Relevé affiché :' }), badge(receipt.label, receipt.tone), el('span', { text: `${formatNumber(state.session.rows)} lignes · ${formatDate(state.session.date)}` })) : null),
@@ -27,6 +28,10 @@ export async function renderDataWorkspace(ctx) {
   if (state.session.loaded && Number.isSafeInteger(state.session.quality?.sourceRows)) {
     const received = state.session.quality.sourceRows, loaded = state.session.rows;
     hero.querySelector('.data-current-origin')?.append(el('span', { text: `${formatNumber(received)} lignes reçues · ${formatNumber(loaded)} chargées${received > loaded && loaded === state.settings.maxRows ? ' · limite configurée atteinte' : ''}` }));
+    if (historyLoaded && Number.isSafeInteger(state.session.expectedTotal)) {
+      const verified = state.session.quality.finalTotalVerified === true && state.session.complete && loaded === state.session.expectedTotal;
+      hero.querySelector('.data-current-origin')?.append(badge(`Historique tous statuts · ${formatNumber(loaded)} / ${formatNumber(state.session.expectedTotal)}${verified ? ' vérifiés' : ' · à vérifier'}`, verified ? 'success' : 'warning'));
+    }
   }
   const current = el('section', { class: 'workspace-data-source' }, el('div', {},
     el('p', { class: 'workspace-eyebrow', text: simulation ? 'SOURCE DE SIMULATION' : 'SOURCE ACTIVE' }),
@@ -66,16 +71,26 @@ export async function renderDataWorkspace(ctx) {
     if (!signal.aborted && !connection.element.pilotHasUnsavedChanges()) revision = updated.revision;
   });
   signal.addEventListener('abort', () => { stopSettings(); stopSession(); }, { once: true });
+  const prepareHistory = async focus => {
+    await prepareConnection();
+    await openTool('collection', { fullHistory: true, focus });
+  };
+  const localOnly = isFileSource(state.session) || state.session.cachedSource || state.session.historical;
   const live = card(simulation ? 'Collecter dans la simulation' : 'GLPI en direct', field('Recherche mémorisée', source), connection.element,
     toolbar(button(simulation ? 'Collecter la simulation' : 'Exporter la recherche affichée', async () => {
       // Retrying replaces this card's previous failure, without clearing the journal or other alerts.
       for (const notice of live.querySelectorAll(':scope > .notice.danger[role="alert"]')) notice.remove();
       await saveConnection(); await call('collect.run', { displayedSearch: true, explicitExport: true }); await ctx.refresh();
     }, { primary: simulation, icon: 'download' }),
-      simulation ? null : button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run', { fullHistory: true }); await ctx.refresh(); }, { primary: true, icon: 'refresh' }),
-      simulation ? null : button('Ouvrir GLPI complet', async () => { await prepareConnection(); await call('collect.connect'); }, { icon: 'arrow' }),
-      simulation ? null : button('Préparer la collecte pour Relais', async () => { await prepareConnection(); await openTool('collection', { fullHistory: true }); }, { icon: 'layers' })),
-    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'GLPI Live et Actualiser conservent les filtres de la recherche. « Actualiser tout l’historique » lit tous les statuts visibles, hors corbeille. Cette lecture peut prendre plusieurs minutes. La collecte maître ajoute les contenus des fiches pour la recherche de solutions et Relais.' }),
+      simulation ? null : button('Ouvrir GLPI complet', async () => { await prepareConnection(); await call('collect.connect'); }, { icon: 'arrow' })),
+    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'GLPI Live, Actualiser et l’export conservent les filtres affichés, par exemple les seuls tickets actifs.' }),
+    simulation ? null : el('section', { 'aria-label': 'Historique complet GLPI' },
+      el('h3', { text: 'Tous les tickets GLPI' }),
+      el('p', { class: 'help', text: 'Tous statuts et toutes dates, y compris les tickets résolus et clos, hors corbeille, dans les entités actives autorisées. Le tableau, l’index de recherche et les fiches détaillées se mettent à jour séparément.' }),
+      toolbar(button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run', { fullHistory: true }); await ctx.refresh(); }, { primary: true, icon: 'refresh', title: 'Remplacer le tableau affiché par la liste complète vérifiée dans GLPI.' }),
+        button('Indexer et rechercher les titres', () => prepareHistory('search-index'), { icon: 'search', disabled: localOnly }),
+        button('Préparer la collecte pour Relais', () => prepareHistory('history'), { icon: 'layers', disabled: localOnly })),
+      el('p', { class: 'help', text: localOnly ? 'Sélectionnez une source GLPI en direct pour indexer les titres ou collecter les fiches.' : 'L’actualisation charge le tableau. L’index parcourt les titres par pages de 1 000 au maximum. Pour rechercher dans les descriptions, les suivis et les solutions, prévisualisez puis lancez la collecte des fiches.' })),
     toolbar(button('Recherches mémorisées', manageSearches, { icon: 'layers', attributes: { 'data-open-panel': 'sources' } }),
       button('Collecter plusieurs recherches', () => openGroupedCollection(ctx, { beforeOpen: prepareConnection, onSaved: savedSettings, manageSources: () => openTool('sources') }), { icon: 'layers' }),
       button('Inspection et reprise', () => openTool('collect'), { attributes: { 'data-open-panel': 'collect' } })));
@@ -130,7 +145,8 @@ export async function renderDataWorkspace(ctx) {
   const quality = modelResults[0].status === 'fulfilled' ? modelResults[0].value : null;
   const library = modelResults[1].status === 'fulfilled' ? modelResults[1].value : null;
   metrics.append(numberCard(quality?.issueCount, 'Points à examiner', quality ? 'Contrôles de couverture et de lecture' : 'Chargez une liste pour lancer les contrôles', 'quality'),
-    numberCard(library?.stats?.ticketCount, 'Tickets conservés', 'Mémoire locale consultable', 'library'));
+    numberCard(library?.stats?.ticketCount, 'Tickets conservés', Number.isSafeInteger(library?.stats?.contentCount)
+      ? formatNumber(library.stats.contentCount) + ' fiches avec contenu dans la bibliothèque locale' : 'Mémoire locale consultable', 'library'));
   for (const result of modelResults) if (result.status === 'rejected') root.append(el('p', { class: 'notice warning', text: result.reason.message || 'Un état local n’a pas pu être chargé.' }));
   if (receipt.attention && state.session.loaded) root.append(el('p', { class: 'notice warning', text: receipt.attention }));
   root.append(card('Vérifier et enrichir les données', el('p', { text: 'Reliez les colonnes aux champs métier et vérifiez les valeurs interprétées avant d’exploiter les indicateurs.' }),

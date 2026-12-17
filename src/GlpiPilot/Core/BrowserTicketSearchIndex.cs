@@ -86,6 +86,7 @@ public sealed partial class BrowserService
             var criteria = await ResolveLiveCriteriaAsync(filter.Query(), page, page, source, settings, liveScope, () => searched = true, ct);
             // A title/entity filter must not inherit GLPI's usual notold default.
             if (filter.Status == "all" && criteria.All(c => c.Field != "12")) criteria.Insert(0, new("12", "equals", "all"));
+            var minimumTotal = checkpoint.Expected ?? 0;
             if (checkpoint.Pages > 0)
             {
                 var previous = await ReadPage(checkpoint.LastStart);
@@ -93,6 +94,15 @@ public sealed partial class BrowserService
                 if (previous.Total < checkpoint.Expected || previous.PageSize != checkpoint.PageSize || previous.Rows.Count < committed
                     || (previous with { Rows = previous.Rows.Take(committed).ToArray() }).Hash != checkpoint.LastPageHash)
                     throw new InvalidOperationException("La page au point de reprise a changé dans GLPI. L’index reste partiel ; recommencez avec ces filtres pour éviter une omission.");
+                minimumTotal = previous.Total;
+                // Keep offsets aligned to GLPI's pager when new tickets fill a short final
+                // page. The store checks this prefix again and commits only the new suffix.
+                if (!verifyOnly && committed < checkpoint.PageSize)
+                {
+                    if (previous.Rows.Count <= committed)
+                        throw new InvalidOperationException("La dernière page n’a pas progressé dans GLPI. Reprenez l’index pour vérifier le total.");
+                    return previous;
+                }
             }
             if (verifyOnly)
             {
@@ -102,10 +112,7 @@ public sealed partial class BrowserService
                     throw new InvalidOperationException("Le début de la liste GLPI a changé pendant l’indexation. La couverture complète n’est pas confirmée ; les pages conservées restent partielles.");
                 return first;
             }
-            var result = await ReadPage(checkpoint.NextStart, preparePager: checkpoint.Pages == 0);
-            if (result.Total > TicketLibraryStore.CaptureTicketLimit)
-                throw new InvalidOperationException("GLPI annonce plus d’un million de titres. Resserrez les filtres ; cet index ne sera pas présenté comme complet.");
-            return result;
+            return await ReadPage(checkpoint.NextStart, preparePager: checkpoint.Pages == 0);
 
             async Task Navigate(string url)
             {
@@ -124,7 +131,11 @@ public sealed partial class BrowserService
                 searched = true; await Navigate(source.AbsoluteUri + "?" + string.Join('&', pairs));
                 await CheckScope();
                 var live = await LiveResultsAsync(page!, source, criteria, start, start, RelaisNativePageCap, ct);
-                if (preparePager && live.Total > live.Size)
+                if (live.Total > TicketLibraryStore.CaptureTicketLimit)
+                    throw new InvalidOperationException("GLPI annonce plus d’un million de titres. Resserrez les filtres ; cet index ne sera pas présenté comme complet.");
+                if (live.Total < minimumTotal)
+                    throw new InvalidOperationException("Le nombre de tickets accessibles a diminué pendant la lecture. La couverture complète n’est pas confirmée.");
+                if (preparePager && live.Total > live.Size && live.Size < RelaisNativePageCap)
                 {
                     using var pagerBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     pagerBudget.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(settings.ListTimeoutSeconds, 5, 60)));
@@ -132,7 +143,8 @@ public sealed partial class BrowserService
                     try
                     {
                         prepared = await PrepareNativeTicketPageLimitOnPageAsync(page!, page!.MainFrame, source, "", settings,
-                            notice => Log?.Invoke("INDEX DE RECHERCHE · " + notice.Message), pagerBudget.Token, maximumPageSize: RelaisNativePageCap);
+                            notice => Log?.Invoke("INDEX DE RECHERCHE · " + notice.Message), pagerBudget.Token, maximumPageSize: RelaisNativePageCap,
+                            inventoryTotal: filter == new TicketSearchIndexFilter() ? live.Total : null);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     { throw new TimeoutException("GLPI n’a pas confirmé le réglage de pagination dans le délai. L’index est interrompu ; aucune commande de pagination n’a été renvoyée."); }

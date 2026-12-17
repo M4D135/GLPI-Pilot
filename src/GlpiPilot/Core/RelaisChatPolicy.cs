@@ -152,6 +152,13 @@ internal sealed class RelaisTurnFacts : IDisposable
     private readonly RelaisTurnFacts? _previous = Slot.Value;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
+    // Counts describe independent server filters. Never add their totals or expose search text.
+    private object? _titles;
+    internal void TitleInventory(int count, int? expected, int embedded, bool complete, string status, bool previous)
+    {
+        lock (_read) _titles = new { count, expected, embedded, complete, status, previous };
+    }
+    private readonly List<object> _filters = [];
     private int _queries, _empty, _checks, _memoryRanked, _sourcesRanked;
     private long? _firstRead;
     private readonly int _limit;
@@ -215,10 +222,17 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal Action<string>? Progress { get; set; }
     internal Action<string>? FirstFact { get; set; }
     private int _announced;
-    internal void Search(bool check, int total)
+    internal void Search(bool check, int total, RelaisLiveQuery? query = null, int rows = 0, bool more = false)
     {
         lock (_read)
         {
+            if (query is not null && !check && _filters.Count < 32)
+                _filters.Add(new {
+                    status = query.StatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        ?? (query.StatusGroup.Length == 0 ? "all" : query.StatusGroup),
+                    field = query.Text.Length == 0 ? "filters" : query.Description ? "description" : "title",
+                    total, rows, more
+                });
             Instrument(check ? "count" : "search", total);
             if (check) _checks++;
             else { _queries++; if (total == 0) _empty++; }
@@ -247,7 +261,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     internal object Summary()
     {
-        lock (_read) return new { searches = _queries, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
+        lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }

@@ -16,7 +16,7 @@ internal static class Select2ClaimsChecks
                 throw new Exception("Use the original GLPI 9.5.13 Select2 4.0.13 and jQuery 3.5.1 assets.");
         await using var context=await browser.NewContextAsync();
         const string source="http://live-select.test/glpi/front/ticket.php";
-        string mode=""; int ajaxPages=0;
+        string mode=""; int ajaxPages=0, probes=0, appliedFilters=0;
         await context.RouteAsync("**/*",async route=>{
             var uri=new Uri(route.Request.Url);
             if(uri.Host!="live-select.test") {await route.AbortAsync();return;}
@@ -39,6 +39,30 @@ internal static class Select2ClaimsChecks
             var query=TicketReferenceResolver.ParseQuery(uri).ToDictionary(p=>p.Key,p=>p.Value);
             bool technician=query.GetValueOrDefault("criteria[0][field]")=="5";
             bool applied=technician&&query.GetValueOrDefault("criteria[0][value]")=="17";
+            // The probe and the final GET must both leave the current active-only view.
+            // Simulate GLPI returning the requested native criterion, or dropping it.
+            string statusControl="";
+            if (technician)
+            {
+                if (query.GetValueOrDefault("reset") != "reset" || query.GetValueOrDefault("is_deleted") != "0"
+                    || query.GetValueOrDefault("as_map") != "0" || query.GetValueOrDefault("browse") != "0"
+                    || query.GetValueOrDefault("criteria[0][searchtype]") != "equals"
+                    || query.GetValueOrDefault("criteria[0][value]") is not ("0" or "17")
+                    || query.GetValueOrDefault("criteria[1][field]") != "12"
+                    || query.GetValueOrDefault("criteria[1][searchtype]") != "equals"
+                    || query.GetValueOrDefault("criteria[1][value]") != "all"
+                    || query.GetValueOrDefault("criteria[1][link]") != "AND"
+                    || query.Keys.Count(key => key.EndsWith("[field]", StringComparison.Ordinal)) != 2)
+                    throw new Exception("Technician scope must be AND status=all on both native requests.");
+                if (applied) appliedFilters++; else probes++;
+                if (!applied || mode != "missing-status")
+                    statusControl = """
+                        <select name="criteria[1][link]"><option value="AND">Et</option></select>
+                        <select name="criteria[1][field]"><option value="12">Statut</option></select>
+                        <select name="criteria[1][searchtype]"><option value="equals">est</option></select>
+                        <select name="criteria[1][value]"><option value="notold">Actifs</option><option value="all" selected>Tous</option></select>
+                        """;
+            }
             var input=technician?(applied
               ? "<select multiple name='criteria[0][value][]'><option selected value=17>Atelier</option><option "+(mode=="extra"?"selected":"")+" value=94>Autre</option></select>"
               : "<select id=tech name='criteria[0][value]'><option value=0>-----</option></select>")
@@ -48,7 +72,7 @@ internal static class Select2ClaimsChecks
                 <script src=/assets/jquery.js></script><script src=/assets/select2.js></script>
                 <div id=header_top>Technicien · Camille</div><div id=c_ssmenu2><a href='#modal_entity_content' id=global_entity_select title='{{(mode=="entity"?"Région Sud":"Région Nord")}} &gt; Atelier'>Atelier</a></div>
                 <form method=get action='ticket.php' name=searchformticket><select name='criteria[0][field]'><option value=12>Statut</option><option value=5 {{(technician?"selected":"")}}>Technicien</option></select>
-                <select name='criteria[0][searchtype]'><option value=equals>est</option></select>{{input}}<input type=hidden name=is_deleted value=0><a class=search-reset href='ticket.php?reset=reset'>Reset</a></form>
+                <select name='criteria[0][searchtype]'><option value=equals>est</option></select>{{input}}{{statusControl}}<input type=hidden name=is_deleted value=0><a class=search-reset href='ticket.php?reset=reset'>Reset</a></form>
                 <form data-search-itemtype=Ticket data-start=0 data-count=1 data-limit=25><table class=search-results><thead><tr><th data-searchopt-id=1>Titre</th><th data-searchopt-id=5>Technicien</th></tr></thead><tbody>
                 <tr><td><a href='ticket.form.php?id=42'>Exemple</a></td><td><a href='user.form.php?id=33'>Aide</a><br><a href='user.form.php?id={{(mode=="row"?"24":"17")}}'>Atelier</a></td></tr></tbody></table></form>
                 <script>if(document.getElementById('tech'))$('#tech').select2({minimumResultsForSearch:0,ajax:{url:'/glpi/ajax/getDropdownUsers.php',type:'POST',dataType:'json',data:p=>({searchText:p.term||'',page:p.page||1}),processResults:d=>d} });</script>
@@ -61,6 +85,7 @@ internal static class Select2ClaimsChecks
         Task<RelaisLivePage> Read()=>client.SearchRelaisLiveAsync(settings,new(Technician:"Atelier"),null,default);
         var good=await Read();
         if(good.Total!=1||good.Rows.Single().Id!="42"||ajaxPages<2)throw new Exception("Exact authorized choice on second option page not resolved");
+        if (probes != 1 || appliedFilters != 1) throw new Exception("Expected one native probe and one filtered GET with all statuses.");
         Console.WriteLine("PASS GLPI 9.5.13 Select2 4.0.13: native POST options, second page and multi-assignee ticket");
         async Task Reject(Func<Task> run,string label){
             try{await run();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException){Console.WriteLine("PASS "+label);return;}
@@ -69,6 +94,7 @@ internal static class Select2ClaimsChecks
         mode="duplicate";await Reject(()=>Read(),"Ambiguous exact dropdown labels on different pages");
         mode="extra";await Reject(()=>Read(),"Unexpected second checked GLPI search value");
         mode="row";await Reject(()=>Read(),"Displayed actor IDs contradict selected technician");
+        mode="missing-status";await Reject(()=>Read(),"Native technician filter omitted the all-status criterion");
         mode="entity";await Reject(()=>client.VerifyRelaisScopeAsync(settings,good.Scope,default),"Identical short entity names in different native branches");
     }
 }

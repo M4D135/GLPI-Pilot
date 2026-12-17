@@ -12,7 +12,7 @@ internal static class RelaisHarnessAnswer
     internal const string Suspended = "OpenCode est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
     private const int OthersShown = 3;
 
-    internal static string Failed(string stop) => "OpenCode n’a pas abouti (" + RelaisHarnessStop.Told(stop) + "). Le parcours habituel prend le relais.";
+    internal static string Failed(string stop) => "OpenCode n’a pas abouti (" + RelaisHarnessStop.Told(stop) + "). La recherche conserve les résultats vérifiables sans relancer le modèle en dehors d’OpenCode.";
 
     /// <summary>What the person must know before relying on an answer: nothing when tickets it cites back it, or when it says no more than a
     /// count.</summary>

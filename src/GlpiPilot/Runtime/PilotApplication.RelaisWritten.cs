@@ -155,6 +155,9 @@ public sealed partial class PilotApplication
                         pieces.Add(RelaisFaqPiece(chat, article, terms));
                 });
         }
+        // A live solution search is not scoped to the current dashboard or to the cached library.
+        // Keep the published FAQ and personal access rules for end users unchanged.
+        liveFirst |= !user && !RelaisDocumentsOnly(DashboardService.Normalize(turn.Question));
         if (!user && liveFirst) await ReadTitlesAsync();
         if (pieces.Count < RelaisThresholds.Tickets && !RelaisTurnFacts.Exhausted) await Try(ReadKeptAsync);
         // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
@@ -216,13 +219,16 @@ public sealed partial class PilotApplication
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(turn.Question + " " + reading.Search).ToHashSet(StringComparer.Ordinal);
             // Preserve product names and codes. Only expand grammatical plurals after the exact terms.
-            var terms = new[] { reading.Subject }.Concat(turn.Talk.Recall?.Widened ?? []).Append(reading.Search).Append(turn.Question).SelectMany(text => DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(text)))
+            var incident = RelaisIncidentSubject(turn.Question, chat.Thread);
+            var terms = new[] { incident, reading.Subject, reading.Search, turn.Question }.Concat(turn.Talk.Recall?.Widened ?? [])
+                .SelectMany(text => DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(text)))
                 .Distinct(StringComparer.Ordinal).OrderByDescending(term => term.Any(char.IsAsciiDigit))
                 .Take(RelaisTitleSearches).ToArray();
             terms = terms.Concat(terms.Where(term => term.Length > 4 && term.EndsWith('s') && !term.Any(char.IsDigit)
                 && !RelaisMessage.Distinctive(term).Any(t => t.Subject)).Select(term => term[..^1]))
                 .Distinct(StringComparer.Ordinal).Take(RelaisTitleSearches).ToArray();
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
+            var indexed = new HashSet<string>(StringComparer.Ordinal);
             var requested = RelaisAttribution.ReferencedIds(turn.ScopedQuestion);
             foreach (var id in requested.Where(id => pieces.All(p => p.Source.TicketId != id)).Take(RelaisThresholds.Tickets))
                 await Try(async () =>
@@ -235,35 +241,55 @@ public sealed partial class PilotApplication
             async Task AddIndexAsync()
             {
                 foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct))
-                    if (!Known(hit.Key)) hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
+                {
+                    if (Known(hit.Key)) continue;
+                    indexed.Add(hit.Seed.Ticket.Id);
+                    hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
+                }
             }
             if (!onlyRequested && !liveFirst) await Try(AddIndexAsync);
             bool UsefulTitle(RelaisLiveHit hit) => TicketLibraryResolutionService.RelaisContentWords(hit.Title)
                 .Count(words.Contains) >= Math.Min(2, Math.Max(1, words.Count));
-            for (var i = 0; !onlyRequested && i < terms.Length; i++)
+            var historical = new HashSet<string>(StringComparer.Ordinal);
+            async Task<bool> ReadTitlePageAsync(RelaisLiveQuery query)
             {
-                if (RelaisTurnFacts.Exhausted || i >= 2 && !terms[i].Any(char.IsDigit) && hits.Values.Any(UsefulTitle)) break;
-                var query = new RelaisLiveQuery(terms[i]);
+                var more = false;
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
-                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
+                    var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     chat.ResumeScope = page.Scope; chat.PagesRead++;
-                    if (page.NextCursor.Length > 0) chat.ResumePage = (query, page);
-                    foreach (var hit in page.Rows) if (!Known(RelaisTicketKey(hit.Id, hit.Url))) hits.TryAdd(hit.Id, hit);
+                    more = page.NextCursor.Length > 0;
+                    if (more && (query.StatusGroup.Length == 0 || chat.ResumePage is null)) chat.ResumePage = (query, page);
+                    foreach (var hit in page.Rows)
+                    {
+                        if (Known(RelaisTicketKey(hit.Id, hit.Url))) continue;
+                        hits.TryAdd(hit.Id, hit);
+                        if (query.StatusGroup == "closed" || LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6) historical.Add(hit.Id);
+                    }
                 });
+                return more;
+            }
+            for (var i = 0; !onlyRequested && i < terms.Length; i++)
+            {
+                if (RelaisTurnFacts.Exhausted || i >= 2 && !terms[i].Any(char.IsDigit) && hits.Values.Any(UsefulTitle)) break;
+                var more = await ReadTitlePageAsync(new RelaisLiveQuery(terms[i]));
+                // Recent open tickets can occupy the entire first page. Ask GLPI for the
+                // matching solved and closed cases directly, without scanning the full portal.
+                if (i == 0 && more && !turn.Listing && !RelaisTurnFacts.Exhausted)
+                    await ReadTitlePageAsync(new RelaisLiveQuery(terms[i], StatusGroup: "closed"));
             }
             if (!onlyRequested && !turn.User && liveFirst && terms.Length > 0 && !hits.Values.Any(UsefulTitle)
-                && !RelaisTurnFacts.Exhausted && RelaisIncidentSubject(turn.Question, chat.Thread).Length > 0)
+                && !RelaisTurnFacts.Exhausted && incident.Length > 0)
             {
                 var described = false;
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche dans les descriptions GLPI · " + terms[0]);
                     var query = new RelaisLiveQuery(terms[0], Description: true);
-                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
+                    var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10); chat.ResumeScope = page.Scope; chat.PagesRead++;
                     if (page.NextCursor.Length > 0) chat.ResumePage = (query, page);
@@ -272,14 +298,17 @@ public sealed partial class PilotApplication
                 });
                 if (!described) turn.Trace("search", "Descriptions non vérifiées sur ce portail. Recherche limitée aux titres.");
             }
-            // The local index can contain enough hits to fill the whole budget before a single live request.
-            if (!onlyRequested && liveFirst && hits.Count < 12) await Try(AddIndexAsync);
+            // The complete title index can cover years beyond the first native results.
+            // These are only leads. Each retained ticket must be opened again in the current scope.
+            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted) await Try(AddIndexAsync);
             foreach (var source in cited.Where(p => !p.Unranked && !Known(p.Key)).Select(p => p.Source))
                 hits.TryAdd(source.TicketId, new(source.TicketId, TitleOf(source), "", source.Url));
             if (hits.Count == 0) return;
             // The titles closest to the question by their words, and by their meaning where that is possible.
             var named = hits.Values.Select(hit => (hit.Id, Words: TicketLibraryResolutionService.RelaisContentWords(hit.Title).Count(words.Contains)))
-                .OrderByDescending(x => x.Words).Select(x => x.Id).Take(40).ToArray();
+                .OrderByDescending(x => x.Words).ThenByDescending(x => historical.Contains(x.Id))
+                .ThenByDescending(x => indexed.Contains(x.Id)).Select(x => x.Id).ToArray();
+            named = named.Take(32).Union(named.Where(indexed.Contains).Take(8)).Union(named).Take(40).ToArray();
             var vectors = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, named.Select(id => hits[id].Title).ToArray(), ct);
             var ranking = RelaisSearch.Fuse(named, vectors is null ? [] :
                 named.Select((id, i) => (Id: id, Score: RelaisVectors.Cosine(turn.Vector, vectors[i]))).OrderByDescending(x => x.Score).Select(x => x.Id).ToArray(),
@@ -288,7 +317,11 @@ public sealed partial class PilotApplication
             if (vectors is not null) turn.Talk.Meaning.Tickets(named.Select(id => RelaisTicketKey(id, hits[id].Url)));
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
-            var candidates = requested.Where(hits.ContainsKey).Union(ranking).Take(12).ToArray();
+            var candidates = requested.Where(hits.ContainsKey)
+                .Union(ranking.Take(1)).Union(ranking.Where(historical.Contains).Take(2))
+                .Union(ranking.Where(indexed.Contains).Take(1)).Union(ranking).Take(12).ToArray();
+            candidates = await RankRelaisCandidatesAsync(turn.Talk, turn.Question, candidates, id => hits[id].Title, ct,
+                id => requested.Contains(id));
             RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
             chat.PendingReads.Clear();
             chat.PendingReads.AddRange(candidates.Where(id => !chat.CompletedReads.Contains(id)));
@@ -417,7 +450,7 @@ public sealed partial class PilotApplication
         var evidence = found.Where(p => p.Source.TicketId.Length == 0 ? !attribution.Exclusive
             : Observed(p) || admitted.Contains(p) && p.Source.VerifiedSolution && !(procedure && RelaisAdministrativeClosure.Only(p.Source.Text))).ToList();
         var rankedSheets = attribution.Exclusive ? [] : await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets,
-            reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning);
+            reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning, talk.Rank);
         var beside = RelaisAnswer.Beside(asked, reading.Search, evidence.Select(p => (p.Title, p.Closeness)).ToList(),
             evidence.Any(p => p.Precise), rankedSheets, talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
@@ -449,7 +482,7 @@ public sealed partial class PilotApplication
         var hasObservedTicket = !turn.User && observations.Count > 0;
         if (talk.Quotes && hasObservedTicket && evidence.Count == 0 && !beside.SheetSure) sheets.Clear();
         var documents = !attribution.Exclusive && !turn.User && talk.Documents is { } library
-            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
+            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning, rank: talk.Rank))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
         var documentPieces = documents.Select(match => RelaisDocumentPiece(match.Source, match.Closeness, match.Certain));
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(evidence) : evidence.Concat(sheets)).ToList();

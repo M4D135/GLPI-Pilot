@@ -150,7 +150,7 @@ public sealed partial class PilotApplication
         }
     }
 
-    private RelaisTalk RelaisAgentTalk() => new() { Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value };
+    private RelaisTalk RelaisAgentTalk() => new() { Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Rank = RelaisRankerOf(true), Recall = _relaisRecall.Value };
     private async Task<RelaisRecall?> RelaisSettledAsync(RelaisConversation chat,string question,CancellationToken ct)
     {
         if (_relaisRecall.Value is { } recall) await RelaisRecall.SettleAsync(RelaisAgentTalk(),chat.Installation,chat.Audience == "user",question,ct);
@@ -251,6 +251,7 @@ public sealed partial class PilotApplication
         var filters = new List<string>();
         void Add(string name,string? value) { if (!string.IsNullOrWhiteSpace(value)) filters.Add(name + " " + value); }
         Add(q.Description ? "description" : "titre",q.Text); Add("ticket",q.TicketId); Add("statut",q.StatusCode switch { 1 => "nouveau", 2 => "attribué", 3 => "planifié", 4 => "en attente", 5 => "résolu", 6 => "clos", _ => "" }); Add("statuts",q.StatusGroup switch { "closed" => "résolus et clos", "active" => "actifs", _ => "" });
+        if (q.StatusCode is null && q.StatusGroup.Length == 0 && q.TicketId.Length == 0) filters.Add("tous statuts");
         Add("du",q.DateFrom); Add("au",q.DateTo); Add("priorité",q.Priority?.ToString()); Add("technicien",q.Technician);
         Add("site", q.Location); Add("matériel", q.Equipment); Add("groupe",q.Group); Add("entité",q.Entity); Add("catégorie",q.Category);
         return filters.Count > 0 ? string.Join(", ",filters) : "tous les tickets accessibles";

@@ -300,7 +300,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
             case RelaisTools.SearchDocuments:
                 if (talk?.Documents is not { } library) return new("Les documents locaux ne sont pas activés pour cette conversation.", Failed: true);
                 var vector = await RelaisAnswer.VectorAsync(talk, call.Text, ct).ConfigureAwait(false);
-                var matches = await library.SearchAsync(RelaisRecall.Words(talk.Recall, call.Text), vector, ct, talk.Meaning, call.Limit).ConfigureAwait(false);
+                var matches = await library.SearchAsync(RelaisRecall.Words(talk.Recall, call.Text), vector, ct, talk.Meaning, call.Limit, talk.Rank).ConfigureAwait(false);
                 var documents = matches.Select(match => ShowDocument(match.Source with { Excerpt = RelaisVectors.Cut(match.Source.Excerpt, 700) })).ToList();
                 return new(documents.Count == 0 ? "Aucun passage de document local ne correspond à cette demande."
                     : string.Join("\n\n", documents.Select(DocumentText)));

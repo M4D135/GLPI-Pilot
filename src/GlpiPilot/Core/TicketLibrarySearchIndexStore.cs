@@ -17,6 +17,7 @@ public sealed partial class TicketLibraryStore
           ordinal INTEGER NOT NULL, ticket_key TEXT NOT NULL, ticket_id TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, metadata TEXT NOT NULL,
           text_hash TEXT NOT NULL, seed_json TEXT NOT NULL, embedded INTEGER NOT NULL DEFAULT 0, UNIQUE(run_id,ticket_key), UNIQUE(run_id,ordinal));
         CREATE INDEX IF NOT EXISTS ticket_search_index_run ON ticket_search_index_rows(run_id,ordinal);
+        CREATE INDEX IF NOT EXISTS ticket_search_index_id ON ticket_search_index_rows(run_id,ticket_id);
         CREATE INDEX IF NOT EXISTS ticket_search_index_missing ON ticket_search_index_rows(run_id,embedded,ordinal);
         CREATE VIRTUAL TABLE IF NOT EXISTS ticket_search_index_fts USING fts5(title,category,metadata,
           content='ticket_search_index_rows',content_rowid='row_id',tokenize='unicode61 remove_diacritics 2');
@@ -52,14 +53,17 @@ public sealed partial class TicketLibraryStore
             ("$state", state.State), ("$at", state.UpdatedAt!.Value.ToString("O", CultureInfo.InvariantCulture)),
             ("$json", JsonSerializer.Serialize(state, TicketLibraryRules.Json)), ("$run", state.RunId));
 
-    public Task<TicketSearchIndexState> BeginSearchIndexAsync(string sourceKey, string installation, TicketSearchIndexFilter filter, CancellationToken ct = default)
+    public Task<TicketSearchIndexState> BeginSearchIndexAsync(string sourceKey, string installation, TicketSearchIndexFilter filter,
+        CancellationToken ct = default, string expectedScope = "")
     {
+        // Persist the scope of scheduled jobs even if GLPI is interrupted before the first page.
+        if (expectedScope.Length > 0) CheckSearchIndexIdentity(expectedScope, "Périmètre GLPI", 128);
         CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200); installation = ObjectIdentity.Installation(installation); filter = filter.Normalize();
         return Run(c =>
         {
             var now = DateTimeOffset.UtcNow;
             var state = new TicketSearchIndexState { RunId = Guid.NewGuid().ToString("N"), SourceKey = sourceKey, Installation = installation,
-                Filter = filter, State = "running", StartedAt = now, UpdatedAt = now, Message = "Lecture du tableau GLPI ; les détails seront consultés à la demande." };
+                Scope = expectedScope, Filter = filter, State = "running", StartedAt = now, UpdatedAt = now, Message = "Lecture du tableau GLPI ; les détails seront consultés à la demande." };
             using var tx = c.BeginTransaction();
             // Keep the latest completed generation during a refresh, plus the new resumable generation.
             Execute(c, tx, """
@@ -73,16 +77,48 @@ public sealed partial class TicketLibraryStore
         }, ct);
     }
 
+    private static TicketSearchIndexState LatestSearchIndex(SqliteConnection c, string sourceKey, bool completedOnly = false)
+    {
+        using var command = Command(c, null, "SELECT run_id FROM ticket_search_index_runs WHERE source_key=$source"
+            + (completedOnly ? " AND state='completed'" : "") + " ORDER BY started_at DESC,run_id DESC LIMIT 1", ("$source", sourceKey));
+        return command.ExecuteScalar() is string id ? ReadSearchIndex(c, null, id) : new TicketSearchIndexState { SourceKey = sourceKey };
+    }
+
     public Task<TicketSearchIndexState> ReadSearchIndexStateAsync(string sourceKey, CancellationToken ct = default)
     {
         CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200);
         return Run(c =>
         {
-            using var command = Command(c, null, "SELECT run_id FROM ticket_search_index_runs WHERE source_key=$source ORDER BY started_at DESC,run_id DESC LIMIT 1", ("$source", sourceKey));
-            if (command.ExecuteScalar() is not string id) return new TicketSearchIndexState { SourceKey = sourceKey };
-            return EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, id));
+            var state = LatestSearchIndex(c, sourceKey);
+            return state.RunId.Length == 0 ? state : EnsureSearchIndexVectorModel(c, state);
         }, ct);
     }
+
+    /// <summary>Select one generation for a freshly verified GLPI scope. Never merge rows from different filters or runs.</summary>
+    public Task<TicketSearchIndexState> ReadSearchableIndexAsync(string sourceKey, string expectedScope, CancellationToken ct = default)
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200);
+        CheckSearchIndexIdentity(expectedScope, "Périmètre GLPI", 128);
+        return Run(c =>
+        {
+            var state = LatestSearchIndex(c, sourceKey);
+            if (state.RunId.Length == 0 || state.Scope.Length > 0 && state.Scope != expectedScope)
+                return new TicketSearchIndexState { SourceKey = sourceKey };
+            // A partial refresh must not hide the newest titles. A smaller GLPI total, a changed
+            // scope/filter or an invalidated checkpoint rules out the previous generation.
+            if (state.State is "running" or "paused")
+            {
+                var previous = LatestSearchIndex(c, sourceKey, completedOnly: true);
+                if (previous.Complete && previous.Scope == expectedScope && previous.Installation == state.Installation
+                    && previous.Filter.Normalize() == state.Filter.Normalize() && previous.Indexed > state.Indexed
+                    && (state.Expected is null || state.Expected >= previous.Indexed)
+                    && (state.Pages == 0 || state.FirstPageRows != previous.FirstPageRows || state.FirstPageHash == previous.FirstPageHash))
+                    state = previous;
+            }
+            return state.Scope == expectedScope ? EnsureSearchIndexVectorModel(c, state) : new TicketSearchIndexState { SourceKey = sourceKey };
+        }, ct);
+    }
+
     public Task<TicketSearchIndexState> GetSearchIndexRunAsync(string runId, CancellationToken ct = default) =>
         Run(c => EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, runId)), ct);
 
@@ -102,8 +138,14 @@ public sealed partial class TicketLibraryStore
             || page.Rows.Count != Math.Min(page.PageSize, page.Total - page.Start))
             throw new InvalidDataException("La page de l’index ne correspond pas au total et à la plage GLPI. La limite de capacité est d’un million de titres ; aucun dépassement n’est présenté comme complet.");
         using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
-        if (state.State != "running" || page.Start != state.NextStart || state.Scope.Length > 0 && state.Scope != page.Scope
-            || state.Expected is int total && page.Total < total || state.PageSize > 0 && state.PageSize != page.PageSize)
+        // GLPI may acquire more tickets while verifying its last, short page. Extend that
+        // native page atomically, retaining only an identical prefix of committed tickets.
+        var extend = state.Pages > 0 && state.NextStart == state.Expected && state.NextStart - state.LastStart < state.PageSize;
+        var committed = extend ? state.NextStart - state.LastStart : 0;
+        if (state.State != "running" || page.Start != (extend ? state.LastStart : state.NextStart) || state.Scope.Length > 0 && state.Scope != page.Scope
+            || state.Expected is int total && page.Total < total || state.PageSize > 0 && state.PageSize != page.PageSize
+            || state.Pages > 0 && page.Rows.Count <= committed || committed < 0
+            || extend && (page with { Rows = page.Rows.Take(committed).ToArray() }).Hash != state.LastPageHash)
             throw new InvalidDataException("Le périmètre, le total ou le point de reprise de l’index a changé. Les titres déjà conservés restent disponibles.");
         var previousId = state.LastTicketId.Length > 0 ? ulong.Parse(state.LastTicketId, CultureInfo.InvariantCulture) : 0;
         using var insert = Command(c, tx, """
@@ -112,8 +154,8 @@ public sealed partial class TicketLibraryStore
               EXISTS(SELECT 1 FROM ticket_search_index_vectors WHERE scope=$scope AND ticket_key=$key AND text_hash=$hash AND model=$model))
             """, ("$run", runId), ("$ordinal", 0), ("$key", ""), ("$id", ""), ("$title", ""), ("$category", ""), ("$metadata", ""), ("$hash", ""), ("$seed", ""),
             ("$scope", page.Scope), ("$model", RelaisVectors.Model));
-        var ordinal = page.Start;
-        foreach (var seed in page.Rows)
+        var ordinal = state.NextStart;
+        foreach (var seed in page.Rows.Skip(committed))
         {
             ct.ThrowIfCancellationRequested(); TicketLibraryRules.ValidateSeed(seed);
             if (ObjectIdentity.Installation(seed.Ticket.Url) != state.Installation
@@ -128,11 +170,11 @@ public sealed partial class TicketLibraryStore
             insert.Parameters["$hash"].Value = SearchIndexTextHash(seed); insert.Parameters["$seed"].Value = json; insert.ExecuteNonQuery();
         }
         state = state with { Scope = page.Scope, Expected = page.Total, Indexed = ordinal, NextStart = ordinal, LastStart = page.Start,
-            PageSize = page.PageSize, LastPageHash = page.Hash, FirstPageHash = state.Pages == 0 ? page.Hash : state.FirstPageHash,
-            FirstPageRows = state.Pages == 0 ? page.Rows.Count : state.FirstPageRows,
-            LastTicketId = page.Rows.Count > 0 ? page.Rows[^1].Ticket.Id : state.LastTicketId, Pages = state.Pages + 1,
+            PageSize = page.PageSize, LastPageHash = page.Hash, FirstPageHash = page.Start == 0 ? page.Hash : state.FirstPageHash,
+            FirstPageRows = page.Start == 0 ? page.Rows.Count : state.FirstPageRows,
+            LastTicketId = page.Rows.Count > 0 ? page.Rows[^1].Ticket.Id : state.LastTicketId, Pages = state.Pages + (extend ? 0 : 1),
             Embedded = state.Embedded + checked((int)ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND embedded=1 AND ordinal >= $start",
-                ("$run", runId), ("$start", page.Start))),
+                ("$run", runId), ("$start", state.NextStart))),
             UpdatedAt = DateTimeOffset.UtcNow, Message = $"{ordinal:N0} / {page.Total:N0} titres et lignes du tableau conservés ; aucun détail téléchargé." };
         SaveSearchIndexState(c, tx, state); ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
     }, ct);

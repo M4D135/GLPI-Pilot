@@ -74,18 +74,24 @@ await context.RouteAsync("**/*", async r =>
     }
     if (!uri.AbsolutePath.EndsWith("ticket.php")) { await r.AbortAsync(); return; }
     var fields = new (string,string)[]{("1","Titre"),("2","ID"),("12","Statut"),("3","Priorité"),("15","Date d'ouverture"),("5","Technicien"),("8","Groupe de techniciens"),("7","Catégorie"),("80","Entité")};
+    if (mode == "status-matrix") fields = [.. fields, ("21", "Description")];
     var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
     var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
     var controls = "";
-    string idFilter = "", titleFilter = "";
+    string idFilter = "", titleFilter = "", statusFilter = "notold";
     for(int i=0;i<count;i++)
     {
         var prefix=criteria+i+"]"; var field=Q(i,"field"); var val=Q(i,"value");
         if(field=="") {field="12";val="notold";}
+        if (field == "12")
+        {
+            if (mode == "reset-status" && val == "all") val = "notold";
+            statusFilter = val;
+        }
         var op=Q(i,"searchtype"); if(op=="")op="equals";
         controls+=Select(prefix+"[field]",field,fields);
         if(i>0)controls+=Select(prefix+"[link]",Q(i,"link"),("AND","Et"),("AND NOT","Et pas"));
-        controls+=Select(prefix+"[searchtype]",op,field switch { "1"=>[("contains","contient")], "2"=>[("contains","est")],
+        controls+=Select(prefix+"[searchtype]",op,field switch { "1" or "21"=>[("contains","contient")], "2"=>[("contains","est")],
             "15"=>[("lessthan","avant")], _=>[("equals","est")] });
         controls+=field switch {
             "12"=>Select(prefix+"[value]",val,statuses), "3"=>Select(prefix+"[value]",val,("1","Très basse"),("4","Haute")),
@@ -98,8 +104,21 @@ await context.RouteAsync("**/*", async r =>
     int start=int.Parse(query.GetValueOrDefault("start")??"0");
     if(mode=="wrong-offset"&&start>0)start=0;
     var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();
+    // The displayed native view shows only the active item. Without an explicit
+    // status, a reset also returns just that item, even with text or an ID.
+    if (mode == "status-matrix")
+    {
+        ids = statusFilter switch
+        {
+            "all" => [11,25,36], "old" => [25,36], "5" => [25], "6" => [36], "1" or "notold" => [11],
+            _ => throw new Exception("Unexpected simulated status " + statusFilter)
+        };
+        if (idFilter.Length > 0) ids = ids.Where(id => id.ToString() == idFilter).ToArray();
+        total = ids.Length;
+    }
+    string DisplayedStatus(int id) => mode != "status-matrix" ? "Clos" : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
     var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
-    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>Clos</td></tr>"));
+    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td></tr>"));
     if(mode=="date-ajax"&&filtered&&query.Values.Contains("15"))
         controls+="<script>window.jQuery={active:1};let date=document.querySelector('input[value^=\\\"2025-01-01\\\"]');if(date){let label=date.name;date.removeAttribute('name');setTimeout(()=>{date.name=label;window.jQuery.active=0;},180);}</script>";
     var pager=legacy?"<table class=tab_cadre_pager><tr><td class=b>Affichage de "+(start+1)+" à "+(start+ids.Length)+" sur "+total+"</td><td><select name=glpilist_limit><option value="+size+">"+size+"</option></select></td></tr></table>":"";
@@ -115,6 +134,23 @@ async Task Reject(Func<Task> call,string name) {
         {Console.WriteLine("PASS "+name);scenarios++;return;} throw new Exception("Unexpected acceptance: "+name);
 }
 Task<RelaisLivePage> Search(RelaisLiveQuery q,string? cursor=null)=>service.SearchRelaisLiveAsync(settings,q,cursor,CancellationToken.None);
+void VerifyStatus(RelaisLivePage response, string otherField, string expected, string[] idsExpected)
+{
+    var uri = new Uri(response.SourceUrl);
+    var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(p => p.Key, p => p.Value);
+    var fields = query.Where(p => p.Key.EndsWith("[field]", StringComparison.Ordinal)).ToArray();
+    var field = fields.Single(p => p.Value == "12").Key;
+    var prefix = field[..field.LastIndexOf('[')];
+    Require(calls.Contains(uri.PathAndQuery) && query.GetValueOrDefault("reset") == "reset"
+        && query.GetValueOrDefault("is_deleted") == "0" && query.GetValueOrDefault("as_map") == "0" && query.GetValueOrDefault("browse") == "0"
+        && query.GetValueOrDefault(prefix + "[searchtype]") == "equals" && query.GetValueOrDefault(prefix + "[value]") == expected
+        && fields.Length == 2 && fields.Any(p => p.Value == otherField)
+        && query.GetValueOrDefault("criteria[1][link]") == "AND"
+        && response.Total == idsExpected.Length && response.Rows.Select(hit => hit.Id).SequenceEqual(idsExpected)
+        && Uri.UnescapeDataString(calls.Last()).Contains("criteria[0][value]=notold", StringComparison.Ordinal),
+        "Explicit native status " + expected + " with active-only view restored");
+}
+
 var request=new RelaisLiveQuery(Text:"Imprimante",StatusGroup:"closed",Priority:4,Technician:"Atelier",Group:"Atelier",Entity:"Atelier",Category:"Atelier",DateFrom:"2025-01-01",DateTo:"2025-12-31");
 var first=await Search(request);
 Require(first.Total==180000&&first.Rows.Count==25&&first.Rows[0].Url.EndsWith("id=1")&&first.NextCursor!=""&&calls.Count<14,"Server count and bounded page for 180000 authorized tickets");
@@ -126,6 +162,22 @@ await Reject(()=>Search(request,first.NextCursor),"Consumed cursor rejected");
 await Reject(()=>Search(new(Technician:"Introuvable")),"Unknown dropdown label rejected");
 try{await Search(new(Technician:"Introuvable"));throw new Exception("Unknown dropdown label accepted.");}
 catch(InvalidDataException refused){Require(refused.Message=="Le libellé « Introuvable » demandé pour le technicien est absent ou ambigu dans les choix GLPI autorisés.","The refusal names the filter and the label");}
+mode="status-matrix";
+await page.ReloadAsync();
+Require(await page.Locator("table.search-results tbody tr").CountAsync() == 1, "The original native view shows only one active item");
+VerifyStatus(await Search(new(Text:"Imprimante")), "1", "all", ["11","25","36"]);
+VerifyStatus(await Search(new(Text:"Imprimante", Description:true)), "21", "all", ["11","25","36"]);
+VerifyStatus(await Search(new(TicketId:"36")), "2", "all", ["36"]);
+VerifyStatus(await Search(new(DateTo:"2025-12-31")), "15", "all", ["11","25","36"]);
+VerifyStatus(await Search(new(Text:"Imprimante", StatusGroup:"active")), "1", "notold", ["11"]);
+VerifyStatus(await Search(new(Text:"Imprimante", StatusGroup:"closed")), "1", "old", ["25","36"]);
+VerifyStatus(await Search(new(Text:"Imprimante", StatusCode:5)), "1", "5", ["25"]);
+VerifyStatus(await Search(new(Text:"Imprimante", StatusCode:6)), "1", "6", ["36"]);
+Require(await page.Locator("table.search-results tbody tr").CountAsync() == 1 && page.Url == source,
+    "The assistant does not overwrite the visible native table");
+mode="";await page.ReloadAsync();
+mode="reset-status";await Reject(()=>Search(new(Text:"Imprimante")),"GLPI substituted its active filter for all statuses");mode="";
+await Reject(()=>Search(new(Text:"Imprimante",StatusCode:5)),"A closed row does not satisfy a solved-only filter");
 mode="ignored";await Reject(()=>Search(new(Text:"Imprimante")),"Ignored filter rejected");mode="";
 mode="wrong-id";await Reject(()=>Search(new(TicketId:"42")),"Rows contradicting the native ID rejected");mode="";
 mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change during a search rejected");mode="";
@@ -135,6 +187,8 @@ mode="size25"; var pagedQuery=new RelaisLiveQuery(Text:"Imprimante"); var slice=
 for(int pageNumber=1; pageNumber<=BrowserService.RelaisMaximumPages; pageNumber++)
 {
     int offset=(pageNumber-1)*25;
+    if (!Uri.UnescapeDataString(slice.SourceUrl).Contains("criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=all&criteria[1][link]=AND", StringComparison.Ordinal))
+        throw new Exception("A native page lost the requested all-status filter");
     if(slice.Start!=offset||slice.Rows.Count!=25||slice.Rows[0].Id!=(offset+1).ToString()||slice.Rows[^1].Id!=(offset+25).ToString())
         throw new Exception("Wrong native 25-row pagination slice");
     if (pageNumber<BrowserService.RelaisMaximumPages) slice=await Search(pagedQuery,slice.NextCursor);

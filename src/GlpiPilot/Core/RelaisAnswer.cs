@@ -724,13 +724,15 @@ internal static class RelaisAnswer
         ct.ThrowIfCancellationRequested();
         if (texts.Count == 0) return null;
         if (talk.Vectors is null) { talk.Meaning.Unavailable("BGE n’est pas disponible pour cette demande."); return null; }
+        var input = texts.Select(text => RelaisVectors.Cut(text)).ToArray();
+        if (talk.Meaning.QuestionVector(input) is { } cached) return [cached];
         talk.Meaning.Starting();
         try
         {
-            var made = await talk.Vectors(texts.Select(text => RelaisVectors.Cut(text)).ToArray(), ct).ConfigureAwait(false);
+            var made = await talk.Vectors(input, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (made is null) { talk.Meaning.Unavailable("BGE n’a pas pu calculer le sens des textes.", pending: true); return null; }
-            if (made.Length != texts.Count || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length))
+            if (made.Length != texts.Count || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length || vector.All(value => value == 0)))
             { talk.Meaning.Unavailable("BGE a renvoyé un résultat incomplet ou illisible.", pending: true); return null; }
             talk.Meaning.Prepared(texts.Count);
             return made;
@@ -852,8 +854,15 @@ internal static class RelaisAnswer
         bool Titled(string title) => TicketLibraryResolutionService.RelaisForms(title).Where(word => word.Key.Length >= RelaisThresholds.TitleCharacters || Acronym(word.Value, title))
             .Select(word => Begun(word.Key)).Distinct(StringComparer.Ordinal).Count(said.Contains) >= RelaisThresholds.TitleWords;
         var titled = found.Any(f => f.Closeness >= RelaisThresholds.TitleTells && Titled(f.Title));
-        var left = ranked.Where(s => !asked.Told.Contains(s.Sheet.Key)).ToList();
-        var sheets = left.Take(ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
+        // The operator's own words identify the subject. Neither a model rewrite nor a mention
+        // in a remedy may introduce a second product. Preserve separate, explicitly named issues.
+        var subjects = TicketLibraryResolutionService.RelaisQueryTerms(asked.Message)
+            .Where(term => term.Subject && all.Any(s => s.Topics.Contains(term.Key)))
+            .Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        var left = ranked.Where(s => !asked.Told.Contains(s.Sheet.Key) &&
+            (subjects.Count == 0 || s.Sheet.Topics.Overlaps(subjects))).ToList();
+        var multiple = subjects.Count != 1 || RelaisAttribution.Alternatives.IsMatch(asked.Message);
+        var sheets = left.Take(multiple && ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
             .Where((s, i) => i == 0 ? !(s.Closeness < RelaisThresholds.Sheet) : s.Closeness >= RelaisThresholds.SecondSheet).ToList();
         var sheet = sheets.Count > 0 ? sheets[0].Closeness ?? 0 : 0;
         var ticketSure = precise || titled || ticket >= RelaisThresholds.TicketTells;
@@ -1061,7 +1070,7 @@ internal static class RelaisAnswer
         List<(RelaisSheet Sheet, double? Closeness)>? rankedSheets = null;
         List<RelaisDocumentMatch>? matches = null;
         async Task<List<(RelaisSheet Sheet, double? Closeness)>> SheetsAsync() =>
-            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false);
+            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning, talk.Rank).ConfigureAwait(false);
         async Task<List<RelaisDocumentMatch>> DocumentsAsync() => matches ??= !publicOnly && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, words), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];

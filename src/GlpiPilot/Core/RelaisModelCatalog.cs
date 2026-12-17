@@ -126,7 +126,18 @@ internal static partial class RelaisModelCatalog
         "3093af03b1a635e67b084b1d8c03c5f5e020fd05", "bge-reranker-v2-m3-Q8_0.gguf", "bge-reranker-v2-m3-q8_0.gguf", 635676416,
         "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
         "Relit les souvenirs de conversation déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré.", "", RelaisPromptStyle.Gguf);
-    private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false, UseProxy = true, MaxAutomaticRedirections = 8 }) { Timeout = Timeout.InfiniteTimeSpan };
+    // Resolve the Windows network configuration again on each new installation.
+    // In particular a failed startup on the company network must not pin its
+    // proxy or a pooled connection after the user has left the VPN.
+    private static HttpClient NewDownloadClient()
+    {
+        var handler = new HttpClientHandler { UseCookies = false, UseProxy = true, MaxAutomaticRedirections = 8 };
+        if (OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HTTPS_PROXY"))
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALL_PROXY"))
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_PROXY")))
+            handler.Proxy = WebRequest.GetSystemWebProxy();
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
     // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
     internal static TimeSpan DownloadIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
     private static string ManagedDirectory => Path.Combine(AppPaths.DataRoot, "Relais", "models");
@@ -294,8 +305,12 @@ internal static partial class RelaisModelCatalog
         return new { files, available, required, enough = available >= required };
     }
 
-    internal static Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null) =>
-        InstallFileAsync(packRoot, Get(modelId), StorageDirectory(packRoot, Get(modelId), writing: true), Downloads, ct, received);
+    internal static async Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null)
+    {
+        using var http = NewDownloadClient();
+        var model = Get(modelId);
+        await InstallFileAsync(packRoot, model, StorageDirectory(packRoot, model, writing: true), http, ct, received).ConfigureAwait(false);
+    }
 
     internal static async Task InstallFileAsync(string packRoot, RelaisModelFile model, string directory, HttpClient http, CancellationToken ct, IProgress<long>? received = null)
     {
@@ -406,7 +421,7 @@ internal static partial class RelaisModelCatalog
     {
         var drive = new DriveInfo(Path.GetPathRoot(file.Name)!);
         if (drive.AvailableFreeSpace < model.Bytes - file.Length) throw new IOException("Espace disque insuffisant pour les poids sélectionnés.");
-        var segmented = model.Style == RelaisPromptStyle.Qwen4 && model.Release is null;
+        var segmented = model.Release is null && IsCurrent(model.Id);
         var failures = 0;
         var segments = 0;
         while (file.Length < model.Bytes)
@@ -417,6 +432,7 @@ internal static partial class RelaisModelCatalog
             try
             {
                 await ReceiveRangeAsync(file, model, http, offset, segmented, ct, received).ConfigureAwait(false);
+                failures = 0;
             }
             catch (Exception error) when (segmented && !ct.IsCancellationRequested && failures < 3 &&
                 (error is HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway
