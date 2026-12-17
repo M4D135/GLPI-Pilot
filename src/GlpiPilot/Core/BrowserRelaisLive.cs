@@ -108,10 +108,18 @@ public sealed partial class BrowserService
         if (response is { Status: >= 400 }) throw new InvalidOperationException("GLPI a refusé la lecture ou la ressource est absente.");
     }
 
-    public async Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct)
+    public Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct) =>
+        ReadRelaisPageAsync(settings, query, cursor, false, ct);
+
+    // Read one full native page for ranking, never serialize a thousand tickets into the prompt.
+    // The operator's explicit next-page command can continue at the raw offset in display-size slices.
+    internal Task<RelaisLivePage> SearchRelaisCandidatesAsync(AppSettings settings, RelaisLiveQuery query, CancellationToken ct) =>
+        ReadRelaisPageAsync(settings, query, null, true, ct);
+
+    private async Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct)
     {
         RelaisLivePage page;
-        try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct); }
+        try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
@@ -162,7 +170,7 @@ public sealed partial class BrowserService
         return pairs;
     }
 
-    private async Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct)
+    private async Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct, bool native = false)
     {
         var q = NormalizeLiveQuery(query);
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
@@ -192,7 +200,7 @@ public sealed partial class BrowserService
             var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart));
             searched = true; await LiveGotoAsync(page, url, settings, ct);
             await CheckLiveScopeAsync(page, source, originalScope, ct);
-            var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, RelaisPageRows, ct);
+            var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
             if (next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
             {
                 // A native page may contain e.g. 30 rows while a Relais answer shows 25.

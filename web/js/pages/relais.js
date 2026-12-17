@@ -758,9 +758,13 @@ function liveReceipt(answer) {
         formatNumber(f.total) + ' correspondance(s), ' + formatNumber(f.rows) + ' ligne(s) reçue(s)' + (f.more ? ', autres pages disponibles' : ''));
     }
   }
-  const coverage = env.agent?.titleCoverage;
-  if (coverage) info.push('Index local ' + (coverage.complete ? 'complet pour ses filtres' : 'partiel') + ' · ' +
-    [shortDate(coverage.updatedAt), coverage.status === 'all' ? 'tous statuts' : coverage.status, coverage.entity, coverage.group, coverage.dateFrom, coverage.dateTo].filter(Boolean).join(' · '));
+  if (x.titles) {
+    const t = x.titles;
+    info.push((t.previous ? 'Dernier index complet consulté pendant l’actualisation' : 'Index local consulté') + ' · ' +
+      formatNumber(t.count) + (t.expected > 0 ? ' / ' + formatNumber(t.expected) : '') + ' titres · ' +
+      (statuses[t.status] || 'statuts filtrés') + ' · ' + (t.complete ? 'complet pour ses filtres' : 'partiel') +
+      ' · ' + formatNumber(t.embedded) + ' titres avec vecteur');
+  }
   return el('details', { class: 'assistant-meta' }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
 }
 

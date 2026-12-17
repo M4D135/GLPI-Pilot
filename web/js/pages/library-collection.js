@@ -110,6 +110,17 @@ export async function renderLibraryCollection(ctx) {
       el('div', {}, el('p', { class: 'collection-eyebrow', text: 'BIBLIOTHÈQUE DE TICKETS' }), heading)),
     detail, receipt, resumePreview, actions, launchHint, progress, counters, qualityHost, recovery, next, el('p', { class: 'collection-reassurance', text: 'Pause ou arrêt : les contenus déjà enregistrés restent disponibles.' }));
   const settings = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Rythme et programmation' }), settingsHost);
+  const budget = el('p', { class: 'help', role: 'status' });
+  const largeSettings = controlButton('Régler le grand volume', () => {
+    settings.open = true;
+    const tuning = settingsHost.querySelector('.collection-tuning');
+    if (tuning) tuning.open = true;
+    const choice = settingsHost.querySelector('[data-large-inventory]');
+    choice?.focus({ preventScroll: true });
+    choice?.scrollIntoView?.({ block: 'center' });
+  }, { icon: 'settings' });
+  const volume = el('div', { class: 'notice info', hidden: true }, budget, toolbar(largeSettings));
+  statusCard.insertBefore(volume, actions);
   scope.element.hidden = offline;
   settings.hidden = offline;
   const journal = el('details', { class: 'card collection-disclosure', dataset: { collectionPanel: 'journal' } }, el('summary', { text: 'Journal de la collecte' }), journalHost);
@@ -122,8 +133,11 @@ export async function renderLibraryCollection(ctx) {
   const transfer = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Transférer une bibliothèque préparée' }), transferHost);
   const shell = el('section', { class: 'collection-workspace', 'aria-label': 'Collecte des tickets' },
     el('header', { class: 'collection-header' }, button('Bibliothèque', () => navigate('library'), { icon: 'layers' }), el('h1', { text: 'Collecte des tickets' })),
-    el('p', { class: 'collection-intro', text: 'Préparez l’index des titres pour chercher dans tout GLPI. La collecte des fiches détaillées ci-dessous conserve les contenus dont vous avez besoin hors connexion.' }),
-    searchIndex?.element, errors, modelError, localCard, scope.element, statusCard, journal, retries, settings, transfer);
+    el('p', { class: 'collection-intro', text: 'L’index des titres repère les tickets. La collecte des fiches conserve les contenus et leurs extraits pour la recherche de solutions. Chaque opération a son propre point de reprise.' }),
+    errors, modelError,
+    ...(ctx.params?.focus === 'history'
+      ? [scope.element, statusCard, settings, journal, retries, localCard, searchIndex?.element]
+      : [searchIndex?.element, scope.element, statusCard, settings, journal, retries, localCard]), transfer);
   root.replaceChildren(shell);
   function controlButton(label, handler, options) {
     // The generic button restores its pre-click disabled value; collection state
@@ -168,9 +182,12 @@ export async function renderLibraryCollection(ctx) {
       const session = ctx.state.session, quality = session?.quality;
       const known = n => Number.isSafeInteger(n) ? formatNumber(n) : 'non documenté';
       const limited = quality?.sourceRows > session?.rows && model.maxRows === session?.rows;
+      const savedScope = model.state?.scope?.enabled;
+      const lastScope = report?.mode?.startsWith('retry') ? 'reprise ciblée' : savedScope === true ? 'sélection du relevé'
+        : savedScope === false ? 'historique tous statuts demandé' : 'périmètre non documenté';
       receipt.textContent = [
         session?.loaded ? `Relevé · ${known(quality?.sourceRows)} lignes reçues · ${known(session.rows)} chargées${limited ? ` (limite configurée de ${known(model.maxRows)})` : ''}` : 'Relevé non chargé',
-        report ? `Dernier passage de la bibliothèque · ${known(report.read)} fiches relues · fiches confirmées avec solution indexée dans ce périmètre · ${known(readiness?.withIndexedSolution)} · solutions indexées · ${known(readiness?.indexedSolutions)}` : 'Aucun passage de bibliothèque identifié'
+        report ? `Dernier passage de la bibliothèque · ${lastScope} · ${known(report.processed)} / ${known(report.targeted)} tickets examinés` : 'Aucun passage de bibliothèque identifié'
       ].join(' — ');
     }
     resumePreview.hidden = !resumable || newScope || !model || running;
@@ -191,7 +208,8 @@ export async function renderLibraryCollection(ctx) {
           + ' · Entités du relevé chargé · ' + entities(inventory.currentEntities) }) : document.createDocumentFragment(),
         el('p', { text: targeted
           ? `Sélection enregistrée · ${scope.fields?.map(f => f.column + " (" + (f.values || []).join(", ") + ")").join(', ') || 'aucune colonne filtrée'} · ${scope.fromDate || 'début libre'} → ${scope.toDate || 'fin libre'} · ${formatNumber(remaining)} références dans ${formatNumber(Math.ceil(remaining / size))} lot(s) restant(s). Les modifications du brouillon restent à part.`
-          : 'Historique complet. L’index sera revalidé avant la reprise des fiches.' }),
+          : model.state?.scope?.enabled ? 'Sélection enregistrée. Le nombre de fiches restantes sera vérifié à la reprise.'
+          : 'Historique tous statuts. La reprise vérifie à nouveau la liste GLPI et conserve les contenus valides.' }),
         el('p', { text: `Dernier passage validé sur cette source · ${formatDate(model.state?.lastSuccess)} · dernière vérification du lot · ${formatDate(inventory?.verifiedAt)}` }));
     }
     const completedHeld = state === 'attention' && report?.status === 'completed';
@@ -214,6 +232,16 @@ export async function renderLibraryCollection(ctx) {
       coverage: running || resumable && !newScope ? liveCoverage || storedCoverage || null : null,
       preflight: (running || resumable && !newScope) && activity.sessionId ? activity.preflight : null,
       coverageVerifiedAt: liveCoverage ? activity.coverageVerifiedAt : storedCoverage ? model?.inventory?.verifiedAt : null });
+    volume.hidden = offline || running || !model;
+    largeSettings.disabled = pending || volume.hidden;
+    if (!volume.hidden) {
+      const options = model.state?.options, total = scope.globalTotal();
+      budget.textContent = [
+        `Budget enregistré pour les fiches · ${formatNumber(options.maximumMinutes)} min par passage · délai minimal de ${formatNumber(options.delayMilliseconds)} ms.`,
+        settingsDirty ? 'Modifications en attente. Enregistrez le rythme pour les appliquer.' : '',
+        total > 1000 || ctx.params?.fullHistory ? 'Le budget couvre aussi les contrôles de la liste au début et à la fin. Pour un grand inventaire, vous pouvez choisir jusqu’à 1 440 min (24 h), puis reprendre si nécessaire.' : ''
+      ].filter(Boolean).join(' ');
+    }
     start.disabled = offline || pending || running || !model || !scope.ready();
     verifyDescriptions.hidden = start.hidden || !scope.verifyDescriptions(); verifyDescriptions.disabled = start.disabled;
     prepare.disabled = pending || running;
@@ -268,6 +296,9 @@ export async function renderLibraryCollection(ctx) {
         el('p', { class: 'collection-readiness-count', text: `${count(readiness.eligibleTickets)} / ${count(readiness.tickets)} fiches` }),
         el('div', { class: 'collection-scope-metrics' }, ...[['incomplete', 'Contenu incomplet'], ['missingContent', 'Sans contenu'], ['unconfirmed', 'Version non confirmée'], ['conflicts', 'Avec conflit']]
           .map(([key, label]) => el('div', { class: 'collection-scope-metric' }, el('strong', { text: count(readiness[key]) }), el('span', { text: label })))),
+        el('div', { class: 'collection-scope-metrics' }, ...[['withIndexedSolution', 'Fiches confirmées avec solution indexée'], ['indexedSolutions', 'Solutions indexées']]
+          .map(([key, label]) => el('div', { class: 'collection-scope-metric' }, el('strong', { text: count(readiness[key]) }), el('span', { text: label })))),
+        el('p', { class: 'help', text: 'Ces compteurs portent sur les fiches résolues ou closes, complètes et confirmées du passage. Une solution peut fournir plusieurs extraits. Les vecteurs de titres sont comptés séparément.' }),
         el('p', { class: 'help', text: 'Ce bilan vérifie les fiches actuellement conservées selon le contrat de données GLPI-Pilot. Relais vérifie ensuite l’admissibilité de chaque fragment. Les motifs ci-dessus peuvent se recouper.' }));
       qualityHost.append(readyHost);
     }
@@ -397,12 +428,10 @@ export async function renderLibraryCollection(ctx) {
     const form = el('form', { class: 'collection-settings-form' });
     const numbers = {};
     const allTabs = input('', { type: 'checkbox', checked: !!options.allTicketTabs });
-    const large = input('', { type: 'checkbox', checked: !!options.largeInventory });
+    const large = input('', { type: 'checkbox', checked: !!options.largeInventory, 'data-large-inventory': 'true' });
     large.addEventListener('change', () => {
-      Object.assign(numbers.delayMilliseconds, { min: large.checked ? 100 : 1000, value: large.checked ? 150 : 3000 });
-      numbers.batchSize.value = large.checked ? 500 : 25;
-      numbers.batchPauseSeconds.value = large.checked ? 0 : 30;
-      numbers.maximumMinutes.value = large.checked ? 1440 : 60;
+      numbers.delayMilliseconds.min = large.checked ? 100 : 1000;
+      tuning.open = true;
       settingsDirty = true;
     });
     const numeric = (key, title, min, max, help) => {
@@ -417,7 +446,12 @@ export async function renderLibraryCollection(ctx) {
         field('Début du créneau automatique', from), field('Fin du créneau automatique', to), field('Fuseau du créneau automatique', zone, 'Ce fuseau règle la programmation. Le fuseau et le format des dates affichées dans GLPI se règlent dans la bibliothèque.')));
     form.append(el('p', { text: 'Désignez un seul poste collecteur par périmètre. Les autres postes peuvent importer la bibliothèque et synchroniser le partage sans solliciter GLPI. Ces réglages ne changent pas la fréquence du partage entre postes.' }),
       field('Tous les onglets des tickets', allTabs, 'En collecte globale, inclure aussi les coûts, statistiques, relations, articles liés et la vue Tous. Une reprise conserve le choix du passage initial.'),
-      field('Grand volume · jusqu’à un million de tickets', large, 'Pour une première aspiration de 180 000 tickets. Le profil propose 150 ms entre navigations, sans pause de lot, avec un budget de 24 h par passage. Vous pouvez ajuster ces valeurs.'),
+      field('Grand volume · jusqu’à un million de tickets', large, 'Le budget et les délais restent modifiables. Vérifiez les valeurs puis choisissez « Enregistrer le rythme ». Aucune collecte ne démarre ici.'),
+      toolbar(button('Préparer le grand volume sur 1 440 min (24 h)', () => {
+        large.checked = true; numbers.maximumMinutes.value = '1440';
+        large.dispatchEvent(new Event('change'));
+        numbers.maximumMinutes.focus(); paint();
+      }, { title: 'Conserver les délais et les pauses actuels. Ce budget s’appliquera après enregistrement.' })),
       field('Ce poste effectue les mises à jour automatiques', automatic, canSchedule
         ? 'La programmation utilise le dernier périmètre lancé. Modifier les filtres de l’aperçu ne change pas ce périmètre.'
         : 'Lancer une première collecte ciblée pour enregistrer son périmètre avant de programmer les suivantes.'),
@@ -438,7 +472,7 @@ export async function renderLibraryCollection(ctx) {
       estimate.textContent = scope.estimate({ ...options, ...Object.fromEntries(Object.entries(numbers).map(([key, control]) => [key, Number(control.value)])), allTicketTabs: allTabs.checked });
     };
     form.append(el('p', { class: 'help', text: 'Les pauses augmentent après deux lectures lentes ou une erreur, puis diminuent progressivement sans réduire le délai choisi.' }), estimate);
-    form.addEventListener('input', () => { settingsDirty = true; refreshEstimate(); });
+    form.addEventListener('input', () => { const changed = !settingsDirty; settingsDirty = true; refreshEstimate(); if (changed) paint(); });
     large.addEventListener('change', refreshEstimate);
     form.addEventListener('submit', event => event.preventDefault()); settingsHost.replaceChildren(form);
   }

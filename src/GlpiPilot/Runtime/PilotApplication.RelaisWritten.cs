@@ -228,6 +228,7 @@ public sealed partial class PilotApplication
                 && !RelaisMessage.Distinctive(term).Any(t => t.Subject)).Select(term => term[..^1]))
                 .Distinct(StringComparer.Ordinal).Take(RelaisTitleSearches).ToArray();
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
+            var indexed = new HashSet<string>(StringComparer.Ordinal);
             var requested = RelaisAttribution.ReferencedIds(turn.ScopedQuestion);
             foreach (var id in requested.Where(id => pieces.All(p => p.Source.TicketId != id)).Take(RelaisThresholds.Tickets))
                 await Try(async () =>
@@ -240,7 +241,11 @@ public sealed partial class PilotApplication
             async Task AddIndexAsync()
             {
                 foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct))
-                    if (!Known(hit.Key)) hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
+                {
+                    if (Known(hit.Key)) continue;
+                    indexed.Add(hit.Seed.Ticket.Id);
+                    hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
+                }
             }
             if (!onlyRequested && !liveFirst) await Try(AddIndexAsync);
             bool UsefulTitle(RelaisLiveHit hit) => TicketLibraryResolutionService.RelaisContentWords(hit.Title)
@@ -252,7 +257,7 @@ public sealed partial class PilotApplication
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
-                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
+                    var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     chat.ResumeScope = page.Scope; chat.PagesRead++;
@@ -262,7 +267,7 @@ public sealed partial class PilotApplication
                     {
                         if (Known(RelaisTicketKey(hit.Id, hit.Url))) continue;
                         hits.TryAdd(hit.Id, hit);
-                        if (query.StatusGroup == "closed") historical.Add(hit.Id);
+                        if (query.StatusGroup == "closed" || LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6) historical.Add(hit.Id);
                     }
                 });
                 return more;
@@ -284,7 +289,7 @@ public sealed partial class PilotApplication
                 {
                     turn.Trace("search", "Recherche dans les descriptions GLPI · " + terms[0]);
                     var query = new RelaisLiveQuery(terms[0], Description: true);
-                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
+                    var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10); chat.ResumeScope = page.Scope; chat.PagesRead++;
                     if (page.NextCursor.Length > 0) chat.ResumePage = (query, page);
@@ -293,14 +298,17 @@ public sealed partial class PilotApplication
                 });
                 if (!described) turn.Trace("search", "Descriptions non vérifiées sur ce portail. Recherche limitée aux titres.");
             }
-            // The local index can contain enough hits to fill the whole budget before a single live request.
-            if (!onlyRequested && liveFirst && hits.Count < 12) await Try(AddIndexAsync);
+            // The complete title index can cover years beyond the first native results.
+            // These are only leads. Each retained ticket must be opened again in the current scope.
+            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted) await Try(AddIndexAsync);
             foreach (var source in cited.Where(p => !p.Unranked && !Known(p.Key)).Select(p => p.Source))
                 hits.TryAdd(source.TicketId, new(source.TicketId, TitleOf(source), "", source.Url));
             if (hits.Count == 0) return;
             // The titles closest to the question by their words, and by their meaning where that is possible.
             var named = hits.Values.Select(hit => (hit.Id, Words: TicketLibraryResolutionService.RelaisContentWords(hit.Title).Count(words.Contains)))
-                .OrderByDescending(x => x.Words).ThenByDescending(x => historical.Contains(x.Id)).Select(x => x.Id).Take(40).ToArray();
+                .OrderByDescending(x => x.Words).ThenByDescending(x => historical.Contains(x.Id))
+                .ThenByDescending(x => indexed.Contains(x.Id)).Select(x => x.Id).ToArray();
+            named = named.Take(32).Union(named.Where(indexed.Contains).Take(8)).Union(named).Take(40).ToArray();
             var vectors = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, named.Select(id => hits[id].Title).ToArray(), ct);
             var ranking = RelaisSearch.Fuse(named, vectors is null ? [] :
                 named.Select((id, i) => (Id: id, Score: RelaisVectors.Cosine(turn.Vector, vectors[i]))).OrderByDescending(x => x.Score).Select(x => x.Id).ToArray(),
@@ -310,7 +318,8 @@ public sealed partial class PilotApplication
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
             var candidates = requested.Where(hits.ContainsKey)
-                .Union(ranking.Where(historical.Contains).Take(2)).Union(ranking).Take(12).ToArray();
+                .Union(ranking.Take(1)).Union(ranking.Where(historical.Contains).Take(2))
+                .Union(ranking.Where(indexed.Contains).Take(1)).Union(ranking).Take(12).ToArray();
             RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
             chat.PendingReads.Clear();
             chat.PendingReads.AddRange(candidates.Where(id => !chat.CompletedReads.Contains(id)));

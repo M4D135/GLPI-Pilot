@@ -9,16 +9,20 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct)
     {
         if (turn.User || string.IsNullOrWhiteSpace(words)) return [];
-        var index = await TicketLibrary.ReadSearchIndexStateAsync(TicketSearchIndexSourceKey(), ct).ConfigureAwait(false);
-        if (index.RunId.Length == 0 || index.Indexed == 0 || index.Installation != turn.Chat.Installation) return [];
+        var source = TicketSearchIndexSourceKey();
+        var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
+        if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return [];
         var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct).ConfigureAwait(false);
-        if (index.Scope != scope)
+        var index = await TicketLibrary.ReadSearchableIndexAsync(source, scope, ct).ConfigureAwait(false);
+        if (index.RunId.Length == 0 || index.Indexed == 0 || index.Scope != scope || index.Installation != turn.Chat.Installation)
         {
-            turn.Trace("index", "L’index local appartient à un autre périmètre GLPI. Recherche dans la session actuelle.");
+            turn.Trace("index", "Aucun index de titres utilisable pour cette session. Recherche directe dans GLPI.");
             return [];
         }
         var lexical = await TicketLibrary.SearchTicketIndexAsync(index.RunId, scope, words, 40, ct: ct).ConfigureAwait(false);
         var semantic = turn.Vector is null ? [] : (await TicketLibrary.SearchTicketIndexMeaningAsync(index.RunId, scope, turn.Vector, 40, ct).ConfigureAwait(false)).Items;
+        RelaisTurnFacts.Current?.TitleInventory(index.Indexed, index.Expected, index.Embedded, index.Complete,
+            index.Filter.Status, index.RunId != current.RunId);
         var byKey = lexical.Items.Concat(semantic).DistinctBy(hit => hit.Key).ToDictionary(hit => hit.Key, StringComparer.Ordinal);
         var ranking = RelaisSearch.Fuse(lexical.Items.Select(hit => hit.Key).ToArray(), semantic.Select(hit => hit.Key).ToArray(), []);
         if (semantic.Count > 0) turn.Talk.Meaning.Tickets(semantic.Select(hit => hit.Key));
@@ -61,7 +65,7 @@ public sealed partial class PilotApplication
                 {
                     var query = new RelaisLiveQuery(term, StatusCode: search.StatusCode, StatusGroup: search.StatusGroup);
                     trace("search", "Recherche d’incidents GLPI · " + DescribeRelaisQuery(query));
-                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
+                    var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
                     BindRelaisScope(chat, page.Scope);
                     foreach (var hit in page.Rows) direct.TryAdd(hit.Id, hit);
                 }

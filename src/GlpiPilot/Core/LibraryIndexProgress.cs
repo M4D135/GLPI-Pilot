@@ -3,6 +3,8 @@ namespace GlpiPilot.Core;
 /// <summary>Safe index diagnostics: phase codes and application messages only, never page content or URLs.</summary>
 public sealed record LibraryIndexProgress(string Phase, string Category, string Message)
 {
+    // Only completed native page navigations contribute to this estimate.
+    internal double? RemainingMinutes { get; init; }
     public string PhaseLabel => LabelFor(Phase);
     internal static string LabelFor(string phase) => phase switch
     {
@@ -40,13 +42,16 @@ internal sealed class LibraryIndexDisplay(TimeProvider? time = null)
         var left = (int)Math.Ceiling((double)Math.Max(0, total - rows) / limit);
         _estimatedPages = pages + left;
         _remaining = "";
+        double? estimate = null;
         if (pages >= 3 && left > 0)
         {
             var minutes = _clock.GetElapsedTime(_firstPageAt).TotalMinutes * left / (pages - 1);
+            estimate = minutes;
             if (minutes >= 1) _remaining = $" · environ {Math.Ceiling(minutes):N0} min restantes";
         }
         var scope = targeted ? "Sélection" : "Tous statuts";
-        return new("page", "page-read", $"{scope} · page {pages:N0}/{_estimatedPages:N0} lue · {rows:N0}/{total:N0} tickets lus{_remaining}");
+        return new("page", "page-read", $"{scope} · page {pages:N0}/{_estimatedPages:N0} lue · {rows:N0}/{total:N0} tickets lus{_remaining}")
+            { RemainingMinutes = estimate };
     }
 
     public (LibraryIndexProgress Notice, bool Record) Present(LibraryIndexProgress notice, int pages, int rows, int? total)

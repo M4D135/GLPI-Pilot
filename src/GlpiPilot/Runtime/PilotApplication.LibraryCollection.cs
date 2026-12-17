@@ -224,6 +224,7 @@ public sealed partial class PilotApplication
                 throw new InvalidOperationException("Ce passage ciblé est déjà terminé. Utilisez « Reprendre les erreurs » pour les fiches à vérifier, ou prévisualisez un nouveau passage. Les lots terminés ne sont pas revalidés en rouvrant leur ancien journal.");
         }
         using var controlled = CancellationTokenSource.CreateLinkedTokenSource(requestCancellation);
+        var budgetClock = System.Diagnostics.Stopwatch.StartNew();
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(state.Options.MaximumMinutes));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(controlled.Token, budget.Token);
         var ct = linked.Token; var session = Guid.NewGuid().ToString("N");
@@ -300,18 +301,37 @@ public sealed partial class PilotApplication
                 LibraryProgress("Lecture de l’index de tous les statuts dans les entités accessibles…");
                 // The index can span many GLPI pages before the first ticket is examined: show its progress instead of a frozen zero.
                 var indexPhase = mode == "resume" ? "Revalidation de l’index" : "Lecture de l’index accessible";
+                var warned = false;
+                void CheckIndexBudget(LibraryIndexProgress p, bool finalPass)
+                {
+                    if (warned || p.RemainingMinutes is not double estimate) return;
+                    var remaining = Math.Max(0, state.Options.MaximumMinutes - budgetClock.Elapsed.TotalMinutes);
+                    if (estimate <= remaining) return;
+                    warned = true;
+                    var advice = state.Options.MaximumMinutes < 1440
+                        ? "Le mode « Grand volume » propose jusqu’à 1 440 min par passage."
+                        : "Les contenus déjà enregistrés restent disponibles.";
+                    CollectionDiagnostic(journal, finalPass ? "verification" : "index", finalPass ? "Confirmation finale" : indexPhase,
+                        "index-budget", $"À ce rythme, environ {Math.Ceiling(estimate):N0} min restent pour cette lecture de l’index. " +
+                        $"Le budget restant est de {Math.Ceiling(remaining):N0} min. {advice} Une reprise relit l’index depuis la première page.",
+                        "warning", changePhase: false);
+                }
                 var indexProgress = new InlineProgress<ExtractionProgress>(p =>
                 {
-                    var message = p.Pages > 0 ? $"{indexPhase} · page {p.Pages:N0} · {p.Rows:N0}{(p.Expected is int expected ? $" / {expected:N0}" : "")} ticket(s) indexé(s)" : indexPhase;
+                    // Preserve the actual page, total, elapsed wait and ETA supplied by the native reader.
+                    var message = p.Message.Length > 0 ? indexPhase + " · " + p.Message : indexPhase;
                     CollectionProgress(s => s with { Phase = message, PhaseCode = "index" });
                 });
                 void IndexDiagnostic(LibraryIndexProgress p)
                 {
                     if (p.Category == "page-read")
+                    {
                         CollectionDiagnostic(journal, "index", indexPhase, "index-page", p.Message, changePhase: false);
+                        CheckIndexBudget(p, finalPass: false);
+                    }
                     else
                         CollectionDiagnostic(journal, p.Phase, p.PhaseLabel, p.Category, p.Message,
-                            p.Category == "restore-unconfirmed" ? "warning" : "info");
+                            p.Category == "restore-unconfirmed" ? "warning" : "info", changePhase: p.Phase != "page");
                 }
                 var index = await Browser.ReadTicketLibraryIndexAsync(settings, indexProgress, ct, preferences.SourceDateOrder, IndexDiagnostic).ConfigureAwait(false);
                 index.RequireFullInventory();
@@ -389,9 +409,19 @@ public sealed partial class PilotApplication
                 {
                     CollectionProgress(s => s with { Phase = "Confirmation finale des dates et du périmètre" });
                     CollectionDiagnostic(journal, "verification", "Confirmation finale", "verification-start", "Relecture de l’index pour confirmer les dates, les contenus et le périmètre.");
-                    var final = await Browser.ReadTicketLibraryIndexAsync(settings, Progress(), ct, preferences.SourceDateOrder,
-                        p => CollectionDiagnostic(journal, "verification-" + p.Phase, "Confirmation finale · " + p.PhaseLabel, p.Category, p.Message,
-                            p.Category == "restore-unconfirmed" ? "warning" : "info")).ConfigureAwait(false);
+                    warned = false;
+                    var verificationProgress = Progress();
+                    var finalProgress = new InlineProgress<ExtractionProgress>(p =>
+                    {
+                        verificationProgress.Report(p);
+                        CollectionProgress(s => s with { Phase = "Confirmation finale · " + p.Message, PhaseCode = "verification" });
+                    });
+                    var final = await Browser.ReadTicketLibraryIndexAsync(settings, finalProgress, ct, preferences.SourceDateOrder, p =>
+                    {
+                        CollectionDiagnostic(journal, "verification-" + p.Phase, "Confirmation finale · " + p.PhaseLabel, p.Category, p.Message,
+                            p.Category == "restore-unconfirmed" ? "warning" : "info", changePhase: p.Phase != "page");
+                        CheckIndexBudget(p, finalPass: true);
+                    }).ConfigureAwait(false);
                     final.RequireFullInventory();
                     if (ObjectIdentity.Installation(final.SourceUrl) != context.Installation || final.ScopeFingerprint != index.ScopeFingerprint)
                         throw new GlpiLibraryIndexException("all-status", "index-scope", "Le profil ou le périmètre d’entités a changé lors de la confirmation finale. Les contenus reçus restent conservés.");
@@ -437,7 +467,9 @@ public sealed partial class PilotApplication
             string intent; lock (_collectionGate) intent = _collectionIntent;
             outcome = intent == "stop" ? "stopped" : intent is "pause" or "sleep" ? "paused" : budget.IsCancellationRequested && !requestCancellation.IsCancellationRequested ? "budget" : "interrupted";
             limits.Add(intent == "sleep" ? SleepPaused
-                : outcome == "budget" ? "Budget de temps atteint ; contenus conservés. La reprise revalide l’index sans réaspirer les contenus inchangés." : "Collecte suspendue ; les contenus enregistrés et le journal sont conservés.");
+                : outcome == "budget" && plan is null ? "Budget atteint. Les fiches enregistrées sont conservées. La reprise relit l’index depuis la première page. Vérifiez le budget du passage dans les réglages de collecte."
+                : outcome == "budget" ? "Budget atteint. Les fiches et les lots terminés sont conservés pour la reprise."
+                : "Collecte suspendue. Les contenus enregistrés et le journal sont conservés.");
             CollectionDiagnostic(journal, "interrupted", "Collecte suspendue", "collection-" + outcome, limits[^1], "warning");
             CollectionProgress(s => s with { Message = limits[^1], ErrorCode = "collection-" + outcome });
         }

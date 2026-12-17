@@ -272,10 +272,12 @@ public sealed partial class PilotApplication
                 globalMessage = before + $"Après réinitialisation : {globalTotal:N0} tickets tous statuts, hors corbeille, dans les entités actives.";
                 limit = BrowserService.GlobalCountLimit(globalSettings, globalTotal.Value);
                 if (limit is not null) warnings.Add(limit);
-                if (index.InitialPageSize is int size && (long)size * globalSettings.MaxPages < globalTotal.Value)
+                if (index.InitialPageSize is int size && size > 0 && globalTotal.Value > size)
                 {
-                    var pages = (globalTotal.Value + size - 1) / size;
-                    warnings.Add($"GLPI affiche {size:N0} lignes par page. Si cette taille est conservée, il faudra {pages:N0} pages. Le réglage « Pages maximales » est de {globalSettings.MaxPages:N0}.");
+                    var pages = (globalTotal.Value - 1) / size + 1;
+                    globalMessage += $" À {size:N0} lignes par page, comptez {pages:N0} pages pour l’index, puis autant pour sa confirmation après la lecture des fiches.";
+                    if (pages > globalSettings.MaxPages)
+                        warnings.Add($"La limite de {globalSettings.MaxPages:N0} pages ne couvre pas cet inventaire.");
                 }
                 warnings.AddRange(index.Limitations);
             }

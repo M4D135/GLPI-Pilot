@@ -19,6 +19,16 @@ Le MasterPack rassemble les modèles de conversation complets et reconnus, y com
 
 L’export vérifie les empreintes des fichiers de l’inventaire et des poids pendant la copie. Il crée un nouveau dossier et produit `models/SHA256SUMS.txt`. Il conserve uniquement l’identifiant du modèle choisi comme préférence initiale. Il laisse les comptes, historiques, tickets, documents, caches, sessions de navigateur et données KBZA sur le poste de préparation. Les téléchargements partiels ne sont pas inclus. Chaque destinataire prépare sa propre mémoire KBZA. Conservez les licences jointes et limitez la diffusion aux destinataires autorisés.
 
+## Faire entrer l’historique dans la recherche
+
+Dans **Données › Tous les tickets GLPI**, commencez par **Indexer et rechercher les titres** puis **Indexer tous les titres**. Ce passage lit les pages de la liste complète autorisée, hors corbeille. Il enregistre les titres et leurs métadonnées. L’indicateur de progression permet de distinguer les pages acquises, les titres et les vecteurs BGE. Si le passage est interrompu, utilisez la reprise du même périmètre.
+
+Pour les descriptions et les solutions, utilisez **Préparer la collecte pour Relais** et vérifiez que le périmètre choisi est l’historique complet. Pour une première collecte longue, examinez le mode **Grand volume** et le budget de temps avant de confirmer. Laissez se terminer l’indexation des titres avant de lancer une autre collecte. La lecture des fiches s’effectue par lots et peut nécessiter plusieurs passages. Un titre indexé ne suffit pas pour confirmer une solution.
+
+**Actualiser tout l’historique** charge le tableau d’analyse. L’actualisation de la recherche affichée, qui peut ne contenir que les tickets actifs, reste indépendante.
+
+La recherche technique cible GLPI par mots ou par numéro. Elle peut classer jusqu’à 1 000 titres par page native et compléter sa sélection avec l’index local des titres. Les lignes présentées par le chat restent limitées pour la lecture. Le nombre de résultats du serveur ne signifie pas que toutes les fiches ont été lues. L’assistant vérifie les passages retenus dans le contexte de la session en direct. Les restrictions du profil Utilisateur restent en vigueur.
+
 ## Assistant
 
 - En direct, la recherche technique demande tous les statuts à GLPI, sauf filtre explicite. Pour une panne, si la première page de titres est pleine et qu’il existe une suite, une recherche ciblée peut aussi privilégier les résolus et les clos. Le bilan affiche le périmètre et les résultats de chaque filtre. Les nombres ne s’additionnent pas car un même ticket peut ressortir plusieurs fois. Les droits, les entités autorisées et les limites de lecture restent appliqués.

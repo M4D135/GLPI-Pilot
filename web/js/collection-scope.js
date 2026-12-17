@@ -292,7 +292,7 @@ export function createCollectionScope({ preview: requestPreview, queues: request
       : catalog || shown ? `${formatNumber(count)} tickets dans le relevé${observedAt ? ` · relevé du ${formatDate(observedAt)}` : ' · date du relevé non disponible'}${installation ? ` · ${installation}` : ''}`
         : locked ? 'Le périmètre est conservé avec le passage en cours.' : !initialized ? 'Chargement du périmètre…' : 'Aucun relevé de tickets disponible pour préparer la collecte.';
     const complete = shown?.complete ?? catalog?.inventoryComplete;
-    sourceNote.textContent = !draft.enabled ? 'GLPI-Pilot demande tous les statuts à GLPI, y compris les tickets résolus et clos, dans les entités accessibles au compte et hors corbeille.'
+    sourceNote.textContent = !draft.enabled ? 'GLPI-Pilot demande tous les statuts et toutes les dates, y compris les tickets résolus et clos, dans les entités actives autorisées et hors corbeille. La prévisualisation lit le compteur GLPI. « Mettre à jour » démarre la collecte des fiches.'
       : catalog || shown ? `${complete === false ? 'Relevé partiel : le taux porte seulement sur les tickets connus. ' : complete !== true ? 'Complétude du relevé non confirmée. ' : ''}La sélection porte uniquement sur les tickets de ce relevé, qui peut provenir d’une recherche GLPI filtrée. Les changements GLPI plus récents nécessitent son actualisation.` : '';
   }
   function draw() {
@@ -446,6 +446,7 @@ export function createCollectionScope({ preview: requestPreview, queues: request
     },
     invalidatePreview() { if (disposed) return; invalidate(); previewStatus.textContent = 'Prévisualiser à nouveau ce périmètre avant de relancer la collecte.'; },
     ready,
+    globalTotal() { return !draft.enabled && !dirty && !previewRequest && Number.isSafeInteger(preview?.globalTotal) ? preview.globalTotal : null; },
     estimate(options) { return !locked && !dirty ? durationEstimate(data, preview, options) : ''; },
     verifyDescriptions() { return ready() && draft.enabled && draft.ticketIds.length > 0 && descriptionSelection === scopeKey(draft); },
     args() { return ready() ? { scope: clone(draft), previewToken: preview.previewToken, confirmedGlobal: !draft.enabled } : null; },

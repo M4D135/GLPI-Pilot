@@ -153,6 +153,11 @@ internal sealed class RelaisTurnFacts : IDisposable
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
     // Counts describe independent server filters. Never add their totals or expose search text.
+    private object? _titles;
+    internal void TitleInventory(int count, int? expected, int embedded, bool complete, string status, bool previous)
+    {
+        lock (_read) _titles = new { count, expected, embedded, complete, status, previous };
+    }
     private readonly List<object> _filters = [];
     private int _queries, _empty, _checks, _memoryRanked, _sourcesRanked;
     private long? _firstRead;
@@ -256,7 +261,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     internal object Summary()
     {
-        lock (_read) return new { searches = _queries, filters = _filters.ToArray(), empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
+        lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }

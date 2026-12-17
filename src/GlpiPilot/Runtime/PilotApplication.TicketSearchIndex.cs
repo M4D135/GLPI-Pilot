@@ -15,7 +15,7 @@ public sealed partial class PilotApplication
     private bool TicketSearchIndexWorking { get { lock (_ticketSearchIndexGate) return _ticketSearchIndexJob is { } job && !job.Completion.IsCompleted; } }
 
     private sealed class TicketSearchIndexJob(CancellationToken lifetime, TicketLibraryStore store, AppSettings settings,
-        LibraryPreferences preferences, TicketSearchIndexState state, string expectedScope, bool vectorsOnly)
+        LibraryPreferences preferences, TicketSearchIndexState state, bool vectorsOnly)
     {
         internal CancellationTokenSource Cancellation { get; } = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         internal Task Completion = Task.CompletedTask;
@@ -23,7 +23,6 @@ public sealed partial class PilotApplication
         internal AppSettings Settings { get; } = settings;
         internal LibraryPreferences Preferences { get; } = preferences;
         internal TicketSearchIndexState Checkpoint = state;
-        internal string ExpectedScope { get; } = expectedScope;
         internal bool VectorsOnly { get; } = vectorsOnly;
         internal string WorkState = "working", Phase = vectorsOnly ? "embedding" : "index", Message = "Préparation de l’index de recherche.";
         internal int Requests;
@@ -95,22 +94,36 @@ public sealed partial class PilotApplication
         Register("library.index.search", async (args, ct) =>
         {
             RequireTicketSearchIndex();
-            using var paused = await PauseTicketSearchIndexAsync(ct);
-            var state = await TicketLibrary.ReadSearchIndexStateAsync(TicketSearchIndexSourceKey(), ct);
-            if (state.RunId.Length == 0 || state.Scope.Length == 0) return new TicketSearchIndexResults(state, 0, []);
-            var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct);
-            return await TicketLibrary.SearchTicketIndexAsync(state.RunId, scope, Text(args, "text", 2000), Number(args, "limit", 30, 1, 100),
+            return await SearchCurrentTicketIndexAsync(Text(args, "text", 2000), Number(args, "limit", 30, 1, 100),
                 Number(args, "offset", 0, 0, TicketLibraryStore.CaptureTicketLimit), ct);
         });
         Register("library.index.open", async (args, ct) =>
         {
-            RequireTicketSearchIndex(); using var paused = await PauseTicketSearchIndexAsync(ct);
-            var state = await TicketLibrary.ReadSearchIndexStateAsync(TicketSearchIndexSourceKey(), ct);
-            var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct);
-            var found = await TicketLibrary.SearchTicketIndexAsync(state.RunId, scope, TicketReferenceResolver.NormalizeId(Text(args, "id", 20)), 1, ct: ct);
+            RequireTicketSearchIndex();
+            var found = await SearchCurrentTicketIndexAsync(TicketReferenceResolver.NormalizeId(Text(args, "id", 20)), 1, 0, ct);
             if (found.Items.Count != 1) throw new InvalidOperationException("Ce ticket ne figure plus dans l’index de ce périmètre.");
             await Host.OpenExternalAsync(found.Items[0].Seed.Ticket.Url); return new { opened = true };
         });
+    }
+
+    private async Task<TicketSearchIndexResults> SearchCurrentTicketIndexAsync(string text, int limit, int offset, CancellationToken ct)
+    {
+        using var paused = await PauseTicketSearchIndexAsync(ct);
+        var source = TicketSearchIndexSourceKey();
+        var store = TicketLibrary;
+        var current = await store.ReadSearchIndexStateAsync(source, ct);
+        if (current.RunId.Length == 0) return new(current, 0, []);
+        var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct);
+        var index = await store.ReadSearchableIndexAsync(source, scope, ct);
+        RequireTicketSearchIndex();
+        if (index.RunId.Length == 0 && current.Scope.Length == 0) return new(current, 0, []);
+        if (index.Scope != scope || index.Installation != ObjectIdentity.Installation(Settings.PortalUrl))
+            throw new InvalidOperationException("L’index des titres ne correspond pas au compte, au profil ou aux entités GLPI de cette session.");
+        var result = await store.SearchTicketIndexAsync(index.RunId, scope, text, limit, offset, ct);
+        RequireTicketSearchIndex();
+        if (source != TicketSearchIndexSourceKey() || !ReferenceEquals(store, TicketLibrary))
+            throw new InvalidOperationException("La source GLPI ou le dossier de l’index a changé. Relancez la recherche.");
+        return result;
     }
 
     private string TicketSearchIndexSourceKey() => LibraryCaptureContext(Settings, LibrarySettings).Fingerprint;
@@ -144,12 +157,12 @@ public sealed partial class PilotApplication
         lock (_ticketSearchIndexGate) (job.WorkState, job.Phase, job.Message) = (state, phase, message);
         Publish("library.index.progress", new { sourceKey = job.Checkpoint.SourceKey, state, phase, message });
     }
-    private void StartTicketSearchIndex(TicketSearchIndexState state, string expectedScope = "", bool vectorsOnly = false)
+    private void StartTicketSearchIndex(TicketSearchIndexState state, bool vectorsOnly = false)
     {
         lock (_ticketSearchIndexGate)
         {
             EnsureNoTicketSearchIndex();
-            var job = new TicketSearchIndexJob(_lifetime.Token, TicketLibrary, Settings.Copy(), LibrarySettings.Copy(), state, expectedScope, vectorsOnly);
+            var job = new TicketSearchIndexJob(_lifetime.Token, TicketLibrary, Settings.Copy(), LibrarySettings.Copy(), state, vectorsOnly);
             _ticketSearchIndexJob = job;
             job.Completion = Task.Run(() => RunTicketSearchIndexAsync(job));
         }
@@ -186,10 +199,9 @@ public sealed partial class PilotApplication
                         }
                     }
                     SearchIndexProgress(job, "working", "index", $"Lecture du tableau à partir de la ligne {state.NextStart + 1:N0}. Les pages terminées sont conservées.");
-                    var checkpoint = state.Scope.Length == 0 && job.ExpectedScope.Length > 0 ? state with { Scope = job.ExpectedScope } : state;
                     var page = await TicketSearchIndexStepAsync(job, step => TicketSearchIndexTestPage is { } scripted
-                        ? scripted(job.Settings, checkpoint, false, step)
-                        : Browser.ReadTicketSearchIndexPageAsync(job.Settings, checkpoint, step, job.Preferences.SourceDateOrder));
+                        ? scripted(job.Settings, state, false, step)
+                        : Browser.ReadTicketSearchIndexPageAsync(job.Settings, state, step, job.Preferences.SourceDateOrder));
                     job.Checkpoint = await job.Store.AppendSearchIndexPageAsync(state.RunId, page, ct);
                     SearchIndexProgress(job, "working", "index", job.Checkpoint.Message);
                 }
@@ -307,7 +319,7 @@ public sealed partial class PilotApplication
         if (!schedule.Automatic || schedule.Held || schedule.NextAt is null || schedule.NextAt > DateTimeOffset.UtcNow) return;
         var old = await TicketLibrary.ReadSearchIndexStateAsync(source, ct);
         if (!old.Complete || old.Scope.Length == 0) return;
-        var state = await TicketLibrary.BeginSearchIndexAsync(source, old.Installation, old.Filter, ct);
-        await ReleaseSearchIndexHoldAsync(source, ct); StartTicketSearchIndex(state, old.Scope);
+        var state = await TicketLibrary.BeginSearchIndexAsync(source, old.Installation, old.Filter, ct, expectedScope: old.Scope);
+        await ReleaseSearchIndexHoldAsync(source, ct); StartTicketSearchIndex(state);
     }
 }
