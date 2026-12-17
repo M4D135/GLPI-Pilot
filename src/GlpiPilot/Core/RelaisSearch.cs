@@ -149,27 +149,27 @@ internal static class RelaisSearch
     }
 
     /// <summary>The reading a reranker gives: a wider pool of the same candidates, read and left out the same way, ordered by its score
-    /// with the order of the search breaking a tie (« asked », for a model that then reads each ticket: both orders merged), and the tickets that hold what the message names exactly kept first. A pool of at most
-    /// one case is already final. Null asks the caller to read as it does without a reranker. A stopping of the caller is not a failure.</summary>
+    /// with the order of the search breaking a tie (« asked », for a model that then reads each ticket: both orders merged), and the tickets that hold what the message names exactly kept first.
+    /// A single passage can still receive a relevance score. Null preserves search order on failure.</summary>
     private static async Task<List<RelaisCase>?> RankedAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> candidates, string question,
         bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads, IReadOnlyList<string> named,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank, List<RelaisCase>? discarded, string? asked)
     {
         var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named).ConfigureAwait(false);
-        if (pool.Count < 2) return pool;
-        var kept = pool.Where(found => heads.Contains(found.Ticket.Document.Key)).ToList();
-        var rest = pool.Where(found => !heads.Contains(found.Ticket.Document.Key)).ToList();
-        if (rest.Count < 2) return null;
+        if (pool.Count == 0) return pool;
         float[]? scores;
         try
         {
             scores = await rank(RelaisVectors.Cut(asked ?? question, RankedQuestion),
-                rest.Select(found => RelaisVectors.Cut(Ranked(found.Ticket, asked is not null), RankedCharacters)).ToList(), ct).ConfigureAwait(false);
+                pool.Select(found => RelaisVectors.Cut(publicOnly ? found.Ticket.Excerpt : Ranked(found.Ticket, asked is not null), RankedCharacters)).ToList(), ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception) { return null; }
-        if (scores is null || scores.Length != rest.Count || scores.Any(score => !float.IsFinite(score))) return null;
-        var ordered = rest.Select((found, index) => found with { Score = scores[index] }).OrderByDescending(found => found.Score).ToList();
+        if (scores is null || scores.Length != pool.Count || scores.Any(score => !float.IsFinite(score))) return null;
+        var scored = pool.Select((found, index) => found with { Score = scores[index] }).ToList();
+        var kept = scored.Where(found => heads.Contains(found.Ticket.Document.Key)).Take(RelaisThresholds.Tickets).ToList();
+        var rest = scored.Where(found => !heads.Contains(found.Ticket.Document.Key)).ToList();
+        var ordered = rest.OrderByDescending(found => found.Score).ToList();
         if (asked is not null)
         {
             // Each order corrects the other: alone, the reranker moves down a ticket worded unlike the question that its meaning places first.
@@ -177,7 +177,8 @@ internal static class RelaisSearch
             ordered = ordered.Select((found, place) => (Found: found, Order: searched[found.Ticket.Document.Key], Place: place))
                 .OrderByDescending(x => 1d / (RankConstant + x.Order) + 1d / (RankConstant + x.Place)).ThenBy(x => x.Order).Select(x => x.Found).ToList();
         }
-        RelaisJournal.Note("classement", () => new { ou = "solutions", tickets = ordered.Select(item => new { cle = item.Ticket.Document.Key, titre = item.Ticket.Document.Seed.Title, score = Math.Round(item.Score!.Value, 2) }) });
+        if (!publicOnly)
+            RelaisJournal.Note("classement", () => new { ou = "solutions", tickets = kept.Concat(ordered).Select(item => new { cle = item.Ticket.Document.Key, titre = item.Ticket.Document.Seed.Title, score = Math.Round(item.Score!.Value, 2) }) });
         var take = Math.Max(0, RelaisThresholds.Tickets - kept.Count);
         discarded?.AddRange(ordered.Skip(take));
         return kept.Concat(ordered.Take(take)).ToList();

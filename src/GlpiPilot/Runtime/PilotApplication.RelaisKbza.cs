@@ -242,7 +242,7 @@ public sealed partial class PilotApplication
             ReportRelaisComponent("kbza", result.Count > 0 ? "used" : "skipped", result.Count > 0 ? result.Count + " passages datés retrouvés dans les conversations autorisées." : "Aucun passage correspondant dans la mémoire accessible.");
             return result;
         }
-        return new(async (query, ct) => Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-search", new { query, limit = 12 }, live, sight, ct, rerank: Flag(saved, "rerank")).ConfigureAwait(false)),
+        return new(async (query, ct) => Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-search", new { query, limit = 12 }, live, sight, ct, rerank: RelaisTurnFacts.Current?.Measuring != true || Flag(saved, "rerank")).ConfigureAwait(false)),
             async (anchor, ct) =>
             {
                 if (!anchor.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal))
@@ -341,13 +341,15 @@ public sealed partial class PilotApplication
                 var values = texts.EnumerateArray().Select(value => value.GetString() ?? "").ToArray();
                 if (values.Sum(value => value.Length) > 256 * 1024) throw new InvalidDataException("Lot BGE KBZA trop volumineux.");
                 var meaning = background ? null : RelaisMeaningForTurn;
+                if (meaning?.QuestionVector(values) is { Length: 1024 } cached)
+                    return new { profile = RelaisKbza.VectorProfile, vectors = new[] { Convert.ToBase64String(cached) } };
                 meaning?.Starting();
                 try
                 {
                     var vectors = RelaisTestVectors is { } test ? await test(values, step).ConfigureAwait(false)
                         : await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, values, step, background).ConfigureAwait(false);
                     Current();
-                    if (vectors is null || vectors.Length != values.Length || vectors.Any(vector => vector.Length != 1024))
+                    if (vectors is null || vectors.Length != values.Length || vectors.Any(vector => vector is not { Length: 1024 } || vector.All(value => value == 0)))
                         throw new InvalidDataException("BGE n’a pas confirmé les vecteurs de la mémoire.");
                     meaning?.Prepared(values.Length);
                     return new { profile = RelaisKbza.VectorProfile, vectors = vectors.Select(Convert.ToBase64String).ToArray() };
@@ -440,7 +442,6 @@ public sealed partial class PilotApplication
     }
 
     /// <summary>Check availability when a search has candidates, never when preparing a simple list or count.</summary>
-    private long _rankMillisecondsPerPassage = 2000;
     private Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? RelaisRankerOf(bool requested)
     {
         if (!requested) return null;
@@ -450,24 +451,20 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             if (passages.Count == 0) return null;
             if (RelaisRankingIssue() is { } issue) { run.Unavailable(issue); return null; }
+            if (RelaisTurnFacts.Current is { } facts && facts.Exploration.TotalSeconds < 2)
+            {
+                run.Unavailable("Temps réservé à la restitution des sources.");
+                return null;
+            }
+            // One finite score per supplied passage, including a one-item batch. Never
+            // substitute another passage's score when the model did not read an item.
             run.Starting();
-            // A stopping of the caller leaves the component working: the question marks it stopped.
-            // Only reorder the prefix which fits the remaining time. Keep all other passages in search order.
-            var take = RelaisTurnFacts.Current is { } facts ? Math.Min(passages.Count,
-                Math.Max(0, (int)(facts.Exploration.TotalMilliseconds / Math.Max(1L, Interlocked.Read(ref _rankMillisecondsPerPassage))))) : passages.Count;
-            if (take < 2) { run.Kept("Temps de tri insuffisant. Ordre de recherche conservé."); return null; }
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            var (scores, kept) = await RelaisRankAsync(question, passages.Take(take).ToArray(), ct).ConfigureAwait(false);
+            var (scores, kept) = await RelaisRankAsync(question, passages, ct).ConfigureAwait(false);
             if (scores is null) run.Kept(kept);
             else
             {
-                Interlocked.Exchange(ref _rankMillisecondsPerPassage, Math.Clamp(watch.ElapsedMilliseconds / take, 100L, 30000L));
-                run.Ranked(take); RelaisTurnFacts.Current?.Ranked(false, take);
-                if (take < passages.Count)
-                {
-                    var floor = scores.Min();
-                    scores = [.. scores, .. Enumerable.Repeat(floor, passages.Count - take)];
-                }
+                run.Ranked(scores.Length);
+                RelaisTurnFacts.Current?.Ranked(false, scores.Length);
             }
             return scores;
         };
@@ -482,7 +479,8 @@ public sealed partial class PilotApplication
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
         if (remaining.TotalSeconds < 2) return (null, "Temps réservé à la restitution des sources.");
-        limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
+        var budget = remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit;
+        limit.CancelAfter(budget);
         float[]? scores;
         try
         {
@@ -494,7 +492,7 @@ public sealed partial class PilotApplication
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
         {
-            return (null, "Le reclassement a atteint son délai de " + (int)RelaisAnswerRankLimit.TotalSeconds + " secondes.");
+            return (null, "Le reclassement a atteint son délai de " + (int)Math.Ceiling(budget.TotalSeconds) + " secondes.");
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return (null, "Le moteur du reclasseur a échoué."); }
         ct.ThrowIfCancellationRequested();
@@ -600,28 +598,39 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
         string owner, bool live, RelaisSight sight, CancellationToken ct, bool rerank = false)
     {
-        if (!KbzaReadyForUse() || SessionLocked || published != RelaisPublic || IsTestMode && RelaisKbzaTest is null) return [];
-        if (live && !published && DeferredRelaisRecall.Postpone(question)) return [];
-        var scope = RelaisKbzaScope.Of(installation, published, owner);
-        ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
-        if (live && !published && RelaisTurnFacts.Current is { HasConsulted: false } && RelaisIncidentSubject(question, null).Length > 0)
+        if (SessionLocked || published != RelaisPublic || owner != RelaisMemoryOwner())
+            throw new RelaisScopeChangedException("L’identité ou les droits ont changé avant le rappel KBZA.");
+        if (IsTestMode && RelaisKbzaTest is null || !KbzaReadyForUse())
         {
-            ReportRelaisComponent("kbza", "skipped", "Incident en direct. Priorité aux tickets du portail avant les souvenirs.");
+            ReportRelaisComponent("kbza", "fallback", KbzaPreparing
+                ? "Préparation de KBZA en cours. Aucun souvenir n’a été utilisé pour cette question."
+                : "Le moteur privé KBZA est indisponible pour cette question.");
             return [];
         }
+        var scope = RelaisKbzaScope.Of(installation, published, owner);
+        ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
+        // The bridge already limits each call and its optional ranking. Live and local
+        // turns also preserve the time reserved for the answer and honour user cancellation.
         using var recallLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (live && !published && RelaisIncidentSubject(question, null).Length > 0) recallLimit.CancelAfter(TimeSpan.FromSeconds(3));
+        if (RelaisTurnFacts.Current is { } facts) recallLimit.CancelAfter(facts.Exploration);
         JsonObject result;
         try { result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token, rerank: rerank).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && recallLimit.IsCancellationRequested)
         {
-            ReportRelaisComponent("kbza", "fallback", "Le rappel a dépassé trois secondes. La recherche GLPI conserve la priorité.");
+            ReportRelaisComponent("kbza", "fallback", "Le temps de recherche est écoulé. Aucun souvenir non vérifié n’a été utilisé.");
             return [];
+        }
+        catch (Exception error) when (error is not RelaisScopeChangedException && (RelaisRecall.Unreadable(error) || error is TimeoutException))
+        {
+            ct.ThrowIfCancellationRequested();
+            ReportRelaisComponent("kbza", "fallback", "KBZA n’a pas pu vérifier les souvenirs de cette demande.");
+            throw;
         }
         var notes = new List<RelaisMemoryNote>();
         var candidates = new List<(RelaisMemoryNote Note, JsonObject Row, bool Current)>();
         // Reranking a small history still returns a best item even when all items are unrelated.
         // Match the message itself, before adding IDs, registering dependencies or prompting the model.
+        var retryWithoutSubject = LiveRetryFeedback(question);
         var terms = RelaisMessage.Distinctive(question);
         var subjects = terms.Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         var codes = terms.Where(t => t.Code).Select(t => t.Key).ToArray();
@@ -634,6 +643,9 @@ public sealed partial class PilotApplication
             var words = row["text"]?.GetValue<string>() ?? "";
             if (words.Length == 0 || words == "[oublié]") continue;
             var aliasMatch = row["aliasMatch"]?.GetValue<string>() ?? "";
+            // With no subject, code or matching term, a relative ranking alone is not relevance.
+            if (retryWithoutSubject || subjects.Count == 0 && codes.Length == 0 &&
+                context.Count == 0 && aliasMatch.Length == 0) continue;
             var aliasTerms = TicketLibraryResolutionService.RelaisContentWords(row["aliasOther"]?.GetValue<string>() ?? "");
             var excerpt = words;
             if (words.Length > 1200)
@@ -698,7 +710,12 @@ public sealed partial class PilotApplication
                 Match = string.Join(" · ", members.Select(item => item.Note.Match).Where(s => s.Length > 0).Distinct())
             });
         }
-        ReportRelaisComponent("kbza", notes.Count > 0 ? "used" : "skipped", notes.Count > 0 ? notes.Count + " souvenirs cités et revérifiés dans KBZA." : "Aucun souvenir correspondant dans cet espace.");
+        ReportRelaisComponent("kbza", "used", notes.Count switch
+        {
+            0 => "KBZA consulté. Aucun souvenir pertinent dans cet espace.",
+            1 => "Un souvenir cité et revérifié dans KBZA.",
+            _ => notes.Count + " souvenirs cités et revérifiés dans KBZA."
+        });
         return notes;
     }
 
@@ -789,6 +806,8 @@ public sealed partial class PilotApplication
                     var sources = (memoryTurn is null ? KbzaSources(result, answer, live, liveConversation).Concat(dependencies)
                         : memoryTurn.IncludesContent ? dependencies : []).Distinct().ToList();
                     if (sources.Count > 40) throw new InvalidOperationException("La provenance de cet échange dépasse la limite de conservation sûre ; aucun lien n’a été omis silencieusement.");
+                    // A successful save does not prove that recall worked earlier in this turn.
+                    var recall = _relaisExecution.Value?.Snapshot["kbza"];
                     ReportRelaisComponent("kbza", "working", "Conservation des échanges, de leurs sources et des choix d’apprentissage.");
                     var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
                         model = memoryTurn is null && Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
@@ -799,7 +818,9 @@ public sealed partial class PilotApplication
                         proposals = receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0,
                         projection = receipt["projection"]?["state"]?.GetValue<string>() ?? "pending" };
                     QueueKbzaProjection(scope, live);
-                    ReportRelaisComponent("kbza", "used", "Échange conservé : " + (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0)
+                    var recallDetail = recall is { State: "used" or "fallback" } ? recall.Detail + " " : "";
+                    ReportRelaisComponent("kbza", recall?.State == "fallback" ? "fallback" : "used",
+                        recallDetail + "Échange conservé : " + (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0)
                         + " événements et " + (receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0) + " propositions citées.");
                 }
                 catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)

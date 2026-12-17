@@ -81,8 +81,9 @@ public sealed partial class PilotApplication
         // the normal solution checks, never be satisfied by a title alone.
         if (!request.AsksRemedy)
         {
-            foreach (var hit in direct.Values.OrderByDescending(h => TicketLibraryResolutionService.RelaisContentWords(h.Title).Count(keys.Contains))
-                .Take(RelaisTurnFacts.Candidates))
+            var top = direct.Values.OrderByDescending(h => TicketLibraryResolutionService.RelaisContentWords(h.Title).Count(keys.Contains))
+                .Take(RelaisTurnFacts.Candidates).ToArray();
+            foreach (var hit in await RankRelaisCandidatesAsync(talk, question, top, hit => hit.Title, ct))
             {
                 if (found.Count >= (request.OneExample ? 1 : 5) || RelaisTurnFacts.Exhausted) break;
                 try

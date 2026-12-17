@@ -320,6 +320,8 @@ public sealed partial class PilotApplication
             var candidates = requested.Where(hits.ContainsKey)
                 .Union(ranking.Take(1)).Union(ranking.Where(historical.Contains).Take(2))
                 .Union(ranking.Where(indexed.Contains).Take(1)).Union(ranking).Take(12).ToArray();
+            candidates = await RankRelaisCandidatesAsync(turn.Talk, turn.Question, candidates, id => hits[id].Title, ct,
+                id => requested.Contains(id));
             RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
             chat.PendingReads.Clear();
             chat.PendingReads.AddRange(candidates.Where(id => !chat.CompletedReads.Contains(id)));
@@ -448,7 +450,7 @@ public sealed partial class PilotApplication
         var evidence = found.Where(p => p.Source.TicketId.Length == 0 ? !attribution.Exclusive
             : Observed(p) || admitted.Contains(p) && p.Source.VerifiedSolution && !(procedure && RelaisAdministrativeClosure.Only(p.Source.Text))).ToList();
         var rankedSheets = attribution.Exclusive ? [] : await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets,
-            reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning);
+            reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning, talk.Rank);
         var beside = RelaisAnswer.Beside(asked, reading.Search, evidence.Select(p => (p.Title, p.Closeness)).ToList(),
             evidence.Any(p => p.Precise), rankedSheets, talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
@@ -480,7 +482,7 @@ public sealed partial class PilotApplication
         var hasObservedTicket = !turn.User && observations.Count > 0;
         if (talk.Quotes && hasObservedTicket && evidence.Count == 0 && !beside.SheetSure) sheets.Clear();
         var documents = !attribution.Exclusive && !turn.User && talk.Documents is { } library
-            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
+            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning, rank: talk.Rank))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
         var documentPieces = documents.Select(match => RelaisDocumentPiece(match.Source, match.Closeness, match.Certain));
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(evidence) : evidence.Concat(sheets)).ToList();

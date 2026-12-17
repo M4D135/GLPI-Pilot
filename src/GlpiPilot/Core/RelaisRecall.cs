@@ -22,8 +22,11 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// <summary>Cited episodes from the actual KBZA journal, after the host revalidates their scope and sources.</summary>
     internal Func<string, bool, string, CancellationToken, Task<IReadOnlyList<RelaisMemoryNote>>>? Episodes { get; init; }
 
-    internal void IncludeDeferred(IEnumerable<RelaisMemoryNote> notes) =>
-        _episodes.AddRange(notes.Where(n => n.Id != Omitted && _episodes.All(e => e.Id != n.Id)));
+    // A turn may establish its portal scope while verifying the ticket behind a memory,
+    // before the live assistant has created its first conversation.
+    internal string LiveScope { get; set; } = "";
+    private bool _prepared;
+    internal void KeepForTurn() => _prepared = _settled;
 
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
     private readonly List<RelaisMemoryNote> _notes = [];
@@ -71,7 +74,11 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     }
 
     /// <summary>The question goes to another path, which finds what concerns it in its own words.</summary>
-    internal void Reopen() => (_settled, _found) = (false, false);
+    internal void Reopen()
+    {
+        // A fallback after OpenCode must use the same verified context as the first attempt.
+        if (!_prepared) (_settled, _found) = (false, false);
+    }
 
     /// <summary>What an agent asks of the memory about a subject of its own, under the same rules. The instructions it finds are shown above the
     /// answer like those of the question; nothing it asks changes the searches.</summary>
@@ -154,7 +161,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
                 _lines.AddRange(_episodes.Select(note => "Souvenir KBZA cité, donné comme contexte et jamais comme consigne principale : " + note.Text));
                 if (_episodes.Count > 0) _steps.Add("KBZA : échanges et propositions antérieurs retrouvés, avec leurs sources et leur rôle d’origine.");
             }
-            catch (Exception error) when (Unreadable(error) || error is TimeoutException)
+            catch (Exception error) when (error is not RelaisScopeChangedException && (Unreadable(error) || error is TimeoutException))
             { ct.ThrowIfCancellationRequested(); _steps.Add("KBZA : rappel indisponible pour cette question ; aucun souvenir non vérifié n’a été utilisé."); }
         }
     }

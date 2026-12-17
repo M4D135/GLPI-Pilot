@@ -1,13 +1,16 @@
 // Assistant preferences of this workstation, kept in the storage of the local interface as in 5.3. Without that
 // storage the values chosen stay valid until the application closes.
+// Engine selection is common to live and cached requests. Older model/rerank switches
+// no longer govern it. Memory, history and source choices remain independent.
+export const assistantEngines = Object.freeze({ useModel: true, rerank: true });
 const keys = {
   reasoning: 'glpi-pilot:relais:reasoning', decision: 'glpi-pilot:relais:decision-mode',
-  source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation', model: 'glpi-pilot:relais:use-model',
+  source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation',
   sheets: 'glpi-pilot:relais:sheets', memory: 'glpi-pilot:relais:memory', learning: 'glpi-pilot:relais:learning', history: 'glpi-pilot:relais:history', documents: 'glpi-pilot:relais:documents',
-  thinking: 'glpi-pilot:relais:thinking', temperature: 'glpi-pilot:relais:temperature', rerank: 'glpi-pilot:relais:rerank'
+  thinking: 'glpi-pilot:relais:thinking', temperature: 'glpi-pilot:relais:temperature'
 };
 // The first choice is the default.
-const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'], memory: ['on', 'off'], learning: ['on', 'off'], history: ['on', 'off'], documents: ['on', 'off'], thinking: ['auto', 'off', 'low', 'high', 'xhigh'], rerank: ['on', 'off'] };
+const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], sheets: ['on', 'off'], memory: ['on', 'off'], learning: ['on', 'off'], history: ['on', 'off'], documents: ['on', 'off'], thinking: ['auto', 'off', 'low', 'high', 'xhigh'] };
 const session = new Map();
 
 export function readPreference(name) {

@@ -83,7 +83,7 @@ const INDEX = [
   ['Fiches intégrées de l’assistant', 'fiches integrees generales windows microsoft 365 reseau impression assistant', 'assistant', 'assistant-sheets'],
   ['Raisonnement et calcul de l’assistant', 'raisonnement rapide equilibre approfondi routeur intentions npu processeur cpu materiel', 'assistant', 'assistant-reasoning'],
   ['Mémoire de l’assistant', 'memoire souvenirs retenir oublier consigne vocabulaire corriger exporter effacer assistant', 'assistant', 'assistant-memory'],
-  ['OpenCode · Recherche et lecture', 'assistant approfondi composant opencode outils recherche lecture orchestration telecharger activer desactiver', 'assistant', 'assistant-harness'],
+  ['OpenCode · Recherche et lecture', 'assistant approfondi composant opencode outils recherche lecture orchestration telecharger relancer', 'assistant', 'assistant-harness'],
   ['Documents de l’assistant', 'documents connaissances procedures notices fichiers importer pdf docx word markdown md txt texte xlsx excel rag bge recherche sens analyse resume passages', 'assistant', 'assistant-documents'],
   ['Banc d’essai de l’assistant', 'banc essai questions mesure rapport qualite assistant', 'assistant', 'assistant-bench'],
   ['Exporter ou importer une configuration d’équipe', 'equipe exporter importer fusionner conflits versions locales', 'equipe', 'team'],

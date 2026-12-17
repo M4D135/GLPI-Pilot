@@ -100,7 +100,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The reranker of this request: the question, the passages in the order of the search, and one score per passage. Null
-    /// without an explicit choice, without the weights of the ranker or without the resident engine.</summary>
+    /// for a measurement that excludes reranking. A failed ranking preserves the original order.</summary>
     internal Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? Rank { get; init; }
     /// <summary>The actual use of BGE for this request, shared by every search and every tool call.</summary>
     internal RelaisMeaningRun Meaning { get; init; } = new();
@@ -419,7 +419,7 @@ public static class TicketLibraryRelaisAssistant
         var ranking = await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall, meaningRun: talk.Meaning).ConfigureAwait(false);
         var keys = ranking.Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.
-        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall, talk.Meaning, talk.Rank).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
             .Where(s => ways.Any(way => way.Named.Count(t => s.IsAbout(t.Key)) > way.Named.Length / 2)).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
         steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
         if (keys.Count == 0) return Nothing(asked, steps, 0) with { Sheet = sheet };
@@ -494,6 +494,14 @@ public static class TicketLibraryRelaisAssistant
                 Steps = steps, StopReason = "Question à préciser.", Examined = read.Count
             };
         }
+        // Only reorder the eligible tier. Private fields never enter public scoring,
+        // and a score cannot turn an undocumented ticket into an answer.
+        if (documented.Count > 0)
+            documented = (await RelaisRankRun.OrderAsync(talk.Rank, question, documented.ToArray(),
+                ticket => publicOnly ? ticket.Excerpt : ticket.Document.Seed.Title + "\n" + ticket.Excerpt, ct).ConfigureAwait(false)).ToList();
+        else if (!publicOnly)
+            undocumented = (await RelaisRankRun.OrderAsync(talk.Rank, question, undocumented.ToArray(),
+                ticket => ticket.Document.Seed.Title, ct).ConfigureAwait(false)).ToList();
         if (documented.Count == 0)
         {
             if (publicOnly) return new("empty", "Aucune solution publiée ne correspond à cette demande.", []) { Steps = steps, StopReason = "Aucune solution publiée.", Examined = read.Count, Sheet = sheet };

@@ -34,7 +34,7 @@ public sealed partial class PilotApplication
         await PrepareRelaisDocumentThreadAsync(turn, ct);
         turn.Stage("Je cherche dans les documents locaux");
         var vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Question, ct).ConfigureAwait(false);
-        var found = await library.SearchAsync(turn.Question, vector, ct, turn.Talk.Meaning).ConfigureAwait(false);
+        var found = await library.SearchAsync(turn.Question, vector, ct, turn.Talk.Meaning, rank: turn.Talk.Rank).ConfigureAwait(false);
         if (found.Count == 0) return null;
         if (!await library.CurrentAsync(found.Select(match => match.Source), ct).ConfigureAwait(false))
             return AnsweredRelais(turn, [], RelaisDocumentRecall.Changed().Message, turn.Question, (_, _) => "", mode: "changed");

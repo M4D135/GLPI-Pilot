@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GlpiPilot.Core;
@@ -7,54 +6,6 @@ namespace GlpiPilot.Runtime;
 
 public sealed partial class PilotApplication
 {
-    // One foreground request owns the deferred recall. It never writes into an already delivered result
-    // and never runs concurrently with the host's scope checks, MCP tools or history commit.
-    private sealed class DeferredRelaisRecall : IDisposable
-    {
-        private static readonly AsyncLocal<DeferredRelaisRecall?> Current = new();
-        private readonly DeferredRelaisRecall? previous = Current.Value;
-        private readonly RelaisRecall recall;
-        private readonly PilotApplication host;
-        private readonly JsonElement args;
-        private readonly string question;
-        private readonly long revision;
-        private bool completing;
-        internal DeferredRelaisRecall(PilotApplication app, RelaisRecall recall, bool live, JsonElement args, CancellationToken token)
-        {
-            this.recall = recall; host = app; this.args = args; revision = app.Revision;
-            question = live && !app.RelaisPublic && !token.IsCancellationRequested ? Text(args, "question", 2000).Trim() : "";
-            // Bare feedback has no standalone topic for a cross-conversation memory lookup.
-            Current.Value = question.Length > 0 && !LiveRetryFeedback(question) && RelaisIncidentSubject(question, null).Length > 0 ? this : null;
-        }
-        internal static bool Postpone(string subject) => Current.Value is { completing: false } && subject.Length > 0;
-        internal async Task CompleteAsync(object? result, CancellationToken ct)
-        {
-            if (Current.Value != this || result is null || host.SessionLocked || host.Revision != revision ||
-                RelaisTurnFacts.Current is not { HasConsulted: true } facts || facts.Remaining <= TimeSpan.Zero) return;
-            var reply = JsonSerializer.SerializeToElement(result, RelaisJson);
-            var id = Text(reply, "conversationId", 64);
-            if (host.FindRelaisConversation(id) is not { Scope.Length: > 0 } chat) return;
-            using var finish = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            finish.CancelAfter(facts.Remaining);
-            completing = true;
-            try
-            {
-                var sight = new RelaisSight(id, Text(args, "requestId", 80)) { Scope = chat.Scope };
-                var notes = await host.KbzaRecallAsync(chat.Installation, false, question, recall.Owner, true, sight, finish.Token, Flag(args, "rerank")).ConfigureAwait(false);
-                finish.Token.ThrowIfCancellationRequested();
-                if (host.FindRelaisConversation(id) != chat || chat.Scope != sight.Scope) throw new RelaisScopeChangedException("Périmètre modifié pendant le rappel.");
-                recall.IncludeDeferred(notes);
-            }
-            catch (Exception ex) when (ex is not RelaisScopeChangedException &&
-                (RelaisRecall.Unreadable(ex) || ex is TimeoutException || ex is OperationCanceledException && !ct.IsCancellationRequested))
-            {
-                ct.ThrowIfCancellationRequested();
-                host.ReportRelaisComponent("kbza", "fallback", "Le rappel n’a pas abouti à temps. Seules les preuves déjà vérifiées sont conservées.");
-            }
-        }
-        public void Dispose() => Current.Value = previous;
-    }
-
     private readonly AsyncLocal<RelaisTurnTiming?> _relaisTiming = new();
     private sealed class RelaisTurnTiming
     {
@@ -78,15 +29,19 @@ public sealed partial class PilotApplication
             // The same exclusion applies to a direct bridge call, before history or a memory
             // reference could cause an incidental GLPI lookup.
             RequireRelaisDocuments();
-            var documents = RelaisDocumentsForTalk(args, "live") ?? throw new InvalidOperationException("Activez les documents pour cette recherche sans GLPI.");
-            var matches = await documents.SearchAsync(question, null, ct);
-            var sources = matches.Select(m => RelaisDocumentPiece(m.Source).Source).ToList();
-            if (!await documents.CurrentAsync(matches.Select(m => m.Source), ct)) throw new InvalidOperationException("Les documents ont changé.");
-            RequireRelaisDocuments();
-            await TrackGuidesAsync(question, matches.Select(m => m.Source.DocumentId).ToArray(), sources.Count == 0, ct);
-            return new { conversationId = "", mode = "written", sources, steps = Array.Empty<RelaisAgentStep>(), hasMore = false,
-                answer = sources.Count > 0 ? "Passages des documents de ce poste uniquement." : "Aucun passage correspondant dans les documents de ce poste.",
-                points = sources.Select(s => new RelaisLocalPoint(s.Key, s.Text, []) { Document = s.Document }) };
+            return await AskWithComponentsAsync(args, async () =>
+            {
+                var documents = RelaisDocumentsForTalk(args, "live") ?? throw new InvalidOperationException("Activez les documents pour cette recherche sans GLPI.");
+                var talk = RelaisAgentTalk();
+                var matches = await documents.SearchAsync(question, await RelaisAnswer.VectorAsync(talk, question, ct), ct, talk.Meaning, rank: talk.Rank);
+                var sources = matches.Select(m => RelaisDocumentPiece(m.Source).Source).ToList();
+                if (!await documents.CurrentAsync(matches.Select(m => m.Source), ct)) throw new InvalidOperationException("Les documents ont changé.");
+                RequireRelaisDocuments();
+                await TrackGuidesAsync(question, matches.Select(m => m.Source.DocumentId).ToArray(), sources.Count == 0, ct);
+                return new { conversationId = "", mode = "written", sources, steps = Array.Empty<RelaisAgentStep>(), hasMore = false,
+                    answer = sources.Count > 0 ? "Passages des documents de ce poste uniquement." : "Aucun passage correspondant dans les documents de ce poste.",
+                    points = sources.Select(s => new RelaisLocalPoint(s.Key, s.Text, []) { Document = s.Document }) };
+            }, ct).ConfigureAwait(false);
         }
         var previous = _relaisTiming.Value;
         var timing = new RelaisTurnTiming();

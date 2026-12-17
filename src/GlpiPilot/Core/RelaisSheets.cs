@@ -84,7 +84,8 @@ internal static class RelaisSheets
     /// <summary>The sheets closest to a message, by its words and by its vector when there is one, and how close each is by its meaning
     /// where that is known.</summary>
     internal static async Task<List<(RelaisSheet Sheet, double? Closeness)>> RankAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet> sheets, string words, byte[]? vector, CancellationToken ct,
-        RelaisRecall? recall = null, RelaisMeaningRun? meaningRun = null)
+        RelaisRecall? recall = null, RelaisMeaningRun? meaningRun = null,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
     {
         if (sheets.Count == 0) return [];
         var known = sheets.ToDictionary(sheet => sheet.Key, StringComparer.Ordinal);
@@ -93,8 +94,12 @@ internal static class RelaisSheets
             foreach (var row in (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Values)
                 if (known.TryGetValue(row.Source, out var sheet) && sheet.ContentHash == row.ContentHash) meaning[row.Source] = RelaisVectors.Cosine(vector, row.Vector);
         if (vector is not null) meaningRun?.Sheets(meaning.Keys);
-        return RelaisSearch.Fuse(ByWords(sheets, RelaisRecall.Words(recall, words)).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList(),
+        var candidates = RelaisSearch.Fuse(ByWords(sheets, RelaisRecall.Words(recall, words)).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList(),
             worked: recall?.Worked.Where(known.ContainsKey).ToList()).Where(key => !RelaisRecall.Leaves(recall, key))
-            .Select(key => (known[key], meaning.TryGetValue(key, out var closeness) ? closeness : (double?)null)).ToList();
+            .Select(key => (Sheet: known[key], Closeness: meaning.TryGetValue(key, out var closeness) ? closeness : (double?)null)).ToArray();
+        // Keep sheets below the semantic threshold out of the reranker. The usual
+        // subject, permission and evidence checks still decide what can be presented.
+        return (await RelaisRankRun.OrderAsync(rank, words, candidates, entry => entry.Sheet.VectorText, ct,
+            entry => entry.Closeness < RelaisThresholds.Sheet).ConfigureAwait(false)).ToList();
     }
 }

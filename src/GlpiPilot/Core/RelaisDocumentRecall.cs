@@ -96,7 +96,7 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
         // always gave; a stopping of the caller is not a failure of the reranker.
         async Task<IReadOnlyList<RelaisDocumentMatch>?> Ordered(int keep, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
         {
-            if (pool.Count < 2) return pool;
+            if (pool.Count == 0) return pool;
             float[]? scores;
             try
             {

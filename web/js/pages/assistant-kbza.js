@@ -1,6 +1,5 @@
 import { el, button, badge, dialog, field, input, select, toolbar } from '../ui.js';
 import { longDate, plural } from '../assistant-memory.js';
-import { readPreference } from '../assistant-preferences.js';
 
 const role = value => ({ user: 'Vous', assistant: 'Réponse proposée', tool: 'Observation d’un outil', system: 'Contexte déclaré' }[value] || 'Proposition à vérifier');
 const reference = item => item.reference || { record_type: item.record_type || 'event', id: item.id || item.event_id, revision: item.revision, sha256: item.sha256 };
@@ -120,7 +119,7 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
   let where = { ...place }, state, current = '', generation = 0;
   const call = async (name, args = {}) => {
     const version = generation, captured = { ...where };
-    const result = await api.call(name, { ...captured, ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...args }, { signal });
+    const result = await api.call(name, { ...captured, rerank: true, ...args }, { signal });
     if (version !== generation || signal?.aborted) throw new DOMException('Interrompu', 'AbortError');
     return result;
   };

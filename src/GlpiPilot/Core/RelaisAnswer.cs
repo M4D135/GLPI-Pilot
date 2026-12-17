@@ -724,13 +724,15 @@ internal static class RelaisAnswer
         ct.ThrowIfCancellationRequested();
         if (texts.Count == 0) return null;
         if (talk.Vectors is null) { talk.Meaning.Unavailable("BGE n’est pas disponible pour cette demande."); return null; }
+        var input = texts.Select(text => RelaisVectors.Cut(text)).ToArray();
+        if (talk.Meaning.QuestionVector(input) is { } cached) return [cached];
         talk.Meaning.Starting();
         try
         {
-            var made = await talk.Vectors(texts.Select(text => RelaisVectors.Cut(text)).ToArray(), ct).ConfigureAwait(false);
+            var made = await talk.Vectors(input, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (made is null) { talk.Meaning.Unavailable("BGE n’a pas pu calculer le sens des textes.", pending: true); return null; }
-            if (made.Length != texts.Count || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length))
+            if (made.Length != texts.Count || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length || vector.All(value => value == 0)))
             { talk.Meaning.Unavailable("BGE a renvoyé un résultat incomplet ou illisible.", pending: true); return null; }
             talk.Meaning.Prepared(texts.Count);
             return made;
@@ -1068,7 +1070,7 @@ internal static class RelaisAnswer
         List<(RelaisSheet Sheet, double? Closeness)>? rankedSheets = null;
         List<RelaisDocumentMatch>? matches = null;
         async Task<List<(RelaisSheet Sheet, double? Closeness)>> SheetsAsync() =>
-            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false);
+            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning, talk.Rank).ConfigureAwait(false);
         async Task<List<RelaisDocumentMatch>> DocumentsAsync() => matches ??= !publicOnly && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, words), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];

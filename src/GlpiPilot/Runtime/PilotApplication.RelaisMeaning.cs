@@ -128,7 +128,48 @@ public sealed partial class PilotApplication
     private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisTestVectors { get; set; }
     private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisMeaningVectors =>
         RelaisTestVectors ?? (IsSimulationInstance || RelaisTestModel is not null ? null
-            : (texts, ct) => RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct));
+            : async (texts, ct) =>
+            {
+                if (SessionLocked || RelaisTurnFacts.Exhausted) return null;
+                var made = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct).ConfigureAwait(false);
+                return made is not null && made.All(vector => vector is { Length: 1024 }) ? made : null;
+            });
+
+    // Prepare the original question even when a deterministic answer or a tool bypasses
+    // normal retrieval. Exact repeats (including a KBZA call) reuse this turn's vector.
+    private async Task PrepareRelaisQuestionAsync(string question, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+        if (question.Length == 0 || RelaisMeaningForTurn is not { } meaning) return;
+        var revision = Revision;
+        var input = RelaisVectors.Cut(question);
+        using var quiet = QuietRelais();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
+        if (remaining <= TimeSpan.Zero)
+        {
+            meaning.Unavailable("Le délai de préparation de la question est épuisé.");
+            return;
+        }
+        limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
+        try
+        {
+            var talk = new RelaisTalk() { Vectors = RelaisMeaningVectors, Meaning = meaning };
+            var vector = await RelaisAnswer.VectorAsync(talk, input, limit.Token).ConfigureAwait(false);
+            if (vector is not null) meaning.RememberQuestion(input, vector);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            meaning.Unavailable("BGE a atteint le délai de préparation de la question.", pending: true);
+        }
+        ct.ThrowIfCancellationRequested();
+        if (SessionLocked || revision != Revision) throw new InvalidOperationException("La session a changé pendant la préparation de la question.");
+    }
+
+    private static Task<T[]> RankRelaisCandidatesAsync<T>(RelaisTalk talk, string question, T[] candidates,
+        Func<T, string> text, CancellationToken ct, Func<T, bool>? pinned = null) =>
+        RelaisRankRun.OrderAsync(talk.Rank, question, candidates, text, ct, pinned);
 
     // What every question brings from the page: the last exchange of its conversation, and where to show the text.
     private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisLocalModel model, RelaisWriter? write)
@@ -141,8 +182,8 @@ public sealed partial class PilotApplication
             Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = RelaisTurnFacts.Current?.Measuring == true ? null : KbzaArchive(args, where),
-            // The reranker of this question, only when it is requested; every search keeps its order without it.
-            Rank = RelaisRankerOf(Flag(args, "rerank"))
+            // Interactive questions always use the ranker. Only controlled measurements can opt out.
+            Rank = RelaisRankerOf(RelaisTurnFacts.Current?.Measuring != true || Flag(args, "rerank"))
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
         return talk;

@@ -166,6 +166,11 @@ public sealed partial class PilotApplication
             if (RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory) != previous) await RelaisLocalModel.UnloadAsync(ct);
             return new { selected = true };
         });
+        Register("relais.agent.install.status", (_, _) =>
+        {
+            RequireRelaisPreferences();
+            return Task.FromResult<object?>(new { install = RelaisInstallState() });
+        });
         Register("relais.agent.install", (a, _) =>
         {
             RequireRelaisPreferences();
@@ -209,7 +214,7 @@ public sealed partial class PilotApplication
         {
             RequireRelaisPreferences();
             var model = RelaisModelCatalog.Language(Text(a, "modelId", 80));
-            if (model.Style != RelaisPromptStyle.Qwen4) throw new InvalidOperationException("Lien réservé à Qwen4.");
+            if (!RelaisModelCatalog.IsCurrent(model.Id)) throw new InvalidOperationException("Choisissez un modèle du catalogue.");
             var part = Number(a, "part", 0, 0, model.Files.Count - 1);
             ct.ThrowIfCancellationRequested();
             await Host.OpenExternalAsync(model.Files[part].DownloadUrl);
@@ -340,6 +345,8 @@ public sealed partial class PilotApplication
             Profile = Settings.ActiveSourceId, Audience = audience, SupportIdentity = audience == "user" ? Browser.RequireRelaisSupportIdentity(Settings) : "", Revision = Revision,
             Thread = _relaisHistoryThread.Value, PreviousQuestion = _relaisHistoryThread.Value?.Question ?? "", PreviousAnswer = _relaisHistoryThread.Value?.Answer ?? "" }
             : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
+        if (audience != "user" && _relaisRecall.Value?.LiveScope is { Length: > 0 } recalledScope)
+            BindRelaisScope(chat, recalledScope);
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
         var resume = audience != "user" && requestedAction.Length == 0 &&
@@ -372,7 +379,7 @@ public sealed partial class PilotApplication
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
             RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
-        var modelReady = Flag(args, "useModel", true) && (RelaisTestModel is not null || model.Installed);
+        var modelReady = (OpenCodeControlsChat || Flag(args, "useModel", true)) && (RelaisTestModel is not null || model.Installed);
         using var quiet = QuietRelais();
         var componentModel = audience == "user" ? RelaisModelCatalog.SelectedId(root) : Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
         DescribeRelaisHarnessUse(componentModel, modelReady);
@@ -431,7 +438,7 @@ public sealed partial class PilotApplication
                 {
                     var retryTalk = RelaisTalkOf(args, "live", model, null) with
                     {
-                        Thread = chat.Thread, Quotes = true, Recall = null, Documents = null, Sheets = [], Conversations = null
+                        Thread = chat.Thread, Quotes = true, Documents = null, Sheets = [], Conversations = null
                     };
                     var incident = chat.PreviousQuestion;
                     return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage), subject, ct);
@@ -466,6 +473,7 @@ public sealed partial class PilotApplication
                 {
                     var fileTurn = new RelaisTurn(chat, RelaisTalkOf(args, "live", model, null) with { Quotes = true },
                         typed, request, false, steps, Trace, Stage) { Reading = new(RelaisReading.Question, fileIssue, question) };
+                    fileTurn.Vector = await RelaisAnswer.VectorAsync(fileTurn.Talk, typed, ct);
                     var found = await SearchRelaisPiecesAsync(fileTurn, ct, liveFirst: true);
                     if (await WriteRelaisAsync(fileTurn, found, advise: false, ct, searched: true) is { } fileAnswer) return fileAnswer;
                     if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
@@ -478,7 +486,7 @@ public sealed partial class PilotApplication
                 }
                 // A follow-up on the ticket named just before stays on it, however it is worded.
                 if (audience != "user" && RelaisReading.ContinuedTicket(question, chat.Thread) is null && RelaisIncidentIntent.Query(question) is { } incidents &&
-                    await FindRelaisIncidentsAsync(chat, RelaisTalkOf(args, "live", model, modelReady ? RelaisLiveWriterOf(model) : null), incidents, question, steps, Trace, ct) is { } records) return records;
+                    await FindRelaisIncidentsAsync(chat, RelaisTalkOf(args, "live", model, modelReady && !OpenCodeControlsChat ? RelaisLiveWriterOf(model) : null), incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
@@ -504,7 +512,8 @@ public sealed partial class PilotApplication
             // Once enabled, OpenCode orchestrates supported model answers in every reasoning mode. Deterministic lists and explicit
             // actions keep their own verified path. What the component leaves goes the usual way.
             if (audience != "user" && modelReady && requestedAction.Length == 0
-                && shortcut is null or { Tool: "solutions" or "read" } && (!listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
+                && shortcut is null or { Tool: "solutions" or "read" }
+                && (OpenCodeControlsChat || !listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
             {
                 if (RelaisHarnessReady(componentModel))
                 {
@@ -531,6 +540,10 @@ public sealed partial class PilotApplication
                     Trace("harness-failed", RelaisHarnessAnswer.Suspended);
                 }
             }
+            // A restricted operation (list, preview, next page) keeps its exact native
+            // semantics. Its evidence is handed to OpenCode by FinishRelaisOrchestrationAsync.
+            // If OpenCode itself failed, never start a second LLM outside the harness.
+            if (OpenCodeControlsChat) modelReady = false;
             RelaisTurn? turn = null; var silent = false;
             if (modelReady && requestedAction.Length == 0 && !listed
                 && (shortcut is null or { Tool: "solutions" } || shortcut.Tool == "next" && chat.Query is null && chat.Module.Length == 0))
@@ -585,6 +598,11 @@ public sealed partial class PilotApplication
                     // An unknown view is a filter the planner can correct, like an unknown tool.
                     if (plan.Tool == "workspace")
                         try { RelaisWorkspaceFor(plan.Module); } catch (InvalidDataException e) { throw new RelaisPlanRejection(e.Message,true,e); }
+                }
+                else if (OpenCodeControlsChat)
+                {
+                    plan = new("clarify", Text: "Je ne peux pas établir un filtre fiable pour cette demande. Précisez le numéro du ticket, son statut ou le problème rencontré.");
+                    origin = "direct";
                 }
                 else throw new InvalidOperationException("Installez un modèle depuis ce panneau pour interpréter une demande libre.");
                 _relaisProbe?.Plans.Add(new(origin,plan));
@@ -790,7 +808,8 @@ public sealed partial class PilotApplication
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public long Received;
         // "downloading", then "installed", "cancelled" or "failed".
-        public string State = "downloading", Message = "Préparation du modèle…";
+        public string State = "downloading";
+        public volatile string Message = "Préparation du téléchargement…";
         public Task Completion = Task.CompletedTask;
     }
     private readonly object _relaisInstallGate = new();
@@ -852,13 +871,20 @@ public sealed partial class PilotApplication
         try
         {
             Tell();
-            // Pause before the engine is reserved. Dispose in reverse order, even on cancellation or failure.
+            job.Message = "Réservation du dossier des modèles. Une génération en cours doit se terminer.";
+            Tell();
             using var paused = RelaisIndexForWork().Pause(forPack: true);
             using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
-            job.Message = "Vérification des fichiers et préparation du téléchargement…";
+            job.Message = "Vérification des fichiers et connexion au dépôt des modèles…";
             Tell();
             await _relaisInstaller(root, job.ModelId, job.Cancellation.Token,
-                new RelaisInstallProgress(received => { job.Message = ""; Interlocked.Exchange(ref job.Received, received); Tell(); })).ConfigureAwait(false);
+                new RelaisInstallProgress(received =>
+                {
+                    job.Message = received >= job.Total ? "Vérification SHA-256 et installation des fichiers…"
+                        : received == 0 ? "Connexion établie, en attente des premiers octets…" : "";
+                    Interlocked.Exchange(ref job.Received, received);
+                    Tell();
+                })).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { state = "cancelled"; message = "Téléchargement interrompu. Il reprendra où il s’est arrêté."; }
         catch (HttpRequestException error)
@@ -904,7 +930,7 @@ public sealed partial class PilotApplication
                 _ => "Le dépôt du modèle est injoignable. Vérifiez l’accès à Internet et le proxy du poste."
             }
         };
-        return cause + " Le téléchargement reste reprenable.";
+        return cause + " Le téléchargement reste reprenable. Vous pouvez aussi ouvrir les fichiers dans le navigateur puis importer les GGUF.";
     }
 
     private sealed record RelaisWorkspace(string Page,string Label,string? Panel = null);

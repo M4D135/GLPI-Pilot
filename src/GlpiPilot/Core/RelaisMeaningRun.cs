@@ -9,13 +9,24 @@ internal sealed class RelaisMeaningRun
     private readonly object _gate = new();
     private readonly HashSet<string> _tickets = new(StringComparer.Ordinal), _sheets = new(StringComparer.Ordinal), _memory = new(StringComparer.Ordinal), _documents = new(StringComparer.Ordinal);
     private bool _attempted, _empty;
-    private int _texts, _active;
+    private int _calls, _texts, _active;
     private string _fallback = "";
+    private string _question = "";
+    private byte[]? _questionVector;
+
+    // This cache belongs to one turn. Reuse only the exact input the local model saw,
+    // never a related query, a reformulated question or a vector from another turn.
+    internal void RememberQuestion(string text, byte[] vector) => Change(() => { _question = text; _questionVector = vector; });
+
+    internal byte[]? QuestionVector(IReadOnlyList<string> texts)
+    {
+        lock (_gate) return texts.Count == 1 && texts[0] == _question ? _questionVector : null;
+    }
 
     internal Action<RelaisComponent>? Changed { get; set; }
     internal RelaisComponent View { get { lock (_gate) return Snapshot(); } }
 
-    internal void Starting() => Change(() => { _attempted = true; _active++; });
+    internal void Starting() => Change(() => { _attempted = true; _calls++; _active++; });
     internal void Prepared(int texts) => Change(() => { _texts += texts; _active = Math.Max(0, _active - 1); });
     internal void Unavailable(string reason, bool pending = false) => Change(() =>
     {
@@ -51,8 +62,14 @@ internal sealed class RelaisMeaningRun
         }
         else if (used) state = "used";
         else if (_empty) { state = "fallback"; detail = "BGE a préparé la demande, mais aucun contenu indexé n’est prêt pour cette recherche. Les mots sont utilisés."; }
-        else { state = "skipped"; detail = _attempted ? "BGE a préparé la demande ; aucune comparaison par le sens n’a été nécessaire." : "Cette demande n’a pas utilisé la recherche par le sens."; }
-        return new(state, detail, Texts: _texts, Tickets: _tickets.Count, Sheets: _sheets.Count, Memory: _memory.Count, Documents: _documents.Count);
+        else
+        {
+            state = "skipped";
+            detail = _questionVector is not null ? "BGE a préparé le vecteur de la question. Aucune comparaison avec des sources n’a eu lieu."
+                : _attempted ? "BGE a préparé des textes. Aucune comparaison avec des sources n’a eu lieu."
+                : "Cette demande n’a pas utilisé la recherche par le sens.";
+        }
+        return new(state, detail, Calls: _calls, Texts: _texts, Tickets: _tickets.Count, Sheets: _sheets.Count, Memory: _memory.Count, Documents: _documents.Count);
     }
 
     private static string Count(int count, string one, string many) => count == 0 ? "" : count.ToString(CultureInfo.InvariantCulture) + " " + (count == 1 ? one : many);

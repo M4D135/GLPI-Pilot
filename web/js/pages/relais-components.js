@@ -1,9 +1,9 @@
 import { el, badge, formatNumber } from '../ui.js';
 
 // Availability belongs to the workstation. Use belongs to one reply and is reported by the host only.
-const labels = { meaning: 'BGE · Recherche par le sens', opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire',
+const labels = { opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire', meaning: 'BGE · Recherche par le sens',
   rerank: 'Reclasseur · Ordre des sources' };
-const states = { skipped: ['Non sollicité', ''], working: ['En cours', 'accent'], used: ['Utilisé', 'success'],
+const states = { waiting: ['En attente', ''], unreported: ['Non confirmé', 'warning'], skipped: ['Non utilisé', ''], working: ['En cours', 'accent'], used: ['Utilisé', 'success'],
   fallback: ['Repli', 'warning'], stopped: ['Interrompu', 'warning'] };
 const count = value => formatNumber(Math.max(0, Number(value) || 0));
 
@@ -29,16 +29,15 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, documents, kbza, source = 'live', useModel = true, rerank = false } = {}) {
+  function update({ agent, library, harness, documents, kbza, source = 'live' } = {}) {
     const ranked = !!agent?.ranking?.installed;
-    set('ranking', !agent ? 'Lecture de l’état…' : !rerank ? 'Désactivé' : !ranked ? 'À installer' : agent.rankingIssue ? 'Installé · à vérifier' : 'Installé · activé',
-      !rerank ? 'Classement habituel des sources.' : agent?.rankingIssue || 'Le tri intervient quand plusieurs sources sont à comparer. Son utilisation est indiquée sous la question.',
-      ranked && rerank && !agent?.rankingIssue ? 'ready' : 'muted');
+    set('ranking', !agent ? 'Lecture de l’état…' : !ranked ? 'À installer' : agent.rankingIssue ? 'Installé · à vérifier' : 'Installé · activé',
+      agent?.rankingIssue || 'Le classement est demandé à chaque question. La réponse précise si des sources ont pu être classées.',
+      ranked && !agent?.rankingIssue ? 'ready' : 'muted');
     const selected = selectedAssistantModel(agent);
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
-    const enabled = useModel;
-    set('model', !enabled ? 'Rédaction désactivée' : model || (agent ? 'À installer' : 'Lecture de l’état…'),
-      !enabled ? 'Les passages des sources sont cités directement.' : model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', enabled && model ? 'ready' : 'muted');
+    set('model', model || (agent ? 'À installer' : 'Lecture de l’état…'),
+      model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', model ? 'ready' : 'muted');
     const meaning = agent?.meaning, vectors = agent?.vectors || {};
     const meaningInstalled = typeof vectors.installed === 'boolean' ? vectors.installed : !!meaning?.installed;
     const indexState = { paused: 'Indexation en pause', preparing: 'Index en préparation', partial: 'Index partiel', failed: 'Indexation interrompue', unavailable: 'Moteur indisponible' };
@@ -82,32 +81,52 @@ export function assistantComponents({ navigate, compact = false } = {}) {
         : 'Ouvrir les réglages de mémoire pour vérifier le journal et ses index.', kbza?.available ? 'ready' : 'muted');
     const usable = harness?.available && harness.installed && harness.enabled && !harness.suspended && harness.engineInstalled && harness.modelReady;
     set('opencode', !harness ? 'Lecture de l’état…' : harness.unreadable ? 'État indisponible' : !harness.available ? 'Indisponible' : !harness.installed ? 'À installer'
-      : !harness.enabled ? 'Désactivé' : harness.suspended ? 'Suspendu' : !usable ? 'À compléter' : !enabled ? 'Rédaction désactivée' : 'Prêt pour les questions',
+      : !harness.enabled ? 'Activation requise' : harness.suspended ? 'Suspendu' : !usable ? 'À compléter' : 'Prêt pour les questions',
       !harness ? 'Son utilisation sera indiquée pour chaque réponse.' : harness.unreadable ? 'Ouvrir les réglages pour vérifier le composant.' : !harness.available ? 'Composant indisponible sur ce poste.'
         : !harness.installed ? 'Organise les recherches et lit tickets et documents avec le modèle.' : !harness.enabled ? 'Activer pour les questions avec le modèle local.'
           : harness.suspended ? 'Relancer depuis les réglages après ses échecs.' : !harness.engineInstalled ? 'Le serveur du modèle manque.'
-            : !harness.modelReady ? 'Choisir un modèle compatible installé.' : !enabled ? 'Réactiver le modèle pour lui confier les recherches.'
-              : 'Recherche, lit et compte selon la question ; tous les modes.', usable && enabled ? 'ready' : 'muted');
+            : !harness.modelReady ? 'Choisir un modèle compatible installé.'
+              : 'Pilote le modèle local dans chaque mode de raisonnement.', usable ? 'ready' : 'muted');
   }
   update();
   return { node, update };
 }
 
-export function replyComponents() {
+export function replyComponents({ privateTurn = false } = {}) {
   const node = el('section', { class: 'assistant-components-used', 'aria-label': 'Moteurs de cette réponse', hidden: true });
-  let latest = {};
-  function update(components, stopped = false) {
+  let latest = {}, finished = false;
+  function update(components, { complete = false, stopped = false } = {}) {
+    if (finished) return node;
+    finished = complete || stopped;
     if (components) latest = { ...latest, ...components };
-    if (components && !latest.rerank) latest.rerank = { state: 'skipped', detail: 'Aucun tri de sources signalé pour cette question.' };
-    node.replaceChildren(...Object.entries(labels).filter(([id]) => latest[id] && states[latest[id].state]).map(([id, title]) => {
-      const entry = latest[id], state = stopped && entry.state === 'working' ? 'stopped' : entry.state;
-      const [label, tone] = states[state];
+    node.replaceChildren(...Object.entries(labels).map(([id, title]) => {
+      const entry = latest[id];
+      // Initial host snapshots use skipped until the first call. Only a final receipt
+      // can establish that there was nothing to compare or rank.
+      const prepared = id === 'meaning' && entry?.state === 'skipped' && entry.texts > 0;
+      const vectorized = prepared && /vecteur de la question/i.test(entry.detail || '');
+      const waiting = !entry || !Object.hasOwn(states, entry.state) || (!finished && entry.state === 'skipped' && !vectorized);
+      const state = waiting || finished && entry.state === 'working'
+        ? stopped ? 'stopped' : complete ? 'unreported' : 'waiting' : entry.state;
+      let [label, tone] = states[state];
+      let detail = entry?.detail || '';
+      if (state === 'waiting' && id === 'kbza' && privateTurn) {
+        label = 'Hors périmètre'; detail = 'Rappel et conservation désactivés pour cette demande.';
+      }
+      else if (state === 'waiting') detail = 'En attente du compte rendu du moteur.';
+      else if (state === 'stopped' && entry?.state !== 'stopped') detail = 'Demande interrompue avant le compte rendu final.';
+      else if (state === 'unreported') detail = 'Le moteur n’a transmis aucun compte rendu final.';
+      else if (vectorized) { label = 'Question vectorisée'; tone = 'accent'; }
+      else if (prepared) { label = 'Textes préparés'; tone = 'accent'; }
+      else if (id === 'rerank' && state === 'skipped' && /aucune? (source|candidat|passage)/i.test(detail)) label = 'Aucun candidat';
+      else if (id === 'kbza' && state === 'skipped' && /aucun (souvenir|passage)/i.test(detail)) label = 'Aucun résultat';
       return el('div', { class: 'assistant-component-used', dataset: { component: id, state } },
         el('div', { class: 'assistant-row' }, el('strong', { text: title }), badge(label, tone)),
-        el('p', { text: state === 'stopped' && entry.state === 'working' ? 'Travail interrompu avant son aboutissement.' : entry.detail || '' }));
+        el('p', { text: detail }));
     }));
     node.hidden = !node.childElementCount;
     return node;
   }
-  return { node, update };
+  update();
+  return { node, update, finish: components => update(components, { complete: true }) };
 }

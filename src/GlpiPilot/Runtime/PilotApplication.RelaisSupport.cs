@@ -70,7 +70,7 @@ public sealed partial class PilotApplication
         // excludes every ticket already offered for this topic before GLPI chooses its candidates.
         turn.Reading = new(RelaisReading.FollowUp, subject, turn.Question, Failed: true);
         RelaisJournal.Understood(turn.Reading, turn.Question);
-        ReportRelaisComponent("opencode", "skipped", "Nouvelle recherche directe dans GLPI après un essai sans succès.");
+        if (OpenCodeControlsChat) ReportRelaisComponent("opencode", "working", "Préparation des nouveaux résultats GLPI pour OpenCode.");
         turn.Stage("Je cherche une autre solution dans GLPI");
         turn.Trace("retry", "Reprise du problème initial dans GLPI en écartant les pistes déjà proposées.");
         var tried = chat.Citations.Where(c => c.VerifiedSolution && c.TicketId.Length > 0 &&
