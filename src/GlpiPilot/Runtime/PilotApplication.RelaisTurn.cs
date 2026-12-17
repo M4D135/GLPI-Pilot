@@ -9,6 +9,8 @@ public sealed partial class PilotApplication
     private readonly AsyncLocal<RelaisTurnTiming?> _relaisTiming = new();
     private sealed class RelaisTurnTiming
     {
+        internal RelaisConversation? ActiveChat { get; set; }
+        internal DateTimeOffset Started { get; } = DateTimeOffset.UtcNow;
         internal object? Sample { get; private set; }
         // Count only the first actual inference of a question. Additional calls of a long turn
         // must never turn a single cold start into a sample of several hot questions.
@@ -44,7 +46,8 @@ public sealed partial class PilotApplication
             }, ct).ConfigureAwait(false);
         }
         var previous = _relaisTiming.Value;
-        var timing = new RelaisTurnTiming();
+        var id = Text(args, "conversationId", 64);
+        var timing = new RelaisTurnTiming { ActiveChat = id.Length == 0 ? null : FindRelaisConversation(id) };
         _relaisTiming.Value = timing;
         var proof = _relaisActionProof;
         try
@@ -53,6 +56,25 @@ public sealed partial class PilotApplication
                 RelaisLocalModel.Observe(m => timing.Record(m.Resident ? "Résident" : "Processus court", m.Loaded, m.LoadMs, m.TotalMs));
             var answer = await AskWithChatPolicyAsync(args, live: true, AskRelaisAgentAsync, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            if (timing.ActiveChat is { } chat && ReferenceEquals(chat, FindRelaisConversation(chat.Id)))
+            {
+                chat.LastUse = DateTimeOffset.UtcNow;
+                // A long CPU decode is not user inactivity. Only pending IDs
+                // can be resumed later, never extend the native GLPI cursor.
+                if (chat.PendingReads.Count > 0 && chat.ResumeScope == chat.Scope && chat.ResumeUntil >= timing.Started)
+                {
+                    if (chat.ResumeUntil <= chat.LastUse) chat.ResumePage = null;
+                    chat.ResumeUntil = chat.LastUse.AddMinutes(10);
+                    if (!RelaisPublic && !ConversationOnly && chat.CanResume && answer is JsonObject result &&
+                        result["conversationId"]?.GetValue<string>() == chat.Id && result["action"] is null &&
+                        result["ticketDraft"] is null && chat.ResumeIncident.Length > 0)
+                    {
+                        result["resume"] = true;
+                        result["hasMore"] = true;
+                        result["searchIncomplete"] = true;
+                    }
+                }
+            }
             if (!ConversationOnly && answer is JsonObject node && timing.Sample is { } sample)
                 node["timing"] = JsonSerializer.SerializeToNode(sample, RelaisJson);
             return answer;
@@ -66,7 +88,7 @@ public sealed partial class PilotApplication
             }
             throw;
         }
-        finally { _relaisTiming.Value = previous; }
+        finally { timing.ActiveChat = null; _relaisTiming.Value = previous; }
     }
 
     // Only the last cancelled request, briefly and in memory. No draft, summary, preview,

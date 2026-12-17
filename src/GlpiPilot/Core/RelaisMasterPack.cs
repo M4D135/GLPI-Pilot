@@ -145,7 +145,7 @@ internal static partial class RelaisModelCatalog
     }
 
     private static async Task CopyVerifiedAsync(string source, string destination, string expected, long size, long done,
-        IProgress<long> progress, CancellationToken ct)
+        IProgress<long> progress, CancellationToken ct, bool durable = false)
     {
         ct.ThrowIfCancellationRequested();
         UpdateService.EnsureNoLinks(source);
@@ -155,6 +155,7 @@ internal static partial class RelaisModelCatalog
         if (input.Length != size) throw new InvalidDataException("Taille incorrecte pour " + Path.GetFileName(source));
         await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
         var hash = await HashAndCopyAsync(input, output, done, progress, ct).ConfigureAwait(false);
+        if (durable && size >= 64L * 1024 * 1024) output.Flush(flushToDisk: true);
         if (output.Length != size || !Convert.ToHexString(hash).Equals(expected, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Empreinte SHA-256 incorrecte pour " + Path.GetFileName(source) + ". Copie annulée.");
     }
@@ -188,13 +189,13 @@ internal static partial class RelaisModelCatalog
             && !name.StartsWith("wad/relais/models/", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Inspect only this export's fresh staging directory, before publishing any
-    // application files. A preset cannot add a model, shadow the app or alter its
-    // integrity manifests. Nothing in a Windows profile is enumerated here.
-    private static long MasterConfigurationBytes(string staging, CancellationToken ct)
+    // Inspect only our fresh staging directory. No free-form notes or previous
+    // history exports can hitch a ride in an otherwise valid distribution.
+    private static long InspectMasterTree(string staging, Dictionary<string, long> expected, CancellationToken ct)
     {
         long bytes = 0;
         var pending = new Stack<string>();
+        var missing = expected.Keys.ToHashSet(StringComparer.Ordinal);
         pending.Push(staging);
         while (pending.TryPop(out var folder))
         {
@@ -203,27 +204,35 @@ internal static partial class RelaisModelCatalog
             foreach (var item in new DirectoryInfo(folder).EnumerateFileSystemInfos())
             {
                 ct.ThrowIfCancellationRequested();
+                if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("La copie contient un lien inattendu.");
+                if (item is DirectoryInfo) { pending.Push(item.FullName); continue; }
                 var relative = UpdateService.ValidRelativePath(Path.GetRelativePath(staging, item.FullName).Replace(Path.DirectorySeparatorChar, '/'));
-                var allowed = item is DirectoryInfo ? relative is "wad" or "distribution"
-                    : relative is UpdateService.DeploymentDefaultRelativePath or "distribution/history.sqlite" or "distribution/history.sha256"
-                    || relative.StartsWith("distribution/", StringComparison.Ordinal)
-                        && (relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
-                if (!allowed || (item.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("La configuration du MasterPack contient un lien ou un fichier inattendu.");
-                if (item is DirectoryInfo) pending.Push(item.FullName);
-                else if (item is FileInfo file) bytes = checked(bytes + file.Length);
+                if (!missing.Remove(relative) || item is not FileInfo file ||
+                    (expected[relative] < 0 ? file.Length == 0 : file.Length != expected[relative]))
+                    throw new InvalidDataException("Un fichier inattendu ou modifié est apparu dans la copie. Le pack ne sera pas diffusé.");
+                bytes = checked(bytes + file.Length);
+                expected[relative] = file.Length;
             }
         }
+        if (missing.Count != 0) throw new InvalidDataException("La copie du MasterPack est incomplète.");
         return bytes;
+    }
+
+    private sealed class MasterReadProgress(Action<long> publish) : IProgress<long>
+    {
+        public void Report(long value) => publish(value);
     }
 
     // Never enumerate a profile, the install directory or the contents of a model folder for distribution.
     // null retains the existing "all installed" behaviour. An explicit selection
     // is strict: never silently add the bundled model or drop a missing shard.
     internal static async Task<(string Name, int ModelCount, long Bytes)> ExportMasterAsync(string parent, CancellationToken ct, IProgress<long> progress,
-        IReadOnlyList<string>? modelIds = null, string? defaultModel = null, Func<string, CancellationToken, Task>? configure = null)
+        IReadOnlyList<string>? modelIds = null, string? defaultModel = null, Func<string, CancellationToken, Task>? configure = null,
+        bool privateCache = false, Action<string, long, long>? report = null, Action<CancellationToken>? beforePublish = null)
     {
         ct.ThrowIfCancellationRequested();
+        if (privateCache && configure is null) throw new InvalidDataException("Le cache privé nécessite une configuration explicite.");
         if (!Portable(PackDirectory)) throw new InvalidOperationException("Pour exporter, ouvrez le pack complet avec ses composants hors ligne.");
         if (modelIds is not null && (modelIds.Count == 0 || modelIds.Count > Models.Length
             || modelIds.Distinct(StringComparer.Ordinal).Count() != modelIds.Count))
@@ -271,7 +280,11 @@ internal static partial class RelaisModelCatalog
             ids.Add(model.Id);
             foreach (var part in model.Files)
             {
-                files.Add((Path.Combine(Path.GetDirectoryName(weight)!, part.FileName), "models/" + part.FileName, part.Sha256, part.Bytes));
+                var source = Path.Combine(Path.GetDirectoryName(weight)!, part.FileName);
+                UpdateService.EnsureNoLinks(source);
+                if (new FileInfo(source).Length != part.Bytes)
+                    throw new InvalidDataException($"Le modèle {model.Name} est incomplet. Vérifiez ou réparez ses fichiers avant la copie.");
+                files.Add((source, "models/" + part.FileName, part.Sha256, part.Bytes));
                 modelHashes.Append(part.Sha256).Append("  ").Append(part.FileName).Append('\n');
             }
         }
@@ -287,7 +300,8 @@ internal static partial class RelaisModelCatalog
         var bytes = checked(files.Sum(f => f.Size) + manifests.Values.Sum(value => (long)Encoding.UTF8.GetByteCount(value)));
         var largest = files.Max(f => f.Size);
         RequireSpace(parent, bytes + 64 * 1024 * 1024, largest);
-        var name = $"MasterPack-GLPI-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+        var prefix = privateCache ? "MasterPack-GLPI-PRIVE" : "MasterPack-GLPI";
+        var name = $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         var destination = Path.Combine(parent, name);
         var staging = destination + ".part";
         if (Directory.Exists(staging) || Directory.Exists(destination)) throw new IOException("Le dossier cible existe déjà.");
@@ -295,17 +309,37 @@ internal static partial class RelaisModelCatalog
         try
         {
             long done = 0;
+            var expected = new Dictionary<string, long>(StringComparer.Ordinal);
+            var recheck = files.Where(f => f.Size >= 64L * 1024 * 1024 || f.Relative.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
+                .Select(f => (f.Relative, f.Hash, f.Size)).ToList();
             if (configure is not null)
             {
+                expected.Add(UpdateService.DeploymentDefaultRelativePath, -1);
+                expected.Add("distribution/LISEZ-MOI.txt", -1);
+                if (privateCache)
+                {
+                    expected.Add("distribution/history.sqlite", -1);
+                    expected.Add("distribution/history.sha256", -1);
+                }
                 await configure(staging, ct).ConfigureAwait(false);
-                done = MasterConfigurationBytes(staging, ct);
+                done = InspectMasterTree(staging, expected, ct);
+                if (privateCache)
+                {
+                    if (expected["distribution/history.sha256"] > 80) throw new InvalidDataException("Empreinte de cache invalide.");
+                    var digestPath = UpdateService.Combine(staging, "distribution/history.sha256");
+                    var digest = (await File.ReadAllTextAsync(digestPath, ct).ConfigureAwait(false)).Trim();
+                    if (!UpdateService.IsHash(digest)) throw new InvalidDataException("Empreinte de cache invalide.");
+                    recheck.Add(("distribution/history.sqlite", digest, expected["distribution/history.sqlite"]));
+                }
                 RequireSpace(parent, bytes + 64 * 1024 * 1024, largest);
                 bytes = checked(bytes + done);
                 progress.Report(done);
             }
+            report?.Invoke("copy", done, bytes);
             foreach (var file in files)
             {
-                await CopyVerifiedAsync(file.Source, UpdateService.Combine(staging, file.Relative), file.Hash, file.Size, done, progress, ct).ConfigureAwait(false);
+                expected.Add(file.Relative, file.Size);
+                await CopyVerifiedAsync(file.Source, UpdateService.Combine(staging, file.Relative), file.Hash, file.Size, done, progress, ct, durable: true).ConfigureAwait(false);
                 done += file.Size;
             }
             foreach (var (relative, contents) in manifests)
@@ -313,9 +347,37 @@ internal static partial class RelaisModelCatalog
                 var path = UpdateService.Combine(staging, relative);
                 UpdateService.EnsureNoLinks(path);
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
-                await output.WriteAsync(Encoding.UTF8.GetBytes(contents), ct).ConfigureAwait(false);
+                var encoded = Encoding.UTF8.GetBytes(contents);
+                expected.Add(relative, encoded.LongLength);
+                await output.WriteAsync(encoded, ct).ConfigureAwait(false);
             }
             progress.Report(bytes);
+
+            // The streaming digest validated the source. Reopen large files on the
+            // destination too, including a split model's companion GGUF.
+            long verified = 0, toVerify = recheck.Sum(f => f.Size), next = 0;
+            var reading = new MasterReadProgress(position =>
+            {
+                if (position < next) return;
+                next = position + 32L * 1024 * 1024;
+                report?.Invoke("verify", position, toVerify);
+            });
+            report?.Invoke("verify", 0, toVerify);
+            foreach (var file in recheck)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = UpdateService.Combine(staging, file.Relative);
+                UpdateService.EnsureNoLinks(path);
+                await using var saved = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var digest = await HashAndCopyAsync(saved, Stream.Null, verified, reading, ct).ConfigureAwait(false);
+                if (saved.Length != file.Size || !Convert.ToHexString(digest).Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("La relecture sur le disque cible a échoué pour " + Path.GetFileName(path) + ". Vérifiez le support.");
+                verified += file.Size;
+            }
+            report?.Invoke("finalize", verified, toVerify);
+            if (InspectMasterTree(staging, expected, ct) != bytes) throw new InvalidDataException("Taille finale du MasterPack inattendue.");
+            beforePublish?.Invoke(ct);
             ct.ThrowIfCancellationRequested();
             Directory.Move(staging, destination);
             return (name, ids.Count, bytes);
@@ -323,7 +385,11 @@ internal static partial class RelaisModelCatalog
         catch
         {
             try { UpdateService.EnsureNoLinks(staging); Directory.Delete(staging, true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw new IOException($"Copie inachevée. Si le dossier temporaire {name}.part subsiste, supprimez-le avant toute diffusion." +
+                    (privateCache ? " Il peut contenir des données GLPI privées." : ""), error);
+            }
             throw;
         }
     }

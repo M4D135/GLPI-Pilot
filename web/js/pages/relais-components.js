@@ -20,6 +20,7 @@ export function selectedAssistantModel(agent) {
 
 export function assistantComponents({ navigate, compact = false } = {}) {
   const node = el('div', { class: 'assistant-components' + (compact ? ' is-compact' : ''), role: 'group', 'aria-label': 'Moteurs de l’assistant' });
+  const caption = el('span', { class: 'assistant-engine-overview' });
   const tiles = {};
   for (const [id, title, setting] of [['meaning', 'BGE', 'assistant-meaning'], ['opencode', 'OpenCode', 'assistant-harness'], ['kbza', 'KBZA', 'assistant-memory'], ['model', 'Modèle local', 'assistant-model'], ['ranking', 'Reclasseur', 'assistant-ranking']]) {
     const state = el('span', { class: 'assistant-component-state' }), detail = el('span', { class: 'assistant-component-detail' });
@@ -33,6 +34,7 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   }
   function update({ agent, library, harness, documents, kbza, recall = true, source = 'live' } = {}) {
     if (agent?.sleeping) {
+      caption.textContent = 'En veille';
       for (const id of Object.keys(tiles)) set(id, 'En veille', id === 'model'
         ? 'La prochaine question relancera les moteurs nécessaires.'
         : 'Traitement suspendu à votre demande.', 'muted');
@@ -95,6 +97,8 @@ export function assistantComponents({ navigate, compact = false } = {}) {
     const reason = !recall ? 'rappel KBZA désactivé' : unavailable.length ? 'à vérifier · ' + unavailable.join(', ') : '';
     const pending = kbza?.state === 'preparing';
     const ready = model && !reason && !pending && usable && kbza?.available && ranked && meaningInstalled;
+    caption.textContent = [model, reason || (pending ? 'En attente de KBZA' : ready ? 'Prêt pour les questions' :
+      !model && agent ? 'Modèle à choisir' : 'Vérification des moteurs')].filter(Boolean).join(' · ');
     set('model', model || (agent ? 'À installer' : 'Lecture de l’état…'),
       reason ? 'Rédaction indisponible · ' + reason + '.' : pending ? 'En attente de KBZA et du rappel.'
         : !model ? 'Choisir le modèle de réponse.' : ready ? 'OpenCode peut rédiger après vérification du rappel.' : 'Vérification des moteurs requise.',
@@ -108,17 +112,19 @@ export function assistantComponents({ navigate, compact = false } = {}) {
               : 'Pilote le modèle local dans chaque mode de raisonnement.', usable ? 'ready' : 'muted');
   }
   update();
-  return { node, update };
+  return { node, update, caption };
 }
 
 export function replyComponents({ privateTurn = false, recall = true, preparing = false } = {}) {
   const node = el('section', { class: 'assistant-components-used', 'aria-label': 'Moteurs de cette réponse', hidden: true });
+  const overview = el('span', { class: 'assistant-engine-overview' });
   let latest = {}, finished = false;
   const searchOnly = () => latest.opencode?.state === 'fallback' && /recherche sans modèle/i.test(latest.opencode.detail || '');
   function update(components, { complete = false, stopped = false } = {}) {
     if (finished) return node;
     finished = complete || stopped;
     if (components) latest = { ...latest, ...components };
+    const working = [], attention = [], used = [];
     node.replaceChildren(...Object.entries(labels).map(([id, title]) => {
       const entry = latest[id];
       // Initial host snapshots use skipped until the first call. Only a final receipt
@@ -148,13 +154,23 @@ export function replyComponents({ privateTurn = false, recall = true, preparing 
       else if (prepared) { label = 'Textes préparés'; tone = 'accent'; }
       else if (id === 'rerank' && state === 'skipped' && /aucune? (source|candidat|passage)/i.test(detail)) label = 'Aucun candidat';
       else if (id === 'kbza' && state === 'skipped' && /aucun (souvenir|passage)/i.test(detail)) label = 'Aucun résultat';
+      const name = title.split(' · ')[0];
+      if (state === 'working') working.push(name);
+      if (tone === 'warning') attention.push(name);
+      if (state === 'used') used.push(name);
       return el('div', { class: 'assistant-component-used', dataset: { component: id, state } },
         el('div', { class: 'assistant-row' }, el('strong', { text: title }), badge(label, tone)),
         el('p', { text: detail }));
     }));
     node.hidden = !node.childElementCount;
+    overview.dataset.warning = String(attention.length > 0);
+    overview.textContent = [
+      working.length ? 'En cours · ' + working.join(', ') : '',
+      attention.length ? 'À vérifier · ' + attention.join(', ') : '',
+      finished && used.length ? 'Utilisé' + (used.length > 1 ? 's' : '') + ' · ' + used.join(', ') : ''
+    ].filter(Boolean).join(' / ');
     return node;
   }
   update();
-  return { node, update, searchOnly, finish: components => update(components, { complete: true }) };
+  return { node, overview, update, searchOnly, finish: components => update(components, { complete: true }) };
 }

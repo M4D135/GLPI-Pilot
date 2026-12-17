@@ -126,7 +126,11 @@ public sealed partial class PilotApplication
         AttachOpenCodeActivity(facts, requestId, ct);
         if (live && requestId.Length > 0 && !RelaisPublic && !ConversationOnly)
         {
-            facts.Progress = label => { if (!ct.IsCancellationRequested && !SessionLocked) Publish("relais.agent.progress", new { requestId, tool = "read", label }); };
+            facts.Progress = label =>
+            {
+                if (!ct.IsCancellationRequested && !SessionLocked && !RelaisPublic && !ConversationOnly)
+                    Publish("relais.agent.progress", facts.ProgressEvent(requestId, label));
+            };
             facts.FirstFact = text => { if (!ct.IsCancellationRequested && !SessionLocked) Publish("relais.answer.early", new { requestId, text }); };
         }
         using var policy = RelaisChatPolicy.Use(snapshot);

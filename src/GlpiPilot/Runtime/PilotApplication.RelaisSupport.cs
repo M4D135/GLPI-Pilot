@@ -69,6 +69,11 @@ public sealed partial class PilotApplication
         // Search and attribute the original problem, not the feedback. Failed + FollowUp
         // excludes every ticket already offered for this topic before GLPI chooses its candidates.
         turn.Reading = new(RelaisReading.FollowUp, subject, turn.Question, Failed: true);
+        if (_relaisExecution.Value is { } execution)
+        {
+            execution.FollowUpIncident = turn.Request;
+            execution.AlternativeRequested = true;
+        }
         RelaisJournal.Understood(turn.Reading, turn.Question);
         if (OpenCodeControlsChat) ReportRelaisComponent("opencode", "working", "Préparation des nouveaux résultats GLPI pour OpenCode.");
         turn.Stage("Je cherche une autre solution dans GLPI");
@@ -78,6 +83,7 @@ public sealed partial class PilotApplication
             .Select(c => c.Text).Concat(chat.Cited.Select(p => p.Source.Text))
             .Select(text => RelaisVectors.Flat(text)).Where(text => text.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        turn.ExcludedRemedies = tried;
         turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Question, ct);
         var found = await SearchRelaisPiecesAsync(turn, ct, liveFirst: true);
         ct.ThrowIfCancellationRequested();

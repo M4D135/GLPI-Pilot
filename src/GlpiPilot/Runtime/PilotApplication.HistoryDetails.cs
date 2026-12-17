@@ -10,8 +10,9 @@ public sealed partial class PilotApplication
     // individual browser reads across interruptions without publishing a partial
     // ticket as a solution. Only the final GLPI check makes staged content visible.
     private async Task<HashSet<string>> SyncHistoryDetailsAsync(TicketLibraryStore store, AppSettings settings,
-        IReadOnlyList<TicketLibrarySeed> seeds, string scope, CancellationToken ct)
+        IReadOnlyList<TicketLibrarySeed> seeds, HistorySync state, CancellationToken ct)
     {
+        var scope = state.Scope;
         if (seeds.Count > 25) throw new ArgumentOutOfRangeException(nameof(seeds));
         var accepted = new HashSet<string>(StringComparer.Ordinal);
         if (seeds.Count == 0) return accepted;
@@ -25,7 +26,7 @@ public sealed partial class PilotApplication
         reader.PortalUrl = installation + "/front/ticket.php";
         reader.ExpectedTotal = null;
         TicketLibraryAcquisition.SetFullInventoryCapacity(reader);
-        var staged = new Dictionary<string, (TicketLibrarySeed Seed, long Revision, string Proof)>(StringComparer.Ordinal);
+        var staged = new Dictionary<string, (TicketLibrarySeed Seed, string Stamp, long Revision, string Proof)>(StringComparer.Ordinal);
         var failures = 0;
         var errorLimit = new LibraryCollectionOptions().ConsecutiveErrorLimit;
         TicketReference? lastRead = null;
@@ -46,10 +47,9 @@ public sealed partial class PilotApplication
             NormalizeLibraryDate(seed, preferences);
             seed.StatusCode ??= LibraryCollectionScopePlanner.ParseStatusCode(seed.Status);
             var key = TicketLibraryRules.Key(seed.Ticket);
-            var current = await store.GetAsync(key, ct);
-            if (current is { Conflicts: > 0 }) continue;
-            var revision = current?.LocalRevision ?? 0;
-            var document = await store.ReadHistoryStageAsync(scope, key, revision, ct);
+            var stamp = TicketLibraryStore.HistoryStamp(row);
+            var (pending, revision, allTabs, document) = await store.HistoryTargetAsync(state, key, stamp, ct);
+            if (!pending) continue;
             try
             {
                 var checkForm = !BrowserService.ReadLibraryModification(seed.LastModifiedRaw, true, preferences.SourceDateOrder).Reliable;
@@ -57,7 +57,10 @@ public sealed partial class PilotApplication
                 if (document is not { ConfirmationPending: true, DetailComplete: true } || document.Key != key
                     || !TicketLibraryRules.SameSeed(document.Seed, seed))
                 {
-                    (document, verified) = await Fetch(seed, current?.ReaderSignature == TicketLibraryAcquisition.AllTabsReader, checkForm);
+                    (document, verified) = await Fetch(seed, allTabs, checkForm);
+                    // A partial body cannot pass the final check. Leave the key
+                    // queued for retry without writing or re-querying it now.
+                    if (!document.DetailComplete) continue;
                     await store.StageHistoryDetailAsync(scope, document, revision, ct);
                 }
                 // A GLPI date without a configured time zone is still an opaque
@@ -68,11 +71,11 @@ public sealed partial class PilotApplication
                     var (second, _) = await Fetch(seed, document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader, false);
                     if (second.ContentHash != document.ContentHash)
                     {
-                        await store.FinishHistoryDetailAsync(scope, key, revision, document.ConfirmationId, null, ct);
+                        await store.FinishHistoryDetailAsync(state, key, stamp, revision, document.ConfirmationId, null, ct);
                         continue;
                     }
                 }
-                staged.Add(key, (seed, revision, document.ConfirmationId));
+                staged.Add(key, (seed, stamp, revision, document.ConfirmationId));
                 failures = 0;
             }
             catch (Exception error) when (error is not (TicketSyncScopeException or LibraryCollectorLeaseException)
@@ -132,7 +135,7 @@ public sealed partial class PilotApplication
                     }
                 }
             }
-            if (await store.FinishHistoryDetailAsync(scope, key, item.Revision, item.Proof, confirmed, ct))
+            if (await store.FinishHistoryDetailAsync(state, key, item.Stamp, item.Revision, item.Proof, confirmed, ct))
                 accepted.Add(key);
         }
         if (accepted.Count > 0) WakeRelaisIndex();

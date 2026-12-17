@@ -252,17 +252,30 @@ public sealed partial class TicketLibraryStore
             throw new InvalidDataException("Le vecteur BGE de l’index doit contenir 1 024 valeurs finies non nulles.");
         return SaveSearchIndexVectorAsync(runId, key, textHash, RelaisVectors.Pack(vector), ct);
     }
-    public Task<bool> SaveSearchIndexVectorAsync(string runId, string key, string textHash, byte[] vector, CancellationToken ct = default) => Run(c =>
+    public Task<bool> SaveSearchIndexVectorAsync(string runId, string key, string textHash, byte[] vector, CancellationToken ct = default) =>
+        SaveIndexVectorsAsync(runId, [(key, textHash, vector)], ct);
+
+    // Publish one model reply in a single transaction. A replacement page or
+    // interrupted write must never pair an old embedding with a new title.
+    internal Task<bool> SaveIndexVectorsAsync(string runId, IReadOnlyList<(string Key, string TextHash, byte[] Vector)> batch,
+        CancellationToken ct) => Run(c =>
     {
-        if (vector.Length != 1024 || vector.All(value => value == 0)) throw new InvalidDataException("Le vecteur BGE de l’index est invalide.");
+        if (batch.Count is < 1 or > 32 || batch.Any(item => item.Vector is not { Length: 1024 } || item.Vector.All(value => value == 0)))
+            throw new InvalidDataException("Le lot de vecteurs BGE de l’index est invalide.");
         using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
-        if (ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash",
-                ("$run", runId), ("$key", key), ("$hash", textHash)) != 1) return false;
-        Execute(c, tx, "INSERT OR REPLACE INTO ticket_search_index_vectors VALUES($scope,$key,$hash,$model,$vector)",
-            ("$scope", state.Scope), ("$key", key), ("$hash", textHash), ("$model", RelaisVectors.Model), ("$vector", vector));
-        using var mark = Command(c, tx, "UPDATE ticket_search_index_rows SET embedded=1 WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash AND embedded=0",
-            ("$run", runId), ("$key", key), ("$hash", textHash));
-        if (mark.ExecuteNonQuery() == 1) SaveSearchIndexState(c, tx, state with { Embedded = state.Embedded + 1, VectorModel = RelaisVectors.Model, UpdatedAt = DateTimeOffset.UtcNow });
+        var added = 0;
+        foreach (var (key, textHash, vector) in batch)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash",
+                    ("$run", runId), ("$key", key), ("$hash", textHash)) != 1) return false;
+            Execute(c, tx, "INSERT OR REPLACE INTO ticket_search_index_vectors VALUES($scope,$key,$hash,$model,$vector)",
+                ("$scope", state.Scope), ("$key", key), ("$hash", textHash), ("$model", RelaisVectors.Model), ("$vector", vector));
+            using var mark = Command(c, tx, "UPDATE ticket_search_index_rows SET embedded=1 WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash AND embedded=0",
+                ("$run", runId), ("$key", key), ("$hash", textHash));
+            added += mark.ExecuteNonQuery();
+        }
+        if (added != 0) SaveSearchIndexState(c, tx, state with { Embedded = state.Embedded + added, VectorModel = RelaisVectors.Model, UpdatedAt = DateTimeOffset.UtcNow });
         ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
     }, ct);
 
@@ -282,10 +295,11 @@ public sealed partial class TicketLibraryStore
             SELECT r.ticket_key,r.seed_json,r.text_hash,v.vector FROM ticket_search_index_rows r JOIN ticket_search_index_vectors v
             ON v.scope=$scope AND v.ticket_key=r.ticket_key AND v.text_hash=r.text_hash AND v.model=$model WHERE r.run_id=$run
             """, ("$scope", state.Scope), ("$model", RelaisVectors.Model), ("$run", runId));
+        var comparison = new RelaisVectors.IndexQuery(query);
         using var reader = command.ExecuteReader(); var nearest = new PriorityQueue<TicketSearchIndexHit, double>(); var compared = 0;
         while (reader.Read())
         {
-            ct.ThrowIfCancellationRequested(); var score = RelaisVectors.Cosine(query, (byte[])reader[3]); compared++;
+            ct.ThrowIfCancellationRequested(); var score = comparison.Compare((byte[])reader[3]); compared++;
             if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum) continue;
             nearest.Enqueue(SearchIndexHit(reader) with { Score = score }, score); if (nearest.Count > limit) nearest.Dequeue();
         }

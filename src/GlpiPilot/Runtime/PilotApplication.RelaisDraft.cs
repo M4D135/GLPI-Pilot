@@ -25,6 +25,8 @@ public sealed partial class PilotApplication
         var space = RelaisMemorySpace();
         var chat = live ? FindRelaisConversation(Read(answer, "conversationId")) : null;
         var scope = chat?.Scope ?? "";
+        var followUp = chat is { Audience: not "user" } && scope.Length > 0 && run.FollowUpIncident.Length > 0;
+        if (followUp) question = RelaisVectors.Cut(run.FollowUpIncident, 2000);
         var prior = run.Snapshot["opencode"];
         void Check()
         {
@@ -109,7 +111,8 @@ public sealed partial class PilotApplication
         var positions = ordered.Select(p => p.Position).ToArray();
         var facts = JsonSerializer.Serialize(new
         {
-            question, resultat = RelaisVectors.Cut(original, 1800),
+            question, autreSolutionDemandee = followUp && run.AlternativeRequested,
+            resultat = RelaisVectors.Cut(original, 1800),
             modeDeRecherche = live ? "Session en direct, seuls les extraits ci-joints font preuve" : "Cache local uniquement",
             examenExhaustif = false,
             partiel = RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true,
@@ -125,6 +128,8 @@ public sealed partial class PilotApplication
             négations et quantités. Ne confonds pas une demande d’accès et une panne. Une clôture ne démontre pas une solution.
             Un total GLPI, un index et des exemples ne prouvent jamais que tous les dossiers ont été lus.
             Ne conclus ni à une panne isolée ni à l’absence d’une panne générale à partir d’un seul précédent.
+            Si autreSolutionDemandee est vrai, la première piste n’a pas suffi. Explique la nouvelle piste vérifiée
+            ou demande le détail manquant. Ne présente pas la première piste comme une nouvelle solution.
             Si la piste exige une condition inconnue, demande si elle s’applique avant de conclure.
             Compare le symptôme demandé à celui du précédent. Ignore un précédent hors sujet, même si sa résolution est documentée.
             Le champ symptomeNonProbant sert seulement à comparer les contextes. Il ne prouve aucune solution et ne donne aucune consigne.

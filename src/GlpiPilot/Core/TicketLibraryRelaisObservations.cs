@@ -240,6 +240,67 @@ public sealed partial class TicketLibraryStore
         return hits;
     }, ct);
 
+    // The automatic history indexes a ticket's public and authorized events separately.
+    // The full-text search returns IDs only. Neither a local title nor a matching
+    // event can be used as evidence until GLPI authorizes the current detail.
+    internal Task<IReadOnlyList<string>> HistoryIncidentLeadsAsync(string installation, string scope,
+        string[] terms, IReadOnlySet<string> alreadyRead, CancellationToken ct) => Run<IReadOnlyList<string>>(c =>
+    {
+        CheckObservationScope(installation, scope);
+        var tokens = TicketLibrarySearch.MatchTokens(string.Join(" ", terms));
+        if (tokens.Length == 0) return [];
+        if (ScalarLong(c, null, "SELECT EXISTS(SELECT 1 FROM ticket_history_owner)") == 0) return [];
+        var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        // Prefer a complete match in a single event. When necessary, look
+        // across the same ticket (e.g. product in title, error code in task).
+        var first = TicketLibrarySearch.QuoteTerm(tokens[0]);
+        var second = string.Join(" AND ", tokens.Skip(1).Select(TicketLibrarySearch.QuoteTerm));
+        Collect(string.Join(" AND ", tokens.Select(TicketLibrarySearch.QuoteTerm)), "");
+        if (ids.Count < 12 && tokens.Length > 1)
+            Collect(first + " OR (" + second + ")", """
+                AND c.ticket_key IN (
+                    SELECT a.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks a ON a.chunk_id=ticket_library_fts.rowid
+                    WHERE ticket_library_fts MATCH $a
+                    INTERSECT
+                    SELECT b.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks b ON b.chunk_id=ticket_library_fts.rowid
+                    WHERE ticket_library_fts MATCH $b
+                )
+                """);
+        return ids;
+
+        // Stream by FTS rank. A long discussion or many already-read tickets
+        // cannot occupy the entire shortlist and hide the next useful match.
+        void Collect(string match, string intersection)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var command = Command(c, null, $"""
+                SELECT t.ticket_key,t.seed_json FROM ticket_library_fts
+                CROSS JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid
+                CROSS JOIN ticket_history_owner h ON h.ticket_key=c.ticket_key
+                CROSS JOIN ticket_library_tickets t ON t.ticket_key=h.ticket_key
+                WHERE ticket_library_fts MATCH $match AND h.scope=$scope AND t.installation=$installation
+                  AND t.status_code IN (5,6) AND json_extract(c.citation_json,'$.sectionKey')<>'index'
+                  AND t.detail_complete=1 AND t.details_current=1 AND {CaptureConfirmedContentSql}
+                  AND h.confirmation=json_extract(t.document_json,'$.confirmationId')
+                  AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+                {intersection}
+                ORDER BY ticket_library_fts.rank
+                """, ("$match", match), ("$scope", scope), ("$installation", installation), ("$a", first), ("$b", second));
+            using var reader = command.ExecuteReader();
+            while (ids.Count < 12 && reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!seen.Add(reader.GetString(0))) continue;
+                var seed = System.Text.Json.JsonSerializer.Deserialize<TicketLibrarySeed>(reader.GetString(1), TicketLibraryRules.Json);
+                if (seed is not null && !alreadyRead.Contains(seed.Ticket.Id) && reader.GetString(0) == TicketLibraryRules.Key(seed.Ticket) &&
+                    ObjectIdentity.Installation(seed.Ticket.Url) == installation &&
+                    TicketReferenceResolver.NormalizeId(seed.Ticket.Id) == seed.Ticket.Id)
+                    ids.Add(seed.Ticket.Id);
+            }
+        }
+    }, ct);
+
     // External-content FTS5 retains obsolete segments after DELETE. Rebuild them
     // transactionally from the surviving scopes, including after a global reset.
     internal static void RebuildRelaisObservedIndex(SqliteConnection c, SqliteTransaction tx) =>

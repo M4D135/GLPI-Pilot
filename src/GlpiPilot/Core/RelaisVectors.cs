@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
@@ -48,5 +50,43 @@ internal static class RelaisVectors
             product += a * b; left += a * a; right += b * b;
         }
         return left == 0 || right == 0 ? 0 : product / Math.Sqrt((double)left * right);
+    }
+
+    // One fixed BGE query against an entire inventory. Keep the signed integer
+    // arithmetic of Cosine. Each product fits in Int16, a sum of 1024 in Int32.
+    internal sealed class IndexQuery
+    {
+        private readonly byte[] _query;
+        private readonly int _norm;
+
+        internal IndexQuery(byte[] query)
+        {
+            if (query.Length != 1024) throw new ArgumentException("Dimension BGE invalide.", nameof(query));
+            _query = query;
+            foreach (var value in MemoryMarshal.Cast<byte, sbyte>(query.AsSpan())) _norm += value * value;
+        }
+
+        internal double Compare(ReadOnlySpan<byte> candidate)
+        {
+            if (candidate.Length != _query.Length || _norm == 0) return 0;
+            if (!Vector.IsHardwareAccelerated || candidate.Length % Vector<sbyte>.Count != 0)
+                return Cosine(_query, candidate);
+            var left = MemoryMarshal.Cast<byte, sbyte>(_query.AsSpan());
+            var right = MemoryMarshal.Cast<byte, sbyte>(candidate);
+            var dot = Vector<int>.Zero;
+            var norm = Vector<int>.Zero;
+            for (int i = 0; i < right.Length; i += Vector<sbyte>.Count)
+            {
+                Vector.Widen(new Vector<sbyte>(left[i..]), out var a, out var b);
+                Vector.Widen(new Vector<sbyte>(right[i..]), out var x, out var y);
+                dot += SumPairs(a * x) + SumPairs(b * y);
+                norm += SumPairs(x * x) + SumPairs(y * y);
+            }
+            int square = Vector.Sum(norm);
+            return square == 0 ? 0 : Vector.Sum(dot) / Math.Sqrt((double)_norm * square);
+        }
+
+        private static Vector<int> SumPairs(Vector<short> products) =>
+            Vector.WidenLower(products) + Vector.WidenUpper(products);
     }
 }

@@ -22,16 +22,44 @@ export function openCodeActivity(initial, elapsed) {
   const title = el('strong', { text: 'OpenCode en direct' });
   const summary = el('summary', {}, title, current, info);
   const trail = el('ol', { class: 'assistant-acp-trail', 'aria-label': 'Étapes de la demande', tabIndex: 0 });
-  const notes = el('div', { class: 'assistant-acp-notes', tabIndex: 0, dir: 'auto' });
-  const thoughts = el('section', { hidden: true },
+  const notes = el('div', { class: 'assistant-acp-notes', tabIndex: 0, dir: 'auto', role: 'region',
+    'aria-label': 'Réflexion du modèle local, non vérifiée' });
+  const thoughts = el('section', {},
     el('strong', { text: 'Réflexion du modèle local · non vérifiée' }), notes);
-  const node = el('details', { open: expanded, class: 'assistant-acp' }, summary, trail, thoughts);
-  node.addEventListener('toggle', () => { expanded = node.open; });
-  let last = '', previous, callAt, toolAt, done = false;
+  const stream = el('div', { class: 'assistant-acp-stream' }, trail);
+  const latest = el('button', { type: 'button', class: 'assistant-link assistant-acp-latest', hidden: true });
+  const node = el('details', { open: expanded, class: 'assistant-acp', 'aria-live': 'off' }, summary, stream, latest);
+  let last = '', previous, callAt, toolAt, done = false, thinking = false;
+  // Keep the reader's place while they inspect an earlier step. A closed panel
+  // or detached thread has no scroll geometry; resume tracking once visible.
+  const panels = [trail, notes], paused = new Set();
+  const atEnd = element => element.scrollTop + element.clientHeight >= element.scrollHeight - 24;
+  function refresh() {
+    if (!node.isConnected || !node.open) return;
+    for (const element of panels) {
+      if (element.clientHeight && !paused.has(element)) element.scrollTop = element.scrollHeight;
+    }
+    const label = done ? 'Aller à la dernière étape' : 'Revenir au direct';
+    if (latest.textContent !== label) latest.textContent = label;
+    latest.hidden = paused.size === 0;
+  }
+  for (const element of panels) element.addEventListener('scroll', () => {
+    if (!node.open || !element.clientHeight) return;
+    if (atEnd(element)) paused.delete(element); else paused.add(element);
+    refresh();
+  });
+  latest.addEventListener('click', () => {
+    const target = paused.has(trail) ? trail : notes;
+    paused.clear(); refresh(); target.focus({ preventScroll: true });
+  });
+  node.addEventListener('toggle', () => {
+    if (!done) expanded = node.open;
+    if (node.open) refresh();
+  });
   function follow(element, add) {
-    const bottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 24;
+    const bottom = !paused.has(element) && (!element.clientHeight || atEnd(element));
     add();
-    if (bottom) element.scrollTop = element.scrollHeight;
+    if (bottom && node.open && element.clientHeight) element.scrollTop = element.scrollHeight;
   }
   function stage(text) {
     if (done || !text || last === text) return;
@@ -50,24 +78,29 @@ export function openCodeActivity(initial, elapsed) {
       const signature = item.state + (item.detail || '');
       if (seen.get(id) === signature) continue;
       seen.set(id, signature);
-      stage(label + ' · ' + (item.detail || states[item.state]));
+      const detail = item.detail || states[item.state];
+      stage(detail.startsWith(label + ' ') ? detail : label + ' · ' + detail);
     }
   }
   function update({ phase, tool, calls, characters, cpuMs, note }) {
     if (done) return;
     if (phase === 'model.note') {
       if (!note) return;
-      if (thoughts.hidden) { thoughts.hidden = false; stage('Réflexion reçue du modèle'); }
+      if (!thoughts.parentNode) { stream.append(thoughts); refresh(); }
+      if (!thinking) { thinking = true; stage('Réflexion reçue du modèle'); }
       follow(notes, () => notes.append(document.createTextNode(note)));
       return;
     }
     const now = performance.now();
     if (phase === 'question.pulse') {
-      const parts = [characters ? formatNumber(characters) + ' caractères reçus' : 'En attente du premier texte'];
-      if (calls) parts.push(calls + (calls > 1 ? ' appels' : ' appel'));
+      const parts = [characters ? formatNumber(characters) + ' caractères reçus' :
+        toolAt != null ? 'Outil en cours' : thinking ? 'Réflexion reçue' : 'En attente du premier texte'];
+      if (calls) parts.push(calls + (calls > 1 ? ' appels d’outil' : ' appel d’outil'));
       if (Number.isFinite(cpuMs)) {
-        if (previous && cpuMs >= previous.cpu && now - previous.at > 500)
-          parts.push('Moteur · ' + seconds(cpuMs - previous.cpu) + ' CPU en ' + seconds(now - previous.at));
+        if (previous && cpuMs >= previous.cpu && now - previous.at > 500) {
+          parts.push('CPU cumulé · ' + seconds(cpuMs - previous.cpu) + ' en ' + seconds(now - previous.at));
+          info.title = 'Le temps CPU cumule le calcul sur tous les cœurs du processeur.';
+        }
         previous = { at: now, cpu: cpuMs };
       }
       info.textContent = parts.join(' · ');
@@ -75,12 +108,12 @@ export function openCodeActivity(initial, elapsed) {
     }
     if (!Object.hasOwn(phases, phase)) return;
     let text = phases[phase];
-    if (phase === 'question.begin') { callAt = now; previous = null; info.textContent = ''; }
+    if (phase === 'question.begin') { callAt = now; previous = toolAt = null; thinking = false; info.textContent = info.title = ''; }
     if (phase === 'tool.begin') toolAt = now;
     if (tool) text += ' · ' + tool;
     if (phase === 'question.stop' || phase === 'question.cancelled') {
       if (callAt != null) text += ' · ' + seconds(now - callAt);
-      info.textContent = ''; callAt = toolAt = null;
+      info.textContent = info.title = ''; callAt = toolAt = null;
     } else if (toolAt != null && ['tool.end', 'tool.failed', 'tool.cancelled'].includes(phase)) {
       text += ' · ' + seconds(now - toolAt); toolAt = null;
     }
@@ -91,7 +124,12 @@ export function openCodeActivity(initial, elapsed) {
     stage(state);
     title.textContent = 'Activité OpenCode';
     info.textContent = elapsed(performance.now() - started);
+    info.title = 'Durée totale de la demande';
     done = true;
+    // Keep diagnostics available without pushing the finished answer off screen.
+    // Closing a finished turn must not change the live preference for the next one.
+    if (!node.contains(document.activeElement) && !paused.size) node.open = false;
+    refresh();
   }
-  return { node, stage, components, update, finish };
+  return { node, stage, components, update, finish, refresh };
 }

@@ -14,15 +14,20 @@ public sealed partial class PilotApplication
         var includeCache = Flag(args, "includeCache");
         var fields = args.EnumerateObject().Select(p => p.Name).ToArray();
         if (fields.Distinct(StringComparer.Ordinal).Count() != fields.Length ||
-            fields.Any(name => name != "configured" && (!configured || name is not ("modelIds" or "defaultModel" or "includeCache" or "confirmCache"))))
+            fields.Any(name => name != "configured" && (!configured || name is not ("modelIds" or "defaultModel" or "includeCache" or "confirmCache" or "includePortal" or "revision"))))
             throw new InvalidDataException("Options de diffusion non reconnues. Rouvrez les réglages du MasterPack.");
         if (includeCache != Flag(args, "confirmCache"))
             throw new InvalidOperationException("Confirmez que les destinataires peuvent consulter les mêmes tickets et leur historique.");
 
+        var includePortal = Flag(args, "includePortal");
+        if (includeCache && !includePortal)
+            throw new InvalidOperationException("Pour reprendre le cache privé, la copie doit inclure son portail GLPI.");
+        var revision = Revision;
         string[]? ids = null;
         string? primary = null;
         if (configured)
         {
+            CheckRevision(args);
             if (!args.TryGetProperty("modelIds", out var choices) || choices.ValueKind != JsonValueKind.Array ||
                 choices.GetArrayLength() == 0 || choices.GetArrayLength() > RelaisModelCatalog.ChatIds.Length ||
                 choices.EnumerateArray().Any(id => id.ValueKind != JsonValueKind.String))
@@ -38,29 +43,38 @@ public sealed partial class PilotApplication
 
         if (includeCache && (!RelaisOnline || !HistoryLive()))
             throw new InvalidOperationException("Ouvrez une session GLPI en direct avant de copier l’historique.");
-        var revision = Revision;
+        var portal = includePortal ? ObjectIdentity.Installation(Settings.PortalUrl) : "";
         var source = includeCache ? TicketSearchIndexSourceKey() : "";
         void CheckContext(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             RequireRelaisPreferences();
             CheckOperatorOperation("relais.agent.master");
-            if ((configured && revision != Revision) || (includeCache && (!RelaisOnline || !HistoryLive() || TicketSearchIndexSourceKey() != source)))
+            if ((configured && revision != Revision) || (includePortal && portal != ObjectIdentity.Installation(Settings.PortalUrl)) ||
+                (includeCache && (!RelaisOnline || !HistoryLive() || TicketSearchIndexSourceKey() != source)))
                 throw new InvalidOperationException("Le contexte de diffusion a changé. Vérifiez la source et relancez la copie.");
         }
 
-        var parent = await Host.PickFolderAsync("Créer un MasterPack privé dans ce dossier");
+        var parent = await Host.PickFolderAsync(includeCache
+            ? "Données privées GLPI · choisissez un dossier réservé aux destinataires autorisés"
+            : "Créer le MasterPack sans données de tickets");
         if (parent is null) return new { cancelled = true };
         CheckContext(ct);
         var titleCount = 0;
         var cacheCount = 0;
+        void Report(string phase, long done = 0, long total = 0)
+        {
+            if (configured) Publish("relais.agent.master.progress", new { phase, done, total });
+        }
         async Task Configure(string staging, CancellationToken token)
         {
             CheckContext(token);
-            WriteDistributionDefaults(staging, primary!);
+            Report("settings");
+            WriteDistributionDefaults(staging, primary!, portal);
             CheckContext(token);
             if (includeCache)
             {
+                Report("history");
                 (titleCount, cacheCount) = await ExportHistoryPackAsync(staging, token);
                 CheckContext(token);
             }
@@ -70,20 +84,30 @@ public sealed partial class PilotApplication
                 ? $"""
                   Données privées · {titleCount:N0} titres et {cacheCount:N0} fiches GLPI.
                   Réservez ce dossier aux destinataires autorisés à consulter l’ensemble de ces données.
-                  Ne le déposez jamais sur un espace public. Le cache fourni peut être partiel.
+                  Les données ne sont pas chiffrées. Ne les déposez jamais sur un espace public.
+                  Le cache fourni peut être partiel.
                   Si l’Accueil demande une autorisation, choisissez « Utiliser le cache fourni »
                   uniquement si vous avez accès au même périmètre. Sinon choisissez « Partir de GLPI ».
                   """
                 : "Ce dossier ne contient aucun cache de tickets GLPI.";
+            var connection = includePortal
+                ? "L’adresse du portail est incluse. Ouvrez votre propre session GLPI."
+                : "Configurez votre portail GLPI dans Données puis ouvrez votre propre session.";
+            var inventory = string.Join(Environment.NewLine, ids!.Select(id => "• " + RelaisModelCatalog.Language(id).Name));
             var guide = $"""
                 GLPI-Pilot {AppPaths.ApplicationVersion} · Windows x64
                 {privateNotice}
 
                 Copiez le dossier entier sur un disque local et ouvrez GLPI-Pilot.exe.
                 Modèle par défaut de la copie · {RelaisModelCatalog.Language(primary!).Name}.
+                Modèles fournis
+                {inventory}
+
                 Un profil neuf reçoit la configuration du pack. Avec un profil existant,
                 examinez la configuration proposée avant de remplacer vos réglages.
-                Ouvrez votre propre session GLPI. Gardez l’application ouverte pendant
+                {connection}
+                Les comptes, filtres personnels, conversations et consignes privées sont exclus.
+                Gardez l’application ouverte pendant
                 la synchronisation. Suivez les titres et les fiches dans Accueil.
                 Les filtres du tableau sont indépendants du périmètre de l’Assistant.
                 """;
@@ -96,12 +120,12 @@ public sealed partial class PilotApplication
         {
             if (configured) progress.Report(0);
             var result = await Task.Run(() => RelaisModelCatalog.ExportMasterAsync(parent, token, progress,
-                ids, primary, configured ? Configure : null), token);
+                ids, primary, configured ? Configure : null, privateCache: includeCache, report: Report, beforePublish: CheckContext), token);
             return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes, titleCount, cacheCount };
         });
     }
 
-    private void WriteDistributionDefaults(string staging, string primary)
+    private void WriteDistributionDefaults(string staging, string primary, string portal)
     {
         // Start from a clean configuration. Saved searches, ticket selectors, window
         // coordinates, personal dashboards and arbitrary free text can identify a user.
@@ -111,8 +135,16 @@ public sealed partial class PilotApplication
         var details = current.TicketDetails;
         var portable = new AppSettings
         {
-            PortalUrl = string.IsNullOrWhiteSpace(current.PortalUrl) ? "" :
-                ObjectIdentity.Installation(current.PortalUrl) + "/front/ticket.php",
+            PortalUrl = portal.Length == 0 ? "" : portal + "/front/ticket.php",
+            Automation = new()
+            {
+                CollectOnStartup = portal.Length != 0 && current.Automation.CollectOnStartup,
+                AutomaticPaginationFallback = current.Automation.AutomaticPaginationFallback,
+                ResumeAfterReconnect = current.Automation.ResumeAfterReconnect,
+                SsoRememberMe = current.Automation.SsoRememberMe,
+                SsoProfileMenuNavigation = current.Automation.SsoProfileMenuNavigation,
+                SsoAutomationMaxActions = current.Automation.SsoAutomationMaxActions
+            },
             BrowserChannel = current.BrowserChannel, AutoMode = current.AutoMode, ColumnPreparationMode = current.ColumnPreparationMode,
             TimeoutSeconds = current.TimeoutSeconds, DownloadTimeoutSeconds = current.DownloadTimeoutSeconds,
             ListTimeoutSeconds = current.ListTimeoutSeconds, DetailTimeoutSeconds = current.DetailTimeoutSeconds,
@@ -161,7 +193,9 @@ public sealed partial class PilotApplication
         DeploymentConfigurationService.AtomicWrite(path, bytes);
         // Use the same parser as first launch before publishing the staging directory.
         var receipt = DeploymentConfigurationService.Read(path, AppPaths.DataRoot);
-        if (receipt.Sha256 != DeploymentConfigurationService.Digest(bytes))
+        if (receipt.Sha256 != DeploymentConfigurationService.Digest(bytes) ||
+            receipt.Configuration.Settings.PortalUrl != portable.PortalUrl || receipt.Configuration.Settings.Sources.Count != 0 ||
+            receipt.Configuration.Assistant.GetProperty(nameof(LanguageAssistantSettings.Model)).GetString() != primary)
             throw new InvalidDataException("Les réglages du MasterPack ont changé pendant leur vérification.");
     }
 }
