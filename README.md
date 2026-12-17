@@ -8,11 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 5.9.15 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.15)**
+**[Télécharger GLPI-Pilot 5.9.16 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.16)**
 
-Vous utilisez déjà une version de la 5.9.11 à la 5.9.14 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.15/GLPI-Pilot_5.9.11-vers-5.9.15_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous utilisez déjà une version de la 5.9.11 à la 5.9.15 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.16/GLPI-Pilot_5.9.11-vers-5.9.16_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
 
-[Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
+[Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
 
 ### Première installation
 
@@ -20,7 +20,7 @@ Téléchargez les trois parties et `Assembler.cmd` dans le même dossier. Lancez
 
 **Version d’évaluation pour essai manuel.** La qualification fonctionnelle Windows reste à faire.
 
-La synchronisation des titres, historiques et solutions démarre en arrière-plan dans une session technique GLPI en direct. Suivez les compteurs dans **Accueil › Historique de l’Assistant**. Les filtres de votre tableau restent en place.
+La synchronisation des titres, historiques et solutions démarre en arrière-plan dans une session technique GLPI en direct. Dans **Accueil › Historique de l’Assistant › BGE · Titres et contenu des fiches**, le compteur **Fiches entièrement indexées** se compare au total GLPI tous statuts du périmètre autorisé. Le tableau garde ses propres filtres.
 
 Dans **Réglages › Diffuser cette version**, choisissez les modèles, le modèle par défaut et, pour une diffusion interne autorisée, le cache GLPI facultatif. Le cache contient des données privées en clair. Gardez cette copie hors de GitHub. Les contextes, les noms et les règles de réponse des deux profils sont dans **Réglages › Chats et consignes**.
 

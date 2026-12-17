@@ -121,7 +121,7 @@ public sealed partial class PilotApplication
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
         await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
-        using var facts = new RelaisTurnFacts(reasoning) { Interactive = OpenCodeControlsChat };
+        using var facts = new RelaisTurnFacts(reasoning) { Interactive = OpenCodeControlsChat, LiveQuestion = live };
         var requestId = Text(args, "requestId", 80);
         AttachOpenCodeActivity(facts, requestId, ct);
         if (live && requestId.Length > 0 && !RelaisPublic && !ConversationOnly)

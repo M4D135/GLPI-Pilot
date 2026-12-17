@@ -88,6 +88,9 @@ public sealed partial class TicketLibraryStore
                 ct.ThrowIfCancellationRequested();
                 closest.Add((reader.GetString(0), RelaisVectors.Cosine(question, reader.GetFieldValue<byte[]>(1))));
             }
+            reader.Close();
+            if (!publicOnly) MergeOfflinePassages(c, installation, model, question, (1 << 5) | (1 << 6),
+                RelaisThresholds.Depth, closest, ct);
             return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
         });
     }, ct);
@@ -143,6 +146,9 @@ public sealed partial class TicketLibraryStore
                 ct.ThrowIfCancellationRequested();
                 closest.Add((reader.GetString(0), RelaisVectors.Cosine(request, reader.GetFieldValue<byte[]>(1))));
             }
+            reader.Close();
+            MergeOfflinePassages(c, installation, model, request, statuses.Aggregate(0, (mask, code) => mask | 1 << code),
+                limit, closest, ct);
             return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();
         });
     }, ct);

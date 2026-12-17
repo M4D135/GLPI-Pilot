@@ -70,7 +70,19 @@ public sealed partial class PilotApplication
             return new { available = false };
         var status = _history;
         if (status?.Source != source) status = new(source, "waiting", "Démarrage automatique dès que la session GLPI est ouverte.", null);
+        var bge = _historyBge;
+        if (bge?.Source != source) bge = null;
+        var counts = bge?.Counts;
+        var bgeState = RelaisSleeping ? "disabled"
+            : !enabled || !HistoryLive() || _ticketSearchIndexPauses > 0 ? "waiting" : bge?.State ?? "waiting";
         return new { available = true, enabled, running = HistoryRunning(source),
+            embedded = bge?.Embedded,
+            contentBge = new
+            {
+                state = bgeState, tickets = counts?.Tickets, readyTickets = counts?.ReadyTickets,
+                passages = counts?.Passages, readyPassages = counts?.ReadyPassages,
+                solutions = counts?.Solutions, readySolutions = counts?.ReadySolutions
+            },
             phase = enabled ? status.Phase : "paused",
             message = enabled ? status.Message : "Synchronisation suspendue sur ce poste. Les données déjà lues sont conservées.",
             status.Total, status.Indexed, details = status.Indexed - status.Pending, status.Pending, status.Failed,
@@ -88,7 +100,11 @@ public sealed partial class PilotApplication
     }
 
     private void HistoryProgress(TicketSearchIndexJob job, string phase, string message, HistoryCoverage? coverage = null,
-        DateTimeOffset? wake = null) => SetHistoryStatus(job.Checkpoint.SourceKey, phase, message, wake, coverage);
+        DateTimeOffset? wake = null)
+    {
+        job.Phase = phase;
+        SetHistoryStatus(job.Checkpoint.SourceKey, phase, message, wake, coverage);
+    }
 
     // Desktop's existing idle tick drives admission. No daemon, parallel browser session
     // or network access on the offline, user-only, simulation or locked paths.
@@ -125,8 +141,10 @@ public sealed partial class PilotApplication
             // registration. Recheck once before opening any browser page.
             if (!await store.HistoryEnabledAsync(source, ct)) return;
             HistoryProgress(job, "waiting", "Vérification de la session et des entités GLPI.");
-            var scope = await HistoryReadAsync(job, step => Browser.ReadTicketSearchIndexScopeAsync(job.Settings, step, history: true));
+            var scope = await TicketSearchIndexStepAsync(job, step => HistoryScopeAsync(job, step));
             state = await store.OpenHistoryAsync(source, job.Checkpoint.Installation, scope, ct);
+            if (_historyBge?.Run != state.Run) _historyBge = null;
+            else if (force && _historyBge is { State: "retry" } old) _historyBge = old with { State = "waiting", RetryAt = null };
             var stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
             HistoryProgress(job, "waiting", "Reprise du dernier point enregistré.", stats);
             try
@@ -141,59 +159,23 @@ public sealed partial class PilotApplication
                 await store.RememberHistoryPackageAsync(state, "", false, ct);
                 Log("Historique de l’Assistant · cache fourni illisible ou incomplet. Vérification de la liste auprès de GLPI.");
             }
-            if (force) state.NextAt = null;
-            static bool CanEmbed() => RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory)
-                is { Installed: true, EngineInstalled: true };
-            var embedding = !RelaisSleeping && CanEmbed();
-            bool vectorWarning = false;
-            while (true)
+            // One pause boundary for the two activities. A chat or session lock
+            // cancels them together and waits until both have released their work.
+            var resume = false;
+            await TicketSearchIndexStepAsync(job, async step =>
             {
-                ct.ThrowIfCancellationRequested();
-                if (state.Due)
+                if (resume)
                 {
-                    await ScanHistoryAsync(job, state, ct);
-                    stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
-                    if (state.Due) continue;
-                    // A previous pass may have exhausted the vector queue.
-                    // Re-enable BGE for titles inserted or updated by this one.
-                    embedding = !RelaisSleeping && CanEmbed();
-                    vectorWarning = false;
+                    if (await HistoryScopeAsync(job, step) != scope)
+                        throw new TicketSyncScopeException("Le périmètre a changé pendant la pause.");
+                    // A cancelled transaction may have modified its in-memory cursor.
+                    state = await store.OpenHistoryAsync(source, job.Checkpoint.Installation, scope, step);
                 }
-                var batch = await store.HistoryBatchAsync(state.Run, ct);
-                if (batch.Count > 0)
-                {
-                    HistoryProgress(job, "details", $"Lecture des historiques et solutions par lots de {batch.Count} fiches.", stats);
-                    var confirmed = await HistoryReadAsync(job, step =>
-                        SyncHistoryDetailsAsync(store, job.Settings, batch, state, step));
-                    stats = await store.RecordHistoryBatchAsync(state, batch, confirmed, ct);
-                }
-                if (embedding && !RelaisSleeping)
-                {
-                    if (batch.Count == 0 && job.Phase != "embedding")
-                    {
-                        job.Phase = "embedding";
-                        HistoryProgress(job, "embedding", "Préparation des titres avec BGE. La recherche par mots est disponible.", stats);
-                    }
-                    try
-                    {
-                        if (await EmbedHistoryBatchAsync(job, state, ct)) continue;
-                        embedding = false;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException && ex is not TicketSyncScopeException)
-                    {
-                        // Text search and GLPI collection must survive an unavailable optional vector model.
-                        embedding = false; vectorWarning = true;
-                    }
-                }
-                if (batch.Count != 0 || state.Due) continue;
-                var wake = stats.RetryAt is { } retry && retry < state.NextAt ? retry : state.NextAt;
-                var note = state.NoDateFilter ? " Le filtre de modification est indisponible. Contrôle quotidien de la liste." : "";
-                if (vectorWarning) note += " Recherche par mots disponible. BGE sera repris au prochain passage.";
-                HistoryProgress(job, stats.Pending > 0 ? "retry" : "current", (stats.Pending > 0
-                    ? "Certaines fiches restent à vérifier. Prochaine tentative automatique."
-                    : "Fiches de la liste vérifiée enregistrées. Suivi des changements en arrière-plan.") + note, stats, wake);
-                return;
-            }
+                resume = true;
+                if (force) { state.NextAt = null; force = false; }
+                await RunHistoryWorkAsync(job, state, step);
+                return true;
+            });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         { HistoryProgress(job, "waiting", "Progression conservée. Reprise au prochain créneau disponible."); }
@@ -204,7 +186,7 @@ public sealed partial class PilotApplication
                 try { await store.ResetHistoryPassAsync(state, ex is TicketSyncFilterException, ct); }
                 catch (Exception) { /* The previous checkpoint remains authoritative. */ }
             }
-            if (ex is TicketSyncScopeException) _history = null;
+            if (ex is TicketSyncScopeException) { _history = null; _historyBge = null; }
             var reason = ex switch
             {
                 TicketSyncScopeException => "Compte ou entités modifiés. Le périmètre sera vérifié de nouveau.",
@@ -225,17 +207,28 @@ public sealed partial class PilotApplication
 
     // Bound a shared collector lease to one GLPI page or detail batch. Never hold it
     // while waiting for chat, reading the private distribution or embedding locally.
-    private Task<T> HistoryReadAsync<T>(TicketSearchIndexJob job, Func<CancellationToken, Task<T>> read) =>
-        TicketSearchIndexStepAsync(job, async step =>
-        {
-            await using var lease = await LibraryCollectorLease.AcquireAsync(job.Preferences, job.Checkpoint.Installation,
-                job.Preferences.PostgresEnabled ? LibraryConnectionPassword(job.Preferences) : "", step);
-            using var pacing = LibraryCollectionPacer.Enter(new LibraryCollectionOptions { DelayMilliseconds = 1000 },
-                (requests, _) => job.Requests = requests, lease.VerifyAsync);
-            return await read(step);
-        });
+    private Task<string> HistoryScopeAsync(TicketSearchIndexJob job, CancellationToken ct) =>
+        HistoryReadAsync(job, step => Browser.ReadTicketSearchIndexScopeAsync(job.Settings, step, history: true), ct);
 
-    private async Task ScanHistoryAsync(TicketSearchIndexJob job, HistorySync state, CancellationToken ct)
+    private async Task<T> HistoryReadAsync<T>(TicketSearchIndexJob job, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        await WaitForHistorySlotAsync(job, ct);
+        await using var lease = await LibraryCollectorLease.AcquireAsync(job.Preferences, job.Checkpoint.Installation,
+            job.Preferences.PostgresEnabled ? LibraryConnectionPassword(job.Preferences) : "", ct);
+        using var pacing = LibraryCollectionPacer.Enter(new LibraryCollectionOptions { DelayMilliseconds = 1000 },
+            (requests, _) => job.Requests = requests, lease.VerifyAsync);
+        return await read(ct);
+    }
+
+    private async Task WaitForHistorySlotAsync(TicketSearchIndexJob job, CancellationToken ct)
+    {
+        while (IsBusy) await Task.Delay(200, ct);
+        ct.ThrowIfCancellationRequested();
+        if (!HistoryLive() || TicketSearchIndexSourceKey() != job.Checkpoint.SourceKey || !ReferenceEquals(job.Store, TicketLibrary))
+            throw new TicketSyncScopeException("La source GLPI ou le dossier de l’index a changé.");
+    }
+
+    private async Task ScanHistoryAsync(TicketSearchIndexJob job, HistorySync state, Action changed, CancellationToken ct)
     {
         state.StartPass(DateTimeOffset.UtcNow);
         while (state.Cursor is { } cursor)
@@ -260,21 +253,10 @@ public sealed partial class PilotApplication
             var page = await Read(false);
             foreach (var seed in page.Rows) NormalizeLibraryDate(seed, job.Preferences);
             await job.Store.AppendHistoryAsync(state, page, ct);
+            changed();
             Task<TicketSearchIndexPage> Read(bool verifyOnly) => HistoryReadAsync(job, step =>
-                Browser.ReadTicketSyncPageAsync(job.Settings, cursor, state.Since, verifyOnly, step, job.Preferences.SourceDateOrder));
+                Browser.ReadTicketSyncPageAsync(job.Settings, cursor, state.Since, verifyOnly, step, job.Preferences.SourceDateOrder), ct);
         }
-    }
-
-    private async Task<bool> EmbedHistoryBatchAsync(TicketSearchIndexJob job, HistorySync state, CancellationToken ct)
-    {
-        var batch = await job.Store.MissingSearchIndexVectorsAsync(state.Run, 8, ct);
-        if (batch.Count == 0) return false;
-        var texts = batch.Select(row => row.EmbeddingText).ToArray();
-        var vectors = await TicketSearchIndexStepAsync(job, step =>
-            RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, step, background: true));
-        if (vectors == null || vectors.Length != batch.Count) throw new InvalidDataException("BGE indisponible.");
-        return await job.Store.SaveIndexVectorsAsync(state.Run,
-            batch.Select((row, i) => (row.Key, row.TextHash, vectors[i])).ToArray(), ct);
     }
 
     private async Task SeedHistoryFromManualAsync(AppSettings settings, string scope, IReadOnlyList<TicketLibrarySeed> rows,

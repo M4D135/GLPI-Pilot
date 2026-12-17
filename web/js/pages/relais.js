@@ -5,7 +5,7 @@ import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
-import { watchTicketHistory, historyFigures } from '../ticket-history.js';
+import { watchTicketHistory, historyFigures, historyBgeFigures } from '../ticket-history.js';
 import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
@@ -261,14 +261,22 @@ function progressCoverage() {
   const node = el('div', { class: 'assistant-progress-coverage', hidden: true, role: 'group', 'aria-label': 'Consultation GLPI en cours' });
   const latest = {};
   function update(event) {
-    if (!Number.isSafeInteger(event.read) || !Number.isSafeInteger(event.searches)) return;
-    for (const key of ['read', 'searches', 'closedRead', 'activeRead', 'administrativeClosures', 'historyResolutions', 'reusedDetails'])
+    if (!Number.isSafeInteger(event.read) && !Number.isSafeInteger(event.contentCompared)) return;
+    for (const key of ['read', 'searches', 'closedRead', 'activeRead', 'administrativeClosures', 'historyResolutions', 'reusedDetails',
+      'contentCompared', 'contentCandidates', 'contentSolutions'])
       if (Number.isSafeInteger(event[key]) && event[key] >= 0) latest[key] = event[key];
     const metric = (key, singular, pluralLabel) => {
       const value = latest[key];
       return el('span', {}, el('strong', { text: formatNumber(value) }), ' ' + (value > 1 ? pluralLabel : singular));
     };
-    const items = [metric('searches', 'recherche GLPI', 'recherches GLPI'), metric('read', 'fiche relue', 'fiches relues')];
+    const items = [];
+    if (latest.contentCompared > 0) {
+      items.push(metric('contentCompared', 'passage de fiche comparé par BGE', 'passages de fiches comparés par BGE'));
+      if (latest.contentCandidates != null) items.push(metric('contentCandidates', 'ticket candidat', 'tickets candidats'));
+      if (latest.contentSolutions > 0) items.push(metric('contentSolutions', 'candidat issu d’une résolution', 'candidats issus de résolutions'));
+    }
+    if (latest.searches != null) items.push(metric('searches', 'recherche GLPI', 'recherches GLPI'));
+    if (latest.read != null) items.push(metric('read', 'fiche relue', 'fiches relues'));
     if (latest.read > 0) {
       if (latest.closedRead != null) items.push(metric('closedRead', 'résolue ou close', 'résolues ou closes'));
       if (latest.activeRead != null) items.push(metric('activeRead', 'active', 'actives'));
@@ -276,7 +284,7 @@ function progressCoverage() {
       if (latest.administrativeClosures) items.push(metric('administrativeClosures', 'clôture écartée', 'clôtures écartées'));
       if (latest.reusedDetails) items.push(metric('reusedDetails', 'fiche réutilisée', 'fiches réutilisées'));
     }
-    node.replaceChildren(...items); node.hidden = false;
+    node.replaceChildren(...items); node.hidden = items.length === 0;
   }
   return { node, update };
 }
@@ -864,7 +872,19 @@ function liveReceipt(answer) {
   const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && !s.administrativeClosure && !s.context?.reserve && !s.document && !s.conversation &&
     (!points.length || cited.has(s.key))).map(s => s.ticketId)).size;
   const consulted = x.searches || x.lookups || x.read;
-  const activity = !consulted ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
+  const compared = Number.isSafeInteger(x.contentCompared) && x.contentCompared > 0;
+  const passages = compared ? plural(x.contentCompared, 'passage de fiche comparé par BGE', 'passages de fiches comparés par BGE') : '';
+  const content = [];
+  if (Number.isSafeInteger(x.contentCompared) && x.contentCompared >= 0) {
+    content.push(passages || 'Aucun passage de fiche comparé par BGE pour cette demande.');
+    if (compared && Number.isSafeInteger(x.contentCandidates) && x.contentCandidates >= 0)
+      content.push(plural(x.contentCandidates, 'ticket candidat distinct', 'tickets candidats distincts') +
+        (Number.isSafeInteger(x.contentSolutions) && x.contentSolutions >= 0 && x.contentSolutions <= x.contentCandidates
+          ? ', dont ' + formatNumber(x.contentSolutions) + ' à partir de passages de résolution' : ''));
+    if (x.contentCandidates > 0) content.push('Une correspondance oriente la lecture. Seules les interventions vérifiées peuvent étayer une solution.');
+  }
+  const activity = !consulted ? (compared || x.titles ? 'Aucune fiche relue en direct' :
+    answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
     : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
       [x.searches ? plural(x.searches, 'recherche', 'recherches') : '', plural(x.read, 'fiche relue', 'fiches relues') +
         (x.closedRead > 0 ? ' dont ' + plural(x.closedRead, 'résolue ou close', 'résolues ou closes') : '')].filter(Boolean).join(' · ');
@@ -888,7 +908,7 @@ function liveReceipt(answer) {
   if (x.administrativeClosures > 0) coverage.push(plural(x.administrativeClosures, 'clôture administrative écartée', 'clôtures administratives écartées'));
   if (x.unrelatedRemedies > 0) coverage.push(plural(x.unrelatedRemedies, 'résolution écartée faute de lien avec le problème', 'résolutions écartées faute de lien avec le problème'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
-  const detail = [activity, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'solution citée', 'solutions citées')) : '',
+  const detail = [activity, passages, consulted || compared || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'solution citée', 'solutions citées')) : '',
     sheets && !answer.draftIssue ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : '',
     x.incomplete || answer.searchIncomplete ? 'Recherche partielle' : more ? 'Autres pages disponibles' : ''].filter(Boolean).join(' · ');
   const info = [x.lookups ? plural(x.lookups, 'vérification par numéro', 'vérifications par numéro') : '',
@@ -910,13 +930,14 @@ function liveReceipt(answer) {
     info.push((t.previous ? 'Dernier index complet consulté pendant l’actualisation' : 'Index local consulté') + ' · ' +
       formatNumber(t.count) + (t.expected > 0 ? ' / ' + formatNumber(t.expected) : '') + ' titres · ' +
       (statuses[t.status] || 'statuts filtrés') + ' · ' + (t.complete ? 'complet pour ses filtres' : 'partiel') +
-      ' · ' + formatNumber(t.embedded) + ' titres avec vecteur');
+      (Number.isSafeInteger(t.embedded) ? ' · ' + formatNumber(t.embedded) + ' titres vectorisés par BGE' : ''));
   }
   const section = (title, items) => items.length ? el('section', {}, el('strong', { text: title }),
     el('ul', {}, ...items.map(text => el('li', { text })))) : null;
   return el('details', { class: 'assistant-receipt' }, el('summary', { text: detail }),
     el('div', { class: 'assistant-receipt-grid' },
-      section('Fiches vérifiées', coverage), section('Résultats par filtre GLPI', queries), section('Index et traitement', info)),
+      section('BGE · Contenu des fiches', content), section('Fiches vérifiées', coverage),
+      section('Résultats par filtre GLPI', queries), section('Index et traitement', info)),
     queries.length ? el('p', { text: 'Recherche directe dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Les lignes reçues sont des pistes. Seules les fiches relues permettent de vérifier une intervention.' }) : null);
 }
 
@@ -1181,14 +1202,15 @@ export async function renderRelais(ctx) {
     const { total, date, table, titles } = ticketFigures(state.session, ticketTotal);
     const mode = offline ? 'Hors connexion · réponses locales uniquement' : state.session.cachedSource ? 'Tableau en cache' : '';
     const synced = historyFigures(historySync);
+    const bge = historyBgeFigures(historySync, { compact: true });
     const search = offline || state.session.cachedSource ? '' : 'Recherche GLPI indépendante du tableau';
-    scopeLine.textContent = [mode, offline ? 'Source configurée · ' + total : total, date, synced || titles, table, search].filter(Boolean).join(' · ');
-    scopeLine.title = 'Dernier total GLPI vérifié tous statuts hors corbeille dans les entités autorisées. ' +
+    scopeLine.textContent = [mode, offline ? 'Source configurée · ' + total : total, date, synced || titles, bge, table, search].filter(Boolean).join(' · ');
+    scopeLine.title = (bge ? historyBgeFigures(historySync) + '. ' : '') +
+      'Dernier total GLPI vérifié tous statuts hors corbeille dans les entités autorisées. ' +
       (offline || state.session.cachedSource ? 'Seules les données locales sont interrogées.' : 'La recherche directe est indépendante des filtres du tableau et de l’index local.') +
       ' Ces compteurs décrivent les données disponibles. Les sources consultées sont précisées dans chaque réponse.';
   }
   const offTotal = user ? () => {} : watchTicketTotal(api, state, receipt => { ticketTotal = receipt.value; paintCoverage(); });
-  const offHistory = user ? () => {} : watchTicketHistory(ctx, ({ model }) => { historySync = model; paintCoverage(); });
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
   let generationRead = 0;
@@ -1405,8 +1427,14 @@ export async function renderRelais(ctx) {
   let ticker = 0;
   const recallEnabled = () => chat.pending?.recall ?? (remembers() && !['tickets', 'documents', 'conversations', 'isolated', 'branch'].includes(oneShot?.value));
   function paintComponents() {
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, recall: recallEnabled(), source: chat.source });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza,
+      history: chat.source === 'live' ? historySync : null, recall: recallEnabled(), source: chat.source });
   }
+  const offHistory = user ? () => {} : watchTicketHistory(ctx, ({ model }) => {
+    historySync = model;
+    paintCoverage();
+    paintComponents();
+  });
   function paint() {
     if (signal.aborted) return;
     const live = chat.source === 'live', available = ready(), busy = !!chat.pending || chat.sending;

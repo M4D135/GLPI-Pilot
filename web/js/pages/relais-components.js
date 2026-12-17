@@ -1,4 +1,5 @@
 import { el, badge, formatNumber } from '../ui.js';
+import { historyBgeFigures } from '../ticket-history.js';
 
 export const assistantRequirements = 'L’IA conversationnelle exige OpenCode, KBZA complet avec le rappel activé, BGE et le reclasseur. Le modèle attend la préparation de KBZA et la vérification du rappel. Quand un prérequis manque, la rédaction est suspendue et peut être relancée.';
 
@@ -32,7 +33,7 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, documents, kbza, recall = true, source = 'live' } = {}) {
+  function update({ agent, library, history, harness, documents, kbza, recall = true, source = 'live' } = {}) {
     if (agent?.sleeping) {
       caption.textContent = 'En veille';
       for (const id of Object.keys(tiles)) set(id, 'En veille', id === 'model'
@@ -58,7 +59,7 @@ export function assistantComponents({ navigate, compact = false } = {}) {
       jobs.push((documentJob.state === 'paused' ? 'Documents en attente de reprise' : 'Préparation des documents') +
         (documentJob.total ? ' · ' + documentJob.completed + ' / ' + documentJob.total : '') +
         (documentJob.waiting?.length ? ' · ' + documentJob.waiting.length + ' en file' : ''));
-    if (vectors.state === 'paused') jobs.push('Indexation suspendue pendant la question ou le verrouillage. Reprise automatique.');
+    if (vectors.state === 'paused') jobs.push('Bibliothèque en pause pendant la question ou le verrouillage.');
     const documentFailures = activeDocuments.filter(item => item.indexState === 'failed');
     const documentError = documentFailures.length
       ? 'Indexation interrompue pour ' + count(documentFailures.length) + ' document' + (documentFailures.length > 1 ? 's' : '') + '. '
@@ -71,18 +72,22 @@ export function assistantComponents({ navigate, compact = false } = {}) {
             : vectors.state === 'paused' || vectors.state === 'preparing' ? indexState[vectors.state]
               : vectors.working ? 'Indexation en cours' : documentReady < passages ? indexState.partial
                 : indexState[vectors.state] || 'Disponible';
-    const indexed = meaningInstalled && vectors.total ? count(vectors.ready) + ' / ' + count(vectors.total) + ' résolutions locales prêtes.' : '';
+    const indexed = meaningInstalled && vectors.total ? 'Bibliothèque locale · ' + count(vectors.ready) + ' / ' + count(vectors.total) + ' résolutions prêtes.' : '';
+    const sync = historyBgeFigures(history, { compact: true });
     const coverage = agent?.titleCoverage;
-    const titles = coverage ? (count(coverage.indexed) + (coverage.expected == null ? '' : ' / ' + count(coverage.expected))
+    const titles = coverage && !sync ? ('Index de titres · ' + count(coverage.indexed) + (coverage.expected == null ? '' : ' / ' + count(coverage.expected))
       + ' titres collectés · ' + count(coverage.embedded) + ' vectorisés' + (coverage.complete ? '' : ' · partiel')
       + (coverage.updatedAt ? ' · ' + new Date(coverage.updatedAt).toLocaleString('fr-FR') : '')
       + ' · ' + [coverage.status === 'all' ? 'tous statuts' : coverage.status, coverage.group, coverage.entity, coverage.dateFrom, coverage.dateTo].filter(Boolean).join(' · ') + '.') : '';
 
     const documentIndex = meaningInstalled && passages ? count(documentReady) + ' / ' + count(passages) + ' passages de documents prêts.' : '';
-    const meaningDetail = [indexed, titles, documentIndex, ...jobs, indexed && agent?.available ? "Le total du portail GLPI est indépendant de cet index." : "", vectors.detail || (!meaningInstalled ? 'Retrouve tickets et documents formulés autrement.'
-      : indexed || documentIndex ? '' : 'Recherche par le sens ; aucune source indexée sur ce poste.'),
+    const meaningDetail = [sync && sync + '.', titles, indexed, documentIndex, ...jobs,
+      !meaningInstalled ? 'Retrouve tickets et documents formulés autrement.' : vectors.detail && (!sync || vectors.state === 'failed' || vectors.state === 'unavailable')
+        ? vectors.detail : indexed || titles || sync || documentIndex ? '' : 'Couverture des index à vérifier.',
       documentError && documentError.trim() + ' Les tickets et passages déjà prêts restent disponibles.'].filter(Boolean).join(' ');
-    set('meaning', meaningState, meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
+    const contentRunning = sync && history.enabled && history.contentBge?.state === 'running';
+    set('meaning', contentRunning && meaningInstalled ? 'Indexation des titres et passages' : meaningState,
+      meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
     set('kbza', !recall ? 'Rappel désactivé' : !kbza ? 'Lecture de l’état…' : kbza.unreadable ? 'État indisponible' : !kbza.installed ? 'Pack à compléter'
       : kbza.state === 'preparing' ? 'Préparation en cours' : !kbza.available ? 'À vérifier' : kbza.working ? 'Indexation des échanges' : 'Disponible',
       !recall ? 'Recherche sans modèle. La conservation reste un choix séparé.' : kbza?.state === 'preparing' ? 'Le modèle attend la préparation de KBZA et la vérification du rappel.' : kbza?.available ? 'Conversations, rappel, consolidation, corrections et oubli. Fonctionne sans modèle de chat.'

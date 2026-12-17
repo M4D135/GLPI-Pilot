@@ -42,7 +42,7 @@ public sealed partial class TicketLibraryStore
         {
             if (existing.Conflicts > 0) return false;
             if (existing.ContentHash == body.ContentHash && TicketLibraryRules.IsContentConfirmed(existing))
-                return true;
+                return OwnHistoryCopy(local, tx, scope, existing) && MatchesPackTitle(existing, key, seed);
             if (existing.Pending || existing.ConfirmationPending) return false;
             var merge = TicketLibraryRules.Merge(existing, body);
             // An import cannot erase a newer local read, create a conflict or

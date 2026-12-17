@@ -1,4 +1,5 @@
 import { el, button, card, field, select, toolbar, badge, confirm, formatNumber } from '../ui.js';
+import { watchTicketHistory, historyBgePanel } from '../ticket-history.js';
 import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisCudaCard } from './relais-cuda-settings.js';
@@ -14,7 +15,7 @@ import { relaisGenerationControls } from './relais-generation.js';
 // the first time the section is shown, because that read may probe the hardware of the local engine.
 const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url; } };
-const MEANING_READY = 'La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.';
+const MEANING_READY = 'La recherche par le sens est installée. Suivez la préparation des titres et des passages dans l’Accueil.';
 const RANKING_READY = 'Le reclasseur est installé. Chaque demande prévoit le classement des sources disponibles.';
 
 export function createAssistantSettings({ api, signal, navigate, state }) {
@@ -34,7 +35,9 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const rankingList = el('ul', { class: 'relais-models', 'aria-label': 'Reclassement des résultats' });
   const withMeaning = el('input', { type: 'checkbox', checked: true });
   const withMeaningField = field('Télécharger aussi la recherche par le sens', withMeaning, 'Elle retrouve les tickets et documents qui parlent de la même chose avec d’autres mots.');
-  const indexBar = el('progress', { max: 1, value: 0, 'aria-label': 'Lecture des tickets pour la recherche par le sens' }), indexText = el('span', { class: 'help' });
+  const historyBge = historyBgePanel();
+  let historyStatus;
+  const indexBar = el('progress', { max: 1, value: 0, 'aria-label': 'Résolutions de la bibliothèque locale prêtes pour BGE' }), indexText = el('span', { class: 'help' });
   const index = el('div', { class: 'row relais-model-progress' }, indexBar, indexText);
   const modelNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const meaningNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
@@ -122,7 +125,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     el('p', { class: 'help', text: assistantRequirements }), components.node), 'assistant-model');
   const meaningCard = mark(card('BGE · Recherche par le sens',
     el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets ou documents emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les passages prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
-    meaningList, index, meaningNotice), 'assistant-meaning');
+    meaningList, historyBge.element, index, meaningNotice), 'assistant-meaning');
   const rankingCard = mark(card('Reclassement des résultats',
     el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets et les documents locaux trouvés pour les ordonner selon la question. Avec la recherche par le sens, il retrouve aussi un incident décrit avec d’autres mots et écarte les tickets sans rapport. Il ajoute quelques secondes à une réponse.' }),
     rankingList,
@@ -207,7 +210,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const isRanking = id => !!id && id === status?.ranking?.id;
   const isComponent = id => isMeaning(id) || isRanking(id);
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
-  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus, recall: readPreference('memory') === 'on' }); }
+  function drawComponents() { components.update({ agent: status, history: historyStatus, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus, recall: readPreference('memory') === 'on' }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
     drawHardware(); rowNotices.clear();
@@ -255,10 +258,10 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     const { ready = 0, total = 0, working = false } = status?.vectors || {}, done = ready >= total;
     index.hidden = !status?.meaning?.installed;
     indexBar.hidden = !total || done; indexBar.max = total || 1; indexBar.value = ready;
-    indexText.textContent = status?.vectors?.detail ? (total ? formatNumber(ready) + ' / ' + formatNumber(total) + ' tickets prêts. ' : '') + status.vectors.detail
-      : (!total ? 'Préparation de l’index local. La recherche se sert de ce qui est déjà prêt.'
-      : done ? formatNumber(total) + (total > 1 ? ' tickets prêts.' : ' ticket prêt.')
-        : formatNumber(ready) + ' / ' + formatNumber(total) + ' tickets' + (working ? ', lecture en cours.' : '. La lecture reprend quand l’assistant ne répond pas.'));
+    const library = total ? formatNumber(ready) + ' / ' + formatNumber(total) + ' résolutions prêtes.'
+      : 'Aucune résolution comptabilisée pour le moment.';
+    indexText.textContent = ['Bibliothèque locale · index distinct des fiches synchronisées.', library,
+      status?.vectors?.detail || (working && !done ? 'Préparation en cours.' : '')].filter(Boolean).join(' ');
     drawComponents();
   }
   function modelRow(model, used) {
@@ -528,7 +531,11 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       void harness.load();
       void cuda.load();
       void graphics.load();
-      offs.push(harness.dispose, cuda.dispose, api.on('relais.vectors.progress', event => {
+      offs.push(harness.dispose, cuda.dispose, watchTicketHistory({ api, state, signal }, ({ model }) => {
+        historyStatus = model;
+        historyBge.update(model);
+        drawComponents();
+      }), api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
         status.vectors = event; drawIndex();
       }), api.on('relais.agent.install.progress', installProgress), api.on('relais.power', event => {
