@@ -1,4 +1,4 @@
-"""Refresh the private Windows evaluation pack from its pinned public release.
+"""Refresh the Windows evaluation pack from its pinned public release.
 
 Stage only the published app, web content and release documents in the build
 job. The release job recreates the pack without a checkout or a second SDK.
@@ -19,14 +19,16 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-BASE = "5.9.10"
-VERSION = "5.9.11"
-BASE_SHA = "ac53bd644ad6e82e8a1c7eb424675af415266034122259ff7a92fb19264311f4"
+BASE = "5.9.11"
+VERSION = os.environ.get("GLPI_VERSION", "")
+if not re.fullmatch(r"5[.]9[.][1-9][0-9]{1,3}", VERSION) or int(VERSION.split(".")[-1]) <= 11:
+    raise ValueError("Expected a newer 5.9 patch release")
+BASE_SHA = "bd3dbb171eb1dc41374717ae0d09b1765de367ef99de0cdf33cc6482bbf10a24"
 PART_SIZE = 1984 * 1024**2
 BASE_PARTS = (
-    (PART_SIZE, "d2ba2a6ea63eeb78db4acee5920261535ea396d37c29c789322035f80a98a4f9"),
-    (PART_SIZE, "bd3e98fa04959e25362ca2cb9e956c09081b3a002ec752f12074bea9784379da"),
-    (1931083626, "28eeecc446aa0497a2de73d5238340de895b8e252bac00b5c540ff48dfac39d4"),
+    (2080374784, "1d832520c61beead5d03d6847abfa55beecac9010a43924c8f3b167d6e15540e"),
+    (2080374784, "5cfd09868266e6f4e8347dd4434509cbd2fc603d2744ed650e496fd0e5a89fa7"),
+    (1882720062, "624253ca9806b569d9e27c5acf8bcbe76fe6d2c3167fcd4f86b98ede4b911ee1"),
 )
 ZIP_NAME = f"GLPI-Pilot_{VERSION}_Windows-x64.zip"
 PATCH_NAME = f"GLPI-Pilot_{BASE}-vers-{VERSION}_Windows-x64.zip"
@@ -119,7 +121,7 @@ def prepare(base, payload, commit):
             set(base.namelist()) == hashes.keys() | models.keys() | {INVENTORY}, "Incomplete base inventory")
     meta = json.loads(base.read(VERSION_FILE))
     require(meta["version"] == BASE and meta["target"] == "win-x64" and
-            meta["release_channel"] == "private" and meta["publication_scope"] == "private_evaluation" and
+            meta["release_channel"] == "public_evaluation" and meta["publication_scope"] == "public" and
             meta["windows_qualified"] is False and meta["knowledge_manifest_sha256"] == hashes["wad/knowledge/manifest.json"],
             "Unexpected base version or distribution")
 
@@ -130,8 +132,6 @@ def prepare(base, payload, commit):
                 build["executable_sha256"] == sha(changes[EXE]), "Build provenance mismatch")
         for key in ("version", "source_commit", "executable_sha256", "date", "build_host", "sdk"):
             meta[key] = build[key]
-        # The owner authorized public evaluation, not Windows production qualification.
-        meta.update(publication_scope="public", release_channel="public_evaluation", windows_qualified=False)
         # A compact overlay cannot remove old files. Only changed or new web paths belong in it.
         web = {n for n in package.namelist() if n.startswith("wad/web/")}
         require(len(package.infolist()) == len(web) + 4, "Unexpected build input")

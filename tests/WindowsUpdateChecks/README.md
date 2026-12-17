@@ -8,7 +8,9 @@ Sa compilation ne constitue pas une exécution Windows. Le résultat du commit l
 
 Il faut Windows x64, une session de bureau interactive hors session 0, le pack PROD-LIGHT et le runtime WebView2 Evergreen (ou un pack PROD complet), et plusieurs gigaoctets libres pour les copies de travail. Le harnais refuse de démarrer si un processus `GLPI-Pilot` est déjà ouvert.
 
-Définir `GLPI_TEST_V4_PACK` avec le chemin du ZIP PROD-LIGHT officiel 4.0.19. Le harnais vérifie son SHA-256 `601e94271257fdcaa9996f8d29f22c3da9eaa67f5ff5c4d133aa820833c95cd7`. La CI récupère cette version avant le test. [Publication v4.0.19](https://github.com/M4D135/GLPI-Pilot/releases/tag/v4.0.19)
+Définir `GLPI_TEST_V4_PACK` avec le chemin du ZIP PROD-LIGHT officiel 4.0.19. Le harnais vérifie son SHA-256 `601e94271257fdcaa9996f8d29f22c3da9eaa67f5ff5c4d133aa820833c95cd7`.
+
+La CI [reconstruit le pack sur le runner Windows](../../build-tools/New-WindowsMigrationFixture.ps1) depuis le [commit source de la 4.0.19](https://github.com/M4D135/GLPI-Pilot/commit/1fccdf99977924f39853cdf9216826e58fbcfcd1). Elle contrôle l’arbre Git et le manifeste puis inscrit le SHA-256 du nouveau ZIP dans le harnais lors de sa compilation. Ce ZIP de migration reste temporaire. Le test vérifie les deux exécutables de cette reconstruction. Une reconstruction peut différer octet par octet du ZIP publié à l’époque.
 
 Depuis la racine du dépôt, après construction et contrôle du pack :
 

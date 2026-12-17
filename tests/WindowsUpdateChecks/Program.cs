@@ -42,8 +42,11 @@ internal sealed class WindowsUpdateFixture
                 using (existing) Require(existing.HasExited, "An existing GLPI-Pilot process prevents an isolated update test.");
             _archive = Path.GetFullPath(arguments[0]); Require(File.Exists(_archive), "The already-built release pack does not exist.");
             _previousArchive = Environment.GetEnvironmentVariable("GLPI_TEST_V4_PACK") ?? "";
-            Require(File.Exists(_previousArchive) && UpdateService.HashFile(_previousArchive) == V4Sha256,
-                "GLPI_TEST_V4_PACK must point to the SHA-256 verified official v4.0.19 PROD-LIGHT archive.");
+            var pinned = typeof(WindowsUpdateFixture).Assembly
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+                .Cast<System.Reflection.AssemblyMetadataAttribute>().SingleOrDefault(a => a.Key == "MigrationSha256")?.Value;
+            Require(File.Exists(_previousArchive) && UpdateService.HashFile(_previousArchive) == (pinned ?? V4Sha256),
+                "GLPI_TEST_V4_PACK must match the v4.0.19 PROD-LIGHT digest pinned at build time.");
             using (var next = ZipFile.OpenRead(_archive))
             {
                 Require(next.GetEntry(UpdateService.AdminExecutable) == null, "The v5 pack must have one launcher.");
@@ -285,8 +288,9 @@ internal sealed class WindowsUpdateFixture
         var metadataPath = Path.Combine(root, "wad", "version.json");
         var metadata = JsonSerializer.Deserialize<UpdatePackageMetadata>(File.ReadAllText(metadataPath)) ?? throw new InvalidDataException("No fixture version metadata.");
         Require(metadata.Version == "4.0.19" && metadata.Edition == "PROD-LIGHT" &&
+            metadata.SourceCommit == "1fccdf99977924f39853cdf9216826e58fbcfcd1" &&
             UpdateService.HashFile(Path.Combine(root,"GLPI-Pilot.exe"))==metadata.ExecutableSha256,
-            "The previous fixture must be the published v4.0.19 installation.");
+            "The previous fixture must originate from the verified v4.0.19 source commit.");
         if (!omitAdmin) Require(UpdateService.HashFile(Path.Combine(root,UpdateService.AdminExecutable))==metadata.AdminExecutableSha256,
             "The previous Admin launcher must be the exact v4 binary.");
         File.WriteAllText(Path.Combine(root, "wad", "update-fixture.txt"), "Only the previous fixture pack contains this file.");
