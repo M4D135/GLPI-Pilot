@@ -40,6 +40,21 @@ internal sealed record RelaisHarnessLimits
         return this with { Calls = Math.Min(Calls, calls), Turn = Turn < time ? Turn : time };
     }
 
+    // A healthy server can still be paging in Qwen4 weights on its first prompt. Keep
+    // shorter host limits and the mode's turn ceiling. Exploration already excludes
+    // final synthesis. Leave an additional native read for the direct GLPI fallback.
+    internal TimeSpan FirstReading(bool coldQwen4)
+    {
+        if (!coldQwen4 || Reading != Default.Reading) return Reading;
+        var allowance = TimeSpan.FromSeconds(90);
+        if (Turn < allowance) allowance = Turn;
+        if (RelaisTurnFacts.Current is { } turn)
+        {
+            var available = turn.Exploration - Tool;
+            if (available < allowance) allowance = available;
+        }
+        return allowance > Reading ? allowance : Reading;
+    }
 }
 
 /// <summary>Why a question ended without an answer.</summary>
@@ -95,6 +110,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     private CancellationTokenSource? warming;
     private int waiting;
     private RelaisHarnessServer? engine;
+    // Accessed only by the owner of "one". A cancelled prefill can leave both
+    // processes alive without the model ever producing a single token.
+    private bool awaitingFirstQwen4Prompt;
     private Component? component;
     private System.Threading.Timer? idle;
     private long lastUse;
@@ -283,6 +301,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     var result = await asked.ConfigureAwait(false);
                     if (RelaisAcpClient.Text(result, "stopReason") != "end_turn") { Report("warm.failed", clock, stop: RelaisHarnessStop.Refused); return; }
                 }
+                if (first.Task.IsCompletedSuccessfully) awaitingFirstQwen4Prompt = false;
                 Report(first.Task.IsCompleted ? "warm.first" : "warm.complete", clock);
             }
             finally { if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent(); }
@@ -310,6 +329,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             using var start = CancellationTokenSource.CreateLinkedTokenSource(ct);
             start.CancelAfter(limits.Engine);
             engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, limits.Engine, start.Token).ConfigureAwait(false);
+            awaitingFirstQwen4Prompt = engine.Sampling?.Qwen4 ??
+                (RelaisModelCatalog.LanguageForWeights(asked.Weights)?.Style == RelaisPromptStyle.Qwen4);
         }
         engineReady();
         var tools = string.Join(',', names);
@@ -398,6 +419,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         bool claimed = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
+        var firstReading = question.FirstReading(awaitingFirstQwen4Prompt);
+        awaitingFirstQwen4Prompt = false;
+        bool warmingReported = false;
         Report("question.prompt", elapsed);
         var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
@@ -510,10 +534,24 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 // Check the wall-clock guards even when the component fills the queue continuously. Notifications are data to
                 // inspect, not permission to postpone cancellation, the overall budget or a lack of useful progress.
                 ct.ThrowIfCancellationRequested();
-                var silence = (writing ? limits.Frozen : limits.Reading) - (clock.Elapsed - active);
-                var left = question.Turn - clock.Elapsed;
+                var now = clock.Elapsed;
+                var first = firstWord == 0 && served == 0 && calls.Count == 0 && retries == 0;
+                var silence = (writing ? limits.Frozen : first ? firstReading : limits.Reading) - (now - active);
+                var left = question.Turn - now;
                 if (left <= TimeSpan.Zero) { stop = RelaisHarnessStop.Time; break; }
                 if (silence <= TimeSpan.Zero) { stop = writing ? RelaisHarnessStop.Frozen : RelaisHarnessStop.Silent; break; }
+                // A single status change explains the longer initial wait. Neither this
+                // message nor metadata, whitespace or hidden reasoning restart the clock.
+                if (first && !warmingReported && firstReading > limits.Reading)
+                {
+                    if (now < limits.Reading) silence = limits.Reading - now;
+                    else
+                    {
+                        warmingReported = true;
+                        stage("Qwen4 prépare sa première réponse sur ce poste. Vous pouvez arrêter la demande.");
+                        Report("question.cold-wait", elapsed);
+                    }
+                }
                 if (events.Reader.TryRead(out var item)) { await TakeAsync(item).ConfigureAwait(false); continue; }
                 // Everything the component said before its answer was read before it.
                 if (asked.IsCompleted)

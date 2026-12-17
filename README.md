@@ -8,22 +8,13 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-[Guide des changements et essais manuels](docs/RELEASE-5.9.7.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
+**[Télécharger le pack Windows x64 5.9.8 sur le dépôt privé](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.8)**
 
-**5.9.7 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
+Téléchargez les deux parties et `Assembler.cmd` dans le même dossier. Lancez le script pour reconstituer le ZIP et vérifier son empreinte. Extrayez tout dans un dossier local neuf. Ouvrez ensuite `GLPI-Pilot.exe` en gardant `wad` à côté. Cette version complète embarque WebView2, Firefox et les composants locaux. Les modèles de conversation se choisissent dans **Réglages › Assistant**.
 
-**[Télécharger GLPI Pilot pour Windows x64 (.zip)](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot_PROD-LIGHT_Windows-x64.zip)**
+**Diffusion privée pour essai manuel.** Le pack contient KBZA. Réservez-le aux postes autorisés, hors production. La qualification Windows reste à faire.
 
-Ce lien télécharge le pack PROD-LIGHT de la dernière version publiée. Pour vérifier le téléchargement, comparez son SHA-256 à celui indiqué dans le fichier d’empreintes. [Empreinte SHA-256](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/SHA256SUMS.txt) · [Version et notes de publication](https://github.com/M4D135/GLPI-Pilot/releases/latest).
-
-| Pack | Pour qui | Contenu à la racine |
-| --- | --- | --- |
-| **PROD-LIGHT — Windows x64** | Utiliser le logiciel | `GLPI-Pilot.exe` + `wad/` sans `wad/runtime/` |
-| **WebView2 du Socle** (dépôt [socle-windows](https://github.com/M4D135/socle-windows/releases), commun aux outils) | Seulement sur un poste sans WebView2 Evergreen | Runtime Microsoft fixe 156.0.4314.42 x64 ; GLPI Pilot propose de le choisir au démarrage, ou l’installe dans Réglages · Composants |
-
-Extraire la v5 dans un nouveau dossier pour une première installation manuelle. Le profil et les données de travail du compte Windows sont conservés.
-
-Extraire **tout le ZIP** dans un dossier local puis ouvrir **GLPI-Pilot.exe**. Garder `wad` à côté. Aucun Python, Node.js, .NET ou installateur à ajouter. Le pack utilise le runtime WebView2 Evergreen installé sur Windows ; s’il manque, GLPI Pilot propose au démarrage de choisir le ZIP WebView2 du [Socle Windows](https://github.com/M4D135/socle-windows/releases), vérifié par son empreinte puis installé hors du dossier de l’application, donc conservé par les mises à jour. Un poste installé avec un ancien pack complet (antérieur à 3.14.0) passe au pack allégé par l’assistant de mise à jour dès qu’Evergreen ou ce runtime est présent. **Edge ou Chrome reste nécessaire pour la connexion au portail GLPI et son SSO.** Pour les sources et les tests, télécharger **Source code (zip)** sur la page de la release ou cloner le dépôt au tag de la version pour reconstruire les exécutables.
+[Préparer un MasterPack avec ses modèles](docs/RELEASE-5.9.8.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
 
 | Emplacement dans le pack | Rôle |
 | --- | --- |
@@ -38,10 +29,10 @@ Le ZIP inclut BGE-M3 et OpenCode. Les modèles de conversation se téléchargent
 
 ## Démarrer en cinq minutes
 
-1. Extraire intégralement le ZIP **PROD-LIGHT** dans un nouveau dossier local. Garder `wad` à côté de `GLPI-Pilot.exe`. Le profil et le cache des versions précédentes restent au même emplacement.
-2. Ouvrir `GLPI-Pilot.exe`. Si le runtime WebView2 Evergreen manque, l’application propose de choisir le ZIP WebView2 du [Socle Windows](https://github.com/M4D135/socle-windows/releases). Le profil **Utilisateur** ouvre directement la conversation d’assistance. Le profil **Technicien** donne accès aux recherches en direct, à la bibliothèque, à la collecte et aux interventions ; le profil **Administrateur** y ajoute les opérations de maintenance.
+1. Extraire intégralement le ZIP dans un nouveau dossier local. Conserver les dossiers `wad` et, pour un MasterPack, `models`.
+2. Ouvrir `GLPI-Pilot.exe`. Le runtime WebView2 fixe est inclus.
 3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, et choisir Edge ou Chrome. Dans **Assistant**, espace du menu principal, **GLPI en direct** puis **Se connecter à GLPI** ouvrent la session configurée. En profil Utilisateur, le bouton **Se connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
-4. Ajouter un modèle de langue. Dans **Réglages › Assistant**, le modèle marqué **Conseillé pour ce poste** se télécharge en un clic, avec la recherche par le sens. Sans accès à Hugging Face, **Importer le pack LLM…** prend le [pack LLM Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.7.0/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip) de la 5.7.0, ou un ZIP qui ne contient que les poids d’un modèle du catalogue. Chaque import vérifie l’empreinte des poids et les installe dans les données locales (voir [Modèles locaux](#modèles-locaux)).
+4. Dans **Réglages › Assistant**, choisir un modèle déjà installé ou le télécharger. Pour une installation hors connexion, utiliser **Importer un GGUF ou un ZIP**. Sélectionner les deux fichiers ensemble pour Qwen4 GSQ.
 5. Poser une question dans **Assistant**, comme à un collègue : « jarrive pu a me connecté au vpn ». La réponse s’écrit à partir des tickets résolus et chaque pastille mène au passage exact de sa source. « Recherche les tickets clos dont le titre contient Imprimante. » reste une demande à GLPI. **Ce que j’ai fait** montre les étapes et leurs filtres.
 
 Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille ces étapes. La collecte des fiches et la configuration d’équipe sont décrites plus bas dans [Premier réglage, puis un clic](#premier-réglage-puis-un-clic).

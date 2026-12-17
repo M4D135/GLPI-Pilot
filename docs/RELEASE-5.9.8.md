@@ -1,0 +1,30 @@
+# GLPI-Pilot 5.9.8 · Windows x64 · Évaluation privée
+
+## Installation complète
+
+Sur la [page de la version](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.8), enregistrez les deux parties du ZIP et `Assembler.cmd` dans le même dossier. Gardez les noms d’origine. Lancez le script sous Windows pour réunir les parties et vérifier le SHA-256. Vous pouvez aussi ouvrir le fichier `.001` avec 7-Zip, les deux parties côte à côte.
+
+Extrayez tout dans un nouveau dossier local court et accessible en écriture, par exemple `D:\Pilot`. Lancez `GLPI-Pilot.exe`. Conservez l’ancienne installation pendant vos essais. La mise à jour automatique d’une édition allégée vers cette édition complète est désactivée.
+
+Le pack comprend WebView2 fixe, Firefox pour Playwright, FFmpeg, le moteur .NET autonome, llama.cpp pour processeur, les bibliothèques CUDA de génération, OpenCode, le routeur, BGE-M3, le reclasseur et KBZA. Les pilotes matériels compatibles restent à installer sur chaque poste. CUDA et le reclassement se règlent par poste. L’accès direct à GLPI dépend du réseau et de la session de la personne.
+
+## Préparer un MasterPack avec les modèles
+
+1. Sur le poste de préparation, allez dans **Réglages › Assistant › Choisir ou gérer les modèles**. Installez les modèles de conversation voulus. Ils sont absents du ZIP initial.
+2. En cas de coupure, relancez le téléchargement. Qwen4 utilise des plages de 256 Mio, avec trois reprises automatiques au maximum pour les erreurs temporaires. En cas de blocage réseau, utilisez les boutons **Navigateur** sur un poste connecté. Sélectionnez ensuite **Importer un GGUF ou un ZIP**. Les variantes IQ2 et IQ3 utilisent chacune un fichier. Pour GSQ, sélectionnez en même temps les poids et la table n-gram. Les empreintes doivent correspondre au catalogue.
+3. Choisissez le modèle à utiliser puis **Créer un MasterPack**. Choisissez un dossier parent, de préférence sur un disque local NTFS ou exFAT. Prévoyez la place de l’application décompressée et de tous les modèles. Attendez la confirmation avant de retirer le disque.
+4. Copiez le dossier créé en entier sur chacun des postes autorisés. Gardez ensemble `GLPI-Pilot.exe`, `wad` et `models`. Les fichiers conservent leurs chemins relatifs. Au premier lancement, vérifiez la sélection et la mémoire disponible. Une préférence locale existante reste prioritaire.
+
+Le MasterPack rassemble les modèles de conversation complets et reconnus, y compris ceux installés dans le profil Windows par une ancienne version. Les nouvelles installations utilisent `models` à côté du programme quand le dossier est accessible en écriture. Une réception déjà commencée peut se terminer dans le profil. Pour diffuser l’ensemble, utilisez l’export dédié.
+
+L’export vérifie les empreintes des fichiers de l’inventaire et des poids pendant la copie. Il crée un nouveau dossier et produit `models/SHA256SUMS.txt`. Il conserve uniquement l’identifiant du modèle choisi comme préférence initiale. Il laisse les comptes, historiques, tickets, documents, caches, sessions de navigateur et données KBZA sur le poste de préparation. Les téléchargements partiels ne sont pas inclus. Chaque destinataire prépare sa propre mémoire KBZA. Conservez les licences jointes et limitez la diffusion aux destinataires autorisés.
+
+## Assistant
+
+- La conversation occupe la largeur disponible, y compris sur un écran ultralarge. L’historique se place au-dessus du chat dans une fenêtre étroite.
+- Le premier calcul de Qwen4 peut disposer de plus de temps dans la limite du mode choisi. La recherche directe dans GLPI reste disponible si OpenCode ne fournit aucun passage vérifié.
+- KBZA 2.36.14 améliore le filtrage des données sensibles, la gestion SQLite, les lots de vecteurs, le contrôle du reclassement, la déduplication et la lecture des extraits. Si sa préparation se termine pendant la réponse, la conservation exige toujours le même espace et la même session.
+
+## Vérification manuelle
+
+Sur un autre poste, ouvrez la copie hors connexion et vérifiez les modèles détectés, la recherche locale, l’absence des conversations du poste d’origine et la largeur du chat. Reconnectez-vous à GLPI pour vérifier séparément la recherche en direct. Les mesures de qualité des variantes Qwen4 et la qualification Windows de cet assemblage restent à faire.

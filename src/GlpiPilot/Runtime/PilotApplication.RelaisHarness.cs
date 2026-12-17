@@ -293,14 +293,17 @@ public sealed partial class PilotApplication
             if (alternatives.Count > 0)
                 return AnsweredRelais(turn, alternatives, RelaisAlternatives, turn.Question, (body, _) => body);
         }
+        var similar = others.Where(ticket => tools.Pieces.ContainsKey(ticket.Id)).Select(ticket =>
+            new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList();
+        if (!turn.User && tools.Action is null && used.Count == 0)
+            text = RelaisNearAnswer(text, turn.Question, similar);
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread, turn.KeptQuestion);
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
             sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
-            similar = others.Where(ticket => tools.Pieces.ContainsKey(ticket.Id)).Select(ticket =>
-                new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
+            similar,
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
     }

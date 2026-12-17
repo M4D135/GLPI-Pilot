@@ -8,9 +8,9 @@ namespace GlpiPilot.Core;
 internal static partial class RelaisModelCatalog
 {
     internal static Task<string> ImportPackAsync(string packRoot, string path, CancellationToken ct) =>
-        ImportArchiveAsync(packRoot, path, ManagedDirectory, [.. Models, Meaning, Ranking], ct);
+        ImportArchiveAsync(packRoot, path, null, [.. Models, Meaning, Ranking], ct);
 
-    internal static async Task<string> ImportArchiveAsync(string packRoot, string path, string directory,
+    internal static async Task<string> ImportArchiveAsync(string packRoot, string path, string? directory,
         IReadOnlyList<RelaisModelFile> catalog, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -28,6 +28,7 @@ internal static partial class RelaisModelCatalog
         if (model is null)
             throw new InvalidDataException("Le pack doit contenir exactement tous les fichiers GGUF d’un modèle du catalogue, avec leurs noms et tailles publiés.");
 
+        directory ??= StorageDirectory(packRoot, model, writing: true);
         var target = Path.Combine(directory, model.FileName);
         using var lease = LockDirectory(directory, target);
         bool installed = await ExistingModelAsync(packRoot, target, model, ct).ConfigureAwait(false);

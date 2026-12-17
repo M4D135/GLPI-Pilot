@@ -17,6 +17,8 @@ internal static partial class RelaisModelCatalog
         // Knowledge embeddings belong to the complete application bundle, outside the strict inference runtime inventory.
         // No language model is ever discovered here.
         if (model.Id == MeaningId) yield return Path.GetFullPath(Path.Combine(root, "..", "knowledge", "embeddings"));
+        if (model.Id == RankingId) yield return BundledRanker(root);
+        if (Portable(root) && model.Id is not (MeaningId or RankingId)) yield return PortableDirectory;
         yield return Path.Combine(root, "models");
     }
 
@@ -86,7 +88,9 @@ internal static partial class RelaisModelCatalog
     }
 
     private static IEnumerable<string> RankingTargets(string packRoot) =>
-        WeightsCandidates(packRoot, Ranking).SelectMany(path => new[] { path, path + ".partial" });
+        WeightsCandidates(packRoot, Ranking)
+            .Where(path => !string.Equals(Path.GetDirectoryName(path), BundledRanker(packRoot), StringComparison.OrdinalIgnoreCase))
+            .SelectMany(path => new[] { path, path + ".partial" });
 
     // Called only after the replacement passed its full SHA-256 check, with the directory lease still held.
     // File.Replace commits atomically and preserves the old bytes: a failed download/import never moves the old file.

@@ -15,7 +15,7 @@ public sealed partial class PilotApplication
         lock (_cudaGate)
             return new
             {
-                available = RelaisCudaRuntime.Available && !IsSimulationInstance, installed = RelaisCudaRuntime.Installed,
+                available = RelaisCudaRuntime.Available && !IsSimulationInstance, installed = RelaisCudaRuntime.Installed, bundled = RelaisCudaRuntime.Bundled,
                 enabled = RelaisCudaRuntime.Enabled, removable = RelaisCudaRuntime.Removable, last = RelaisCudaRuntime.Last,
                 downloading = _cudaDownload != null, message = _cudaMessage
             };

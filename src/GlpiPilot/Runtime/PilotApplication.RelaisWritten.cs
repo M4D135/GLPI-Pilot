@@ -542,6 +542,8 @@ public sealed partial class PilotApplication
                     : mention.WithPassages(terms, "", p.Source.Text, "Éléments lus dans le ticket");
             }).ToList();
         var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici les passages vérifiés des sources trouvées." : attribution.Unconfirmed.Length > 0 ? attribution.Unconfirmed : asked.WithoutProof(near.Count);
+        if (!turn.User && cited.Count == 0 && !attribution.Exclusive)
+            answer = RelaisNearAnswer(answer, turn.Question, near);
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
         return AnsweredRelais(turn, cited, answer, reading.Search,
             (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search), coverAnswer: true),

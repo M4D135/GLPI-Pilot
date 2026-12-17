@@ -5,6 +5,7 @@ conversation, model weights, user home or network connection is used.
 """
 import base64
 from contextlib import contextmanager
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,31 @@ from unittest.mock import Mock, patch
 
 import glpi_bridge as bridge
 import prepare
+
+
+class BridgeProtocol(unittest.TestCase):
+    def test_wire_rejects_ambiguous_values_and_unterminated_frames(self):
+        for raw in (b'{"id":1,"id":2}\n', b'{"value":{"ok":true,"ok":true}}\n',
+                    b'{"score":NaN}\n', b'{"score":1e999}\n', b'{"text":"\xff"}\n', b'{}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                bridge.Wire(io.BytesIO(raw), io.BytesIO()).read()
+
+    def test_wire_never_accepts_a_boolean_as_the_first_callback_id(self):
+        data = {"id": True, "ok": True, "schema": bridge.SCHEMA, "result": []}
+        wire = bridge.Wire(io.BytesIO((json.dumps(data) + "\n").encode()), io.BytesIO())
+        with self.assertRaisesRegex(ValueError, "host_callback_unconfirmed"):
+            wire.request("visible", {})
+
+    def test_long_excerpt_is_exact_and_covers_distinct_query_terms_or_aliases(self):
+        clue = "incident VPN 11081 détecté"
+        full = "VPN " * 920 + clue + " suite" * 800
+        excerpt = bridge._matched_excerpt(full, "vpn incident 11081")
+        self.assertIn(excerpt, full)
+        self.assertIn(clue, excerpt)
+        self.assertLessEqual(len(excerpt), 2400)
+        self.assertIn(clue, bridge._matched_excerpt(full, "panne", ["détecté"]))
+        self.assertEqual(full[:2400], bridge._matched_excerpt(full, "absent"))
+        self.assertEqual(clue, bridge._matched_excerpt(clue, "vpn"))
 
 
 class ProcessInitialization(unittest.TestCase):
@@ -460,6 +486,7 @@ class HostConformance(unittest.TestCase):
         for reply in (refused, lambda args: {"profile": "another-model/1", "scores": [0.0] * len(args["texts"])},
                       lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [1.0]},
                       lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [float("nan")] * len(args["texts"])},
+                      lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [10**400] * len(args["texts"])},
                       lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [True] * len(args["texts"])}):
             self.wire.rerank = reply
             kept = self.host.recall({"query": query})
