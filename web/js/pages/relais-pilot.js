@@ -48,7 +48,7 @@ function catalogue(ctx) {
     add('terrain-' + panel, label, 'interventions', { tab: 'map', ticketMap: true, panel });
   add('material', 'Matériel prévu', 'pilot', { fieldPreparation: true });
   for (const [section, label] of [['apparence', 'Apparence'], ['pilotage', 'Pilotage'], ['collecte', 'Collecte'], ['tickets', 'Tickets'],
-    ['historique', 'Historique'], ['assistant', 'Assistant'], ['chats', 'Chats et consignes'], ['equipe', 'Équipe et partage'], ['deploiement', 'Configuration à diffuser'],
+    ['historique', 'Historique'], ['assistant', 'Assistant'], ['chats', 'Chats et consignes'], ['equipe', 'Équipe et partage'], ['diffusion', 'Diffuser cette version'], ['deploiement', 'Configuration à diffuser'],
     ['entretien', 'Mises à jour et journal'], ['demonstration', 'Démonstration'], ['apropos', 'À propos et aide']])
     add('settings-' + section, 'Réglages · ' + label, 'settings', { section }, ['paramètres ' + label, 'réglages de ' + label, label]);
   for (const [key, label, ...aliases] of [

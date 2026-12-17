@@ -5,6 +5,7 @@ import {chooseWorkspaceTeams} from '../workspace-scope.js';
 import {teamScopeCatalog,teamScopeSelection} from '../team-scope.js';
 import {sourceCacheCard} from '../source-cache.js';
 import {hasGlpiScope,ticketFigures,watchTicketTotal,readTicketTotal} from '../ticket-total.js';
+import {ticketHistoryPanel} from '../ticket-history.js';
 
 export async function renderHomeWorkspace(ctx){
  const {root,api,state,navigate,notify,signal}=ctx;
@@ -50,7 +51,7 @@ export async function renderHomeWorkspace(ctx){
  const totalStatus=el('span',{role:'status'}),totalActions=toolbar();
  const totalCard=el('section',{class:'home-glpi-total','aria-label':'Total GLPI',dataset:{metricKind:'glpi-total'}},
   el('div',{class:'home-glpi-amount'},icon('database'),el('div',{},el('span',{class:'metric-label',text:'Total GLPI'}),totalValue)),
-  el('div',{class:'home-glpi-info'},totalDetail,totalStatus),totalActions);
+  el('div',{class:'home-glpi-info'},totalDetail,totalStatus),totalActions,ticketHistoryPanel(ctx));
  const countTickets=button('Compter dans GLPI',()=>readTicketTotal(api,state,{refresh:true,signal}),{icon:'refresh',title:'Lire le compteur tous statuts sans charger les fiches ni remplacer le tableau.'});
  const openIndex=button('Index des titres',()=>navigate('data',{panel:'collection',focus:'search-index'}),{icon:'search'});
  const openHistory=button('Préparer les fiches',()=>navigate('data',{panel:'collection',fullHistory:true,focus:'history'}),
@@ -71,7 +72,7 @@ export async function renderHomeWorkspace(ctx){
   totalValue.textContent=known?formatNumber(result.total):'—';
   replaceChildren(totalDetail,
    el('span',{text:known&&!refresh?'Tous statuts hors corbeille dans les entités autorisées.':result.message}),
-   date||titles?el('span',{class:'help',text:[date,titles].filter(Boolean).join(' · ')}):null,
+   date||titles?el('span',{class:'help',text:[date,titles?'Index manuel · '+titles:''].filter(Boolean).join(' · ')}):null,
    session.cachedSource?el('span',{class:'help',text:'Hors connexion. Pour recompter, choisissez « Revenir au GLPI Live » dans le bloc du cache local.'}):null);
   if(session.cachedSource||!result.canRefresh)replaceChildren(totalActions,
    session.cachedSource?null:button('Gérer la source',()=>navigate('data'),{icon:'layers'}));

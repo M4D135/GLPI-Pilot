@@ -26,10 +26,12 @@ public sealed partial class PilotApplication
         internal bool VectorsOnly { get; } = vectorsOnly;
         internal string WorkState = "working", Phase = vectorsOnly ? "embedding" : "index", Message = "Préparation de l’index de recherche.";
         internal int Requests;
+        internal bool History;
     }
 
     private void RegisterTicketSearchIndexOperations()
     {
+        RegisterHistoryOperations();
         Register("library.tickets.total", TicketTotalAsync);
         Register("library.index.get", async (_, ct) =>
         {
@@ -149,13 +151,14 @@ public sealed partial class PilotApplication
         lock (_ticketSearchIndexGate)
         {
             var job = _ticketSearchIndexJob;
-            return job is null || job.Checkpoint.SourceKey != source ? new { running = false, state = "idle", phase = "", message = "", requests = 0 }
+            return job is null || job.History || job.Checkpoint.SourceKey != source ? new { running = false, state = "idle", phase = "", message = "", requests = 0 }
                 : new { running = !job.Completion.IsCompleted, state = job.WorkState, phase = job.Phase, message = job.Message, requests = job.Requests };
         }
     }
     private void SearchIndexProgress(TicketSearchIndexJob job, string state, string phase, string message)
     {
         lock (_ticketSearchIndexGate) (job.WorkState, job.Phase, job.Message) = (state, phase, message);
+        if (job.History) { HistoryProgress(job, phase, message); return; }
         Publish("library.index.progress", new { sourceKey = job.Checkpoint.SourceKey, state, phase, message });
     }
     private void StartTicketSearchIndex(TicketSearchIndexState state, bool vectorsOnly = false)
@@ -267,7 +270,7 @@ public sealed partial class PilotApplication
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (IsCachedSource || IsFileSource || TicketSearchIndexSourceKey() != job.Checkpoint.SourceKey || LibrarySettings.DatabasePath != job.Store.DatabasePath)
+            if (job.History && !HistoryLive() || IsCachedSource || IsFileSource || TicketSearchIndexSourceKey() != job.Checkpoint.SourceKey || LibrarySettings.DatabasePath != job.Store.DatabasePath)
                 throw new InvalidOperationException("La source GLPI ou le dossier de l’index a changé. La reprise reste rattachée à sa source d’origine.");
             CancellationTokenSource? step = null; TaskCompletionSource? finished = null;
             lock (_ticketSearchIndexGate)

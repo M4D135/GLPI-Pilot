@@ -236,8 +236,9 @@ public sealed partial class BrowserService
     }
 
     public Task<TicketLibraryIndex> ReadTicketLibraryIndexAsync(AppSettings settings,
-        IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder = "", Action<LibraryIndexProgress>? diagnostic = null) =>
-        ReadTicketLibraryIndexCoreAsync(settings, progress, ct, sourceDateOrder, diagnostic);
+        IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder = "", Action<LibraryIndexProgress>? diagnostic = null,
+        bool historyProof = false) =>
+        ReadTicketLibraryIndexCoreAsync(settings, progress, ct, sourceDateOrder, diagnostic, historyProof: historyProof);
 
     public Task<TicketLibraryIndex> CountGlobalLibraryTicketsAsync(AppSettings settings, CancellationToken ct) =>
         ReadTicketLibraryIndexCoreAsync(settings, null, ct, "", null, countOnly: true);
@@ -247,7 +248,8 @@ public sealed partial class BrowserService
 
     private async Task<TicketLibraryIndex> ReadTicketLibraryIndexCoreAsync(AppSettings settings,
         IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder, Action<LibraryIndexProgress>? diagnostic,
-        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null, bool countOnly = false, bool scopeOnly = false)
+        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null, bool countOnly = false, bool scopeOnly = false,
+        string? expectedSearchScope = null, bool historyProof = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (sourceDateOrder is not ("" or "dmy" or "mdy" or "ymd"))
@@ -326,6 +328,15 @@ public sealed partial class BrowserService
                 throw new GlpiLibraryIndexException("open-list", "index-scope", "Le profil ou le périmètre d’entités a changé avant la recherche. L’index n’a pas été collecté.");
             }
             scope = form.Scope;
+            async Task CheckExpectedScope()
+            {
+                if (expectedSearchScope is null) return;
+                restoreAllowed = false;
+                if (expectedSearchScope.Length != 64 || await SearchIndexScopeAsync(page, source, scope, ct, history: true) != expectedSearchScope)
+                    throw new TicketSyncScopeException("Le périmètre GLPI des fiches diffère de celui de l’index.");
+                restoreAllowed = true;
+            }
+            await CheckExpectedScope();
             if (scopeOnly)
             {
                 result.ScopeFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.GetLeftPart(UriPartial.Path) + "\n" + scope)));
@@ -419,7 +430,7 @@ public sealed partial class BrowserService
                 result.AllStatuses = true;
                 // A title index also binds the account menu. Reuse its scope only when
                 // the same evidence is available on this already verified GLPI page.
-                try { result.SearchIndexScope = await SearchIndexScopeAsync(page, source, scope, ct); }
+                try { result.SearchIndexScope = await SearchIndexScopeAsync(page, source, scope, ct, historyProof); }
                 catch (InvalidOperationException) { /* Older themes expose only the inventory header. */ }
                 catch (PlaywrightException) { /* Keep the native inventory independent of title indexing. */ }
                 ct.ThrowIfCancellationRequested();
@@ -493,6 +504,23 @@ public sealed partial class BrowserService
                         throw new GlpiLibraryIndexException("scope", "index-scope",
                             "Le profil ou le périmètre d’entités a changé pendant la recherche ciblée. La collecte a été arrêtée avant toute lecture de contenu.");
                     result.Limitations.Add("Le périmètre d’entités ou le profil GLPI a changé pendant la lecture."); break;
+                }
+                // Reusing a manual inventory for the assistant requires a stronger
+                // account proof than displaying it in the dashboard. One page on
+                // which this proof is missing invalidates reuse of the entire pass.
+                if (historyProof && !targeted && result.SearchIndexScope.Length != 0)
+                {
+                    try
+                    {
+                        if (await SearchIndexScopeAsync(page, source, scope, ct, history: true) != result.SearchIndexScope)
+                        {
+                            result.SearchIndexScope = "";
+                            restoreAllowed = false;
+                        }
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or PlaywrightException)
+                    { result.SearchIndexScope = ""; }
+                    ct.ThrowIfCancellationRequested();
                 }
                 result.ScopeFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.GetLeftPart(UriPartial.Path) + "\n" + scope)));
                 result.AllStatuses = true;
@@ -576,9 +604,11 @@ public sealed partial class BrowserService
                 { result.Limitations.Add("Le lien Suivant ne mène pas à la plage attendue. Lecture arrêtée sans relance."); break; }
                 await NavigateLibraryListAsync(page, next.AbsoluteUri, "page", activity, ct);
             }
+            await CheckExpectedScope();
             result.Limitations = result.Limitations.Distinct(StringComparer.Ordinal).ToList();
             Report(new(activity.Phase, "index-complete", $"Index lu : {result.Tickets.Count} tickets, {result.PagesRead} pages ; couverture {(result.Complete ? "confirmée" : "à vérifier")} dans le périmètre d’entités actif."));
         }
+        catch (TicketSyncScopeException) { restoreAllowed = false; throw; }
         catch (GlpiLibraryIndexException error)
         { Report(new(error.Phase, error.Category, error.Message)); throw; }
         catch (GlpiLibraryPageException error)

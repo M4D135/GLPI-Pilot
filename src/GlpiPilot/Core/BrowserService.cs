@@ -79,7 +79,7 @@ public sealed partial class BrowserService : IAsyncDisposable
         await NavigateTargetAsync(page, uri.AbsoluteUri, cancellationToken);
     }
 
-    private bool HasMatchingBrowserContext(AppSettings settings) => _context is not null
+    internal bool HasMatchingBrowserContext(AppSettings settings) => _context is not null
         && _channel == settings.BrowserChannel && _profileInstallation == ObjectIdentity.InstallationKey(settings.PortalUrl);
 
     // Establish only the dedicated session. Ticket reads use their own validated

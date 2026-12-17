@@ -19,7 +19,7 @@ public sealed partial class BrowserService
     public IPage? TicketPage => _ticketPage is { IsClosed: false } ? _ticketPage : _ticketAnchorPage is { IsClosed: false } ? _ticketAnchorPage : null;
     private bool IsTicketDetailPage(IPage page) => _ticketPages.ContainsKey(page);
 
-    private void OwnTicketPage(IPage page, IPage? root = null)
+    private void OwnTicketPage(IPage page, IPage? root = null, bool interactive = true)
     {
         if (!_ticketPages.TryAdd(page, 0)) return;
         root ??= page;
@@ -27,10 +27,10 @@ public sealed partial class BrowserService
         var owner = root;
         page.Popup += (_, popup) =>
         {
-            OwnTicketPage(popup, owner);
+            OwnTicketPage(popup, owner, interactive);
             // An explicit "Voir le navigateur" must reach a challenge opened
             // by the ticket flow, without automatically activating its window.
-            _ticketPage = popup;
+            if (interactive) _ticketPage = popup;
         };
         page.Close += (_, _) =>
         {
@@ -101,7 +101,8 @@ public sealed partial class BrowserService
     }
 
     private async Task<TicketDetailResult> ReadTicketDetailsCoreAsync(TicketReference ticket, AppSettings settings, TicketDetailTab? requestedTab,
-        IProgress<ExtractionProgress>? progress, CancellationToken ct, TicketLibraryCoverage? libraryCoverage = null, bool allLibraryTabs = false)
+        IProgress<ExtractionProgress>? progress, CancellationToken ct, TicketLibraryCoverage? libraryCoverage = null, bool allLibraryTabs = false,
+        HistoryReadProof? history = null)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(settings);
@@ -120,23 +121,47 @@ public sealed partial class BrowserService
         try
         {
             ct.ThrowIfCancellationRequested();
+            if (history is not null && (_historyScope is not { } expected || expected.Scope != history.Scope || expected.Context != _context
+                || !HasMatchingBrowserContext(settings)))
+                throw new TicketSyncScopeException("Le navigateur de la synchronisation GLPI a changé.");
             if (!HasMatchingBrowserContext(settings)) await EnsureBrowserContextAsync(settings, ct, background: true);
             if (_context == null) throw new InvalidOperationException("Le navigateur piloté n’est pas disponible.");
-            if (TicketPage == null)
+            if (history is not null)
+            {
+                if (history.Batch.Page is { IsClosed: false } background)
+                    page = background;
+                else
+                {
+                    await history.Batch.DisposeAsync();
+                    page = await NewWorkPageAsync(_context, ct);
+                    OwnTicketPage(page, interactive: false);
+                    history.Batch.Root = history.Batch.Page = page;
+                }
+            }
+            else if (TicketPage == null)
             {
                 page = await NewWorkPageAsync(_context, ct);
                 OwnTicketPage(page);
                 _ticketPage = page;
             }
             else page = TicketPage;
-            _ticketAnchorPage = page;
+            if (history is null) _ticketAnchorPage = page;
+            var priorDocument = history is not null && TicketUrlMatches(page!.Url, reference, out _)
+                ? await page.EvaluateAsync<double>("() => performance.timeOrigin").WaitAsync(ct) : (double?)null;
             Log?.Invoke("FICHE · ouverture en lecture dans l’onglet dédié ; la recherche reste ouverte.");
             progress?.Report(new(0, 0, null, "Ouverture du ticket sélectionné…"));
             await NavigateTicketAsync(page!, libraryCoverage != null ? FormTabUrl(reference.Url) : reference.Url, ct);
-            var ready = await WaitForTicketAsync(page!, reference, settings, options, progress, ct, openOwnForm: true, leaveSkippedTab: libraryCoverage != null);
+            var ready = await WaitForTicketAsync(page!, reference, settings, options, progress, ct, openOwnForm: true, leaveSkippedTab: libraryCoverage != null, interactive: history is null);
             page = ready.Page;
-            _ticketPage = page;
-            _ticketAnchorPage = page;
+            if (history is null) _ticketPage = _ticketAnchorPage = page;
+            else
+            {
+                history.Batch.Page = page;
+                if (priorDocument.HasValue && await page.EvaluateAsync<double>("() => performance.timeOrigin").WaitAsync(ct) == priorDocument)
+                    throw new InvalidOperationException("La fiche n’a pas été rechargée. Lecture à reprendre.");
+                await CheckHistoryIdentityAsync(page, settings, history.Scope, ct);
+            }
+            var formVersion = history is { CheckForm: true } ? await HistoryFormVersionAsync(page, reference, ct) : "";
             var inspected = ready.Inspections;
             var result = new TicketDetailResult { Ticket = reference, ReadAt = DateTimeOffset.Now };
             result.Title = inspected.Where(item => item.Inspection.Ready).Select(item => item.Inspection.Title).FirstOrDefault(title => title.Length > 0) ?? "Fiche ticket";
@@ -197,6 +222,25 @@ public sealed partial class BrowserService
                 await ReadLibraryConsultationTabsAsync(page, reference, settings, options, result, libraryCoverage, progress, ct, allLibraryTabs);
             ct.ThrowIfCancellationRequested();
             EnsureTicketPageIdentity(page!, reference);
+            if (history is not null)
+            {
+                await CheckHistoryIdentityAsync(page, settings, history.Scope, ct);
+                if (formVersion.Length > 0 && libraryCoverage is { Complete: true })
+                {
+                    // Confirm on a fresh form only. Re-reading every tab would be
+                    // wasteful when the list hides the native modification date.
+                    var origin = await page.EvaluateAsync<double>("() => performance.timeOrigin").WaitAsync(ct);
+                    await NavigateTicketAsync(page, FormTabUrl(reference.Url), ct);
+                    var check = await WaitForTicketAsync(page, reference, settings, options, null, ct, openOwnForm: true, leaveSkippedTab: true, interactive: false);
+                    history.Batch.Page = page = check.Page;
+                    EnsureTicketPageIdentity(page, reference);
+                    await CheckHistoryIdentityAsync(page, settings, history.Scope, ct);
+                    if (await page.EvaluateAsync<double>("() => performance.timeOrigin").WaitAsync(ct) == origin
+                        || await HistoryFormVersionAsync(page, reference, ct) != formVersion)
+                        throw new InvalidOperationException("La version de la fiche a changé pendant sa lecture.");
+                    history.Confirmed = true;
+                }
+            }
             if (result.Sections.Count == 0) result.Warnings.Add("Aucune section exploitable n’a été trouvée. Les sélecteurs peuvent être ajustés dans les réglages des tickets.");
             Log?.Invoke($"FICHE · lecture terminée : {result.Sections.Count} sections, {result.Sections.Sum(section => section.Data.Rows.Count)} lignes, {result.Warnings.Count} indications de périmètre ou d’absence.");
             return result;
@@ -334,7 +378,7 @@ public sealed partial class BrowserService
     }
 
     private async Task<(IPage Page, List<(IFrame Frame, TicketDomInspection Inspection)> Inspections)> WaitForTicketAsync(IPage page, TicketReference ticket, AppSettings settings,
-        TicketDetailSettings options, IProgress<ExtractionProgress>? progress, CancellationToken ct, bool openOwnForm = false, bool leaveSkippedTab = false)
+        TicketDetailSettings options, IProgress<ExtractionProgress>? progress, CancellationToken ct, bool openOwnForm = false, bool leaveSkippedTab = false, bool interactive = true)
     {
         var timer = Stopwatch.StartNew();
         var stableSince = timer.Elapsed;
@@ -361,7 +405,7 @@ public sealed partial class BrowserService
                     var popupResult = await InspectTicketAsync(popup, ticket, options, ct);
                     if (popupResult.Any(item => item.Inspection.Ready) && !popupResult.Any(item => item.Inspection.Authentication || item.Inspection.Busy))
                     {
-                        _ticketPage = popup;
+                        if (interactive) _ticketPage = popup;
                         Log?.Invoke("FICHE · connexion terminée dans un nouvel onglet dédié, recherche conservée.");
                         return (popup, popupResult);
                     }

@@ -262,7 +262,7 @@ public sealed partial class BrowserService
             coverage.Limitations.Add("Le nombre de lignes de détail dépasse la limite configurée ; la couverture complète n’est pas déclarée.");
         coverage.Limitations = coverage.Limitations.Distinct(StringComparer.Ordinal).ToList();
         coverage.Complete = coverage.Limitations.Count == 0 && coverage.TabsLoaded == coverage.TabsDiscovered;
-        if (hasDocuments || result.ObservedItems.Any(item => item.Kind == "document")) coverage.Limitations.Add("Les pièces jointes sont référencées ; leur contenu binaire n’est pas téléchargé automatiquement.");
+        if (hasDocuments || result.ObservedItems.Any(item => item.Kind == "document")) coverage.Limitations.Add(TicketLibraryAcquisition.AttachmentsReferenced);
         result.Warnings.AddRange(coverage.Limitations);
         result.Warnings = result.Warnings.Distinct(StringComparer.Ordinal).ToList();
     }

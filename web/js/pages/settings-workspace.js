@@ -8,6 +8,7 @@ import { renderOperations } from './foundation.js';
 import { renderUpdates } from './terrain-update.js';
 import { pages as automationTools } from './automation.js';
 import { createMotionPreview } from '../motion-controls.js';
+import { createDistribution } from './settings-distribution.js';
 import { createDeploymentConfiguration } from './settings-deployment.js';
 import { relaisChatContextCard } from './relais-chat-context.js';
 import { createAssistantSettings } from './assistant-settings.js';
@@ -28,6 +29,7 @@ const SECTIONS = [
   { id: 'assistant', label: 'Assistant', desc: 'Modèles, MasterPack, outils et mémoire', icon: 'spark', tone: 'accent' },
   { id: 'chats', label: 'Chats et consignes', desc: 'Contexte commun et règles par profil', icon: 'panel', tone: 'info' },
   { id: 'equipe', label: 'Équipe et partage', desc: 'Partager, fusionner, reprendre', icon: 'users', tone: 'accent' },
+  { id: 'diffusion', label: 'Diffuser cette version', desc: 'MasterPack, modèles et cache GLPI', icon: 'layers', tone: 'info' },
   { id: 'deploiement', label: 'Configuration à diffuser', desc: 'Défaut du pack, export, import', icon: 'folder', tone: 'accent' },
   { id: 'entretien', label: 'Mises à jour et journal', desc: 'Pack, diagnostic, journal', icon: 'refresh', tone: 'info' },
   { id: 'demonstration', label: 'Démonstration', desc: 'Tickets fictifs, espace séparé', icon: 'spark', tone: 'accent' },
@@ -92,6 +94,7 @@ const INDEX = [
   ['Banc d’essai de l’assistant', 'banc essai questions mesure rapport qualite assistant', 'assistant', 'assistant-bench'],
   ['Exporter ou importer une configuration d’équipe', 'equipe exporter importer fusionner conflits versions locales', 'equipe', 'team'],
   ['Partage entre postes', 'partage dossier reseau postgresql postes planning donnees communes', 'equipe', 'connection'],
+  ['Diffuser cette version', 'masterpack distribuer pack collegues modeles llm defaut installer copie cache fiches tickets glpi prive', 'diffusion', 'distribution'],
   ['Définir comme configuration par défaut', 'defaut pack wad premier lancement diffuser deploiement', 'deploiement', 'deployment'],
   ['Exporter ou examiner la configuration complète', 'configuration complete exporter examiner importer remplacer sauvegarde', 'deploiement', 'deployment'],
   ['Mettre à jour GLPI Pilot', 'mise a jour pack zip dossier partage version installer', 'entretien', 'updates'],
@@ -247,6 +250,8 @@ export async function renderSettingsWorkspace(ctx) {
     note('Chaque pack est contrôlé (SHA-256, version et contenu) et la version en place est sauvegardée avant l’installation.'))));
   const assistant = createAssistantSettings(ctx);
   into('assistant', ...assistant.cards);
+  const distribution = createDistribution(ctx, assistant);
+  into('diffusion', mark(distribution.element, 'distribution'));
   const chats = relaisChatContextCard(ctx);
   into('chats', chats.node);
   const demonstration = demonstrationCard();
@@ -307,6 +312,7 @@ export async function renderSettingsWorkspace(ctx) {
     const section = setting === 'assistant-chat-context' ? 'chats' : sectionOf(id) || 'apparence';
     if (section === 'chats') void chats.load();
     if (section === 'assistant') void assistant.load();
+    if (section === 'diffusion') void distribution.load();
     if (section !== current) {
       current = section;
       for (const [key, pane] of panes) {

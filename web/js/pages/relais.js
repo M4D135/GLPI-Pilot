@@ -5,6 +5,7 @@ import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
+import { watchTicketHistory, historyFigures } from '../ticket-history.js';
 import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
@@ -1099,7 +1100,7 @@ export async function renderRelais(ctx) {
   const scopeLine = el('span', { class: 'assistant-coverage', hidden: true,
     style: { flex: '1 1 100%', minWidth: '0', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: '12px', color: 'var(--muted)' } });
   if (!user) bar.append(scopeLine);
-  let ticketTotal;
+  let ticketTotal, historySync;
   function paintCoverage() {
     if (user || signal.aborted) return;
     scopeLine.hidden = !hasGlpiScope(state);
@@ -1112,11 +1113,15 @@ export async function renderRelais(ctx) {
     }
     const { total, date, table, titles } = ticketFigures(state.session, ticketTotal);
     const mode = offline ? 'Hors connexion · réponses locales uniquement' : state.session.cachedSource ? 'Tableau en cache' : '';
-    scopeLine.textContent = [mode, offline ? 'Source configurée · ' + total : total, date, table, titles].filter(Boolean).join(' · ');
+    const synced = historyFigures(historySync);
+    const search = offline || state.session.cachedSource ? '' : 'Recherche GLPI indépendante du tableau';
+    scopeLine.textContent = [mode, offline ? 'Source configurée · ' + total : total, date, synced || titles, table, search].filter(Boolean).join(' · ');
     scopeLine.title = 'Dernier total GLPI vérifié tous statuts hors corbeille dans les entités autorisées. ' +
-      (offline ? 'Seules les données locales sont interrogées.' : 'La recherche directe est indépendante des filtres du tableau et de l’index local.');
+      (offline || state.session.cachedSource ? 'Seules les données locales sont interrogées.' : 'La recherche directe est indépendante des filtres du tableau et de l’index local.') +
+      ' Ces compteurs décrivent les données disponibles. Les sources consultées sont précisées dans chaque réponse.';
   }
   const offTotal = user ? () => {} : watchTicketTotal(api, state, receipt => { ticketTotal = receipt.value; paintCoverage(); });
+  const offHistory = user ? () => {} : watchTicketHistory(ctx, ({ model }) => { historySync = model; paintCoverage(); });
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
   let generationRead = 0;
@@ -1577,7 +1582,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); offTotal(); journal?.dispose();
+    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); offTotal(); offHistory(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     invalidatePreview(); chat.draft?.pause?.();
     history.dispose();

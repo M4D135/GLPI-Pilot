@@ -313,18 +313,7 @@ public sealed partial class PilotApplication
             lock (_relaisInstallGate) _relaisFileTransfer?.Cancel();
             return Task.FromResult<object?>(new { cancelled = true });
         });
-        Register("relais.agent.master", async (_, ct) =>
-        {
-            RequireRelaisPreferences();
-            var parent = await Host.PickFolderAsync("Créer un MasterPack privé dans ce dossier");
-            if (parent is null) return new { cancelled = true };
-            RequireRelaisPreferences();
-            return await TransferModelsAsync(ct, async (token, progress) =>
-            {
-                var result = await Task.Run(() => RelaisModelCatalog.ExportMasterAsync(parent, token, progress), token);
-                return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes };
-            });
-        });
+        Register("relais.agent.master", DistributeMasterAsync);
         Register("relais.agent.adopt", async (args, ct) =>
         {
             RequireRelaisPreferences();

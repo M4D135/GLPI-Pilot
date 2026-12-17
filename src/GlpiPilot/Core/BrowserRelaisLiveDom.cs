@@ -87,7 +87,7 @@ public sealed partial class BrowserService
             if(!nativeField(field,c.field)||!(type instanceof HTMLSelectElement)||type.value!==c.op||opt(type,c.op).length!==1||!value)return fail('criteria');
             if(i||link){if(!link||link.value!==c.link||!(link instanceof HTMLSelectElement)&&link.type!=='hidden')return fail('criteria');expected.add(prefix+'[link]');}
             if(value instanceof HTMLSelectElement&&value.selectedOptions.length!==1)return fail('criteria');
-            if(c.field==='15'){
+            if(c.field==='15'||c.field==='19'){
               if(!new RegExp('^'+c.value+'(?:[ T]00:00(?::00)?)?$').test(value.value))return fail('criteria');
             }else if(value.value!==c.value)return fail('criteria');
             if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
@@ -99,7 +99,7 @@ public sealed partial class BrowserService
           }
           if([...f.elements].some(e=>!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)&&!expected.has(e.name)||
              /^(?:is_deleted|as_map|browse|savedsearches_id)$/.test(e.name)&&e.value!==''&&e.value!=='0')))return fail('criteria');
-          if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>c.field==='15'&&c.value===v)))))return fail('criteria');
+          if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>(c.field==='15'||c.field==='19')&&c.value===v)))))return fail('criteria');
           let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
           const legacy=!owners.length;
           if(legacy)owners=[...document.querySelectorAll('form[name=massformTicket i]')].filter(visible);
@@ -120,7 +120,9 @@ public sealed partial class BrowserService
             const num=n=>/^\d+$/.test(owner.dataset[n]||'')?Number(owner.dataset[n]):-1;
             start=num('start');total=num('count');size=num('limit');
           }
-          if(![start,total,size].every(Number.isSafeInteger)||start!==arg.nativeStart||start<0||total<0||start>total||size<1||arg.start<start||arg.start>=start+size)return fail('pager');
+          if(![start,total,size].every(Number.isSafeInteger)||start<0||total<0||size<1)return fail('pager');
+          if(start!==arg.nativeStart||start>total)return fail('shift');
+          if(arg.start<start||arg.start>=start+size)return fail('pager');
           if(size>arg.cap)return fail('limit');
           const headings=[...table.querySelectorAll('thead>tr')].filter(r=>r.closest('table')===table);
           if(headings.length!==1)return fail('pager');

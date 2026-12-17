@@ -9,6 +9,7 @@ import { renderLibrary } from './library.js';
 import { renderLibraryCollection } from './library-collection.js';
 import { renderEnrichment } from './workplace-day.js';
 import { sourceCacheCard } from '../source-cache.js';
+import { ticketHistoryPanel } from '../ticket-history.js';
 import { renderSharedRecords } from '../shared-records.js';
 import { openGroupedCollection } from '../grouped-collection.js';
 
@@ -86,11 +87,12 @@ export async function renderDataWorkspace(ctx) {
     el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'GLPI Live, Actualiser et l’export conservent les filtres affichés, par exemple les seuls tickets actifs.' }),
     simulation ? null : el('section', { 'aria-label': 'Historique complet GLPI' },
       el('h3', { text: 'Tous les tickets GLPI' }),
-      el('p', { class: 'help', text: 'Tous statuts et toutes dates, y compris les tickets résolus et clos, hors corbeille, dans les entités actives autorisées. Le tableau, l’index de recherche et les fiches détaillées se mettent à jour séparément.' }),
+      ticketHistoryPanel(ctx),
+      el('p', { class: 'help', text: 'Commandes manuelles pour tous les statuts et toutes les dates, hors corbeille, dans les entités autorisées. « Actualiser tout l’historique » remplace les lignes du tableau.' }),
       toolbar(button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run', { fullHistory: true }); await ctx.refresh(); }, { primary: true, icon: 'refresh', title: 'Remplacer le tableau affiché par la liste complète vérifiée dans GLPI.' }),
         button('Indexer et rechercher les titres', () => prepareHistory('search-index'), { icon: 'search', disabled: localOnly }),
         button('Préparer la collecte pour Relais', () => prepareHistory('history'), { icon: 'layers', disabled: localOnly })),
-      el('p', { class: 'help', text: localOnly ? 'Sélectionnez une source GLPI en direct pour indexer les titres ou collecter les fiches.' : 'L’actualisation charge le tableau. L’index parcourt les titres par pages de 1 000 au maximum. Pour rechercher dans les descriptions, les suivis et les solutions, prévisualisez puis lancez la collecte des fiches.' })),
+      el('p', { class: 'help', text: localOnly ? 'Sélectionnez une source GLPI en direct pour indexer les titres ou collecter les fiches.' : 'La synchronisation de l’Assistant travaille en arrière-plan pendant que l’application est ouverte. Elle tient compte des modifications de tickets. Les commandes manuelles permettent aussi de préparer une recherche ciblée.' })),
     toolbar(button('Recherches mémorisées', manageSearches, { icon: 'layers', attributes: { 'data-open-panel': 'sources' } }),
       button('Collecter plusieurs recherches', () => openGroupedCollection(ctx, { beforeOpen: prepareConnection, onSaved: savedSettings, manageSources: () => openTool('sources') }), { icon: 'layers' }),
       button('Inspection et reprise', () => openTool('collect'), { attributes: { 'data-open-panel': 'collect' } })));
