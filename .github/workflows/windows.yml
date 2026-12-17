@@ -342,11 +342,11 @@ jobs:
     if: needs.already-qualified.outputs.skip != 'true' && needs.already-qualified.outputs.public-packs != 'false'
     name: Windows x64 · contrôles réels et packs
     runs-on: windows-2025
-    # Le plafond du job doit dépasser la SOMME des plafonds de ses étapes (40+15+10+135 = 200 min plus la
+    # Le plafond du job doit dépasser la SOMME des plafonds de ses étapes (40+15+10+30+135 = 230 min plus la
     # préparation et la conservation des preuves), sinon GitHub envoie une demande d'annulation pendant l'étape la
     # plus longue et le plafond de cette étape devient inatteignable. À 90 min, le job était tué à 1 h 31 alors
     # que « Vérifier le remplacement réel du pack » était mesuré à 35 min à lui seul sur le pack PROD.
-    timeout-minutes: 210
+    timeout-minutes: 240
     defaults:
       run:
         shell: pwsh
@@ -403,14 +403,17 @@ jobs:
         timeout-minutes: 10
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage PackStartupLight
 
-      - name: Vérifier le remplacement réel du pack et le retour arrière
+      - name: Reconstruire les deux lanceurs de migration depuis les sources v4 épinglées
         if: "!cancelled() && steps.prepare_native.outcome == 'success'"
+        id: migration_fixture
+        timeout-minutes: 30
+        run: ./build-tools/New-WindowsMigrationFixture.ps1
+
+      - name: Vérifier le remplacement réel du pack et le retour arrière
+        if: "!cancelled() && steps.migration_fixture.outcome == 'success'"
         # Le harnais chronomètre chaque phase native, dont le retour manuel v5 vers les deux EXE v4.
         timeout-minutes: 135
-        run: |
-          $env:GLPI_TEST_V4_PACK = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot_4.0.19_PROD-LIGHT_Windows-x64.zip'
-          Invoke-WebRequest 'https://github.com/M4D135/GLPI-Pilot/releases/download/v4.0.19/GLPI-Pilot_4.0.19_PROD-LIGHT_Windows-x64.zip' -OutFile $env:GLPI_TEST_V4_PACK -MaximumRetryCount 3
-          ./build-tools/Invoke-WindowsCi.ps1 -Stage UpdateStartup
+        run: ./build-tools/Invoke-WindowsCi.ps1 -Stage UpdateStartup
 
       - name: Conserver le pack PROD-LIGHT Windows (sans runtime WebView2)
         uses: ./.github/actions/retain-evidence

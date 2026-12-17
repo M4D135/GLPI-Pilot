@@ -13,4 +13,9 @@
     <Compile Include="../../src/GlpiPilot/Core/BrowserChannels.cs" Link="Core/BrowserChannels.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PackComponents.cs" Link="Core/PackComponents.cs" />
   </ItemGroup>
+  <!-- Only the dedicated CI build can pin its newly compiled fixture.
+       Installed test harnesses never accept a hash from their runtime environment. -->
+  <ItemGroup Condition="'$(GITHUB_ACTIONS)' == 'true' and '$(GITHUB_REPOSITORY)' == 'M4D135/GLPI-Pilot' and '$(GLPI_CI_V4_SHA256)' != ''">
+    <AssemblyMetadata Include="MigrationSha256" Value="$(GLPI_CI_V4_SHA256)" />
+  </ItemGroup>
 </Project>
