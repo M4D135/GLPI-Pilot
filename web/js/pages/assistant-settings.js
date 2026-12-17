@@ -8,7 +8,6 @@ import { assistantComponents, assistantRequirements, selectedAssistantModel } fr
 import { relaisDocumentsCard } from './relais-documents.js';
 import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls } from './relais-generation.js';
-import { relaisChatContextCard } from './relais-chat-context.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
 // the first time the section is shown, because that read may probe the hardware of the local engine.
@@ -28,6 +27,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   // ----- Local model -----
   const modelSummary = el('div', { class: 'assistant-model-summary' }, el('p', { class: 'help', text: 'Lecture de l’état des modèles…' }));
   const modelList = el('ul', { class: 'relais-models', 'aria-label': 'Modèles locaux' });
+  const legacyList = el('ul', { class: 'relais-models', 'aria-label': 'Anciens modèles sur ce poste', hidden: true });
   // The search by meaning is installed beside a model, in the same click unless it is refused, and never used as one.
   const meaningList = el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' });
   const rankingList = el('ul', { class: 'relais-models', 'aria-label': 'Reclassement des résultats' });
@@ -54,7 +54,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       (isMeaning(noticeId) ? meaningNotice : isRanking(noticeId) ? rankingNotice : modelNotice).textContent = noticeText;
   }
   const engineNote = el('p', { class: 'help' });
-  const transferStatus = el('p', { class: 'help', role: 'status' });
+  const transferStatus = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const stopTransfer = button('Interrompre la copie', () => call('relais.agent.transfer.cancel'));
   stopTransfer.hidden = true;
   async function transfer(operation) {
@@ -83,7 +83,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     const result = await transfer('relais.agent.master');
     if (!result || result.cancelled || signal.aborted) return;
     transferStatus.textContent = 'MasterPack prêt · ' + result.name + ' · ' + result.modelCount + ' modèle(s) · ' + gigabytes(result.bytes) + '. Copiez le dossier entier.';
-  }, { icon: 'folder' });
+  }, { icon: 'folder', primary: true });
+  master.dataset.setting = 'assistant-masterpack';
   const importPack = button('Importer un GGUF ou un ZIP…', async () => {
     const imported = await transfer('relais.agent.import');
     if (!imported) return;
@@ -92,16 +93,17 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     if (!await reread() || revision !== installRevision) return;
     notice(isMeaning(imported.modelId) ? MEANING_READY : isRanking(imported.modelId) ? RANKING_READY
       : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.', imported.modelId);
-  }, { icon: 'folder' });
+  }, { icon: 'folder', title: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF.' });
   importPack.dataset.setting = 'assistant-pack';
   const components = assistantComponents({ navigate: setting => navigate('settings', { section: 'assistant', setting }) });
   const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
-    engineNote, withMeaningField, modelList,
-    el('p', { class: 'help', text: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF. Le MasterPack rassemble les modèles déjà installés et les nouveaux téléchargements dans le dossier models, à côté de GLPI-Pilot.exe.' }),
-    toolbar(importPack, master, stopTransfer), transferStatus);
-  const modelCard = mark(card('Assistant local',
-    el('p', { class: 'help', text: assistantRequirements }),
-    components.node, modelSummary, modelNotice, modelCatalogue), 'assistant-model');
+    engineNote, withMeaningField, modelList, legacyList);
+  // Transfers stay visible even when the list is collapsed or the catalogue refreshes.
+  const modelCard = mark(el('section', { class: 'card' },
+    el('div', { class: 'card-heading' }, el('h2', { text: 'Assistant local' }),
+      el('div', { class: 'toolbar assistant-transfers' }, importPack, master, stopTransfer)),
+    transferStatus, modelSummary, modelNotice, modelCatalogue,
+    el('p', { class: 'help', text: assistantRequirements }), components.node), 'assistant-model');
   const meaningCard = mark(card('BGE · Recherche par le sens',
     el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets ou documents emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les passages prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
     meaningList, index, meaningNotice), 'assistant-meaning');
@@ -158,7 +160,6 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const reasoningCard = mark(card('Raisonnement et calcul',
     field('Raisonnement', reasoning, 'La profondeur de recherche change selon le mode. OpenCode reste le pilote du modèle local, en direct et sur les fiches conservées. Le profil Utilisateur répond toujours en mode rapide.'),
     generation.node, field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
-  const chatContexts = relaisChatContextCard({ api, signal });
 
   // ----- Memory -----
   const memory = assistantMemoryPanel({ api, signal, onChange: drawComponents });
@@ -208,7 +209,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     if (status?.version) {
-      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8','5.9.9'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8','5.9.9','5.9.10'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
         + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
         + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
       modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),
@@ -221,6 +222,11 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
       : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
     modelList.replaceChildren(...models.map(model => modelRow(model, used)));
+    legacyList.hidden = !status?.legacyModels?.length;
+    legacyList.replaceChildren(...(status?.legacyModels || []).map(model =>
+      el('li', { class: 'relais-model' }, el('div', { class: 'row' },
+        el('strong', { text: model.name }), badge('Ancienne version'),
+        model.id === used?.id ? badge('Utilisé', 'success') : null, removeChatButton(model)))));
     withMeaningField.hidden = !offersMeaning() || models.every(model => model.installed) || isComponent(install?.modelId);
     meaningList.replaceChildren(...(meaning ? [modelRow(meaning, used)] : []));
     rankingList.replaceChildren(...(status?.ranking ? [modelRow(status.ranking, used)] : []));
@@ -283,6 +289,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
           { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
             attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
       }
+      if (!meaning && !ranking && model.removable) actions.push(removeChatButton(model));
       if (ranking && model.removable)
         actions.push(button('Retirer', () => removeRanking(model), { danger: true, disabled: !!install,
           attributes: { 'aria-label': 'Retirer ' + model.name } }));
@@ -395,6 +402,38 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     const revision = installRevision;
     if (await reread() && revision === installRevision) notice(model.name + ' sert aux prochaines questions.', model.id);
   }
+  function removeChatButton(model) {
+    return button('Supprimer…', () => removeChat(model), { danger: true, disabled: !!install,
+      attributes: { 'aria-label': 'Supprimer ' + model.name } });
+  }
+  async function removeChat(model) {
+    if (install) return;
+    let removed = false;
+    try {
+      const plan = await call('relais.model.removal.plan', { modelId: model.id });
+      if (signal.aborted || plan.modelId !== model.id || !plan.confirmation) return;
+      const size = plan.bytes >= 1e8 ? gigabytes(plan.bytes) : formatNumber(plan.bytes) + ' octets';
+      const detail = plan.fileCount + (plan.fileCount > 1 ? ' fichiers' : ' fichier') + ' · ' + size + ' · ' + plan.locations.join(' et ') + '. ';
+      const choice = plan.selected ? 'Ce modèle est utilisé. Un autre modèle installé prendra le relais si disponible. ' : '';
+      if (!await confirm('Supprimer ' + plan.name + ' ?', detail + choice +
+        'La suppression est définitive et inclut les téléchargements partiels de ce modèle. Les échanges et les autres modèles sont conservés.', 'Supprimer définitivement')) return;
+      if (signal.aborted) return;
+      notice('Suppression de ' + plan.name + '…', model.id);
+      const result = await call('relais.model.remove', { modelId: plan.modelId, confirmation: plan.confirmation, confirmed: true });
+      removed = result?.removed === true;
+      if (!removed) throw new Error('Suppression non confirmée.');
+      if (await reread()) {
+        const used = selectedAssistantModel(status);
+        notice('Suppression terminée · ' + plan.name + ' · ' + size + '. ' +
+          (used ? 'Modèle actif · ' + used.name + '.' : 'Installez un modèle pour reprendre le chat.'));
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (!removed) { try { await reread(); } catch { /* Preserve the original diagnostic. */ } }
+      if (!signal.aborted) notice(removed ? 'Modèle supprimé. Rouvrez les réglages pour actualiser la liste.' :
+        error.message || 'Impossible de supprimer ce modèle.');
+    }
+  }
   async function removeRanking(model) {
     if (!await confirm('Retirer le reclasseur ?', 'La recherche continuera sans modèle tant que le reclasseur sera absent. Les souvenirs de conversation restent conservés.', 'Retirer')) return;
     const revision = ++installRevision;
@@ -469,7 +508,6 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       void harness.load();
       void cuda.load();
       void graphics.load();
-      void chatContexts.load();
       offs.push(harness.dispose, cuda.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
         status.vectors = event; drawIndex();
@@ -502,5 +540,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [chatContexts.node, modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { if (installCheck != null) clearTimeout(installCheck); documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { if (installCheck != null) clearTimeout(installCheck); documents.dispose(); offs.forEach(off => off?.()); } };
 }

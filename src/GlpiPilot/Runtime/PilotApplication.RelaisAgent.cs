@@ -92,6 +92,63 @@ public sealed partial class PilotApplication
     private string RelaisSingleTicket(string conversationId) => FindRelaisConversation(conversationId)?.SelectedTicket ?? "";
     private string RelaisConversationScope(string conversationId) => FindRelaisConversation(conversationId)?.Scope ?? "";
 
+    private sealed record ChatRemovalRequest(string Id, string Confirmation, string Inventory, string Audience, long Revision, DateTimeOffset Expires);
+    private ChatRemovalRequest? _chatRemoval;
+
+    private void RequireChatRemoval()
+    {
+        RequireRelaisPreferences();
+        if (ConversationOnly) throw new InvalidOperationException("La gestion des modèles nécessite un profil technique.");
+        EnsureNoDocumentJob();
+    }
+
+    private async Task<object?> RemoveChatWeightsAsync(JsonElement args, CancellationToken ct)
+    {
+        RequireChatRemoval();
+        var id = Text(args, "modelId", 80);
+        var request = _chatRemoval;
+        _chatRemoval = null;
+        if (request is null || request.Id != id || !Flag(args, "confirmed") ||
+            request.Confirmation != Text(args, "confirmation", 64))
+            throw new InvalidOperationException("Vérifiez les fichiers puis confirmez la suppression du modèle.");
+        void Check()
+        {
+            RequireChatRemoval();
+            if (request.Expires <= DateTimeOffset.UtcNow || request.Revision != Revision || request.Audience != CurrentAudience)
+                throw new InvalidOperationException("La confirmation a expiré ou la session a changé. Vérifiez à nouveau le modèle.");
+        }
+        Check();
+        return await TransferModelsAsync(ct, async (token, progress) =>
+        {
+            var root = RelaisModelCatalog.PackDirectory;
+            await _relaisModelPublication.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                Check();
+                if (RelaisModelCatalog.PlanChatRemoval(root, id).Token != request.Inventory)
+                    throw new InvalidOperationException("Les fichiers ont changé. Vérifiez à nouveau le modèle.");
+                // Block startup while releasing mappings. A running document job is never cancelled.
+                await _relaisWarmGate.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    using var paused = QuietRelais(forPack: true);
+                    await StopRelaisHarnessAsync(token).ConfigureAwait(false);
+                    await RelaisLocalModel.ChangeRuntimeAsync(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Check();
+                        RelaisModelCatalog.RemoveChat(root, id, request.Inventory);
+                    }, token).ConfigureAwait(false);
+                }
+                finally { _relaisWarmGate.Release(); }
+                lock (_relaisInstallGate)
+                    if (_relaisInstall?.ModelId == id) _relaisInstall = null;
+                return new { removed = true, modelId = id };
+            }
+            finally { _relaisModelPublication.Release(); }
+        }).ConfigureAwait(false);
+    }
+
     private void RegisterRelaisAgentOperations()
     {
         _relaisInstaller = InstallRelaisWeightsAsync;
@@ -146,10 +203,12 @@ public sealed partial class PilotApplication
             var models = RelaisModelCatalog.List(root);
             var id = RelaisModelCatalog.SelectedId(root);
             var selected = RelaisModelCatalog.Language(id);
-            // A saved legacy model stays usable without joining the three current catalogue cards.
+            // Legacy installations can be removed without reintroducing them as download options.
+            var legacyModels = RelaisModelCatalog.RemovableLegacyIds(root)
+                .Select(key => new { id = key, name = RelaisModelCatalog.Language(key).Name }).ToArray();
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
             return new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
-                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
+                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
                 meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), rankingIssue = RelaisRankingIssue(), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id), titleCoverage, titleActivity = RelaisOnline ? TicketSearchIndexActivity(TicketSearchIndexSourceKey()) : null,
                 version = AppPaths.ApplicationVersion };
         });
@@ -206,6 +265,20 @@ public sealed partial class PilotApplication
             lock (_relaisInstallGate) { if (_relaisInstall is { State: "downloading" } job) job.Cancellation.Cancel(); }
             return Task.FromResult<object?>(new { cancelled = true });
         });
+        Register("relais.model.removal.plan", (args, ct) =>
+        {
+            RequireChatRemoval();
+            ct.ThrowIfCancellationRequested();
+            _chatRemoval = null;
+            lock (_relaisInstallGate)
+                if (_relaisFileTransfer is not null || _relaisInstall is { State: "downloading" })
+                    throw new InvalidOperationException("Terminez ou interrompez le transfert avant la suppression.");
+            var plan = RelaisModelCatalog.PlanChatRemoval(RelaisModelCatalog.PackDirectory, Text(args, "modelId", 80));
+            var confirmation = Guid.NewGuid().ToString("N");
+            _chatRemoval = new(plan.ModelId, confirmation, plan.Token, CurrentAudience, Revision, DateTimeOffset.UtcNow.AddMinutes(5));
+            return Task.FromResult<object?>(new { plan.ModelId, plan.Name, plan.Bytes, plan.FileCount, plan.Selected, plan.Locations, confirmation });
+        });
+        Register("relais.model.remove", RemoveChatWeightsAsync);
         Register("relais.agent.remove", async (a, ct) =>
         {
             RequireRelaisPreferences();

@@ -369,12 +369,12 @@ internal static partial class Program
         // Réglages follows the Paramètres screen of Domenia: a rail of sections, one section at a time and a search of the settings.
         ILocator SettingsNav(string id) => page.Locator($".page-content [data-settings-nav='{id}']");
         ILocator SettingsPane(string id) => page.Locator($".page-content [data-settings-pane='{id}']");
-        Require(await page.Locator(".page-content .cfg-rail [data-settings-nav]").CountAsync() == 11
+        Require(await page.Locator(".page-content .cfg-rail [data-settings-nav]").CountAsync() == 12
             && await SettingsNav("apparence").GetAttributeAsync("aria-current") == "page"
             && await page.Locator(".page-content [data-settings-pane]:not([hidden])").CountAsync() == 1 && await SettingsPane("apparence").IsVisibleAsync()
             && await page.Locator(".page-content .cfg-pulse-tile").CountAsync() == 4
             && await page.Locator(".page-content .cfg-rail-pill.on").CountAsync() == 1,
-            "Réglages opens on Apparence with the eleven sections of its rail, a single visible section, its sliding marker and the four state tiles.");
+            "Réglages opens on Apparence with the twelve sections of its rail, a single visible section, its sliding marker and the four state tiles.");
         await Capture("settings-appearance-light");
         var zoomField = page.GetByRole(AriaRole.Spinbutton, new() { Name = "Zoom (%)", Exact = true });
         var savedZoom = await zoomField.InputValueAsync(); var typedZoom = savedZoom == "137" ? "138" : "137";

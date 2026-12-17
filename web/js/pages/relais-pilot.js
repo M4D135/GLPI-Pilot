@@ -48,15 +48,15 @@ function catalogue(ctx) {
     add('terrain-' + panel, label, 'interventions', { tab: 'map', ticketMap: true, panel });
   add('material', 'Matériel prévu', 'pilot', { fieldPreparation: true });
   for (const [section, label] of [['apparence', 'Apparence'], ['pilotage', 'Pilotage'], ['collecte', 'Collecte'], ['tickets', 'Tickets'],
-    ['historique', 'Historique'], ['assistant', 'Assistant'], ['equipe', 'Équipe et partage'], ['deploiement', 'Configuration à diffuser'],
+    ['historique', 'Historique'], ['assistant', 'Assistant'], ['chats', 'Chats et consignes'], ['equipe', 'Équipe et partage'], ['deploiement', 'Configuration à diffuser'],
     ['entretien', 'Mises à jour et journal'], ['demonstration', 'Démonstration'], ['apropos', 'À propos et aide']])
     add('settings-' + section, 'Réglages · ' + label, 'settings', { section }, ['paramètres ' + label, 'réglages de ' + label, label]);
   for (const [key, label, ...aliases] of [
     ['model', 'Modèle local', 'modèles', 'modèle', 'LLM', 'catalogue des modèles'], ['meaning', 'BGE', 'recherche par le sens', 'embeddings'],
     ['ranking', 'Reclasseur', 'reclassement'], ['memory', 'Mémoire KBZA', 'KBZA', 'mémoire'], ['harness', 'OpenCode', 'harnais'],
     ['documents', 'Documents de l’assistant', 'documents'], ['bench', 'Banc d’essai'], ['reasoning', 'Raisonnement'],
-    ['chat-context', 'Contextes de conversation'], ['pack', 'Pack LLM'], ['source', 'Sources de l’assistant'], ['sheets', 'Fiches intégrées']
-  ]) add('assistant-' + key, 'Assistant · ' + label, 'settings', { section: 'assistant', setting: 'assistant-' + key },
+    ['chat-context', 'Contextes de conversation', 'préprompts', 'règles du chat'], ['pack', 'Pack LLM'], ['masterpack', 'MasterPack', 'créer un masterpack'], ['source', 'Sources de l’assistant'], ['sheets', 'Fiches intégrées']
+  ]) add('assistant-' + key, 'Assistant · ' + label, 'settings', { section: key === 'chat-context' ? 'chats' : 'assistant', setting: 'assistant-' + key },
     [label, ...aliases, ...[label, ...aliases].map(name => 'réglages ' + name)]);
   return targets;
 }
