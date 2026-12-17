@@ -16,7 +16,7 @@ public sealed partial class PilotApplication
             var preview = await LocalDatabaseMaintenance.PreviewAsync(LibrarySettings.DatabasePath, Flag(a, "includeTeam"), ct);
             _databaseResetDraft = new(Guid.NewGuid().ToString("N"), LibrarySettings.DatabasePath, preview, DateTimeOffset.UtcNow.AddMinutes(10));
             return new { token = _databaseResetDraft.Token, preview.Tickets, preview.TeamItems, preview.PendingTickets, preview.PendingTeam, preview.IncludeTeam,
-                message = "Une sauvegarde SQLite vérifiée précède l’effacement. Les données distantes, les notes personnelles et les fichiers de tournées restent conservés. La synchronisation automatique sera mise en pause." };
+                message = "Une sauvegarde SQLite vérifiée précède l’effacement. Elle conserve aussi les titres et fiches de l’index du chat qui seront supprimés de la base. Les données distantes, les notes personnelles et les fichiers de tournées restent conservés. La synchronisation automatique sera mise en pause." };
         });
         Register("admin.local.reset", async (a, ct) =>
         {

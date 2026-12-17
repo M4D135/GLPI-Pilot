@@ -23,6 +23,8 @@ public sealed partial class PilotApplication
         };
         private bool closed;
         // These are per-turn receipts, never inferred from installation badges or persisted history.
+        internal HashSet<string> ModelWording { get; } = new(StringComparer.Ordinal);
+        internal RelaisObservation Observed { get; } = new();
         internal bool QuestionEmbedded { get; set; }
         internal bool KbzaConfirmed { get; set; }
         internal RelaisMeaningRun Meaning { get; } = new();
@@ -89,9 +91,19 @@ public sealed partial class PilotApplication
     {
         var (value, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), async () =>
         {
-            await PrepareRelaisQuestionAsync(Text(args, "question", 128 * 1024).Trim(), ct).ConfigureAwait(false);
-            var result = await ask().ConfigureAwait(false);
-            return await FinishRelaisOrchestrationAsync(args, result, ct).ConfigureAwait(false);
+            // Keep the same engines through embedding, recall, tool calls and the final reply.
+            await _relaisModelPublication.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_relaisExecution.Value is { } current)
+                {
+                    current.Observed.CanRead = RecallRequested(args) && !Flag(args, "plain") && !args.TryGetProperty("omitMemory", out _);
+                    current.Observed.CanWrite = current.Observed.CanRead && Flag(args, "history", true) && Flag(args, "learn", true);
+                }
+                await PrepareRelaisQuestionAsync(Text(args, "question", 128 * 1024).Trim(), ct).ConfigureAwait(false);
+                return await ask().ConfigureAwait(false);
+            }
+            finally { _relaisModelPublication.Release(); }
         }, rerank: true).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(value, RelaisJson) as JsonObject;
         if (answer is null) return value;

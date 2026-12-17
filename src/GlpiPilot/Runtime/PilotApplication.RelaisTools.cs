@@ -68,6 +68,7 @@ public sealed partial class PilotApplication
                 trace("search",(next ? "Page suivante" : "Recherche GLPI") + " · " + criteria);
                 var page = await Browser.SearchRelaisLiveAsync(settings,query,next ? chat.Page!.NextCursor : null,ct);
                 BindRelaisScope(chat,page.Scope);
+                await ObserveRelaisPageAsync(chat, page, ct);
                 chat.Query = query; chat.Page = page; chat.Module = ""; chat.ObjectNext = -1;
                 if (chat.Audience != "user")
                 {
@@ -161,7 +162,7 @@ public sealed partial class PilotApplication
     private async Task<int> ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct)
     {
         trace("read","Lecture de la fiche GLPI #" + id);
-        var detail = await Browser.ReadRelaisLiveTicketAsync(settings,id,chat.Scope,ct);
+        var detail = await ReadAndIndexRelaisAsync(chat,id,ct);
         BindRelaisScope(chat,detail.Scope);
         chat.PendingReads.Remove(id); chat.CompletedReads.Add(id);
         var cited = 0;
@@ -204,7 +205,7 @@ public sealed partial class PilotApplication
         BindRelaisScope(chat,check.Scope);
         if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url) return null;
         RelaisLiveDetail visible;
-        try { visible = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(),source.Ticket.Id,chat.Scope,ct); }
+        try { visible = await ReadAndIndexRelaisAsync(chat,source.Ticket.Id,ct); }
         catch (InvalidOperationException)
         {
             await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);

@@ -208,7 +208,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     if (status?.version) {
-      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8','5.9.9'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
         + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
         + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
       modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),

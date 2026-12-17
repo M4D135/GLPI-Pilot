@@ -8,13 +8,15 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger le pack Windows x64 5.9.8 sur le dépôt privé](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.8)**
+**[Télécharger le pack Windows x64 5.9.9 sur le dépôt privé](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.9)**
 
 Téléchargez les deux parties et `Assembler.cmd` dans le même dossier. Lancez le script pour reconstituer le ZIP et vérifier son empreinte. Extrayez tout dans un dossier local neuf. Ouvrez ensuite `GLPI-Pilot.exe` en gardant `wad` à côté. Cette version complète embarque WebView2, Firefox et les composants locaux. Les modèles de conversation se choisissent dans **Réglages › Assistant**.
 
 **Diffusion privée pour essai manuel.** Le pack contient KBZA. Réservez-le aux postes autorisés, hors production. La qualification Windows reste à faire.
 
-[Préparer un MasterPack avec ses modèles](docs/RELEASE-5.9.8.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
+Pour une panne, l’Assistant cherche des précédents résolus ou clos et examine aussi les tickets actifs. Le bilan de la réponse précise les fiches consultées, indépendamment du tableau chargé. Avec le rappel, la conservation et l’apprentissage, chaque recherche peut enrichir l’index du chat sur le poste. [Voir comment réutiliser ou effacer ces données](docs/RELEASE-5.9.9.md#recherche-et-mémoire-du-chat).
+
+[Préparer un MasterPack avec ses modèles](docs/RELEASE-5.9.9.md) · [État des 120 demandes](docs/Etat-5.9.5.md)
 
 | Emplacement dans le pack | Rôle |
 | --- | --- |

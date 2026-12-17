@@ -317,7 +317,8 @@ public sealed partial class PilotApplication
             { Root = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), ConversationSources = sources };
     }
 
-    private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false)
+    private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false,
+        KbzaSolutionMatches? solutions = null)
     {
         var expectedSpace = RelaisMemorySpace();
         var revision = Revision;
@@ -406,13 +407,30 @@ public sealed partial class PilotApplication
                 // shares exact validated receipts; a later callback, search or turn must re-read publication and passage again.
                 var helpSeen = new Dictionary<string, bool>(StringComparer.Ordinal);
                 var visible = new List<string>();
+                var checkedTickets = new Dictionary<string, RelaisLiveDetail?>(StringComparer.Ordinal);
                 foreach (var candidate in candidates.EnumerateArray())
                 {
                     var yes = true;
+                    var eventId = Text(candidate, "id", 128);
+                    var matches = new List<KbzaSolutionMatch>();
                     if (!candidate.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array || sources.GetArrayLength() > 80) continue;
                     foreach (var source in sources.EnumerateArray())
-                        if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step, helpSeen).ConfigureAwait(false)) { yes = false; break; }
-                    if (yes) visible.Add(Text(candidate, "id", 128));
+                    {
+                        if (Text(source, "key", 3000).StartsWith(KbzaSolutionKey, StringComparison.Ordinal))
+                        {
+                            var match = await VerifyKbzaSolutionAsync(scope, source, live, sight, checkedTickets, step).ConfigureAwait(false);
+                            if (match is null) { yes = false; break; }
+                            // Every inherited receipt must be current, but a descendant
+                            // cannot silently acquire its ancestor's solution as its own.
+                            if (eventId == "glpi:" + match.EventHash + ":user" || eventId == "glpi:" + match.EventHash + ":assistant")
+                                matches.Add(match);
+                        }
+                        else if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step, helpSeen).ConfigureAwait(false))
+                        { yes = false; break; }
+                    }
+                    if (!yes) continue;
+                    visible.Add(eventId);
+                    if (solutions is not null && matches.Count > 0) solutions[eventId] = matches;
                 }
                 if (scope.Public && visible.Count > 0)
                 {
@@ -657,10 +675,17 @@ public sealed partial class PilotApplication
         // turns also preserve the time reserved for the answer and honour user cancellation.
         using var recallLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (RelaisTurnFacts.Current is { } facts) recallLimit.CancelAfter(facts.Exploration);
+        // Only the original recall may propose a ticket to the main search.
+        // An optional later tool call must never replace it with its own subject.
+        var ticketTurn = _kbzaTicketTurn.Value;
+        var primary = ticketTurn is { PrimaryRecallStarted: false } && CurrentKbzaTicketTurn(ticketTurn);
+        if (primary) ticketTurn!.PrimaryRecallStarted = true;
+        var solutions = primary ? new KbzaSolutionMatches() : null;
         JsonObject result;
         try
         {
-            result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token, rerank: rerank).ConfigureAwait(false);
+            result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token,
+                rerank: rerank, solutions: solutions).ConfigureAwait(false);
             // An empty array is a valid answer. A missing or malformed packet is not.
             if (result["schema"]?.GetValue<string>() != RelaisKbza.Schema || result["sources"] is not JsonArray sources ||
                 sources.Any(item => item is not JsonObject row || string.IsNullOrEmpty(row["id"]?.GetValue<string>()) || row["text"] is null))
@@ -714,7 +739,8 @@ public sealed partial class PilotApplication
             var tokens = TicketLibraryResolutionService.RelaisContentWords(excerpt).ToHashSet(StringComparer.Ordinal);
             if (aliasMatch.Length > 0) tokens.UnionWith(TicketLibraryResolutionService.RelaisContentWords(aliasMatch));
             if (subjects.Count > 0 && !tokens.Overlaps(subjects)) continue;
-            if (subjects.Count > 0 && codes.Length == 0 && context.Count == 0 && RelaisIncidentSubject(question, null).Length > 0) continue;
+            if (subjects.Count > 0 && codes.Length == 0 && context.Count == 0 && RelaisIncidentSubject(question, null).Length > 0 &&
+                solutions?.ContainsKey(row["id"]?.GetValue<string>() ?? "") != true) continue;
             if (codes.Length > 0 && !tokens.Overlaps(codes)) continue;
             if (context.Count > 0 && codes.Length == 0 && !tokens.Overlaps(context) && aliasMatch.Length == 0) continue;
             if (!seen.Add(DashboardService.Normalize(excerpt))) continue;
@@ -751,6 +777,16 @@ public sealed partial class PilotApplication
                 .ThenBy(item => item.Row["role"]?.GetValue<string>() == "assistant").ToArray();
             var members = ordered.Take(ordered[0].Current || ordered[0].Row["turnPeer"] is JsonObject ? 1 : 2).ToList();
             var first = members[0].Note;
+            if (solutions is not null && ticketTurn is not null)
+                foreach (var member in members)
+                {
+                    if (member.Current || member.Row["correctionNotice"]?.GetValue<string>() is { Length: > 0 } ||
+                        !solutions.TryGetValue(member.Row["id"]?.GetValue<string>() ?? "", out var matches)) continue;
+                    foreach (var match in matches)
+                        if (ticketTurn.Solutions.Count < RelaisMemoryThresholds.Checks &&
+                            ticketTurn.Solutions.All(s => s.Detail.Id != match.Detail.Id))
+                            ticketTurn.Solutions.Add((match.Detail, match.Passage));
+                }
             foreach (var member in members)
                 foreach (var reference in member.Row["references"]?.AsArray() ?? [])
                     if (reference is JsonObject dependency)
@@ -808,12 +844,26 @@ public sealed partial class PilotApplication
         }
         dependencies.AddRange((RelaisThreadOf(args)?.ConversationSources ?? []).Select(KbzaDependency));
         var previousObserved = _kbzaObserved.Value;
+        var previousTurn = _kbzaTicketTurn.Value;
+        var ticketTurn = live && Observation is { CanRead: true } run && RecallRequested(args) &&
+            !LiveRetryFeedback(Text(args, "question", 128 * 1024).Trim())
+            ? new KbzaTicketTurn(revision, Settings.ActiveSourceId, CurrentAudience, run.CanWrite && learning && scope is not null) : null;
         object? result;
         _kbzaObserved.Value = dependencies;
+        _kbzaTicketTurn.Value = ticketTurn;
         try { result = await ask(args, ct).ConfigureAwait(false); }
-        finally { _kbzaObserved.Value = previousObserved; }
+        finally
+        {
+            if (ticketTurn is not null) ticketTurn.Closed = true;
+            _kbzaTicketTurn.Value = previousTurn;
+            _kbzaObserved.Value = previousObserved;
+        }
         var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
         if (answer is null) return result;
+        // Finalize before capturing the exchange. No fallback or diagnostic enters KBZA as a reply.
+        if (revision != Revision || SessionLocked) throw new RelaisScopeChangedException("La session a changé pendant la réponse.");
+        await FinishRelaisOrchestrationAsync(args, answer, live, ct).ConfigureAwait(false);
+        if (answer["draftIssue"] is not null) return answer;
         if (revision == Revision) await TrackAnswerGuidesAsync(args, answer, ct).ConfigureAwait(false);
         var memoryTurn = answer["memoryCard"] is JsonObject card ? KbzaMemoryTurnOf(Text(args, "question", 128 * 1024), answer, card) : null;
         // A request to retain something is still awaiting its explicit click.
@@ -857,7 +907,8 @@ public sealed partial class PilotApplication
                     // A redacted command notice contains no recalled value.
                     // Do not attach an old live chat's unrelated ticket list to
                     // it, or deserialize a memory card as a search answer.
-                    var sources = (memoryTurn is null ? KbzaSources(result, answer, live, liveConversation).Concat(dependencies)
+                    var sources = (memoryTurn is null ? KbzaSources(result, answer, live, liveConversation, ticketTurn,
+                        RelaisMemoryRules.Fingerprint(conversation + "\n" + turn)).Concat(dependencies)
                         : memoryTurn.IncludesContent ? dependencies : []).Distinct().ToList();
                     if (sources.Count > 40) throw new InvalidOperationException("La provenance de cet échange dépasse la limite de conservation sûre ; aucun lien n’a été omis silencieusement.");
                     // A successful save does not prove that recall worked earlier in this turn.
@@ -976,7 +1027,8 @@ public sealed partial class PilotApplication
         return string.Join("\n\n", parts.Distinct(StringComparer.Ordinal));
     }
 
-    private IReadOnlyList<KbzaSource> KbzaSources(object? result, JsonObject answer, bool live, string conversation)
+    private IReadOnlyList<KbzaSource> KbzaSources(object? result, JsonObject answer, bool live, string conversation,
+        KbzaTicketTurn? ticketTurn, string eventHash)
     {
         static string Document(RelaisDocumentSource? source) => source is null ? "" : string.Join('|', source.DocumentId, source.DocumentHash, source.PassageId, source.ContentHash);
         static string Conversation(RelaisConversationSource? source) => source is null ? "" : JsonSerializer.Serialize(new {
@@ -986,8 +1038,8 @@ public sealed partial class PilotApplication
             return chat.Cited.Select(piece => chat.Audience == "user" && piece.Source.Conversation is null
                 ? new KbzaSource(piece.HelpReceipt is { } receipt ? RelaisHelpDependencyKey(receipt) : RelaisHelpReceipt.Prefix + "unverified-" + piece.Source.Key,
                     "", "", Help: piece.HelpReceipt?.Encode() ?? "")
-                : new KbzaSource(piece.Source.Key, piece.Source.TicketId.Length > 0 ? RelaisTicketKey(piece.Source.TicketId, piece.Source.Url) : "",
-                    Document(piece.Source.Document), Conversation(piece.Source.Conversation))).Distinct().ToList();
+                : KbzaLiveSource(new KbzaSource(piece.Source.Key, piece.Source.TicketId.Length > 0 ? RelaisTicketKey(piece.Source.TicketId, piece.Source.Url) : "",
+                    Document(piece.Source.Document), Conversation(piece.Source.Conversation)), piece.Source, ticketTurn, eventHash)).Distinct().ToList();
         if (live)
         {
             if (answer["sources"] is JsonArray { Count: > 0 }) throw new InvalidOperationException("La provenance GLPI de cet échange n’est plus disponible.");

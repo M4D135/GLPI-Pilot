@@ -464,7 +464,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         {
             if (!IsSimulationInstance) NotificationPolicy.CanNotify = () => true;
             else DeleteSimulationFolder(_simulationRoot!);
-            _lifetime.Dispose(); _execution.Dispose();
+            _lifetime.Dispose(); _execution.Dispose(); _relaisModelPublication.Dispose();
         }
     }
 }

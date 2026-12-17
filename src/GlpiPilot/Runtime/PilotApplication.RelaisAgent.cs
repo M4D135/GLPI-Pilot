@@ -94,6 +94,20 @@ public sealed partial class PilotApplication
 
     private void RegisterRelaisAgentOperations()
     {
+        _relaisInstaller = InstallRelaisWeightsAsync;
+        Register("relais.observed.forget", async (args, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (!Flag(args, "confirmed") || !RelaisOnline || RelaisPublic || ConversationOnly || IsSimulationInstance)
+                throw new InvalidOperationException("Ouvrez une session technique GLPI en direct et confirmez l’effacement.");
+            var revision = Revision;
+            var settings = Settings.Copy();
+            var stable = await Browser.RelaisObservedScopeAsync(settings, ct);
+            if (string.IsNullOrEmpty(stable) || revision != Revision || SessionLocked || !RelaisOnline || RelaisPublic || ConversationOnly)
+                throw new InvalidOperationException("Le périmètre GLPI n’a pas pu être confirmé.");
+            var count = await TicketLibrary.ForgetRelaisObservedAsync(ObjectIdentity.Installation(settings.PortalUrl), stable, null, ct);
+            return new { count };
+        });
         Register("relais.install.plan", async (args, ct) =>
         {
             RequireRelaisPreferences();
@@ -353,7 +367,9 @@ public sealed partial class PilotApplication
             DashboardService.Normalize(question) is "continuer" or "reprendre la recherche" or "continuer la recherche";
         if (!resume)
         {
-            chat.PendingReads.Clear(); chat.CompletedReads.Clear(); chat.PagesRead = 0;
+            chat.PendingReads.Clear();
+            if (!LiveRetryFeedback(question)) chat.CompletedReads.Clear();
+            chat.PagesRead = 0;
             chat.ResumeUntil = default; chat.ResumeScope = ""; chat.ResumePage = null;
         }
         var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue; var selected = chat.SelectedTicket;
@@ -876,11 +892,7 @@ public sealed partial class PilotApplication
 
     private RelaisInstallJob? _relaisInstall;
     // Downloads, verifies, then selects the weights of a language model like an imported pack. The runtime checks replace it.
-    private Func<string,string,CancellationToken,IProgress<long>,Task> _relaisInstaller = async (root,id,ct,progress) =>
-    {
-        await RelaisModelCatalog.InstallAsync(root,id,ct,progress).ConfigureAwait(false);
-        if (id is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)) RelaisModelCatalog.Select(root,id);
-    };
+    private Func<string,string,CancellationToken,IProgress<long>,Task> _relaisInstaller = null!;
 
     // Called under the gate.
     private void StartRelaisInstall(RelaisModelFile model, RelaisModelFile? next)
@@ -905,11 +917,6 @@ public sealed partial class PilotApplication
         string state = "installed", message = "";
         try
         {
-            Tell();
-            job.Message = "Réservation du dossier des modèles. Une génération en cours doit se terminer.";
-            Tell();
-            using var paused = RelaisIndexForWork().Pause(forPack: true);
-            using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
             job.Message = "Vérification des fichiers et connexion au dépôt des modèles…";
             Tell();
             await _relaisInstaller(root, job.ModelId, job.Cancellation.Token,

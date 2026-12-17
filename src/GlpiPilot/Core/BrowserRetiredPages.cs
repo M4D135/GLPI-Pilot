@@ -101,10 +101,10 @@ public sealed partial class BrowserService
         if (ReferenceEquals(_activePage, source)) _activePage = null;
     }
 
-    private async Task<IPage> NewCollectionPageAsync(IBrowserContext context)
+    private async Task<IPage> NewCollectionPageAsync(IBrowserContext context, CancellationToken ct)
     {
-        var page = await context.NewPageAsync();
-        RecordCollectionOpener(page, null); // Context.NewPage creates an independent root.
+        var page = BackgroundMode ? await NewWorkPageAsync(context, ct) : await context.NewPageAsync();
+        RecordCollectionOpener(page, null); // Both creation paths make an independent root.
         return page;
     }
 

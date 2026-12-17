@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
@@ -13,12 +14,15 @@ public sealed record RelaisLiveHit(string Id, string Title, string Status, strin
     public string Location { get; init; } = "";
     public string Equipment { get; init; } = "";
     public string Created { get; init; } = "";
+    public string LastModifiedRaw { get; init; } = "";
+    public DateTimeOffset? LastModifiedAt { get; init; }
 }
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
     string Scope, string SourceUrl, DateTimeOffset ObservedAt)
 {
     public int? PreviousTotal { get; init; }
     public int AlreadyShown { get; init; }
+    [JsonIgnore] public string StableScope { get; init; } = "";
 }
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
 {
@@ -31,6 +35,10 @@ public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSoluti
 }
 public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt)
 {
+    [JsonIgnore] public RelaisLiveHit? Hit { get; init; }
+    [JsonIgnore] public TicketDetailResult? Document { get; init; }
+    [JsonIgnore] public string StableScope { get; init; } = "";
+    [JsonIgnore] public bool Reused { get; init; }
     /// <summary>The problem as its requester described it, empty when the ticket shows no description.</summary>
     public string Problem { get; init; } = "";
     public string Location { get; init; } = "";
@@ -94,12 +102,8 @@ public sealed partial class BrowserService
         if (await LiveScopeAsync(page, source, ct) != scope) throw new InvalidOperationException("Le profil ou le périmètre GLPI a changé.");
     }
 
-    private async Task<IPage> LiveNewPageAsync(IBrowserContext context, CancellationToken ct)
-    {
-        var pending = context.NewPageAsync();
-        try { return await pending.WaitAsync(ct); }
-        catch (OperationCanceledException) { _ = CloseLateTicketPageAsync(pending); throw; }
-    }
+    private Task<IPage> LiveNewPageAsync(IBrowserContext context, CancellationToken ct) =>
+        NewWorkPageAsync(context, ct);
 
     private static async Task LiveGotoAsync(IPage page, string address, AppSettings settings, CancellationToken ct)
     {
@@ -125,6 +129,7 @@ public sealed partial class BrowserService
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
             throw;
         }
+        RelaisTurnFacts.Current?.ObservePage(query, page.Rows);
         RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total, query, page.Rows.Count, page.NextCursor.Length > 0);
         if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
         RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
@@ -231,12 +236,16 @@ public sealed partial class BrowserService
                     data.Size, pageNumber + 1, seen, next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10));
             }
             if (cursor != null) _relaisContinuations.Remove(cursor);
+            var stableScope = showScope is null ? await VerifiedObservedScopeAsync(page, source, originalScope, ct) : "";
+            // Before the detailed lookup only an explicit UTC offset is unambiguous.
+            for (var i = 0; i < fresh.Count; i++)
+                fresh[i] = WithRelaisVersion(fresh[i], "", "");
             if (showScope != null)
             {
                 await ShowBrowserAsync(page, ct); presented = true;
             }
             return new(data.Total, start, fresh, token, originalScope, url, DateTimeOffset.UtcNow)
-            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count };
+            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope };
         }
         finally
         {
@@ -255,9 +264,14 @@ public sealed partial class BrowserService
         }
     }
 
-    public async Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct)
+    public Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct) =>
+        ReadRelaisLiveTicketAsync(settings, id, scope, ct, null);
+
+    public async Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct,
+        Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse,
+        string sourceTimeZone = "", string sourceDateOrder = "")
     {
-        try { return await ReadVerifiedTicketAsync(settings, id, scope, ct); }
+        try { return await ReadVerifiedTicketAsync(settings, id, scope, ct, reuse, sourceTimeZone, sourceDateOrder); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
@@ -358,7 +372,7 @@ public sealed partial class BrowserService
         // The text of a solution can itself describe the original fault. Use its explicit
         // rejection or status, not generic failure words from the incident description.
         var normalized = DashboardService.Normalize(text + " " + info);
-        if (kind == "Solution" && !Regex.IsMatch(normalized, @"(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution)"))
+        if (kind == "Solution" && !Regex.IsMatch(normalized, @"\b(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution)\b"))
             normalized = DashboardService.Normalize(info);
         if (Regex.IsMatch(normalized, @"\b(?:(?:ticket |incident )(?:reouvert|rouvert)|reouverture|reouvrir le ticket|rouvrir le ticket|reopened)\b"))
             return "Réouverture signalée";
@@ -368,7 +382,8 @@ public sealed partial class BrowserService
         return "";
     }
 
-    private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct)
+    private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct,
+        Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder)
     {
         id = TicketReferenceResolver.NormalizeId(id);
         var result = await SearchRelaisLiveAsync(settings, new(TicketId: id), null, ct);
@@ -376,29 +391,52 @@ public sealed partial class BrowserService
         if (result.Total != 1 || result.Rows.Count != 1 || result.Rows[0].Id != id)
             throw new InvalidOperationException("Ticket absent du périmètre GLPI actif.");
         var uri = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
-        var ticket = new TicketReference(id, result.Rows[0].Url);
+        var hit = WithRelaisVersion(result.Rows[0], sourceTimeZone, sourceDateOrder);
+        var ticket = new TicketReference(id, hit.Url);
         await _ticketReadGate.WaitAsync(ct);
         IPage? page = null;
         try
         {
             if (!HasMatchingBrowserContext(settings) || _context is null) throw new InvalidOperationException("La session GLPI a changé.");
             page = await LiveNewPageAsync(_context, ct); OwnTicketPage(page);
-            await LiveGotoAsync(page, ticket.Url, settings, ct); EnsureTicketPageIdentity(page, ticket);
+            await LiveGotoAsync(page, FormTabUrl(ticket.Url), settings, ct); EnsureTicketPageIdentity(page, ticket);
             await CheckLiveScopeAsync(page, uri, result.Scope, ct);
             var limited = settings.Copy(); limited.TimeoutSeconds = Math.Clamp(settings.DetailTimeoutSeconds, 5, 45);
             _ticketDetailTimeoutMilliseconds = limited.TimeoutSeconds * 1000;
-            var loaded = await WaitForTicketAsync(page, ticket, limited, new TicketDetailSettings(), null, ct, openOwnForm: false);
-            var evidence = new List<RelaisLiveEvidence>(); var problem = "";
-            var read = new TicketDetailResult { Ticket = ticket };
-            foreach (var item in loaded.Inspections.Where(i => i.Inspection.Ready))
+            var options = new TicketDetailSettings { MaxRowsPerSection = Math.Clamp(settings.TicketDetails.MaxRowsPerSection, 1, 100000) };
+            var loaded = await WaitForTicketAsync(page, ticket, limited, options, null, ct, openOwnForm: true);
+            EnsureTicketPageIdentity(loaded.Page, ticket);
+            await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
+            var inventory = await ReadLibraryTabInventoryAsync(loaded.Page, ticket, ct);
+            var tabs = inventory.Any(i => i.Discovered > 0) ? await DiscoverTicketTabsAsync(loaded.Page, ticket, ct) : new List<TicketDetailTab>();
+            if (FormTab(tabs) is { IsActive: false } home)
             {
-                if (item.Inspection.Title.Length > 0 && evidence.Count == 0) evidence.Add(new("Titre", item.Inspection.Title));
-                foreach (var sec in item.Inspection.Sections.Take(10 - read.Sections.Count))
-                    await AddTicketSectionAsync(loaded.Page, ticket, read, item.Frame, new() { Name = sec.Name, Selector = sec.Selector, Kind = sec.Kind }, sec.Kind == "timeline" ? 160 : sec.Kind == "fields" ? 64 : 12, null, ct);
+                if ((await OpenTicketReadTabAsync(loaded.Page, ticket, home.Selector, ct)).Length != 0)
+                    throw new InvalidOperationException("La fiche principale de ce ticket est inaccessible.");
+                loaded = await WaitForTicketAsync(loaded.Page, ticket, limited, options, null, ct);
+                EnsureTicketPageIdentity(loaded.Page, ticket);
+                await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
+                inventory = await ReadLibraryTabInventoryAsync(loaded.Page, ticket, ct);
+                tabs = await DiscoverTicketTabsAsync(loaded.Page, ticket, ct);
             }
-            if (read.Sections.All(section => section.Kind != "timeline") &&
-                (await DiscoverTicketTabsAsync(loaded.Page, ticket, ct)).FirstOrDefault(tab => tab.Category == "treatment") is { } tab)
-                await ReadDiscoveredTicketTabAsync(loaded.Page, ticket, new TicketDetailSettings { MaxRowsPerSection = 160 }, read, tab, null, ct);
+            var verifiedTabs = RelaisInventoryMatches(inventory, tabs) && FormTab(tabs) is not { IsActive: false };
+            var stable = result.StableScope;
+            if (!loaded.Inspections.Any(i => i.Inspection.Ready && i.Inspection.IdentityConfirmed)
+                || stable.Length == 0 || await VerifiedObservedScopeAsync(loaded.Page, uri, result.Scope, ct) != stable)
+                stable = "";
+            var title = loaded.Inspections.Where(i => i.Inspection.Ready).Select(i => i.Inspection.Title).FirstOrDefault(t => t.Length > 0) ?? "";
+            TicketDetailResult? read = null;
+            if (reuse != null && verifiedTabs && stable.Length > 0 && hit.LastModifiedAt is { } version && version < result.ObservedAt)
+            {
+                var previous = await reuse(hit, stable, ct);
+                if (previous != null && ReusableRelaisDetail(previous, ticket, title, version, tabs, loaded.Inspections))
+                    read = previous;
+            }
+            var reused = read != null;
+            read ??= await ReadRelaisContentsAsync(loaded, ticket, title, tabs, uri, result.Scope, settings, options, ct);
+            if (!verifiedTabs) read.Warnings.Add("Inventaire initial des onglets non confirmé.");
+            var evidence = new List<RelaisLiveEvidence>(); var problem = "";
+            if (read.Title.Length > 0) evidence.Add(new("Titre", read.Title));
             // Look at every visible event before bounding the extracts. A rejection can precede
             // the fix in DOM order or sit beyond the first twelve rows. Never infer time from position.
             var timeline = new List<RelaisLiveEvidence>();
@@ -434,7 +472,9 @@ public sealed partial class BrowserService
                 else if (evidence.Count < 40) evidence.Add(item);
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
-            var partial = read.Sections.Any(s => s.Kind == "timeline" && (!s.Data.Complete || s.Data.Warnings.Any(w =>
+            if (stable.Length > 0 && await VerifiedObservedScopeAsync(loaded.Page, uri, result.Scope, ct) != stable)
+                throw new InvalidOperationException("L’identité ou les droits GLPI ont changé pendant la lecture.");
+            var partial = read.Warnings.Count > 0 || read.Tabs.Any(t => !t.Loaded) || read.Sections.Any(s => s.Kind == "timeline" && (!s.Data.Complete || s.Data.Warnings.Any(w =>
                 w.Contains("masqu", StringComparison.OrdinalIgnoreCase) || w.Contains("limite", StringComparison.OrdinalIgnoreCase))));
             var objections = timeline.Where(e => e.Reserve.Length > 0 && !e.IsSolution).ToList();
             for (var i = 0; i < timeline.Count; i++)
@@ -464,10 +504,11 @@ public sealed partial class BrowserService
             evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
             var reserve = timeline.Any(e => e.IsSolution) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
-            RelaisTurnFacts.Current?.Read(id);
+            RelaisTurnFacts.Current?.Read(id, evidence.Any(item => item.IsSolution && item.Reserve.Length == 0));
             RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = evidence.Any(item => item.IsSolution) });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow)
-            { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve };
+            { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve,
+                Hit = hit, StableScope = stable, Document = read, Reused = reused };
         }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }

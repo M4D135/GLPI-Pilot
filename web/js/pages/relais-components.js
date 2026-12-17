@@ -1,6 +1,6 @@
 import { el, badge, formatNumber } from '../ui.js';
 
-export const assistantRequirements = 'L’IA conversationnelle exige OpenCode, KBZA complet avec le rappel activé, BGE et le reclasseur. Le modèle attend la préparation de KBZA et la vérification du rappel. Si un moteur manque ou si le rappel est désactivé, la recherche continue sans modèle.';
+export const assistantRequirements = 'L’IA conversationnelle exige OpenCode, KBZA complet avec le rappel activé, BGE et le reclasseur. Le modèle attend la préparation de KBZA et la vérification du rappel. Quand un prérequis manque, la rédaction est suspendue et peut être relancée.';
 
 // Availability belongs to the workstation. Use belongs to one reply and is reported by the host only.
 const labels = { opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire', meaning: 'BGE · Recherche par le sens',
@@ -90,7 +90,7 @@ export function assistantComponents({ navigate, compact = false } = {}) {
     const pending = kbza?.state === 'preparing';
     const ready = model && !reason && !pending && usable && kbza?.available && ranked && meaningInstalled;
     set('model', model || (agent ? 'À installer' : 'Lecture de l’état…'),
-      reason ? 'Recherche sans modèle · ' + reason + '.' : pending ? 'En attente de KBZA et du rappel.'
+      reason ? 'Rédaction indisponible · ' + reason + '.' : pending ? 'En attente de KBZA et du rappel.'
         : !model ? 'Choisir le modèle de réponse.' : ready ? 'OpenCode peut rédiger après vérification du rappel.' : 'Vérification des moteurs requise.',
       ready ? 'ready' : 'muted');
     set('opencode', !harness ? 'Lecture de l’état…' : harness.unreadable ? 'État indisponible' : !harness.available ? 'Indisponible' : !harness.installed ? 'À installer'
@@ -131,13 +131,13 @@ export function replyComponents({ privateTurn = false, recall = true, preparing 
         label = 'Rappel désactivé'; detail = 'La conservation est gérée séparément.';
       }
       else if (state === 'waiting' && !recall && id === 'opencode') {
-        label = 'Recherche sans modèle'; detail = 'Le modèle exige le rappel KBZA.';
+        label = 'Rédaction indisponible'; detail = 'Le modèle exige le rappel KBZA.';
       }
       else if (state === 'waiting' && preparing && id === 'kbza') detail = 'Le modèle attend la préparation de KBZA et la vérification du rappel.';
       else if (state === 'waiting') detail = 'En attente du compte rendu du moteur.';
       else if (state === 'stopped' && entry?.state !== 'stopped') detail = 'Demande interrompue avant le compte rendu final.';
       else if (state === 'unreported') detail = 'Le moteur n’a transmis aucun compte rendu final.';
-      else if (id === 'opencode' && searchOnly()) label = 'Recherche sans modèle';
+      else if (id === 'opencode' && searchOnly()) label = 'Rédaction indisponible';
       else if (vectorized) { label = 'Question vectorisée'; tone = 'accent'; }
       else if (prepared) { label = 'Textes préparés'; tone = 'accent'; }
       else if (id === 'rerank' && state === 'skipped' && /aucune? (source|candidat|passage)/i.test(detail)) label = 'Aucun candidat';

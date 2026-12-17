@@ -1,5 +1,6 @@
 using Microsoft.Playwright;
 using System.Collections.Concurrent;
+using System.Text.Json;
 
 namespace GlpiPilot.Core;
 
@@ -13,6 +14,7 @@ public sealed partial class BrowserService
     private IPage? _authenticationSuppressedPage;
     private string _authenticationSuppressedUrl = "";
     private bool _presentationWarningLogged;
+    private bool _inactiveTargetWarningLogged;
     public bool BackgroundMode { get; private set; } = true;
     public event Action<bool>? BackgroundLaunchStateChanged;
 
@@ -21,6 +23,111 @@ public sealed partial class BrowserService
         BackgroundMode = value;
         Interlocked.Increment(ref _presentationRevision);
         NotifyPagesChanged();
+    }
+
+    // A work tab should not become active even when the operator deliberately left
+    // the browser visible. LaunchPersistentContextAsync owns Chromium's default
+    // context. A supplied context may instead be private, so keep its native API.
+    private async Task<IPage> NewWorkPageAsync(IBrowserContext context, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(context, _context)) throw new InvalidOperationException("La session GLPI a changé.");
+        if (_channel is (BrowserChannels.Edge or BrowserChannels.Chrome) &&
+            _playwright is not null && _profileLease is not null && context.Browser is { } browser)
+        {
+            try
+            {
+                var page = await CreateInactiveTargetAsync(context, browser, ct);
+                if (page is not null) return page;
+            }
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException ||
+                ex is OperationCanceledException && !ct.IsCancellationRequested) { }
+            ct.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(context, _context) || !browser.IsConnected)
+                throw new InvalidOperationException("La session GLPI a changé.");
+            if (!_inactiveTargetWarningLogged)
+            {
+                _inactiveTargetWarningLogged = true;
+                Log?.Invoke("FENÊTRE · création d’un onglet en arrière-plan indisponible. Le navigateur peut apparaître brièvement.");
+            }
+        }
+        // Firefox and older Chromium channels keep the existing presentation
+        // hooks. Never substitute an existing tab, even on a CDP failure.
+        var pending = context.NewPageAsync();
+        try { return await pending.WaitAsync(ct); }
+        catch (OperationCanceledException) { _ = CloseLateTicketPageAsync(pending); throw; }
+    }
+
+    private async Task<IPage?> CreateInactiveTargetAsync(IBrowserContext context, IBrowser browser, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        var token = limit.Token;
+        var marker = "about:blank#glpi-pilot-" + Guid.NewGuid().ToString("N");
+        var pages = new ConcurrentQueue<IPage>();
+        void Created(object? _, IPage page) => pages.Enqueue(page);
+        var opening = browser.NewBrowserCDPSessionAsync();
+        ICDPSession? control = null;
+        Task<JsonElement?>? creation = null;
+        context.Page += Created;
+        try
+        {
+            control = await opening.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(context, _context)) return null;
+            creation = control.SendAsync("Target.createTarget", new() { ["url"] = marker, ["background"] = true });
+            var result = await creation.WaitAsync(token);
+            var expected = TargetIdentifier(result);
+            if (expected is null) return null;
+
+            // Playwright may publish the Page before the command returns or
+            // before the initial fragment navigation. The marker is only a
+            // prefilter: the target id must also match on that exact page.
+            IPage? candidate;
+            while ((candidate = pages.FirstOrDefault(p => !p.IsClosed && p.Url == marker)) is null)
+            {
+                if (!ReferenceEquals(context, _context) || !browser.IsConnected) return null;
+                await Task.Delay(20, token);
+            }
+            if (!ReferenceEquals(candidate.Context, context)) return null;
+            var probing = context.NewCDPSessionAsync(candidate);
+            try
+            {
+                var probe = await probing.WaitAsync(token);
+                var reply = await probe.SendAsync("Target.getTargetInfo").WaitAsync(token);
+                if (reply is not { ValueKind: JsonValueKind.Object } info || !info.TryGetProperty("targetInfo", out var target) ||
+                    TargetIdentifier(target) != expected || candidate.IsClosed || candidate.Url != marker ||
+                    !ReferenceEquals(context, _context)) return null;
+                token.ThrowIfCancellationRequested();
+                creation = null; // Only the verified tab is handed to the caller.
+                return candidate;
+            }
+            finally { _ = DetachLateWindowSessionAsync(probing); }
+        }
+        finally
+        {
+            context.Page -= Created;
+            if (control is not null && creation is not null)
+                _ = CloseUnclaimedTargetAsync(control, creation);
+            else _ = DetachLateWindowSessionAsync(opening);
+        }
+    }
+
+    private static string? TargetIdentifier(JsonElement? result) =>
+        result is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty("targetId", out var id)
+        && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } text ? text : null;
+
+    private static async Task CloseUnclaimedTargetAsync(ICDPSession control, Task<JsonElement?> creation)
+    {
+        // A cancelled wait can finish before Chromium answers. Keep this exact
+        // browser session until the result is known; only close the returned id.
+        try
+        {
+            if (TargetIdentifier(await creation) is { } id)
+                await control.SendAsync("Target.closeTarget", new() { ["targetId"] = id }).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or OperationCanceledException or ObjectDisposedException) { }
+        finally { await DetachLateWindowSessionAsync(Task.FromResult(control)); }
     }
 
     // This session targets only a window owned by the dedicated Playwright
@@ -40,7 +147,7 @@ public sealed partial class BrowserService
         {
             await _presentationGate.WaitAsync(token);
             entered = true;
-            if (_context == null || page.IsClosed || revision != Interlocked.Read(ref _presentationRevision)) return;
+            if (_context == null || !ReferenceEquals(page.Context, _context) || page.IsClosed || revision != Interlocked.Read(ref _presentationRevision)) return;
             if (!restore && !BackgroundMode) return;
             if (_channel == BrowserChannels.Firefox)
             {
@@ -48,6 +155,7 @@ public sealed partial class BrowserService
                 var title = "";
                 try { title = await page.TitleAsync().WaitAsync(token); }
                 catch (Exception ex) when (ex is PlaywrightException || ex is OperationCanceledException && !ct.IsCancellationRequested) { }
+                if (page.IsClosed || !ReferenceEquals(page.Context, _context) || revision != Interlocked.Read(ref _presentationRevision)) return;
                 if (!BrowserWindowFallback.TrySetWindow(title, restore) && !_presentationWarningLogged)
                 {
                     _presentationWarningLogged = true;
@@ -112,7 +220,7 @@ public sealed partial class BrowserService
             var session = await pending;
             await session.DetachAsync().WaitAsync(TimeSpan.FromSeconds(1));
         }
-        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or OperationCanceledException) { }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or OperationCanceledException or ObjectDisposedException) { }
     }
 
     private async Task KeepPageInBackgroundAsync(IPage page)

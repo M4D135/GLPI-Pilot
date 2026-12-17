@@ -154,6 +154,19 @@ internal sealed class RelaisTurnFacts : IDisposable
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
     // Counts describe independent server filters. Never add their totals or expose search text.
     private object? _titles;
+    private int _observedTitles, _observedDetails, _reusedDetails;
+    private bool _indexFailed, _knowledgeMatch;
+    internal void Observed(int titles, bool saved = false, bool reused = false)
+    {
+        lock (_read)
+        {
+            _observedTitles += Math.Max(0, titles);
+            if (saved) _observedDetails++;
+            if (reused) _reusedDetails++;
+        }
+    }
+    internal void IndexFailed() { lock (_read) _indexFailed = true; }
+    internal void KnowledgeMatch() { lock (_read) _knowledgeMatch = true; }
     internal void TitleInventory(int count, int? expected, int embedded, bool complete, string status, bool previous)
     {
         lock (_read) _titles = new { count, expected, embedded, complete, status, previous };
@@ -240,12 +253,26 @@ internal sealed class RelaisTurnFacts : IDisposable
         if (!check && total > 0 && Interlocked.Exchange(ref _announced, 1) == 0)
             FirstFact?.Invoke($"Première recherche GLPI · {total} résultat(s) pour ce filtre. Pertinence à vérifier.");
     }
-    internal void Read(string id)
+    // A search hit is not a read. Classify only native results of this turn, never
+    // extrapolate from the dashboard or from the status of an older cached ticket.
+    private readonly Dictionary<string, bool> _nativeClosed = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _withSolution = new(StringComparer.Ordinal);
+    internal void ObservePage(RelaisLiveQuery query, IReadOnlyList<RelaisLiveHit> rows)
+    {
+        lock (_read)
+            foreach (var hit in rows)
+            {
+                var status = LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) ?? query.StatusCode;
+                if (status is >= 1 and <= 6) _nativeClosed[hit.Id] = status >= 5;
+                else if (query.StatusGroup is "closed" or "active") _nativeClosed[hit.Id] = query.StatusGroup == "closed";
+            }
+    }
+    internal void Read(string id, bool solution = false)
     {
         int count;
         lock (_read)
         {
-            Instrument("read", 1); _readCalls++; _read.Add(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
+            Instrument("read", 1); _readCalls++; _read.Add(id); if (solution) _withSolution.Add(id); else _withSolution.Remove(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
         }
         Progress?.Invoke($"Fiche {count} relue dans GLPI");
     }
@@ -262,6 +289,12 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal object Summary()
     {
         lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
+            observedTitles = _observedTitles, observedDetails = _observedDetails, reusedDetails = _reusedDetails,
+            observedIndexFailed = _indexFailed, knowledgeMatch = _knowledgeMatch,
+            closedRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
+            activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
+            closedWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
+            activeWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }
