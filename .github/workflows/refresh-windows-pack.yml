@@ -1,0 +1,109 @@
+name: Préparer le brouillon Windows x64 5.9.11
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-windows-pack-5.9.11
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'M4D135/GLPI-Pilot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.receipt.outputs.artifact }}
+      payload: ${{ steps.receipt.outputs.payload }}
+      packager: ${{ steps.receipt.outputs.packager }}
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+    steps:
+      - name: Récupérer les sources
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Installer le SDK du projet
+        # actions/setup-dotnet v6.0.0
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+          architecture: x64
+      - name: Compiler pour Windows x64
+        run: |
+          dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true \
+            -p:ContinuousIntegrationBuild=true -o "$RUNNER_TEMP/published"
+      - name: Préparer les seuls fichiers nécessaires au renouvellement du pack
+        id: receipt
+        run: |
+          set -euo pipefail
+          transfer="$RUNNER_TEMP/transfer"
+          mkdir "$transfer"
+          git show "$GITHUB_SHA:build-tools/refresh_windows_pack.py" > "$transfer/refresh_windows_pack.py"
+          python3 -I "$transfer/refresh_windows_pack.py" stage "$RUNNER_TEMP/published" "$transfer/payload.zip"
+          cd "$transfer"
+          echo "artifact=windows-5.9.11-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "payload=$(sha256sum payload.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "packager=$(sha256sum refresh_windows_pack.py | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Transmettre le programme, l’interface, les documents et le script sans les modèles
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.receipt.outputs.artifact }}
+          path: ${{ runner.temp }}/transfer/
+          compression-level: 3
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    needs: build
+    if: github.repository == 'M4D135/GLPI-Pilot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Récupérer le résultat du même run et vérifier la disponibilité du tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v5.9.11" --jq '.[].ref')
+          if grep -Fxq 'refs/tags/v5.9.11' <<< "$tags"; then echo 'Le tag v5.9.11 existe déjà.' >&2; exit 1; fi
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir transfer
+      # Le téléchargement de la base publique et la reconstruction n’utilisent aucun jeton.
+      - name: Vérifier le transfert et assembler les deux ZIP sur le disque du runner
+        env:
+          PAYLOAD: ${{ needs.build.outputs.payload }}
+          PACKAGER: ${{ needs.build.outputs.packager }}
+        run: |
+          set -euo pipefail
+          [[ "$PAYLOAD" =~ ^[0-9a-f]{64}$ && "$PACKAGER" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$PAYLOAD" transfer/payload.zip "$PACKAGER" transfer/refresh_windows_pack.py | sha256sum --strict --check -
+          df -h .
+          python3 -I transfer/refresh_windows_pack.py assemble transfer/payload.zip assets
+      - name: Contrôler les six fichiers et créer le brouillon sans le publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd assets
+          zip=GLPI-Pilot_5.9.11_Windows-x64.zip
+          patch=GLPI-Pilot_5.9.10-vers-5.9.11_Windows-x64.zip
+          files=("$zip".00{1,2,3} Assembler.cmd "$patch" SHA256SUMS.txt)
+          for file in "${files[@]}"; do [[ -s "$file" && ! -L "$file" ]]; done
+          head -n 5 SHA256SUMS.txt | sha256sum --strict --check -
+          joined=$(cat "$zip".00{1,2,3} | sha256sum | cut -d' ' -f1)
+          grep -Fx "$joined  $zip" SHA256SUMS.txt
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v5.9.11" --jq '.[].ref')
+          if grep -Fxq 'refs/tags/v5.9.11' <<< "$tags"; then echo 'Le tag v5.9.11 existe déjà.' >&2; exit 1; fi
+          gh release create v5.9.11 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "GLPI-Pilot 5.9.11 · Windows x64" --notes "Brouillon pour contrôle manuel." "${files[@]}"

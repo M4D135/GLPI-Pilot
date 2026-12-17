@@ -176,7 +176,7 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
       clearSpace.disabled = state.installed !== true;
       clearSpace.querySelector('span').textContent = state.erasurePending ? 'Reprendre l’effacement de cet espace…' : 'Effacer tout cet espace…';
       if (!state.available) {
-        summary.textContent = state.state === 'preparing' ? 'Préparation de KBZA en cours. Le modèle attend la fin de la préparation et la vérification du rappel.'
+        summary.textContent = state.state === 'sleeping' ? state.message : state.state === 'preparing' ? 'Préparation de KBZA en cours. Le modèle attend la fin de la préparation et la vérification du rappel.'
           : (state.message || 'Le composant KBZA complet est indisponible sur ce poste.') + ' Recherche sans modèle.';
         output.replaceChildren(); return;
       }

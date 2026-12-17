@@ -33,21 +33,30 @@ public sealed partial class PilotApplication
                 chat is not null && (!ReferenceEquals(chat, FindRelaisConversation(chat.Id)) || chat.Scope != scope))
                 throw new RelaisScopeChangedException("L’identité ou les droits ont changé pendant la rédaction.");
         }
-        void Unavailable(string reason)
+        async Task Unavailable(string reason)
         {
             Check();
+            // The chat may still offer actual GLPI excerpts. A failed draft is not a
+            // substitute for the live rights check, even when the cards are already local.
+            if (live && !ConversationOnly && scope.Length > 0 && Items(answer["sources"])
+                .Any(s => s["verifiedSolution"]?.GetValue<bool>() == true && Read(s, "ticketId").Length > 0))
+            {
+                await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
+                Check();
+                answer["readingsVerified"] = true;
+            }
             answer["draftIssue"] = reason;
             answer[field] = "";
             ReportRelaisComponent("opencode", "fallback", reason, prior.Calls);
         }
         Check();
-        if (RelaisModelBarrier() is { } blocked) { Unavailable(blocked); return; }
+        if (RelaisModelBarrier() is { } blocked) { await Unavailable(blocked); return; }
         var model = RelaisChatModelId(args);
         if (model.Length == 0) model = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
         if (!RelaisHarnessReady(model))
         {
             DescribeRelaisHarnessUse(model, model.Length > 0 && RelaisHarnessWeights(model) is not null);
-            if (!RelaisHarnessReady(model)) { Unavailable(run.Snapshot["opencode"].Detail); return; }
+            if (!RelaisHarnessReady(model)) { await Unavailable(run.Snapshot["opencode"].Detail); return; }
         }
 
         // Restrict evidence to the same visible passages and order as the cards. Never give the
@@ -72,7 +81,7 @@ public sealed partial class PilotApplication
         if (ordered.Length > 0 && run.Rank.View.State == "skipped")
             ordered = await RankRelaisCandidatesAsync(RelaisAgentTalk(), question, ordered, x => x.Text, ct);
         Check();
-        if (RelaisModelBarrier() is { } problem) { Unavailable(problem); return; }
+        if (RelaisModelBarrier() is { } problem) { await Unavailable(problem); return; }
         if (prior.State == "used" && original.Length is >= 3 and <= 6000 && run.ModelWording.Contains(original) &&
             !Regex.IsMatch(original, @"https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
             !original.StartsWith("Voici les passages vérifiés", StringComparison.Ordinal))
@@ -108,8 +117,8 @@ public sealed partial class PilotApplication
         if (ordered.Length == 0) prompt += "\nAucun repère disponible. N’utilise aucune référence entre parenthèses.";
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
-        // A slow GLPI lookup must not consume the generation allowance. The harness keeps its own
-        // silence and generation limits. Cancellation and changes of rights remain authoritative.
+        // A slow GLPI lookup or CPU cannot expire an interactive generation.
+        // Cancellation and changes of rights remain authoritative.
         var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), prompt + "\n" + RelaisLocalModel.Sealed(facts),
             facts, new RelaisReviewTools(), label =>
             {
@@ -118,7 +127,7 @@ public sealed partial class PilotApplication
         Check();
         if (!draft.Answered || draft.Claimed || draft.Refused != 0)
         {
-            Unavailable(draft.Answered ? "La rédaction annonçait une action non confirmée." : RelaisHarnessAnswer.Failed(draft.Stop));
+            await Unavailable(draft.Answered ? "La rédaction annonçait une action non confirmée." : RelaisHarnessAnswer.Failed(draft.Stop));
             return;
         }
         var invalid = false;
@@ -126,7 +135,7 @@ public sealed partial class PilotApplication
         if (text.Length < 3 || text.Length > 6000 || draft.Unverified.Count > 0 ||
             Regex.IsMatch(text, @"\[\d+\]|https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
-            Unavailable("La rédaction contient une valeur ou une référence impossible à vérifier.");
+            await Unavailable("La rédaction contient une valeur ou une référence impossible à vérifier.");
             return;
         }
         text = Regex.Replace(text, @"\(([A-Z])\)", match =>
@@ -135,10 +144,10 @@ public sealed partial class PilotApplication
             if (!passages.Any(p => p.Position == position)) { invalid = true; return ""; }
             return points.Length != 0 ? $"[{position}]" : $"(source {position})";
         }, RegexOptions.CultureInvariant);
-        if (invalid) { Unavailable("La réponse mentionne une source qui n’a pas été relue."); return; }
+        if (invalid) { await Unavailable("La réponse mentionne une source qui n’a pas été relue."); return; }
         if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
         Check();
-        if (RelaisModelBarrier() is { } issue) { Unavailable(issue); return; }
+        if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }
         answer["modelDraft"] = true;
         answer["modelExplanation"] = true;
         answer[field] = text;

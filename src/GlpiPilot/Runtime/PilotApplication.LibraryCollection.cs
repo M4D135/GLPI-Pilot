@@ -335,6 +335,7 @@ public sealed partial class PilotApplication
                 }
                 var index = await Browser.ReadTicketLibraryIndexAsync(settings, indexProgress, ct, preferences.SourceDateOrder, IndexDiagnostic).ConfigureAwait(false);
                 index.RequireFullInventory();
+                RememberTicketTotal(context, index);
                 foreach (var seed in index.Tickets) NormalizeLibraryDate(seed, preferences);
                 IReadOnlyCollection<string>? resumedKeys = null;
                 if (mode == "resume") resumedKeys = await local.ReconcileCaptureIndexAsync(runId, index, ct).ConfigureAwait(false);
@@ -426,6 +427,7 @@ public sealed partial class PilotApplication
                     if (ObjectIdentity.Installation(final.SourceUrl) != context.Installation || final.ScopeFingerprint != index.ScopeFingerprint)
                         throw new GlpiLibraryIndexException("all-status", "index-scope", "Le profil ou le périmètre d’entités a changé lors de la confirmation finale. Les contenus reçus restent conservés.");
                     finalVerified = final.ConfirmsGlobalInventory(index);
+                    RememberTicketTotal(context, final);
                     // The store only confirms an initial member with its exact version and body proof.
                     // Another ticket arriving during a long passage changes inventory coverage,
                     // but does not invalidate two observations of this ticket in the same scope.

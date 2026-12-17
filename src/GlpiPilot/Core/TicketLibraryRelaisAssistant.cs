@@ -126,6 +126,17 @@ public sealed partial class TicketLibraryStore
     private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
+    // The (installation, status_code, ticket_key) index answers this without loading any
+    // ticket bodies. A library of historical resolutions needs no second full-text pass.
+    internal Task<bool> HasActiveReportsAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, """
+            SELECT 1 FROM ticket_library_tickets
+            WHERE installation=$site AND status_code BETWEEN 1 AND 4 AND details_current=1 AND detail_complete=1 LIMIT 1
+            """, ("$site", installation));
+        return command.ExecuteScalar() is not null;
+    }, ct);
+
     // FTS ranks individual fragments: a ticket is worth what its fragments are together. Bound the evidence window before
     // deserializing documents, keeping even a common term on a large installation a disk query.
     internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string match, CancellationToken ct, bool publicOnly = false, int limit = 60) => Run(c =>
@@ -352,7 +363,11 @@ public static class TicketLibraryRelaisAssistant
         {
             // Only the nested call can reuse this check. The caller may use the same talk again.
             var request = currentThread is not null && talk.Documents is not null ? talk with { CheckedThread = currentThread } : talk;
-            try { return await RelaisAnswer.AskAsync(store, installation, question, request, publicOnly, ct, progress, broad).ConfigureAwait(false); }
+            try
+            {
+                var written = await RelaisAnswer.AskAsync(store, installation, question, request, publicOnly, ct, progress, broad).ConfigureAwait(false);
+                return await SupplementAsync(written).ConfigureAwait(false);
+            }
             catch (Exception error) when (RelaisAnswer.Failed(error))
             {
                 ct.ThrowIfCancellationRequested();
@@ -376,10 +391,60 @@ public static class TicketLibraryRelaisAssistant
                 StopReason = "Sources locales vérifiées.", Examined = found.Examined + documents.Count
             };
         }
+        found = await SupplementAsync(found).ConfigureAwait(false);
         // Only an answer is continued: its lead and the solutions it quotes.
         return found.Mode is "chat" or "describe" or "changed" ? found : found with
         {
             Thread = RelaisThread.After(null, "", question, string.Join('\n', found.Points.Select((point, i) => $"{i + 1}. « {point.Quote} »").Prepend(found.Message)), found.Points.Select(p => p.SourceKey))
+        };
+
+        async Task<RelaisLocalAnswer> SupplementAsync(RelaisLocalAnswer answer)
+        {
+            if (publicOnly || talk.Where != "cache" || RelaisChatPolicy.Current?.Audience == "user" || answer.Named
+                || answer.Mode is not ("sources" or "written" or "empty" or "advice" or "undocumented")
+                || RelaisReading.ContinuedTicket(question, currentThread) is not null || RelaisTurnFacts.Exhausted
+                || answer.Points.Any(p => p.Conversation is not null)) return answer;
+            var leads = await RelaisIncidentIntent.LocalLeadsAsync(store, installation, question, ct, excluded: talk.Recall?.Failed).ConfigureAwait(false);
+            if (leads.Count == 0) return answer;
+            if (answer.Sources.Count > 0 && !await store.RelaisSourcesCurrentAsync(installation, answer.Sources, ct).ConfigureAwait(false)) return Changed();
+            return WithActiveLeads(answer, leads);
+        }
+    }
+
+    internal static bool ActiveDocument(TicketLibraryDocument document, string installation) =>
+        !string.IsNullOrWhiteSpace(installation) && RelaisChatPolicy.Current?.Audience != "user"
+        && document.Installation == installation && document.Seed.StatusCode is >= 1 and <= 4
+        && document.DetailComplete && document.Conflicts == 0 && TicketLibraryRules.IsContentConfirmed(document)
+        && LibraryCollectionScopePlanner.ParseStatusCode(document.Seed.Status) is not (5 or 6);
+
+    internal static async Task<bool> CurrentLeadAsync(TicketLibraryStore store, string installation, RelaisTicketMention lead, CancellationToken ct)
+    {
+        var current = await store.GetAsync(lead.Key, ct).ConfigureAwait(false);
+        return current is not null && ActiveDocument(current, installation) && current.ContentHash == lead.ContentHash
+            && current.Seed.Ticket == lead.Ticket && current.Seed.Title == lead.Title && current.Seed.LastModifiedAt == lead.Date
+            && current.Seed.ObservedAt == lead.Observed && (current.Seed.Status.Trim().Length == 0 || current.Seed.Status.Trim() == lead.State)
+            && (LibraryCollectionScopePlanner.ParseStatusCode(lead.State) is not int code || code == current.Seed.StatusCode);
+    }
+
+    // These are observations only. Never feed their keys to the citation list, solution points or memory of fixes.
+    internal static RelaisLocalAnswer WithActiveLeads(RelaisLocalAnswer answer, IReadOnlyList<RelaisTicketMention> leads)
+    {
+        if (leads.Count == 0 || answer.Named || RelaisChatPolicy.Current?.Audience == "user") return answer;
+        var known = answer.Sources.Select(s => s.Key).Concat(answer.Similar.Select(m => m.Key)).ToHashSet(StringComparer.Ordinal);
+        var additional = leads.Where(m => m.Open && known.Add(m.Key)).Take(3).ToList();
+        if (additional.Count == 0) return answer;
+        var only = answer.Points.Count == 0 && answer.Sources.Count == 0 && answer.Similar.Count == 0;
+        const string note = "Les tickets actifs décrivent des incidents au moment du relevé. Leur résolution reste à confirmer.";
+        var message = only ? note : answer.Message;
+        return answer with
+        {
+            Mode = only ? "incidents" : answer.Mode, Message = message,
+            StopReason = only ? "Aucune résolution confirmée pour ces signalements." : answer.StopReason,
+            Notice = only ? answer.Notice : string.Join(" ", new[] { answer.Notice, note }.Where(t => t.Length > 0)),
+            Similar = [.. additional, .. answer.Similar], SimilarCount = Math.Max(answer.SimilarCount, answer.Similar.Count) + additional.Count,
+            Steps = [.. answer.Steps, new("Recherche dans les tickets nouveaux, en cours et en attente. Seuls leurs symptômes sont repris.")],
+            Thread = only && answer.Thread is { } thread ? thread with { Answer = message } : answer.Thread,
+            Mark = only ? "" : answer.Mark, Unverified = only ? [] : answer.Unverified
         };
     }
 

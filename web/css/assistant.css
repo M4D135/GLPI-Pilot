@@ -494,3 +494,15 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant-files-dialog .modal-body { padding: 12px; }
   .assistant-files-panel .toolbar > .button { flex: 1 1 150px; }
 }
+
+/* Live, per-question OpenCode activity. The summary remains readable when folded. */
+.assistant-acp { min-width: 0; max-width: 100%; margin-block: 8px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.assistant-acp > summary { cursor: pointer; line-height: 1.65; }
+.assistant-acp > summary strong { color: var(--accent); margin-inline-end: 10px; }
+.assistant-acp-metrics:not(:empty) { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.assistant-acp-trail, .assistant-acp-notes { margin: 8px 0 0; max-height: min(22vh, 12rem); overflow: auto; padding: 4px; line-height: 1.55; }
+.assistant-acp-trail li { display: grid; grid-template-columns: minmax(5.5em, max-content) minmax(0, 1fr); gap: 10px; padding-block: 2px; }
+.assistant-acp-trail li span:first-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+.assistant-acp-trail li:last-child { font-weight: 650; }
+.assistant-acp section { border-top: 1px solid var(--border); padding-top: 9px; margin-top: 8px; }
+.assistant-acp-notes { white-space: pre-wrap; user-select: text; }

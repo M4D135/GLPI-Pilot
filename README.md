@@ -4,15 +4,21 @@
 
 GLPI-AIPilot est une application Windows x64 pour les équipes qui travaillent dans un portail GLPI accessible par navigateur et SSO. Elle réunit la recherche dans l’historique des tickets, la collecte des fiches, le pilotage (tableaux de bord, calendrier, cartes, tournées) et un agent local qui interroge GLPI en direct avec la session de la personne connectée, cite ses sources et prépare les modifications avec aperçu et confirmation.
 
-Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Technicien et Administrateur. Aucun accès API ni accès direct à la base de GLPI n’est nécessaire. Le modèle de langue s’installe à part et les traitements restent sur le poste.
+Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Technicien et Administrateur. Aucun accès API ni accès direct à la base de GLPI n’est nécessaire. Le pack inclut un premier modèle de langue. Le calcul du modèle reste sur le poste.
 
 ## Télécharger le pack
 
-**[Télécharger le pack Windows x64 5.9.10 sur le dépôt privé](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.10)**
+**[Télécharger GLPI-Pilot 5.9.11 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.11)**
+
+Vous avez déjà la 5.9.10 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.11/GLPI-Pilot_5.9.10-vers-5.9.11_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier 5.9.10 en acceptant le remplacement des fichiers. Vos modèles restent en place.
+
+[Découvrir le suivi OpenCode, le calcul sur CPU, le total GLPI et les commandes de modèles](docs/RELEASE-5.9.11.md)
+
+### Première installation
 
 Téléchargez les trois parties et `Assembler.cmd` dans le même dossier. Lancez le script pour reconstituer le ZIP et vérifier son empreinte. Extrayez tout dans un dossier local neuf. Ouvrez ensuite `GLPI-Pilot.exe` en gardant `wad` et `models` à côté. Cette version complète embarque WebView2, Firefox, les composants locaux et **Qwen3.8‑4B distillé Q4_K_M** utilisable hors ligne. Les autres modèles se choisissent dans **Réglages › Assistant**.
 
-**Diffusion privée pour essai manuel.** Le pack contient KBZA. Réservez-le aux postes autorisés, hors production. La qualification Windows reste à faire.
+**Version d’évaluation pour essai manuel.** La qualification fonctionnelle Windows reste à faire.
 
 Retrouvez **Créer un MasterPack** en haut de **Réglages › Assistant**. Les contextes, les noms et les règles de réponse des deux profils sont dans **Réglages › Chats et consignes**.
 
@@ -29,7 +35,7 @@ Pour une panne, l’Assistant cherche des précédents résolus ou clos et exami
 | `wad/docs/`, `wad/support/`, `wad/licenses/` | Guides, diagnostics et licences des composants |
 | `wad/version.json`, `wad/SHA256SUMS.txt` | Version, provenance, dépendances et inventaire d’intégrité |
 
-Le ZIP inclut BGE-M3 et OpenCode. Les modèles de conversation se téléchargent séparément. L’application fonctionne aussi sans modèle de langue.
+Le ZIP inclut BGE-M3, le reclasseur, KBZA, OpenCode et le modèle de départ. Les autres modèles de conversation sont facultatifs.
 
 ## Démarrer en cinq minutes
 

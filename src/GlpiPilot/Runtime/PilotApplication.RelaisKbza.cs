@@ -13,7 +13,8 @@ public sealed partial class PilotApplication
     private RelaisKbza? RelaisKbzaTest { get; set; }
     private RelaisKbza Kbza => RelaisKbzaTest ?? (_relaisKbza ??= new(Path.Combine(AppContext.BaseDirectory, "wad", "components", "kbza"), DataPath("kbza")));
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _kbzaProjections = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<Task, byte> _kbzaProjectionWorkers = new();
+    private readonly HashSet<Task> _kbzaWorkers = [];
+    private const string KbzaSleepingMessage = "KBZA est en veille. La prochaine question réactivera la mémoire selon vos réglages.";
     private readonly AsyncLocal<List<KbzaSource>?> _kbzaObserved = new();
     private readonly object _kbzaPreparationGate = new();
     private Task? _kbzaPreparation;
@@ -26,8 +27,7 @@ public sealed partial class PilotApplication
     // Checks replace only the score provider, without loading any weights of the pack.
     private Func<string, IReadOnlyList<string>, CancellationToken, bool, Task<float[]?>>? RelaisTestRanking { get; set; }
     private static readonly TimeSpan KbzaRankingLimit = TimeSpan.FromMinutes(2);
-    // What the ranking of one answer may take. It bounds the reading of the passages of one answer that is about to be written; it never
-    // bounds a generation, and it is not the delay of the bridge.
+    // Non-interactive checks and background work retain their bounded retrieval budgets.
     private static readonly TimeSpan RelaisAnswerRankLimit = TimeSpan.FromSeconds(30);
 
     private object KbzaPreparationDiagnostic()
@@ -49,11 +49,14 @@ public sealed partial class PilotApplication
 
     private bool KbzaReadyForUse()
     {
-        if (KbzaSimulation) return false;
+        if (_disposed || RelaisSleeping || KbzaSimulation) return false;
         if (!Kbza.Installed) return false;
         if (Kbza.RuntimeReady) return true;
+        // Capture this run's token before queuing. A late start must never inherit the next question's token.
+        var background = RelaisBackgroundToken;
         lock (_kbzaPreparationGate)
         {
+            if (background.IsCancellationRequested || _disposed) return false;
             if (_kbzaPreparation is null)
             {
                 _kbzaPreparationState = "queued";
@@ -68,8 +71,9 @@ public sealed partial class PilotApplication
                         // while this private runtime is still being copied. Give
                         // bootstrap the same background pause as an active question;
                         // every completion path releases it and resumes wanted work.
+                        background.ThrowIfCancellationRequested();
                         using (QuietRelais())
-                            await Kbza.PrepareRuntimeAsync(_lifetime.Token).ConfigureAwait(false);
+                            await Kbza.PrepareRuntimeAsync(background).ConfigureAwait(false);
                         ready = true;
                         lock (_kbzaPreparationGate) _kbzaPreparationState = "ready";
                     }
@@ -80,14 +84,14 @@ public sealed partial class PilotApplication
                         // Do not expose exception messages, paths or source text.
                         lock (_kbzaPreparationGate)
                         {
-                            _kbzaPreparationState = error is OperationCanceledException ? "cancelled" : error is TimeoutException ? "timeout" : "failed";
+                            _kbzaPreparationState = background.IsCancellationRequested || error is OperationCanceledException ? "cancelled" : error is TimeoutException ? "timeout" : "failed";
                             _kbzaPreparationErrorType = error.GetType().Name;
                             _kbzaPreparationError = error is OperationCanceledException ? "La préparation de KBZA a été arrêtée."
                                 : error is TimeoutException ? "La préparation privée de KBZA a atteint son délai. Les conversations existantes sont conservées."
                                 : "La préparation privée de KBZA a échoué. Vous pouvez réessayer depuis l’Assistant.";
                         }
                     }
-                    if (!_disposed)
+                    if (!_disposed && !background.IsCancellationRequested && !RelaisSleeping)
                         try { Publish("relais.kbza.ready", new { ready, message = _kbzaPreparationError }); }
                         catch (Exception error)
                         {
@@ -107,7 +111,7 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested();
         if (SessionLocked) throw new RelaisScopeChangedException("La session est verrouillée.");
         if (KbzaReadyForUse()) return true;
-        if (KbzaSimulation || !Kbza.Installed) return false;
+        if (RelaisSleeping || KbzaSimulation || !Kbza.Installed) return false;
         Task? preparation;
         lock (_kbzaPreparationGate) preparation = _kbzaPreparation;
         if (preparation is null) return false;
@@ -120,7 +124,7 @@ public sealed partial class PilotApplication
         await preparation.WaitAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         // Bootstrap catches failures for the status page. Completion is not proof of readiness.
-        return !KbzaSimulation && Kbza.Installed && Kbza.RuntimeReady;
+        return !_disposed && !RelaisSleeping && !KbzaSimulation && Kbza.Installed && Kbza.RuntimeReady;
     }
 
     // Run before the turn stopwatch and history window, including on first use.
@@ -141,6 +145,18 @@ public sealed partial class PilotApplication
         conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
         revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph }));
 
+    private void ResetKbzaPreparationLocked()
+    {
+        _kbzaPreparation = null; _kbzaPreparationError = ""; _kbzaPreparationState = "idle";
+        _kbzaPreparationErrorType = ""; _kbzaPreparationNotificationErrorType = "";
+    }
+
+    private object SleepingKbzaStatus() => new
+    {
+        installed = Kbza.Installed, available = false, working = false, state = "sleeping", spaces = Array.Empty<string>(),
+        message = KbzaSleepingMessage, diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit
+    };
+
     private void RegisterRelaisKbzaOperations()
     {
         Register("relais.kbza.status", async (args, ct) =>
@@ -151,14 +167,12 @@ public sealed partial class PilotApplication
                     diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             if (KbzaSimulation) return new { installed = Kbza.Installed, available = false, state = "simulation", spaces = Array.Empty<string>(),
                 message = "La démonstration ne prépare ni ne consulte la mémoire réelle du poste. Revenez aux données réelles pour utiliser KBZA.", upstreamCommit = RelaisKbza.UpstreamCommit };
+            if (RelaisSleeping) return SleepingKbzaStatus();
             if (Flag(args, "retry") && !Kbza.RuntimeReady)
                 lock (_kbzaPreparationGate)
-                    if (_kbzaPreparation is { IsCompleted: true })
-                    {
-                        _kbzaPreparation = null; _kbzaPreparationError = ""; _kbzaPreparationState = "idle";
-                        _kbzaPreparationErrorType = ""; _kbzaPreparationNotificationErrorType = "";
-                    }
+                    if (_kbzaPreparation is { IsCompleted: true }) ResetKbzaPreparationLocked();
             var spaces = RelaisPublic ? [] : (await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Prepend(RelaisKbzaScope.LocalInstallation).Distinct().ToArray();
+            if (RelaisSleeping) return SleepingKbzaStatus();
             if (!Kbza.Installed) return new { installed = false, available = false, state = "not_installed", spaces,
                 message = "Le noyau KBZA complet et son runtime ne sont pas présents dans ce pack.", diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             if (!KbzaReadyForUse()) return new { installed = true, available = false, state = KbzaPreparing ? "preparing" : "runtime_unavailable", spaces,
@@ -167,7 +181,9 @@ public sealed partial class PilotApplication
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             try
             {
-                var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), ct, rerank: Flag(args, "rerank")).ConfigureAwait(false);
+                using var poll = CancellationTokenSource.CreateLinkedTokenSource(ct, RelaisBackgroundToken);
+                var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), poll.Token, rerank: Flag(args, "rerank")).ConfigureAwait(false);
+                if (RelaisSleeping) return SleepingKbzaStatus();
                 status["installed"] = true; status["available"] = status["erasurePending"]?.GetValue<bool>() != true;
                 status["installation"] = scope.Public ? "GLPI" : scope.Installation;
                 status["spaces"] = JsonSerializer.SerializeToNode(spaces, RelaisJson);
@@ -175,6 +191,9 @@ public sealed partial class PilotApplication
                 status["diagnostic"] = JsonSerializer.SerializeToNode(KbzaPreparationDiagnostic(), RelaisJson);
                 return (object)status;
             }
+            catch (Exception error) when (RelaisSleeping && !ct.IsCancellationRequested &&
+                (RelaisRecall.Unreadable(error) || error is OperationCanceledException or TimeoutException))
+            { return SleepingKbzaStatus(); }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
             { ct.ThrowIfCancellationRequested(); return new { installed = true, available = false, state = "runtime_unavailable", spaces, message = error.Message,
                 diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit }; }
@@ -183,6 +202,7 @@ public sealed partial class PilotApplication
         {
             RequireRelaisMemory(args);
             if (KbzaSimulation) throw new InvalidOperationException("La mémoire réelle du poste n’est pas utilisée dans la démonstration.");
+            if (RelaisSleeping) throw new InvalidOperationException(KbzaSleepingMessage);
             if (!KbzaReadyForUse()) throw new InvalidOperationException(KbzaPreparing ? "KBZA prépare son moteur privé. L’historique sera disponible après cette préparation." : "KBZA n’est pas disponible. " + _kbzaPreparationError);
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             var action = Text(args, "action", 80);
@@ -320,6 +340,8 @@ public sealed partial class PilotApplication
     private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false,
         KbzaSolutionMatches? solutions = null)
     {
+        ct.ThrowIfCancellationRequested();
+        using var active = EnterKbzaCall();
         var expectedSpace = RelaisMemorySpace();
         var revision = Revision;
         void Current()
@@ -443,7 +465,7 @@ public sealed partial class PilotApplication
             }
             // External paths from an archived message never become file reads.
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
-        }, ct, deadline, rerank: ranking).ConfigureAwait(false);
+        }, ct, deadline, rerank: ranking, waitForModel: !background && RelaisTurnFacts.WaitForModel).ConfigureAwait(false);
         Current();
         if (action == "glpi-conversation-read" && !scope.Public && result["messages"] is JsonArray messages)
         {
@@ -504,7 +526,7 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             if (passages.Count == 0) return null;
             if (RelaisRankingIssue() is { } issue) { run.Unavailable(issue); return null; }
-            if (RelaisTurnFacts.Current is { } facts && facts.Exploration.TotalSeconds < 2)
+            if (!RelaisTurnFacts.WaitForModel && RelaisTurnFacts.Current is { } facts && facts.Exploration.TotalSeconds < 2)
             {
                 run.Unavailable("Temps réservé à la restitution des sources.");
                 return null;
@@ -531,9 +553,12 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
-        if (remaining.TotalSeconds < 2) return (null, "Temps réservé à la restitution des sources.");
         var budget = remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit;
-        limit.CancelAfter(budget);
+        if (!RelaisTurnFacts.WaitForModel)
+        {
+            if (remaining.TotalSeconds < 2) return (null, "Temps réservé à la restitution des sources.");
+            limit.CancelAfter(budget);
+        }
         float[]? scores;
         try
         {
@@ -571,8 +596,11 @@ public sealed partial class PilotApplication
         }
         ct.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var rankingTime = !background && RelaisTurnFacts.Current is { } turn ? Math.Min(8, turn.Exploration.TotalSeconds / 4) : KbzaRankingLimit.TotalSeconds;
-        limit.CancelAfter(TimeSpan.FromSeconds(rankingTime));
+        if (background || !RelaisTurnFacts.WaitForModel)
+        {
+            var rankingTime = !background && RelaisTurnFacts.Current is { } turn ? Math.Min(8, turn.Exploration.TotalSeconds / 4) : KbzaRankingLimit.TotalSeconds;
+            limit.CancelAfter(TimeSpan.FromSeconds(rankingTime));
+        }
         var run = background ? null : RelaisRankForTurn;
         run?.Starting();
         float[]? scores;
@@ -671,10 +699,10 @@ public sealed partial class PilotApplication
         }
         var scope = RelaisKbzaScope.Of(installation, published, owner);
         ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
-        // The bridge already limits each call and its optional ranking. Live and local
-        // turns also preserve the time reserved for the answer and honour user cancellation.
+        // Interactive calls keep the caller's cancellation and the bridge watchdog.
+        // A measured run also reserves time for the answer.
         using var recallLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (RelaisTurnFacts.Current is { } facts) recallLimit.CancelAfter(facts.Exploration);
+        if (!RelaisTurnFacts.WaitForModel && RelaisTurnFacts.Current is { } facts) recallLimit.CancelAfter(facts.Exploration);
         // Only the original recall may propose a ticket to the main search.
         // An optional later tool call must never replace it with its own subject.
         var ticketTurn = _kbzaTicketTurn.Value;
@@ -1055,14 +1083,44 @@ public sealed partial class PilotApplication
             .Distinct().ToList();
     }
 
+    // Admission and the stop snapshot share the same lock. Wait for writes already sent to the
+    // journal to finish under their own deadline, while background projections can be cancelled.
+    private IDisposable EnterKbzaCall()
+    {
+        if (_disposed || RelaisSleeping) throw new InvalidOperationException(KbzaSleepingMessage);
+        var background = RelaisBackgroundToken;
+        lock (_kbzaPreparationGate)
+        {
+            if (_disposed || background.IsCancellationRequested) throw new InvalidOperationException(KbzaSleepingMessage);
+            return TrackKbzaWorkerLocked();
+        }
+    }
+
+    private IDisposable TrackKbzaWorkerLocked()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _kbzaWorkers.Add(completion.Task);
+        return new RelaisAfter(() =>
+        {
+            lock (_kbzaPreparationGate) _kbzaWorkers.Remove(completion.Task);
+            completion.TrySetResult();
+        });
+    }
+
     private void QueueKbzaProjection(RelaisKbzaScope scope, bool live)
     {
-        if (!KbzaEmbeddings || _disposed || SessionLocked || _kbzaProjections.ContainsKey(scope.Id)) return;
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        if (_disposed || RelaisSleeping || SessionLocked || !KbzaEmbeddings || _kbzaProjections.ContainsKey(scope.Id)) return;
+        var background = RelaisBackgroundToken;
         var expectedSpace = RelaisMemorySpace();
-        if (!_kbzaProjections.TryAdd(scope.Id, cancellation)) { cancellation.Dispose(); return; }
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _kbzaProjectionWorkers.TryAdd(completion.Task, 0);
+        CancellationTokenSource cancellation;
+        IDisposable active;
+        lock (_kbzaPreparationGate)
+        {
+            if (_disposed || background.IsCancellationRequested) return;
+            cancellation = CancellationTokenSource.CreateLinkedTokenSource(background);
+            if (!_kbzaProjections.TryAdd(scope.Id, cancellation)) { cancellation.Dispose(); return; }
+            active = TrackKbzaWorkerLocked();
+        }
         _ = Task.Run(async () =>
         {
             try
@@ -1076,7 +1134,7 @@ public sealed partial class PilotApplication
             finally
             {
                 _kbzaProjections.TryRemove(scope.Id, out _); cancellation.Dispose();
-                completion.TrySetResult(); _kbzaProjectionWorkers.TryRemove(completion.Task, out _);
+                active.Dispose();
             }
         });
     }
@@ -1088,11 +1146,21 @@ public sealed partial class PilotApplication
 
     private async Task StopKbzaAsync()
     {
-        CloseKbza();
+        var steps = new ShutdownSteps();
+        steps.Run(CloseKbza);
         Task? preparation;
-        lock (_kbzaPreparationGate) preparation = _kbzaPreparation;
-        var workers = _kbzaProjectionWorkers.Keys.ToList();
+        List<Task> workers;
+        lock (_kbzaPreparationGate)
+        {
+            preparation = _kbzaPreparation;
+            workers = _kbzaWorkers.ToList();
+        }
         if (preparation is not null) workers.Add(preparation);
-        await Task.WhenAll(workers).ConfigureAwait(false);
+        await steps.WaitAsync(() => Task.WhenAll(workers)).ConfigureAwait(false);
+        // A cancelled bootstrap is retryable on the next question. Keep a ready private
+        // runtime and all journal files, and preserve genuine failure diagnostics for Retry.
+        lock (_kbzaPreparationGate)
+            if (!_disposed && _kbzaPreparation == preparation && _kbzaPreparationState == "cancelled") ResetKbzaPreparationLocked();
+        steps.Check();
     }
 }

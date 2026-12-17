@@ -68,7 +68,7 @@ internal sealed class RelaisAgentHarness
     internal RelaisAgentDecision? Last => Decisions.Count > 0 ? Decisions[^1] : null;
 
     private DateTimeOffset _started;
-    private bool TimeUp => Clock.GetUtcNow() - _started >= TimeBudget;
+    private bool TimeUp => !RelaisTurnFacts.WaitForModel && Clock.GetUtcNow() - _started >= TimeBudget;
 
     internal async Task<string> RunAsync(CancellationToken ct)
     {
@@ -76,7 +76,7 @@ internal sealed class RelaisAgentHarness
         if (TimeBudget <= TimeSpan.Zero) return StopReason = RelaisStop.Time;
         var seen = new HashSet<RelaisAgentMove>();
         using var search = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (RelaisTurnFacts.Current is { } timing) search.CancelAfter(timing.Exploration);
+        if (RelaisTurnFacts.Current is { Interactive: false } timing) search.CancelAfter(timing.Exploration);
         try { StopReason = await LoopAsync(seen, search.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && search.IsCancellationRequested)
         {

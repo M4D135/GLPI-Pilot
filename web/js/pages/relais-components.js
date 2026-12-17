@@ -32,6 +32,12 @@ export function assistantComponents({ navigate, compact = false } = {}) {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
   function update({ agent, library, harness, documents, kbza, recall = true, source = 'live' } = {}) {
+    if (agent?.sleeping) {
+      for (const id of Object.keys(tiles)) set(id, 'En veille', id === 'model'
+        ? 'La prochaine question relancera les moteurs nécessaires.'
+        : 'Traitement suspendu à votre demande.', 'muted');
+      return;
+    }
     const ranked = !!agent?.ranking?.installed;
     set('ranking', !agent ? 'Lecture de l’état…' : !ranked ? 'À installer' : agent.rankingIssue ? 'Installé · à vérifier' : 'Installé · activé',
       agent?.rankingIssue || 'Le classement est demandé à chaque question. La réponse précise si des sources ont pu être classées.',

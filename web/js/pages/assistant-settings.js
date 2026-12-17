@@ -4,6 +4,7 @@ import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisCudaCard } from './relais-cuda-settings.js';
 import { relaisGraphicsCard } from './relais-graphics-settings.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
+import { assistantPower } from './assistant-power.js';
 import { assistantComponents, assistantRequirements, selectedAssistantModel } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
 import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
@@ -57,7 +58,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const transferStatus = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const stopTransfer = button('Interrompre la copie', () => call('relais.agent.transfer.cancel'));
   stopTransfer.hidden = true;
-  async function transfer(operation) {
+  async function transfer(operation, args = {}, modelId = '') {
+    if (importPack.disabled) return;
     if (install) { notice('Terminez ou interrompez le téléchargement en cours.'); return; }
     transferStatus.textContent = 'Sélection et vérification des fichiers…';
     importPack.disabled = master.disabled = true;
@@ -65,13 +67,15 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       if (signal.aborted) return;
       stopTransfer.hidden = false;
       transferStatus.textContent = gigabytes(event.bytes) + ' traités · vérification SHA-256 en cours…';
+      if (modelId) notice(transferStatus.textContent, modelId);
     });
     try {
-      const result = await call(operation);
+      const result = await call(operation, args);
       transferStatus.textContent = '';
       return result;
     } catch (error) {
       transferStatus.textContent = error.message || 'Copie interrompue.';
+      if (modelId) notice(transferStatus.textContent, modelId);
     } finally {
       off?.();
       stopTransfer.hidden = true;
@@ -85,15 +89,24 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     transferStatus.textContent = 'MasterPack prêt · ' + result.name + ' · ' + result.modelCount + ' modèle(s) · ' + gigabytes(result.bytes) + '. Copiez le dossier entier.';
   }, { icon: 'folder', primary: true });
   master.dataset.setting = 'assistant-masterpack';
-  const importPack = button('Importer un GGUF ou un ZIP…', async () => {
-    const imported = await transfer('relais.agent.import');
+  const power = assistantPower(api, signal);
+  power.control.hidden = !!(state.session?.testMode || state.session?.simulation);
+  async function importModel(model = null) {
+    if (model?.canAdopt && !await confirm('Utiliser les deux fichiers présents ?',
+      'GLPI-Pilot vérifiera les deux empreintes SHA-256, puis renommera les fichiers nécessaires dans le même dossier et sélectionnera Qwen4. Aucun téléchargement ni écrasement.',
+      'Vérifier et utiliser')) return;
+    const imported = model?.canAdopt
+      ? await transfer('relais.agent.adopt', { modelId: model.id }, model.id)
+      : await transfer('relais.agent.import', {}, model?.id);
     if (!imported) return;
     if (signal.aborted || imported?.cancelled) return;
     const revision = installRevision;
     if (!await reread() || revision !== installRevision) return;
     notice(isMeaning(imported.modelId) ? MEANING_READY : isRanking(imported.modelId) ? RANKING_READY
       : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.', imported.modelId);
-  }, { icon: 'folder', title: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF.' });
+  }
+  const importPack = button('Importer un GGUF ou un ZIP…', () => importModel(),
+    { icon: 'folder', title: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF.' });
   importPack.dataset.setting = 'assistant-pack';
   const components = assistantComponents({ navigate: setting => navigate('settings', { section: 'assistant', setting }) });
   const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
@@ -101,7 +114,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   // Transfers stay visible even when the list is collapsed or the catalogue refreshes.
   const modelCard = mark(el('section', { class: 'card' },
     el('div', { class: 'card-heading' }, el('h2', { text: 'Assistant local' }),
-      el('div', { class: 'toolbar assistant-transfers' }, importPack, master, stopTransfer)),
+      el('div', { class: 'toolbar assistant-transfers' }, power.control, importPack, master, stopTransfer)),
     transferStatus, modelSummary, modelNotice, modelCatalogue,
     el('p', { class: 'help', text: assistantRequirements }), components.node), 'assistant-model');
   const meaningCard = mark(card('BGE · Recherche par le sens',
@@ -278,14 +291,17 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         button('Interrompre', () => call('relais.agent.install.cancel'), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
     } else {
       const actions = [];
+      if (model.fileCount === 2 && !model.installed)
+        actions.push(button(model.canAdopt ? 'Vérifier et utiliser les deux fichiers' : 'Importer les deux GGUF…',
+          () => importModel(model), { icon: 'folder', primary: true, disabled: !!install }));
       if (model.installed && !meaning && !ranking && !current)
         actions.push(button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } }));
       if (model.installed)
         actions.push(button('Vérifier / réparer', () => downloadModel(model), { icon: 'refresh', disabled: !!install,
           attributes: { 'aria-label': 'Vérifier ou réparer ' + model.name } }));
-      else if (status.engineInstalled || model.engineInstalled) {
+      else if (!model.canAdopt && (status.engineInstalled || model.engineInstalled)) {
         const label = model.issue ? 'Réparer' : 'Télécharger';
-        actions.push(button(label + ' (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
+        actions.push(button(model.fileCount === 2 && model.issue ? 'Vérifier les fichiers à réparer…' : label + ' (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
           { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
             attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
       }
@@ -295,7 +311,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
           attributes: { 'aria-label': 'Retirer ' + model.name } }));
       if (actions.length) row.append(el('div', { class: 'row' }, ...actions));
     }
-    if (!meaning && !ranking) {
+    if (!meaning && !ranking && !model.canAdopt) {
       const browser = [];
       for (let part = 0; part < (model.fileCount || 1); part++) {
         const label = model.fileCount === 2 ? (part ? 'Navigateur · 2/2 · table n-gram' : 'Navigateur · 1/2 · poids') : 'Télécharger via le navigateur';
@@ -452,6 +468,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     // A previous read can arrive after the next model has finished. It must not restore old weights or an old download.
     if (signal.aborted || read !== statusRead) return false;
     status = next;
+    power.update(status.sleeping);
     void readGeneration();
     // The host may have taken its snapshot before a progress/terminal event that has already reached the page.
     if (before === installRevision) {
@@ -511,7 +528,12 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       offs.push(harness.dispose, cuda.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
         status.vectors = event; drawIndex();
-      }), api.on('relais.agent.install.progress', installProgress));
+      }), api.on('relais.agent.install.progress', installProgress), api.on('relais.power', event => {
+        if (signal.aborted) return;
+        power.update(event.sleeping);
+        if (!event.sleeping) kbzaStatus = null;
+        void reread().catch(error => notice(error.message));
+      }));
       // Reading the ticket library can be slow. The model controls become available as soon as their own status arrives.
       const [, library] = await Promise.all([reread().catch(error => {
         modelSummary.replaceChildren(); notice(error.message || 'L’état des modèles n’a pas pu être lu.');

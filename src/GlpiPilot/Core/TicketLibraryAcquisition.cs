@@ -6,6 +6,7 @@ public sealed class TicketLibraryIndex
     public string SourceUrl { get; set; } = "";
     public string ScopeDescription { get; set; } = "Tous les statuts hors corbeille, dans le périmètre d’entités actif de la session GLPI";
     public string ScopeFingerprint { get; set; } = "";
+    internal string SearchIndexScope { get; set; } = "";
     public DateTimeOffset ObservedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<TicketLibrarySeed> Tickets { get; set; } = new();
     public int? InitialPageSize { get; set; }

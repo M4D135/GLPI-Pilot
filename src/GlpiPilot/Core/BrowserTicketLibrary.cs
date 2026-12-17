@@ -417,9 +417,20 @@ public sealed partial class BrowserService
                 result.InitialPageSize = firstPage.Limit;
                 result.ExpectedTotal = firstPage.Count;
                 result.AllStatuses = true;
+                // A title index also binds the account menu. Reuse its scope only when
+                // the same evidence is available on this already verified GLPI page.
+                try { result.SearchIndexScope = await SearchIndexScopeAsync(page, source, scope, ct); }
+                catch (InvalidOperationException) { /* Older themes expose only the inventory header. */ }
+                catch (PlaywrightException) { /* Keep the native inventory independent of title indexing. */ }
+                ct.ThrowIfCancellationRequested();
                 var before = result.FilteredTotal is int filtered ? $"{filtered:N0} avant réinitialisation. " : "";
                 Report(new("all-status", "global-count", $"{before}GLPI annonce {firstPage.Count:N0} tickets tous statuts hors corbeille dans les entités actives."));
-                if (countOnly) return result;
+                if (countOnly)
+                {
+                    result.ScopeFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.GetLeftPart(UriPartial.Path) + "\n" + scope)));
+                    result.ObservedAt = DateTimeOffset.UtcNow;
+                    return result;
+                }
                 if (GlobalCountLimit(settings, firstPage.Count) is { } problem)
                     throw new GlpiLibraryIndexException("all-status", "index-limit", problem);
             }

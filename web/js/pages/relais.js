@@ -1,3 +1,4 @@
+import { openCodeActivity } from './relais-activity.js';
 import { el, button, confirm as confirmAction, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
 import { openPilot, pilotIntent } from './relais-pilot.js';
 import { openRelaisFiles, workshopIntent } from './relais-files.js';
@@ -6,6 +7,7 @@ import { openLibraryTicket } from '../library-ticket.js';
 import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
+import { assistantPower } from './assistant-power.js';
 import { assistantComponents, assistantRequirements, replyComponents, selectedAssistantModel } from './relais-components.js';
 import { openRelaisDocuments, openRelaisDocument, recordGuideUse, clearGuideUsage } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard, guardResumption, branchMessage } from './relais-conversations.js';
@@ -126,12 +128,13 @@ function watchQuestion(api, pending) {
     if (chat.pending === pending && !pending.controller.signal.aborted && event?.requestId === pending.requestId) fn(event);
   };
   const off = [
+    api.on('relais.opencode', receive(event => pending.viewer?.update(event))),
     api.on('relais.agent.progress', receive(event => { if (event.label && pending.step.textContent !== event.label) {
-      pending.step.textContent = event.label; pending.phaseAt = performance.now();
+      pending.viewer?.stage(event.label); pending.step.textContent = event.label; pending.phaseAt = performance.now();
     } })),
     api.on('relais.answer.text', receive(event => pending.show(event.text || ''))),
     api.on('relais.answer.early', receive(event => pending.early(event.text || ''))),
-    api.on('relais.components', receive(event => pending.components.update(event.components))),
+    api.on('relais.components', receive(event => { pending.components.update(event.components); pending.viewer?.components(event.components); })),
     api.on('relais.scope.changed', receive(() => {
       clearRelaisContext();
       void env.page?.history?.clearSearch?.();
@@ -264,9 +267,10 @@ async function run(request, reply) {
   const components = replyComponents({ privateTurn: !recall && !history, recall, preparing });
   const summary = el('summary', { text: 'Traitement de la demande' });
   const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches }, summary, components.node);
+  const viewer = env.user || request.only ? null : openCodeActivity(step.textContent, elapsed);
   const componentNodes = (pending = false) => {
     if (!pending && components.searchOnly()) { summary.textContent = 'Rédaction indisponible'; technical.dataset.searchOnly = 'true'; technical.open = true; }
-    return pending || !components.node.hidden ? [technical] : [];
+    return [pending || !components.node.hidden ? technical : null, viewer?.node].filter(Boolean);
   };
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
   const progress = el('p', { class: 'assistant-progress' },
@@ -292,17 +296,29 @@ async function run(request, reply) {
   const { api, state } = env, signal = controller.signal;
   const estimate = !env.user && request.source === 'live' && !request.only ? turnEstimate(env.agent) : '';
   if (estimate) reply.bubble.append(el('small', { class: 'assistant-estimate', text: estimate }));
-  chat.pending = { controller, requestId, reply, step, clock, show, early, components, recall, started: performance.now(),
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, recall, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
   activity('Recherche en cours');
   function draftingFailed(result) {
     if (!result?.draftIssue) return false;
     reply.node.classList.add('is-error');
     const receipt = liveReceipt(result);
+    const cards = [];
+    if (!env.user && request.source === 'live' && result.readingsVerified && result.conversationId) {
+      const seen = new Set();
+      for (const source of result.sources || []) {
+        if (!source.ticketId || seen.has(source.ticketId) || !source.verifiedSolution || !source.text || source.document || source.conversation) continue;
+        const point = result.points?.find(p => !p.sheet && !p.document && !p.conversation && p.sourceKey === source.key);
+        if (result.points?.length && !point) continue;
+        seen.add(source.ticketId);
+        cards.push(liveCard(source, cards.length + 1, result.conversationId, result.observedAt, point?.quote));
+      }
+    }
     reply.bubble.replaceChildren(...componentNodes(),
       el('strong', { text: 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
       ...(receipt ? [receipt] : []),
+      ...(cards.length ? [el('strong', { text: 'Extraits des solutions GLPI · applicabilité à vérifier' }), sourcesBlock(cards)] : []),
       suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]));
     return true;
   }
@@ -399,8 +415,10 @@ async function run(request, reply) {
     }
   } catch (error) {
     reply.node.classList.add('is-error');
-    const stopped = signal.aborted || error?.name === 'AbortError';
-    const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
+    const stopped = signal.aborted;
+    const interrupted = !stopped && error?.name === 'AbortError';
+    const text = interrupted ? 'Le moteur a interrompu la demande pendant l’étape « ' + step.textContent + ' ». Les étapes restent visibles ci-dessus.'
+      : !stopped ? error?.message || 'La réponse n’a pas abouti.'
       : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
     components.update(null, { stopped: true });
     reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
@@ -415,6 +433,7 @@ async function run(request, reply) {
     if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
     unwatch();
+    viewer?.finish(signal.aborted ? 'Interrompu' : reply.node.classList.contains('is-error') ? 'Rédaction interrompue' : 'Terminé');
     if (chat.pending?.controller === controller) {
       chat.pending = null;
       activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'À vérifier' : 'Réponse prête') : '');
@@ -795,7 +814,7 @@ function liveReceipt(answer) {
   }
   if (x.knowledgeMatch) coverage.unshift('Résolution retrouvée par KBZA et vérifiée dans GLPI');
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
-  const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? plural(solutions, 'solution GLPI citée', 'solutions GLPI citées') : '',
+  const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'solution GLPI repérée', 'solutions GLPI repérées') : plural(solutions, 'solution GLPI citée', 'solutions GLPI citées')) : '',
     sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
   const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
     x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
@@ -1050,10 +1069,11 @@ export async function renderRelais(ctx) {
   const workshop = filesAllowed ? button('Fichiers et Web', () => openWorkshop(), { icon: 'folder',
     title: 'Préparer une copie, masquer des colonnes, rédiger un fichier ou effectuer une recherche publique' }) : null;
   const fresh = el('button', { type: 'button', class: 'button', onClick: newConversation }, icon('plus'), el('span', { text: 'Nouvelle conversation' }));
+  const power = assistantPower(api, signal, () => { if (chat.pending) stopPending('stop'); });
   const bar = el('div', { class: 'assistant-bar' },
     el('strong', { text: contextStatus?.active?.name || (user ? 'Assistance utilisateurs' : 'Chat technique') }),
     user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
-    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, fresh);
+    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, isSimulation(state.session) ? null : power.control, fresh);
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
   let generationRead = 0;
@@ -1290,7 +1310,9 @@ export async function renderRelais(ctx) {
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Conversation et mémoire de ce poste';
-    if (noModel) stateText.textContent += ' · Recherche sans modèle';
+    power.update(env.agent?.sleeping);
+    if (env.agent?.sleeping) stateText.textContent += ' · IA en veille jusqu’à la prochaine question';
+    else if (noModel) stateText.textContent += ' · Recherche sans modèle';
     else if (env.kbza?.state === 'preparing') stateText.textContent += ' · En attente de KBZA';
     else if (env.kbza?.available === false) stateText.textContent += ' · Recherche sans modèle (KBZA indisponible)';
     paintComponents();
@@ -1478,6 +1500,17 @@ export async function renderRelais(ctx) {
     }
     reread();
   }), offLibrary = user ? () => {} : api.on('library.changed', reread);
+  const offPower = api.on('relais.power', event => {
+    if (signal.aborted) return;
+    if (env.agent) env.agent.sleeping = event.sleeping;
+    if (!event.sleeping) env.kbza = null;
+    paint();
+    reread();
+    if (!event.sleeping && !chat.pending) {
+      void history.refresh();
+      if (!user) void refreshComponents();
+    }
+  });
   const offChat = api.on('relais.chat.changed', () => { stopPending('sources'); resetContext(); chat.thread.replaceChildren(); reread(); });
   const offKbza = api.on('relais.kbza.ready', () => { void history.refresh(); if (!user) void refreshComponents(); });
   const onSpaceCleared = event => {
@@ -1500,7 +1533,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offChat(); offKbza(); journal?.dispose();
+    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     invalidatePreview(); chat.draft?.pause?.();
     history.dispose();

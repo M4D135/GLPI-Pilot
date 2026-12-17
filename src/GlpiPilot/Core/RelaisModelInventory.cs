@@ -50,9 +50,61 @@ internal static partial class RelaisModelCatalog
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 
-    private static string WeightsIssue(string root, RelaisModelFile model)
+    // The browser saves the last URL component, notably ...-ngram-Q8_0.gguf. Only consider
+    // those exact catalogue names, never a search by file size or a walk of the user's folders.
+    private static string? BrowserAlias(string directory, RelaisModelFile part)
+    {
+        if (part.Id != Qwen4Id) return null;
+        var name = Path.GetFileName(part.RemoteFile);
+        if (name == part.FileName || (name.Equals(part.FileName, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(directory, part.FileName)))) return null;
+        var path = UpdateService.Combine(directory, name);
+        return File.Exists(path) ? path : null;
+    }
+
+    private static string? LocalSource(string directory, RelaisModelFile part)
+    {
+        var target = Path.Combine(directory, part.FileName);
+        if (File.Exists(target)) return target;
+        return Directory.Exists(target) ? null : BrowserAlias(directory, part);
+    }
+
+    // The embedded wad is immutable. Both files must be present in one writable model store.
+    private static string? AdoptionDirectory(string root, RelaisModelFile model)
+    {
+        if (model.Id != Qwen4Id || model.AdditionalFiles.Count != 1) return null;
+        var files = model.Files;
+        bool Candidate(string directory) => files.Any(part => !File.Exists(Path.Combine(directory, part.FileName)))
+            && files.All(part => LocalSource(directory, part) is { } path && LooksLikeWeights(path, part));
+        if (Candidate(ManagedDirectory)) return ManagedDirectory;
+        return Portable(root) && Candidate(PortableDirectory) ? PortableDirectory : null;
+    }
+
+    private static string WeightsIssue(string root, RelaisModelFile model, bool canAdopt = false)
     {
         if (WeightsPath(root, model) is not null) return "";
+        if (canAdopt)
+            return "Les deux fichiers Qwen4 sont présents sous les noms du navigateur. Vérifiez leurs empreintes SHA-256 et renommez les fichiers sur place sans téléchargement.";
+        if (model.Id == Qwen4Id && model.AdditionalFiles.Count == 1)
+        {
+            var table = model.AdditionalFiles[0];
+            bool weightsFound = false, tableFound = false;
+            foreach (var candidate in WeightsCandidates(root, model))
+            {
+                var folder = Path.GetDirectoryName(candidate)!;
+                var first = LocalSource(folder, model);
+                var second = LocalSource(folder, table);
+                weightsFound |= first is not null;
+                tableFound |= second is not null;
+                if (first is null || second is null) continue;
+                if (!LooksLikeWeights(first, model)) return "Les poids Qwen4 (1/2) sont incomplets, illisibles ou invalides.";
+                if (!LooksLikeWeights(second, table)) return "La table n-gram Qwen4 (2/2) est incomplète, illisible ou invalide.";
+                return "Les fichiers Qwen4 du pack portent des noms différents de ceux attendus. Importez ensemble les deux GGUF.";
+            }
+            if (weightsFound && tableFound) return "Les deux fichiers Qwen4 sont dans des dossiers différents. Réunissez-les dans le même dossier.";
+            if (weightsFound) return "Les poids Qwen4 (1/2) sont présents. Il manque la table n-gram (2/2) dans le même dossier.";
+            if (tableFound) return "La table n-gram Qwen4 (2/2) est présente. Il manque les poids (1/2) dans le même dossier.";
+        }
         return WeightsCandidates(root, model).Any(path => model.Files.Any(part => File.Exists(Path.Combine(Path.GetDirectoryName(path)!, part.FileName))))
             ? "Un fichier de ce modèle est présent mais incomplet, illisible ou invalide. Réparez-le pour l’utiliser."
             : "";

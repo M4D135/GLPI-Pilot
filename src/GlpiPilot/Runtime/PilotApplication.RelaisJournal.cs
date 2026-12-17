@@ -88,7 +88,7 @@ public sealed partial class PilotApplication
                 await File.WriteAllTextAsync(Path.Combine(folder, RelaisJournalRun.Notice), RelaisJournalNotice, new UTF8Encoding(false), ct);
                 var model = RelaisModel();
                 await run.StartAsync(new { nom = name, application = AppPaths.ApplicationVersion, commit = RelaisBenchCommit(),
-                    profil = OperatorView().Active, poste = RelaisDecision.Status().Summary, modele = model.Installed ? model.Name : "aucun modèle installé" }, ct);
+                    profil = OperatorView().Active, poste = DecisionStatus().Summary, modele = model.Installed ? model.Name : "aucun modèle installé" }, ct);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {

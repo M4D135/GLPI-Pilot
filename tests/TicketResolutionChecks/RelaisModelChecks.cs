@@ -33,6 +33,93 @@ internal static class RelaisModelChecks
         return header;
     }
 
+    internal static async Task AdoptionAsync(string root)
+    {
+        // Keep the catalogue names, including the browser's non-numbered n-gram file,
+        // but exercise both SHA-256 checks with a few hundred bytes.
+        var catalog = RelaisModelCatalog.Language(RelaisModelCatalog.Qwen4Id);
+        var weights = new byte[128];
+        var table = new byte[256];
+        Header().CopyTo(weights, 0);
+        Header().CopyTo(table, 0);
+        var companion = catalog.AdditionalFiles.Single() with
+        {
+            Bytes = table.Length, Sha256 = Convert.ToHexString(SHA256.HashData(table))
+        };
+        var model = catalog with
+        {
+            Bytes = weights.Length, Sha256 = Convert.ToHexString(SHA256.HashData(weights)), AdditionalFiles = [companion]
+        };
+        using var offline = new HttpClient(new Reply(_ => throw new Exception("Un GGUF local valide a déclenché une requête HTTP.")));
+        foreach (var scenario in new[] { "adopt", "repair", "bad-weights", "bad-table", "collision", "split", "cancel" })
+        {
+            var scope = Path.Combine(root, "GLPI-Pilot-Simulation-adopt-" + scenario);
+            using var sandbox = AppPaths.EnterSimulation(scope);
+            var pack = Path.Combine(scope, "pack");
+            var directory = Path.Combine(scope, "Relais", "models");
+            Directory.CreateDirectory(directory);
+            Directory.CreateDirectory(Path.Combine(pack, "bin"));
+            File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
+            var first = Path.Combine(directory, Path.GetFileName(model.RemoteFile));
+            var alias = Path.Combine(scenario == "split" ? Directory.CreateDirectory(Path.Combine(pack, "models")).FullName : directory,
+                Path.GetFileName(companion.RemoteFile));
+            var firstTarget = Path.Combine(directory, model.FileName);
+            var secondTarget = Path.Combine(directory, companion.FileName);
+            var suppliedWeights = weights.ToArray();
+            var suppliedTable = table.ToArray();
+            if (scenario == "bad-weights") suppliedWeights[^1] ^= 1;
+            if (scenario == "bad-table") suppliedTable[^1] ^= 1;
+            File.WriteAllBytes(first, suppliedWeights);
+            File.WriteAllBytes(alias, suppliedTable);
+            if (scenario == "collision") File.WriteAllBytes(secondTarget, [42]);
+            if (RelaisModelCatalog.WeightsPath(pack, model) is not null)
+                throw new Exception("La paire ne doit pas être installée avant la vérification et le renommage.");
+
+            var reports = new List<long>();
+            using var stop = new CancellationTokenSource();
+            var progress = new Reports(bytes => { reports.Add(bytes); if (scenario == "cancel") stop.Cancel(); });
+            if (scenario is "adopt" or "repair")
+            {
+                if (scenario == "adopt")
+                    await RelaisModelCatalog.AdoptLocalAsync(pack, model, default, progress);
+                else
+                    await RelaisModelCatalog.InstallFileAsync(pack, model, directory, offline, default, progress);
+                if (reports.LastOrDefault() != model.DownloadBytes || RelaisModelCatalog.WeightsPath(pack, model) != firstTarget
+                    || File.Exists(alias) || !File.ReadAllBytes(firstTarget).SequenceEqual(weights)
+                    || !File.ReadAllBytes(secondTarget).SequenceEqual(table) || Directory.GetFiles(directory, "*.gguf").Length != 2)
+                    throw new Exception("Les deux GGUF vérifiés doivent être disponibles sous leurs noms locaux, sans copie supplémentaire.");
+                await RelaisModelCatalog.InstallFileAsync(pack, model, directory, offline, default);
+                continue;
+            }
+
+            try
+            {
+                await RelaisModelCatalog.AdoptLocalAsync(pack, model, stop.Token, progress);
+                throw new Exception("Adoption acceptée à tort : " + scenario);
+            }
+            catch (OperationCanceledException) when (scenario == "cancel" && stop.IsCancellationRequested) { }
+            catch (InvalidDataException error) when (scenario is "bad-weights" or "bad-table")
+            {
+                if (!error.Message.Contains("SHA-256", StringComparison.Ordinal)
+                    || !error.Message.Contains(Path.GetFileName(scenario == "bad-table" ? alias : first), StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Le contrôle doit désigner le GGUF dont l’empreinte est invalide.", error);
+            }
+            catch (InvalidDataException) when (scenario is "collision" or "split") { }
+            if (scenario == "collision")
+            {
+                try
+                {
+                    await RelaisModelCatalog.InstallFileAsync(pack, model, directory, offline, default);
+                    throw new Exception("La réparation a accepté de remplacer une cible en conflit avec le nom du navigateur.");
+                }
+                catch (InvalidDataException) { }
+            }
+            if (!File.ReadAllBytes(first).SequenceEqual(suppliedWeights) || !File.ReadAllBytes(alias).SequenceEqual(suppliedTable)
+                || (scenario == "collision" ? !File.ReadAllBytes(secondTarget).SequenceEqual(new byte[] { 42 }) : File.Exists(secondTarget)))
+                throw new Exception("Une adoption refusée a modifié les fichiers : " + scenario);
+        }
+    }
+
     internal static async Task StorageAsync(string root)
     {
         if (OperatingSystem.IsWindows()) await WindowsInputPipeAsync();

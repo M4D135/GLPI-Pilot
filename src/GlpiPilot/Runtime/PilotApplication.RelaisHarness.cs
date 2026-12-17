@@ -244,21 +244,23 @@ public sealed partial class PilotApplication
     /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
     private void WarmRelaisHarness(string modelId)
     {
-        if (RelaisDocumentsPreparing || OpenCodeControlsChat &&
+        if (RelaisSleeping || RelaisDocumentsPreparing || OpenCodeControlsChat &&
             (!KbzaReadyForUse() || !RelaisMeaningInstalled || RelaisRankingIssue() is not null ||
              _relaisExecution.Value is not null && RelaisModelBarrier() is not null)) return;
+        var background = RelaisBackgroundToken;
         var names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : RelaisToolbox.Names;
         _ = Task.Run(async () =>
         {
             try
             {
-                if (!await _relaisWarmGate.WaitAsync(0, _lifetime.Token).ConfigureAwait(false)) return;
+                if (!await _relaisWarmGate.WaitAsync(0, background).ConfigureAwait(false)) return;
                 try
                 {
                     if (RelaisDocumentsPreparing || SessionLocked || !RelaisHarnessReady(modelId)) return;
-                    await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
+                    await VerifyRelaisHarnessAsync(modelId, background).ConfigureAwait(false);
+                    if (RelaisSleeping || background.IsCancellationRequested) return;
                     if (RelaisDocumentsPreparing || SessionLocked || OpenCodeControlsChat && !KbzaReadyForUse()) return;
-                    await RelaisHarnessHost().WarmAsync(names, _lifetime.Token).ConfigureAwait(false);
+                    await RelaisHarnessHost().WarmAsync(names, background).ConfigureAwait(false);
                 }
                 finally { _relaisWarmGate.Release(); }
             }
@@ -454,7 +456,9 @@ public sealed partial class PilotApplication
             BindRelaisScope(chat, detail.Scope);
             // Attribute the most recent admissible block on its own. Joining different solutions
             // creates a passage that does not exist in GLPI and cannot be highlighted reliably.
-            var fix = detail.Evidence.FirstOrDefault(e => e.IsSolution && !RelaisAdministrativeClosure.Only(e.Text));
+            var prior = Tickets.FirstOrDefault(t => t.Id == ticket);
+            var status = detail.Hit?.Status is { Length: > 0 } observed ? observed : prior?.Status ?? "";
+            var fix = ActiveReport(status) ? null : detail.Evidence.FirstOrDefault(e => e.IsSolution && !RelaisAdministrativeClosure.Only(e.Text));
             var notes = detail.Evidence.Where(e => !e.IsSolution && e.Event != "Solution").Select(e => e.Text.Trim()).Where(text => text.Length > 0);
             var title = Tickets.FirstOrDefault(t => t.Id == ticket)?.Title ?? "";
             string written = fix?.Text ?? "", others = string.Join(" · ", new[] { detail.Reserve }.Concat(notes).Where(s => s.Length > 0));
@@ -462,8 +466,7 @@ public sealed partial class PilotApplication
             // Supersede an earlier hit when re-reading reveals a later rejection.
             Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
                     written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url, verifiedSolution: fix != null, detail: detail, block: fix), Unranked: true) { Title = RelaisVectors.Flat(title) };
-            var prior = Tickets.FirstOrDefault(t => t.Id == ticket);
-            return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Status: prior?.Status ?? "", Solution: written, Problem: problem)
+            return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Status: status, Solution: written, Problem: problem)
                 { ObservedDate = prior?.ObservedDate ?? "" };
         }
 

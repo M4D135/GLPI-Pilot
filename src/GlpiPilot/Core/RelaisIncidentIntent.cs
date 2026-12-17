@@ -10,9 +10,9 @@ internal static class RelaisIncidentIntent
     /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
     internal const string Incident = "incident";
 
-    private const string Active = @"(?:encore )?ouverte?s?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|en suspens";
+    private const string Active = @"(?:encore )?(?:ouverte?s?|actifs?|actives?)|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|en suspens";
     private const string Copula = @"(?:(?:qui\s+)?(?:sont|est|reste|restent)\s+)?";
-    private const string State = Active + @"|resolus? (?:ou|et) (?:clos|clotures?)|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
+    private const string State = Active + @"|resolus? (?:ou|et) (?:clos|clotures?|fermes?)|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?|fermes?";
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);
     // A group is a filter where a determiner names it (« du groupe réseau »), not in « un achat groupé ».
     private const string Assignment = @"technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?";
@@ -247,7 +247,7 @@ internal static class RelaisIncidentIntent
             || named.Count > 0 && named.All(t => Person.IsMatch(TicketLibraryResolutionService.RelaisNormalize(t.Text)))) return null;
         int[] codes = state switch
         {
-            "" => [], "en cours" => [2,3], "en attente" or "en suspens" => [4], "clos" or "cloture" or "clotures" => [6],
+            "" => [], "en cours" => [2,3], "en attente" or "en suspens" => [4], "clos" or "cloture" or "clotures" or "ferme" or "fermes" => [6],
             "resolu" or "resolus" => [5], "nouveau" or "nouveaux" => [1],
             _ when state.Contains("attribue", StringComparison.Ordinal) => [2],
             _ when state.Contains("planifie", StringComparison.Ordinal) => [3],
@@ -762,6 +762,44 @@ internal static class RelaisIncidentIntent
             }
             catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(request, words, read.Accepted(), complete: false); }
         }
+    }
+
+    internal static bool AllowsLocalLeads(string question)
+    {
+        if (RelaisAttribution.HasReference(question) || RelaisAttribution.ContinuesTicket(question)
+            || RelaisConversationEvidence.Requested(question)) return false;
+        var raw = Quoted.Replace(TicketLibraryResolutionService.RelaisNormalize(question), "");
+        return !OtherFilters.IsMatch(raw) && !Regex.IsMatch(raw,
+            @"\b(?:tickets?|incidents?|dossiers?|statuts?)\s+" + Copula + "(?:" + State + @")\b", RegexOptions.CultureInvariant);
+    }
+
+    // Supplemental leads have a separate candidate budget. They must match the title or
+    // description itself, even when a solution fragment also happens to match in FTS.
+    internal static async Task<List<RelaisTicketMention>> LocalLeadsAsync(TicketLibraryStore store, string installation, string question,
+        CancellationToken ct, Request? scope = null, IReadOnlySet<string>? excluded = null)
+    {
+        if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return [];
+        var parsed = scope ?? Query(question);
+        if (parsed is null && !AllowsLocalLeads(question)) return [];
+        var request = parsed ?? new Request(Described(question), []);
+        var statuses = request.StatusCodes.Count == 0 ? new[] { 1, 2, 3, 4 } : request.StatusCodes.Where(code => code is >= 1 and <= 4).ToArray();
+        if (statuses.Length == 0 || !await store.HasActiveReportsAsync(installation, ct).ConfigureAwait(false)) return [];
+        var found = await MatchWordsAsync(store, installation, request with { StatusCodes = statuses }, ct,
+            inDescription: false, rank: null, excluded: excluded).ConfigureAwait(false);
+        if (found is not { Kept.Count: > 0 }) return [];
+        var wanted = Terms(request.Text).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+        var leads = new List<RelaisTicketMention>();
+        foreach (var mention in found.Kept)
+        {
+            if (!mention.Open || mention.Passages.FirstOrDefault() is not { } passage) continue;
+            var observed = TicketLibraryResolutionService.RelaisContentWords(mention.Title + " " + passage.Texte)
+                .Select(RelaisIncidentDescriptions.Key).ToHashSet(StringComparer.Ordinal);
+            if (wanted.Count(observed.Contains) * 2 < wanted.Count || !found.Topic.Names(observed)) continue;
+            if (!await TicketLibraryRelaisAssistant.CurrentLeadAsync(store, installation, mention, ct).ConfigureAwait(false)) continue;
+            leads.Add(mention with { Passages = [passage] });
+            if (leads.Count == 3) break;
+        }
+        return leads;
     }
 
     private static async Task<Found?> MatchWordsAsync(TicketLibraryStore store, string installation, Request request, CancellationToken ct,
