@@ -31,7 +31,8 @@ public sealed partial class TicketLibraryStore
             WITH solved AS MATERIALIZED (
               SELECT t.ticket_key,t.installation,t.content_hash,t.rowid AS position,MAX(COALESCE(json_extract(c.citation_json,'$.isPublicSolution'),0)) AS published
               FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
-              WHERE t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND json_extract(c.citation_json,'$.isSolution')=1
+              WHERE t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
+                AND (json_extract(c.citation_json,'$.isSolution')=1 OR json_extract(c.citation_json,'$.resolutionOrigin') IN ('Suivi','Tâche'))
               GROUP BY t.ticket_key
             ), wanted AS (
               SELECT ticket_key,installation,content_hash,position,0 AS audience FROM solved

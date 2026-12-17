@@ -10,16 +10,21 @@ namespace GlpiPilot.Core;
 internal sealed record RelaisAgentMove(string Tool, string Text = "", string TicketId = "", int? StatusCode = null,
     string StatusGroup = "", string DateFrom = "", string DateTo = "", int? Priority = null, string Technician = "",
     string Group = "", string Entity = "", string Category = "", string Module = "", bool WithSolutions = false, int ReadTop = 0);
+internal sealed record RelaisHistoryConfirmation(string Event, string Date, string Text);
 internal sealed record RelaisTicketContext(string Problem, string Location, string Equipment, string Environment,
     string Date, string Author, string Event, string Reserve, bool Private, IReadOnlyList<string> Attempts)
 {
     // Match only the captured block when navigating, including for a short quotation from that block.
     [JsonIgnore] internal RelaisLiveQuery? Query { get; init; }
     public bool CanRefine => Query != null;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RelaisHistoryConfirmation? Confirmation { get; init; }
     [JsonIgnore] internal string Anchor { get; init; } = "";
 }
 internal sealed record RelaisAgentCitation(string Key, string Label, string Text, string TicketId, string Url, bool VerifiedSolution = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AdministrativeClosure { get; init; }
     public RelaisDocumentSource? Document { get; init; }
     public RelaisConversationSource? Conversation { get; init; }
     public RelaisHelpSource? Help { get; init; }

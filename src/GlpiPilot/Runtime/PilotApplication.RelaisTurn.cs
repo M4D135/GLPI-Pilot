@@ -110,7 +110,7 @@ public sealed partial class PilotApplication
                 if (current.Url == original.Url && current.Scope == batch.Scope && current.Reserve.Length == 0 &&
                     current.Evidence.Any(e => e.Reserve.Length == 0 && e.Visibility != "Privée" && e.Event == original.Context!.Event &&
                     e.Date == original.Context.Date && e.Author == original.Context.Author && (e.Body.Length > 0 ? e.Body : e.Text) == original.Context.Anchor
-                    && (!original.VerifiedSolution || e.IsSolution)))
+                    && e.Confirmation == original.Context.Confirmation && (!original.VerifiedSolution || e.VerifiedRemedy)))
                     kept.Add(new { original.TicketId, original.Label, original.Text });
         }
         await Browser.VerifyRelaisScopeAsync(settings, batch.Scope, ct);

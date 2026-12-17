@@ -8,11 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 5.9.11 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.11)**
+**[Télécharger GLPI-Pilot 5.9.12 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.12)**
 
-Vous avez déjà la 5.9.10 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.11/GLPI-Pilot_5.9.10-vers-5.9.11_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier 5.9.10 en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous avez déjà la 5.9.11 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.12/GLPI-Pilot_5.9.11-vers-5.9.12_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier 5.9.11 en acceptant le remplacement des fichiers. Vos modèles restent en place.
 
-[Découvrir le suivi OpenCode, le calcul sur CPU, le total GLPI et les commandes de modèles](docs/RELEASE-5.9.11.md)
+[Comprendre le périmètre GLPI et les résolutions retrouvées dans les suivis et tâches](docs/RELEASE-5.9.12.md)
 
 ### Première installation
 

@@ -9,6 +9,8 @@ namespace GlpiPilot.Core;
 public sealed record RelaisSolutionSource(string Key, TicketReference Ticket, string Title, string Section, DateTimeOffset? ReadAt,
     string ChunkKey, string ContentHash, string Excerpt)
 {
+    public bool VerifiedSolution => Section != "Clôture administrative";
+    public bool AdministrativeClosure => !VerifiedSolution;
     /// <summary>Last GLPI change of the ticket, shown as the date of its solution.</summary>
     public DateTimeOffset? SolvedAt { get; init; }
     /// <summary>The documented solution this ticket carries, as an index into <see cref="RelaisLocalAnswer.Points"/>.</summary>
@@ -187,15 +189,24 @@ public sealed partial class TicketLibraryStore
             RelaisRead?.Invoke(nameof(RelaisTicketsAsync));
             if (!TicketLibraryResolutionService.Eligible(document) || document!.Installation != installation || document.Conflicts > 0) continue;
             var solutions = new List<TicketLibraryCitation>();
-            using (var command = Command(c, tx, "SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND json_extract(citation_json,'$.isSolution')=1 ORDER BY chunk_id LIMIT 64", ("$key", key)))
+            var history = TicketLibraryHistory.Read(document);
+            using (var command = Command(c, tx, """
+                SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND (
+                    json_extract(citation_json,'$.isSolution')=1 OR json_extract(citation_json,'$.isAdministrativeClosure')=1
+                    OR ($history=1 AND (body GLOB 'Type: Suivi*' OR body GLOB 'Type: Tâche*')))
+                ORDER BY json_extract(citation_json,'$.isSolution') DESC,chunk_id
+                """, ("$key", key), ("$history", history.Any)))
             using (var reader = command.ExecuteReader())
-                while (reader.Read())
+                while (solutions.Count < 64 && reader.Read())
                 {
+                    ct.ThrowIfCancellationRequested();
                     var json = reader.GetString(0);
                     if (json.Length > 65536) continue;
                     var citation = JsonSerializer.Deserialize<TicketLibraryCitation>(json, TicketLibraryRules.Json);
                     if (citation is null || citation.Key != document.Key || citation.ContentHash != document.ContentHash || citation.Ticket != document.Seed.Ticket
                         || citation.Url != document.Seed.Ticket.Url || citation.Excerpt.Length > TicketLibrarySearch.ChunkCharacters) continue;
+                    TicketLibrarySearch.RecheckSolution(document, citation);
+                    if (!history.Classify(citation, bodyOnly: true) && !citation.IsSolution && !citation.IsAdministrativeClosure) continue;
                     citation.Current = true; solutions.Add(citation);
                 }
             tickets.Add((document, solutions));
@@ -287,7 +298,8 @@ public sealed partial class TicketLibraryStore
             {
                 ct.ThrowIfCancellationRequested();
                 var ticket = reader.GetString(0);
-                if (seen.Add(ticket + "\n" + reader.GetValue(3) + "\n" + reader.GetValue(4) + "\n" + reader.GetValue(5))) rows.Add((ticket, reader.GetString(1), reader.GetString(2)));
+                if (seen.Add(ticket + "\n" + reader.GetValue(3) + "\n" + reader.GetValue(4) + "\n" + reader.GetValue(5))
+                    && !RelaisAdministrativeClosure.Only(reader.GetString(2))) rows.Add((ticket, reader.GetString(1), reader.GetString(2)));
             }
             return rows;
         });
@@ -301,8 +313,9 @@ public sealed partial class TicketLibraryStore
         foreach (var source in sources)
         {
             ct.ThrowIfCancellationRequested();
+            var origin = source.Section.Split(" · ", 2)[0];
             using var command = Command(c, tx, """
-                SELECT 1 FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
+                SELECT c.citation_json FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
                 WHERE t.ticket_key=$key AND t.installation=$installation AND t.content_hash=$hash
                   AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                   AND json_extract(t.document_json,'$.confirmedContentHash')=$hash
@@ -311,11 +324,27 @@ public sealed partial class TicketLibraryStore
                   AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
                   AND json_extract(c.citation_json,'$.chunkKey')=$chunk
                   AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
-                  AND json_extract(c.citation_json,'$.isSolution')=1 AND length($text)>0 AND instr(c.body,$text)>0
+                  AND (json_extract(c.citation_json,'$.isSolution')=1 OR ($publicOnly=0 AND (json_extract(c.citation_json,'$.isAdministrativeClosure')=1 OR $history=1)))
+                  AND length($text)>0 AND instr(c.body,$text)>0
                 LIMIT 1
                 """, ("$key", source.Key), ("$installation", installation), ("$hash", source.ContentHash),
-                ("$chunk", source.ChunkKey), ("$text", source.Excerpt), ("$publicOnly", publicOnly));
-            if (command.ExecuteScalar() is null) return false;
+                ("$chunk", source.ChunkKey), ("$text", source.Excerpt), ("$publicOnly", publicOnly), ("$history", origin is "Suivi" or "Tâche"));
+            if (command.ExecuteScalar() is not string json || json.Length > 65536 ||
+                JsonSerializer.Deserialize<TicketLibraryCitation>(json, TicketLibraryRules.Json) is not { } citation) return false;
+            if (citation.IsSolution && RelaisAdministrativeClosure.Only(citation.Excerpt))
+            {
+                if (Read(c, tx, source.Key) is not { } current) return false;
+                TicketLibrarySearch.RecheckSolution(current, citation);
+            }
+            if (citation.IsAdministrativeClosure)
+            {
+                if (publicOnly || origin != "Clôture administrative") return false;
+                continue;
+            }
+            if (citation.IsSolution) continue;
+            if (publicOnly || Read(c, tx, source.Key) is not { } owner ||
+                !TicketLibraryHistory.Read(owner).Classify(citation, bodyOnly: true) || citation.ResolutionOrigin != origin
+                || !citation.Excerpt.Contains(source.Excerpt, StringComparison.Ordinal)) return false;
         }
         tx.Commit(); return true;
     }, ct);
@@ -500,14 +529,15 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Recall is { Failed.Count: > 0 } lived)
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
                 left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
-        var procedure = RelaisAdministrativeClosure.RequestsProcedure(question);
-        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words))
-            && !(procedure && RelaisAdministrativeClosure.Only(solution));
+        var history = !publicOnly && !RelaisAdministrativeClosure.RequestsProcedure(question)
+            ? RelaisAttribution.ReferencedIds(question) : [];
+        bool Stays(RelaisSolutionRow solution) => (solution.Documented || solution.Citation.IsAdministrativeClosure)
+            && !left.Contains(RelaisClosures.Key(solution.Words));
         var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)
         {
-            var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
+            var view = RelaisTicketView.Read(document, solutions, closures, publicOnly, history.Contains(document.Seed.Ticket.Id));
             if (left.Count > 0 && view.Solutions.Any(s => s.Documented) && !view.Solutions.Any(Stays)) continue;
             var matched = false;
             foreach (var way in ways)
@@ -521,7 +551,7 @@ public static class TicketLibraryRelaisAssistant
                 // The subject read in the title needs no passage to show it; otherwise the passage cited must name it.
                 var titled = !publicOnly && way.Gate.Any(t => view.Title.Contains(t.Key));
                 // The best documented solution whose cited passage names the question, rather than the best one alone.
-                foreach (var solution in view.Solutions.Where(Stays).OrderByDescending(s => Quality(s, way.Primary)))
+                foreach (var solution in view.Solutions.Where(Stays).OrderByDescending(s => s.Citation.IsSolution).ThenByDescending(s => Quality(s, way.Primary)))
                 {
                     (view.Cited, view.Excerpt) = Window(solution, way.Looked, titled ? null : way.Subjects);
                     view.Best = solution;
@@ -705,7 +735,8 @@ public static class TicketLibraryRelaisAssistant
     {
         var citation = view.Cited ?? view.Best!.Citation;
         var excerpt = view.Excerpt.Length > 0 ? view.Excerpt : Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters);
-        return new(view.Document.Key, view.Document.Seed.Ticket, publicOnly ? "Solution publiée" : view.Document.Seed.Title, citation.Section, citation.ObservedAt,
+        var section = citation.IsAdministrativeClosure ? "Clôture administrative" : citation.ResolutionOrigin ?? citation.Section;
+        return new(view.Document.Key, view.Document.Seed.Ticket, publicOnly ? "Solution publiée" : view.Document.Seed.Title, section, citation.ObservedAt,
             citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = view.Date, Group = group };
     }
 

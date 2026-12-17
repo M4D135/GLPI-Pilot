@@ -272,6 +272,8 @@ internal sealed class RelaisTurnFacts : IDisposable
     // A search hit is not a read. Classify only native results of this turn, never
     // extrapolate from the dashboard or from the status of an older cached ticket.
     private readonly Dictionary<string, bool> _nativeClosed = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _historyResolutions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _administrativeClosures = new(StringComparer.Ordinal);
     private readonly HashSet<string> _withSolution = new(StringComparer.Ordinal);
     internal void ObservePage(RelaisLiveQuery query, IReadOnlyList<RelaisLiveHit> rows)
     {
@@ -283,14 +285,19 @@ internal sealed class RelaisTurnFacts : IDisposable
                 else if (query.StatusGroup is "closed" or "active") _nativeClosed[hit.Id] = query.StatusGroup == "closed";
             }
     }
-    internal void Read(string id, bool solution = false)
+    internal void Read(string id, bool solution = false, bool administrativeClosure = false, bool historyResolution = false)
     {
         int count;
         lock (_read)
         {
-            Instrument("read", 1); _readCalls++; _read.Add(id); if (solution) _withSolution.Add(id); else _withSolution.Remove(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
+            Instrument("read", 1); _readCalls++; _read.Add(id);
+            if (solution) _withSolution.Add(id); else _withSolution.Remove(id);
+            if (historyResolution) _historyResolutions.Add(id); else _historyResolutions.Remove(id);
+            if (administrativeClosure && !solution) _administrativeClosures.Add(id); else _administrativeClosures.Remove(id);
+            _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
         }
-        Progress?.Invoke($"Fiche {count} relue dans GLPI");
+        Progress?.Invoke($"Fiche {count} relue dans GLPI" + (historyResolution ? " · intervention et résultat retrouvés dans l’historique" :
+            administrativeClosure ? " · clôture administrative écartée des solutions" : ""));
     }
     internal void Ranked(bool memory, int count) { lock (_read) { Instrument("rank", count); if (memory) _memoryRanked += count; else if (DocumentRanking.Value) _documentsRanked += count; else _sourcesRanked += count; } }
     internal string Evaluate(string expected)
@@ -307,6 +314,7 @@ internal sealed class RelaisTurnFacts : IDisposable
         lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             observedTitles = _observedTitles, observedDetails = _observedDetails, reusedDetails = _reusedDetails,
             observedIndexFailed = _indexFailed, knowledgeMatch = _knowledgeMatch,
+            administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
             closedRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             closedWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),

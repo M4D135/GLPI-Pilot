@@ -4,6 +4,7 @@ import {currentScope,rememberScope,readWorkspaceView,saveWorkspaceView} from '..
 import {chooseWorkspaceTeams} from '../workspace-scope.js';
 import {teamScopeCatalog,teamScopeSelection} from '../team-scope.js';
 import {sourceCacheCard} from '../source-cache.js';
+import {hasGlpiScope,ticketFigures,watchTicketTotal,readTicketTotal} from '../ticket-total.js';
 
 export async function renderHomeWorkspace(ctx){
  const {root,api,state,navigate,notify,signal}=ctx;
@@ -15,7 +16,7 @@ export async function renderHomeWorkspace(ctx){
  const call=(op,args={})=>api.call(op,args,{signal});
  const today=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}).format(new Date());
  const source=state.session,simulation=isSimulation(source),receipt=extractionStatus(source);
- const sourceText=source.loaded?`${formatNumber(source.rows)} lignes · ${source.testFileName||source.title||'Relevé courant'}`:'Aucun relevé chargé';
+ const sourceText=source.loaded?`${ticketFigures(source).table} · ${source.testFileName||source.title||'Relevé courant'}`:'Aucun relevé chargé';
  root.append(el('header',{class:'home-overview-heading'},el('div',{},el('p',{class:'home-date',text:today}),
   el('h2',{text:'Activité'}),el('div',{class:'home-source-line'},
    source.loaded?badge(receipt.receipt,simulation?'info':receipt.tone):null,el('span',{text:sourceText}))),
@@ -50,42 +51,32 @@ export async function renderHomeWorkspace(ctx){
  const totalCard=el('section',{class:'home-glpi-total','aria-label':'Total GLPI',dataset:{metricKind:'glpi-total'}},
   el('div',{class:'home-glpi-amount'},icon('database'),el('div',{},el('span',{class:'metric-label',text:'Total GLPI'}),totalValue)),
   el('div',{class:'home-glpi-info'},totalDetail,totalStatus),totalActions);
- let totalRevision=0;
- const countTickets=button('Compter dans GLPI',()=>loadTotal(true),{icon:'refresh',title:'Lire le compteur tous statuts sans charger les fiches ni remplacer le tableau.'});
+ const countTickets=button('Compter dans GLPI',()=>readTicketTotal(api,state,{refresh:true,signal}),{icon:'refresh',title:'Lire le compteur tous statuts sans charger les fiches ni remplacer le tableau.'});
  const openIndex=button('Index des titres',()=>navigate('data',{panel:'collection',focus:'search-index'}),{icon:'search'});
  const openHistory=button('Préparer les fiches',()=>navigate('data',{panel:'collection',fullHistory:true,focus:'history'}),
   {icon:'layers',title:'Prévisualiser la collecte des fiches complètes, y compris les tickets résolus et clos.'});
- async function loadTotal(refresh=false){
+ const stopTotal=watchTicketTotal(api,state,({value:result,pending,refresh,error})=>{
   if(disposed||signal?.aborted)return;
-  const session=state.session,revision=++totalRevision;
-  totalCard.hidden=isSimulation(session)||!!session.fileSource||!!session.historical&&!session.cachedSource;
-  if(totalCard.hidden)return;
+  const session=state.session;
+  totalCard.hidden=!hasGlpiScope(state);
   if(!refresh){totalValue.textContent='—';totalActions.replaceChildren();totalDetail.replaceChildren();}
-  else if(session.cachedSource)return;
-  totalStatus.textContent=refresh?'Comptage dans GLPI…':'Lecture du dernier total…';
-  try{
-   const result=await call('library.tickets.total',{refresh});
-   if(disposed||signal?.aborted||revision!==totalRevision)return;
-   const known=result.total!=null;
-   totalStatus.textContent='';
-   totalValue.textContent=known?formatNumber(result.total):'—';
-   const titles=result.indexed==null?'':formatNumber(result.indexed)+(result.indexed>1?' titres indexés':' titre indexé')+(result.complete?' · index complet':' · index partiel');
-   const date=known&&result.observedAt?'Vérifié le '+formatDate(result.observedAt):'';
-   replaceChildren(totalDetail,
-    el('span',{text:known&&!refresh?'Tous statuts hors corbeille dans les entités autorisées.':result.message}),
-    date||titles?el('span',{class:'help',text:[date,titles].filter(Boolean).join(' · ')}):null,
-    session.cachedSource?el('span',{class:'help',text:'Pour recompter, choisissez « Revenir au GLPI Live » dans le bloc du cache local.'}):null);
-   if(session.cachedSource||!result.canRefresh)replaceChildren(totalActions,
-    session.cachedSource?null:button('Gérer la source',()=>navigate('data'),{icon:'layers'}));
-   else if(!totalActions.contains(countTickets))replaceChildren(totalActions,countTickets,openIndex,openHistory);
-  }catch(error){
-   if(disposed||signal?.aborted||revision!==totalRevision)return;
-   totalStatus.textContent=error.name==='AbortError'||error.code==='CANCELLED'?'Comptage annulé.':error.message;
-   if(!refresh)replaceChildren(totalActions,button('Réessayer',()=>loadTotal(),{icon:'refresh'}));
+  if(totalCard.hidden)return;
+  totalStatus.textContent=pending?(refresh?'Comptage dans GLPI…':'Lecture du dernier total…')
+   :error?(error.name==='AbortError'||error.code==='CANCELLED'?'Comptage annulé.':error.message):'';
+  if(!result){
+   if(error)replaceChildren(totalActions,button('Réessayer',()=>readTicketTotal(api,state),{icon:'refresh'}));
+   return;
   }
- }
- const stopTotalSession=api.on('session.changed',()=>loadTotal());
- const stopTotalIndex=api.on('library.index.progress',event=>{if(['completed','attention'].includes(event?.state))void loadTotal();});
+  const known=Number.isSafeInteger(result.total),{date,titles}=ticketFigures(session,result);
+  totalValue.textContent=known?formatNumber(result.total):'—';
+  replaceChildren(totalDetail,
+   el('span',{text:known&&!refresh?'Tous statuts hors corbeille dans les entités autorisées.':result.message}),
+   date||titles?el('span',{class:'help',text:[date,titles].filter(Boolean).join(' · ')}):null,
+   session.cachedSource?el('span',{class:'help',text:'Hors connexion. Pour recompter, choisissez « Revenir au GLPI Live » dans le bloc du cache local.'}):null);
+  if(session.cachedSource||!result.canRefresh)replaceChildren(totalActions,
+   session.cachedSource?null:button('Gérer la source',()=>navigate('data'),{icon:'layers'}));
+  else if(!totalActions.contains(countTickets))replaceChildren(totalActions,countTickets,openIndex,openHistory);
+ });
  const priorityContent=el('div'),alertContent=el('div'),tourContent=el('div');
  const search=input('',{placeholder:'Ticket, titre, ville ou notes','aria-label':'Rechercher dans les priorités',maxLength:300});
  const scopes=['Aujourd’hui','Tickets attribués','File personnelle','Épinglés','Rappels à traiter','Reportés','Tous les conservés'];
@@ -220,11 +211,11 @@ export async function renderHomeWorkspace(ctx){
  async function loadCards(){
   const load=async(task,target)=>{try{await task;}catch(error){if(!disposed&&!signal?.aborted&&error.name!=='AbortError')showError(target,error);}};
   await Promise.all([load(loadCache(),priorityContent),load(loadDay(true),priorityContent),load(loadAlerts(),alertContent),
-   load(loadOverview(),priorityContent),load(loadCalendar(),tourContent),loadTotal(),
+   load(loadOverview(),priorityContent),load(loadCalendar(),tourContent),
    load(call('dashboard.business.bootstrap').then(value=>{if(!disposed&&!signal?.aborted){bootstrap=value;paintScope();}}),priorityContent)]);
   if(disposed||signal?.aborted)return;
   const panel=ctx.params?.panel||ctx.params?.section;if(panel==='alert-rules')editRules();else if(panel==='templates')editTemplates();else if(panel==='reminders'||panel==='preferences')editReminders();else if(panel==='briefing')showBriefing();else if(['priorities','alerts','tours'].includes(panel))anchor(panel);
  }
  void loadCards().catch(error=>{if(!disposed&&!signal?.aborted)notify(error.message,'danger');});
- return ()=>{disposed=true;stopTotalSession();stopTotalIndex();window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
+ return ()=>{disposed=true;stopTotal();window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
 }

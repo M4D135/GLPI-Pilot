@@ -402,7 +402,8 @@ internal static class RelaisIncidentIntent
             if (mayCite && found.Sure && shown.Count == 1 && RelaisChatPolicy.StrictEvidence && mention.ContentHash.Length > 0
                 && await RelaisAnswer.QuoteIncidentAsync(store, installation, question, ticket, ct).ConfigureAwait(false) is { } answer)
                 return ([], true, answer with { Examined = found.Examined });
-            shown[i] = mention with { Passages = [.. mention.Passages, new(SolutionSection, ticket.Excerpt)] };
+            var origin = ticket.Best!.Citation.ResolutionOrigin ?? SolutionSection;
+            shown[i] = mention with { Passages = [.. mention.Passages, new(origin, ticket.Excerpt)] };
         }
         return (shown, solutions.Count > 0, null);
     }

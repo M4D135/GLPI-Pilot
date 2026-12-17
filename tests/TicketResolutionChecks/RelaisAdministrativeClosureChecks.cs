@@ -9,6 +9,73 @@ internal static class RelaisAdministrativeClosureChecks
         const string question = "Quelle solution pour le capteur Xenolithe ?";
         void Expect(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
+        foreach (var proof in new[]
+        {
+            "Réinstallation du client, connexion OK.",
+            "Correctif déployé. Connexion : OK.",
+            "Réinitialisation du compte effectuée. L’utilisateur confirme que cela fonctionne.",
+            "J’ai vidé le cache du navigateur.\nL’accès est rétabli.",
+            "Le pilote de l’imprimante a été remplacé. Test d’impression réussi.",
+            "Câble réseau remplacé, le poste est de nouveau opérationnel.",
+            "Nous avons redémarré le service. L’utilisatrice peut à nouveau se connecter."
+        })
+            Expect(RelaisHistoryProof.Confirmed(proof) && RelaisHistoryProof.Completed(proof) && RelaisHistoryProof.Restored(proof),
+                "Un suivi contenant un geste technique réalisé et un résultat fonctionnel explicite fournit une preuve.");
+        const string operation = "Le pilote de l’imprimante a été réinstallé.";
+        const string restored = "L’impression fonctionne de nouveau.";
+        Expect(RelaisHistoryProof.Completed(operation) && !RelaisHistoryProof.Restored(operation)
+            && !RelaisHistoryProof.Completed(restored) && RelaisHistoryProof.Restored(restored)
+            && !RelaisHistoryProof.Confirmed(operation) && !RelaisHistoryProof.Confirmed(restored),
+            "Le geste et le résultat restent distincts tant que le suivi ne confirme pas les deux.");
+        static RelaisLiveEvidence Entry(string kind, string date, string text) => new(kind, text)
+        {
+            Event = kind, Date = date, Body = text, Reserve = BrowserService.Dispute(kind, text, ""),
+            Visibility = "Publique", PublicHistory = kind is "Tâche" or "Suivi"
+        };
+        var repair = Entry("Tâche", "14/02/2031 08:15", operation);
+        var confirmation = Entry("Suivi", "14/02/2031 09:30", restored);
+        var timeline = new List<RelaisLiveEvidence> { confirmation, repair };
+        BrowserService.IdentifyHistoryResolutions(timeline);
+        Expect(timeline[1].HistoryResolution && timeline[1].Confirmation?.Text == restored &&
+            !timeline[1].IsSolution && !timeline[1].PublicSolution && timeline[1].Text == operation,
+            "Les deux événements sont datés, indépendants du tri d’affichage et distincts de la rubrique Solution.");
+        foreach (var excluded in new List<RelaisLiveEvidence>[]
+        {
+            [repair, confirmation with { PublicHistory = false, Visibility = "Privée" }],
+            [repair, confirmation with { Date = repair.Date }],
+            [repair, Entry("Suivi", confirmation.Date, "Le VPN fonctionne de nouveau.")],
+            [repair, confirmation, Entry("Suivi", "14/02/2031 10:00", "Le problème est toujours présent.")],
+            [repair, confirmation, Entry("Validation", "", "Solution refusée.")],
+            [repair, Entry("Suivi", "14/02/2031 09:00", "Un autre contrôle est en cours."), confirmation]
+        })
+        {
+            BrowserService.IdentifyHistoryResolutions(excluded);
+            Expect(excluded.All(e => !e.HistoryResolution), "Les événements ne permettent pas de confirmer le résultat.");
+        }
+        foreach (var uncertain in new[]
+        {
+            "Réinstallation du client prévue. Connexion OK.", "Réinstallation du client à confirmer. Connexion OK.",
+            "Je n’ai pas réinstallé le client, connexion OK.", "Si le compte est réinitialisé, la connexion fonctionne.",
+            "Le compte serait réinitialisé. L’accès est rétabli.", "Essai provisoire de réinstallation du client, connexion OK.",
+            "Sans réinstallation du client, connexion OK.", "Le client demande la réinstallation du pilote. Connexion OK.",
+            "Client réinstallé. Cela fonctionne mal.", "Client réinstallé. Confirmez que cela fonctionne.",
+            "Client réinstallé, la connexion fonctionne-t-elle ?", "Client réinstallé, connexion OK mais le problème persiste.",
+            "Client réinstallé, connexion OK.\nLe problème est toujours présent.", "Client réinstallé, connexion OK pour le moment.",
+            "Réinitialisation du compte effectuée. Cela ne fonctionne pas.", "Compte réinitialisé. L’accès n’est plus rétabli.",
+            "Réinstallation du client, connexion OK. Nouvel échec au second essai."
+        })
+            Expect(!RelaisHistoryProof.Confirmed(uncertain) && !RelaisHistoryProof.Completed(uncertain)
+                && !RelaisHistoryProof.Restored(uncertain), "Une réserve dans le suivi empêche aussi de réutiliser ses deux moitiés séparément.");
+        foreach (var insufficient in new[]
+        {
+            closing, "Compte réinitialisé. Ticket résolu.", "Compte réinitialisé. L’utilisateur confirme la prise de contact.",
+            "Pilote mis à jour. Appel OK.", "Client réinstallé. OK.", "J’ai relancé le client. Connexion OK.",
+            "Compte réinitialisé. Il est OK pour un appel.", "La connexion est restaurée.",
+            "Mise à jour du dossier. L’impression fonctionne de nouveau.", "L’accès est rétabli. Merci.",
+            "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK."
+        })
+            Expect(!RelaisHistoryProof.Confirmed(insufficient), "Une clôture, une consigne ou la validation d’un contact ne documente pas une résolution.");
+
         Expect(RelaisAdministrativeClosure.RequestsProcedure(question) && RelaisAdministrativeClosure.Only(closing),
             "La clôture seule ne fournit pas de procédure.");
         foreach (var today in new[] { "aujourd’hui", "aujourd'hui", "aujourdhui" })
@@ -23,6 +90,48 @@ internal static class RelaisAdministrativeClosureChecks
             && RelaisAdministrativeClosure.Only("Bonjour,\n\nSans retour de votre part, nous clôturons ce ticket.\n\nLe département assistance informatique")
             && !RelaisAdministrativeClosure.Only("Le problème étant lié au câble, nous clôturons ce ticket."),
             "Une formule de clôture signée par un service reste une formule ; la cause écrite avec elle reste lisible.");
+        const string unanswered = "Solution · 2031-02-14 08:15:00 · Auteur fictif\r\nBonjour !\r\n"
+            + "En l’absence de réponse à notre demande d’informations complémentaires, nous clôturons votre ticket.\r\n"
+            + "Si le problème perdure, nous vous invitons à ouvrir une nouvelle demande.\r\n"
+            + "Bien cordialement,\r\nLe département Production Informatique.";
+        Expect(RelaisAdministrativeClosure.Only(unanswered)
+            && RelaisAdministrativeClosure.Only("Solution · 14/02/2031 à 08:15 · [PERSONNE]\n"
+                + "Sans retour de votre part suite à notre demande d'information.\nNous procédons à la clôture de votre dossier.\n"
+                + "Merci d'ouvrir une nouvelle demande si le problème persiste !\nSalutations,\nDépartement de la production informatique")
+            && RelaisAdministrativeClosure.Only("BONJOUR, EN L'ABSENCE DE RETOUR A NOTRE DEMANDE D'INFORMATION, "
+                + "NOUS CLOTURONS CE TICKET ; SI LE PROBLEME PERDURE, VOUS POUVEZ OUVRIR UNE NOUVELLE DEMANDE.\n"
+                + "CORDIALEMENT,\nDEPARTEMENT\u00a0PRODUCTION INFORMATIQUE")
+            && RelaisAdministrativeClosure.Only("N’ayant reçu aucune réponse de votre part, nous clôturons cette demande.\n"
+                + "Si le problème perdure,\nmerci de bien vouloir ouvrir une nouvelle demande.\nSincères salutations."),
+            "La relance sans réponse, l’invitation à rouvrir et la signature ne constituent pas une réparation.");
+        Expect(!RelaisAdministrativeClosure.Only(unanswered + "\n" + action)
+            && !RelaisAdministrativeClosure.Only(unanswered.Replace("Bonjour !", action, StringComparison.Ordinal))
+            && !RelaisAdministrativeClosure.Only(unanswered.Replace("nous clôturons", "nous avons réparé le capteur et nous clôturons", StringComparison.Ordinal))
+            && !RelaisAdministrativeClosure.Only("Nous clôturons le ticket pour absence de réponse du serveur.")
+            && !RelaisAdministrativeClosure.Only("Solution · 2031-02-14 · Auteur fictif\nCode 503. Le dossier est clos.")
+            && !RelaisAdministrativeClosure.Only("Solution · 2031-02-14 · Auteur fictif : " + action + "\nLe dossier est clos.")
+            && !RelaisAdministrativeClosure.Only("Sans retour à notre demande d’information, merci d’ouvrir une nouvelle demande."),
+            "Les gestes, les symptômes et les codes restent lisibles. Un silence seul ne prouve pas une clôture.");
+        foreach (var label in new[]
+        {
+            "Clôturé sans réponse", "Clôturée faute de retour", "Clos en l’absence de réponse du demandeur",
+            "Sans retour de votre part, nous clôturons la demande", "Ticket fermé faute de retour du demandeur après deux relances",
+            "Clôturée\r\nfaute de\nretour.", "Sans retour de votre\npart, nous clôturons\nla demande.",
+            "Ticket fermé faute de retour\ndu demandeur après 2\nrelances."
+        })
+        {
+            Expect(RelaisAdministrativeClosure.Only(label) && RelaisAdministrativeClosure.States(label),
+                "La formule courte signale la clôture sans décrire de solution, même sur plusieurs lignes.");
+            Expect(!RelaisAdministrativeClosure.Only(action + "\n" + label) && !RelaisAdministrativeClosure.Only(label + ". " + action),
+                "La formule courte ne masque pas une intervention placée avant ou après.");
+        }
+        Expect(!RelaisAdministrativeClosure.Only("Clôturé sans réponse du serveur.")
+            && !RelaisAdministrativeClosure.Only("Le client est fermé faute de retour.")
+            && !RelaisAdministrativeClosure.Only("Clos en l’absence de réponse du capteur.")
+            && !RelaisAdministrativeClosure.Only("Ticket fermé faute de retour du serveur après deux relances.")
+            && !RelaisAdministrativeClosure.Only("Clôturée faute de retour.\nCode 502.")
+            && !RelaisAdministrativeClosure.Only("Sans retour de votre part après deux relances."),
+            "Un incident, un état technique ou une relance isolée ne vaut pas clôture administrative.");
         Expect(!RelaisAdministrativeClosure.Only(closing + " " + action)
             && !RelaisAdministrativeClosure.Only("Le dossier est clos. Le seuil est 45.")
             && !RelaisAdministrativeClosure.Only(closing + " Ouvrir le client.")

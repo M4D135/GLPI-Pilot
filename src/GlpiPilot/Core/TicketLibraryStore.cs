@@ -285,6 +285,7 @@ public sealed partial class TicketLibraryStore
             foreach (var key in keys)
             {
                 ct.ThrowIfCancellationRequested(); var d = Read(c, null, key)!;
+                var history = TicketLibraryHistory.Read(d);
                 var row = new TicketLibrarySearchRow { Key = d.Key, Ticket = d.Seed.Ticket, Installation = d.Installation, Title = d.Seed.Title, Status = d.Seed.Status, StatusCode = d.Seed.StatusCode, Category = d.Seed.Category, LastModifiedRaw = d.Seed.LastModifiedRaw, LastModifiedAt = d.Seed.LastModifiedAt, ReadAt = d.ReadAt, DetailComplete = d.DetailComplete, DetailsCurrent = d.DetailsCurrent, Pending = d.Pending, Conflicts = d.Conflicts };
                 // Resolution cards show a bounded excerpt list: matching solution
                 // evidence must precede repeated index/detail titles in that list.
@@ -298,6 +299,9 @@ public sealed partial class TicketLibraryStore
                 while (reader.Read())
                 {
                     var citation = System.Text.Json.JsonSerializer.Deserialize<TicketLibraryCitation>(reader.GetString(0), TicketLibraryRules.Json)!;
+                    TicketLibrarySearch.RecheckSolution(d, citation);
+                    if (!history.Classify(citation, bodyOnly: q.ResolvedOnly) && q.ResolvedOnly && !citation.IsSolution &&
+                        TicketLibrarySearch.TimelineRow(d, citation) is ["Suivi" or "Tâche", ..]) continue;
                     citation.Current = d.DetailsCurrent; citation.IsSolution &= d.DetailsCurrent && d.DetailComplete;
                     row.Citations.Add(citation); row.Score = Math.Max(row.Score, Math.Clamp(-reader.GetDouble(1), 0, 1000000));
                 }
@@ -335,6 +339,7 @@ public sealed partial class TicketLibraryStore
                     {
                         ct.ThrowIfCancellationRequested(); var citation = System.Text.Json.JsonSerializer.Deserialize<TicketLibraryCitation>(reader.GetString(0), TicketLibraryRules.Json)!;
                         var owner = TicketLibraryRules.Deserialize(reader.GetString(1));
+                        TicketLibrarySearch.RecheckSolution(owner, citation);
                         citation.Current = owner.DetailsCurrent; citation.IsSolution &= owner.DetailsCurrent && owner.DetailComplete;
                         writer.WriteLine(TicketLibraryRules.Serialize(new
                         {

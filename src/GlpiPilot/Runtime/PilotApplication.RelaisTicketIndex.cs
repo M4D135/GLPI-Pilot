@@ -202,11 +202,20 @@ public sealed partial class PilotApplication
                         if (detail.Id != hit.Id || detail.Url != hit.Url) continue;
                         var unresolved = ActiveReport(hit.Status) || search.StatusGroup == "active" || search.StatusCode is >= 1 and <= 4
                             || detail.Hit is { } current && ActiveReport(current.Status);
-                        string Held(string section) => section == "Titre du ticket" ? hit.Title : section == RelaisIncidentIntent.SolutionSection
-                            ? unresolved ? "" : string.Join('\n', detail.Evidence.Where(e => e.IsSolution).Select(e => e.Text)) : detail.Problem;
+                        string? Held(RelaisMentionPassage part)
+                        {
+                            if (part.Section is not (RelaisIncidentIntent.SolutionSection or "Suivi" or "Tâche"))
+                                return TicketLibraryRelaisAssistant.ResolveQuote(part.Section == "Titre du ticket" ? hit.Title : detail.Problem, part.Texte);
+                            if (unresolved) return null;
+                            // Never validate a passage by joining two distinct events or by changing its origin.
+                            return detail.Evidence.Where(e => e.VerifiedRemedy && e.Reserve.Length == 0 &&
+                                    (part.Section == RelaisIncidentIntent.SolutionSection ? e.IsSolution && (chat.Audience != "user" || e.PublicSolution)
+                                        : chat.Audience != "user" && e.HistoryResolution && e.Event == part.Section))
+                                .Select(e => TicketLibraryRelaisAssistant.ResolveQuote(e.Text, part.Texte)).FirstOrDefault(text => text is not null);
+                        }
                         var passages = candidate.Passages.Select(part => part with
                         {
-                            Texte = TicketLibraryRelaisAssistant.ResolveQuote(Held(part.Section), part.Texte) ?? ""
+                            Texte = Held(part) ?? ""
                         }).Where(part => part.Texte.Length > 0).ToList();
                         if (passages.Count > 0)
                         {
