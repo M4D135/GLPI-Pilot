@@ -155,7 +155,8 @@ internal sealed class RelaisTicketView
 
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
     /// follow-ups are internal to the helpdesk.</summary>
-    internal static RelaisTicketView Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures, bool publicOnly)
+    internal static RelaisTicketView Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures, bool publicOnly,
+        bool includeClosures = false)
     {
         var view = new RelaisTicketView { Document = document, TitleForms = TicketLibraryResolutionService.RelaisForms(document.Seed.Title) };
         static void Add(HashSet<string> set, string text) => set.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text));
@@ -178,11 +179,14 @@ internal sealed class RelaisTicketView
                 }
         }
         // A long solution spans several fragments: the first one is citable, all of them carry words.
-        foreach (var row in solutions.Where(c => c.IsSolution && (!publicOnly || c.IsPublicSolution)).GroupBy(c => (c.Section, c.SectionKey, c.Row)))
+        foreach (var row in solutions.Where(c => c.IsSolution && (!publicOnly || c.IsPublicSolution)
+            || !publicOnly && (c.ResolutionOrigin is not null || includeClosures && c.IsAdministrativeClosure)).GroupBy(c => (c.Section, c.SectionKey, c.Row)))
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(string.Join('\n', row.Select(c => c.Excerpt)));
             view.SolutionWords.UnionWith(words);
-            view.Solutions.Add(new(row.First(), words, closures.Documents(words, view.Title), closures.Actions(words, view.Title)) { Parts = [.. row] });
+            var historical = row.First().IsAdministrativeClosure;
+            view.Solutions.Add(new(row.First(), words, row.First().ResolutionOrigin is not null || !historical && closures.Documents(words, view.Title),
+                historical ? 0 : closures.Actions(words, view.Title)) { Parts = [.. row] });
         }
         return view;
     }

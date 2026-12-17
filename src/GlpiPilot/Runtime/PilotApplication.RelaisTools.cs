@@ -21,8 +21,8 @@ public sealed partial class PilotApplication
         var item = new RelaisAgentCitation("S" + (++chat.Sequence).ToString(CultureInfo.InvariantCulture), ClipRelais(label,200), ClipRelais(text,1400),ticketId,url,verifiedSolution);
         if (detail is not null && chat.Audience != "user" && ticketId == detail.Id && url == detail.Url)
         {
-            block ??= detail.Evidence.FirstOrDefault(e => e.Text == text)
-                ?? detail.Evidence.FirstOrDefault(e => e.IsSolution && text.Length > 0 && e.Text.Contains(text, StringComparison.Ordinal));
+            block ??= detail.Evidence.FirstOrDefault(e => e.Text == text && (!verifiedSolution || e.VerifiedRemedy))
+                ?? detail.Evidence.FirstOrDefault(e => e.VerifiedRemedy && text.Length > 0 && e.Text.Contains(text, StringComparison.Ordinal));
             var reserve = block is { Reserve.Length: > 0 } ? block.Reserve : detail.Reserve;
             var attempts = detail.Evidence.Where(e => e.Event is "Suivi" or "Tâche" && e.Visibility == "Publique" && e.Body.Length > 0
                 && Regex.IsMatch(DashboardService.Normalize(e.Body), @"\b(?:essai|teste|tente|echec|effectue|sans succes|redemarre|remplace|reinstalle|verifie|realise)\b"))
@@ -30,11 +30,13 @@ public sealed partial class PilotApplication
             var anchor = block is { Body.Length: > 0 } ? block.Body : block?.Text ?? "";
             item = item with
             {
-                VerifiedSolution = verifiedSolution && reserve.Length == 0,
+                AdministrativeClosure = block?.AdministrativeClosure == true,
+                VerifiedSolution = verifiedSolution && reserve.Length == 0 && block is { VerifiedRemedy: true, AdministrativeClosure: false }
+                    && (detail.Hit is null || !ActiveReport(detail.Hit.Status)),
                 Context = new(ClipRelais(detail.Problem, 800), detail.Location, detail.Equipment, detail.Environment,
                     block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility == "Privée" ||
                     block is null && detail.Evidence.Any(e => e.Visibility == "Privée"), attempts)
-                    { Anchor = anchor }
+                    { Anchor = anchor, Confirmation = block?.Confirmation }
             };
         }
         if (listed is not null && chat.Audience != "user")
@@ -166,9 +168,9 @@ public sealed partial class PilotApplication
         BindRelaisScope(chat,detail.Scope);
         chat.PendingReads.Remove(id); chat.CompletedReads.Add(id);
         var cited = 0;
-        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution)).OrderByDescending(e => e.IsSolution).Take(12))
+        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
         { CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,
-            evidence.Body.Length > 0 ? evidence.Body : evidence.Text,detail.Id,detail.Url,evidence.IsSolution && !RelaisAdministrativeClosure.Only(evidence.Text), detail, evidence); cited++; }
+            evidence.Body.Length > 0 ? evidence.Body : evidence.Text,detail.Id,detail.Url,evidence.VerifiedRemedy && !RelaisAdministrativeClosure.Only(evidence.Text), detail, evidence); cited++; }
         if (chat.Audience != "user" && detail.Reserve.Length > 0)
         {
             CiteRelais(chat, "Ticket #" + detail.Id + " · Réserve", detail.Reserve + ". Résultat non confirmé.", detail.Id, detail.Url, detail: detail);
@@ -203,7 +205,7 @@ public sealed partial class PilotApplication
     {
         var check = await Browser.SearchRelaisLiveAsync(Settings.Copy(),new(TicketId:source.Ticket.Id),null,ct);
         BindRelaisScope(chat,check.Scope);
-        if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url) return null;
+        if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url || ActiveReport(check.Rows[0].Status)) return null;
         RelaisLiveDetail visible;
         try { visible = await ReadAndIndexRelaisAsync(chat,source.Ticket.Id,ct); }
         catch (InvalidOperationException)
@@ -212,11 +214,12 @@ public sealed partial class PilotApplication
             return null;
         }
         BindRelaisScope(chat,visible.Scope);
+        if (visible.Hit is { } hit && ActiveReport(hit.Status)) return null;
         // Ticket visibility alone does not establish visibility of a formerly
         // readable follow-up or solution. Return only contiguous, visible text.
         var excerpt = TicketLibraryRelaisAssistant.CorroboratedExcerpt(source.Excerpt,
-            visible.Evidence.Where(e => e.IsSolution && (chat.Audience != "user" || e.PublicSolution)).Select(e => e.Text).ToArray());
-        return visible.Url != source.Ticket.Url || excerpt.Length == 0 ? null : (visible,check.Rows[0].Title,excerpt);
+            visible.Evidence.Where(e => e.VerifiedRemedy && (chat.Audience != "user" || e.PublicSolution)).Select(e => e.Text).ToArray());
+        return visible.Url != source.Ticket.Url || excerpt.Length == 0 || RelaisAdministrativeClosure.Only(excerpt) ? null : (visible,check.Rows[0].Title,excerpt);
     }
 
     // Returns the matching rows of the examined page and the module total.

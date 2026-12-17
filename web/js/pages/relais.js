@@ -4,6 +4,7 @@ import { openPilot, pilotIntent } from './relais-pilot.js';
 import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
+import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
 import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
@@ -598,7 +599,7 @@ function answerBlocks(text, cards = null, doubts = []) {
   const escape = value => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   const words = [...doubts].sort((a, b) => b.length - a.length).map(escape);
   const marks = new RegExp('\\[(\\d{1,2})\\]' + (words.length ? '|(?<![\\p{L}\\d])(' + words.join('|') + ')(?![\\p{L}\\d])' : ''), 'gu');
-  const inline = line => {
+  const marked = line => {
     const parts = []; let last = 0;
     for (const match of line.matchAll(marks)) {
       const card = match[1] ? cards?.[Number(match[1]) - 1] : null;
@@ -609,9 +610,19 @@ function answerBlocks(text, cards = null, doubts = []) {
     }
     return [...parts, line.slice(last)].filter(part => part !== null && part !== '');
   };
+  // Parse only emphasis. All text still goes through the citation and doubt
+  // renderer, never through an HTML or link parser.
+  const inline = line => {
+    const parts = []; let last = 0;
+    for (const match of line.matchAll(/\*\*([^*\n]+)\*\*/gu)) {
+      parts.push(...marked(line.slice(last, match.index)), el('strong', {}, ...marked(match[1])));
+      last = match.index + match[0].length;
+    }
+    return [...parts, ...marked(line.slice(last))];
+  };
   const blocks = []; let list = null;
   for (const line of text.split('\n')) {
-    const item = /^\s*(?:(\d{1,2})[.)]|[-•])\s+(.*)$/u.exec(line);
+    const item = /^\s*(?:(\d{1,2})[.)]|[-•*])\s+(.*)$/u.exec(line);
     if (!item) { list = null; if (line.trim()) blocks.push(el('p', {}, ...inline(line.trim()))); continue; }
     const tag = item[1] ? 'OL' : 'UL';
     if (list?.tagName !== tag) {
@@ -722,7 +733,7 @@ function localReply(result, request, reply) {
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
     : point.sheet ? sheetCard(point.sheet, index + 1, point.quote) : localCard(point, index + 1, sources));
   const parts = [el('p', { class: 'assistant-lead', text: result.message }), recallNotes(result, request)];
-  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.sheet || point.document || point.conversation) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
+  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.sheet || point.document || point.conversation || sources.get(point.sourceKey)?.administrativeClosure) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
     if (point.conversation) return el('li', {}, el('q', { text: point.quote || point.conversation.text }), ' ', refChip(index + 1, cards[index]),
       el('span', { class: 'assistant-point-from', text: 'Conversation · ' + point.conversation.title + ' · ' + formatDate(point.conversation.at) }));
@@ -754,6 +765,8 @@ function localCard(point, number, sources) {
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: '#' + source.ticket.id + ' · ' + source.title })),
     el('p', { class: 'assistant-meta', text: [shortDate(source.solvedAt || source.readAt), 'Fiches conservées', source.section].filter(Boolean).join(' · ') }),
+    source.administrativeClosure ? badge('Clôture administrative · sans résolution') :
+      ['Suivi', 'Tâche'].includes(source.section) ? badge('Résolution dans l’historique', 'success') : null,
     passage(source.excerpt, point.quote));
   const also = (point.also || []).map(key => sources.get(key)).filter(Boolean);
   if (also.length) card.append(el('p', { class: 'assistant-source-also' }, 'Même solution : ', ...also.flatMap((item, index) => [index ? ', ' : '', ticketLink(item)])));
@@ -795,8 +808,8 @@ function liveReceipt(answer) {
     (!points.length || cited.has(s.key))).map(s => s.ticketId)).size;
   const consulted = x.searches || x.lookups || x.read;
   const activity = !consulted ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
-    : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
-      [x.searches + ' recherche' + (x.searches === 1 ? '' : 's'), x.read + (x.read === 1 ? ' ticket relu' : ' tickets relus')].join(' · ');
+    : 'Cette question · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
+      [plural(x.searches, 'recherche GLPI', 'recherches GLPI'), plural(x.read, 'fiche relue', 'fiches relues')].join(' · ');
   const statuses = { all: 'tous statuts, résolus et clos inclus', closed: 'résolus et clos', active: 'actifs',
     1: 'nouveaux', 2: 'attribués', 3: 'planifiés', 4: 'en attente', 5: 'résolus', 6: 'clos' };
   const filters = Array.isArray(x.filters) ? x.filters : [];
@@ -813,21 +826,24 @@ function liveReceipt(answer) {
     if (other > 0) coverage.push('Statut non confirmé · ' + formatNumber(other));
   }
   if (x.knowledgeMatch) coverage.unshift('Résolution retrouvée par KBZA et vérifiée dans GLPI');
+  if (x.historyResolutions > 0) coverage.push(plural(x.historyResolutions, 'fiche avec résultat confirmé dans l’historique', 'fiches avec résultat confirmé dans l’historique'));
+  if (x.administrativeClosures > 0) coverage.push(plural(x.administrativeClosures, 'clôture administrative écartée', 'clôtures administratives écartées'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
   const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'solution GLPI repérée', 'solutions GLPI repérées') : plural(solutions, 'solution GLPI citée', 'solutions GLPI citées')) : '',
     sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
   const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
     x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
     x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', 'Durée ' + elapsed(x.elapsedMs)].filter(Boolean);
-  if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé sur ce poste', 'titres indexés sur ce poste'));
-  if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée sur ce poste', 'fiches indexées sur ce poste'));
+  if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé pour cette question', 'titres indexés pour cette question'));
+  if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée pour cette question', 'fiches indexées pour cette question'));
   if (x.observedIndexFailed) info.push('Index local indisponible pour cette recherche. Les lectures GLPI restent utilisables.');
   if (filters.length) {
     info.push('Recherche directe GLPI dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Une solution présente dans une fiche peut ne pas répondre à la question');
     for (const f of filters) {
       const field = f.field === 'title' ? 'Titre' : f.field === 'description' ? 'Description' : 'Filtre';
       info.push(field + ' (' + (statuses[f.status] || 'statut ciblé') + ') · ' +
-        formatNumber(f.total) + ' correspondance(s), ' + formatNumber(f.rows) + ' ligne(s) reçue(s)' + (f.more ? ', autres pages disponibles' : ''));
+        (Number.isSafeInteger(f.total) ? plural(f.total, 'ticket pour ce filtre', 'tickets pour ce filtre') : 'nombre de tickets non vérifié') +
+        ', ' + plural(f.rows, 'ligne reçue', 'lignes reçues') + (f.more ? ', autres pages disponibles' : ''));
     }
   }
   if (x.titles) {
@@ -956,11 +972,17 @@ function liveCard(source, number, conversation, observedAt, quote) {
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),
-    el('p', { class: 'assistant-meta' }, source.verifiedSolution ? badge('Solution documentée', 'success') : source.ticketId ? badge('Piste · résolution à vérifier') : null,
+    el('p', { class: 'assistant-meta' }, source.administrativeClosure ? badge('Clôture administrative · sans résolution')
+      : source.verifiedSolution ? badge(['Suivi', 'Tâche'].includes(source.context?.event) ? 'Résolution dans l’historique' : 'Solution documentée', 'success')
+        : source.ticketId ? badge('Piste · résolution à vérifier') : null,
       el('span', { text: 'GLPI en direct' + (observedAt ? ' · ' + formatDate(observedAt) : '') })),
     source.context?.reserve ? el('p', { class: 'assistant-note', text: source.context.reserve + '. Issue à vérifier.' }) : null,
     source.context?.date ? el('small', { text: [source.context.event, source.context.date, source.context.author].filter(Boolean).join(' · ') }) : null,
     passage(source.text || '', quote));
+  if (!env.user && source.verifiedSolution && source.context?.confirmation?.text) {
+    const result = source.context.confirmation;
+    card.append(el('small', { text: ['Résultat confirmé', result.event, result.date].filter(Boolean).join(' · ') }), passage(result.text, ''));
+  }
   if (!env.user && source.context?.problem && !source.text?.includes(source.context.problem)) card.append(
     el('details', {}, el('summary', { text: 'Constat de la fiche' }), passage(source.context.problem, '')));
   if (!env.user && source.context?.attempts?.length) card.append(el('details', {}, el('summary', { text: 'Suivis publics relus' }),
@@ -1074,6 +1096,27 @@ export async function renderRelais(ctx) {
     el('strong', { text: contextStatus?.active?.name || (user ? 'Assistance utilisateurs' : 'Chat technique') }),
     user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
     el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, isSimulation(state.session) ? null : power.control, fresh);
+  const scopeLine = el('span', { class: 'assistant-coverage', hidden: true,
+    style: { flex: '1 1 100%', minWidth: '0', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: '12px', color: 'var(--muted)' } });
+  if (!user) bar.append(scopeLine);
+  let ticketTotal;
+  function paintCoverage() {
+    if (user || signal.aborted) return;
+    scopeLine.hidden = !hasGlpiScope(state);
+    if (scopeLine.hidden) { scopeLine.textContent = scopeLine.title = ''; return; }
+    const offline = chat.source === 'cache';
+    const other = offline && chat.installation && env.agent?.installation && chat.installation !== env.agent.installation;
+    if (other) {
+      scopeLine.textContent = scopeLine.title = 'Hors connexion · Fiches d’une autre installation · Total GLPI non vérifié';
+      return;
+    }
+    const { total, date, table, titles } = ticketFigures(state.session, ticketTotal);
+    const mode = offline ? 'Hors connexion · réponses locales uniquement' : state.session.cachedSource ? 'Tableau en cache' : '';
+    scopeLine.textContent = [mode, offline ? 'Source configurée · ' + total : total, date, table, titles].filter(Boolean).join(' · ');
+    scopeLine.title = 'Dernier total GLPI vérifié tous statuts hors corbeille dans les entités autorisées. ' +
+      (offline ? 'Seules les données locales sont interrogées.' : 'La recherche directe est indépendante des filtres du tableau et de l’index local.');
+  }
+  const offTotal = user ? () => {} : watchTicketTotal(api, state, receipt => { ticketTotal = receipt.value; paintCoverage(); });
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
   let generationRead = 0;
@@ -1315,6 +1358,7 @@ export async function renderRelais(ctx) {
     else if (noModel) stateText.textContent += ' · Recherche sans modèle';
     else if (env.kbza?.state === 'preparing') stateText.textContent += ' · En attente de KBZA';
     else if (env.kbza?.available === false) stateText.textContent += ' · Recherche sans modèle (KBZA indisponible)';
+    paintCoverage();
     paintComponents();
     queue?.show(env, !!chat.pending);
     if (documentSwitch) {
@@ -1533,7 +1577,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); journal?.dispose();
+    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); offTotal(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     invalidatePreview(); chat.draft?.pause?.();
     history.dispose();

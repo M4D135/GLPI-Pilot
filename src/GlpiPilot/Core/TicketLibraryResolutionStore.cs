@@ -14,12 +14,14 @@ public sealed partial class TicketLibraryStore
             var document = Read(connection, transaction, key);
             if (!TicketLibraryResolutionService.Eligible(document)) return null;
             var owner = document!;
+            var history = TicketLibraryHistory.Read(owner);
             var citations = new List<TicketLibraryCitation>();
-            void ReadCitations(string sql, params (string Name, object? Value)[] parameters)
+            void ReadCitations(bool remediesOnly, string sql, params (string Name, object? Value)[] parameters)
             {
                 using var command = Command(connection, transaction, sql, parameters);
                 using var reader = command.ExecuteReader();
-                while (reader.Read())
+                var accepted = 0;
+                while (accepted < 2 && reader.Read())
                 {
                     ct.ThrowIfCancellationRequested();
                     var json = reader.GetString(0);
@@ -29,15 +31,26 @@ public sealed partial class TicketLibraryStore
                     if (citation.Key != owner.Key || citation.ContentHash != owner.ContentHash || publicOnly && !citation.IsPublicSolution
                         || citation.Ticket != owner.Seed.Ticket || citation.Url != owner.Seed.Ticket.Url
                         || citation.Excerpt.Length > TicketLibrarySearch.ChunkCharacters || citation.SectionKey == "index") continue;
+                    TicketLibrarySearch.RecheckSolution(owner, citation);
+                    var confirmed = history.Classify(citation, bodyOnly: true);
+                    if (!citation.IsSolution && !confirmed && (remediesOnly ||
+                        TicketLibrarySearch.TimelineRow(owner, citation) is ["Suivi" or "Tâche" or "Solution", ..])) continue;
+                    if (citation.IsAdministrativeClosure || citations.Any(item => item.ChunkKey == citation.ChunkKey)) continue;
                     citation.Current = true;
-                    if (citations.All(item => item.ChunkKey != citation.ChunkKey)) citations.Add(citation);
+                    citations.Add(citation);
+                    accepted++;
                 }
             }
             if (!publicOnly)
-                ReadCitations("SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND json_extract(citation_json,'$.isSolution')=1 ORDER BY chunk_id LIMIT 2", ("$key", key));
+                ReadCitations(true, """
+                    SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND (
+                        json_extract(citation_json,'$.isSolution')=1
+                        OR ($history=1 AND (body GLOB 'Type: Suivi*' OR body GLOB 'Type: Tâche*')))
+                    ORDER BY json_extract(citation_json,'$.isSolution') DESC,chunk_id
+                    """, ("$key", key), ("$history", history.Any));
             var match = fts ?? TicketLibrarySearch.MatchQuery(text);
             if (match.Length > 0)
-                ReadCitations("SELECT c.citation_json FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match AND c.ticket_key=$key AND json_extract(c.citation_json,'$.sectionKey')<>'index' AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1) ORDER BY bm25(ticket_library_fts),c.chunk_id LIMIT 2", ("$key", key), ("$match", match), ("$publicOnly", publicOnly));
+                ReadCitations(false, "SELECT c.citation_json FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match AND c.ticket_key=$key AND json_extract(c.citation_json,'$.sectionKey')<>'index' AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1) ORDER BY bm25(ticket_library_fts),c.chunk_id", ("$key", key), ("$match", match), ("$publicOnly", publicOnly));
             transaction.Commit();
             return new(new()
             {

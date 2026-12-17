@@ -42,7 +42,9 @@ public sealed partial class PilotApplication
     }
 
     private static bool KbzaEligibleSolution(RelaisLiveEvidence block) =>
-        block is { IsSolution: true, PublicSolution: true, Visibility: "Publique", Reserve.Length: 0, Body.Length: > 0 } &&
+        block is { VerifiedRemedy: true, Visibility: "Publique", Reserve.Length: 0, Body.Length: > 0 } &&
+        (block.PublicSolution || block.HistoryResolution && block.PublicHistory) &&
+        (block.Confirmation is null || RelaisMemorySecrets.Found(block.Confirmation.Text) is null) &&
         block.Text.Length > 0 && !RelaisAdministrativeClosure.Only(block.Body) &&
         !LiveRetryFeedback(block.Body) && RelaisMemorySecrets.Found(block.Text) is null && RelaisMemorySecrets.Found(block.Body) is null;
 
@@ -50,7 +52,7 @@ public sealed partial class PilotApplication
         RelaisMemoryRules.Fingerprint(JsonSerializer.Serialize(new
         {
             profile, audience, detail.StableScope, detail.Id, detail.Url, block.Date, block.Event, block.Author, block.Text, block.Body
-        }));
+        }) + (block.Confirmation is null ? "" : JsonSerializer.Serialize(block.Confirmation)));
 
     private static KbzaSource KbzaLiveSource(KbzaSource source, RelaisAgentCitation citation, KbzaTicketTurn? turn, string eventHash)
     {
@@ -59,7 +61,8 @@ public sealed partial class PilotApplication
             citation.Context is not { Private: false, Reserve.Length: 0, Anchor.Length: > 0 } context ||
             !turn.Read.TryGetValue(citation.TicketId, out var detail) || detail.Url != citation.Url || detail.Reserve.Length > 0)
             return source;
-        var evidence = detail.Evidence.FirstOrDefault(e => e.Body == context.Anchor && e.Date == context.Date &&
+        var evidence = detail.Evidence.FirstOrDefault(e => e.Body == context.Anchor && e.Date == context.Date && e.Event == context.Event &&
+            e.Confirmation == context.Confirmation &&
             (e.Text.Contains(citation.Text, StringComparison.Ordinal) || e.Body.Contains(citation.Text, StringComparison.Ordinal)));
         if (evidence is null || citation.Text.Length == 0) return source;
         // The bridge hides the opaque help field in user-facing results and
@@ -103,7 +106,7 @@ public sealed partial class PilotApplication
         }
         if (detail is null || detail.Scope != sight.Scope || detail.StableScope.Length == 0 || detail.Reserve.Length > 0) return null;
         foreach (var block in detail.Evidence)
-            if (block.IsSolution && KbzaSolutionHash(Settings.ActiveSourceId, CurrentAudience, detail, block) == digest &&
+            if (block.VerifiedRemedy && KbzaSolutionHash(Settings.ActiveSourceId, CurrentAudience, detail, block) == digest &&
                 KbzaEligibleSolution(block)) return new(detail, block.Text, turn);
         return null;
     }

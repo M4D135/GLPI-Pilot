@@ -13,7 +13,8 @@ internal static class RelaisVectors
     /// limited to published solutions, those alone.</summary>
     internal static string Text(TicketLibraryDocument document, IEnumerable<TicketLibraryCitation> solutions, bool published)
     {
-        var solution = Flat(string.Join(' ', solutions.Where(c => c.IsSolution && (!published || c.IsPublicSolution)).Select(c => c.Excerpt)));
+        var solution = Flat(string.Join(' ', solutions.Where(c => c.IsSolution && (!published || c.IsPublicSolution)
+            || !published && c.ResolutionOrigin is not null).OrderByDescending(c => c.IsSolution).Select(c => c.Excerpt)));
         return published ? Cut(solution) : Text(document.Seed.Title, document.Seed.Category, RelaisTicketView.Description(document), solution);
     }
     internal static string Text(string title, string category, string description, string solution) =>

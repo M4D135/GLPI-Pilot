@@ -144,7 +144,7 @@ internal static class RelaisSearch
             }
         }
         var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, named, rank, discarded, asked).ConfigureAwait(false);
-        var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left, named).ConfigureAwait(false);
+        var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left, named, confirming: discarded is not null).ConfigureAwait(false);
         return cases.Select(c => c with { Precise = heads.Contains(c.Ticket.Document.Key) }).ToList();
     }
 
@@ -155,7 +155,7 @@ internal static class RelaisSearch
         bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads, IReadOnlyList<string> named,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank, List<RelaisCase>? discarded, string? asked)
     {
-        var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named).ConfigureAwait(false);
+        var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named, confirming: discarded is not null).ConfigureAwait(false);
         if (pool.Count == 0) return pool;
         float[]? scores;
         try
@@ -208,7 +208,7 @@ internal static class RelaisSearch
         var missing = extra.Except(pool.Keys).ToList();
         if (missing.Count > 0)
         {
-            var more = await CasesAsync(store, installation, left.Concat(missing).ToList(), question, missing.Count, false, ct, left).ConfigureAwait(false);
+            var more = await CasesAsync(store, installation, left.Concat(missing).ToList(), question, missing.Count, false, ct, left, confirming: true).ConfigureAwait(false);
             foreach (var item in Tickets(more)) pool.Add(item.Ticket.Document.Key, item);
         }
         candidates.AddRange(extra.Where(pool.ContainsKey).Take(RelaisTurnFacts.Candidates - candidates.Count).Select(key => pool[key]));
@@ -231,7 +231,7 @@ internal static class RelaisSearch
     /// <summary>The first documented solutions of a ranking, each read from the passage that speaks most of the question. Tickets that
     /// record the same solution make one case; those to leave out, and those that say the same, make none.</summary>
     internal static async Task<List<RelaisCase>> CasesAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> ranking, string question,
-        int keep, bool publicOnly, CancellationToken ct, IReadOnlyCollection<string>? leave = null, IReadOnlyList<string>? named = null)
+        int keep, bool publicOnly, CancellationToken ct, IReadOnlyCollection<string>? leave = null, IReadOnlyList<string>? named = null, bool confirming = false)
     {
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         var terms = TicketLibraryResolutionService.RelaisContentWords(question).ToHashSet(StringComparer.Ordinal);
@@ -243,10 +243,14 @@ internal static class RelaisSearch
         {
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, keys, ct).ConfigureAwait(false))
             {
-                var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
+                // Recognition may inspect the original closure. Only an explicit history request may cite it.
+                var history = !procedure && named?.Contains(document.Seed.Ticket.Id) == true;
+                var view = RelaisTicketView.Read(document, solutions, closures, publicOnly, confirming || history);
                 // The solution that speaks most of the question, then the one that says most.
-                view.Best = view.Solutions.Where(s => s.Documented || named?.Contains(document.Seed.Ticket.Id) == true
-                    && s.Parts.Any(p => RelaisAttribution.RecordedOperation(p.Excerpt) || asksOutcome && RelaisAttribution.RecordedOutcome(p.Excerpt))).OrderBy(s => procedure && RelaisAdministrativeClosure.Only(s))
+                view.Best = view.Solutions.Where(s => s.Documented || s.Citation.IsAdministrativeClosure || named?.Contains(document.Seed.Ticket.Id) == true
+                    && s.Parts.Any(p => RelaisAttribution.RecordedOperation(p.Excerpt) || asksOutcome && RelaisAttribution.RecordedOutcome(p.Excerpt)))
+                    .OrderBy(s => !history && s.Citation.IsAdministrativeClosure)
+                    .ThenBy(s => s.Citation.ResolutionOrigin is not null)
                     .ThenByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
                 if (view.Best is null) continue;
                 var same = SolutionKey(view);

@@ -26,6 +26,13 @@ public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLi
 }
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
 {
+    // Keep the native event for an explicit history lookup. Its GLPI type alone
+    // does not establish a remedy, even when the ticket is marked as solved.
+    [JsonIgnore] internal bool AdministrativeClosure { get; init; }
+    [JsonIgnore] internal bool PublicHistory { get; init; }
+    [JsonIgnore] internal bool HistoryResolution { get; init; }
+    [JsonIgnore] internal bool VerifiedRemedy => IsSolution || HistoryResolution;
+    [JsonIgnore] internal RelaisHistoryConfirmation? Confirmation { get; init; }
     public string Event { get; init; } = "";
     public string Date { get; init; } = "";
     public string Author { get; init; } = "";
@@ -115,10 +122,9 @@ public sealed partial class BrowserService
     public Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct) =>
         ReadRelaisPageAsync(settings, query, cursor, false, ct);
 
-    // Read one full native page for ranking, never serialize a thousand tickets into the prompt.
-    // The operator's explicit next-page command can continue at the raw offset in display-size slices.
-    internal Task<RelaisLivePage> SearchRelaisCandidatesAsync(AppSettings settings, RelaisLiveQuery query, CancellationToken ct) =>
-        ReadRelaisPageAsync(settings, query, null, true, ct);
+    // Read a native page for ranking. Do not serialize a thousand tickets into the prompt.
+    internal Task<RelaisLivePage> SearchRelaisCandidatesAsync(AppSettings settings, RelaisLiveQuery query, CancellationToken ct, string? cursor = null) =>
+        ReadRelaisPageAsync(settings, query, cursor, true, ct);
 
     private async Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct)
     {
@@ -206,7 +212,7 @@ public sealed partial class BrowserService
             searched = true; await LiveGotoAsync(page, url, settings, ct);
             await CheckLiveScopeAsync(page, source, originalScope, ct);
             var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
-            if (next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
+            if (!native && next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
             {
                 // A native page may contain e.g. 30 rows while a Relais answer shows 25.
                 // Complete the second slice with one additional native page, without skipping IDs.
@@ -366,7 +372,7 @@ public sealed partial class BrowserService
         catch (PlaywrightException) { return false; }
     }
 
-    private static string Dispute(string kind, string text, string info)
+    internal static string Dispute(string kind, string text, string info)
     {
         if (kind is not ("Solution" or "Suivi" or "Validation" or "Événement" or "Tâche")) return "";
         // The text of a solution can itself describe the original fault. Use its explicit
@@ -376,6 +382,8 @@ public sealed partial class BrowserService
             normalized = DashboardService.Normalize(info);
         if (Regex.IsMatch(normalized, @"\b(?:(?:ticket |incident )(?:reouvert|rouvert)|reouverture|reouvrir le ticket|rouvrir le ticket|reopened)\b"))
             return "Réouverture signalée";
+        if (Regex.IsMatch(normalized, @"\b(?:(?:probleme|incident|panne|dysfonctionnement|erreur|blocage) (?:est )?(?:(?:toujours|encore|a nouveau|de nouveau) )?(?:present\w*|la|revenu\w*|d actualite|persiste\w*|subsiste\w*|reappar\w*|perdure\w*)|toujours (?:ko|hs|impossible|la meme panne)|(?:ca|cela) (?:ne )?(?:va|marche|fonctionne) (?:toujours )?pas|(?:test|connexion|acces) (?:toujours )?ko)\b"))
+            return "Panne toujours signalée";
         if (Regex.IsMatch(normalized, @"\b(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution|(?:probleme|incident) (?:non resolu|persiste|revient)|(?:toujours|encore) (?:en panne|bloque|la meme erreur)|(?:ne )?(?:fonctionne|marche) (?:toujours )?(?:pas|plus)|aucune amelioration|recidive|rechute|non corrige|echec du correctif|not resolved|still fails)\b")
             || kind == "Solution" && Regex.IsMatch(DashboardService.Normalize(info), @"\b(?:refusee?|rejetee?|rejected|refused)\b"))
             return "Résolution contestée";
@@ -460,13 +468,19 @@ public sealed partial class BrowserService
                         case "environnement": case "version": case "systeme d exploitation": environment = row[1]; break;
                     }
                 }
-                var item = new RelaisLiveEvidence(solution ? "Solution" : section.Name,
-                    text[..Math.Min(text.Length, RelaisEvidenceCharacters)], solution,
-                    solution && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
+                // Classify the entire body before clipping it for display.
+                var administrative = solution && RelaisAdministrativeClosure.Only(body);
+                var remedy = solution && !administrative;
+                var item = new RelaisLiveEvidence(administrative ? "Clôture administrative" : solution ? "Solution" : section.Name,
+                    text[..Math.Min(text.Length, RelaisEvidenceCharacters)], remedy,
+                    remedy && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
                 {
+                    AdministrativeClosure = administrative,
+                    PublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
+                        && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row),
                     Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = Get("Visibilité"),
                     Body = body[..Math.Min(body.Length, RelaisEvidenceCharacters)],
-                    Reserve = Dispute(kind, body, Get("Informations"))
+                    Reserve = administrative ? "" : Dispute(kind, body, Get("Informations"))
                 };
                 if (kind.Length > 0) timeline.Add(item);
                 else if (evidence.Count < 40) evidence.Add(item);
@@ -498,14 +512,19 @@ public sealed partial class BrowserService
                     Label = "Solution contestée · " + reason, Reserve = reason, IsSolution = false, PublicSolution = false
                 };
             }
-            // Prefer a new uncontested solution. An invalidated one remains labelled for inspection.
-            var ordered = timeline.OrderByDescending(e => e.IsSolution).ThenByDescending(e => e.Event == "Solution")
+            // Evaluate the complete timeline, including objections outside the displayed excerpts.
+            if (!partial && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6)
+                IdentifyHistoryResolutions(timeline);
+            var ordered = timeline.OrderByDescending(e => e.IsSolution).ThenByDescending(e => e.HistoryResolution)
+                .ThenByDescending(e => e.Event == "Solution")
                 .ThenByDescending(e => e.Reserve.Length > 0).ThenByDescending(e => TicketReadingService.TryDate(e.Date, out var d) ? d : DateTime.MinValue);
             evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
-            var reserve = timeline.Any(e => e.IsSolution) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
-            RelaisTurnFacts.Current?.Read(id, evidence.Any(item => item.IsSolution && item.Reserve.Length == 0));
-            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = evidence.Any(item => item.IsSolution) });
+            var reserve = timeline.Any(e => e.VerifiedRemedy) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
+            var solutionRead = evidence.Any(item => item.VerifiedRemedy && item.Reserve.Length == 0);
+            var administrativeOnly = !solutionRead && timeline.Any(item => item.AdministrativeClosure);
+            RelaisTurnFacts.Current?.Read(id, solutionRead, administrativeOnly, evidence.Any(item => item.HistoryResolution));
+            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = solutionRead, clotureAdministrative = administrativeOnly });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow)
             { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve,
                 Hit = hit, StableScope = stable, Document = read, Reused = reused };

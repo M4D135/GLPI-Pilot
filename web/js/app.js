@@ -1,4 +1,5 @@
 import {api} from './bridge.js';
+import {ticketScope,hasGlpiScope,ticketFigures,watchTicketTotal,readTicketTotal,countingTickets} from './ticket-total.js';
 import {el,button,icon,badge,empty,showError,extractionStatus,confirm} from './ui.js';
 import {pages as foundation} from './pages/foundation.js';
 import {pages as records} from './pages/records.js';
@@ -179,33 +180,40 @@ async function selectDataSource(mode){
   await navigate('settings',{section:'demo'});
  }
 }
-const receptionBar=el('span',{class:'reception-summary',hidden:true,style:{whiteSpace:'nowrap',fontSize:'11px',overflow:'hidden',textOverflow:'ellipsis'}});
-let receptionTimer, receptionGeneration=0,receptionKey='';
+const receptionBar=el('span',{class:'reception-summary',hidden:true,style:{minWidth:'0',maxWidth:'57%',whiteSpace:'nowrap',fontSize:'11px',overflow:'hidden',textOverflow:'ellipsis'}});
+let receptionTimer, receptionGeneration=0,receptionKey='',stopReception;
 function updateReception(refresh=false){
  const s=state.session;
- const key=JSON.stringify([s.revision,s.loaded,s.date,s.rows,s.quality?.sourceRows,state.settings?.maxRows,conversationOnly()]);
+ const key=JSON.stringify([ticketScope(state),s.rows,s.quality?.sourceRows,state.settings?.maxRows]);
  if(!refresh&&key===receptionKey)return;
  receptionKey=key;
  const generation=++receptionGeneration;
- clearTimeout(receptionTimer);
- receptionBar.hidden=!s?.loaded||conversationOnly();
- if(receptionBar.hidden)return;
+ clearTimeout(receptionTimer);stopReception?.();
+ if(refresh)void readTicketTotal(api,state);
+ const glpi=hasGlpiScope(state);
  const number=n=>Number.isSafeInteger(n)?n.toLocaleString('fr-FR'):'—';
  const received=s.quality?.sourceRows, limited=received>s.rows&&s.rows===state.settings?.maxRows;
- function paint(data={}){
+ let data={},value;
+ function paint(){
   if(generation!==receptionGeneration)return;
-  const lines=(s.quality?.receptionComplete?'Réception complète · ':'')+number(received)+' reçues · '+number(s.rows)+' chargées'+(limited?' (limite '+number(s.rows)+')':'');
-  receptionBar.textContent='Tableau · '+number(s.rows)+' lignes · Index local · '+number(data.indexedSolutions)+' solutions · Recherche GLPI indépendante';
-  receptionBar.title='Le nombre de lignes du tableau ne limite pas la recherche directe de l’Assistant dans GLPI. '+lines+'. '+(data.startedAt?'Dernier passage de la bibliothèque du '+new Date(data.startedAt).toLocaleString('fr-FR')+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées dans '+number(data.withIndexedSolution)+' fiches confirmées.':'Le tiret signale une mesure non documentée dans ce contexte.');
+  const {total,date,table,titles}=ticketFigures(s,value);
+  const lines=s.loaded?(s.quality?.receptionComplete?'Réception complète · ':'')+number(received)+' reçues · '+number(s.rows)+' chargées'+(limited?' (limite '+number(s.rows)+')':''):'';
+  const solutions=Number.isSafeInteger(data.indexedSolutions)?number(data.indexedSolutions)+(data.indexedSolutions===1?' solution locale':' solutions locales'):'';
+  receptionBar.textContent=[glpi?total:'',s.cachedSource?'Cache local':'',table,solutions].filter(Boolean).join(' · ');
+  receptionBar.hidden=conversationOnly()||!receptionBar.textContent;
+  receptionBar.title=[glpi?total+' hors corbeille dans les entités autorisées':'',date,titles,table,lines,
+   glpi?'Les filtres du tableau ne limitent pas la recherche directe de l’Assistant dans GLPI.':'',
+   data.startedAt?'Collecte locale du '+new Date(data.startedAt).toLocaleString('fr-FR')+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées dans '+number(data.withIndexedSolution)+' fiches confirmées.':''].filter(Boolean).join(' · ');
+  receptionBar.setAttribute('aria-label',receptionBar.title);
  }
- paint();
- if(!s.demo&&!s.testMode&&!s.historical&&!s.cachedSource&&!s.fileSource&&state.capabilities?.includes('library.collection.reception'))
-  receptionTimer=setTimeout(async()=>{try{const result=await api.call('library.collection.reception',{revision:s.revision});if(result.revision===s.revision)paint(result);}catch{/* A missing library does not affect receipt of the source list. */}},300);
+ stopReception=watchTicketTotal(api,state,receipt=>{value=receipt.value;paint();});
+ if(s.loaded&&glpi&&!s.cachedSource&&state.capabilities?.includes('library.collection.reception'))
+  receptionTimer=setTimeout(async()=>{try{const result=await api.call('library.collection.reception',{revision:s.revision});if(result.revision===s.revision){data=result;paint();}}catch{/* A missing library does not affect receipt of the source list. */}},300);
 }
 function sessionChanged(){
  const session=state.session,status=extractionStatus(session);
  const label=session.demo?'Démonstration':session.testMode?'Simulation':session.cachedSource?'Cache local':session.historical?'Archive':status.label;
- sourceLabel.textContent=session.loaded?`${label} · ${new Intl.NumberFormat('fr-FR').format(session.rows)} lignes`:'Aucun relevé';
+ sourceLabel.textContent=session.loaded?label+' · '+ticketFigures(session).table:'Aucun relevé';
  sourceLabel.title=sourceLabel.textContent;sourceLabel.className=`badge source-status ${session.demo?'warning':session.loaded?status.tone:''}`;
  if(sourceSelector){
   const mode=sourceMode(session);
@@ -429,11 +437,11 @@ async function start(){
  else collectOnStartup();
  }catch(error){root.className='';root.replaceChildren(el('main',{class:'workspace'},empty('L’interface n’a pas pu démarrer','Le diagnostic de démarrage est disponible dans le dossier de données de GLPI-AIPilot.'),el('p',{class:'notice danger',text:error.message})));}
 }
-api.on('settings.changed',data=>{state.settings=data.settings;applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
+api.on('settings.changed',data=>{state.settings=data.settings;if(statusLabel)updateReception();applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
 api.on('operation.state',data=>{
- if(!cancel||data.operation==='library.collection.reception')return;
+ if(!cancel||data.operation==='library.collection.reception'||(data.busy&&data.operation==='library.tickets.total'&&!countingTickets()))return;
  const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel','library.collection.reception'];
  const busy=data.busy&&!background.includes(data.operation);
  cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);
@@ -443,6 +451,8 @@ api.on('operation.state',data=>{
  else sessionChanged();
 });
 api.on('library.changed',()=>{if(statusLabel&&!conversationOnly())updateReception(true);});
+api.on('library.index.progress',event=>{if(statusLabel&&!countingTickets()&&['completed','attention'].includes(event?.state))updateReception(true);});
+api.on('relais.scope.changed',()=>{if(statusLabel)updateReception(true);});
 api.on('operation.progress',data=>{
  if(!statusLabel)return;
  statusLabel.textContent=data.message||`${data.rows||0} lignes collectées`;
