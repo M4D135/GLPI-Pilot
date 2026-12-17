@@ -10,9 +10,16 @@ Le pack comprend WebView2 fixe, Firefox pour Playwright, FFmpeg, le moteur .NET 
 
 ## Traitement des demandes
 
-OpenCode pilote le modèle de conversation en direct et sur la bibliothèque. La recherche d’un incident identifié prépare les extraits GLPI dans les mêmes outils que ceux du modèle. En cas d’échec, les lectures vérifiées restent disponibles. Aucun second moteur de rédaction ne reprend la question en dehors d’OpenCode. Pour une liste, un aperçu ou une consultation limitée aux documents, OpenCode peut indiquer par où commencer sans pouvoir modifier les résultats ou déclencher une action.
+Le modèle de conversation passe par OpenCode. Pour chaque question, l’assistant vérifie que KBZA est prêt, que le rappel a abouti, que BGE a préparé la question et que le reclasseur est disponible. Un rappel réussi peut être vide. Sans passage à classer, aucun score n’est fabriqué.
 
-L’assistant prépare le vecteur BGE de la question, consulte KBZA selon les choix de confidentialité et classe les passages disponibles. Un passage unique peut être évalué. Sans candidat, aucun score n’est fabriqué. Une recherche limitée aux documents reste séparée des tickets et de la mémoire. Le détail de la réponse signale les usages et les éventuels échecs.
+Si la mémoire est exclue, notamment lors d’une recherche limitée aux documents, ou si un prérequis manque, les recherches et les extraits vérifiables restent accessibles sans rédaction par le modèle. Le détail de la réponse précise les étapes réellement effectuées. Les réglages de rappel, de conservation et d’apprentissage restent distincts.
+
+## Piloter l’application et travailler sur une copie
+
+- Dans **Assistant › Piloter**, décrivez la vue recherchée. Relisez la proposition puis confirmez pour ouvrir une page accessible à votre profil. Les opérations sur les tickets conservent leurs contrôles et leurs confirmations. Le modèle ne dispose ni d’un terminal ni du contrôle général de Windows.
+- Dans **Assistant › Fichiers et Web**, ouvrez une copie locale ou collez du texte. Vous pouvez préparer un brouillon avec OpenCode, masquer des colonnes et produire un nouveau fichier. Les formats proposés comprennent XLSX, CSV, TSV, DOCX, PDF, Markdown et texte. Les conversions privilégient le contenu et peuvent perdre la présentation. Pour un classeur, seule la première feuille visible est lue.
+- Vérifiez l’aperçu puis utilisez **Enregistrer une copie**. L’aperçu est limité à cinq lignes et vingt colonnes. Contrôlez le fichier entier avant de le transmettre. Le masquage automatique peut laisser des identifiants, des noms et des données personnelles en texte libre.
+- Pour rechercher sur le Web, saisissez séparément une requête publique sans donnée interne. Après confirmation, les termes sont envoyés à Microsoft Learn et Wikipédia. L’ouverture d’une recherche dans le navigateur est une action distincte. Un résultat public ne prouve pas qu’une solution a fonctionné sur votre installation.
 
 ## Préparer un MasterPack avec les modèles
 
@@ -27,13 +34,13 @@ L’export vérifie les empreintes des fichiers de l’inventaire et des poids p
 
 ## Faire entrer l’historique dans la recherche
 
-Dans **Données › Tous les tickets GLPI**, commencez par **Indexer et rechercher les titres** puis **Indexer tous les titres**. Ce passage lit les pages de la liste complète autorisée, hors corbeille. Il enregistre les titres et leurs métadonnées. L’indicateur de progression permet de distinguer les pages acquises, les titres et les vecteurs BGE. Si le passage est interrompu, utilisez la reprise du même périmètre.
+Dans **Données › Tous les tickets GLPI**, commencez par **Indexer et rechercher les titres** puis **Indexer tous les titres**. Ce passage lit les pages de la liste complète autorisée, tous statuts hors corbeille, y compris les tickets résolus et clos. À raison de 1 000 tickets par page, 181 326 tickets occupent 182 pages, dont 326 lignes sur la dernière. Le total est fourni par GLPI et peut évoluer. Il enregistre les titres et leurs métadonnées. L’indicateur de progression permet de distinguer les pages acquises, les titres et les vecteurs BGE. Si le passage est interrompu, utilisez la reprise du même périmètre.
 
 Pour les descriptions et les solutions, utilisez **Préparer la collecte pour Relais** et vérifiez que le périmètre choisi est l’historique complet. Pour une première collecte longue, examinez le mode **Grand volume** et le budget de temps avant de confirmer. Laissez se terminer l’indexation des titres avant de lancer une autre collecte. La lecture des fiches s’effectue par lots et peut nécessiter plusieurs passages. Un titre indexé ne suffit pas pour confirmer une solution.
 
 **Actualiser tout l’historique** charge le tableau d’analyse. L’actualisation de la recherche affichée, qui peut ne contenir que les tickets actifs, reste indépendante.
 
-La recherche technique cible GLPI par mots ou par numéro. Elle peut classer jusqu’à 1 000 titres par page native et compléter sa sélection avec l’index local des titres. Les lignes présentées par le chat restent limitées pour la lecture. Le nombre de résultats du serveur ne signifie pas que toutes les fiches ont été lues. L’assistant vérifie les passages retenus dans le contexte de la session en direct. Les restrictions du profil Utilisateur restent en vigueur.
+La recherche technique cible GLPI par mots ou par numéro. Pour retrouver une solution, elle rapproche le produit, le symptôme et les codes d’erreur. Parmi les précédents pertinents, elle privilégie les tickets résolus ou clos avec une solution vérifiée. Le statut seul ne prouve pas que le problème a été corrigé. Elle peut classer jusqu’à 1 000 titres par page native et compléter sa sélection avec l’index local des titres. Les lignes présentées par le chat restent limitées pour la lecture. Le nombre de résultats du serveur ne signifie pas que toutes les fiches ont été lues. L’assistant vérifie les passages retenus dans le contexte de la session en direct. Les restrictions du profil Utilisateur restent en vigueur.
 
 ## Assistant
 

@@ -22,6 +22,9 @@ public sealed partial class PilotApplication
             ["kbza"] = new("skipped", "KBZA n’a pas été sollicité pour cette question.")
         };
         private bool closed;
+        // These are per-turn receipts, never inferred from installation badges or persisted history.
+        internal bool QuestionEmbedded { get; set; }
+        internal bool KbzaConfirmed { get; set; }
         internal RelaisMeaningRun Meaning { get; } = new();
         internal RelaisRankRun Rank { get; } = new();
         internal IReadOnlyDictionary<string, RelaisComponent> Snapshot { get { lock (gate) return new Dictionary<string, RelaisComponent>(components); } }

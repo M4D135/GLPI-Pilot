@@ -4,7 +4,7 @@ import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisCudaCard } from './relais-cuda-settings.js';
 import { relaisGraphicsCard } from './relais-graphics-settings.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
-import { assistantComponents, selectedAssistantModel } from './relais-components.js';
+import { assistantComponents, assistantRequirements, selectedAssistantModel } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
 import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls } from './relais-generation.js';
@@ -100,7 +100,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     el('p', { class: 'help', text: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF. Le MasterPack rassemble les modèles déjà installés et les nouveaux téléchargements dans le dossier models, à côté de GLPI-Pilot.exe.' }),
     toolbar(importPack, master, stopTransfer), transferStatus);
   const modelCard = mark(card('Assistant local',
-    el('p', { class: 'help', text: 'OpenCode pilote le modèle local. KBZA consulte la mémoire autorisée, BGE prépare la recherche par le sens et le reclasseur trie les sources disponibles. Chaque réponse indique ce que les moteurs ont réellement fait.' }),
+    el('p', { class: 'help', text: assistantRequirements }),
     components.node, modelSummary, modelNotice, modelCatalogue), 'assistant-model');
   const meaningCard = mark(card('BGE · Recherche par le sens',
     el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets ou documents emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les passages prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
@@ -161,7 +161,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const chatContexts = relaisChatContextCard({ api, signal });
 
   // ----- Memory -----
-  const memory = assistantMemoryPanel({ api, signal });
+  const memory = assistantMemoryPanel({ api, signal, onChange: drawComponents });
   const memoryCard = mark(card('Mémoire', memory.element), 'assistant-memory');
   // ----- The model's tool orchestrator, beside semantic retrieval -----
   const harness = relaisHarnessCard({ api, signal, onChange: value => { harnessStatus = value; drawComponents(); } });
@@ -190,7 +190,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const isRanking = id => !!id && id === status?.ranking?.id;
   const isComponent = id => isMeaning(id) || isRanking(id);
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
-  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus }); }
+  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus, recall: readPreference('memory') === 'on' }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
     drawHardware(); rowNotices.clear();
@@ -396,7 +396,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     if (await reread() && revision === installRevision) notice(model.name + ' sert aux prochaines questions.', model.id);
   }
   async function removeRanking(model) {
-    if (!await confirm('Retirer le reclasseur ?', 'Les poids du reclasseur sont supprimés de ce poste. Les souvenirs de conversation restent conservés et retrouvent leur ordre habituel.', 'Retirer')) return;
+    if (!await confirm('Retirer le reclasseur ?', 'La recherche continuera sans modèle tant que le reclasseur sera absent. Les souvenirs de conversation restent conservés.', 'Retirer')) return;
     const revision = ++installRevision;
     try {
       await call('relais.agent.remove', { modelId: model.id, confirmed: true });
@@ -457,6 +457,12 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
 
   // Loaded once, when the section is first shown. A failure stays readable in the model card.
   const cuda = relaisCudaCard({ api, signal });
+  let kbzaRead = 0;
+  async function refreshKbza() {
+    const current = ++kbzaRead;
+    const value = await call('relais.kbza.status', { source: 'cache', installation: installation.value || '', rerank: true }).catch(() => ({ unreadable: true }));
+    if (!signal.aborted && current === kbzaRead) { kbzaStatus = value; drawComponents(); }
+  }
   const graphics = relaisGraphicsCard({ api, signal });
   function load() {
     loading ??= (async () => {
@@ -478,9 +484,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       documents.node.hidden = !documentsAllowed();
       if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
-      void call('relais.kbza.status', { source: 'cache', installation: installation.value || '', rerank: true }).then(value => {
-        if (!signal.aborted) { kbzaStatus = value; drawComponents(); }
-      }).catch(() => { if (!signal.aborted) { kbzaStatus = { unreadable: true }; drawComponents(); } });
+      offs.push(api.on('relais.kbza.ready', () => { void refreshKbza(); void memory.refreshKbza(); }));
+      void refreshKbza();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         generation: readGenerationPreference,
         applyProfile(next) {

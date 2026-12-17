@@ -1,10 +1,12 @@
 import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
+import { openPilot, pilotIntent } from './relais-pilot.js';
+import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
-import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
+import { assistantComponents, assistantRequirements, replyComponents, selectedAssistantModel } from './relais-components.js';
 import { openRelaisDocuments, openRelaisDocument, recordGuideUse, clearGuideUsage } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard, guardResumption, branchMessage } from './relais-conversations.js';
 import { relaisJournal } from './relais-journal.js';
@@ -24,7 +26,7 @@ const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors 
 // shows it unchanged; a profile change reloads the interface and so starts a new one.
 const chat = {
   // The last exchange over the kept tickets, as the host gave it: it goes back with the next question, and nothing else keeps it.
-  thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null,
+  thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', livePermissions: null, liveRevision: null, liveUsed: 0, asked: [], exchange: null,
   pending: null, preview: null, draft: null, incident: null, sending: false, readOnly: false, title: '', scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
@@ -90,7 +92,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext({ keepHistory = false } = {}) {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.incident = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
+  chat.liveId = ''; chat.livePermissions = null; chat.liveRevision = null; chat.incident = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
   chat.resumedSubject = ''; chat.branchRefs = null; chat.isolated = false;
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   proofReturn = null; chat.scope.abort(); chat.scope = new AbortController();
@@ -158,7 +160,8 @@ function newConversation() {
 }
 function switchSource(source, { note = true } = {}) {
   if (source === chat.source || chat.pending || chat.sending) return;
-  chat.source = source; resetContext();
+  chat.source = source; resetContext(); env.kbza = null;
+  if (!env.user) void env.page?.refreshComponents();
   if (note && chat.thread.childElementCount) append(el('p', { class: 'assistant-divider', text: 'Source : '
     + (source === 'cache' && hasDocuments() ? 'Tickets et documents hors connexion' : SOURCE_LABELS[source]) + '. Les questions suivantes repartent de zéro.' }));
   env.page?.paint();
@@ -177,7 +180,7 @@ function freshLiveContext() {
   const reason = revision !== chat.liveRevision ? 'Le relevé GLPI a changé : la conversation en direct repart de zéro.'
     : Date.now() - chat.liveUsed > LIVE_IDLE ? 'Plus de 20 minutes sans question : la conversation en direct repart de zéro.' : '';
   if (!reason) return;
-  invalidatePreview(); retireDraft(); chat.liveId = ''; chat.liveRevision = null; chat.incident = null;
+  invalidatePreview(); retireDraft(); chat.liveId = ''; chat.livePermissions = null; chat.liveRevision = null; chat.incident = null;
   append(el('p', { class: 'assistant-divider', text: reason }));
 }
 
@@ -208,7 +211,7 @@ function send(question, options = {}) {
   const text = String(question ?? '').trim();
   if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
   if (text.length > LIMITS[chat.source]) { env.page.hint(`La question dépasse ${formatNumber(LIMITS[chat.source])} caractères.`); return false; }
-  if (!env.user && chat.liveId && chat.source === 'live' && /^(?:continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
+  if (!env.user && chat.liveId && chat.source === 'live' && /^(?:suite|continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
     options = { ...options, continuing: true, resumeAccepted: true };
   if (!env.user && !options.only && !options.branch) {
     const restriction = writtenSource(text);
@@ -248,11 +251,23 @@ async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
   // The host names each step; the text then grows above it.
   const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
-  const noRecall = !!(request.only || request.withoutMemory || request.branch || request.continuing);
-  const components = replyComponents({ privateTurn: noRecall && !(request.branch && keepsHistory()) || !remembers() && !keepsHistory() });
-  const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches },
-    el('summary', { text: 'Traitement de la demande' }), components.node);
-  const componentNodes = (pending = false) => pending || !components.node.hidden ? [technical] : [];
+  // A retry or a continuation may narrow the permissions of the original request, never widen them.
+  const isolated = !!(request.only || request.withoutMemory || request.branch);
+  const prior = request.permissions || (request.continuing ? chat.livePermissions || { recall: false, history: false } : {});
+  const recall = !isolated && prior.recall !== false && remembers();
+  const history = (!isolated || !!request.branch) && !request.omitMemory && prior.history !== false && keepsHistory();
+  const learn = !isolated && history && prior.learn !== false && learns();
+  request.permissions = { recall, history, learn };
+  const preparing = recall && env.kbza?.state === 'preparing';
+  if (!recall) step.textContent = 'Recherche sans modèle · rappel KBZA désactivé';
+  else if (preparing) step.textContent = 'En attente de la préparation de KBZA…';
+  const components = replyComponents({ privateTurn: !recall && !history, recall, preparing });
+  const summary = el('summary', { text: 'Traitement de la demande' });
+  const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches }, summary, components.node);
+  const componentNodes = (pending = false) => {
+    if (!pending && components.searchOnly()) { summary.textContent = 'Recherche sans modèle'; technical.dataset.searchOnly = 'true'; technical.open = true; }
+    return pending || !components.node.hidden ? [technical] : [];
+  };
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
   const progress = el('p', { class: 'assistant-progress' },
     el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock);
@@ -277,18 +292,20 @@ async function run(request, reply) {
   const { api, state } = env, signal = controller.signal;
   const estimate = !env.user && request.source === 'live' && !request.only ? turnEstimate(env.agent) : '';
   if (estimate) reply.bubble.append(el('small', { class: 'assistant-estimate', text: estimate }));
-  chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(),
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, recall, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
   activity('Recherche en cours');
   const unwatch = watchQuestion(api, chat.pending);
   env.page?.paint();
   // A message taken for a word to the memory may be asked as it is.
   const plain = { ...(request.plain ? { plain: true } : {}), ...(request.search ? { search: true } : {}) }, ask = () => send(request.text, { display: request.display, plain: true });
-  const scopeOptions = noRecall ? { memory: false, learn: false, history: !!request.branch && keepsHistory(), plain: true,
+  const scopeOptions = {
+    ...assistantEngines(recall), history, learn,
+    ...(isolated || request.omitMemory || request.continuing ? { plain: true } : {}),
     ...(request.branch ? { branchRefs: chat.branchRefs } : {}),
-    ...(request.only || request.continuing ? { documents: false, sheets: false } : {}) } : request.omitMemory ? {
-      omitMemory: request.omitMemory, history: false, learn: false, plain: true
-    } : {};
+    ...(request.only || request.continuing ? { documents: false, sheets: false } : {}),
+    ...(request.omitMemory ? { omitMemory: request.omitMemory } : {})
+  };
   try {
     if (!env.user && request.only === 'documents') {
       const result = await api.call('relais.documents.query', { question: request.text }, { signal });
@@ -296,7 +313,7 @@ async function run(request, reply) {
       recordGuideUse({ sources: result.sources.map(document => ({ document })) }, request.text);
       const cards = result.sources.map((item, i) => documentCard(item, i + 1));
       reply.bubble.replaceChildren(el('p', { class: 'assistant-answer', text: cards.length
-        ? 'Documents de ce poste uniquement · extraits correspondants' : 'Aucun extrait correspondant dans les documents de ce poste.' }));
+        ? 'Documents de ce poste · extraits trouvés sans modèle' : 'Recherche sans modèle. Aucun extrait correspondant dans les documents de ce poste.' }));
       if (cards.length) {
         reply.bubble.append(sourcesBlock(cards));
         const check = compareEvidence({ sources: result.sources.map(document => ({ document })) }, request.text, { cards, refChip, control });
@@ -306,8 +323,8 @@ async function run(request, reply) {
     }
     if (request.source === 'cache') {
       let result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
-        thread: chat.exchange, ...assistantEngines, sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference(), ...scopeOptions }, { signal });
+        thread: chat.exchange, sheets: readPreference('sheets') === 'on', broad: !!request.broad,
+        documents: documentsEnabled(), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference(), ...scopeOptions }, { signal });
       if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
       // What speaks to the memory is neither a question nor a part of the exchange.
       components.finish(result.components);
@@ -341,17 +358,18 @@ async function run(request, reply) {
         ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
-      let action = env.user || noRecall || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
-        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
+      let action = env.user || isolated || request.continuing || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: recall, ...plain }, { signal });
       signal.throwIfAborted();
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), ...assistantEngines, ...readGenerationPreference(), ...plain, ...scopeOptions, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, sheets: readPreference('sheets') === 'on', documents: documentsEnabled(), ...readGenerationPreference(), ...plain, ...scopeOptions, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
         components.finish(answer.components);
         if (answer.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(answer, place('live'), ask)); return; }
+        chat.livePermissions = { ...request.permissions, recall: recall && !request.omitMemory };
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
@@ -388,7 +406,7 @@ async function run(request, reply) {
     env.page?.paint(); env.page?.settle(reply.node);
     if (!env.user) void env.page?.refreshComponents();
     env.page?.refreshAfterReturn?.();
-    if (!signal.aborted && (!noRecall || request.branch) && keepsHistory()) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
+    if (!signal.aborted && history) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
   }
 }
 // A provisional total and partially generated prose are never offered for retention.
@@ -964,7 +982,7 @@ export async function renderRelais(ctx) {
   }
   if (signal.aborted) return;
   Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, documents, contextStatus, installations: library?.installations || [] });
-  if (!returning) adoptSources();
+  if (!returning) { env.kbza = null; adoptSources(); }
   const documentSources = value => [documentsEnabled(), ...(value?.documents || []).filter(item => item.enabled).map(item => item.id).sort()].join('|');
   let documentSourceKey = documentSources(documents);
   function acceptDocuments(value) {
@@ -977,11 +995,30 @@ export async function renderRelais(ctx) {
   const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
     text: source === 'live' ? 'GLPI en direct' : 'Hors connexion', onClick: () => { switchSource(source); input.focus(); } }));
   const dot = el('span', { class: 'assistant-dot', 'aria-hidden': 'true' }), stateText = el('span');
+  const filesAllowed = !user && !isSimulation(state.session) && ['tech', 'admin'].includes(state.session?.profile?.active || agent?.profile?.active);
+  function openWorkshop(section = 'files', fromChat = false) {
+    if (!filesAllowed || chat.pending || chat.sending || signal.aborted) return;
+    const latest = chat.thread.lastElementChild;
+    const answer = latest?.matches('.assistant-msg.is-assistant:not(.is-error)')
+      ? [...latest.querySelectorAll('.assistant-bubble > :is(.assistant-written,.assistant-answer,.assistant-lead,.assistant-quote,.assistant-points)')]
+        .map(part => part.innerText.trim()).filter(Boolean).join('\n\n') : '';
+    openRelaisFiles({ api, signal, scope: chat.scope.signal, session: state.session, section, fromChat,
+      lastAnswer: answer, recall: remembers() && !oneShot?.value });
+  }
+  function pilot(initial = '') {
+    if (!filesAllowed || chat.pending || chat.sending || signal.aborted) return;
+    const restricted = !!oneShot?.value;
+    openPilot({ ctx, scope: chat.scope.signal, remembers: () => !restricted && remembers(), initial });
+  }
+  const pilotButton = filesAllowed && ctx.navigate && ctx.pages?.length ? button('Piloter', () => pilot(), {
+    icon: 'panel', title: 'Demander une vue de GLPI-AIPilot et confirmer son ouverture' }) : null;
+  const workshop = filesAllowed ? button('Fichiers et Web', () => openWorkshop(), { icon: 'folder',
+    title: 'Préparer une copie, masquer des colonnes, rédiger un fichier ou effectuer une recherche publique' }) : null;
   const fresh = el('button', { type: 'button', class: 'button', onClick: newConversation }, icon('plus'), el('span', { text: 'Nouvelle conversation' }));
   const bar = el('div', { class: 'assistant-bar' },
     el('strong', { text: contextStatus?.active?.name || (user ? 'Assistance utilisateurs' : 'Chat technique') }),
     user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
-    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), fresh);
+    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, fresh);
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
   let generationRead = 0;
@@ -1001,16 +1038,16 @@ export async function renderRelais(ctx) {
   const useMemory = el('input', { type: 'checkbox', checked: remembers() });
   const learnMemory = el('input', { type: 'checkbox', checked: learns() });
   const keepHistory = el('input', { type: 'checkbox', checked: keepsHistory() });
-  useMemory.addEventListener('change', () => savePreference('memory', useMemory.checked ? 'on' : 'off'));
+  useMemory.addEventListener('change', () => { savePreference('memory', useMemory.checked ? 'on' : 'off'); paint(); });
   learnMemory.addEventListener('change', () => savePreference('learning', learnMemory.checked ? 'on' : 'off'));
   keepHistory.addEventListener('change', () => { savePreference('history', keepHistory.checked ? 'on' : 'off'); paint(); });
   const preferences = el('details', { class: 'assistant-conversation-preferences' },
     el('summary', { text: 'Modèle, réflexion et mémoire' }),
-    el('p', { class: 'help', text: user ? 'Votre chat utilise le modèle installé et autorisé sur ce poste.'
+    el('p', { class: 'help', text: user ? 'Le modèle disponible dépend de la configuration de ce poste.'
       : 'Modèle sélectionné : ' + (selectedAssistantModel(agent)?.name || 'aucun modèle installé') + '. Le catalogue se trouve dans Réglages › Assistant.' }),
-    el('p', { class: 'help', text: 'OpenCode pilote le modèle local. BGE prépare la question et le reclasseur trie les sources disponibles. KBZA respecte vos choix de mémoire et de conservation.' }),
+    el('p', { class: 'help', text: assistantRequirements }),
     searchDepth ? el('label', {}, 'Profondeur de recherche ', searchDepth) : null, generation.node,
-    el('label', {}, useMemory, ' Utiliser la mémoire dans cette conversation'),
+    el('label', {}, useMemory, ' Autoriser le rappel KBZA pour l’IA conversationnelle'),
     el('label', {}, keepHistory, ' Conserver mes conversations pour les retrouver et les continuer'),
     el('label', {}, learnMemory, ' Apprendre de mes conversations'),
     el('p', { class: 'help', text: 'Vous pouvez conserver les échanges sans en extraire de nouveaux souvenirs. Si la conservation est désactivée, les nouveaux échanges ne sont pas enregistrés ni appris.' }),
@@ -1027,15 +1064,15 @@ export async function renderRelais(ctx) {
         paint();
       } }), { icon: 'folder' }),
     el('label', { class: 'assistant-document-enabled' }, documentSwitch, 'Chercher dans les documents'), documentState);
-  const oneShot = user ? null : el('select', { 'aria-label': 'Sources pour la prochaine demande', title: 'Une seule demande. Les recherches ciblées repartent sans contexte ni mémorisation.' },
-    ...[['', 'Sources habituelles'], ['tickets', 'Tickets seuls'], ['documents', 'Documents seuls'], ['conversations', 'Chercher dans mes conversations'], ['isolated', 'Sans rappel de mémoire']]
+  const oneShot = user ? null : el('select', { 'aria-label': 'Sources pour la prochaine demande', title: 'Une seule demande. Tickets seuls, documents seuls et recherche sans rappel se font sans modèle ni enregistrement.' },
+    ...[['', 'Sources habituelles'], ['tickets', 'Tickets seuls'], ['documents', 'Documents seuls'], ['conversations', 'Chercher dans mes conversations'], ['isolated', 'Sans rappel ni modèle']]
       .map(([value, text]) => el('option', { value, text })));
   let omit = null;
   if (oneShot) documentScope.append(oneShot);
   function clearOmission() {
     omit = null; oneShot?.querySelector('option[value="omit"]')?.remove();
   }
-  oneShot?.addEventListener('change', clearOmission);
+  oneShot?.addEventListener('change', () => { clearOmission(); paint(); });
   documentSwitch?.addEventListener('change', () => {
     savePreference('documents', documentSwitch.checked ? 'on' : 'off');
     // Sources excluded from a later question must not survive in its conversational context.
@@ -1144,7 +1181,7 @@ export async function renderRelais(ctx) {
     if (compact.matches) {
       if (engines) engines.open = false;
       preferences.open = false; historyPanel.open = false;
-      for (const section of page.querySelectorAll('.assistant-engine-summary')) section.open = false;
+      for (const section of page.querySelectorAll('.assistant-engine-summary')) if (!section.dataset.searchOnly) section.open = false;
     }
   };
   compact.addEventListener('change', fold, { signal }); fold();
@@ -1153,10 +1190,19 @@ export async function renderRelais(ctx) {
   function submit() {
     if (chat.pending || chat.sending) return;
     let mode = oneShot?.value;
+    const intent = filesAllowed && mode !== 'conversations' && workshopIntent(input.value);
+    if (intent) {
+      openWorkshop(intent, true);
+      input.value = ''; fit(); clearOmission(); oneShot.value = ''; paint();
+      return;
+    }
+    if (pilotButton && !mode && pilotIntent(ctx, input.value)) {
+      pilot(input.value.trim()); input.value = ''; fit(); return;
+    }
     if (!user && !mode) mode = writtenSource(input.value);
     if (mode === 'conflict') { hintWarning('Choisissez les sources de la demande. Les restrictions indiquées sont incompatibles.'); return; }
     if (mode === 'conversations' && input.value.trim()) {
-      historyPanel.open = true; void history.search(input.value); oneShot.value = ''; return;
+      historyPanel.open = true; void history.search(input.value); oneShot.value = ''; paint(); return;
     }
     if (mode === 'branch' && !chat.branchRefs) { hintWarning('Sélectionnez les hypothèses dans la conversation d’origine.'); return; }
     if (mode === 'omit' && (!omit || omit.id !== chat.id || input.value.trim() !== omit.question)) {
@@ -1174,10 +1220,15 @@ export async function renderRelais(ctx) {
   }
 
   let ticker = 0;
+  const recallEnabled = () => chat.pending?.recall ?? (remembers() && !['tickets', 'documents', 'conversations', 'isolated', 'branch'].includes(oneShot?.value));
+  function paintComponents() {
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, recall: recallEnabled(), source: chat.source });
+  }
   function paint() {
     if (signal.aborted) return;
     const live = chat.source === 'live', available = ready(), busy = !!chat.pending || chat.sending;
-    generation.update({ disabled: busy });
+    const noModel = !recallEnabled();
+    generation.update({ disabled: busy || noModel });
     useMemory.disabled = keepHistory.disabled = busy;
     learnMemory.disabled = busy || !keepHistory.checked;
     learnMemory.checked = learns();
@@ -1190,7 +1241,10 @@ export async function renderRelais(ctx) {
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Conversation et mémoire de ce poste';
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
+    if (noModel) stateText.textContent += ' · Recherche sans modèle';
+    else if (env.kbza?.state === 'preparing') stateText.textContent += ' · En attente de KBZA';
+    else if (env.kbza?.available === false) stateText.textContent += ' · Recherche sans modèle (KBZA indisponible)';
+    paintComponents();
     queue?.show(env, !!chat.pending);
     if (documentSwitch) {
       documentSwitch.checked = documentsEnabled(); documentSwitch.disabled = busy;
@@ -1201,6 +1255,8 @@ export async function renderRelais(ctx) {
           : activeDocuments.length ? plural(activeDocuments.length, 'document activé', 'documents activés') + ' · BGE ' + formatNumber(indexed) + ' / ' + formatNumber(passages) + ' passages'
             : 'Importez vos procédures et tableaux';
     }
+    if (workshop) workshop.disabled = busy;
+    if (pilotButton) pilotButton.disabled = busy;
     fresh.disabled = chat.sending;
     input.maxLength = LIMITS[chat.source] || LIMITS.live;
     input.placeholder = user ? 'Appareil, logiciel, message d’erreur…' : live ? 'Question, numéro de ticket ou modification…' : 'Symptôme, logiciel ou message d’erreur…';
@@ -1227,7 +1283,6 @@ export async function renderRelais(ctx) {
   function paintIntro(available) {
     intro.hidden = chat.thread.childElementCount > 0;
     const live = chat.source === 'live', meaning = env.agent?.meaning;
-    // With a model and without the search by meaning, tickets are found by the words of the question alone: said here only.
     const offered = available && !user && !!meaning && !meaning.installed && !!selectedAssistantModel(env.agent);
     const key = [live, available, offered, hasDocuments(), !!chat.installation].join('|');
     if (intro.hidden || key === introKey) return;
@@ -1243,7 +1298,7 @@ export async function renderRelais(ctx) {
     intro.replaceChildren(...[el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
       available ? el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Exemples de questions' },
         ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null,
-      offered ? el('p', { class: 'assistant-empty-note' }, 'Pour retrouver aussi les tickets écrits avec d’autres mots, ', el('button', { type: 'button', class: 'assistant-link',
+      offered ? el('p', { class: 'assistant-empty-note' }, 'Le modèle a besoin de BGE. Pour l’utiliser, ', el('button', { type: 'button', class: 'assistant-link',
         text: 'ajoutez la recherche par le sens (' + formatNumber(meaning.downloadBytes / 1e9, { maximumFractionDigits: 1 }) + ' Go)',
         onClick: () => env.navigate?.('settings', { section: 'assistant', setting: 'assistant-meaning' }) }), '.') : null].filter(Boolean));
   }
@@ -1309,7 +1364,7 @@ export async function renderRelais(ctx) {
     if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
     env.harness = latest || { unreadable: true };
     env.kbza = kbza;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
+    paint();
   }
   // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
   function settle(node) {
@@ -1338,14 +1393,14 @@ export async function renderRelais(ctx) {
     }
     if (oneShot && mode === 'branch' && !oneShot.querySelector('option[value="branch"]'))
       oneShot.append(el('option', { value: 'branch', text: 'Nouvelle piste · hypothèses choisies' }));
-    if (oneShot) oneShot.value = mode;
+    if (oneShot) { oneShot.value = mode; paint(); }
     fill(text);
   }, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
 
   const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
     if (!event || !env.agent || signal.aborted) return;
     env.agent.vectors = event;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source });
+    paintComponents();
   });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;
@@ -1417,7 +1472,7 @@ export async function renderRelais(ctx) {
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
   if (!user) { void refreshComponents(); void journal.load(); }
-  void Promise.resolve(api.call('relais.warm', { ...assistantEngines, ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  void Promise.resolve(api.call('relais.warm', { ...assistantEngines(), ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
   return leave;
 }
 

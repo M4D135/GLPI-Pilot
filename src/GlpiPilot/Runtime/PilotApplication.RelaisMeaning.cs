@@ -54,7 +54,7 @@ public sealed partial class PilotApplication
                 // The engine that will answer is the one that starts.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
                 if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
-                else WarmRelais();
+                else if (!OpenCodeControlsChat) WarmRelais();
             }
             WakeRelaisIndex();
             return Task.FromResult<object?>(null);
@@ -90,6 +90,7 @@ public sealed partial class PilotApplication
     // The instructions that read a message come first and are always worth finishing: a question needs them. It stops the others.
     private void WarmRelais()
     {
+        if (OpenCodeControlsChat) return;
         var model = RelaisModel();
         if (_disposed || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
         CancellationTokenSource warming;
@@ -141,7 +142,10 @@ public sealed partial class PilotApplication
     {
         ct.ThrowIfCancellationRequested();
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-        if (question.Length == 0 || RelaisMeaningForTurn is not { } meaning) return;
+        if (_relaisExecution.Value is not { } run) return;
+        run.QuestionEmbedded = false;
+        if (string.IsNullOrWhiteSpace(question)) return;
+        var meaning = run.Meaning;
         var revision = Revision;
         var input = RelaisVectors.Cut(question);
         using var quiet = QuietRelais();
@@ -153,18 +157,31 @@ public sealed partial class PilotApplication
             return;
         }
         limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
+        byte[]? vector;
         try
         {
             var talk = new RelaisTalk() { Vectors = RelaisMeaningVectors, Meaning = meaning };
-            var vector = await RelaisAnswer.VectorAsync(talk, input, limit.Token).ConfigureAwait(false);
-            if (vector is not null) meaning.RememberQuestion(input, vector);
+            vector = await RelaisAnswer.VectorAsync(talk, input, limit.Token).ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
         {
+            vector = null;
             meaning.Unavailable("BGE a atteint le délai de préparation de la question.", pending: true);
         }
         ct.ThrowIfCancellationRequested();
-        if (SessionLocked || revision != Revision) throw new InvalidOperationException("La session a changé pendant la préparation de la question.");
+        if (SessionLocked || revision != Revision || !ReferenceEquals(_relaisExecution.Value, run))
+            throw new InvalidOperationException("La session a changé pendant la préparation de la question.");
+        if (vector is null) return;
+        if (vector.Length != 1024 || vector.All(value => value == 0))
+        {
+            meaning.Unavailable("Le vecteur BGE de la question est incomplet ou vide.");
+            return;
+        }
+        // Only this question's validated vector satisfies the generation prerequisite.
+        // Later embeddings of sources or memory cannot set this flag.
+        meaning.RememberQuestion(input, vector);
+        run.QuestionEmbedded = true;
     }
 
     private static Task<T[]> RankRelaisCandidatesAsync<T>(RelaisTalk talk, string question, T[] candidates,

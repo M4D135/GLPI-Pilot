@@ -8,7 +8,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
   const state = el('div', { class: 'row' }), help = el('p', { class: 'help' }), progress = el('div', { class: 'row relais-model-progress' });
   const notice = el('p', { class: 'help assistant-settings-status', role: 'status' }), actions = el('div');
   const node = card('OpenCode · Recherche et lecture',
-    el('p', { class: 'help', text: 'OpenCode pilote le modèle local dans tous les modes de raisonnement, en direct et hors connexion. La conversation indique les recherches et les lectures effectuées ainsi que les éventuels replis.' }),
+    el('p', { class: 'help', text: 'OpenCode est indispensable au modèle local, en direct et hors connexion. Le modèle attend KBZA et son rappel, BGE et le reclasseur. En cas d’indisponibilité, la recherche continue sans modèle.' }),
     state, help, progress, notice, actions);
 
   async function run(name, args, done) {
@@ -27,7 +27,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
     state.replaceChildren(el('strong', { text: status.name }), suspended ? badge('Suspendu', 'warning') : on ? badge(status.engineInstalled && status.modelReady ? 'Prêt pour les questions' : 'Activé, à compléter', status.engineInstalled && status.modelReady ? 'success' : 'warning') : badge(status.installed ? 'Installé, désactivé' : 'Non installé'),
       ...(status.bundled ? [badge('Inclus dans le pack')] : []), ...(status.running ? [badge('Moteur chargé', 'accent')] : []));
     help.textContent = (!status.installed ? ['Archive publiée par son éditeur (' + megabytes(status.downloadBytes) + ', licence MIT). Sa taille et son empreinte SHA-256 sont vérifiées avant l’installation.'] : [
-      suspended ? 'Il a échoué plusieurs fois de suite : il ne sert plus jusqu’à sa relance.' : '',
+      suspended ? 'Après plusieurs échecs, OpenCode est en pause. La prochaine question permet une nouvelle tentative.' : '',
       status.engineInstalled ? '' : 'Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.',
       status.modelReady ? '' : 'Le modèle compatible n’est pas prêt : choisissez et installez un modèle de conversation adapté au poste dans le catalogue.',
       on && !suspended && status.engineInstalled && status.modelReady ? 'Consultez « Traitement de la demande » sous chaque question pour vérifier son utilisation.' : '']).filter(Boolean).join(' ');

@@ -100,6 +100,41 @@ public sealed partial class PilotApplication
         }
         return false;
     }
+    // The Windows bootstrap belongs to the application. Cancelling one question
+    // releases its waiter without cancelling preparation for the other windows.
+    private async Task<bool> WaitForKbzaAsync(string requestId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (SessionLocked) throw new RelaisScopeChangedException("La session est verrouillée.");
+        if (KbzaReadyForUse()) return true;
+        if (KbzaSimulation || !Kbza.Installed) return false;
+        Task? preparation;
+        lock (_kbzaPreparationGate) preparation = _kbzaPreparation;
+        if (preparation is null) return false;
+        if (!preparation.IsCompleted)
+        {
+            const string label = "Préparation du moteur privé KBZA avant la recherche de souvenirs…";
+            ReportRelaisComponent("kbza", "working", label);
+            if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
+        }
+        await preparation.WaitAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // Bootstrap catches failures for the status page. Completion is not proof of readiness.
+        return !KbzaSimulation && Kbza.Installed && Kbza.RuntimeReady;
+    }
+
+    // Run before the turn stopwatch and history window, including on first use.
+    private async Task PrepareKbzaForChatAsync(JsonElement args, CancellationToken ct)
+    {
+        if (!RecallRequested(args) || KbzaSimulation) return;
+        if (SessionLocked) throw new RelaisScopeChangedException("La session est verrouillée.");
+        var revision = Revision;
+        var space = RelaisMemorySpace();
+        await WaitForKbzaAsync(Text(args, "requestId", 80), ct).ConfigureAwait(false);
+        if (SessionLocked || revision != Revision || space != RelaisMemorySpace())
+            throw new RelaisScopeChangedException("La session ou les droits ont changé pendant la préparation de KBZA.");
+    }
+
     private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "",
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Help = null);
     private static KbzaSource KbzaDependency(RelaisConversationSource source) => new(source.Key, "", "", JsonSerializer.Serialize(new {
@@ -127,7 +162,7 @@ public sealed partial class PilotApplication
             if (!Kbza.Installed) return new { installed = false, available = false, state = "not_installed", spaces,
                 message = "Le noyau KBZA complet et son runtime ne sont pas présents dans ce pack.", diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             if (!KbzaReadyForUse()) return new { installed = true, available = false, state = KbzaPreparing ? "preparing" : "runtime_unavailable", spaces,
-                message = KbzaPreparing ? "KBZA prépare automatiquement son moteur privé pour ce compte Windows. Le chat reste utilisable pendant cette préparation."
+                message = KbzaPreparing ? "KBZA prépare son moteur privé pour ce compte Windows. Le modèle attendra la fin de la préparation et la vérification du rappel."
                     : _kbzaPreparationError, diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             try
@@ -211,7 +246,7 @@ public sealed partial class PilotApplication
 
     private RelaisConversationArchive? KbzaArchive(JsonElement args, string where)
     {
-        if (!KbzaReadyForUse() || SessionLocked || !Flag(args, "memory", true) || IsTestMode && RelaisKbzaTest is null) return null;
+        if (!RecallRequested(args) || SessionLocked || !KbzaReadyForUse()) return null;
         var saved = args.Clone();
         var expectedSpace = RelaisMemorySpace();
         var revision = Revision;
@@ -261,8 +296,8 @@ public sealed partial class PilotApplication
     private async Task<RelaisThread?> KbzaHistoryThreadAsync(JsonElement args, bool live, CancellationToken ct)
     {
         var id = Text(args, "historyConversationId", 128);
-        if (id.Length == 0 || !KbzaReadyForUse() || SessionLocked || !Flag(args, "history", true)
-            || IsTestMode && RelaisKbzaTest is null) return null;
+        if (id.Length == 0 || !RecallRequested(args) || !Flag(args, "history", true) ||
+            SessionLocked || !KbzaReadyForUse()) return null;
         var scope = RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner());
         var result = await KbzaCallAsync(scope, "glpi-conversation-window", new { conversation = id }, live,
             new(Text(args, "conversationId", 64), Text(args, "requestId", 80)), ct).ConfigureAwait(false);
@@ -598,13 +633,22 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
         string owner, bool live, RelaisSight sight, CancellationToken ct, bool rerank = false)
     {
-        if (SessionLocked || published != RelaisPublic || owner != RelaisMemoryOwner())
-            throw new RelaisScopeChangedException("L’identité ou les droits ont changé avant le rappel KBZA.");
-        if (IsTestMode && RelaisKbzaTest is null || !KbzaReadyForUse())
+        var execution = _relaisExecution.Value;
+        if (execution is not null) execution.KbzaConfirmed = false;
+        var revision = Revision;
+        void VerifyOwner()
         {
-            ReportRelaisComponent("kbza", "fallback", KbzaPreparing
-                ? "Préparation de KBZA en cours. Aucun souvenir n’a été utilisé pour cette question."
-                : "Le moteur privé KBZA est indisponible pour cette question.");
+            ct.ThrowIfCancellationRequested();
+            if (sight.ScopeChanged || SessionLocked || revision != Revision || published != RelaisPublic || owner != RelaisMemoryOwner())
+                throw new RelaisScopeChangedException("L’identité ou les droits ont changé pendant le rappel KBZA.");
+        }
+        VerifyOwner();
+        // A direct call can also arrive without the chat preflight.
+        var ready = await WaitForKbzaAsync(sight.RequestId, ct).ConfigureAwait(false);
+        VerifyOwner();
+        if (!ready)
+        {
+            ReportRelaisComponent("kbza", "fallback", "Le moteur privé KBZA est indisponible. Recherche sans génération par le modèle.");
             return [];
         }
         var scope = RelaisKbzaScope.Of(installation, published, owner);
@@ -614,7 +658,15 @@ public sealed partial class PilotApplication
         using var recallLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (RelaisTurnFacts.Current is { } facts) recallLimit.CancelAfter(facts.Exploration);
         JsonObject result;
-        try { result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token, rerank: rerank).ConfigureAwait(false); }
+        try
+        {
+            result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token, rerank: rerank).ConfigureAwait(false);
+            // An empty array is a valid answer. A missing or malformed packet is not.
+            if (result["schema"]?.GetValue<string>() != RelaisKbza.Schema || result["sources"] is not JsonArray sources ||
+                sources.Any(item => item is not JsonObject row || string.IsNullOrEmpty(row["id"]?.GetValue<string>()) || row["text"] is null))
+                throw new InvalidDataException("Le rappel KBZA n’a pas été confirmé.");
+            VerifyOwner();
+        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && recallLimit.IsCancellationRequested)
         {
             ReportRelaisComponent("kbza", "fallback", "Le temps de recherche est écoulé. Aucun souvenir non vérifié n’a été utilisé.");
@@ -710,12 +762,14 @@ public sealed partial class PilotApplication
                 Match = string.Join(" · ", members.Select(item => item.Note.Match).Where(s => s.Length > 0).Distinct())
             });
         }
+        VerifyOwner();
         ReportRelaisComponent("kbza", "used", notes.Count switch
         {
             0 => "KBZA consulté. Aucun souvenir pertinent dans cet espace.",
             1 => "Un souvenir cité et revérifié dans KBZA.",
             _ => notes.Count + " souvenirs cités et revérifiés dans KBZA."
         });
+        if (execution is not null) execution.KbzaConfirmed = true;
         return notes;
     }
 
@@ -770,7 +824,7 @@ public sealed partial class PilotApplication
         if (history && KbzaPreparing)
         {
             report = new { state = "preparing", message = "Le moteur privé KBZA est en préparation. Cet échange n’est pas conservé tant que la préparation n’est pas terminée." };
-            ReportRelaisComponent("kbza", "working", "Préparation automatique du moteur privé KBZA. La question actuelle continue sans mémoire durable.");
+            ReportRelaisComponent("kbza", "working", "Préparation du moteur privé KBZA. La génération attend un rappel confirmé.");
         }
         else if (kbzaStarted && scope is null)
             report = new { state = "unavailable", message = "KBZA n’a pas conservé cet échange. Vérifiez l’installation GLPI et l’identité sélectionnées." };

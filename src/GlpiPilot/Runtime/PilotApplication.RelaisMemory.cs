@@ -64,6 +64,7 @@ public sealed partial class PilotApplication
     /// <summary>Nothing of the memory stays open while the session is locked.</summary>
     private void CloseRelaisMemory()
     {
+        ClearRelaisFiles();
         CloseKbza();
         _lastInterrupted = null;
         lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
@@ -98,10 +99,15 @@ public sealed partial class PilotApplication
     private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
         AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct);
 
+    private static bool RecallRequested(JsonElement args) =>
+        Flag(args, "memory", true) && !args.TryGetProperty("branchRefs", out _);
+
     private async Task<object?> AskWithMemoryCoreAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
+        var execution = _relaisExecution.Value;
+        if (execution is not null) execution.KbzaConfirmed = false;
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-        if (!Flag(args, "memory", true) || args.TryGetProperty("branchRefs", out _))
+        if (!RecallRequested(args))
         {
             ReportRelaisComponent("kbza", "skipped", "Rappel des souvenirs désactivé pour cette demande.");
             return await ask(args, ct).ConfigureAwait(false);
@@ -160,6 +166,11 @@ public sealed partial class PilotApplication
             }
             result = await ask(args, ct).ConfigureAwait(false);
             Current();
+        }
+        catch
+        {
+            if (execution is not null) execution.KbzaConfirmed = false;
+            throw;
         }
         finally { _relaisRecall.Value = previous; }
         ShownRelais(result, live);

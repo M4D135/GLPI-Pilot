@@ -80,6 +80,7 @@ public sealed partial class PilotApplication
         ReconsiderRelaisDocumentWork();
         ReconsiderTicketSearchIndexWork();
         EditorOpen = false;
+        ClearRelaisFiles();
         _relaisChats.Clear(); _relaisActionProof = null;
         Revision++; InvalidatePreparedActions();
         if (previousAudience != role || configure) await Browser.ForgetRelaisSupportSessionAsync().ConfigureAwait(false);

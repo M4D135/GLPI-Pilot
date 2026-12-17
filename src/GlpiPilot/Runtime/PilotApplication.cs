@@ -17,6 +17,8 @@ public interface IPilotHost
     Task<string?> SaveFileAsync(string title, string filter, string suggestedName);
     Task<string?> PickFolderAsync(string title);
     Task SetClipboardAsync(string text);
+    Task<(string? File, string? Text)> ReadRelaisClipboardAsync() => throw new PlatformNotSupportedException();
+    Task ShowRelaisFolderAsync(string directory) => throw new PlatformNotSupportedException();
     Task OpenExternalAsync(string url);
     Task CloseAsync();
     Task<byte[]> CapturePngAsync();
@@ -423,6 +425,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         lock (_executionAdmission)
         {
             if (_disposeTask is not null) return new(_disposeTask);
+            ClearRelaisFiles();
             _disposed = true; _lifetime.Cancel(); Jobs.Dispose();
             _disposeTask = DrainAndDisposeAsync(_pendingExecutions.Keys.ToArray());
             return new(_disposeTask);

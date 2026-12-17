@@ -22,6 +22,9 @@ internal sealed record RelaisToolCall(string Tool, string Text = "", string Tick
     /// <summary>The step shown while it runs.</summary>
     internal string Step => Tool switch
     {
+        RelaisTools.InspectLocal => "Je lis la structure de votre copie de travail",
+        RelaisTools.ConsultWeb => "Je compare les résultats publics autorisés",
+        RelaisTools.Views => "Je repère la vue disponible",
         RelaisTools.Search => "Je cherche « " + RelaisTools.Short(Text) + " »",
         RelaisTools.Read => "Je lis le ticket " + Ticket,
         RelaisTools.Count => Category.Length > 0 ? "Je compte les tickets « " + RelaisTools.Short(Category) + " »" : "Je compte les tickets",
@@ -42,6 +45,7 @@ internal static class RelaisTools
     internal const string Search = "chercher_tickets", Read = "lire_ticket", Count = "compter_tickets", Recall = "rappeler", Prepare = "preparer_action";
     internal const string SearchDocuments = "chercher_documents", ReadDocument = "lire_document";
     internal const string SearchConversations = "chercher_conversations", ReadConversation = "lire_conversation";
+    internal const string InspectLocal = "examiner_selection", ConsultWeb = "lire_recherche_publique", Views = "vues_disponibles";
     internal const string SearchHelp = "chercher_aide", ReadHelp = "lire_aide";
     private const int TextCharacters = 300;
     private static readonly string[] Periods = ["aujourdhui", "hier", "semaine", "semaine_derniere", "mois", "mois_dernier", "annee", "annee_derniere"];
@@ -49,6 +53,9 @@ internal static class RelaisTools
 
     private static readonly RelaisToolDefinition[] All =
     [
+        Tool(InspectLocal, "Consulte les numéros et intitulés des colonnes de la sélection, sans accès au disque ni aux cellules.", "{}"),
+        Tool(ConsultWeb, "Relit les extraits publics de la seule recherche déjà autorisée. Aucune nouvelle communication réseau.", "{}"),
+        Tool(Views, "Consulte les vues disponibles pour ce profil dans GLPI-Pilot.", "{}"),
         Tool(Search, "Cherche les tickets proches d’un problème, actifs ou clos. Un résultat marqué index seul est une piste : lire_ticket est nécessaire avant de citer son contenu.", """{"question":{"type":"string","description":"le problème en quelques mots"}}""", "question"),
         Tool(Read, "Lit un ticket : problème, suivis, solution.", """{"ticket":{"type":"string","description":"numéro du ticket"}}""", "ticket"),
         Tool(Count, "Compte les tickets. Les dates sont calculées par l’application.", """{"categorie":{"type":"string","description":"un mot de la catégorie"},"periode":{"type":"string","enum":""" + JsonSerializer.Serialize(Periods)
@@ -95,6 +102,9 @@ internal static class RelaisTools
             : throw new RelaisToolException("Le paramètre " + parameter + " accepte : " + string.Join(", ", among) + ".");
         switch (name)
         {
+            case InspectLocal:
+            case ConsultWeb:
+            case Views: return new(name);
             case Search:
             case SearchDocuments:
             case SearchHelp:
@@ -152,6 +162,7 @@ internal static class RelaisTools
 /// <summary>A ticket a tool showed, for the sources of the answer.</summary>
 internal sealed record RelaisToolTicket(string Id, string Url, string Title, string Category = "", string Status = "", DateTimeOffset? Date = null, string Solution = "", string Problem = "")
 {
+    internal string ObservedDate { get; init; } = "";
     /// <summary>For a kept ticket: the passage shown, as the library holds it, and the content it was read from.</summary>
     public RelaisSolutionSource? Source { get; init; }
     public string Hash { get; init; } = "";
@@ -212,6 +223,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal string Told => told.ToString();
     internal int Calls { get; private set; }
 
+    protected virtual string Inspect(string tool) => throw new RelaisToolException("Aucune sélection de travail.");
     protected abstract Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct);
     protected abstract Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct);
     protected abstract Task<string> CountAsync(RelaisToolCall call, CancellationToken ct);
@@ -275,6 +287,9 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     {
         switch (call.Tool)
         {
+            case RelaisTools.InspectLocal:
+            case RelaisTools.ConsultWeb:
+            case RelaisTools.Views: return new(Inspect(call.Tool));
             case RelaisTools.SearchHelp:
                 var assistance = (await SearchHelpAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).Select(ShowHelp).ToList();
                 RelaisTurnFacts.Current?.Instrument("help", assistance.Count);
@@ -317,7 +332,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
             case RelaisTools.Search:
                 var found = (await SearchAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).ToList();
                 foreach (var ticket in found) Show(ticket);
-                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
+                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.IndexOnly ? "" : Description(t)) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
                     : t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
             case RelaisTools.Read:
                 if (!Knows(call.Ticket)) return new("Ce ticket n’a pas été trouvé par une recherche et la personne ne l’a pas nommé.", Failed: true);
@@ -341,7 +356,9 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         }
     }
 
-    private static string Head(RelaisToolTicket ticket) => string.Join(" · ", new[] { "[" + ticket.Id + "] " + RelaisTools.Line(ticket.Title, 110), RelaisTools.Line(ticket.Category, 60), ticket.Status,
+    private static string Description(RelaisToolTicket ticket) => ticket.Problem.Length == 0 ? "" : "\nSymptôme lu : " + RelaisTools.Line(ticket.Problem, 180);
+
+    private static string Head(RelaisToolTicket ticket) => string.Join(" · ", new[] { "[" + ticket.Id + "] " + RelaisTools.Line(ticket.Title, 110), RelaisTools.Line(ticket.Category, 60), ticket.Status, RelaisTools.Line(ticket.ObservedDate, 40),
         ticket.Date is { } date ? RelaisTools.Day(DateOnly.FromDateTime(date.LocalDateTime)) : "" }.Where(part => part.Length > 0));
 
     private static string DocumentText(RelaisToolDocument document) => "[" + document.Id + "] Document local · "

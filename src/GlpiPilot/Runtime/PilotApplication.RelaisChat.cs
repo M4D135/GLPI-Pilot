@@ -78,6 +78,7 @@ public sealed partial class PilotApplication
         var snapshot = CurrentRelaisChat();
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
+        await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
         using var facts = new RelaisTurnFacts(reasoning);
         var requestId = Text(args, "requestId", 80);
         if (live && requestId.Length > 0 && !RelaisPublic && !ConversationOnly)
