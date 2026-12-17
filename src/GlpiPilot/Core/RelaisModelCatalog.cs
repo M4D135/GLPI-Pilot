@@ -234,7 +234,7 @@ internal static partial class RelaisModelCatalog
             MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
             // The free memory of the moment does not cover the model, whatever the installed memory allows.
             memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
-            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model), FileCount: model.Files.Count)).ToArray();
+            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model), Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count)).ToArray();
     }
 
     /// <summary>The search by meaning, as the list shows the models.</summary>

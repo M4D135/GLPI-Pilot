@@ -724,6 +724,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           meaning: structuredClone(meaning), ranking: structuredClone(ranking), vectors, hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
         if (op === 'relais.warm') return null;
         if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/'], installed: true, model: 'Qwen fictif' };
+        if (op === 'relais.chat.status') return { canConfigure: true,
+          configuration: { revision: 1, mainContext: '', technical: { name: 'Chat technique' }, user: { name: 'Assistance' } } };
         if (op === 'relais.agent.import') return { cancelled: true };
         if (op === 'relais.agent.select') {
           // Same rule as RelaisModelCatalog.Select: weights that are not installed cannot become the working model.
@@ -763,10 +765,28 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const pane = page.locator('[data-settings-pane=assistant]');
     await pane.waitFor();
     assert.equal(await page.locator('[data-settings-nav=assistant]').getAttribute('aria-current'), 'page');
-    assert.equal(await page.locator('[data-settings-nav]').count(), 11);
+    assert.equal(await page.locator('[data-settings-nav]').count(), 12);
     const model = pane.locator('[data-setting=assistant-model]');
     await model.getByRole('heading', { name: 'Assistant local', exact: true }).waitFor();
     assert.equal(await model.locator('.assistant-model-catalogue').getAttribute('open'), null);
+    assert.equal(await pane.locator('[data-setting=assistant-chat-context]').count(), 0);
+    await model.getByRole('button', { name: 'Créer un MasterPack…' }).waitFor();
+    await model.getByRole('button', { name: 'Importer un GGUF ou un ZIP…' }).waitFor();
+    const chatPane = page.locator('[data-settings-pane=chats]');
+    const shared = chatPane.locator('[data-setting=assistant-chat-context] > .field textarea');
+    await page.locator('[data-settings-nav=chats]').click();
+    await shared.fill('Contexte fictif à conserver');
+    const layout = await chatPane.locator('.assistant-chat-profile').evaluateAll(nodes =>
+      nodes.map(node => ({ ...node.getBoundingClientRect().toJSON(), available: node.parentElement.clientWidth })));
+    assert.equal(layout.length, 2);
+    if (layout[0].available >= 698) {
+      assert.equal(layout[0].top, layout[1].top);
+      assert.ok(layout[0].right <= layout[1].left);
+    } else assert.ok(layout[0].bottom <= layout[1].top);
+    await page.locator('[data-settings-nav=assistant]').click();
+    await page.locator('[data-settings-nav=chats]').click();
+    assert.equal(await shared.inputValue(), 'Contexte fictif à conserver');
+    await page.locator('[data-settings-nav=assistant]').click();
     await model.getByText('Choisir ou gérer les modèles', { exact: true }).click();
     // The model in use is the row with the badge; the summary above the list does not repeat it.
     const inUse = model.locator('.relais-model').filter({ has: page.getByText('Utilisé', { exact: true }) }).locator('strong');
@@ -879,7 +899,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
     assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
     await page.getByRole('button', { name: 'Utiliser 9B' }).waitFor();
-    await model.getByRole('button', { name: 'Importer le pack LLM…' }).click();
+    await model.getByRole('button', { name: 'Importer un GGUF ou un ZIP…' }).click();
     await page.waitForFunction(() => H.calls('relais.agent.import').length === 1);
     // Source, installation, offline drafting, reasoning and router: saved on this workstation for the page.
     const sourceCard = pane.locator('[data-setting=assistant-source]');

@@ -65,10 +65,37 @@ internal static class RelaisStatusChecks
             await f.Call("profile.select", new { audience = "user" });
             var status = await f.Call("relais.agent.status");
             if (status.GetProperty("profile").GetProperty("active").GetString() != "user"
-                || status.TryGetProperty("models", out _) || status.TryGetProperty("selectedModel", out _)
+                || status.TryGetProperty("models", out _) || status.TryGetProperty("legacyModels", out _) || status.TryGetProperty("selectedModel", out _)
                 || status.TryGetProperty("modelId", out _) || status.TryGetProperty("selectedId", out _)
                 || status.TryGetProperty("selectionNotice", out _) || status.TryGetProperty("ranking", out _))
                 throw new InvalidOperationException("The conversation-only status must retain its restricted fields.");
+        }),
+        ("Relais downloads: chat removal binds confirmation to the selected files and protects other models", async () =>
+        {
+            await using var f = new SessionFixture();
+            var dir = Path.Combine(f.Root, "Relais", "models");
+            Directory.CreateDirectory(dir);
+            var id = RelaisModelCatalog.DistilledId;
+            var target = Path.Combine(dir, RelaisModelCatalog.Language(id).FileName) + ".partial";
+            var keep = Path.Combine(dir, RelaisModelCatalog.Language(RelaisModelCatalog.MediumId).FileName) + ".partial";
+            File.WriteAllText(target, "1");
+            File.WriteAllText(keep, "2");
+            async Task<string> Preview() => (await f.Call("relais.model.removal.plan", new { modelId = id })).GetProperty("confirmation").GetString()!;
+            async Task Reject(string confirmation, bool confirmed)
+            {
+                try { await f.Call("relais.model.remove", new { modelId = id, confirmation, confirmed }); throw new Exception("Stale or absent consent accepted"); }
+                catch (InvalidOperationException) { }
+                if (!File.Exists(target) || !File.Exists(keep)) throw new Exception("Files removed without confirmation");
+            }
+            await Reject(await Preview(), false);
+            var stale = await Preview();
+            File.AppendAllText(target, "3");
+            await Reject(stale, true);
+            var valid = await Preview();
+            await f.Call("relais.model.remove", new { modelId = id, confirmation = valid, confirmed = true });
+            if (File.Exists(target) || File.ReadAllText(keep) != "2") throw new Exception("Incorrect chat model removal");
+            File.WriteAllText(target, "4");
+            await Reject(valid, true);
         }),
         ("Relais downloads: ranking status and confirmed removal preserve chat and BGE", async () =>
         {

@@ -324,8 +324,28 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-conversation-preferences > label { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .assistant-generation { display: grid; gap: 10px; margin-block: 12px; min-width: 0; }
 .assistant-generation input[type=number] { width: 120px; max-width: 100%; }
-.assistant-chat-profile { display: grid; gap: 12px; min-width: 0; margin-block: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+[data-setting=assistant-model] > .card-heading { flex-wrap: wrap; }
+[data-setting=assistant-model] .assistant-transfers { margin: 0; max-width: 100%; }
+.assistant-transfers > .button { max-width: 100%; white-space: normal; }
+.assistant-chat-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  margin-block: 18px;
+}
+.assistant-chat-profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto auto;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
 .assistant-chat-profile legend { padding-inline: 8px; font-weight: 700; }
+.assistant-chat-profile .help { margin: 0; }
 [data-setting=assistant-chat-context] textarea { width: 100%; min-height: 100px; resize: vertical; }
 [data-setting=assistant-chat-context] input[type=text] { width: 100%; }
 

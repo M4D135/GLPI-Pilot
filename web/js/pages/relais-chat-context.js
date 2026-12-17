@@ -27,12 +27,12 @@ export function relaisChatContextCard({ api, signal }) {
     finally { saving = false; if (!signal.aborted) disabled(false); }
   }, { primary: true });
   const reload = button('Recharger', () => load(true), { icon: 'refresh' });
-  const node = card('Contexte principal et deux chats',
-    el('p', { class: 'help', text: 'Décrivez votre organisation, le rôle de l’assistant et les règles de réponse. Les deux chats conservent leurs propres échanges et leur propre mémoire. Le profil actif du poste choisit le chat et les accès autorisés.' }),
-    field('Contexte principal commun aux deux chats', common, 'Ce texte est transmis aux deux chats. Placez les informations techniques internes dans le contexte du chat technique.'),
-    profile('technical', 'Chat administrateur / technicien', 'Recherche dans les sources techniques autorisées, investigation, comparaison des tickets et des résultats documentés.'),
-    profile('user', 'Chat utilisateurs', 'Assistance adaptée aux utilisateurs, avec les sources publiées et les droits de leur session GLPI. Le contexte technique et les conversations d’autres personnes ne sont pas transmis.'),
-    el('p', { class: 'help', text: 'Les règles personnalisées ne peuvent pas élargir les droits GLPI, inventer une source ni valider une action à la place de l’utilisateur. Quand les preuves manquent, le chat demande une précision ou explique ce qui lui manque.' }),
+  const node = card('Contexte commun',
+    field('Informations partagées avec les deux chats', common, 'Décrivez ici votre organisation. Réservez les informations internes au chat technique.'),
+    el('div', { class: 'assistant-chat-profiles' },
+      profile('technical', 'Chat administrateur / technicien', 'Recherche et comparaison de tickets dans les sources techniques autorisées.'),
+      profile('user', 'Chat utilisateurs', 'Assistance à partir des sources publiées et des droits de la session GLPI.')),
+    el('p', { class: 'help', text: 'Chaque chat garde ses échanges et sa mémoire. Les consignes ne changent ni les droits GLPI ni les confirmations requises.' }),
     toolbar(save, reload), status);
   node.dataset.setting = 'assistant-chat-context';
   function disabled(value) {
@@ -50,7 +50,10 @@ export function relaisChatContextCard({ api, signal }) {
       try {
         const result = await api.call('relais.chat.status', {}, { signal });
         if (signal.aborted) return;
-        if (!result.canConfigure || !result.configuration) { node.hidden = true; return; }
+        if (!result.canConfigure || !result.configuration) {
+          node.replaceChildren(el('p', { class: 'help', role: 'status', text: 'Ces réglages sont accessibles aux profils Technicien et Administrateur hors simulation.' }));
+          return;
+        }
         show(result.configuration); disabled(false); status.textContent = 'Les modifications sont appliquées après enregistrement.';
       } catch (error) {
         if (signal.aborted) return;

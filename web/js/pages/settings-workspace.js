@@ -9,6 +9,7 @@ import { renderUpdates } from './terrain-update.js';
 import { pages as automationTools } from './automation.js';
 import { createMotionPreview } from '../motion-controls.js';
 import { createDeploymentConfiguration } from './settings-deployment.js';
+import { relaisChatContextCard } from './relais-chat-context.js';
 import { createAssistantSettings } from './assistant-settings.js';
 import { themeOptions, themePreference, themeChange } from '../theme.js';
 
@@ -24,7 +25,8 @@ const SECTIONS = [
   { id: 'collecte', label: 'Collecte', desc: 'Délais, limites, exports, programmation', icon: 'download', tone: 'info' },
   { id: 'tickets', label: 'Tickets', desc: 'Sections lues, repères, limites', icon: 'ticket', tone: 'info' },
   { id: 'historique', label: 'Historique', desc: 'Archives, durée, budget', icon: 'clock', tone: 'ok' },
-  { id: 'assistant', label: 'Assistant', desc: 'BGE, OpenCode, documents, modèle local', icon: 'spark', tone: 'accent' },
+  { id: 'assistant', label: 'Assistant', desc: 'Modèles, MasterPack, outils et mémoire', icon: 'spark', tone: 'accent' },
+  { id: 'chats', label: 'Chats et consignes', desc: 'Contexte commun et règles par profil', icon: 'panel', tone: 'info' },
   { id: 'equipe', label: 'Équipe et partage', desc: 'Partager, fusionner, reprendre', icon: 'users', tone: 'accent' },
   { id: 'deploiement', label: 'Configuration à diffuser', desc: 'Défaut du pack, export, import', icon: 'folder', tone: 'accent' },
   { id: 'entretien', label: 'Mises à jour et journal', desc: 'Pack, diagnostic, journal', icon: 'refresh', tone: 'info' },
@@ -78,7 +80,9 @@ const INDEX = [
   ['Modèle local de l’assistant', 'modele llm local ia telecharger utiliser qwen poids assistant relais', 'assistant', 'assistant-model'],
   ['Recherche par le sens', 'recherche par le sens semantique paraphrase fautes autres mots bge telecharger tickets lus avancement assistant', 'assistant', 'assistant-meaning'],
   ['Reclassement des résultats', 'reclasser reclasseur classement souvenirs conversation rerank bge telecharger verifier retirer assistant', 'assistant', 'assistant-ranking'],
-  ['Importer le pack LLM', 'pack llm moteur importer zip hors ligne assistant', 'assistant', 'assistant-pack'],
+  ['Importer un GGUF ou un ZIP', 'pack llm moteur importer gguf zip hors ligne assistant', 'assistant', 'assistant-pack'],
+  ['Créer un MasterPack', 'masterpack master pack creer exporter diffuser copier portable modeles assistant', 'assistant', 'assistant-masterpack'],
+  ['Chats et consignes', 'assistant chats nom contextes commun conversations preprompt prompt regles consignes technique technicien administrateur utilisateurs', 'chats', 'assistant-chat-context'],
   ['Source des réponses de l’assistant', 'source glpi direct hors connexion fiches conservees installation assistant redaction', 'assistant', 'assistant-source'],
   ['Fiches intégrées de l’assistant', 'fiches integrees generales windows microsoft 365 reseau impression assistant', 'assistant', 'assistant-sheets'],
   ['Raisonnement et calcul de l’assistant', 'raisonnement rapide equilibre approfondi routeur intentions npu processeur cpu materiel', 'assistant', 'assistant-reasoning'],
@@ -243,6 +247,8 @@ export async function renderSettingsWorkspace(ctx) {
     note('Chaque pack est contrôlé (SHA-256, version et contenu) et la version en place est sauvegardée avant l’installation.'))));
   const assistant = createAssistantSettings(ctx);
   into('assistant', ...assistant.cards);
+  const chats = relaisChatContextCard(ctx);
+  into('chats', chats.node);
   const demonstration = demonstrationCard();
   into('demonstration', demonstration);
   into('apropos', mark(card('À propos', el('p', { text: `GLPI Pilot ${state.version} · Windows x64 · C# et WebView2` }),
@@ -298,7 +304,8 @@ export async function renderSettingsWorkspace(ctx) {
   }
   const reduced = () => document.documentElement.dataset.motion === 'reduce' || document.documentElement.dataset.domeniaMotion === 'off';
   function show(id, { setting = '', focus = false, first = false } = {}) {
-    const section = sectionOf(id) || 'apparence';
+    const section = setting === 'assistant-chat-context' ? 'chats' : sectionOf(id) || 'apparence';
+    if (section === 'chats') void chats.load();
     if (section === 'assistant') void assistant.load();
     if (section !== current) {
       current = section;
@@ -320,7 +327,8 @@ export async function renderSettingsWorkspace(ctx) {
     for (let parent = node.parentElement; parent && parent !== pane; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;
     node.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
     node.classList.remove('cfg-flash'); void node.offsetWidth; node.classList.add('cfg-flash');
-    const control = node.matches('button,input,select,textarea') ? node : node.querySelector('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary');
+    const control = target === 'assistant-model' ? node.querySelector('.assistant-model-catalogue > summary')
+      : node.matches('button,input,select,textarea') ? node : node.querySelector('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary');
     control?.focus({ preventScroll: true });
   }
   rail.addEventListener('keydown', event => {
@@ -379,8 +387,7 @@ export async function renderSettingsWorkspace(ctx) {
   // ----- Start -----
   const panelSection = params.panel ? PANEL_SECTION[params.panel] : null;
   const first = params.deploymentResult ? 'deploiement' : sectionOf(params.section) || panelSection || keptSection || 'apparence';
-  show(first, { first: true });
-  if (params.setting) show(first, { setting: params.setting });
+  show(first, { first: true, setting: params.setting });
   if (first === 'demonstration') demonstration.querySelector('.button')?.focus({ preventScroll: true });
   if (params.deploymentResult) requestAnimationFrame(() => root.querySelector('[data-deployment-applied]')?.scrollIntoView({ block: 'center' }));
   root.dataset.ready = 'true';

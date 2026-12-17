@@ -239,6 +239,8 @@ public sealed partial class PilotApplication
         return result;
     }
 
+    private readonly SemaphoreSlim _relaisWarmGate = new(1, 1);
+
     /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
     private void WarmRelaisHarness(string modelId)
     {
@@ -250,10 +252,15 @@ public sealed partial class PilotApplication
         {
             try
             {
-                if (RelaisDocumentsPreparing) return;
-                await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
-                if (RelaisDocumentsPreparing || SessionLocked || OpenCodeControlsChat && !KbzaReadyForUse()) return;
-                await RelaisHarnessHost().WarmAsync(names, _lifetime.Token).ConfigureAwait(false);
+                if (!await _relaisWarmGate.WaitAsync(0, _lifetime.Token).ConfigureAwait(false)) return;
+                try
+                {
+                    if (RelaisDocumentsPreparing || SessionLocked || !RelaisHarnessReady(modelId)) return;
+                    await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
+                    if (RelaisDocumentsPreparing || SessionLocked || OpenCodeControlsChat && !KbzaReadyForUse()) return;
+                    await RelaisHarnessHost().WarmAsync(names, _lifetime.Token).ConfigureAwait(false);
+                }
+                finally { _relaisWarmGate.Release(); }
             }
             catch (Exception) { }
         });
