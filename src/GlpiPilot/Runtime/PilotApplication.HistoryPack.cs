@@ -13,7 +13,7 @@ public sealed partial class PilotApplication
     private static async Task<string> HashHistoryFileAsync(Stream stream, CancellationToken ct) =>
         Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
 
-    private async Task<(int TitleCount, int CacheCount)> ExportHistoryPackAsync(string staging, CancellationToken ct)
+    private async Task<(int TitleCount, int CacheCount, int PassageCount)> ExportHistoryPackAsync(string staging, CancellationToken ct)
     {
         if (!HistoryLive()) throw new InvalidOperationException("Ouvrez une session technique GLPI pour partager le cache.");
         using var pause = await PauseTicketSearchIndexAsync(ct);
@@ -35,7 +35,7 @@ public sealed partial class PilotApplication
             await Browser.ReadTicketSearchIndexScopeAsync(settings, ct, history: true) != scope)
             throw new TicketSyncScopeException("La session a changé pendant la préparation du cache privé.");
         await File.WriteAllTextAsync(UpdateService.Combine(folder, "history.sha256"), digest, ct);
-        return (info.Titles, info.Bodies);
+        return (info.Titles, info.Bodies, info.PassageCount);
     }
 
     private static FileStream OpenSealedCache(string path)
@@ -96,7 +96,7 @@ public sealed partial class PilotApplication
             if (state.Scope != info.Scope)
             {
                 _packDecision = new(state.Source, state.Scope, digest);
-                HistoryProgress(job, "package", $"Cache privé fourni avec le pack · {info.Titles:N0} titres et {info.Bodies:N0} fiches. Confirmez votre autorisation ou choisissez GLPI.",
+                HistoryProgress(job, "package", $"Cache privé fourni avec le pack · {info.Titles:N0} titres, {info.Bodies:N0} fiches et {info.PassageCount:N0} passages BGE. Confirmez votre autorisation ou choisissez GLPI.",
                     wake: DateTimeOffset.MaxValue);
                 return false;
             }

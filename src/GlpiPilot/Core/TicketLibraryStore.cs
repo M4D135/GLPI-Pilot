@@ -407,6 +407,7 @@ public sealed partial class TicketLibraryStore
             using (var tx = c.BeginTransaction())
             {
                 Execute(c, tx, SchemaSql); Execute(c, tx, CaptureSchemaSql); Execute(c, tx, SearchIndexSchemaSql); Execute(c, tx, HistorySchemaSql); Execute(c, tx, HistoryDetailsSchemaSql);
+                InitializeHistoryPassages(c, tx);
                 Execute(c, tx, RelaisObservationSchemaSql); InitializeKnowledge(c, tx); InitializeRelaisVectors(c, tx); ct.ThrowIfCancellationRequested(); tx.Commit();
             }
             var indexCursor = "";

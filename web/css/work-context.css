@@ -106,8 +106,11 @@
 .ticket-history-line [role=status]{color:var(--accent)}
 .ticket-history-line .button{margin-inline-start:auto;height:auto;white-space:normal}
 .ticket-history-counts:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:8px 18px}
-.ticket-history-meter{display:grid;gap:3px;min-width:0}
+.ticket-history-bge:not([hidden]){display:grid;min-width:0;gap:7px;line-height:1.5;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ticket-history-bge .help{margin:0;font-size:11px}
+.ticket-history-bge .ticket-history-line span{color:var(--muted)}
+.ticket-history-meter:not([hidden]){display:grid;align-content:end;gap:3px;min-width:0}
 .ticket-history-meter progress{width:100%;height:8px;accent-color:var(--accent-solid)}
-.ticket-history-meter:nth-child(2) progress{accent-color:var(--success)}
+.ticket-history>.ticket-history-counts .ticket-history-meter:nth-child(2) progress{accent-color:var(--success)}
 .ticket-history :empty:not(progress){display:none}
 @media print{.ticket-history-line .button{display:none}}

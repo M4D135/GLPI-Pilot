@@ -13,6 +13,7 @@ public sealed partial class PilotApplication
         internal bool CanRead, CanWrite, StorageFailed;
         internal readonly Dictionary<string, RelaisLiveDetail> Checked = new(StringComparer.Ordinal);
         internal readonly Dictionary<RelaisLiveQuery, RelaisLivePage> FirstPages = [];
+        internal (string Installation, string Scope, Lazy<Task<IReadOnlyList<string>>> Lookup)? Content;
     }
 
     private RelaisObservation? Observation => !SessionLocked && !RelaisPublic && !ConversationOnly &&
@@ -20,6 +21,69 @@ public sealed partial class PilotApplication
 
     private static bool OptionalIndexFailure(Exception error) => error is IOException or UnauthorizedAccessException
         or SqliteException or Npgsql.NpgsqlException or InvalidDataException;
+
+    // Let the incident lookup, OpenCode tools and any later direct search share
+    // one scan of the original question during this request. A reformulation can
+    // change the native searches but cannot broaden the history scope.
+    private async Task<IReadOnlyList<string>> RelaisContentIdsAsync(RelaisConversation chat, RelaisTalk talk,
+        string scope, string question, byte[]? vector, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (scope.Length == 0 || chat.Audience == "user" || Observation is not { } run ||
+            chat.Revision != Revision || RelaisDocumentsOnly(DashboardService.Normalize(question))) return [];
+        Lazy<Task<IReadOnlyList<string>>> lookup;
+        lock (run)
+        {
+            run.Content ??= (chat.Installation, scope, new Lazy<Task<IReadOnlyList<string>>>(ScanAsync));
+            var saved = run.Content.Value;
+            if (saved.Installation != chat.Installation || saved.Scope != scope)
+                throw new RelaisScopeChangedException("Le périmètre de l’historique GLPI a changé.");
+            lookup = saved.Lookup;
+        }
+        var ids = await lookup.Value;
+        ct.ThrowIfCancellationRequested();
+        CheckScope();
+        return ids;
+
+        void CheckScope()
+        {
+            if (Observation != run || chat.Revision != Revision)
+                throw new RelaisScopeChangedException("La session GLPI a changé pendant la recherche dans l’historique.");
+        }
+
+        async Task<IReadOnlyList<string>> ScanAsync()
+        {
+            var query = vector ?? await RelaisAnswer.VectorAsync(talk, question, ct);
+            if (query is null) return [];
+            CheckScope();
+            var facts = RelaisTurnFacts.Current;
+            facts?.Progress?.Invoke("BGE compare la demande aux passages de l’historique GLPI indexés sur ce poste.");
+            try
+            {
+                var (items, compared) = await TicketLibrary.SearchHistoryPassagesAsync(chat.Installation, scope, query, 40, ct);
+                ct.ThrowIfCancellationRequested();
+                CheckScope();
+                var valid = items.Where(hit => hit.Id is { Length: > 0 and <= 20 } && hit.Id[0] != '0' &&
+                    hit.Id.All(char.IsAsciiDigit) && hit.Key == RelaisTicketKey(hit.Id,
+                        chat.Installation + "/front/ticket.form.php?id=" + hit.Id)).ToArray();
+                var distinct = valid.Select(hit => hit.Id).Distinct(StringComparer.Ordinal).ToArray();
+                facts?.ContentInventory(compared, valid);
+                if (compared > 0)
+                {
+                    talk.Meaning.Tickets(valid.Select(hit => hit.Key));
+                    facts?.Progress?.Invoke($"BGE · {compared:N0} passages comparés · {distinct.Length} tickets candidats avant vérification dans GLPI.");
+                }
+                return distinct;
+            }
+            catch (Exception error) when (OptionalIndexFailure(error))
+            {
+                ct.ThrowIfCancellationRequested();
+                facts?.IndexFailed();
+                facts?.Progress?.Invoke("Index des passages indisponible. La recherche continue dans GLPI.");
+                return [];
+            }
+        }
+    }
 
     // Both the initial search and OpenCode's refinements can request the same
     // large native page. Reuse it only for this execution and exact GLPI query.

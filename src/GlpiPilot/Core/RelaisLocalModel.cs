@@ -478,7 +478,8 @@ internal sealed class RelaisLocalModel
 
     /// <summary>The vector of each text for the search by meaning, or null when there is none to have here: no weights for it, or no
     /// resident engine. In the background it takes fewer threads.</summary>
-    internal static async Task<byte[][]?> VectorsAsync(string packRoot, IReadOnlyList<string> texts, CancellationToken ct, bool background = false)
+    internal static async Task<byte[][]?> VectorsAsync(string packRoot, IReadOnlyList<string> texts, CancellationToken ct,
+        bool background = false, bool historyBatch = false)
     {
         BackgroundInference.Value = background;
         var weights = RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Meaning);
@@ -488,7 +489,10 @@ internal sealed class RelaisLocalModel
         try
         {
             if (!RetrievalFitsBesideHarness(packRoot)) return null;
-            var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0, Texts: [.. texts]), VectorLimit, ct).ConfigureAwait(false);
+            // A slow CPU must not lose the same long history batch on every
+            // retry. The scheduler cancels on pause, foreground use or exit.
+            var allowed = historyBatch && background && ct.CanBeCanceled ? Timeout.InfiniteTimeSpan : VectorLimit;
+            var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0, Texts: [.. texts]), allowed, ct).ConfigureAwait(false);
             if (reply is null || reply.Output.Length == 0 || reply.Output.Length % texts.Count != 0) return null;
             return reply.Output.Chunk(reply.Output.Length / texts.Count).ToArray();
         }
@@ -638,7 +642,7 @@ internal sealed class RelaisLocalModel
     {
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var interactive = WaitForModel && ct.CanBeCanceled;
+        var interactive = (WaitForModel || allowed == Timeout.InfiniteTimeSpan) && ct.CanBeCanceled;
         if (!interactive) limit.CancelAfter(allowed);
         if (RetryAllocation.TryGetValue(request.Weights, out long retryAt))
         {

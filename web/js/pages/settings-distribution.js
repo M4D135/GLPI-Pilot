@@ -1,6 +1,6 @@
 import { el, card, toolbar, button, field, formatNumber, isSimulation, confirm } from '../ui.js';
 import { ticketScope } from '../ticket-total.js';
-import { watchTicketHistory, historyFigures } from '../ticket-history.js';
+import { watchTicketHistory, historyFigures, historyBgePanel, historyBgeFigures } from '../ticket-history.js';
 import { selectedAssistantModel } from './relais-components.js';
 
 const size = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 2 }) + ' Go';
@@ -28,8 +28,9 @@ export function createDistribution(ctx, assistant) {
   const authorize = el('input', { type: 'checkbox', name: 'confirmCache', checked: false, autocomplete: 'off' });
   const include = el('input', { type: 'checkbox', name: 'includeCache', checked: false, disabled: true, autocomplete: 'off' });
   const summary = el('p', { class: 'help' }), cacheInfo = el('p', { class: 'help' });
+  const cacheBge = historyBgePanel();
   const privateData = el('div', { class: 'notice warning', hidden: true },
-    el('div', {}, el('p', { text: 'Cache privé non chiffré. Les titres, descriptions, suivis, tâches et solutions peuvent contenir des données personnelles. Le dossier temporaire et le pack final doivent rester dans un emplacement protégé.' }),
+    el('div', {}, el('p', { text: 'Cache privé non chiffré. Les titres, descriptions, suivis, tâches, solutions et leurs index BGE peuvent contenir des données personnelles. Le dossier temporaire et le pack final doivent rester dans un emplacement protégé.' }),
       field('Je confirme que les destinataires sont autorisés à lire ces tickets et leurs historiques.', authorize)));
   const notice = el('p', { role: 'status' });
   const meter = el('progress', { hidden: true, 'aria-label': 'Préparation du MasterPack' });
@@ -52,8 +53,8 @@ export function createDistribution(ctx, assistant) {
     el('fieldset', { class: 'pack-selection' }, el('legend', { text: 'Modèles de conversation installés' }), models, summary),
     field('Modèle par défaut dans la copie', primary),
     field('Préconfigurer le portail GLPI', portal), portalInfo,
-    field('Inclure l’index et les fiches GLPI confirmées', include, 'Facultatif. Si le premier passage est en cours, la copie ne contient que les données déjà disponibles.'),
-    cacheInfo, privateData, toolbar(exportPack, stop), meter, notice, receipt);
+    field('Inclure les titres, les fiches GLPI confirmées et les passages BGE', include, 'La copie inclut les données déjà disponibles. L’indexation reprend sur le poste destinataire après validation du cache.'),
+    cacheInfo, cacheBge.element, privateData, toolbar(exportPack, stop), meter, notice, receipt);
   const selected = () => choices.filter(item => item.checkbox.checked).map(item => item.model);
   function paintCache() {
     const host = portalHost(), busy = copying || loading;
@@ -69,7 +70,8 @@ export function createDistribution(ctx, assistant) {
     include.disabled = busy || !canExport;
     authorize.disabled = busy || !include.checked;
     privateData.hidden = !include.checked;
-    cacheInfo.textContent = canExport ? historyFigures(history) : !portal.checked ? 'Le cache nécessite le portail correspondant.'
+    cacheBge.update(canExport && include.checked ? history : null);
+    cacheInfo.textContent = canExport ? 'Sur ce poste · ' + historyFigures(history) : !portal.checked ? 'Le cache nécessite le portail correspondant.'
       : 'Pour inclure des fiches, ouvrez une session GLPI en direct avec un index disponible, puis actualisez les modèles.';
     exportPack.disabled = busy || !selected().length || !permitted() || (include.checked && !authorize.checked);
     exportPack.textContent = include.checked ? 'Préparer un MasterPack privé…' : 'Préparer le MasterPack…';
@@ -151,7 +153,8 @@ export function createDistribution(ctx, assistant) {
         (includePortal ? 'Portail fourni · ' + portalHost() + '. ' : 'Portail à configurer sur le poste destinataire. ');
       const question = includeCache ? 'Confirmer la copie des données privées ?' : 'Préparer cette copie ?';
       const warning = includeCache
-        ? historyFigures(history) + '. Le cache fourni sera lisible sans authentification dans les fichiers du pack. Choisissez un dossier réservé aux collègues autorisés.'
+        ? 'Aperçu du cache source · ' + [historyFigures(history), historyBgeFigures(history, { compact: true })].filter(Boolean).join(' · ') +
+          '. Le cache et les index fournis seront lisibles sans authentification. Choisissez un dossier réservé aux collègues autorisés.'
         : 'Les données des tickets GLPI resteront sur ce poste.';
       if (!await confirm(question, details + warning, includeCache ? 'Choisir le dossier privé' : 'Choisir le dossier')) return;
       if (signal.aborted) return;
@@ -175,9 +178,11 @@ export function createDistribution(ctx, assistant) {
       receipt.hidden = false;
       receipt.className = includeCache ? 'notice warning' : 'notice';
       const name = String(result.name || '').split(/[\\/]/).pop();
+      const exported = Number.isSafeInteger(result.passageCount) && result.passageCount >= 0
+        ? ' · ' + formatNumber(result.passageCount) + (result.passageCount === 1 ? ' passage BGE exporté' : ' passages BGE exportés') : '';
       receipt.textContent = ['MasterPack prêt', name, count(result.modelCount), size(result.bytes),
         'Modèle par défaut · ' + first.name, includePortal ? 'Portail configuré' : 'Portail à configurer',
-        includeCache ? formatNumber(result.titleCount) + ' titres et ' + formatNumber(result.cacheCount) + ' fiches GLPI · diffusion privée uniquement' : 'sans cache GLPI'].join(' · ') +
+        includeCache ? formatNumber(result.titleCount) + ' titres et ' + formatNumber(result.cacheCount) + ' fiches GLPI' + exported + ' · diffusion privée uniquement' : 'sans cache GLPI'].join(' · ') +
         '. Transmettez le dossier entier. Sur le poste destinataire, ouvrez GLPI-Pilot.exe.';
     } catch (error) {
       if (!signal.aborted) notice.textContent = error?.name === 'AbortError' || error?.code === 'CANCELLED' ? 'Copie interrompue.' : errorText(error);

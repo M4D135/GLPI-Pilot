@@ -160,6 +160,18 @@ internal sealed class RelaisTurnFacts : IDisposable
     // Counts describe independent server filters. Never add their totals or expose search text.
     private object? _titles;
     private int _observedTitles, _observedDetails, _reusedDetails;
+    private int _contentCompared, _contentCandidates, _contentSolutions;
+    // A matched passage is a lead only. Count distinct tickets here, never
+    // add them to the sets of native reads or confirmed solutions.
+    internal void ContentInventory(int compared, IReadOnlyList<HistoryPassageHit> hits)
+    {
+        lock (_read)
+        {
+            _contentCompared = compared;
+            _contentCandidates = hits.Select(hit => hit.Key).Distinct().Count();
+            _contentSolutions = hits.Where(hit => hit.Solution).Select(hit => hit.Key).Distinct().Count();
+        }
+    }
     private bool _indexFailed, _knowledgeMatch;
     internal void Observed(int titles, bool saved = false, bool reused = false)
     {
@@ -183,6 +195,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     // On a CPU workstation, a slow decode is not an error. Real chat requests keep
     // per-operation safeguards and call limits, but no wall clock for the whole turn.
     internal bool Interactive { get; init; }
+    internal bool LiveQuestion { get; init; }
     internal static bool WaitForModel => Current is { Interactive: true, Measuring: false };
     internal static RelaisTurnFacts? Current => Slot.Value;
     internal RelaisTurnFacts(string reasoning)
@@ -321,13 +334,15 @@ internal sealed class RelaisTurnFacts : IDisposable
             closedRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
-            reusedDetails = _reusedDetails };
+            reusedDetails = _reusedDetails, contentCompared = _contentCompared,
+            contentCandidates = _contentCandidates, contentSolutions = _contentSolutions };
     }
 
     internal object Summary()
     {
         lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             observedTitles = _observedTitles, observedDetails = _observedDetails, reusedDetails = _reusedDetails,
+            contentCompared = _contentCompared, contentCandidates = _contentCandidates, contentSolutions = _contentSolutions,
             observedIndexFailed = _indexFailed, knowledgeMatch = _knowledgeMatch,
             administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
             unrelatedRemedies = _unrelatedRemedies.Count,

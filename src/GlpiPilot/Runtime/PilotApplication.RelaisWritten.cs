@@ -245,8 +245,9 @@ public sealed partial class PilotApplication
             if (!Incident) return true;
             if (RelaisAdministrativeClosure.Only(action) || _fit.Conflicts(action, outcome)) return false;
             if (!_subject.Anchored) return true;
-            return _subject.Evaluate(title + "\n" + problem).Specific ||
-                _subject.Evaluate(action + "\n" + outcome).Specific;
+            // A product can be named in the description and its error code
+            // only in the intervention. Never combine unrelated timeline rows.
+            return _subject.Evaluate(title + "\n" + problem + "\n" + action + "\n" + outcome).Specific;
         }
 
         internal bool Applicable(string title, RelaisLiveDetail detail, RelaisLiveEvidence block) =>
@@ -326,13 +327,33 @@ public sealed partial class PilotApplication
         var requested = RelaisAttribution.ReferencedIds(original);
         if (requested.Count == 0) requested = RelaisAttribution.ReferencedIds(turn.ScopedQuestion);
         var incident = !user && !turn.Listing ? RelaisIncidentSubject(original, chat.Thread) : "";
-        var intent = new RelaisIncidentFocus(user || turn.Listing ? "" : original, incident.Length > 0);
+        var shortIncident = !user && !turn.Listing && requested.Count == 0 &&
+            (RelaisMessage.SearchTerms(original).Any(t => t.Subject || t.Code || t.Broad) ||
+                Regex.IsMatch(DashboardService.Normalize(original), @"\b(?:anciens?|precedents?|historique|incidents?)\b"));
+        var intent = new RelaisIncidentFocus(user || turn.Listing ? "" : original, incident.Length > 0 || shortIncident);
         bool Unrelated(string id, string title, string problem) => !requested.Contains(id) && intent.Unrelated(title, problem);
         pieces.RemoveAll(piece => Unrelated(piece.Source.TicketId, piece.Title, piece.Problem) ||
             piece.Source.VerifiedSolution && !requested.Contains(piece.Source.TicketId) &&
             !intent.Applicable(piece.Title, piece.Problem, piece.Source.Text, piece.Source.Context?.Confirmation?.Text));
         var onlyRequested = !user && requested.Count > 0 && (RelaisAttribution.Choose(original, [], []).Exclusive
             || RelaisAttribution.Choose(turn.ScopedQuestion, [], []).Exclusive);
+        (string Titles, string History)? checkedScopes = null;
+        var contentIds = new List<string>();
+        // Even a short symptom or a broad search for older incidents can have
+        // useful matches in the timeline without any usable title keywords.
+        if (intent.Incident && !user && !turn.Listing && requested.Count == 0 && Observation is not null &&
+            !RelaisDocumentsOnly(DashboardService.Normalize(original)))
+        {
+            await Try(async () =>
+            {
+                checkedScopes = await Browser.ReadTicketSearchScopesAsync(settings, ct);
+                var ids = await RelaisContentIdsAsync(chat, turn.Talk, checkedScopes.Value.History,
+                    original, turn.Question == original ? turn.Vector : null, ct);
+                foreach (var id in ids)
+                    if (!chat.CompletedReads.Contains(id) && !Known(RelaisTicketKey(id, chat.Installation + "/front/ticket.form.php?id=" + id)))
+                        contentIds.Add(id);
+            });
+        }
         // A revalidated resolution can answer a repeat incident without a new global
         // search. Never short-circuit a specific filter, an explicit refresh or a failed attempt.
         if (intent.Incident && !user && !filtered && !turn.Listing && !reading.Failed && !turn.Asked.Failed &&
@@ -439,7 +460,6 @@ public sealed partial class PilotApplication
             var historical = new HashSet<string>(StringComparer.Ordinal);
             var native = new HashSet<string>(StringComparer.Ordinal);
             var describedIds = new HashSet<string>(StringComparer.Ordinal);
-            (string Titles, string History)? checkedScopes = null;
             var historyLeads = new List<string>();
             bool Tried(string text) => turn.ExcludedRemedies?.Contains(RelaisVectors.Flat(text)) == true;
             // Start with unread candidates, then full-text hits from the authorized
@@ -447,10 +467,11 @@ public sealed partial class PilotApplication
             if (intent.Incident && !filtered && !turn.Listing && requested.Count == 0 && Observation is not null)
             {
                 var ids = new List<string>(turn.Unread);
+                ids.AddRange(contentIds.Take(1));
                 if (focus.HistoryTerms.Length > 1 || focus.Anchored)
                     await Try(async () =>
                     {
-                        checkedScopes = await Browser.ReadTicketSearchScopesAsync(settings, ct);
+                        checkedScopes ??= await Browser.ReadTicketSearchScopesAsync(settings, ct);
                         if (checkedScopes.Value.History.Length == 0) return;
                         try
                         {
@@ -459,7 +480,7 @@ public sealed partial class PilotApplication
                         }
                         catch (Exception ex) when (OptionalIndexFailure(ex)) { RelaisTurnFacts.Current?.IndexFailed(); }
                     });
-                foreach (var id in ids.Distinct())
+                foreach (var id in ids.Concat(contentIds.Take(12)).Distinct())
                 {
                     var url = chat.Installation + "/front/ticket.form.php?id=" + id;
                     if (Known(RelaisTicketKey(id, url)) || chat.CompletedReads.Contains(id)) continue;
@@ -520,24 +541,18 @@ public sealed partial class PilotApplication
             }
             async Task CheckIdAsync(string id, string? expectedUrl = null)
             {
-                foreach (var branch in filters)
-                {
-                    if (RelaisTurnFacts.Exhausted) break;
-                    var page = await Browser.SearchRelaisLiveAsync(settings, branch with { TicketId = id }, null, ct);
-                    BindRelaisScope(chat, page.Scope);
-                    if (page.Rows is not [var exact] || exact.Id != id || expectedUrl is not null && exact.Url != expectedUrl) continue;
-                    if (Known(RelaisTicketKey(id, exact.Url))) return;
-                    RegisterHit(exact, branch);
-                    if (expectedUrl is not null) indexed.Add(id);
-                    return;
-                }
+                if (await CheckIncidentIdAsync(chat, settings, filters, id, expectedUrl, ct) is not { } exact ||
+                    Known(RelaisTicketKey(id, exact.Hit.Url))) return;
+                RegisterHit(exact.Hit, exact.Filter);
+                if (expectedUrl is not null) indexed.Add(id);
             }
             if (requested.Count > 0) pieces.RemoveAll(piece => !requested.Contains(piece.Source.TicketId));
             foreach (var id in requested.Where(id => pieces.All(p => p.Source.TicketId != id)).Take(RelaisThresholds.Tickets))
                 await Try(() => CheckIdAsync(id));
+            var filterChecks = new HashSet<string>(StringComparer.Ordinal);
             async Task AddIndexAsync()
             {
-                int checks = 0;
+                var checks = 0;
                 foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct, checkedScopes))
                 {
                     if (Known(hit.Key) || reading.Failed && chat.CompletedReads.Contains(hit.Seed.Ticket.Id)) continue;
@@ -546,7 +561,8 @@ public sealed partial class PilotApplication
                     if (filtered)
                     {
                         // Never let an unconfirmed cached row enter a filtered result or its resume queue.
-                        if (checks >= RelaisThresholds.Tickets || RelaisTurnFacts.Exhausted || !focus.Evaluate(hit.Seed.Title).Specific) continue;
+                        if (checks >= RelaisThresholds.Tickets || RelaisTurnFacts.Exhausted ||
+                            !focus.Evaluate(hit.Seed.Title).Specific || !filterChecks.Add(id)) continue;
                         checks++;
                         await CheckIdAsync(id, hit.Seed.Ticket.Url);
                         continue;
@@ -625,6 +641,18 @@ public sealed partial class PilotApplication
                 else if (historyFirst && !Covered(historical))
                     await ReadTitlePageAsync(filter with { Text = terms[0], Description = true, StatusGroup = "closed" });
             }
+            if (filtered && !RelaisTurnFacts.Exhausted)
+            {
+                // Every native row already satisfies all the operator's criteria.
+                // Other semantic leads must match the same criteria by ID before
+                // they can enter the read queue, including on a later resume.
+                foreach (var id in contentIds.Where(id => !native.Contains(id)).Take(RelaisThresholds.Tickets))
+                {
+                    if (!filterChecks.Add(id)) continue;
+                    await Try(() => CheckIdAsync(id, chat.Installation + "/front/ticket.form.php?id=" + id));
+                }
+                historyLeads.AddRange(contentIds.Where(native.Contains).Take(12));
+            }
             // The complete title index can cover years beyond the first native results.
             // These are only leads. Each retained ticket must be opened again in the current scope.
             if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted && !SaveReadTime()) await Try(AddIndexAsync);
@@ -682,9 +710,10 @@ public sealed partial class PilotApplication
             {
                 RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
                 chat.PendingReads.AddRange(candidates.Where(id => !chat.CompletedReads.Contains(id)));
-                foreach (var hit in candidates.Select(id => hits[id]))
+                foreach (var candidate in candidates.Select(id => hits[id]))
                     await Try(async () =>
                     {
+                        var hit = candidate;
                         if (pieces.Count + read.Count(item => item.Piece.Source.VerifiedSolution) >= RelaisThresholds.Tickets
                             || inspected >= limit) return;
                         inspected++;
@@ -695,6 +724,13 @@ public sealed partial class PilotApplication
                         chat.ResumeScope = detail.Scope;
                         if (chat.ResumeUntil == default) chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                         if (detail.Id != hit.Id || detail.Url != hit.Url) return;
+                        if (detail.Hit is { } current)
+                        {
+                            if (current.Id != hit.Id || current.Url != hit.Url) return;
+                            if (filtered && !MatchesIncidentStatus(filters, current.Status)) return;
+                            hit = current;
+                        }
+                        else if (contentIds.Contains(hit.Id)) return;
                         var titleText = RelaisConfirmedTitle(detail, native.Contains(hit.Id) ? hit.Title : "");
                         if (!requested.Contains(hit.Id) && intent.Unrelated(titleText, detail)) return;
                         // A nearby title is only a lead. Confirm the named application and
@@ -702,12 +738,13 @@ public sealed partial class PilotApplication
                         if (!requested.Contains(hit.Id) && focus.Anchored &&
                             !focus.Evaluate(titleText + "\n" + detail.Problem).Specific &&
                             !detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" or "Tâche" or "Solution" &&
-                                focus.Evaluate(e.Body).Specific)) return;
+                                focus.Evaluate(titleText + "\n" + detail.Problem + "\n" + e.Body + "\n" + e.Confirmation?.Text).Specific)) return;
                         // The solution that documents a fix and speaks most of the question.
                         var title = TicketLibraryResolutionService.RelaisContentWords(titleText).ToHashSet(StringComparer.Ordinal);
                         var matchingIncident = !requested.Contains(hit.Id) && intent.Incident &&
                             intent.Symptom(titleText + " " + detail.Problem) > 0;
-                        var unresolved = active.Contains(hit.Id) || detail.Hit is { } observedHit && ActiveReport(observedHit.Status);
+                        var unresolved = active.Contains(hit.Id) || ActiveReport(hit.Status) ||
+                            contentIds.Contains(hit.Id) && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is not (5 or 6);
                         // Administrative closures can answer an explicit ticket history
                         // question, but cannot take up a solution slot for an incident.
                         var closure = detail.Evidence.FirstOrDefault(e => e.AdministrativeClosure);
@@ -719,12 +756,14 @@ public sealed partial class PilotApplication
                             inspected--;
                             return;
                         }
+                        // A confirmation can identify the product when the title
+                        // is generic. Score only this action and its own outcome.
                         var solution = compatible
-                            .Select(e => (e.Text, e.HistoryResolution, Words: TicketLibraryResolutionService.RelaisContentWords(e.Text)))
-                            .Where(e => e.HistoryResolution || closures.Documents(e.Words, title) ||
+                            .Where(e => e.HistoryResolution || closures.Documents(TicketLibraryResolutionService.RelaisContentWords(e.Text), title) ||
                                 (requested.Contains(hit.Id) || matchingIncident) && RelaisAttribution.RecordedOperation(e.Text))
-                            .OrderByDescending(e => e.Words.Count(words.Contains)).ThenBy(e => e.HistoryResolution)
-                            .Select(e => e.Text).FirstOrDefault();
+                            .OrderByDescending(e => TicketLibraryResolutionService.RelaisContentWords(
+                                (e.Body.Length > 0 ? e.Body : e.Text) + " " + e.Confirmation?.Text).Count(words.Contains))
+                            .ThenBy(e => e.HistoryResolution).FirstOrDefault();
                         var attempt = solution is null && (matchingIncident || intent.Incident && focus.Anchored)
                             ? RelaisIncidentFocus.FollowUp(detail) : null;
                         if (solution is null && closure is not null && !detail.Evidence.Any(e => e.VerifiedRemedy))
@@ -742,8 +781,17 @@ public sealed partial class PilotApplication
                             inspected--;
                             if (attempt is null) return;
                         }
-                        if (solution is not null) read.Add((RelaisTicketPiece(chat, detail, titleText, solution, RelaisTitle(hit.Id, titleText))
-                            with { NativeStatus = hit.Status, NativeDate = hit.Created }, RelaisVectors.Text(titleText, "", detail.Problem, solution)));
+                        if (solution is not null)
+                        {
+                            // Re-embed the live passage for the final relevance
+                            // check. A long description must not clip the action.
+                            var text = contentIds.Contains(hit.Id)
+                                ? RelaisVectors.Cut((solution.Body.Length > 0 ? solution.Body : solution.Text) +
+                                    "\n" + solution.Confirmation?.Text + "\n" + titleText + "\n" + detail.Problem)
+                                : RelaisVectors.Text(titleText, "", detail.Problem, solution.Text);
+                            read.Add((RelaisTicketPiece(chat, detail, titleText, solution.Text, RelaisTitle(hit.Id, titleText))
+                                with { NativeStatus = hit.Status, NativeDate = hit.Created }, text));
+                        }
                         else if (attempt is { } followUp)
                         {
                             var displayed = RelaisVectors.Flat(titleText);
@@ -775,7 +823,9 @@ public sealed partial class PilotApplication
             chat.ResumeIncident = intent.Incident && requested.Count == 0 ? original : "";
             var titled = hits.Keys.Where(id => !historyLeads.Contains(id) || hits[id].Title.Length > 0).ToArray();
             var rankedTitles = titled.Length == 0 ? [] : await RankTitlesAsync(titled);
+            var contentLeads = contentIds.Where(historyLeads.Contains).Take(2).ToArray();
             var shortlist = rankedTitles.Take(reading.Failed ? 0 : 1).Union(historyLeads.Take(2))
+                .Union(contentLeads)
                 .Union(rankedTitles).Union(historyLeads).ToArray();
             await InspectAsync(shortlist, RelaisTurnFacts.Candidates);
             // Do not turn a closed-without-answer notice into a stopping criterion.

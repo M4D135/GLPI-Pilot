@@ -27,7 +27,9 @@ public static class TicketLibrarySearch
 
     internal static string QuoteTerm(string term) => "\"" + term.Replace("\"", "\"\"") + "\"";
 
-    internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document)
+    internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document) => Chunks(document, true);
+
+    internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document, bool includeMetadata)
     {
         var ordinal = 0;
         var history = TicketLibraryHistory.Read(document);
@@ -53,6 +55,20 @@ public static class TicketLibrarySearch
                 var administrative = isSolution && RelaisAdministrativeClosure.Only(text);
                 isSolution &= !administrative;
                 var publicSolution = isSolution && IsExplicitlyPublicSolution(section.Data.Headers, row);
+                // BGE windows overlap within the original event, even across the
+                // full-text index's fragment boundaries. Keep the same evidence rules.
+                if (!includeMetadata)
+                {
+                    var entry = Citation(section.Name, section.TabKey, rowIndex, text, isSolution, publicSolution, administrative);
+                    history.Classify(entry);
+                    if (section.Kind == "timeline" && row.Length > 3 && !string.IsNullOrWhiteSpace(row[3]))
+                    {
+                        entry.Excerpt = row[3];
+                        entry.Section = row[0];
+                    }
+                    if (!string.IsNullOrWhiteSpace(entry.Excerpt)) yield return entry;
+                    continue;
+                }
                 foreach (var part in Parts(text))
                 {
                     var citation = Citation(section.Name, section.TabKey, rowIndex, part, isSolution, publicSolution, administrative);
@@ -61,7 +77,8 @@ public static class TicketLibrarySearch
                 }
             }
         }
-        foreach (var citation in TicketLibraryKnowledge.SupplementalChunks(document)) yield return citation;
+        if (includeMetadata)
+            foreach (var citation in TicketLibraryKnowledge.SupplementalChunks(document)) yield return citation;
     }
 
     // Older indexes marked every GLPI Solution row as a remedy. Recheck the whole row,

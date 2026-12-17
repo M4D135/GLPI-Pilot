@@ -1,0 +1,86 @@
+using Microsoft.Data.Sqlite;
+
+namespace GlpiPilot.Core;
+
+public sealed partial class TicketLibraryStore
+{
+    internal Task<(IReadOnlyList<HistoryPassageHit> Items, int Compared)> SearchHistoryPassagesAsync(
+        string installation, string scope, byte[] query, int limit, CancellationToken ct) => Run(c =>
+    {
+        CheckObservationScope(installation, scope);
+        return Interruptible(c, ct, () => ClosestPassages(c, installation, scope, query, limit, 0, ct));
+    }, ct);
+
+    // One streaming pass over the current vectors. CROSS JOIN keeps the windows
+    // of each receipt together. No temp sort of blobs, JSON reads or ticket texts.
+    // One long discussion cannot fill the shortlist on its own.
+    private static (IReadOnlyList<HistoryPassageHit> Items, int Compared) ClosestPassages(SqliteConnection c,
+        string installation, string? scope, byte[] query, int limit, int statuses, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        var comparison = new RelaisVectors.IndexQuery(query);
+        var compared = 0;
+        var best = new PriorityQueue<HistoryPassageHit, double>();
+        using var select = Command(c, null, """
+            SELECT t.rowid,p.solution,p.vector,t.ticket_key,t.ticket_id
+            FROM history_pass h
+            CROSS JOIN ticket_search_index_runs i ON i.run_id=h.run
+            CROSS JOIN history_bge_tickets t INDEXED BY history_bge_scan ON t.run=h.run
+            CROSS JOIN history_bge_parts p ON p.run=h.run AND p.ticket_key=t.ticket_key
+            WHERE i.installation=$i AND ($scope IS NULL OR h.scope=$scope)
+              AND t.ready>0 AND p.vector IS NOT NULL AND ($states=0 OR ($states & (1 << t.status)) != 0)
+              AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+              AND NOT EXISTS (SELECT 1 FROM ticket_library_outbox o WHERE o.ticket_key=t.ticket_key)
+            """, ("$i", installation), ("$scope", scope), ("$states", statuses));
+        using var reader = select.ExecuteReader();
+        long? current = null;
+        HistoryPassageHit? winner = null;
+        double rank = 0;
+        void Flush()
+        {
+            if (winner == null) return;
+            best.Enqueue(winner, rank);
+            if (best.Count > limit) best.Dequeue();
+            winner = null;
+            rank = 0;
+        }
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            long row = reader.GetInt64(0);
+            if (current != row) { Flush(); current = row; }
+            var score = comparison.Compare(reader.GetFieldValue<byte[]>(2));
+            compared++;
+            if (score <= 0) continue;
+            bool solution = reader.GetBoolean(1);
+            // Prefer a documented remedy between similar candidates. Keep the
+            // original cosine for every downstream confidence threshold.
+            var priority = score + (solution ? .03 : 0);
+            if (priority <= rank || best.Count >= limit && best.TryPeek(out _, out var minimum) && priority <= minimum) continue;
+            rank = priority;
+            winner = new(reader.GetString(3), reader.GetString(4), solution, score);
+        }
+        Flush();
+        return (best.UnorderedItems.OrderByDescending(x => x.Priority).ThenBy(x => x.Element.Key, StringComparer.Ordinal)
+            .Select(x => x.Element).DistinctBy(x => x.Key).ToArray(), compared);
+    }
+
+    // Offline technical search uses the same local installation and status
+    // restrictions as the existing library. Live search always requires its
+    // verified GLPI scope. Public search only reads the dedicated public index.
+    private static void MergeOfflinePassages(SqliteConnection c, string installation, string model, byte[] query, int statuses,
+        int limit, List<(string Key, double Closeness)> closest, CancellationToken ct)
+    {
+        if (model != RelaisVectors.Model || query.Length != 1024 || limit <= 0 ||
+            RelaisChatPolicy.Current?.Audience != "technical" ||
+            RelaisTurnFacts.Current is not { Interactive: true, LiveQuestion: false, Measuring: false } facts) return;
+        var (hits, compared) = ClosestPassages(c, installation, null, query, limit, statuses, ct);
+        facts.ContentInventory(compared, hits);
+        if (hits.Count == 0) return;
+        var scores = hits.ToDictionary(x => x.Key, x => x.Score, StringComparer.Ordinal);
+        for (var i = 0; i < closest.Count; i++)
+            if (scores.Remove(closest[i].Key, out var score) && score > closest[i].Closeness)
+                closest[i] = (closest[i].Key, score);
+        foreach (var (key, score) in scores) closest.Add((key, score));
+    }
+}

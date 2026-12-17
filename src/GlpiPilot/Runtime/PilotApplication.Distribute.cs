@@ -62,6 +62,7 @@ public sealed partial class PilotApplication
         CheckContext(ct);
         var titleCount = 0;
         var cacheCount = 0;
+        var passageCount = 0;
         void Report(string phase, long done = 0, long total = 0)
         {
             if (configured) Publish("relais.agent.master.progress", new { phase, done, total });
@@ -75,14 +76,16 @@ public sealed partial class PilotApplication
             if (includeCache)
             {
                 Report("history");
-                (titleCount, cacheCount) = await ExportHistoryPackAsync(staging, token);
+                (titleCount, cacheCount, passageCount) = await ExportHistoryPackAsync(staging, token);
                 CheckContext(token);
             }
             var directory = UpdateService.Combine(staging, "distribution");
             Directory.CreateDirectory(directory);
             var privateNotice = includeCache
                 ? $"""
-                  Données privées · {titleCount:N0} titres et {cacheCount:N0} fiches GLPI.
+                  Données privées · {titleCount:N0} titres, {cacheCount:N0} fiches GLPI et {passageCount:N0} passages BGE.
+                  Les vecteurs compatibles sont repris après vérification des passages.
+                  Le poste destinataire prépare les passages manquants en arrière-plan.
                   Réservez ce dossier aux destinataires autorisés à consulter l’ensemble de ces données.
                   Les données ne sont pas chiffrées. Ne les déposez jamais sur un espace public.
                   Le cache fourni peut être partiel.
@@ -121,7 +124,7 @@ public sealed partial class PilotApplication
             if (configured) progress.Report(0);
             var result = await Task.Run(() => RelaisModelCatalog.ExportMasterAsync(parent, token, progress,
                 ids, primary, configured ? Configure : null, privateCache: includeCache, report: Report, beforePublish: CheckContext), token);
-            return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes, titleCount, cacheCount };
+            return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes, titleCount, cacheCount, passageCount };
         });
     }
 
