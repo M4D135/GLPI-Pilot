@@ -29,6 +29,28 @@ public sealed partial class TicketLibraryStore
         CREATE TABLE IF NOT EXISTS history_bge_work(
             run TEXT NOT NULL,ticket_key TEXT NOT NULL,PRIMARY KEY(run,ticket_key),
             FOREIGN KEY(run,ticket_key) REFERENCES history_queue(run,ticket_key) ON DELETE CASCADE);
+        -- Follow the order of confirmed reads, including the reserved share
+        -- of active incidents. Newer keys must not jump the queue indefinitely.
+        CREATE INDEX IF NOT EXISTS history_bge_order ON history_bge_work(run);
+        CREATE TABLE IF NOT EXISTS history_bge_backlog(
+            run TEXT PRIMARY KEY REFERENCES history_pass(run) ON DELETE CASCADE,
+            confirmed INTEGER NOT NULL,queued INTEGER NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS history_bge_queue_plus AFTER INSERT ON history_queue WHEN NEW.pending=0 BEGIN
+            UPDATE history_bge_backlog SET confirmed=confirmed+1 WHERE run=NEW.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_bge_queue_minus AFTER DELETE ON history_queue WHEN OLD.pending=0 BEGIN
+            UPDATE history_bge_backlog SET confirmed=confirmed-1 WHERE run=OLD.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_bge_queue_delta AFTER UPDATE OF pending ON history_queue
+          WHEN OLD.pending<>NEW.pending BEGIN
+            UPDATE history_bge_backlog SET confirmed=confirmed+OLD.pending-NEW.pending WHERE run=NEW.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_bge_work_plus AFTER INSERT ON history_bge_work BEGIN
+            UPDATE history_bge_backlog SET queued=queued+1 WHERE run=NEW.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_bge_work_minus AFTER DELETE ON history_bge_work BEGIN
+            UPDATE history_bge_backlog SET queued=queued-1 WHERE run=OLD.run;
+        END;
         CREATE TABLE IF NOT EXISTS history_bge_tickets(
             run TEXT NOT NULL,ticket_key TEXT NOT NULL,ticket_id TEXT NOT NULL,revision TEXT NOT NULL,
             status INTEGER, total INTEGER NOT NULL,ready INTEGER NOT NULL,solutions INTEGER NOT NULL,done INTEGER NOT NULL,
@@ -74,6 +96,11 @@ public sealed partial class TicketLibraryStore
             DELETE FROM history_bge_tickets WHERE ticket_key=OLD.ticket_key;
             DELETE FROM history_bge_parts WHERE (run,ticket_key) IN
                 (SELECT run,ticket_key FROM history_queue WHERE ticket_key=OLD.ticket_key);
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_bge_restore AFTER INSERT ON ticket_library_tickets BEGIN
+            DELETE FROM history_bge_tickets WHERE ticket_key=NEW.ticket_key;
+            INSERT INTO history_bge_work SELECT run,ticket_key FROM history_queue WHERE ticket_key=NEW.ticket_key AND pending=0
+                ON CONFLICT DO NOTHING;
         END;
         CREATE TRIGGER IF NOT EXISTS history_bge_changed AFTER UPDATE OF document_json,central_revision ON ticket_library_tickets BEGIN
             DELETE FROM history_bge_tickets WHERE ticket_key=NEW.ticket_key;

@@ -243,11 +243,13 @@ public sealed partial class PilotApplication
             SearchIndexProgress(job, "working", "embedding", $"BGE prépare les titres : {job.Checkpoint.Embedded:N0} / {job.Checkpoint.Indexed:N0}. La recherche par les mots est déjà disponible.");
             var vectors = await TicketSearchIndexStepAsync(job, step => RelaisTestVectors is { } scripted
                 ? scripted(batch.Select(row => row.EmbeddingText).ToArray(), step)
-                : RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, batch.Select(row => row.EmbeddingText).ToArray(), step, background: true));
+                : RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, batch.Select(row => row.EmbeddingText).ToArray(), step, background: true, historyBatch: true));
             if (vectors is null || vectors.Length != batch.Count || vectors.Any(vector => vector.Length != 1024 || vector.All(value => value == 0)))
                 throw new InvalidDataException("BGE n’a pas rendu des vecteurs de titres exploitables. Les titres et la recherche par les mots restent disponibles ; reprenez BGE après réparation du modèle.");
-            for (int i = 0; i < batch.Count; i++) await job.Store.SaveSearchIndexVectorAsync(job.Checkpoint.RunId, batch[i].Key, batch[i].TextHash, vectors[i], ct);
-            job.Checkpoint = job.Checkpoint with { Embedded = job.Checkpoint.Embedded + batch.Count };
+            if (!await job.Store.SaveIndexVectorsAsync(job.Checkpoint.RunId,
+                batch.Select((row, i) => (row.Key, row.TextHash, vectors[i])).ToArray(), ct))
+                throw new InvalidDataException("Un titre a changé pendant le calcul. Reprenez la préparation des titres restants.");
+            job.Checkpoint = await job.Store.GetSearchIndexRunAsync(job.Checkpoint.RunId, ct);
         }
     }
 

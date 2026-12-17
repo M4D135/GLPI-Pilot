@@ -10,19 +10,20 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct,
         (string Titles, string History)? checkedScopes = null)
     {
-        if (turn.User || string.IsNullOrWhiteSpace(words)) return [];
+        if (turn.User || string.IsNullOrWhiteSpace(words) ||
+            checkedScopes is { } known && known.Titles.Length == 0 && known.History.Length == 0) return [];
         var learned = await FindObservedRelaisAsync(turn, words, ct);
         if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
-        var scopes = checkedScopes ?? await Browser.ReadTicketSearchScopesAsync(Settings.Copy(), ct).ConfigureAwait(false);
+        var scopes = checkedScopes ?? await RelaisIndexScopesAsync(turn.Chat, Settings.Copy(), ct).ConfigureAwait(false);
         var scope = scopes.History;
         var index = scope.Length == 0 ? new TicketSearchIndexState()
             : await TicketLibrary.ReadSearchableIndexAsync(HistorySync.IndexKey(source, scope), scope, ct).ConfigureAwait(false);
         var automatic = index.Indexed > 0;
         if (!automatic)
         {
-            if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return learned;
+            if (scopes.Titles.Length == 0 || current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return learned;
             scope = scopes.Titles;
             index = await TicketLibrary.ReadSearchableIndexAsync(source, scope, ct).ConfigureAwait(false);
         }
@@ -147,20 +148,6 @@ public sealed partial class PilotApplication
         var active = new HashSet<string>(StringComparer.Ordinal);
         var content = new List<string>();
         var consultHistory = Observation is not null && !RelaisDocumentsOnly(DashboardService.Normalize(question));
-        if (consultHistory && !request.AsksRemedy)
-        {
-            try
-            {
-                var scopes = await Browser.ReadTicketSearchScopesAsync(settings, ct);
-                content.AddRange(await RelaisContentIdsAsync(chat, talk, scopes.History, question, null, ct));
-            }
-            catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (chat.Scope.Length > 0 && !await RelaisTurnHoldsAsync(chat, ct)) throw;
-                RelaisTurnFacts.Current?.IndexFailed();
-            }
-        }
         if (consultHistory && request.AsksRemedy)
         {
             // A request for a fix belongs to the solution pipeline, with the
@@ -216,6 +203,15 @@ public sealed partial class PilotApplication
         // the normal solution checks, never be satisfied by a title alone.
         if (!request.AsksRemedy)
         {
+            // Ask GLPI first. A missing passage index or an unavailable BGE
+            // engine must not delay the first native results.
+            if (consultHistory && !RelaisTurnFacts.Exhausted && Observation is { StorageFailed: false } &&
+                talk.Vectors is not null && talk.Meaning.View.State != "fallback")
+            {
+                var scopes = await RelaisIndexScopesAsync(chat, settings, ct);
+                var ids = await RelaisContentIdsAsync(chat, talk, scopes.History, question, null, ct);
+                content.AddRange(ids.Where(id => !chat.CompletedReads.Contains(id)));
+            }
             // Keep space for a hit whose only match is in a description or
             // follow-up, even if its generic title ranked outside the first page.
             foreach (var id in content.Where(id => !direct.ContainsKey(id)).Take(RelaisThresholds.Tickets))

@@ -531,9 +531,9 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       void harness.load();
       void cuda.load();
       void graphics.load();
-      offs.push(harness.dispose, cuda.dispose, watchTicketHistory({ api, state, signal }, ({ model }) => {
+      offs.push(harness.dispose, cuda.dispose, watchTicketHistory({ api, state, signal }, ({ model, rates }) => {
         historyStatus = model;
-        historyBge.update(model);
+        historyBge.update(model, rates);
         drawComponents();
       }), api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;

@@ -82,11 +82,14 @@ public sealed partial class TicketLibraryStore
         return Interruptible(c, ct, () =>
         {
             var closest = new List<(string Key, double Closeness)>();
+            var comparison = question.Length == 1024 ? new RelaisVectors.IndexQuery(question) : null;
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                closest.Add((reader.GetString(0), RelaisVectors.Cosine(question, reader.GetFieldValue<byte[]>(1))));
+                var bytes = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 1);
+                var score = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(question, bytes);
+                closest.Add((reader.GetString(0), score));
             }
             reader.Close();
             if (!publicOnly) MergeOfflinePassages(c, installation, model, question, (1 << 5) | (1 << 6),
@@ -139,14 +142,28 @@ public sealed partial class TicketLibraryStore
             ("$model", model), ("$audience", DescriptionAudience), ("$installation", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)));
         return Interruptible(c, ct, () =>
         {
-            var closest = new List<(string Key, double Closeness)>();
+            if (limit <= 0) return new List<string>();
+            var comparison = request.Length == 1024 ? new RelaisVectors.IndexQuery(request) : null;
+            // Only the top descriptions can survive the merge with passage hits.
+            // Keep the original ordinal tie breaker even at the cut.
+            var nearest = new SortedSet<(string Key, double Closeness)>(
+                Comparer<(string Key, double Closeness)>.Create((a, b) =>
+                {
+                    var order = b.Closeness.CompareTo(a.Closeness);
+                    return order != 0 ? order : string.CompareOrdinal(a.Key, b.Key);
+                }));
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                closest.Add((reader.GetString(0), RelaisVectors.Cosine(request, reader.GetFieldValue<byte[]>(1))));
+                var bytes = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 1);
+                var score = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(request, bytes);
+                if (nearest.Count == limit && score < nearest.Max.Closeness) continue;
+                nearest.Add((reader.GetString(0), score));
+                if (nearest.Count > limit) nearest.Remove(nearest.Max);
             }
             reader.Close();
+            var closest = nearest.ToList();
             MergeOfflinePassages(c, installation, model, request, statuses.Aggregate(0, (mask, code) => mask | 1 << code),
                 limit, closest, ct);
             return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();

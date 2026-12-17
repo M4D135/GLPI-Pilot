@@ -7,7 +7,7 @@ public sealed partial class PilotApplication
 {
     // One immutable receipt for the UI, never a prompt or ticket text.
     private sealed record HistoryBgeStatus(string Source, string Run, string State, int? Embedded,
-        HistoryPassageProgress? Counts, DateTimeOffset? RetryAt = null);
+        HistoryPassageProgress? Counts, DateTimeOffset? RetryAt = null, string? Reason = null);
     private volatile HistoryBgeStatus? _historyBge;
 
     private async Task RunHistoryWorkAsync(TicketSearchIndexJob job, HistorySync state, CancellationToken ct)
@@ -123,14 +123,14 @@ public sealed partial class PilotApplication
         var previous = _historyBge;
         var receipt = previous?.Run == state.Run ? previous : new HistoryBgeStatus(state.Source, state.Run, "waiting", null, null);
         var refresh = DateTimeOffset.MinValue;
-        void Report(string phase, DateTimeOffset? retry = null)
+        void Report(string phase, DateTimeOffset? retry = null, string? reason = null)
         {
-            receipt = receipt with { State = phase, RetryAt = retry };
+            receipt = receipt with { State = phase, RetryAt = retry, Reason = reason };
             if (_historyBge == receipt) return;
             _historyBge = receipt;
             if (!_disposed) Publish("library.history.progress", new { });
         }
-        string ContentState() => receipt.Counts is { Tickets: > 0 } progress && progress.Tickets == progress.ReadyTickets
+        string ContentState() => receipt.Counts is { Tickets: > 0, Queued: 0, Skipped: 0 } progress && progress.Tickets == progress.ReadyTickets
             && progress.Passages == progress.ReadyPassages && progress.Solutions == progress.ReadySolutions ? "ready" : "waiting";
         async Task ReadProgress()
         {
@@ -147,10 +147,11 @@ public sealed partial class PilotApplication
             if (RelaisSleeping || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory)
                 is not { Installed: true, EngineInstalled: true })
             {
-                Report("disabled");
+                Report("disabled", reason: "Vérifiez le modèle BGE et son moteur dans Réglages › Assistant.");
                 return;
             }
             bool titles = true, content = true;
+            bool retryingContent = false;
             while (titles || content)
             {
                 await WaitForHistorySlotAsync(job, ct);
@@ -163,9 +164,14 @@ public sealed partial class PilotApplication
                     if (batch.Items.Count != 0)
                     {
                         var vectors = await HistoryVectorsAsync(batch.Items.Select(item => item.Text).ToArray(), ct);
-                        if (!await store.SaveHistoryPassagesAsync(state, batch.Items, vectors, ct))
+                        // Reselect once when a concurrent GLPI update invalidates a
+                        // full batch. Keep processing titles between the two attempts.
+                        var saved = await store.SaveHistoryPassagesAsync(state, batch.Items, vectors, ct);
+                        if (!saved && retryingContent)
                             throw new InvalidDataException("Le contenu a changé avant l’enregistrement des passages.");
+                        retryingContent = !saved;
                     }
+                    else retryingContent = false;
                 }
                 if (titles)
                 {
@@ -173,7 +179,7 @@ public sealed partial class PilotApplication
                     titles = batch.Count != 0;
                     if (titles)
                     {
-                        Report(content ? "running" : ContentState());
+                        Report("running");
                         var vectors = await HistoryVectorsAsync(batch.Select(item => item.EmbeddingText).ToArray(), ct);
                         if (!await store.SaveIndexVectorsAsync(state.Run,
                             batch.Select((row, i) => (row.Key, row.TextHash, vectors[i])).ToArray(), ct))
@@ -188,7 +194,7 @@ public sealed partial class PilotApplication
                 if (DateTimeOffset.UtcNow >= refresh)
                 {
                     await ReadProgress();
-                    Report(content ? "running" : ContentState());
+                    Report("running");
                 }
                 // Yield CPU and the resident engine between small batches.
                 await Task.Delay(150, ct);
@@ -202,7 +208,15 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             // The browser continues to collect and publish searchable text.
             // A transient model failure never invalidates a GLPI checkpoint.
-            Report("retry", DateTimeOffset.UtcNow.AddMinutes(2));
+            var reason = ex switch
+            {
+                Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 } => "Le cache local est occupé.",
+                Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 13 } => "Le disque du cache local est plein. Libérez de l’espace.",
+                Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException => "Vérifiez l’accès au cache et l’espace disque disponible.",
+                InvalidDataException => "Le lot de vecteurs n’a pas pu être validé. Les lots précédents restent disponibles.",
+                _ => "Le calcul BGE a été interrompu. Les lots précédents restent disponibles."
+            };
+            Report("retry", DateTimeOffset.UtcNow.AddMinutes(2), reason + " Reprise automatique prévue.");
         }
     }
 

@@ -73,15 +73,19 @@ public sealed partial class PilotApplication
         var bge = _historyBge;
         if (bge?.Source != source) bge = null;
         var counts = bge?.Counts;
+        var suspended = Volatile.Read(ref _ticketSearchIndexPauses) > 0;
         var bgeState = RelaisSleeping ? "disabled"
-            : !enabled || !HistoryLive() || _ticketSearchIndexPauses > 0 ? "waiting" : bge?.State ?? "waiting";
-        return new { available = true, enabled, running = HistoryRunning(source),
+            : !enabled || !HistoryLive() || suspended ? "waiting" : bge?.State ?? "waiting";
+        return new { available = true, enabled, suspended, running = HistoryRunning(source),
             embedded = bge?.Embedded,
             contentBge = new
             {
                 state = bgeState, tickets = counts?.Tickets, readyTickets = counts?.ReadyTickets,
                 passages = counts?.Passages, readyPassages = counts?.ReadyPassages,
-                solutions = counts?.Solutions, readySolutions = counts?.ReadySolutions
+                solutions = counts?.Solutions, readySolutions = counts?.ReadySolutions,
+                queued = counts?.Queued, skipped = counts?.Skipped,
+                reason = RelaisSleeping ? "Les moteurs sont déchargés. Réactivez-les pour reprendre." :
+                    bgeState is "disabled" or "retry" ? bge?.Reason : null
             },
             phase = enabled ? status.Phase : "paused",
             message = enabled ? status.Message : "Synchronisation suspendue sur ce poste. Les données déjà lues sont conservées.",
@@ -246,7 +250,7 @@ public sealed partial class PilotApplication
                 // and pick up additions immediately in an overlapping modification pass.
                 var observed = delta ? cursor.NextStart : (await Read(true)).Total;
                 if (observed < cursor.NextStart) throw new TicketSyncDriftException("La liste a diminué.");
-                await job.Store.FinishHistoryScanAsync(state, ct, observed > cursor.NextStart);
+                await job.Store.FinishHistoryScanAsync(state, ct, observed > cursor.NextStart, delta ? null : observed);
                 if (!delta) RememberTicketTotal(cursor with { Expected = observed, TotalObservedAt = DateTimeOffset.UtcNow });
                 break;
             }
