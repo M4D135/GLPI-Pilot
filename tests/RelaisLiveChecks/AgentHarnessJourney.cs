@@ -75,9 +75,9 @@ internal static class AgentHarnessJourney
         // Title search and filter restore, the read's ticket lookup and detail page, then the closing scope check.
         const string search = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=1&criteria[0][searchtype]=contains&criteria[0][value]=Imprimante&criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=6&criteria[1][link]=AND";
         const string restore = "ticket.php?reset=reset&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=notold&is_deleted=0";
-        const string shown = "ticket.php?reset=reset&is_deleted=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1";
-        const string byId = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1";
-        Ensure(glpi.SequenceEqual([search,restore,shown,byId,restore,"ticket.form.php?id=1","ticket.php"]),"Unexpected GLPI requests: " + string.Join(" | ",glpi));
+        // The native ID probe and the verified lookup both ask for all statuses, even when the displayed tab is active-only.
+        const string byId = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1&criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=all&criteria[1][link]=AND";
+        Ensure(glpi.SequenceEqual([search,restore,byId,byId,restore,"ticket.form.php?id=1","ticket.php"]),"Unexpected GLPI requests: " + string.Join(" | ",glpi));
         var cited = balanced.GetProperty("sources").EnumerateArray().First(s => s.GetProperty("text").GetString()!.Contains("Diagnostic visible",StringComparison.Ordinal));
         Ensure(cited.GetProperty("ticketId").GetString() == "1","The read ticket is not the first search hit.");
         // Since 5.8 (RelaisChatPolicy.StrictEvidence), the sentence written by the model is not shown: the whole passage read is quoted.

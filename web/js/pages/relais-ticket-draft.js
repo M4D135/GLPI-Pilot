@@ -1,6 +1,29 @@
 import { el, button, field, input, toolbar, showError, formatDate } from '../ui.js';
 
-/** The host supplies the draft. Only a separate click on its native preview can submit it. <code>hold</code> is told
+// Only fixed labels may leave the conversation automatically. Never copy a question, a reply, a source or an identifier.
+export function incidentDraft(question, previous = null) {
+  const text = question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (previous && /^(?:ca n a pas suffi|ca ne marche (?:toujours )?pas|toujours pareil|une autre piste|le probleme persiste|et ensuite|merci)$/.test(text))
+    return previous;
+  const topic = [
+    [/\bvpn\b/, 'VPN'], [/\bwi ?fi\b/, 'Wi-Fi'], [/\b(?:imprim\w*|copieur|scanner)\b/, 'Impression'],
+    [/\b(?:outlook|messagerie|courriels?|e?mails?)\b/, 'Messagerie'], [/\b(?:reseau|internet|ethernet)\b/, 'Réseau'],
+    [/\b(?:mfa|sso|authentification|mot de passe)\b/, 'Authentification'], [/\b(?:telephone|voip)\b/, 'Téléphonie'],
+    [/\b(?:affichage|ecran|moniteur)\b/, 'Affichage'], [/\b(?:fichiers?|dossiers?|documents?)\b/, 'Fichiers'],
+    [/\b(?:ordinateur|poste|pc)\b/, 'Poste de travail'], [/\b(?:application|logiciel)\b/, 'Application']
+  ].find(([pattern]) => pattern.test(text))?.[1];
+  const symptom = [
+    [/\b(?:deconnexions?|coupures?|decroche|se deconnecte|coupe|instable)\b/, 'Coupures de connexion'],
+    [/\b(?:ralenti\w*|lent\w*|rame)\b/, 'Lenteur'], [/\b(?:bloque|fige|plante)\b/, 'Blocage'],
+    [/\b(?:refuse|refusee|interdit)\b/, 'Accès refusé'], [/\b(?:synchronis\w*)\b/, 'Synchronisation'],
+    [/\b(?:connect\w*|connexion|identification)\b/, 'Connexion'], [/\b(?:erreur|echec)\b/, 'Erreur signalée'],
+    [/\b(?:ne marche|fonctionne|demarre|repond|imprime) (?:pas|plus)\b/, 'Dysfonctionnement']
+  ].find(([pattern]) => pattern.test(text))?.[1];
+  const issue = [topic, symptom].filter(Boolean).join(' · ');
+  return { title: issue || 'Demande d’assistance', description: issue ? 'Demande d’assistance concernant « ' + issue + ' ».\n' : '' };
+}
+
+/** Only a separate click on the native preview can submit a draft. <code>hold</code> is told
  * while GLPI creates the ticket, so that the conversation keeps the page until the receipt is shown. */
 export function ticketDraftEditor({ api, signal, installation, conversationId, draft, hold = () => {} }) {
   const box = el('section', { class: 'relais-draft' });
@@ -71,12 +94,15 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
       el('p', { class: 'help', text: 'Valable jusqu’au ' + formatDate(preview.expiresAt) }),
       toolbar(commit, button('Annuler l’aperçu', invalidate)));
   }, { icon: 'ticket' });
-  const start = button('Rédiger un ticket', () => {
-    box.replaceChildren(el('h4', { text: 'Brouillon de ticket' }), field('Titre du ticket', title), field('Description du ticket', description), review, result);
+  function open() {
+    if (submitted || signal.aborted) return;
+    if (box.contains(start)) box.replaceChildren(el('h4', { text: 'Brouillon de ticket' }),
+      field('Titre du ticket', title), field('Description du ticket', description), review, result);
     title.focus();
-  }, { icon: 'ticket' });
+  }
+  const start = button('Rédiger un ticket', open, { icon: 'ticket' });
   box.append(start);
-  return { element: box, retire() {
+  return { element: box, open, get editing() { return !submitted && box.contains(title); }, retire() {
     invalidate();
     if (!submitted) { review.disabled = true; box.replaceChildren(); }
   },

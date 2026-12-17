@@ -28,8 +28,13 @@ public sealed partial class BrowserService
             criteria.Add(new("21", "contains", q.Text));
         }
         else if (q.Text.Length != 0) criteria.Add(new("1", "contains", q.Text));
-        if (q.StatusCode != null || q.StatusGroup != "")
-            criteria.Add(new("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? (q.StatusGroup == "active" ? "notold" : "old")));
+        // GLPI can reset a search to its default active statuses. A title, ID or
+        // description does not imply "all". Always send the native status and let
+        // LiveResultsAsync reject a missing or substituted choice on every page.
+        var status = new LiveCriterion("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture)
+            ?? (q.StatusGroup switch { "active" => "notold", "closed" => "old", "" => "all",
+                _ => throw new InvalidDataException("Le groupe de statuts GLPI est invalide.") }));
+        if (status.Value != "all") criteria.Add(status);
         if (q.Priority != null) criteria.Add(new("3", "equals", q.Priority.Value.ToString(CultureInfo.InvariantCulture)));
         var named = new List<(string, string)> { ("2", q.TicketId), ("5", q.Technician), ("8", q.Group), ("80", q.Entity), ("7", q.Category) };
         foreach (var (value, site) in new[] { (q.Location, true), (q.Equipment, false) })
@@ -60,9 +65,8 @@ public sealed partial class BrowserService
                 // Ask the verified native GET form to render this criterion. GLPI
                 // supplies its number operator or authorized value dropdown.
                 changed();
-                var probe = source.AbsoluteUri + "?reset=reset&is_deleted=0&" + QueryPair("criteria[0][field]", field)
-                    + "&" + QueryPair("criteria[0][searchtype]", id ? "contains" : "equals")
-                    + "&" + QueryPair("criteria[0][value]", id ? label : "0");
+                var control = new LiveCriterion(field, id ? "contains" : "equals", id ? label : "0");
+                var probe = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs([control, status], 0));
                 await LiveGotoAsync(page, probe, settings, ct); await CheckLiveScopeAsync(page, source, scope, ct);
                 observation = await ReadControl(page, field);
                 if ((observation.Field == "" || !id && !observation.Remote && observation.Choices.All(c => !SameLabel(c.Label, label)))
@@ -85,7 +89,9 @@ public sealed partial class BrowserService
                 criteria.Add(new(field, "equals", matches[0].Value, Label: matches[0].Label));
             }
         }
-        if (criteria.Count == 0 && (q.DateFrom != "" || q.DateTo == "")) criteria.Add(new("12", "equals", "all"));
+        // Preserve the first field for native ID and dropdown controls. The status
+        // also provides the positive first term required by a lone AND NOT date.
+        if (status.Value == "all") criteria.Add(status);
         // GLPI's before is strictly less than. NOT before the first day and
         // before the following midnight include the full interval in GLPI's locale.
         if (q.DateFrom != "") criteria.Add(new("15", "lessthan", q.DateFrom, "AND NOT"));

@@ -601,11 +601,25 @@ internal static class RelaisActionChecks
             }
             if (!uri.AbsolutePath.EndsWith("ticket.php", StringComparison.Ordinal)) { await route.AbortAsync(); return; }
             var id = query.GetValueOrDefault("criteria[0][value]") == "42" ? "42" : "";
+            var allStatuses = "";
+            if (id.Length > 0)
+            {
+                Require(query.GetValueOrDefault("criteria[0][field]") == "2" && query.GetValueOrDefault("criteria[0][searchtype]") == "equals"
+                    && query.GetValueOrDefault("criteria[1][field]") == "12" && query.GetValueOrDefault("criteria[1][value]") == "all"
+                    && query.GetValueOrDefault("criteria[1][searchtype]") == "equals" && query.GetValueOrDefault("criteria[1][link]") == "AND",
+                    "A ticket preview must verify the ID across all statuses.");
+                allStatuses = """
+                    <select name="criteria[1][link]"><option value="AND">Et</option></select>
+                    <select name="criteria[1][field]"><option value="12">Statut</option></select>
+                    <select name="criteria[1][searchtype]"><option value="equals">est</option></select>
+                    <select name="criteria[1][value]"><option value="notold">Actifs</option><option value="all" selected>Tous</option></select>
+                    """;
+            }
             var index = $"""
                 <form name="searchformticket" method="get" action="ticket.php">
-                <select name="criteria[0][field]"><option value="2">ID</option><option value="1">Titre</option></select>
+                <select name="criteria[0][field]"><option value="2">ID</option><option value="1">Titre</option><option value="12">Statut</option></select>
                 <select name="criteria[0][searchtype]"><option value="equals">est</option></select>
-                <input name="criteria[0][value]" value="{id}">
+                <input name="criteria[0][value]" value="{id}">{allStatuses}
                 <input type="hidden" name="is_deleted" value="0"><a class="search-reset" href="ticket.php?reset=reset">Réinitialiser</a>
                 </form><form data-search-itemtype="Ticket" data-count="1" data-start="0" data-limit="100"><table class="search-results">
                 <thead><tr><th data-searchopt-id="1">Titre</th><th data-searchopt-id="12">Statut</th></tr></thead>

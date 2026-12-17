@@ -21,8 +21,11 @@ L’export vérifie les empreintes des fichiers de l’inventaire et des poids p
 
 ## Assistant
 
+- En direct, la recherche technique demande tous les statuts à GLPI, sauf filtre explicite. Pour une panne, si la première page de titres est pleine et qu’il existe une suite, une recherche ciblée peut aussi privilégier les résolus et les clos. Le bilan affiche le périmètre et les résultats de chaque filtre. Les nombres ne s’additionnent pas car un même ticket peut ressortir plusieurs fois. Les droits, les entités autorisées et les limites de lecture restent appliqués.
+- « Chercher une autre piste » reprend le problème en cours. « Créer une demande » ouvre un brouillon modifiable avant aperçu et confirmation.
 - La conversation occupe la largeur disponible, y compris sur un écran ultralarge. L’historique se place au-dessus du chat dans une fenêtre étroite.
 - Le premier calcul de Qwen4 peut disposer de plus de temps dans la limite du mode choisi. La recherche directe dans GLPI reste disponible si OpenCode ne fournit aucun passage vérifié.
+- Les fiches générales sont sélectionnées selon le sujet de la question. Une mention du VPN dans une procédure sur le proxy ne suffit pas pour proposer les réglages du proxy. Le bilan distingue les solutions issues de GLPI des fiches intégrées.
 - KBZA 2.36.14 améliore le filtrage des données sensibles, la gestion SQLite, les lots de vecteurs, le contrôle du reclassement, la déduplication et la lecture des extraits. Si sa préparation se termine pendant la réponse, la conservation exige toujours le même espace et la même session.
 
 ## Vérification manuelle

@@ -24,6 +24,9 @@ internal sealed class RelaisSheet(int number, string title, string[] questions, 
     internal IEnumerable<string> Words => _words.Keys;
     /// <summary>The words that say what the sheet is about, without those of its answer.</summary>
     internal bool IsAbout(string word) => _words.GetValueOrDefault(word) >= 2;
+    // A proposed fix in the answer is not evidence that the sheet addresses that product.
+    internal IReadOnlySet<string> Topics { get; } = TicketLibraryResolutionService
+        .RelaisContentWords(title + " " + string.Join(' ', questions)).ToHashSet(StringComparer.Ordinal);
     internal IReadOnlyList<string> TitleWords { get; } = TicketLibraryResolutionService.RelaisContentWords(title);
 
     private static Dictionary<string, int> Weigh(params (string Text, int Weight)[] parts)

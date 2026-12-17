@@ -117,7 +117,7 @@ public sealed partial class BrowserService
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
             throw;
         }
-        RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total);
+        RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total, query, page.Rows.Count, page.NextCursor.Length > 0);
         if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
         RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
@@ -147,6 +147,21 @@ public sealed partial class BrowserService
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }
 
+    // Build probes and result pages from the requested criteria alone. The visible
+    // table's URL is kept separately for restoration, never as the base of a query.
+    private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart)
+    {
+        var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "start=" + nativeStart.ToString(CultureInfo.InvariantCulture) };
+        for (int i = 0; i < criteria.Count; i++)
+        {
+            var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+            var c = criteria[i];
+            pairs.Add(QueryPair(prefix + "[field]", c.Field)); pairs.Add(QueryPair(prefix + "[searchtype]", c.Operator));
+            pairs.Add(QueryPair(prefix + "[value]", c.Value)); if (i > 0) pairs.Add(QueryPair(prefix + "[link]", c.Link));
+        }
+        return pairs;
+    }
+
     private async Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct)
     {
         var q = NormalizeLiveQuery(query);
@@ -174,15 +189,7 @@ public sealed partial class BrowserService
                 throw new InvalidOperationException("La page GLPI dépasse 1 000 lignes. Réduisez la taille de page dans GLPI.");
             var criteria = await ResolveLiveCriteriaAsync(q, initial, page, source, settings, originalScope, () => searched = true, ct);
             var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
-            var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "start=" + nativeStart.ToString(CultureInfo.InvariantCulture) };
-            for (int i = 0; i < criteria.Count; i++)
-            {
-                var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]";
-                var c = criteria[i];
-                pairs.Add(QueryPair(prefix + "[field]", c.Field)); pairs.Add(QueryPair(prefix + "[searchtype]", c.Operator));
-                pairs.Add(QueryPair(prefix + "[value]", c.Value)); if (i > 0) pairs.Add(QueryPair(prefix + "[link]", c.Link));
-            }
-            var url = source.AbsoluteUri + "?" + string.Join('&', pairs);
+            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart));
             searched = true; await LiveGotoAsync(page, url, settings, ct);
             await CheckLiveScopeAsync(page, source, originalScope, ct);
             var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, RelaisPageRows, ct);
@@ -191,8 +198,7 @@ public sealed partial class BrowserService
                 // A native page may contain e.g. 30 rows while a Relais answer shows 25.
                 // Complete the second slice with one additional native page, without skipping IDs.
                 var additionalStart = start + data.Rows.Count;
-                var followingPairs = pairs.Select(p => p.StartsWith("start=", StringComparison.Ordinal)
-                    ? "start=" + additionalStart.ToString(CultureInfo.InvariantCulture) : p);
+                var followingPairs = LiveSearchPairs(criteria, additionalStart);
                 await LiveGotoAsync(page, source.AbsoluteUri + "?" + string.Join('&', followingPairs), settings, ct);
                 await CheckLiveScopeAsync(page, source, originalScope, ct);
                 var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);

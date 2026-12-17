@@ -343,10 +343,10 @@ public sealed partial class PilotApplication
         {
             var asked = turn with { Question = question, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
             _searched = true;
-            var indexed = await HeldAsync(() => app.RelaisIndexedTitlesAsync(asked, question, ct), ct);
-            if (indexed.Count > 0) return indexed.Select(hit => new RelaisToolTicket(hit.Seed.Ticket.Id, hit.Seed.Ticket.Url, hit.Seed.Title,
-                hit.Seed.Category, hit.Seed.Status) { IndexOnly = true }).ToList();
-            var found = (await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct), ct)).Where(piece => piece.Source.TicketId.Length > 0).ToList();
+            // A local title hit is not a GLPI search. Query the portal first, then supplement
+            // with local candidates that pass the existing live rights and content checks.
+            var found = (await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct, liveFirst: true), ct))
+                .Where(piece => piece.Source.TicketId.Length > 0).ToList();
             foreach (var piece in found) Pieces[piece.Source.TicketId] = piece;
             return found.Select(piece => new RelaisToolTicket(piece.Source.TicketId, piece.Source.Url, piece.Title,
                 Solution: piece.Source.VerifiedSolution ? piece.Source.Text : "", Problem: piece.Source.VerifiedSolution ? "" : piece.Source.Text)).ToList();

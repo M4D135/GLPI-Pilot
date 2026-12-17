@@ -42,40 +42,99 @@ public sealed partial class PilotApplication
     {
         if (chat.Audience == "user") return null;
         RelaisJournal.Settled(RelaisIncidentIntent.Incident, request.Text);
-        var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk), RelaisAnswer.Title(talk, question));
-        if (local.Similar.Count == 0) return null;
         var settings = Settings.Copy();
         var found = new List<RelaisTicketMention>();
         var searches = RelaisIncidentSearches(request);
-        foreach (var candidate in local.Similar)
+        // A report may exist only in the portal. Filter there first, preserving any explicit
+        // status constraint. The table currently displayed is never the candidate pool.
+        var terms = TicketLibraryResolutionService.RelaisQueryTerms(request.Text);
+        var keys = terms.Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        var term = terms.OrderByDescending(t => t.Code).ThenByDescending(t => t.Subject)
+            .Select(t => t.Text).FirstOrDefault(t => t.Length is >= 3 and <= 64);
+        var direct = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
+        if (term is not null)
         {
-            try
+            foreach (var search in searches)
             {
-                foreach (var search in searches)
+                if (RelaisTurnFacts.Exhausted) break;
+                try
                 {
-                    var page = await Browser.SearchRelaisLiveAsync(settings, new(TicketId: candidate.Ticket.Id, StatusCode: search.StatusCode, StatusGroup: search.StatusGroup), null, ct);
+                    var query = new RelaisLiveQuery(term, StatusCode: search.StatusCode, StatusGroup: search.StatusGroup);
+                    trace("search", "Recherche d’incidents GLPI · " + DescribeRelaisQuery(query));
+                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
                     BindRelaisScope(chat, page.Scope);
-                    var hit = page.Rows.FirstOrDefault(row => row.Id == candidate.Ticket.Id);
-                    if (hit is null) continue;
-                    var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
-                    BindRelaisScope(chat, detail.Scope);
-                    string Held(string section) => section == "Titre du ticket" ? hit.Title : section == RelaisIncidentIntent.SolutionSection
-                        ? string.Join('\n', detail.Evidence.Where(e => e.IsSolution).Select(e => e.Text)) : detail.Problem;
-                    var passages = candidate.Passages.Select(part => part with
-                    {
-                        Texte = TicketLibraryRelaisAssistant.ResolveQuote(Held(part.Section), part.Texte) ?? ""
-                    }).Where(part => part.Texte.Length > 0).ToList();
-                    if (passages.Count > 0)
-                    {
-                        var source = CiteRelais(chat, RelaisTitle(hit.Id, hit.Title), passages[0].Texte, hit.Id, detail.Url);
-                        found.Add(new(source.Key, new(hit.Id, detail.Url), hit.Title, null) { Passages = passages });
-                    }
-                    break;
+                    foreach (var hit in page.Rows) direct.TryAdd(hit.Id, hit);
+                }
+                catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (chat.Scope.Length > 0 && !await RelaisTurnHoldsAsync(chat, ct)) throw;
+                    if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
                 }
             }
-            catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
+        }
+        // Verify reported symptoms from live details. A request for a remedy must go through
+        // the normal solution checks, never be satisfied by a title alone.
+        if (!request.AsksRemedy)
+        {
+            foreach (var hit in direct.Values.OrderByDescending(h => TicketLibraryResolutionService.RelaisContentWords(h.Title).Count(keys.Contains))
+                .Take(RelaisTurnFacts.Candidates))
             {
-                if (!await RelaisTurnHoldsAsync(chat, ct)) throw;
+                if (found.Count >= (request.OneExample ? 1 : 5) || RelaisTurnFacts.Exhausted) break;
+                try
+                {
+                    var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
+                    BindRelaisScope(chat, detail.Scope);
+                    var observed = TicketLibraryResolutionService.RelaisContentWords(hit.Title + " " + detail.Problem);
+                    if (keys.Count == 0 || !keys.IsSubsetOf(observed)) continue;
+                    var record = new RelaisTicketMention("", new(hit.Id, detail.Url), hit.Title, null) { State = hit.Status };
+                    var mention = record.WithPassages(keys, "", detail.Problem, "Description");
+                    if (mention.Passages.Count == 0) mention = record.WithPassages(keys, "", hit.Title, "Titre du ticket");
+                    if (mention.Passages.Count == 0) continue;
+                    var source = CiteRelais(chat, RelaisTitle(hit.Id, hit.Title), mention.Passages[0].Texte, hit.Id, detail.Url);
+                    found.Add(mention with { Key = source.Key });
+                }
+                catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!await RelaisTurnHoldsAsync(chat, ct)) throw;
+                    if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
+                }
+            }
+        }
+        if (found.Count == 0 && !RelaisTurnFacts.Exhausted)
+        {
+            var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk), RelaisAnswer.Title(talk, question));
+            foreach (var candidate in local.Similar)
+            {
+                try
+                {
+                    foreach (var search in searches)
+                    {
+                        var page = await Browser.SearchRelaisLiveAsync(settings, new(TicketId: candidate.Ticket.Id, StatusCode: search.StatusCode, StatusGroup: search.StatusGroup), null, ct);
+                        BindRelaisScope(chat, page.Scope);
+                        var hit = page.Rows.FirstOrDefault(row => row.Id == candidate.Ticket.Id);
+                        if (hit is null) continue;
+                        var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
+                        BindRelaisScope(chat, detail.Scope);
+                        string Held(string section) => section == "Titre du ticket" ? hit.Title : section == RelaisIncidentIntent.SolutionSection
+                            ? string.Join('\n', detail.Evidence.Where(e => e.IsSolution).Select(e => e.Text)) : detail.Problem;
+                        var passages = candidate.Passages.Select(part => part with
+                        {
+                            Texte = TicketLibraryRelaisAssistant.ResolveQuote(Held(part.Section), part.Texte) ?? ""
+                        }).Where(part => part.Texte.Length > 0).ToList();
+                        if (passages.Count > 0)
+                        {
+                            var source = CiteRelais(chat, RelaisTitle(hit.Id, hit.Title), passages[0].Texte, hit.Id, detail.Url);
+                            found.Add(new(source.Key, new(hit.Id, detail.Url), hit.Title, null) { Passages = passages });
+                        }
+                        break;
+                    }
+                }
+                catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
+                {
+                    if (!await RelaisTurnHoldsAsync(chat, ct)) throw;
+                }
             }
         }
         if (found.Count == 0) return null;

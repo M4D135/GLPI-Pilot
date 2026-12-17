@@ -852,8 +852,15 @@ internal static class RelaisAnswer
         bool Titled(string title) => TicketLibraryResolutionService.RelaisForms(title).Where(word => word.Key.Length >= RelaisThresholds.TitleCharacters || Acronym(word.Value, title))
             .Select(word => Begun(word.Key)).Distinct(StringComparer.Ordinal).Count(said.Contains) >= RelaisThresholds.TitleWords;
         var titled = found.Any(f => f.Closeness >= RelaisThresholds.TitleTells && Titled(f.Title));
-        var left = ranked.Where(s => !asked.Told.Contains(s.Sheet.Key)).ToList();
-        var sheets = left.Take(ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
+        // The operator's own words identify the subject. Neither a model rewrite nor a mention
+        // in a remedy may introduce a second product. Preserve separate, explicitly named issues.
+        var subjects = TicketLibraryResolutionService.RelaisQueryTerms(asked.Message)
+            .Where(term => term.Subject && all.Any(s => s.Topics.Contains(term.Key)))
+            .Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        var left = ranked.Where(s => !asked.Told.Contains(s.Sheet.Key) &&
+            (subjects.Count == 0 || s.Sheet.Topics.Overlaps(subjects))).ToList();
+        var multiple = subjects.Count != 1 || RelaisAttribution.Alternatives.IsMatch(asked.Message);
+        var sheets = left.Take(multiple && ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
             .Where((s, i) => i == 0 ? !(s.Closeness < RelaisThresholds.Sheet) : s.Closeness >= RelaisThresholds.SecondSheet).ToList();
         var sheet = sheets.Count > 0 ? sheets[0].Closeness ?? 0 : 0;
         var ticketSure = precise || titled || ticket >= RelaisThresholds.TicketTells;

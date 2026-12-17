@@ -422,6 +422,23 @@ public sealed partial class PilotApplication
                 var draft = DraftFromRequest(original,chat.SupportIssue.Length > 0 ? chat.SupportIssue : chat.PreviousQuestion);
                 return new { conversationId=chat.Id, answer="Votre brouillon est prêt à être complété et relu avant envoi.", ticketDraft=draft, steps, sources=Array.Empty<RelaisAgentCitation>(), hasMore=false };
             }
+            // A short failure report has no independent search terms. Resolve it before the
+            // model, history, and the no-model draft fallback can answer it out of context.
+            if (audience != "user" && requestedAction.Length == 0 && !args.TryGetProperty("branchRefs", out _)
+                && LiveRetryFeedback(original))
+            {
+                if (id.Length > 0 && LiveIncidentForRetry(chat) is { Length: > 0 } subject)
+                {
+                    var retryTalk = RelaisTalkOf(args, "live", model, null) with
+                    {
+                        Thread = chat.Thread, Quotes = true, Recall = null, Documents = null, Sheets = [], Conversations = null
+                    };
+                    var incident = chat.PreviousQuestion;
+                    return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage), subject, ct);
+                }
+                if (id.Length == 0 || chat.Thread is null)
+                    return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
+            }
             // The model answers a technician with something else. An end user is offered a ticket.
             if (chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))
             {
