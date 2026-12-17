@@ -22,6 +22,7 @@ public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLi
 {
     public int? PreviousTotal { get; init; }
     public int AlreadyShown { get; init; }
+    [JsonIgnore] internal DateTimeOffset? CursorExpires { get; init; }
     [JsonIgnore] public string StableScope { get; init; } = "";
 }
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
@@ -230,6 +231,7 @@ public sealed partial class BrowserService
             // The native cursor advances by the raw page size. Never duplicate a ticket after a new arrival.
             var fresh = next is null ? data.Rows : data.Rows.Where(row => !next.Seen.Contains(row.Id)).ToList();
             var token = "";
+            DateTimeOffset? cursorExpires = null;
             var pageNumber = next?.PageNumber ?? 1;
             if (showScope == null && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total)
             {
@@ -238,8 +240,9 @@ public sealed partial class BrowserService
                 token = Guid.NewGuid().ToString("N"); var following = start + data.Rows.Count;
                 var seen = next != null ? new HashSet<string>(next.Seen, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
                 seen.UnionWith(data.Rows.Select(r => r.Id));
+                cursorExpires = next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10);
                 _relaisContinuations[token] = new(q, context, originalScope, data.Total, following, following / data.Size * data.Size,
-                    data.Size, pageNumber + 1, seen, next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10));
+                    data.Size, pageNumber + 1, seen, cursorExpires.Value);
             }
             if (cursor != null) _relaisContinuations.Remove(cursor);
             var stableScope = showScope is null ? await VerifiedObservedScopeAsync(page, source, originalScope, ct) : "";
@@ -251,7 +254,7 @@ public sealed partial class BrowserService
                 await ShowBrowserAsync(page, ct); presented = true;
             }
             return new(data.Total, start, fresh, token, originalScope, url, DateTimeOffset.UtcNow)
-            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope };
+            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires };
         }
         finally
         {

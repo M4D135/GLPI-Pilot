@@ -314,6 +314,16 @@ internal sealed class RelaisTurnFacts : IDisposable
             return _queries == _empty && _queries > 0 && _read.Count == 0 ? "vide" : "effectuee";
         }
     }
+    // Same per-request counts as the final receipt. No IDs, text, filters or ticket payloads on this channel.
+    internal object ProgressEvent(string requestId, string label)
+    {
+        lock (_read) return new { requestId, tool = "read", label, searches = _queries, read = _read.Count,
+            closedRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
+            activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
+            administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
+            reusedDetails = _reusedDetails };
+    }
+
     internal object Summary()
     {
         lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,

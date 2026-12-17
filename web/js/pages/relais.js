@@ -131,9 +131,12 @@ function watchQuestion(api, pending) {
   };
   const off = [
     api.on('relais.opencode', receive(event => pending.viewer?.update(event))),
-    api.on('relais.agent.progress', receive(event => { if (event.label && pending.step.textContent !== event.label) {
-      pending.viewer?.stage(event.label); pending.step.textContent = event.label; pending.phaseAt = performance.now();
-    } })),
+    api.on('relais.agent.progress', receive(event => {
+      pending.coverage?.update(event);
+      if (event.label && pending.step.textContent !== event.label) {
+        pending.viewer?.stage(event.label); pending.step.textContent = event.label; pending.phaseAt = performance.now();
+      }
+    })),
     api.on('relais.answer.text', receive(event => pending.show(event.text || ''))),
     api.on('relais.answer.early', receive(event => pending.early(event.text || ''))),
     api.on('relais.components', receive(event => { pending.components.update(event.components); pending.viewer?.components(event.components); })),
@@ -252,10 +255,37 @@ function retry(request, reply) {
   send(request.text, request);
 }
 
+// A count is meaningful only for this question. Never infer a ticket count from
+// a log line, a tool call, the active dashboard or a potentially overlapping filter.
+function progressCoverage() {
+  const node = el('div', { class: 'assistant-progress-coverage', hidden: true, role: 'group', 'aria-label': 'Consultation GLPI en cours' });
+  const latest = {};
+  function update(event) {
+    if (!Number.isSafeInteger(event.read) || !Number.isSafeInteger(event.searches)) return;
+    for (const key of ['read', 'searches', 'closedRead', 'activeRead', 'administrativeClosures', 'historyResolutions', 'reusedDetails'])
+      if (Number.isSafeInteger(event[key]) && event[key] >= 0) latest[key] = event[key];
+    const metric = (key, singular, pluralLabel) => {
+      const value = latest[key];
+      return el('span', {}, el('strong', { text: formatNumber(value) }), ' ' + (value > 1 ? pluralLabel : singular));
+    };
+    const items = [metric('searches', 'recherche GLPI', 'recherches GLPI'), metric('read', 'fiche relue', 'fiches relues')];
+    if (latest.read > 0) {
+      if (latest.closedRead != null) items.push(metric('closedRead', 'résolue ou close', 'résolues ou closes'));
+      if (latest.activeRead != null) items.push(metric('activeRead', 'active', 'actives'));
+      if (latest.historyResolutions) items.push(metric('historyResolutions', 'résultat dans l’historique', 'résultats dans l’historique'));
+      if (latest.administrativeClosures) items.push(metric('administrativeClosures', 'clôture écartée', 'clôtures écartées'));
+      if (latest.reusedDetails) items.push(metric('reusedDetails', 'fiche réutilisée', 'fiches réutilisées'));
+    }
+    node.replaceChildren(...items); node.hidden = false;
+  }
+  return { node, update };
+}
+
 async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
   // The host names each step; the text then grows above it.
-  const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
+  const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' });
+  const clock = el('span', { class: 'assistant-elapsed', role: 'timer', 'aria-live': 'off', text: '0 s' });
   // A retry or a continuation may narrow the permissions of the original request, never widen them.
   const isolated = !!(request.only || request.withoutMemory || request.branch);
   const prior = request.permissions || (request.continuing ? chat.livePermissions || { recall: false, history: false } : {});
@@ -267,17 +297,21 @@ async function run(request, reply) {
   if (!recall) step.textContent = 'Recherche sans modèle · rappel KBZA désactivé';
   else if (preparing) step.textContent = 'En attente de la préparation de KBZA…';
   const components = replyComponents({ privateTurn: !recall && !history, recall, preparing });
-  const summary = el('summary', { text: 'Traitement de la demande' });
-  const technical = el('details', { class: 'assistant-engine-summary', open: !window.matchMedia('(max-width: 760px), (max-height: 580px)').matches }, summary, components.node);
+  const engineLabel = el('span', { text: 'Moteurs de la demande' });
+  const summary = el('summary', {}, engineLabel, components.overview);
+  const technical = el('details', { class: 'assistant-engine-summary' }, summary, components.node);
   const viewer = env.user || request.only ? null : openCodeActivity(step.textContent, elapsed);
   const componentNodes = (pending = false) => {
-    if (!pending && components.searchOnly()) { summary.textContent = 'Rédaction indisponible'; technical.dataset.searchOnly = 'true'; technical.open = true; }
+    if (!pending && components.searchOnly()) { engineLabel.textContent = 'Rédaction indisponible'; technical.dataset.searchOnly = 'true'; }
     return [pending || !components.node.hidden ? technical : null, viewer?.node].filter(Boolean);
   };
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
-  const progress = el('p', { class: 'assistant-progress' },
-    el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock);
-  reply.bubble.replaceChildren(...componentNodes(true), progress);
+  const coverage = !env.user && request.source === 'live' && !request.only ? progressCoverage() : null;
+  const background = env.user ? null : el('small', { class: 'assistant-long-task', hidden: true,
+    text: 'Vous pouvez consulter une autre rubrique. Gardez l’application ouverte pour que la recherche continue.' });
+  const progress = el('div', { class: 'assistant-progress' },
+    el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock, coverage?.node, background);
+  reply.bubble.replaceChildren(progress, ...componentNodes(true));
   const writing = el('div', { class: 'assistant-written is-writing' });
   // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, then the answer replaces them.
   const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Premiers éléments · vérification en cours' });
@@ -285,20 +319,20 @@ async function run(request, reply) {
   const early = text => {
     if (!text) { earlyBlock.remove(); return; }
     earlyBlock.replaceChildren(earlyLabel, ...answerBlocks(text));
-    if (!earlyBlock.parentNode) reply.bubble.insertBefore(earlyBlock, writing.parentNode ? writing : progress);
+    if (!earlyBlock.parentNode) reply.bubble.insertBefore(earlyBlock, writing.parentNode ? writing : null);
     env.page?.follow(reply.node);
   };
   const show = text => {
     if (!text) { writing.remove(); earlyBlock.remove(); return; }
     writing.replaceChildren(...answerBlocks(text));
-    if (!writing.parentNode) reply.bubble.insertBefore(writing, progress);
+    if (!writing.parentNode) reply.bubble.append(writing);
     earlyBlock.remove();
     env.page?.follow(reply.node);
   };
   const { api, state } = env, signal = controller.signal;
   const estimate = !env.user && request.source === 'live' && !request.only ? turnEstimate(env.agent) : '';
-  if (estimate) reply.bubble.append(el('small', { class: 'assistant-estimate', text: estimate }));
-  chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, recall, started: performance.now(),
+  if (estimate) technical.append(el('small', { class: 'assistant-estimate', text: estimate }));
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, coverage, background, recall, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
   activity('Recherche en cours');
   function draftingFailed(result) {
@@ -318,11 +352,11 @@ async function run(request, reply) {
       }
     }
     reply.bubble.replaceChildren(...componentNodes(),
-      el('strong', { text: 'Rédaction indisponible' }),
+      el('strong', { text: cards.length ? 'Extraits disponibles sans synthèse validée' : 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
+      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]),
       ...(receipt ? [receipt] : []),
-      ...(cards.length ? [el('strong', { text: 'Extraits de tickets vérifiés · à comparer avec le problème signalé' }), sourcesBlock(cards)] : []),
-      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]));
+      ...(cards.length ? [el('p', { text: 'Comparez les symptômes avec ceux de ces tickets avant de reprendre une intervention.' }), sourcesBlock(cards)] : []));
     return true;
   }
   function modelLabel(result) {
@@ -475,8 +509,11 @@ async function offerVerifiedExtracts(reply, requestId, scope) {
 // Every reasoning mode can use OpenCode. The host chooses the actual path and reports it for this reply.
 function reasoning() { return !env.user ? { reasoning: readPreference('reasoning') } : {}; }
 function generationNote(answer) {
-  return answer?.generation && !['chat', 'describe', 'memory'].includes(answer.mode)
-    ? [el('p', { class: 'assistant-note', text: 'Réglages du modèle : ' + generationLabel(answer.generation) })] : [];
+  const generation = answer?.generation && !['chat', 'describe', 'memory'].includes(answer.mode);
+  if (!generation && !answer?.localTiming) return [];
+  return [el('details', { class: 'assistant-trace' }, el('summary', { text: answer.localTiming ? 'Modèle et temps de calcul' : 'Réglages du modèle' }),
+    generation ? el('p', { text: generationLabel(answer.generation) }) : null,
+    answer.localTiming ? el('p', { text: answer.localTiming }) : null)];
 }
 // While a trial is recorded, the operator judges each answer where it is read.
 function judged(answer) { return answer?.journal > 0 && answer.essai ? env.page?.journal?.mark(answer.journal, answer.essai) : null; }
@@ -541,6 +578,24 @@ function sourcesBlock(cards) {
   const block = el('section', { class: 'assistant-sources-block', 'aria-label': 'Sources' },
     el('h4', { class: 'assistant-label', text: cards.length > 1 ? 'Sources · ' + cards.length : 'Source' }),
     el('div', { class: 'assistant-sources' }, ...cards));
+  const reports = cards.map(card => card.querySelector('.assistant-report')).filter(Boolean);
+  if (reports.length > 1) {
+    const compare = el('button', { type: 'button', class: 'assistant-link' });
+    const label = () => {
+      const all = reports.every(report => report.open);
+      compare.textContent = all ? 'Replier les constats' : 'Comparer les constats des tickets';
+      compare.setAttribute('aria-expanded', String(all));
+    };
+    for (const report of reports) report.addEventListener('toggle', label);
+    compare.addEventListener('click', () => {
+      const open = !reports.every(report => report.open);
+      if (open) block.querySelector('.assistant-more')?.click();
+      for (const report of reports) report.open = open;
+      label();
+    });
+    label();
+    block.querySelector('h4').after(compare);
+  }
   if (cards.length > SHOWN_SOURCES) {
     for (const card of cards.slice(SHOWN_SOURCES)) card.hidden = true;
     const more = el('button', { type: 'button', class: 'assistant-link assistant-more', text: `Afficher les ${cards.length - SHOWN_SOURCES} autres sources` });
@@ -806,20 +861,21 @@ function liveReceipt(answer) {
   const points = answer.points || [];
   const sheets = new Set(points.filter(p => p.sheet).map(p => p.sourceKey || p.sheet.title)).size;
   const cited = new Set(points.filter(p => !p.sheet && !p.document && !p.conversation).map(p => p.sourceKey));
-  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && !s.document && !s.conversation &&
+  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && !s.administrativeClosure && !s.context?.reserve && !s.document && !s.conversation &&
     (!points.length || cited.has(s.key))).map(s => s.ticketId)).size;
   const consulted = x.searches || x.lookups || x.read;
   const activity = !consulted ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
-    : 'Cette question · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
-      [plural(x.searches, 'recherche GLPI', 'recherches GLPI'), plural(x.read, 'fiche relue', 'fiches relues')].join(' · ');
+    : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
+      [x.searches ? plural(x.searches, 'recherche', 'recherches') : '', plural(x.read, 'fiche relue', 'fiches relues') +
+        (x.closedRead > 0 ? ' dont ' + plural(x.closedRead, 'résolue ou close', 'résolues ou closes') : '')].filter(Boolean).join(' · ');
   const statuses = { all: 'tous statuts, résolus et clos inclus', closed: 'résolus et clos', active: 'actifs',
     1: 'nouveaux', 2: 'attribués', 3: 'planifiés', 4: 'en attente', 5: 'résolus', 6: 'clos' };
   const filters = Array.isArray(x.filters) ? x.filters : [];
-  const scope = [...new Set(filters.map(f => statuses[f.status]).filter(Boolean))].join(' / ');
+  const more = filters.some(f => f.more);
   const coverage = [];
   if (Number.isSafeInteger(x.closedRead) && Number.isSafeInteger(x.activeRead) && x.read) {
-    const group = (name, read, fixed) => name + ' · ' + formatNumber(read) + (read === 1 ? ' fiche relue' : ' fiches relues')
-      + ', ' + formatNumber(fixed) + ' avec résolution dans la fiche';
+    const group = (name, read, fixed) => name + ' · ' + plural(read, 'fiche relue', 'fiches relues')
+      + (Number.isSafeInteger(fixed) && read ? ', ' + formatNumber(fixed) + ' avec résolution dans la fiche' : '');
     if (x.closedRead || filters.some(f => ['all', 'closed', '5', '6'].includes(f.status)))
       coverage.push(group('Résolus et clos', x.closedRead, x.closedWithSolution));
     if (x.activeRead || filters.some(f => ['all', 'active', '1', '2', '3', '4'].includes(f.status)))
@@ -832,23 +888,23 @@ function liveReceipt(answer) {
   if (x.administrativeClosures > 0) coverage.push(plural(x.administrativeClosures, 'clôture administrative écartée', 'clôtures administratives écartées'));
   if (x.unrelatedRemedies > 0) coverage.push(plural(x.unrelatedRemedies, 'résolution écartée faute de lien avec le problème', 'résolutions écartées faute de lien avec le problème'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
-  const detail = [activity, coverage.length ? coverage.join(' / ') : scope, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'solution GLPI repérée', 'solutions GLPI repérées') : plural(solutions, 'solution GLPI citée', 'solutions GLPI citées')) : '',
-    sheets ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : ''].filter(Boolean).join(' · ');
-  const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
-    x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
-    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', 'Durée ' + elapsed(x.elapsedMs)].filter(Boolean);
+  const detail = [activity, consulted || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'solution citée', 'solutions citées')) : '',
+    sheets && !answer.draftIssue ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : '',
+    x.incomplete || answer.searchIncomplete ? 'Recherche partielle' : more ? 'Autres pages disponibles' : ''].filter(Boolean).join(' · ');
+  const info = [x.lookups ? plural(x.lookups, 'vérification par numéro', 'vérifications par numéro') : '',
+    x.memoryRanked ? plural(x.memoryRanked, 'souvenir classé', 'souvenirs classés') : '',
+    x.documentsRanked ? plural(x.documentsRanked, 'extrait de document classé', 'extraits de documents classés') : '',
+    x.sourcesRanked ? plural(x.sourcesRanked, 'ticket classé', 'tickets classés') : '',
+    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', x.elapsedMs != null ? 'Durée ' + elapsed(x.elapsedMs) : ''].filter(Boolean);
   if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé pour cette question', 'titres indexés pour cette question'));
   if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée pour cette question', 'fiches indexées pour cette question'));
   if (x.observedIndexFailed) info.push('Index local indisponible pour cette recherche. Les lectures GLPI restent utilisables.');
-  if (filters.length) {
-    info.push('Recherche directe GLPI dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Une solution présente dans une fiche peut ne pas répondre à la question');
-    for (const f of filters) {
-      const field = f.field === 'title' ? 'Titre' : f.field === 'description' ? 'Description' : 'Filtre';
-      info.push(field + ' (' + (statuses[f.status] || 'statut ciblé') + ') · ' +
-        (Number.isSafeInteger(f.total) ? plural(f.total, 'ticket pour ce filtre', 'tickets pour ce filtre') : 'nombre de tickets non vérifié') +
-        ', ' + plural(f.rows, 'ligne reçue', 'lignes reçues') + (f.more ? ', autres pages disponibles' : ''));
-    }
-  }
+  const queries = filters.map(f => {
+    const field = f.field === 'title' ? 'Titre' : f.field === 'description' ? 'Description' : 'Filtre';
+    return field + ' (' + (statuses[f.status] || 'statut ciblé') + ') · ' +
+      (Number.isSafeInteger(f.total) ? plural(f.total, 'ticket pour ce filtre', 'tickets pour ce filtre') : 'nombre de tickets non vérifié') +
+      ', ' + plural(f.rows, 'ligne reçue', 'lignes reçues') + (f.more ? ', autres pages disponibles' : '');
+  });
   if (x.titles) {
     const t = x.titles;
     info.push((t.previous ? 'Dernier index complet consulté pendant l’actualisation' : 'Index local consulté') + ' · ' +
@@ -856,11 +912,17 @@ function liveReceipt(answer) {
       (statuses[t.status] || 'statuts filtrés') + ' · ' + (t.complete ? 'complet pour ses filtres' : 'partiel') +
       ' · ' + formatNumber(t.embedded) + ' titres avec vecteur');
   }
-  return el('details', { class: 'assistant-meta', open: !!x.incomplete || !!answer.draftIssue }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
+  const section = (title, items) => items.length ? el('section', {}, el('strong', { text: title }),
+    el('ul', {}, ...items.map(text => el('li', { text })))) : null;
+  return el('details', { class: 'assistant-receipt' }, el('summary', { text: detail }),
+    el('div', { class: 'assistant-receipt-grid' },
+      section('Fiches vérifiées', coverage), section('Résultats par filtre GLPI', queries), section('Index et traitement', info)),
+    queries.length ? el('p', { text: 'Recherche directe dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Les lignes reçues sont des pistes. Seules les fiches relues permettent de vérifier une intervention.' }) : null);
 }
 
 function liveReply(answer, action, request, reply) {
   const parts = [];
+  if (answer?.consultation) parts.push(liveReceipt(answer));
   if (answer?.mode === 'incidents') {
     parts.push(el('p', { class: 'assistant-lead', text: answer.answer }), similarBlock('Tickets retrouvés', answer.similar || [],
       item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key }), 0, request.text));
@@ -912,8 +974,6 @@ function liveReply(answer, action, request, reply) {
     freshLiveContext();
     if (chat.liveId === answer.conversationId) send('Continuer', { display: 'Continuer la recherche' });
   } }]));
-  if (answer?.consultation) parts.push(liveReceipt(answer));
-  if (answer?.localTiming) parts.push(el('small', { class: 'assistant-estimate', text: answer.localTiming }));
   if (!env.user && answer && answer.consultation?.read === 0 && !answer.talk && !answer.ticketDraft && !answer.hasMore &&
       answer.consultation?.searches && !answer.sources?.length)
     parts.push(el('p', { class: 'assistant-note', text: 'Aucune fiche relue. Précisez le code d’erreur ou le nom du service pour cibler la prochaine recherche.' }));
@@ -983,12 +1043,16 @@ function liveCard(source, number, conversation, observedAt, quote, draftFailed =
     source.context?.reserve ? el('p', { class: 'assistant-note', text: source.context.reserve + '. Issue à vérifier.' }) : null,
     source.context?.date ? el('small', { text: [source.context.event, source.context.date, source.context.author].filter(Boolean).join(' · ') }) : null,
     passage(source.text || '', quote));
+  if (!env.user && source.ticketId && source.context?.problem && !source.text?.includes(source.context.problem)) {
+    const report = el('details', { class: 'assistant-report', open: draftFailed },
+      el('summary', { text: 'Constat de la fiche' }), passage(source.context.problem, ''));
+    card.querySelector('.assistant-meta').after(report);
+  }
   if (!env.user && source.verifiedSolution && source.context?.confirmation?.text) {
     const result = source.context.confirmation;
-    card.append(el('small', { text: ['Résultat confirmé', result.event, result.date].filter(Boolean).join(' · ') }), passage(result.text, ''));
+    card.append(el('section', { class: 'assistant-confirmation' },
+      el('strong', { text: ['Résultat confirmé dans ce ticket', result.event, result.date].filter(Boolean).join(' · ') }), passage(result.text, '')));
   }
-  if (!env.user && source.context?.problem && !source.text?.includes(source.context.problem)) card.append(
-    el('details', {}, el('summary', { text: 'Constat de la fiche' }), passage(source.context.problem, '')));
   if (!env.user && source.context?.attempts?.length) card.append(el('details', {}, el('summary', { text: 'Suivis publics relus' }),
     ...source.context.attempts.map(text => passage(text, ''))));
   // Tickets, objects and searches open in GLPI; a summary of an observation has nothing to open.
@@ -1218,8 +1282,8 @@ export async function renderRelais(ctx) {
     el('p', { text: 'Alt+Q rejoint la saisie. Entrée envoie la question, Maj+Entrée crée une ligne et Alt+S arrête la réponse.' }),
     el('p', { text: 'Dans la palette, choisissez Dernière réponse, Première source ou Source suivante. Entrée ouvre la fiche. Revenez dans l’application avec Alt+Tab, puis Alt+R rejoint le renvoi d’origine.' }));
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, queue?.node, shortcuts, components ? el('details', { class: 'assistant-status-fold', open: !window.matchMedia('(max-width: 760px)').matches },
-      el('summary', { text: 'Moteurs, index et reclasseur' }), components.node) : null, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, queue?.node, shortcuts, components ? el('details', { class: 'assistant-status-fold', open: !chat.thread.childElementCount && !window.matchMedia('(max-width: 760px), (max-height: 820px)').matches },
+      el('summary', {}, 'Moteurs, index et reclasseur', components.caption), components.node) : null, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   const history = relaisConversations({ api, signal,
     getScope: () => ({ source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation }),
     onNew: newConversation,
@@ -1397,7 +1461,8 @@ export async function renderRelais(ctx) {
   function tick() {
     if (!chat.pending) return clearInterval(ticker);
     const now = performance.now();
-    chat.pending.clock.textContent = elapsed(now - chat.pending.started) +
+    if (chat.pending.background && now - chat.pending.started >= 45000) chat.pending.background.hidden = false;
+    chat.pending.clock.textContent = 'Total ' + elapsed(now - chat.pending.started) +
       (chat.pending.phaseAt ? ' · étape ' + elapsed(now - chat.pending.phaseAt) : '');
   }
   // The empty state and the gate are rebuilt only when what they say changes: a refresh of the header keeps the focus
@@ -1600,7 +1665,11 @@ export async function renderRelais(ctx) {
   };
   paintHint(); paint();
   history.setSelected(chat.id); if (!returning) void history.refresh();
-  if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
+  if (chat.thread.lastElementChild) requestAnimationFrame(() => {
+    if (signal.aborted || !chat.thread.lastElementChild) return;
+    chat.pending?.viewer?.refresh();
+    settle(chat.thread.lastElementChild);
+  });
   if (returning) return leave;
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.

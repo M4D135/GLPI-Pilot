@@ -7,14 +7,15 @@ namespace GlpiPilot.Runtime;
 public sealed partial class PilotApplication
 {
     /// <summary>Title candidates only. Their texts never enter evidence until GLPI authorizes a live detail read.</summary>
-    private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct)
+    private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct,
+        (string Titles, string History)? checkedScopes = null)
     {
         if (turn.User || string.IsNullOrWhiteSpace(words)) return [];
         var learned = await FindObservedRelaisAsync(turn, words, ct);
         if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
-        var scopes = await Browser.ReadTicketSearchScopesAsync(Settings.Copy(), ct).ConfigureAwait(false);
+        var scopes = checkedScopes ?? await Browser.ReadTicketSearchScopesAsync(Settings.Copy(), ct).ConfigureAwait(false);
         var scope = scopes.History;
         var index = scope.Length == 0 ? new TicketSearchIndexState()
             : await TicketLibrary.ReadSearchableIndexAsync(HistorySync.IndexKey(source, scope), scope, ct).ConfigureAwait(false);
@@ -116,16 +117,14 @@ public sealed partial class PilotApplication
         var described = new HashSet<string>(StringComparer.Ordinal);
         var historical = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);
-        bool Useful(RelaisLiveHit hit) => keys.IsSubsetOf(TicketLibraryResolutionService.RelaisContentWords(hit.Title));
+        bool Useful(RelaisLiveHit hit) => keys.Count > 0 && keys.IsSubsetOf(TicketLibraryResolutionService.RelaisContentWords(hit.Title));
         async Task<bool> ReadPageAsync(RelaisLiveQuery query)
         {
             if (RelaisTurnFacts.Exhausted) return false;
             try
             {
                 trace("search", "Recherche d’incidents GLPI · " + DescribeRelaisQuery(query));
-                var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct);
-                BindRelaisScope(chat, page.Scope);
-                await ObserveRelaisPageAsync(chat, page, ct);
+                var page = await RelaisCandidatePageAsync(chat, settings, query, null, ct);
                 foreach (var hit in page.Rows)
                 {
                     direct[hit.Id] = hit;
@@ -194,6 +193,7 @@ public sealed partial class PilotApplication
         }
         if (found.Count == 0 && !RelaisTurnFacts.Exhausted)
         {
+            var intent = new RelaisIncidentFocus(question, request.AsksRemedy);
             var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk), RelaisAnswer.Title(talk, question));
             foreach (var candidate in local.Similar)
             {
@@ -207,7 +207,7 @@ public sealed partial class PilotApplication
                         if (hit is null || hit.Url != candidate.Ticket.Url) continue;
                         var detail = await ReadAndIndexRelaisAsync(chat, hit.Id, ct);
                         BindRelaisScope(chat, detail.Scope);
-                        if (detail.Id != hit.Id || detail.Url != hit.Url) continue;
+                        if (detail.Id != hit.Id || detail.Url != hit.Url || intent.Unrelated(hit.Title, detail)) continue;
                         var unresolved = ActiveReport(hit.Status) || search.StatusGroup == "active" || search.StatusCode is >= 1 and <= 4
                             || detail.Hit is { } current && ActiveReport(current.Status);
                         string? Held(RelaisMentionPassage part)
@@ -216,7 +216,7 @@ public sealed partial class PilotApplication
                                 return TicketLibraryRelaisAssistant.ResolveQuote(part.Section == "Titre du ticket" ? hit.Title : detail.Problem, part.Texte);
                             if (unresolved) return null;
                             // Never validate a passage by joining two distinct events or by changing its origin.
-                            return detail.Evidence.Where(e => e.VerifiedRemedy && e.Reserve.Length == 0 &&
+                            return detail.Evidence.Where(e => e.VerifiedRemedy && e.Reserve.Length == 0 && intent.Applicable(hit.Title, detail, e) &&
                                     (part.Section == RelaisIncidentIntent.SolutionSection ? e.IsSolution && (chat.Audience != "user" || e.PublicSolution)
                                         : chat.Audience != "user" && e.HistoryResolution && e.Event == part.Section))
                                 .Select(e => TicketLibraryRelaisAssistant.ResolveQuote(e.Text, part.Texte)).FirstOrDefault(text => text is not null);

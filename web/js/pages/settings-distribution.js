@@ -17,37 +17,64 @@ export function createDistribution(ctx, assistant) {
     load() {}
   };
   let choices = [], scope = '', available = false, history, loading = false, copying = false, initialized = false;
+  const saved = () => !Array.from(ctx.root.querySelectorAll('.form-grid')).some(form => form.pilotHasUnsavedChanges?.());
+  const portalHost = () => {
+    try { return new URL(state.settings?.portalUrl).host; } catch { return ''; }
+  };
   const models = el('div', { class: 'pack-models' });
   const primary = el('select', { name: 'defaultModel' });
+  const portal = el('input', { type: 'checkbox', name: 'includePortal', checked: !!portalHost(), autocomplete: 'off' });
+  const portalInfo = el('p', { class: 'help' });
+  const authorize = el('input', { type: 'checkbox', name: 'confirmCache', checked: false, autocomplete: 'off' });
   const include = el('input', { type: 'checkbox', name: 'includeCache', checked: false, disabled: true, autocomplete: 'off' });
   const summary = el('p', { class: 'help' }), cacheInfo = el('p', { class: 'help' });
-  const privateData = el('p', { class: 'notice warning', hidden: true, role: 'alert',
-    text: 'Données privées. Les titres, descriptions, suivis, tâches et solutions peuvent contenir des informations personnelles. Réservez ce dossier aux collègues autorisés au même périmètre GLPI. Ne le publiez pas.' });
+  const privateData = el('div', { class: 'notice warning', hidden: true },
+    el('div', {}, el('p', { text: 'Cache privé non chiffré. Les titres, descriptions, suivis, tâches et solutions peuvent contenir des données personnelles. Le dossier temporaire et le pack final doivent rester dans un emplacement protégé.' }),
+      field('Je confirme que les destinataires sont autorisés à lire ces tickets et leurs historiques.', authorize)));
   const notice = el('p', { role: 'status' });
+  const meter = el('progress', { hidden: true, 'aria-label': 'Préparation du MasterPack' });
+  const receipt = el('p', { role: 'status', hidden: true });
   const refresh = button('Actualiser les modèles', load, { icon: 'refresh' });
   const exportPack = el('button', { type: 'button', class: 'button primary', disabled: true, text: 'Préparer le MasterPack…', onClick: prepare });
+  let stopping = false;
   const stop = button('Interrompre la copie', async () => {
-    try { await api.call('relais.agent.transfer.cancel', {}, { signal }); }
+    try {
+      await api.call('relais.agent.transfer.cancel', {}, { signal });
+      if (copying) { stopping = true; stop.hidden = true; notice.textContent = 'Interruption demandée. Nettoyage des fichiers temporaires…'; }
+    }
     catch { if (!signal.aborted) notice.textContent = 'Interruption non confirmée. Attendez la fin de la copie.'; }
   });
   stop.hidden = true;
   const element = card('MasterPack pour les collègues',
     el('p', { text: 'Copiez GLPI-Pilot ' + state.version + ' et ses composants hors ligne avec les modèles choisis. Le choix du modèle par défaut concerne la copie. Vos conversations et comptes restent sur ce poste.' }),
-    el('p', { class: 'help', text: 'Un profil neuf reçoit les réglages enregistrés du portail GLPI, de la collecte, de la lecture, de l’apparence et du modèle local. Les filtres personnels, chemins locaux, accès, textes de consigne et conversations sont exclus.' }),
+    el('p', { class: 'help', text: 'Un profil neuf reçoit les réglages enregistrés de collecte, de lecture, d’apparence et le modèle par défaut. Les filtres personnels, chemins locaux, accès, textes de consigne et conversations sont exclus.' }),
     toolbar(refresh, button('Gérer les modèles', () => ctx.navigate('settings', { section: 'assistant', setting: 'assistant-model' }), { icon: 'spark' })),
     el('fieldset', { class: 'pack-selection' }, el('legend', { text: 'Modèles de conversation installés' }), models, summary),
     field('Modèle par défaut dans la copie', primary),
+    field('Préconfigurer le portail GLPI', portal), portalInfo,
     field('Inclure l’index et les fiches GLPI confirmées', include, 'Facultatif. Si le premier passage est en cours, la copie ne contient que les données déjà disponibles.'),
-    cacheInfo, privateData, toolbar(exportPack, stop), notice);
+    cacheInfo, privateData, toolbar(exportPack, stop), meter, notice, receipt);
   const selected = () => choices.filter(item => item.checkbox.checked).map(item => item.model);
   function paintCache() {
-    const canExport = available && permitted() && scope === ticketScope(state) && history?.available && history.phase !== 'package' && history.indexed > 0;
+    const host = portalHost(), busy = copying || loading;
+    if (!host) portal.checked = false;
+    portal.disabled = busy || !host;
+    portalInfo.textContent = portal.checked
+      ? 'Le pack contiendra l’adresse du portail ' + host + ', sans filtres de recherche ni identifiants.'
+      : 'Les collègues devront configurer leur portail. Aucune adresse de portail ni donnée de ticket ne sera incluse.';
+    const canExport = portal.checked && available && permitted() && scope === ticketScope(state) &&
+      history?.available && history.phase !== 'package' && history.indexed > 0;
     if (!canExport) include.checked = false;
-    include.disabled = copying || loading || !canExport;
+    if (!include.checked) authorize.checked = false;
+    include.disabled = busy || !canExport;
+    authorize.disabled = busy || !include.checked;
     privateData.hidden = !include.checked;
-    cacheInfo.textContent = canExport ? historyFigures(history) : 'Pour inclure des fiches, ouvrez une session GLPI en direct avec un index disponible, puis actualisez les modèles.';
+    cacheInfo.textContent = canExport ? historyFigures(history) : !portal.checked ? 'Le cache nécessite le portail correspondant.'
+      : 'Pour inclure des fiches, ouvrez une session GLPI en direct avec un index disponible, puis actualisez les modèles.';
+    exportPack.disabled = busy || !selected().length || !permitted() || (include.checked && !authorize.checked);
+    exportPack.textContent = include.checked ? 'Préparer un MasterPack privé…' : 'Préparer le MasterPack…';
   }
-  include.addEventListener('change', paintCache);
+  for (const control of [portal, include, authorize]) control.addEventListener('change', paintCache);
   watchTicketHistory(ctx, ({ model }) => { history = model; paintCache(); });
   function paintSelection(preferred = primary.value) {
     const list = selected(), bytes = list.reduce((sum, item) => sum + item.downloadBytes, 0);
@@ -57,7 +84,6 @@ export function createDistribution(ctx, assistant) {
     for (const item of choices) item.checkbox.disabled = busy;
     primary.disabled = busy || !list.length;
     refresh.disabled = busy;
-    exportPack.disabled = busy || !list.length || !permitted();
     summary.textContent = list.length ? count(list.length) + (bytes > 0 ? ' · ' + size(bytes) + ' de modèles, hors application et cache.' : '')
       : choices.length ? 'Cochez au moins un modèle.' : 'Installez un modèle complet du catalogue dans Réglages → Assistant.';
     paintCache();
@@ -84,7 +110,7 @@ export function createDistribution(ctx, assistant) {
         return { checkbox, model };
       });
       models.replaceChildren(...choices.map(({ checkbox, model }) => el('label', {}, checkbox,
-        el('span', { text: model.name }), model.downloadBytes ? el('small', { text: size(model.downloadBytes) }) : null)));
+        el('span', { text: model.name + (model.fileCount > 1 ? ' · ' + model.fileCount + ' fichiers indissociables' : '') }), model.downloadBytes ? el('small', { text: size(model.downloadBytes) }) : null)));
       if (choices.length) initialized = true;
       notice.textContent = '';
     } catch (error) {
@@ -96,36 +122,68 @@ export function createDistribution(ctx, assistant) {
     if (copying || loading || !permitted() || signal.aborted) return;
     const list = selected(), first = list.find(model => model.id === primary.value);
     if (!first) return;
-    const includeCache = include.checked && !include.disabled, before = ticketScope(state);
+    if (!saved()) { notice.textContent = 'Enregistrez ou annulez les modifications ouvertes dans Réglages avant de préparer la copie.'; return; }
+    const includeCache = include.checked, includePortal = portal.checked, before = ticketScope(state);
+    const revision = state.session.revision;
+    if (includeCache && (!authorize.checked || include.disabled)) return;
+    if (scope !== before) { notice.textContent = 'La source a changé. Actualisez les modèles.'; return; }
+    const totalModels = list.reduce((sum, item) => sum + item.downloadBytes, 0);
     copying = true; paintSelection();
+    let unsubscribe, stage = '', totalBytes = 0;
+    function progress(phase, done, total) {
+      if (signal.aborted) return;
+      stage = phase;
+      totalBytes = total;
+      const label = { settings: 'Préparation de la configuration', history: 'Préparation du cache privé GLPI',
+        copy: 'Copie du pack', verify: 'Relecture SHA-256 des modèles et gros fichiers sur le disque cible',
+        finalize: 'Contrôle final du dossier' }[phase];
+      if (!label) return;
+      const measured = total > 0 && (phase === 'copy' || phase === 'verify');
+      meter.hidden = false;
+      meter.setAttribute('aria-label', label);
+      if (measured) { meter.max = total; meter.value = Math.min(done, total); }
+      else meter.removeAttribute('value');
+      notice.textContent = label + (measured ? ' · ' + Math.floor(100 * meter.value / meter.max) + ' % · ' + size(done) + ' sur ' + size(total) : '…');
+    }
     try {
-      const details = count(list.length) + ' avec ' + first.name + ' par défaut. ';
+      const details = list.map(item => item.name + (item.id === first.id ? ' (par défaut)' : '')).join(', ') +
+        '. ' + size(totalModels) + ' de modèles, hors application et cache. ' +
+        (includePortal ? 'Portail fourni · ' + portalHost() + '. ' : 'Portail à configurer sur le poste destinataire. ');
       const question = includeCache ? 'Confirmer la copie des données privées ?' : 'Préparer cette copie ?';
       const warning = includeCache
-        ? 'L’index et les fiches GLPI disponibles seront copiés dans un dossier privé. Confirmez que les destinataires sont autorisés à consulter les mêmes tickets et leur historique.'
+        ? historyFigures(history) + '. Le cache fourni sera lisible sans authentification dans les fichiers du pack. Choisissez un dossier réservé aux collègues autorisés.'
         : 'Les données des tickets GLPI resteront sur ce poste.';
-      if (!await confirm(question, details + warning, includeCache ? 'Confirmer les droits et choisir le dossier' : 'Choisir le dossier')) return;
+      if (!await confirm(question, details + warning, includeCache ? 'Choisir le dossier privé' : 'Choisir le dossier')) return;
       if (signal.aborted) return;
-      if (!permitted() || includeCache && (!include.checked || before !== ticketScope(state))) {
-        notice.textContent = 'Le périmètre a changé. Actualisez les modèles puis vérifiez la sélection.'; return;
+      if (!permitted() || !saved() || before !== ticketScope(state) || includeCache && (!include.checked || !authorize.checked)) {
+        notice.textContent = 'Le contexte a changé. Actualisez les modèles puis vérifiez la sélection.'; return;
       }
+      receipt.hidden = true;
       notice.textContent = 'Choix du dossier et vérification des fichiers…';
-      const result = await assistant.exportMaster({ configured: true, modelIds: list.map(model => model.id),
-        defaultModel: first.id, includeCache, confirmCache: includeCache }, bytes => {
-        if (signal.aborted) return;
+      unsubscribe = api.on('relais.agent.master.progress', event => {
+        if (signal.aborted || stopping) return;
         stop.hidden = false;
-        notice.textContent = bytes > 0 ? size(bytes) + ' traités · vérification des fichiers en cours…' : 'Préparation des réglages et des données sélectionnées…';
+        progress(event.phase, event.done, event.total);
+      });
+      const result = await assistant.exportMaster({ configured: true, modelIds: list.map(model => model.id),
+        defaultModel: first.id, includeCache, confirmCache: includeCache, includePortal, revision }, bytes => {
+        if (!stopping && stage === 'copy') progress('copy', bytes, totalBytes);
       });
       if (signal.aborted) return;
       if (!result || result.cancelled) { notice.textContent = 'Copie annulée.'; return; }
+      notice.textContent = '';
+      receipt.hidden = false;
+      receipt.className = includeCache ? 'notice warning' : 'notice';
       const name = String(result.name || '').split(/[\\/]/).pop();
-      notice.textContent = ['MasterPack prêt', name, count(result.modelCount), size(result.bytes),
+      receipt.textContent = ['MasterPack prêt', name, count(result.modelCount), size(result.bytes),
+        'Modèle par défaut · ' + first.name, includePortal ? 'Portail configuré' : 'Portail à configurer',
         includeCache ? formatNumber(result.titleCount) + ' titres et ' + formatNumber(result.cacheCount) + ' fiches GLPI · diffusion privée uniquement' : 'sans cache GLPI'].join(' · ') +
         '. Transmettez le dossier entier. Sur le poste destinataire, ouvrez GLPI-Pilot.exe.';
     } catch (error) {
-      if (!signal.aborted) notice.textContent = error?.name === 'AbortError' ? 'Copie interrompue.' : errorText(error);
+      if (!signal.aborted) notice.textContent = error?.name === 'AbortError' || error?.code === 'CANCELLED' ? 'Copie interrompue.' : errorText(error);
     } finally {
-      copying = false; include.checked = false; stop.hidden = true; paintSelection();
+      unsubscribe?.();
+      copying = false; stopping = false; include.checked = false; stop.hidden = true; meter.hidden = true; paintSelection();
     }
   }
   return { element, load };

@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Core;
@@ -43,14 +45,55 @@ public sealed partial class TicketLibraryStore
             """, ("$key", key), ("$scope", scope));
     }
 
-    internal Task<TicketLibraryDocument?> ReadHistoryStageAsync(string scope, string key, long revision, CancellationToken ct) =>
-        Run(c =>
+    private static TicketLibraryDocument? ReadHistoryStage(SqliteConnection c, string scope, string key, long revision)
+    {
+        using var command = Command(c, null, """
+            SELECT document_json FROM ticket_history_stage
+            WHERE scope=$scope AND ticket_key=$key AND revision=$revision
+            """, ("$scope", scope), ("$key", key), ("$revision", revision));
+        if (command.ExecuteScalar() is not string json) return null;
+        try { return TicketLibraryRules.Deserialize(json); }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
         {
-            using var command = Command(c, null, """
-                SELECT document_json FROM ticket_history_stage
-                WHERE scope=$scope AND ticket_key=$key AND revision=$revision
-                """, ("$scope", scope), ("$key", key), ("$revision", revision));
-            return command.ExecuteScalar() is string json ? TicketLibraryRules.Deserialize(json) : null;
+            // Staging is disposable. Only a new complete native read may
+            // replace an unreadable draft. Published documents are untouched.
+            return null;
+        }
+    }
+
+    internal Task<TicketLibraryDocument?> ReadHistoryStageAsync(string scope, string key, long revision, CancellationToken ct) =>
+        Run(c => ReadHistoryStage(c, scope, key, revision), ct);
+
+    private static bool HistoryQueued(SqliteConnection c, SqliteTransaction? tx, HistorySync state, string key, string stamp) =>
+        ScalarLong(c, tx, """
+            SELECT COUNT(*) FROM history_queue q JOIN history_pass p ON p.run=q.run
+            WHERE q.run=$run AND p.scope=$scope AND q.ticket_key=$key AND q.stamp=$stamp AND q.pending=1
+            """, ("$run", state.Run), ("$scope", state.Scope), ("$key", key), ("$stamp", stamp)) == 1;
+
+    // Pausing for a conversation can restart the same in-memory batch after
+    // only some of its final checks committed. Do not fetch those tickets again.
+    internal Task<(bool Pending, long Revision, bool AllTabs, TicketLibraryDocument? Stage)> HistoryTargetAsync(
+        HistorySync state, string key, string stamp, CancellationToken ct) =>
+        Run<(bool, long, bool, TicketLibraryDocument?)>(c =>
+        {
+            // Only the final merge needs the previous body. Avoid materializing
+            // its entire timeline just to determine the revision and tab mode.
+            using var cmd = Command(c, null, """
+                SELECT coalesce(t.local_revision,0),json_extract(t.document_json,'$.readerSignature')
+                FROM history_queue q JOIN history_pass p ON p.run=q.run
+                LEFT JOIN ticket_library_tickets t ON t.ticket_key=q.ticket_key
+                WHERE q.run=$run AND p.scope=$scope AND q.ticket_key=$key AND q.stamp=$stamp AND q.pending=1
+                  AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=q.ticket_key)
+                """, ("$run", state.Run), ("$scope", state.Scope), ("$key", key), ("$stamp", stamp));
+            long revision;
+            bool allTabs;
+            using (var rd = cmd.ExecuteReader())
+            {
+                if (!rd.Read()) return (false, 0, false, null);
+                revision = rd.GetInt64(0);
+                allTabs = !rd.IsDBNull(1) && rd.GetString(1) == TicketLibraryAcquisition.AllTabsReader;
+            }
+            return (true, revision, allTabs, ReadHistoryStage(c, state.Scope, key, revision));
         }, ct);
 
     internal Task StageHistoryDetailAsync(string scope, TicketLibraryDocument document, long revision, CancellationToken ct)
@@ -66,19 +109,21 @@ public sealed partial class TicketLibraryStore
             ("$json", TicketLibraryRules.Serialize(document))), ct);
     }
 
-    internal Task<bool> FinishHistoryDetailAsync(string scope, string key, long revision, string proof,
+    internal Task<bool> FinishHistoryDetailAsync(HistorySync state, string key, string stamp, long revision, string proof,
         TicketLibraryDocument? confirmed, CancellationToken ct) => Run(c =>
     {
+        var scope = state.Scope;
         using var tx = c.BeginTransaction();
         // Clear only our attempt, even if another instance took over during a pause.
         if (Execute(c, tx, """
             DELETE FROM ticket_history_stage WHERE scope=$scope AND ticket_key=$key AND revision=$revision
-            AND json_extract(document_json,'$.confirmationId')=$proof
+            AND CASE WHEN json_valid(document_json) THEN json_extract(document_json,'$.confirmationId') END=$proof
             """, ("$scope", scope), ("$key", key), ("$revision", revision), ("$proof", proof)) != 1) return false;
         var current = Read(c, tx, key);
         if (confirmed is null || confirmed.Key != key || confirmed.ConfirmationId != proof
             || !confirmed.DetailComplete || !TicketLibraryRules.IsContentConfirmed(confirmed)
-            || (current?.LocalRevision ?? 0) != revision || current is { Conflicts: > 0 })
+            || (current?.LocalRevision ?? 0) != revision || current is { Conflicts: > 0 }
+            || !HistoryQueued(c, tx, state, key, stamp))
         {
             tx.Commit(); return false;
         }
@@ -108,6 +153,13 @@ public sealed partial class TicketLibraryStore
             && saved.ContentHash == confirmed.ContentHash && TicketLibraryRules.IsContentConfirmed(saved);
         if (accepted && saved.ConfirmationId == proof)
             RecordHistoryOwner(c, tx, scope, saved);
+        // The visibility of this body and its acknowledgement must survive a
+        // stop together. An interrupted batch then has only unfinished work.
+        if (accepted)
+            Execute(c, tx, """
+                UPDATE history_queue SET pending=0,failures=0,retry=0,checked=unixepoch()
+                WHERE run=$r AND ticket_key=$k AND stamp=$s AND pending=1
+                """, ("$r", state.Run), ("$k", key), ("$s", stamp));
         ct.ThrowIfCancellationRequested();
         tx.Commit(); return accepted;
     }, ct);

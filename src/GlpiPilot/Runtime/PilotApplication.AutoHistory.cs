@@ -100,12 +100,13 @@ public sealed partial class PilotApplication
         if (!force && _history is { } status && status.Source == source && status.Wake > DateTimeOffset.UtcNow) return;
         var store = TicketLibrary;
         if (!await store.HistoryEnabledAsync(source, ct)) return;
-        var settings = Settings.Copy();
-        TicketLibraryAcquisition.SetFullInventoryCapacity(settings); settings.ExpectedTotal = null;
-        var checkpoint = new TicketSearchIndexState { SourceKey = source, Installation = ObjectIdentity.Installation(settings.PortalUrl) };
         lock (_ticketSearchIndexGate)
         {
-            if (_disposed || TicketSearchIndexWorking || !HistoryLive() || _ticketSearchIndexPauses > 0) return;
+            if (_disposed || TicketSearchIndexWorking || !HistoryLive() || _ticketSearchIndexPauses > 0
+                || !ReferenceEquals(store, TicketLibrary) || source != TicketSearchIndexSourceKey()) return;
+            var settings = Settings.Copy();
+            TicketLibraryAcquisition.SetFullInventoryCapacity(settings); settings.ExpectedTotal = null;
+            var checkpoint = new TicketSearchIndexState { SourceKey = source, Installation = ObjectIdentity.Installation(settings.PortalUrl) };
             var job = new TicketSearchIndexJob(_lifetime.Token, store, settings, LibrarySettings.Copy(), checkpoint, false) { History = true };
             _ticketSearchIndexJob = job;
             job.Completion = Task.Run(() => RunHistoryAsync(job, force));
@@ -120,8 +121,11 @@ public sealed partial class PilotApplication
         HistorySync? state = null;
         try
         {
+            // A pause can land between the idle tick's database read and job
+            // registration. Recheck once before opening any browser page.
+            if (!await store.HistoryEnabledAsync(source, ct)) return;
             HistoryProgress(job, "waiting", "Vérification de la session et des entités GLPI.");
-            var scope = await TicketSearchIndexStepAsync(job, step => Browser.ReadTicketSearchIndexScopeAsync(job.Settings, step, history: true));
+            var scope = await HistoryReadAsync(job, step => Browser.ReadTicketSearchIndexScopeAsync(job.Settings, step, history: true));
             state = await store.OpenHistoryAsync(source, job.Checkpoint.Installation, scope, ct);
             var stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
             HistoryProgress(job, "waiting", "Reprise du dernier point enregistré.", stats);
@@ -138,8 +142,9 @@ public sealed partial class PilotApplication
                 Log("Historique de l’Assistant · cache fourni illisible ou incomplet. Vérification de la liste auprès de GLPI.");
             }
             if (force) state.NextAt = null;
-            var embedding = !RelaisSleeping && RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory)
+            static bool CanEmbed() => RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory)
                 is { Installed: true, EngineInstalled: true };
+            var embedding = !RelaisSleeping && CanEmbed();
             bool vectorWarning = false;
             while (true)
             {
@@ -149,13 +154,17 @@ public sealed partial class PilotApplication
                     await ScanHistoryAsync(job, state, ct);
                     stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
                     if (state.Due) continue;
+                    // A previous pass may have exhausted the vector queue.
+                    // Re-enable BGE for titles inserted or updated by this one.
+                    embedding = !RelaisSleeping && CanEmbed();
+                    vectorWarning = false;
                 }
                 var batch = await store.HistoryBatchAsync(state.Run, ct);
                 if (batch.Count > 0)
                 {
                     HistoryProgress(job, "details", $"Lecture des historiques et solutions par lots de {batch.Count} fiches.", stats);
                     var confirmed = await HistoryReadAsync(job, step =>
-                        SyncHistoryDetailsAsync(store, job.Settings, batch, state.Scope, step));
+                        SyncHistoryDetailsAsync(store, job.Settings, batch, state, step));
                     stats = await store.RecordHistoryBatchAsync(state, batch, confirmed, ct);
                 }
                 if (embedding && !RelaisSleeping)
@@ -264,9 +273,8 @@ public sealed partial class PilotApplication
         var vectors = await TicketSearchIndexStepAsync(job, step =>
             RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, step, background: true));
         if (vectors == null || vectors.Length != batch.Count) throw new InvalidDataException("BGE indisponible.");
-        for (int i = 0; i < batch.Count; ++i)
-            await job.Store.SaveSearchIndexVectorAsync(state.Run, batch[i].Key, batch[i].TextHash, vectors[i], ct);
-        return true;
+        return await job.Store.SaveIndexVectorsAsync(state.Run,
+            batch.Select((row, i) => (row.Key, row.TextHash, vectors[i])).ToArray(), ct);
     }
 
     private async Task SeedHistoryFromManualAsync(AppSettings settings, string scope, IReadOnlyList<TicketLibrarySeed> rows,

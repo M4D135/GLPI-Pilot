@@ -342,7 +342,7 @@ public sealed partial class PilotApplication
             turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop));
             if (tools.Initial is { } initial && tools.Action is null && result.Refused == 0 && !result.Claimed &&
                 result.Stop != RelaisHarnessStop.Changed)
-                return await QuoteRelaisReadingsAsync(initial, tools.InitialPieces, ct);
+                return await QuoteRelaisReadingsAsync(initial, tools.CurrentReadings(), ct);
             if (!turn.User && result.Stop is RelaisHarnessStop.Time or RelaisHarnessStop.Frozen or RelaisHarnessStop.Silent or RelaisHarnessStop.Empty
                 && result.Refused == 0 && tools.FailedReadings == 0 && tools.Action is null && !result.Claimed
                 && (tools.OnlyContextCalls || tools.OnlyIndexHits)
@@ -362,7 +362,7 @@ public sealed partial class PilotApplication
             (text == RelaisChatPolicy.Unknown || used.All(s => s.Conversation is not null || s.Ticket is { Solution.Length: 0 })))
         {
             ReportRelaisComponent("opencode", "used", "OpenCode a examiné les résultats. Les extraits vérifiés sont présentés directement.", tools.Calls);
-            return await QuoteRelaisReadingsAsync(prepared, tools.InitialPieces, ct);
+            return await QuoteRelaisReadingsAsync(prepared, tools.CurrentReadings(), ct);
         }
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted && text != RelaisChatPolicy.Unknown; probe.Figures = null; }
@@ -424,11 +424,22 @@ public sealed partial class PilotApplication
     private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named, turn.Talk)
     {
         internal RelaisTurn? Initial { get; private set; }
-        internal IReadOnlyList<RelaisPiece> InitialPieces { get; private set; } = [];
+        private IReadOnlyList<RelaisPiece> InitialPieces { get; set; } = [];
         private bool _searched, _otherOperation;
         internal bool OnlyIndexHits => _searched && !_otherOperation && Tickets.Count > 0 && Tickets.All(t => t.IndexOnly)
             && !Counted && Action is null && OnlyContextOrSearch;
         internal Dictionary<string, RelaisPiece> Pieces { get; } = new(StringComparer.Ordinal);
+
+        // A later tool read can find a solution or withdraw an earlier one.
+        // Re-run attribution against the original question using only the latest
+        // verified snapshot per ticket. Never concatenate two revisions.
+        internal IReadOnlyList<RelaisPiece> CurrentReadings()
+        {
+            var safe = InitialPieces.Select(p => Pieces.GetValueOrDefault(p.Source.TicketId, p));
+            if (FailedReadings == 0)
+                safe = safe.Concat(Pieces.Values.Where(p => p.Source.VerifiedSolution));
+            return safe.DistinctBy(p => p.Key).ToList();
+        }
 
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
@@ -437,8 +448,7 @@ public sealed partial class PilotApplication
             if (initial) asked = asked with { Question = turn.Question,
                 Reading = new(RelaisReading.Question, RelaisIncidentSubject(turn.Question, turn.Chat.Thread), turn.Question) };
             _searched = true;
-            // A local title hit is not a GLPI search. Query the portal first, then supplement
-            // with local candidates that pass the existing live rights and content checks.
+            // Only a live check can turn a local candidate into evidence.
             if (initial && asked.Reading.Subject.Length > 0) asked = asked with { Listing = false };
             var readings = await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct, liveFirst: true), ct);
             if (initial) { Initial = asked; InitialPieces = readings; }
@@ -476,7 +486,8 @@ public sealed partial class PilotApplication
             // Supersede an earlier hit when re-reading reveals a later rejection.
             Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
                     written.Length > 0 ? written : closure?.Text ?? (problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible."), detail.Id, detail.Url,
-                    verifiedSolution: fix != null, detail: detail, block: fix ?? closure), Unranked: true) { Title = RelaisVectors.Flat(title) };
+                    verifiedSolution: fix != null, detail: detail, block: fix ?? closure), Unranked: true)
+                { Title = RelaisVectors.Flat(title), Problem = detail.Problem, NativeStatus = status, NativeDate = prior?.ObservedDate ?? "" };
             return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Status: status, Solution: written, Problem: problem)
                 { ObservedDate = prior?.ObservedDate ?? "", ResolutionOrigin = fix?.Event ?? "", Confirmation = fix?.Confirmation, Reread = true };
         }

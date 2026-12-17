@@ -47,7 +47,7 @@ public sealed partial class PilotApplication
         public int PagesRead { get; set; }
         public (RelaisLiveQuery Query, RelaisLivePage Page)? ResumePage { get; set; }
         public bool CanResume => ResumeScope == Scope && Scope.Length > 0 && ResumeUntil > DateTimeOffset.UtcNow
-            && (PendingReads.Count > 0 || ResumePage != null);
+            && (PendingReads.Count > 0 || ResumePage is { } page && page.Page.CursorExpires > DateTimeOffset.UtcNow);
         public List<RelaisAgentCitation> Citations { get; } = [];
         // Original published passages and their private receipts. UI citations keep their S-number; this map is never serialized.
         public Dictionary<string, RelaisPiece> HelpPieces { get; } = new(StringComparer.Ordinal);
@@ -88,7 +88,8 @@ public sealed partial class PilotApplication
     {
         return RelaisOnline && _relaisChats.TryGetValue(id, out var chat) && chat.Installation == ObjectIdentity.Installation(Settings.PortalUrl)
             && chat.Audience == OperatorView().Active && (chat.Audience != "user" || chat.SupportIdentity == Browser.RequireRelaisSupportIdentity(Settings))
-            && chat.Profile == Settings.ActiveSourceId && chat.Revision == Revision && chat.LastUse > DateTimeOffset.UtcNow.AddMinutes(-20) ? chat : null;
+            && chat.Profile == Settings.ActiveSourceId && chat.Revision == Revision &&
+            (ReferenceEquals(_relaisTiming.Value?.ActiveChat, chat) || chat.LastUse > DateTimeOffset.UtcNow.AddMinutes(-20)) ? chat : null;
     }
     private string RelaisSingleTicket(string conversationId) => FindRelaisConversation(conversationId)?.SelectedTicket ?? "";
     private string RelaisConversationScope(string conversationId) => FindRelaisConversation(conversationId)?.Scope ?? "";
@@ -443,12 +444,25 @@ public sealed partial class PilotApplication
             BindRelaisScope(chat, recalledScope);
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
+        if (_relaisTiming.Value is { } activeTurn)
+        {
+            activeTurn.ActiveChat = chat;
+            if (chat.PendingReads.Count > 0 && chat.ResumeUntil >= activeTurn.Started && chat.ResumeUntil <= DateTimeOffset.UtcNow)
+            {
+                chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+                chat.ResumePage = null;
+            }
+        }
         var resume = audience != "user" && requestedAction.Length == 0 &&
             DashboardService.Normalize(question) is "continuer" or "reprendre la recherche" or "continuer la recherche";
+        var retry = !resume && audience != "user" && id.Length > 0 && requestedAction.Length == 0 &&
+            !args.TryGetProperty("branchRefs", out _) && LiveRetryFeedback(original) && LiveIncidentForRetry(chat).Length > 0;
+        var unread = retry && chat.CanResume && chat.ResumeIncident == chat.PreviousQuestion
+            ? chat.PendingReads.Where(ticket => !chat.CompletedReads.Contains(ticket)).Distinct().ToArray() : [];
         if (!resume)
         {
             chat.PendingReads.Clear();
-            if (!LiveRetryFeedback(question)) chat.CompletedReads.Clear();
+            if (!retry) chat.CompletedReads.Clear();
             chat.PagesRead = 0;
             chat.ResumeUntil = default; chat.ResumeScope = ""; chat.ResumePage = null; chat.ResumeIncident = "";
         }
@@ -487,6 +501,7 @@ public sealed partial class PilotApplication
             {
                 if (!chat.CanResume) throw new InvalidOperationException("La recherche a expiré ou son périmètre a changé. Relancez-la.");
                 await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.ResumeScope, ct);
+                if (_relaisExecution.Value is { } execution) execution.FollowUpIncident = chat.ResumeIncident;
                 if (chat.PendingReads.Count > 0)
                 {
                     var before = chat.CompletedReads.Count;
@@ -500,7 +515,10 @@ public sealed partial class PilotApplication
                     if (FindRelaisConversation(chat.Id) != chat) throw new RelaisScopeChangedException("Droits modifiés pendant la reprise.");
                     var resumed = chat.Citations.Where(c => NumberRelaisSource(c) > firstNew).ToList();
                     var report = $"Reprise de la recherche · {chat.CompletedReads.Count - before} nouvelle(s) fiche(s) lue(s), {chat.PendingReads.Count} en attente.";
-                    KeepRelaisTurn(chat, original, report, []);
+                    var cited = resumed.Where(c => c.VerifiedSolution && c.TicketId.Length > 0)
+                        .Select(c => new RelaisPiece(c.Text, c, Unranked: true)).ToList();
+                    KeepRelaisTurn(chat, chat.ResumeIncident.Length > 0 ? chat.ResumeIncident : original,
+                        report, cited, continued: chat.Thread);
                     return new { conversationId = chat.Id, answer = report, sources = resumed, steps, hasMore = chat.CanResume,
                         searchIncomplete = chat.CanResume, resume = chat.CanResume, observedAt = DateTimeOffset.UtcNow };
                 }
@@ -538,10 +556,10 @@ public sealed partial class PilotApplication
                         Thread = chat.Thread, Quotes = true, Documents = null, Sheets = [], Conversations = null
                     };
                     var incident = chat.PreviousQuestion;
-                    return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage), subject, ct);
+                    return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage)
+                        { Unread = unread }, subject, ct);
                 }
-                if (id.Length == 0 || chat.Thread is null)
-                    return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
+                return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
             }
             // The model answers a technician with something else. An end user is offered a ticket.
             if (chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))

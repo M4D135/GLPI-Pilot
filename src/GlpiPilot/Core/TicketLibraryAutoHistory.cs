@@ -26,6 +26,7 @@ internal sealed record HistorySync
     public DateTimeOffset? Watermark { get; set; }
     public DateTimeOffset? NextAt { get; set; }
     public bool NoDateFilter { get; set; }
+    public DateTimeOffset? RetryDateFilterAt { get; set; }
     public string Package { get; set; } = "";
     public long Imported { get; set; }
     public bool ImportComplete { get; set; }
@@ -34,6 +35,13 @@ internal sealed record HistorySync
     public void StartPass(DateTimeOffset now)
     {
         if (Cursor != null) return;
+        // A transient form failure or GLPI upgrade must not force daily full
+        // inventories for the lifetime of the installation.
+        if (NoDateFilter && (RetryDateFilterAt is null || RetryDateFilterAt <= now))
+        {
+            NoDateFilter = false;
+            RetryDateFilterAt = null;
+        }
         Since = !NoDateFilter && Watermark is { } mark && LastFull > now.AddDays(-7) && mark <= now
             ? DateOnly.FromDateTime(mark.UtcDateTime).AddDays(-1) : null;
         Cursor = new() { RunId = Guid.NewGuid().ToString("N"), Scope = Scope, Installation = Installation,
@@ -54,6 +62,23 @@ public sealed partial class TicketLibraryStore
             pending INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, retry INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(run,ticket_key));
         CREATE INDEX IF NOT EXISTS history_due ON history_queue(run,pending,retry,priority DESC,failures);
+        -- Avoid scanning up to a million pending entries after every 25 reads.
+        -- A pre-existing queue is counted once, at its first status request.
+        CREATE TABLE IF NOT EXISTS history_workload(
+            run TEXT PRIMARY KEY REFERENCES history_pass(run) ON DELETE CASCADE,
+            pending INTEGER NOT NULL, failed INTEGER NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS history_queue_add AFTER INSERT ON history_queue WHEN NEW.pending=1 BEGIN
+            UPDATE history_workload SET pending=pending+1,failed=failed+(NEW.failures>0) WHERE run=NEW.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_queue_remove AFTER DELETE ON history_queue WHEN OLD.pending=1 BEGIN
+            UPDATE history_workload SET pending=pending-1,failed=failed-(OLD.failures>0) WHERE run=OLD.run;
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_queue_change AFTER UPDATE OF pending,failures ON history_queue
+          WHEN OLD.pending<>NEW.pending OR (OLD.failures>0)<>(NEW.failures>0) BEGIN
+            UPDATE history_workload SET pending=pending+NEW.pending-OLD.pending,
+              failed=failed+(NEW.pending=1 AND NEW.failures>0)-(OLD.pending=1 AND OLD.failures>0)
+              WHERE run=NEW.run;
+        END;
         """;
 
     internal Task<bool> HistoryEnabledAsync(string source, CancellationToken ct, bool? enabled = null) => Run(c =>
@@ -91,11 +116,16 @@ public sealed partial class TicketLibraryStore
         tx.Commit(); return state;
     }, ct);
 
-    private static string HistoryStamp(TicketLibrarySeed row) => TicketActionService.Hash(TicketLibraryRules.Serialize(new
+    internal static string HistoryStamp(TicketLibrarySeed row) => TicketActionService.Hash(TicketLibraryRules.Serialize(new
     {
         row.LastModifiedRaw, row.Status, row.StatusCode, row.Title, row.Category,
         fields = row.LastModifiedRaw.Length == 0 ? row.IndexValues : null
     }));
+
+    // Both queues share the existing ordered index. The magnitude remains the
+    // original arrival order. Status chooses a lane, never proof of a solution.
+    private static bool HistoryResolved(TicketLibrarySeed seed) =>
+        (seed.StatusCode ?? LibraryCollectionScopePlanner.ParseStatusCode(seed.Status)) is 5 or 6;
 
     // Keep an unchanged row (and its vector) in place. DELETE + INSERT intentionally uses
     // both FTS triggers. A changed revision and its work item become visible atomically.
@@ -107,17 +137,31 @@ public sealed partial class TicketLibraryStore
             throw new TicketSyncScopeException("L’installation d’une ligne a changé.");
         var key = TicketLibraryRules.Key(seed.Ticket);
         var stamp = HistoryStamp(seed);
-        using var old = Command(c, tx, "SELECT stamp FROM history_queue WHERE run=$r AND ticket_key=$k", ("$r", s.Run), ("$k", key));
-        var previous = old.ExecuteScalar() as string;
+        using var old = Command(c, tx, "SELECT stamp,priority FROM history_queue WHERE run=$r AND ticket_key=$k", ("$r", s.Run), ("$k", key));
+        string? previous = null;
+        long oldPriority = 0;
+        using (var rd = old.ExecuteReader())
+            if (rd.Read()) { previous = rd.GetString(0); oldPriority = rd.GetInt64(1); }
         if (previous == stamp)
         {
             // When the list hides date_mod, a positive modification filter is itself a
             // signal. Never refresh the entire backlog just for a missing column.
             if (delta && seed.LastModifiedRaw.Length == 0)
-                Execute(c, tx, "UPDATE history_queue SET pending=1,priority=$n WHERE run=$r AND ticket_key=$k AND pending=0 AND checked<$cut",
-                    ("$r", s.Run), ("$k", key), ("$n", ++s.Ordinal), ("$cut", DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeSeconds()));
+            {
+                var priority = s.Ordinal + 1;
+                using var refresh = Command(c, tx, "UPDATE history_queue SET pending=1,priority=$n WHERE run=$r AND ticket_key=$k AND pending=0 AND checked<$cut",
+                    ("$r", s.Run), ("$k", key), ("$n", HistoryResolved(seed) ? -priority : priority),
+                    ("$cut", DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeSeconds()));
+                if (refresh.ExecuteNonQuery() != 0) s.Ordinal = priority;
+            }
+            // Previous releases used only positive priorities. Migrate as we
+            // encounter each row without rebuilding the entire queue at startup.
+            if (oldPriority > 0 && HistoryResolved(seed))
+                Execute(c, tx, "UPDATE history_queue SET priority=-priority WHERE run=$r AND ticket_key=$k AND priority>0 AND pending=1",
+                    ("$r", s.Run), ("$k", key));
             if (!delta)
-                Execute(c, tx, "UPDATE history_queue SET seen=$p WHERE run=$r AND ticket_key=$k", ("$p", pass), ("$r", s.Run), ("$k", key));
+                Execute(c, tx, "UPDATE history_queue SET seen=$p WHERE run=$r AND ticket_key=$k",
+                    ("$p", pass), ("$r", s.Run), ("$k", key));
             return;
         }
         if (previous != null)
@@ -137,9 +181,11 @@ public sealed partial class TicketLibraryStore
             ("$m", string.Join(" ", seed.IndexValues.Count > 0 ? seed.IndexValues : seed.Fields.Values)), ("$h", SearchIndexTextHash(seed)),
             ("$json", json), ("$scope", s.Scope), ("$model", RelaisVectors.Model));
         Execute(c, tx, """
-            INSERT OR REPLACE INTO history_queue(run,ticket_key,stamp,seen,priority,pending)
+            INSERT INTO history_queue(run,ticket_key,stamp,seen,priority,pending)
             VALUES($r,$k,$stamp,$pass,$n,1)
-            """, ("$r", s.Run), ("$k", key), ("$stamp", stamp), ("$pass", pass), ("$n", ordinal));
+            ON CONFLICT(run,ticket_key) DO UPDATE SET stamp=excluded.stamp,seen=excluded.seen,
+                priority=excluded.priority,pending=1,failures=0,retry=0,checked=0
+            """, ("$r", s.Run), ("$k", key), ("$stamp", stamp), ("$pass", pass), ("$n", HistoryResolved(seed) ? -ordinal : ordinal));
     }
 
     private static void SaveHistoryTitles(SqliteConnection c, SqliteTransaction tx, HistorySync s)
@@ -208,7 +254,11 @@ public sealed partial class TicketLibraryStore
         s.Cursor = null; s.LastScanAt = now;
         // Never advance to the *end* of a long scan. A ticket on page 1 can change on page 182.
         s.Watermark = pass.StartedAt;
-        s.NextAt = s.NoDateFilter ? now.AddDays(1) : catchUp ? now : now.AddMinutes(30);
+        // Even a stable count can hide changes to the first pages of a long
+        // inventory. Only full scans request immediate catch-up: a slow delta
+        // must always yield time to detail reads.
+        var catchUpNow = s.Since == null && (catchUp || now - pass.StartedAt >= TimeSpan.FromMinutes(30));
+        s.NextAt = s.NoDateFilter ? now.AddDays(1) : catchUpNow ? now : now.AddMinutes(30);
         SaveHistoryTitles(c, tx, s); ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
     }, ct);
 
@@ -219,25 +269,49 @@ public sealed partial class TicketLibraryStore
         using var cmd = Command(c, tx, "SELECT data FROM history_pass WHERE run=$r", ("$r", s.Run));
         var saved = JsonSerializer.Deserialize<HistorySync>((string)cmd.ExecuteScalar()!, TicketLibraryRules.Json)!;
         saved.Cursor = null; saved.NextAt = null; saved.NoDateFilter |= noFilter;
+        if (noFilter) saved.RetryDateFilterAt = DateTimeOffset.UtcNow.AddDays(7);
         SaveHistory(c, tx, saved); tx.Commit(); return true;
     }, ct);
 
     internal Task<IReadOnlyList<TicketLibrarySeed>> HistoryBatchAsync(string run, CancellationToken ct)
         => Run<IReadOnlyList<TicketLibrarySeed>>(c =>
     {
+        // Reserve capacity for retries, the longest-waiting cases and new
+        // unresolved incidents. Prefer recent closed/resolved tickets for all
+        // remaining slots. Each lane can fill a whole batch by itself.
         using var cmd = Command(c, null, """
             WITH retries AS (
-                SELECT ticket_key FROM history_queue WHERE run=$r AND pending=1 AND retry BETWEEN 1 AND $now ORDER BY retry LIMIT 3
+                SELECT ticket_key,retry FROM history_queue
+                WHERE run=$r AND pending=1 AND retry BETWEEN 1 AND $now ORDER BY retry LIMIT 25
+            ), old_resolved AS (
+                SELECT ticket_key,-priority n FROM history_queue
+                WHERE run=$r AND pending=1 AND retry=0 AND priority<0 ORDER BY priority DESC LIMIT 5
+            ), old_other AS (
+                SELECT ticket_key,priority n FROM history_queue
+                WHERE run=$r AND pending=1 AND retry=0 AND priority>=0 ORDER BY priority LIMIT 5
             ), oldest AS (
-                SELECT ticket_key FROM history_queue WHERE run=$r AND pending=1 AND retry=0 ORDER BY priority LIMIT 5
-            ), fresh AS (
-                SELECT ticket_key FROM history_queue WHERE run=$r AND pending=1 AND retry=0 ORDER BY priority DESC LIMIT 25
+                SELECT * FROM old_resolved UNION ALL SELECT * FROM old_other ORDER BY n LIMIT 5
+            ), resolved AS (
+                SELECT ticket_key,priority FROM history_queue
+                WHERE run=$r AND pending=1 AND retry=0 AND priority<0 ORDER BY priority LIMIT 25
+            ), other AS (
+                SELECT ticket_key,-priority priority_order FROM history_queue
+                WHERE run=$r AND pending=1 AND retry=0 AND priority>=0 ORDER BY priority DESC LIMIT 25
             ), candidates AS (
-                SELECT ticket_key,0 tier FROM retries UNION ALL SELECT ticket_key,1 FROM oldest
-                UNION ALL SELECT ticket_key,2 FROM fresh
+                SELECT ticket_key,0 tier,retry n FROM (SELECT * FROM retries ORDER BY retry LIMIT 3)
+                UNION ALL SELECT ticket_key,1,n FROM oldest
+                UNION ALL SELECT ticket_key,2,priority_order FROM (SELECT * FROM other ORDER BY priority_order LIMIT 5)
+                UNION ALL SELECT ticket_key,3,priority FROM resolved
+                UNION ALL SELECT ticket_key,4,priority_order FROM other
+                UNION ALL SELECT ticket_key,5,retry FROM retries
+            ), ranked AS (
+                SELECT ticket_key,tier,n,ROW_NUMBER() OVER (PARTITION BY ticket_key ORDER BY tier,n) position
+                FROM candidates
+            ), chosen AS (
+                SELECT ticket_key,tier,n FROM ranked WHERE position=1 ORDER BY tier,n,ticket_key LIMIT 25
             )
-            SELECT i.seed_json FROM candidates q JOIN ticket_search_index_rows i ON i.run_id=$r AND i.ticket_key=q.ticket_key
-            GROUP BY q.ticket_key ORDER BY MIN(q.tier),i.ordinal DESC LIMIT 25
+            SELECT i.seed_json FROM chosen q JOIN ticket_search_index_rows i ON i.run_id=$r AND i.ticket_key=q.ticket_key
+            ORDER BY q.tier,q.n,q.ticket_key
             """, ("$r", run), ("$now", DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
         using var rd = cmd.ExecuteReader();
         var rows = new List<TicketLibrarySeed>();
@@ -253,15 +327,20 @@ public sealed partial class TicketLibraryStore
         foreach (var row in batch)
         {
             var key = TicketLibraryRules.Key(row.Ticket);
-            Execute(c, tx, confirmed.Contains(key)
-                ? "UPDATE history_queue SET pending=0,failures=0,retry=0,checked=$now WHERE run=$r AND ticket_key=$k AND stamp=$s"
-                : """
-                  UPDATE history_queue SET failures=failures+1,retry=$now+MIN(86400,300*(1 << MIN(failures,9)))
-                    WHERE run=$r AND ticket_key=$k AND stamp=$s
-                  """, ("$r", s.Run), ("$k", key), ("$s", HistoryStamp(row)), ("$now", now.ToUnixTimeSeconds()));
+            if (confirmed.Contains(key)) continue;
+            Execute(c, tx, """
+                UPDATE history_queue SET failures=failures+1,retry=$now+MIN(86400,300*(1 << MIN(failures,9)))
+                WHERE run=$r AND ticket_key=$k AND stamp=$s AND pending=1
+                """, ("$r", s.Run), ("$k", key), ("$s", HistoryStamp(row)), ("$now", now.ToUnixTimeSeconds()));
         }
+        if (ScalarLong(c, tx, "SELECT COUNT(*) FROM history_workload WHERE run=$r", ("$r", s.Run)) == 0)
+            Execute(c, tx, """
+                INSERT INTO history_workload(run,pending,failed)
+                SELECT $r,COUNT(*),COUNT(*) FILTER (WHERE failures>0) FROM history_queue WHERE run=$r AND pending=1
+                """, ("$r", s.Run));
         using var cmd = Command(c, tx, """
-            SELECT COUNT(*),COUNT(*) FILTER (WHERE failures>0),MIN(retry) FROM history_queue WHERE run=$r AND pending=1
+            SELECT pending,failed,(SELECT MIN(retry) FROM history_queue WHERE run=$r AND pending=1 AND retry>0)
+            FROM history_workload WHERE run=$r
             """, ("$r", s.Run));
         int pending, failed; long? retry;
         using (var rd = cmd.ExecuteReader())

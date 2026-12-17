@@ -12,6 +12,7 @@ public sealed partial class PilotApplication
     {
         internal bool CanRead, CanWrite, StorageFailed;
         internal readonly Dictionary<string, RelaisLiveDetail> Checked = new(StringComparer.Ordinal);
+        internal readonly Dictionary<RelaisLiveQuery, RelaisLivePage> FirstPages = [];
     }
 
     private RelaisObservation? Observation => !SessionLocked && !RelaisPublic && !ConversationOnly &&
@@ -19,6 +20,38 @@ public sealed partial class PilotApplication
 
     private static bool OptionalIndexFailure(Exception error) => error is IOException or UnauthorizedAccessException
         or SqliteException or Npgsql.NpgsqlException or InvalidDataException;
+
+    // Both the initial search and OpenCode's refinements can request the same
+    // large native page. Reuse it only for this execution and exact GLPI query.
+    // Never replay a cursor, a count, an ID check or a page from a different scope.
+    private async Task<RelaisLivePage> RelaisCandidatePageAsync(RelaisConversation chat, AppSettings settings,
+        RelaisLiveQuery query, string? cursor, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var run = chat.Audience != "user" && query.TicketId.Length == 0 ? Observation : null;
+        if (cursor != null && run != null)
+        {
+            run.FirstPages.Remove(query);
+            run = null;
+        }
+        if (run is not null && chat.Scope.Length > 0 && run.FirstPages.TryGetValue(query, out var saved) &&
+            saved.Scope == chat.Scope && chat.Revision == Revision &&
+            (saved.NextCursor.Length == 0 || saved.CursorExpires > DateTimeOffset.UtcNow))
+        {
+            await Browser.VerifyRelaisScopeAsync(settings, saved.Scope, ct);
+            if (Observation != run || chat.Revision != Revision || saved.Scope != chat.Scope)
+                throw new RelaisScopeChangedException("Le contexte de recherche GLPI a changé.");
+            RelaisTurnFacts.Current?.Progress?.Invoke("Page GLPI déjà reçue pour cette question · filtre identique, droits revérifiés.");
+            return saved;
+        }
+        var page = await Browser.SearchRelaisCandidatesAsync(settings, query, ct, cursor);
+        BindRelaisScope(chat, page.Scope);
+        await ObserveRelaisPageAsync(chat, page, ct);
+        if (run is not null && Observation == run && page.StableScope.Length > 0 && page.Scope == chat.Scope &&
+            chat.Revision == Revision && page.Start == 0 && run.FirstPages.Count < 8)
+            run.FirstPages[query] = page;
+        return page;
+    }
 
     private async Task ObserveRelaisPageAsync(RelaisConversation chat, RelaisLivePage page, CancellationToken ct)
     {
