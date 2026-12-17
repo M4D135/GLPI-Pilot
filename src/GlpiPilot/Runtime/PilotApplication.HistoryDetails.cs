@@ -1,0 +1,141 @@
+using System.IO;
+using System.Text.Json;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+public sealed partial class PilotApplication
+{
+    // Called inside the same paced, cancellable worker as title indexing. Preserve
+    // individual browser reads across interruptions without publishing a partial
+    // ticket as a solution. Only the final GLPI check makes staged content visible.
+    private async Task<HashSet<string>> SyncHistoryDetailsAsync(TicketLibraryStore store, AppSettings settings,
+        IReadOnlyList<TicketLibrarySeed> seeds, string scope, CancellationToken ct)
+    {
+        if (seeds.Count > 25) throw new ArgumentOutOfRangeException(nameof(seeds));
+        var accepted = new HashSet<string>(StringComparer.Ordinal);
+        if (seeds.Count == 0) return accepted;
+        var installation = ObjectIdentity.Installation(settings.PortalUrl);
+        if (scope.Length != 64 || seeds.Any(row => ObjectIdentity.Installation(row.Ticket.Url) != installation))
+            throw new TicketSyncScopeException("Le lot de fiches ne correspond pas à l’installation GLPI de l’index.");
+        var preferences = LibrarySettings.Copy();
+        var reader = settings.Copy();
+        // The configured source may be the portal root or a filtered view.
+        // The final ID-only query must use the native ticket list itself.
+        reader.PortalUrl = installation + "/front/ticket.php";
+        reader.ExpectedTotal = null;
+        TicketLibraryAcquisition.SetFullInventoryCapacity(reader);
+        var staged = new Dictionary<string, (TicketLibrarySeed Seed, long Revision, string Proof)>(StringComparer.Ordinal);
+        var failures = 0;
+        var errorLimit = new LibraryCollectionOptions().ConsecutiveErrorLimit;
+        TicketReference? lastRead = null;
+        await using var pages = new BrowserService.HistoryDetailBatch(Browser, scope);
+
+        async Task<(TicketLibraryDocument Document, bool Verified)> Fetch(TicketLibrarySeed seed, bool allTabs, bool checkForm)
+        {
+            var (read, verified) = await LibraryCollectionPacer.ReadDetailAsync(() =>
+                Browser.ReadHistoryDetailAsync(seed.Ticket, reader, pages, allTabs, checkForm, ct));
+            lastRead = seed.Ticket;
+            return (TicketLibraryRules.FromDetail(seed, read.Detail, read.Coverage, read.ReaderSignature), verified);
+        }
+
+        foreach (var row in seeds)
+        {
+            ct.ThrowIfCancellationRequested();
+            var seed = TicketLibraryRules.Copy(row);
+            NormalizeLibraryDate(seed, preferences);
+            seed.StatusCode ??= LibraryCollectionScopePlanner.ParseStatusCode(seed.Status);
+            var key = TicketLibraryRules.Key(seed.Ticket);
+            var current = await store.GetAsync(key, ct);
+            if (current is { Conflicts: > 0 }) continue;
+            var revision = current?.LocalRevision ?? 0;
+            var document = await store.ReadHistoryStageAsync(scope, key, revision, ct);
+            try
+            {
+                var checkForm = !BrowserService.ReadLibraryModification(seed.LastModifiedRaw, true, preferences.SourceDateOrder).Reliable;
+                var verified = false;
+                if (document is not { ConfirmationPending: true, DetailComplete: true } || document.Key != key
+                    || !TicketLibraryRules.SameSeed(document.Seed, seed))
+                {
+                    (document, verified) = await Fetch(seed, current?.ReaderSignature == TicketLibraryAcquisition.AllTabsReader, checkForm);
+                    await store.StageHistoryDetailAsync(scope, document, revision, ct);
+                }
+                // A GLPI date without a configured time zone is still an opaque
+                // version token, never a workstation timestamp. Without even a
+                // native date, confirm through two independent content reads.
+                if (document.DetailComplete && checkForm && !verified)
+                {
+                    var (second, _) = await Fetch(seed, document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader, false);
+                    if (second.ContentHash != document.ContentHash)
+                    {
+                        await store.FinishHistoryDetailAsync(scope, key, revision, document.ConfirmationId, null, ct);
+                        continue;
+                    }
+                }
+                staged.Add(key, (seed, revision, document.ConfirmationId));
+                failures = 0;
+            }
+            catch (Exception error) when (error is not (TicketSyncScopeException or LibraryCollectorLeaseException)
+                && error is InvalidDataException or InvalidOperationException or JsonException or TimeoutException)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (error is not TicketReadDeniedException && ++failures >= errorLimit)
+                {
+                    // Distinguish an unavailable session from a few malformed
+                    // tickets. Only the latter should enter per-ticket backoff.
+                    if (await Browser.ReadTicketSearchIndexScopeAsync(reader, ct, history: true) != scope)
+                        throw new TicketSyncScopeException("La session GLPI des lectures en arrière-plan a changé.");
+                    failures = 0;
+                }
+            }
+        }
+        if (staged.Count == 0) return accepted;
+        if (lastRead is not null)
+        {
+            try { await pages.RestoreFormAsync(lastRead, ct); }
+            catch (Exception error) when (error is Microsoft.Playwright.PlaywrightException or TimeoutException or InvalidOperationException)
+            { ct.ThrowIfCancellationRequested(); }
+        }
+
+        var batch = staged.Values.Select(item => item.Seed).ToArray();
+        TicketLibraryIndex final;
+        try
+        {
+            final = await Browser.ReadTicketLibrarySubsetIndexAsync(reader, batch.Select(seed => seed.Ticket).ToArray(),
+                null, ct, preferences.SourceDateOrder, expectedSearchScope: scope);
+            ValidateCollectionWindowIndex(final, batch, installation);
+        }
+        catch (GlpiLibraryIndexException error) when (error.Category == "index-scope")
+        { throw new TicketSyncScopeException("Le périmètre de la vérification des fiches a changé."); }
+        if (!final.Complete)
+            throw new InvalidOperationException("Vérification GLPI incomplète. Les fiches reçues restent en attente de confirmation.");
+
+        var byKey = final.Tickets.ToDictionary(seed => TicketLibraryRules.Key(seed.Ticket), StringComparer.Ordinal);
+        foreach (var (key, item) in staged)
+        {
+            ct.ThrowIfCancellationRequested();
+            TicketLibraryDocument? confirmed = null;
+            if (byKey.TryGetValue(key, out var latest))
+            {
+                NormalizeLibraryDate(latest, preferences);
+                latest.StatusCode ??= LibraryCollectionScopePlanner.ParseStatusCode(latest.Status);
+                if (TicketLibraryStore.HistorySeedMatches(item.Seed, latest))
+                {
+                    var body = await store.ReadHistoryStageAsync(scope, key, item.Revision, ct);
+                    if (body is { ConfirmationPending: true, DetailComplete: true } && body.Key == key && body.ConfirmationId == item.Proof)
+                    {
+                        body.Seed = latest;
+                        body.DetailsCurrent = true;
+                        body.ConfirmationPending = false;
+                        body.ConfirmedContentHash = body.ContentHash = TicketLibraryRules.Hash(body);
+                        confirmed = body;
+                    }
+                }
+            }
+            if (await store.FinishHistoryDetailAsync(scope, key, item.Revision, item.Proof, confirmed, ct))
+                accepted.Add(key);
+        }
+        if (accepted.Count > 0) WakeRelaisIndex();
+        return accepted;
+    }
+}

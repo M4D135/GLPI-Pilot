@@ -12,7 +12,8 @@ public sealed partial class BrowserService
     /// </summary>
     public async Task<TicketLibraryIndex> ReadTicketLibrarySubsetIndexAsync(AppSettings settings,
         IReadOnlyCollection<TicketReference> targets, IProgress<ExtractionProgress>? progress,
-        CancellationToken ct, string sourceDateOrder = "", Action<LibraryIndexProgress>? diagnostic = null)
+        CancellationToken ct, string sourceDateOrder = "", Action<LibraryIndexProgress>? diagnostic = null,
+        string? expectedSearchScope = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(targets);
@@ -62,7 +63,7 @@ public sealed partial class BrowserService
             var rowOffset = result.Tickets.Count;
             var batchProgress = progress is null ? null : new LibrarySubsetProgress(progress, pageOffset, rowOffset, requested.Count);
             var part = await ReadTicketLibraryIndexCoreAsync(settings, batchProgress, ct, sourceDateOrder, diagnostic,
-                batch, maxPages - pageOffset, maxRows - rowOffset).ConfigureAwait(false);
+                batch, maxPages - pageOffset, maxRows - rowOffset, expectedSearchScope: expectedSearchScope).ConfigureAwait(false);
             result.PagesRead += part.PagesRead;
             result.SearchRestored &= part.SearchRestored;
             result.AllStatuses &= part.AllStatuses;

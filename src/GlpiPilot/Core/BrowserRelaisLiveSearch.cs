@@ -184,13 +184,20 @@ public sealed partial class BrowserService
     }
 
     private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows);
-    private static async Task<LiveRows> LiveResultsAsync(IPage page, Uri source, List<LiveCriterion> criteria, int nativeStart, int start, int take, CancellationToken ct)
+    private static async Task<LiveRows> LiveResultsAsync(IPage page, Uri source, List<LiveCriterion> criteria, int nativeStart, int start, int take, CancellationToken ct,
+        bool automatic = false)
     {
         if (!TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri)) throw new InvalidOperationException("La réponse GLPI ne provient pas de la liste des tickets.");
         Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, LiveResultScript, new { url = source.AbsoluteUri, nativeStart, start,
             take, cap = RelaisNativePageCap, criteria = criteria.Select(c => new { field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label }).ToArray() }, ct);
         var response = await Read();
-        if (response.Error is "criteria" or "pager" && await LiveFormSettledAsync(page, ct)) response = await Read();
+        if (response.Error is "criteria" or "pager" or "shift" && await LiveFormSettledAsync(page, ct)) response = await Read();
+        if (automatic && response.Error == "shift")
+            throw new TicketSyncDriftException("La page renvoyée par GLPI ne correspond plus à la position demandée.");
+        if (automatic && response.Error == "rights")
+            throw new TicketSyncScopeException("La session GLPI ne permet pas de lire cette liste de tickets.");
+        if (response.Error is "criteria" or "mismatch" && criteria.Any(c => c.Field == "19"))
+            throw new TicketSyncFilterException("GLPI n’a pas confirmé le filtre de dernière modification. Aucune page de ce filtre n’est validée.");
         if (response.Error != "")
             throw new InvalidOperationException(response.Error switch
             {

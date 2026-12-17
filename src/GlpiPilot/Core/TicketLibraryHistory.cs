@@ -11,7 +11,10 @@ internal sealed class TicketLibraryHistory
     {
         var history = new TicketLibraryHistory();
         if (!TicketLibraryResolutionService.Eligible(document) || document.Conflicts != 0 ||
-            document.Detail is not { Warnings.Count: 0 } detail || detail.Tabs.Any(t => !t.Loaded)) return history;
+            document.Detail is not { } detail || detail.Tabs.Any(t => !t.Loaded)) return history;
+        // A referenced attachment is intentionally not fetched. This advisory
+        // does not invalidate a completely read, explicit public timeline.
+        if (detail.Warnings.Any(warning => warning != TicketLibraryAcquisition.AttachmentsReferenced)) return history;
         var timeline = detail.Sections.Where(s => s.Kind == "timeline").ToList();
         if (timeline.Any(s => !s.Data.Complete || s.Data.Warnings.Count != 0)) return history;
         var candidates = new List<(TicketDetailSection Section, int Index, string[] Row)>();

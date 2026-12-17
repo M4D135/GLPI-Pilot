@@ -188,10 +188,49 @@ internal static partial class RelaisModelCatalog
             && !name.StartsWith("wad/relais/models/", StringComparison.OrdinalIgnoreCase);
     }
 
-    // Never enumerate a profile, the install directory or the contents of a model folder for distribution.
-    internal static async Task<(string Name, int ModelCount, long Bytes)> ExportMasterAsync(string parent, CancellationToken ct, IProgress<long> progress)
+    // Inspect only this export's fresh staging directory, before publishing any
+    // application files. A preset cannot add a model, shadow the app or alter its
+    // integrity manifests. Nothing in a Windows profile is enumerated here.
+    private static long MasterConfigurationBytes(string staging, CancellationToken ct)
     {
+        long bytes = 0;
+        var pending = new Stack<string>();
+        pending.Push(staging);
+        while (pending.TryPop(out var folder))
+        {
+            ct.ThrowIfCancellationRequested();
+            UpdateService.EnsureNoLinks(folder);
+            foreach (var item in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+            {
+                ct.ThrowIfCancellationRequested();
+                var relative = UpdateService.ValidRelativePath(Path.GetRelativePath(staging, item.FullName).Replace(Path.DirectorySeparatorChar, '/'));
+                var allowed = item is DirectoryInfo ? relative is "wad" or "distribution"
+                    : relative is UpdateService.DeploymentDefaultRelativePath or "distribution/history.sqlite" or "distribution/history.sha256"
+                    || relative.StartsWith("distribution/", StringComparison.Ordinal)
+                        && (relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+                if (!allowed || (item.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("La configuration du MasterPack contient un lien ou un fichier inattendu.");
+                if (item is DirectoryInfo) pending.Push(item.FullName);
+                else if (item is FileInfo file) bytes = checked(bytes + file.Length);
+            }
+        }
+        return bytes;
+    }
+
+    // Never enumerate a profile, the install directory or the contents of a model folder for distribution.
+    // null retains the existing "all installed" behaviour. An explicit selection
+    // is strict: never silently add the bundled model or drop a missing shard.
+    internal static async Task<(string Name, int ModelCount, long Bytes)> ExportMasterAsync(string parent, CancellationToken ct, IProgress<long> progress,
+        IReadOnlyList<string>? modelIds = null, string? defaultModel = null, Func<string, CancellationToken, Task>? configure = null)
+    {
+        ct.ThrowIfCancellationRequested();
         if (!Portable(PackDirectory)) throw new InvalidOperationException("Pour exporter, ouvrez le pack complet avec ses composants hors ligne.");
+        if (modelIds is not null && (modelIds.Count == 0 || modelIds.Count > Models.Length
+            || modelIds.Distinct(StringComparer.Ordinal).Count() != modelIds.Count))
+            throw new InvalidDataException("Choisissez au moins un modèle de conversation, sans doublon.");
+        var candidates = modelIds is null ? Models : modelIds.Select(Language).ToArray();
+        if (defaultModel is not null && !candidates.Any(m => m.Id == defaultModel))
+            throw new InvalidDataException("Le modèle par défaut doit faire partie des modèles sélectionnés.");
         var root = AppContext.BaseDirectory;
         UpdateService.EnsureNoLinks(parent);
         var manifest = UpdateService.Combine(root, "wad/SHA256SUMS.txt");
@@ -202,6 +241,15 @@ internal static partial class RelaisModelCatalog
         if (!hashes.ContainsKey("GLPI-Pilot.exe") || !hashes.ContainsKey("wad/version.json") ||
             !hashes.ContainsKey("wad/portable-models.enabled") || !hashes.Keys.All(ApplicationFile))
             throw new InvalidDataException("L’inventaire du pack est incomplet ou inclut des fichiers hors application.");
+        // Only the two auxiliary GGUFs belong to the immutable application.
+        // Language models come solely from the selection below, including in
+        // a pack distributed with a starter model in the mutable models/ tree.
+        foreach (var (path, hash) in hashes.Where(item => item.Key.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!(path == "wad/knowledge/embeddings/" + Meaning.FileName && hash == Meaning.Sha256
+                || path == "wad/offline/reranker/" + Ranking.FileName && hash == Ranking.Sha256))
+                throw new InvalidDataException("L’inventaire contient un modèle imprévu ou une empreinte BGE incorrecte.");
+        }
         var files = new List<(string Source, string Relative, string Hash, long Size)>();
         foreach (var (path, hash) in hashes)
         {
@@ -212,9 +260,14 @@ internal static partial class RelaisModelCatalog
         }
         var modelHashes = new StringBuilder();
         var ids = new List<string>();
-        foreach (var model in Models)
+        foreach (var model in candidates)
         {
-            if (WeightsPath(PackDirectory, model) is not { } weight) continue;
+            ct.ThrowIfCancellationRequested();
+            if (WeightsPath(PackDirectory, model) is not { } weight)
+            {
+                if (modelIds is null && defaultModel != model.Id) continue;
+                throw new InvalidDataException($"Le modèle {model.Name} est absent ou incomplet. Vérifiez ses fichiers avant l’export.");
+            }
             ids.Add(model.Id);
             foreach (var part in model.Files)
             {
@@ -223,9 +276,17 @@ internal static partial class RelaisModelCatalog
             }
         }
         if (ids.Count == 0) throw new InvalidOperationException("Installez au moins un modèle de conversation complet avant de créer le MasterPack.");
-        var bytes = files.Sum(f => f.Size);
-        RequireSpace(parent, bytes + 64 * 1024 * 1024, files.Max(f => f.Size));
-        var selected = SelectedId();
+        var selected = defaultModel ?? SelectedId();
+        if (!ids.Contains(selected)) selected = ids[0];
+        var manifests = new Dictionary<string, string>
+        {
+            ["wad/SHA256SUMS.txt"] = document,
+            ["models/SHA256SUMS.txt"] = modelHashes.ToString(),
+            ["models/selected-model.txt"] = selected
+        };
+        var bytes = checked(files.Sum(f => f.Size) + manifests.Values.Sum(value => (long)Encoding.UTF8.GetByteCount(value)));
+        var largest = files.Max(f => f.Size);
+        RequireSpace(parent, bytes + 64 * 1024 * 1024, largest);
         var name = $"MasterPack-GLPI-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         var destination = Path.Combine(parent, name);
         var staging = destination + ".part";
@@ -234,14 +295,27 @@ internal static partial class RelaisModelCatalog
         try
         {
             long done = 0;
+            if (configure is not null)
+            {
+                await configure(staging, ct).ConfigureAwait(false);
+                done = MasterConfigurationBytes(staging, ct);
+                RequireSpace(parent, bytes + 64 * 1024 * 1024, largest);
+                bytes = checked(bytes + done);
+                progress.Report(done);
+            }
             foreach (var file in files)
             {
                 await CopyVerifiedAsync(file.Source, UpdateService.Combine(staging, file.Relative), file.Hash, file.Size, done, progress, ct).ConfigureAwait(false);
                 done += file.Size;
             }
-            await File.WriteAllTextAsync(UpdateService.Combine(staging, "wad/SHA256SUMS.txt"), document, ct);
-            await File.WriteAllTextAsync(UpdateService.Combine(staging, "models/SHA256SUMS.txt"), modelHashes.ToString(), ct);
-            await File.WriteAllTextAsync(UpdateService.Combine(staging, "models/selected-model.txt"), ids.Contains(selected) ? selected : ids[0], ct);
+            foreach (var (relative, contents) in manifests)
+            {
+                var path = UpdateService.Combine(staging, relative);
+                UpdateService.EnsureNoLinks(path);
+                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+                await output.WriteAsync(Encoding.UTF8.GetBytes(contents), ct).ConfigureAwait(false);
+            }
+            progress.Report(bytes);
             ct.ThrowIfCancellationRequested();
             Directory.Move(staging, destination);
             return (name, ids.Count, bytes);

@@ -1,5 +1,6 @@
 import {api} from './bridge.js';
 import {ticketScope,hasGlpiScope,ticketFigures,watchTicketTotal,readTicketTotal,countingTickets} from './ticket-total.js';
+import {watchTicketHistory,historyFigures} from './ticket-history.js';
 import {el,button,icon,badge,empty,showError,extractionStatus,confirm} from './ui.js';
 import {pages as foundation} from './pages/foundation.js';
 import {pages as records} from './pages/records.js';
@@ -193,20 +194,23 @@ function updateReception(refresh=false){
  const glpi=hasGlpiScope(state);
  const number=n=>Number.isSafeInteger(n)?n.toLocaleString('fr-FR'):'—';
  const received=s.quality?.sourceRows, limited=received>s.rows&&s.rows===state.settings?.maxRows;
- let data={},value;
+ let data={},value,historySync;
  function paint(){
   if(generation!==receptionGeneration)return;
   const {total,date,table,titles}=ticketFigures(s,value);
   const lines=s.loaded?(s.quality?.receptionComplete?'Réception complète · ':'')+number(received)+' reçues · '+number(s.rows)+' chargées'+(limited?' (limite '+number(s.rows)+')':''):'';
   const solutions=Number.isSafeInteger(data.indexedSolutions)?number(data.indexedSolutions)+(data.indexedSolutions===1?' solution locale':' solutions locales'):'';
-  receptionBar.textContent=[glpi?total:'',s.cachedSource?'Cache local':'',table,solutions].filter(Boolean).join(' · ');
+  const synced=historyFigures(historySync);
+  receptionBar.textContent=[glpi?total:'',s.cachedSource?'Cache local':'',synced,table,synced?'':solutions].filter(Boolean).join(' · ');
   receptionBar.hidden=conversationOnly()||!receptionBar.textContent;
-  receptionBar.title=[glpi?total+' hors corbeille dans les entités autorisées':'',date,titles,table,lines,
-   glpi?'Les filtres du tableau ne limitent pas la recherche directe de l’Assistant dans GLPI.':'',
+  receptionBar.title=[glpi?total+' hors corbeille dans les entités autorisées':'',date,synced,titles?'Index manuel · '+titles:'',table,lines,
+   glpi&&!s.cachedSource?'Les filtres du tableau ne limitent pas la recherche directe de l’Assistant dans GLPI.':'',
    data.startedAt?'Collecte locale du '+new Date(data.startedAt).toLocaleString('fr-FR')+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées dans '+number(data.withIndexedSolution)+' fiches confirmées.':''].filter(Boolean).join(' · ');
   receptionBar.setAttribute('aria-label',receptionBar.title);
  }
- stopReception=watchTicketTotal(api,state,receipt=>{value=receipt.value;paint();});
+ const stopTotal=watchTicketTotal(api,state,receipt=>{value=receipt.value;paint();});
+ const stopHistory=watchTicketHistory({api,state},({model})=>{historySync=model;paint();});
+ stopReception=()=>{stopTotal();stopHistory();};
  if(s.loaded&&glpi&&!s.cachedSource&&state.capabilities?.includes('library.collection.reception'))
   receptionTimer=setTimeout(async()=>{try{const result=await api.call('library.collection.reception',{revision:s.revision});if(result.revision===s.revision){data=result;paint();}}catch{/* A missing library does not affect receipt of the source list. */}},300);
 }
@@ -441,7 +445,7 @@ api.on('settings.changed',data=>{state.settings=data.settings;if(statusLabel)upd
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
 api.on('operation.state',data=>{
- if(!cancel||data.operation==='library.collection.reception'||(data.busy&&data.operation==='library.tickets.total'&&!countingTickets()))return;
+ if(!cancel||data.operation==='library.history.get'||data.operation==='library.collection.reception'||(data.busy&&data.operation==='library.tickets.total'&&!countingTickets()))return;
  const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel','library.collection.reception'];
  const busy=data.busy&&!background.includes(data.operation);
  cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);

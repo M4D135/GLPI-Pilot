@@ -54,6 +54,7 @@ public static class TicketLibraryAcquisition
     // v4 (3.13.4) opens the ticket on its form tab and reads that tab first. v3 (3.13.3) stopped reading the GLPI tabs
     // without ticket knowledge: statistics, costs, links and the All view.
     public const string ReaderSignature = "glpi-browser-library-v4-confirmed";
+    internal const string AttachmentsReferenced = "Les pièces jointes sont référencées ; leur contenu binaire n’est pas téléchargé automatiquement.";
 
     public const string AllTabsReader = "glpi-browser-library-v4-all-tabs";
 

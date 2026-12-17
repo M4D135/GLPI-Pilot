@@ -8,11 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 5.9.12 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.12)**
+**[Télécharger GLPI-Pilot 5.9.13 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.13)**
 
-Vous avez déjà la 5.9.11 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.12/GLPI-Pilot_5.9.11-vers-5.9.12_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier 5.9.11 en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous avez déjà la 5.9.11 ou la 5.9.12 ? [Prenez uniquement le correctif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.13/GLPI-Pilot_5.9.11-vers-5.9.13_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
 
-[Comprendre le périmètre GLPI et les résolutions retrouvées dans les suivis et tâches](docs/RELEASE-5.9.12.md)
+[Synchroniser tous les tickets et préparer une copie pour ses collègues](docs/RELEASE-5.9.13.md)
 
 ### Première installation
 
@@ -20,7 +20,9 @@ Téléchargez les trois parties et `Assembler.cmd` dans le même dossier. Lancez
 
 **Version d’évaluation pour essai manuel.** La qualification fonctionnelle Windows reste à faire.
 
-Retrouvez **Créer un MasterPack** en haut de **Réglages › Assistant**. Les contextes, les noms et les règles de réponse des deux profils sont dans **Réglages › Chats et consignes**.
+La synchronisation des titres, historiques et solutions démarre en arrière-plan dans une session technique GLPI en direct. Suivez les compteurs dans **Accueil › Historique de l’Assistant**. Les filtres de votre tableau restent en place.
+
+Dans **Réglages › Diffuser cette version**, choisissez les modèles, le modèle par défaut et, pour une diffusion interne autorisée, le cache GLPI facultatif. Le cache contient des données privées en clair. Gardez cette copie hors de GitHub. Les contextes, les noms et les règles de réponse des deux profils sont dans **Réglages › Chats et consignes**.
 
 Pour une panne, l’Assistant cherche des précédents résolus ou clos et examine aussi les tickets actifs. Le bilan de la réponse précise les fiches consultées, indépendamment du tableau chargé. Avec le rappel, la conservation et l’apprentissage, chaque recherche peut enrichir l’index du chat sur le poste. [Voir comment réutiliser ou effacer ces données](docs/RELEASE-5.9.10.md#recherche-et-mémoire-du-chat).
 

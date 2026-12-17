@@ -74,6 +74,9 @@ public sealed partial class PilotApplication
         lock (_executionAdmission)
             if (_collectionRequestReserved) return new { skipped = true, reason = "collection-requested" };
         if (await AutomaticCollectionTickAsync(ct).ConfigureAwait(false)) return new { collection = true };
+        try { await StartHistoryIfDueAsync(false, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Log("Historique de l’Assistant indisponible. Vérifiez la source et la bibliothèque locale."); }
         var policy = Settings.Automation.Copy(); var stamp = JsonSerializer.Serialize(policy, Json);
         if (_automaticPolicyStamp != stamp) { _nextAutomatic = null; _automaticPolicyStamp = stamp; }
         if (IsFileSource || !policy.ScheduledExtraction || AutomationPolicy.IsQuiet(policy, _automaticNow()) || SessionLocked || EditorOpen) return new { skipped = true };
@@ -91,6 +94,7 @@ public sealed partial class PilotApplication
         Publish("operation.state", new { busy = true, operation });
         try
         {
+            await StopHistoryAsync().ConfigureAwait(false);
             var arguments = operation == "collect.run" ? JsonSerializer.SerializeToElement(new { displayedSearch = true }) : args;
             var result = await _handlers[operation](arguments, ct).ConfigureAwait(false);
             return new { ran = true, result };

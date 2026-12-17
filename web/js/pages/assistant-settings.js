@@ -58,13 +58,15 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const transferStatus = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const stopTransfer = button('Interrompre la copie', () => call('relais.agent.transfer.cancel'));
   stopTransfer.hidden = true;
-  async function transfer(operation, args = {}, modelId = '') {
+  async function transfer(operation, args = {}, modelId = '', onProgress = null) {
+    if (onProgress && (importPack.disabled || install)) throw new Error('Terminez le transfert en cours avant de créer le MasterPack.');
     if (importPack.disabled) return;
     if (install) { notice('Terminez ou interrompez le téléchargement en cours.'); return; }
     transferStatus.textContent = 'Sélection et vérification des fichiers…';
     importPack.disabled = master.disabled = true;
     const off = api.on('relais.agent.transfer.progress', event => {
       if (signal.aborted) return;
+      onProgress?.(event.bytes);
       stopTransfer.hidden = false;
       transferStatus.textContent = gigabytes(event.bytes) + ' traités · vérification SHA-256 en cours…';
       if (modelId) notice(transferStatus.textContent, modelId);
@@ -74,6 +76,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       transferStatus.textContent = '';
       return result;
     } catch (error) {
+      if (onProgress) { transferStatus.textContent = ''; throw error; }
       transferStatus.textContent = error.message || 'Copie interrompue.';
       if (modelId) notice(transferStatus.textContent, modelId);
     } finally {
@@ -562,5 +565,6 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { if (installCheck != null) clearTimeout(installCheck); documents.dispose(); offs.forEach(off => off?.()); } };
+  return { exportMaster: (options, progress) => transfer('relais.agent.master', options, '', progress),
+    cards: [modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { if (installCheck != null) clearTimeout(installCheck); documents.dispose(); offs.forEach(off => off?.()); } };
 }

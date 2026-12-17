@@ -161,6 +161,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // This registered control operation must bypass the business semaphore so it
             // also reaches a scheduled collection, which has no WebBridge request ID.
             if (operation == "operations.cancel") return handler(arguments, ct);
+            if (operation == "library.history.get" && !IsTestMode && !IsSimulationInstance)
+                return handler(arguments, ct);
             if (TryCollectionControl(operation, arguments, ct, out var collectionControl)) return collectionControl;
             if (TryStartupCollectionAdmission(operation, arguments, out var startupReply)) return Task.FromResult(startupReply);
             var ownsCollection = IsCollectionRequest(operation);
@@ -225,6 +227,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 return await simulation.ExecuteAsync(operation, arguments, cancellation.Token).ConfigureAwait(false);
             }
             if (operation.StartsWith("admin.", StringComparison.Ordinal)) AdministrationCapabilities.Require();
+            if (HistoryNeedsExclusiveAccess(operation)) await StopHistoryAsync().ConfigureAwait(false);
             EnsureCachedSourceOperationAllowed(operation);
             EnsureSourceOperationAllowed(operation);
             if (UsesAssistantEngine(operation) || operation is "relais.documents.process" or "library.index.embed")

@@ -14,18 +14,26 @@ public sealed partial class PilotApplication
         if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
-        if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return learned;
-        var scope = await Browser.ReadTicketSearchIndexScopeAsync(Settings.Copy(), ct).ConfigureAwait(false);
-        var index = await TicketLibrary.ReadSearchableIndexAsync(source, scope, ct).ConfigureAwait(false);
+        var scopes = await Browser.ReadTicketSearchScopesAsync(Settings.Copy(), ct).ConfigureAwait(false);
+        var scope = scopes.History;
+        var index = scope.Length == 0 ? new TicketSearchIndexState()
+            : await TicketLibrary.ReadSearchableIndexAsync(HistorySync.IndexKey(source, scope), scope, ct).ConfigureAwait(false);
+        var automatic = index.Indexed > 0;
+        if (!automatic)
+        {
+            if (current.RunId.Length == 0 || current.Installation != turn.Chat.Installation) return learned;
+            scope = scopes.Titles;
+            index = await TicketLibrary.ReadSearchableIndexAsync(source, scope, ct).ConfigureAwait(false);
+        }
         if (index.RunId.Length == 0 || index.Indexed == 0 || index.Scope != scope || index.Installation != turn.Chat.Installation)
         {
             turn.Trace("index", "Aucun index de titres utilisable pour cette session. Recherche directe dans GLPI.");
             return learned;
         }
         var lexical = await TicketLibrary.SearchTicketIndexAsync(index.RunId, scope, words, 40, ct: ct).ConfigureAwait(false);
-        var semantic = turn.Vector is null ? [] : (await TicketLibrary.SearchTicketIndexMeaningAsync(index.RunId, scope, turn.Vector, 40, ct).ConfigureAwait(false)).Items;
+        var semantic = turn.Vector is null || index.Embedded == 0 ? [] : (await TicketLibrary.SearchTicketIndexMeaningAsync(index.RunId, scope, turn.Vector, 40, ct).ConfigureAwait(false)).Items;
         RelaisTurnFacts.Current?.TitleInventory(index.Indexed, index.Expected, index.Embedded, index.Complete,
-            index.Filter.Status, index.RunId != current.RunId);
+            index.Filter.Status, !automatic && index.RunId != current.RunId);
         var byKey = lexical.Items.Concat(semantic).DistinctBy(hit => hit.Key).ToDictionary(hit => hit.Key, StringComparer.Ordinal);
         var ranking = RelaisSearch.Fuse(lexical.Items.Select(hit => hit.Key).ToArray(), semantic.Select(hit => hit.Key).ToArray(), []);
         if (semantic.Count > 0) turn.Talk.Meaning.Tickets(semantic.Select(hit => hit.Key));

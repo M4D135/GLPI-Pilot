@@ -164,3 +164,11 @@
 .settings-workspace .cfg-search { margin-top: 12px; }
 .settings-workspace .cfg-pulse-tile { min-height: 82px; padding: 10px 12px; }
 .settings-workspace .cfg-pane-head { margin-bottom: 14px; }
+
+.settings-workspace .pack-selection{border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0;margin:0}
+.settings-workspace .pack-selection legend{padding-inline:6px;font-weight:650}
+.settings-workspace .pack-models{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:8px}
+.settings-workspace .pack-models label{display:flex;align-items:center;gap:8px;cursor:pointer;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.settings-workspace .pack-models label:has(:checked){border-color:var(--accent)}
+.settings-workspace .pack-models small{white-space:nowrap;margin-inline-start:auto;color:var(--muted)}
+.settings-workspace [data-setting=distribution] [role=status]{overflow-wrap:anywhere}
