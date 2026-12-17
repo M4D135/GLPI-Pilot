@@ -199,6 +199,8 @@ public sealed partial class PilotApplication
         // It counts as a failure too: a component that changed is not read again at every question.
         catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
         { result = await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
+        // Also report the native tool execution supplied to the initial prompt.
+        result = result with { Calls = Math.Max(tools.Calls, result.Calls) };
         if (result.Answered && result.TotalMs > 0) _relaisTiming.Value?.Record("OpenCode", preparing, result.StartMs, result.TotalMs);
         if (!result.Answered) ReportRelaisComponent("opencode", "fallback", RelaisHarnessAnswer.Failed(result.Stop), result.Calls);
         return result;
@@ -267,7 +269,7 @@ public sealed partial class PilotApplication
         // model. It runs under the GLPI budget, outside the LLM's silence timer.
         // The results and their evidence are available even if generation stalls.
         var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept);
-        if (OpenCodeControlsChat && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 })
+        if (OpenCodeControlsChat && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
             turn.Stage("Recherche des précédents et vérification des solutions dans GLPI");
