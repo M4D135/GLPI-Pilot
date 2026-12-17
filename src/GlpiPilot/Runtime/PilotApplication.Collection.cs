@@ -62,7 +62,8 @@ public sealed partial class PilotApplication
             var fullHistory = Flag(args, "fullHistory") && !Flag(args, "displayedSearch");
             return !IsSimulationInstance && ticketSource && fullHistory
                 ? await RefreshTicketHistoryAsync(settings, ct).ConfigureAwait(false)
-                : await RunCollectionAsync(settings, true, ct).ConfigureAwait(false);
+                : await RunCollectionAsync(settings, true, ct,
+                    previousLiveRows: ticketSource && !Flag(args, "explicitExport") ? Result?.Rows.Count : null).ConfigureAwait(false);
         });
         Register("collect.selection", (a, ct) =>
         {
@@ -148,10 +149,11 @@ public sealed partial class PilotApplication
         _tables.Clear(); _selectedTable = null; _selectedTableToRemember = null; _inspectedPageUrl = ""; _collectionRevision++;
         return new { pages = _pages.Select((p, i) => new { index = i, revision = _collectionRevision, p.Title, url = AppPaths.SafeUrl(p.Url) }).ToArray(), status = await Browser.SessionAsync(Browser.ActivePage, Settings).ConfigureAwait(false) };
     }
-    private async Task<object?> RunCollectionAsync(AppSettings settings, bool archive, CancellationToken ct)
+    private async Task<object?> RunCollectionAsync(AppSettings settings, bool archive, CancellationToken ct, int? previousLiveRows = null)
     {
         if (IsSimulationInstance) return await SimulationCollectAsync(archive, ct).ConfigureAwait(false);
-        var entry = _journal.Start("Collecte GLPI", settings.PortalUrl); var service = new AutomaticExtractionService(Browser); service.Log += Log; service.PhaseChanged += phase => Publish("operation.phase", new { phase = phase.ToString() });
+        var entry = _journal.Start("Collecte GLPI", settings.PortalUrl); var service = new AutomaticExtractionService(Browser) { PreviousLiveRows = previousLiveRows };
+        service.Log += Log; service.PhaseChanged += phase => Publish("operation.phase", new { phase = phase.ToString() });
         try
         {
             var run = await service.RunAsync(settings, Progress(), ct, CityOverrideStore.Load(DataPath("city-overrides.json")).Overrides).ConfigureAwait(false);

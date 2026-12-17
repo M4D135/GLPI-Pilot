@@ -57,6 +57,8 @@ internal static class RelaisDownloadChecks
                 (new(HttpRequestError.NameResolutionError, privateDetail), "DNS"),
                 (new(HttpRequestError.SecureConnectionError, privateDetail), "certificats"),
                 (new(HttpRequestError.ProxyTunnelError, privateDetail), "proxy"),
+                (new(HttpRequestError.ConnectionError, privateDetail, new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound)), "DNS"),
+                (new(HttpRequestError.ConnectionError, privateDetail), "proxy"),
                 (new(privateDetail), "injoignable")
             })
             {

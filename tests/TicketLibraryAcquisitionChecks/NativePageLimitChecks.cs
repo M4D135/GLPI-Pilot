@@ -7,6 +7,7 @@ internal static class NativePageLimitChecks
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Create(IBrowser browser)
     {
+        yield return ("Pagination et variation du total à périmètre stable", () => InventoryChanges(browser));
         yield return ("Pagination 1000 : POST GLPI 9.5, Select2 masqué, deux pagers et 1105 identités exactes", () => Applied(browser, new() { Mode = "legacy", Hidden = true }, 1000, 2));
         yield return ("Pagination 1000 : GLPI 10 fluide, réponse AJAX et 1105 identités exactes", () => Applied(browser, new() { Mode = "fluid" }, 1000, 2));
         yield return ("Pagination 1000 : POST conserve toutes les identités malgré leur nouvel ordre", () => Applied(browser, new() { Mode = "legacy", Reordered = true }, 1000, 2));
@@ -56,6 +57,25 @@ internal static class NativePageLimitChecks
         Require(fixture.Requests.Last(url => new Uri(url).AbsolutePath == "/glpi/front/ticket.php").Contains("notold", StringComparison.Ordinal), "Le filtre de session précédent n’a pas été restauré.");
         if (options.DeferredHeader)
             Require(fixture.HeaderDeferrals > 0, "Le scénario n’a pas retenu le script d’initialisation de l’en-tête.");
+    }
+
+    private static async Task InventoryChanges(IBrowser browser)
+    {
+        foreach (var (delta, maximum, category) in new[] { (1, 5000, ""), (-1, 5000, "index-count"), (1, 1105, "index-limit") })
+        {
+            await using var fixture = await Fixture.Start(browser, new() { Mode = "legacy", ChangeInCount = delta });
+            fixture.Settings.MaxRows = maximum;
+            try
+            {
+                var index = await fixture.Service.ReadTicketLibraryIndexAsync(fixture.Settings, null, CancellationToken.None);
+                Require(category == "" && index.Complete && index.SearchRestored && index.ExpectedTotal == 1106
+                    && index.Tickets.Count == 1106 && index.PagesRead == 2, "Le nouveau total n’a pas été vérifié.");
+            }
+            catch (GlpiLibraryIndexException error) when (error.Category == category) { }
+            Require(fixture.Commands == 1 && fixture.DetailReads == 0 &&
+                fixture.Requests.Last(url => new Uri(url).AbsolutePath == "/glpi/front/ticket.php").Contains("notold", StringComparison.Ordinal),
+                "Une variation du total a relancé le réglage ou empêché la restauration du filtre.");
+        }
     }
 
     private static async Task ScopeDrift(IBrowser browser)
@@ -131,6 +151,7 @@ internal static class NativePageLimitChecks
         public int InitialLimit { get; init; } = 25;
         public int[] Sizes { get; init; } = [25, 50, 1000, 2000];
         public int Count { get; init; } = 1105;
+        public int ChangeInCount { get; init; }
         public bool Hidden { get; init; }
         public bool Ambiguous { get; init; }
         public bool IgnoreChange { get; init; }
@@ -253,7 +274,7 @@ internal static class NativePageLimitChecks
         private string Results(Uri uri)
         {
             var all = Query(uri, "criteria[0][value]") == "all";
-            var count = all ? _options.Count : 3;
+            var count = all ? _options.Count + (_changed ? _options.ChangeInCount : 0) : 3;
             var start = int.TryParse(Query(uri, "start"), out var offset) ? offset : 0;
             var ids = Enumerable.Range(start + 1, Math.Min(Limit, Math.Max(0, count - start))).ToArray();
             if (_changed && _options.Reordered) Array.Reverse(ids);

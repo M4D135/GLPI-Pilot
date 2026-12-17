@@ -2,6 +2,17 @@ using GlpiPilot.Core;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Estimate from completed navigations only", () =>
+    {
+        var clock = new TestClock();
+        var display = new LibraryIndexDisplay(clock);
+        Require(display.AcceptedPage(false, 1, 100, 901, 100).Message.Contains("1/10"));
+        clock.Advance(TimeSpan.FromSeconds(30));
+        display.AcceptedPage(false, 2, 200, 901, 100);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Require(display.AcceptedPage(false, 3, 300, 901, 100).Message.Contains("4 min"));
+        Require(!display.AcceptedPage(false, 10, 901, 901, 100).Message.Contains("min restantes"));
+    }),
     ("One wait entry per page, live elapsed time, verified counts and independent pages", () =>
     {
         var clock = new TestClock();

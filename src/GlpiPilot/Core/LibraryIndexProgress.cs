@@ -29,6 +29,26 @@ internal sealed class LibraryIndexDisplay(TimeProvider? time = null)
     private long _started;
     private bool _waiting;
 
+    private long _firstPageAt;
+    private int _estimatedPages;
+    private string _remaining = "";
+
+    internal LibraryIndexProgress AcceptedPage(bool targeted, int pages, int rows, int total, int limit)
+    {
+        // Page one is already loaded when reading starts. Estimate from subsequent navigations.
+        if (pages == 1) _firstPageAt = _clock.GetTimestamp();
+        var left = (int)Math.Ceiling((double)Math.Max(0, total - rows) / limit);
+        _estimatedPages = pages + left;
+        _remaining = "";
+        if (pages >= 3 && left > 0)
+        {
+            var minutes = _clock.GetElapsedTime(_firstPageAt).TotalMinutes * left / (pages - 1);
+            if (minutes >= 1) _remaining = $" · environ {Math.Ceiling(minutes):N0} min restantes";
+        }
+        var scope = targeted ? "Sélection" : "Tous statuts";
+        return new("page", "page-read", $"{scope} · page {pages:N0}/{_estimatedPages:N0} lue · {rows:N0}/{total:N0} tickets lus{_remaining}");
+    }
+
     public (LibraryIndexProgress Notice, bool Record) Present(LibraryIndexProgress notice, int pages, int rows, int? total)
     {
         if (notice.Category == "phase-start")
@@ -41,11 +61,12 @@ internal sealed class LibraryIndexDisplay(TimeProvider? time = null)
         if (pending) _waiting = true;
         if (notice.Phase == "page" && (pending || notice.Category == "phase-start"))
         {
-            var step = $"Page {pages + 1:N0} · " + (total is int count ? $"{rows:N0}/{count:N0} tickets lus · " : "");
+            var pageCount = _estimatedPages > pages ? $"/{_estimatedPages:N0}" : "";
+            var step = $"Page {pages + 1:N0}{pageCount} · " + (total is int count ? $"{rows:N0}/{count:N0} tickets lus · " : "");
             var detail = pending
                 ? $"attente GLPI depuis {(long)_clock.GetElapsedTime(_started).TotalSeconds:N0} s · Annuler pour arrêter"
                 : "lecture en cours…";
-            return (notice with { Message = step + detail }, pending && record);
+            return (notice with { Message = step + detail + _remaining }, pending && record);
         }
         return (notice, record);
     }

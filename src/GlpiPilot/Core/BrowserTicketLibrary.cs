@@ -431,9 +431,15 @@ public sealed partial class BrowserService
             searchMayHaveChanged |= activity.SearchMayHaveChanged;
             activity.Dispose(); activity = null;
             NativeTicketPageLimitOutcome pageLimitResult;
-            try { pageLimitResult = await PrepareNativeTicketPageLimitOnPageAsync(page, page.MainFrame, source, "", settings, Report, ct); }
+            try
+            {
+                pageLimitResult = await PrepareNativeTicketPageLimitOnPageAsync(page, page.MainFrame, source, "", settings,
+                    Report, ct, inventoryTotal: targeted ? null : firstPage.Count);
+                if (pageLimitResult.IncreasedTotal is int revised) result.ExpectedTotal = revised;
+            }
             catch (GlpiLibraryIndexException error) when (error.Category == "index-scope")
             {
+                restoreSkipped = "La liste ou le périmètre GLPI ne correspond plus à la recherche vérifiée. Le filtre précédent n’a pas été réappliqué.";
                 restoreAllowed = false;
                 throw;
             }
@@ -489,7 +495,12 @@ public sealed partial class BrowserService
                 }
                 // A new ticket can arrive while a long ascending inventory is being read.
                 // Only advance the target for a monotonic contiguous sequence of distinct IDs.
-                if (!targeted && ascendingIds && snapshot.Count > result.ExpectedTotal) result.ExpectedTotal = snapshot.Count;
+                if (!targeted && ascendingIds && snapshot.Start == expectedStart && snapshot.Count > result.ExpectedTotal)
+                {
+                    if (GlobalCountLimit(settings, snapshot.Count) is { } countProblem)
+                        throw new GlpiLibraryIndexException("page", "index-limit", countProblem);
+                    result.ExpectedTotal = snapshot.Count;
+                }
                 if (snapshot.Count != result.ExpectedTotal || snapshot.Start != expectedStart)
                 {
                     result.Limitations.Add($"Page attendue à {expectedStart:N0}, reçue à {snapshot.Start:N0}. Total précédent {result.ExpectedTotal:N0}, total reçu {snapshot.Count:N0}.");
@@ -522,8 +533,7 @@ public sealed partial class BrowserService
                 }
                 if (result.Limitations.Count > 0) break;
                 result.PagesRead++;
-                var scopeLabel = targeted ? "Sélection" : "Tous statuts";
-                Report(new("page", "page-read", $"{scopeLabel} · page {result.PagesRead:N0} lue · {result.Tickets.Count:N0}/{result.ExpectedTotal:N0} tickets lus"));
+                Report(display.AcceptedPage(targeted, result.PagesRead, result.Tickets.Count, snapshot.Count, snapshot.Limit));
                 if (snapshot.NextUrl.Length > 0 && result.Tickets.Count >= snapshot.Count)
                 {
                     result.Limitations.Add("GLPI propose encore une page après le total annoncé. Lecture arrêtée sans relance.");
@@ -593,7 +603,9 @@ public sealed partial class BrowserService
                 if (searchMayHaveChanged || activity?.SearchMayHaveChanged == true)
                 {
                     result.SearchRestored = restoreAllowed && await RestoreLibrarySearchAsync(restoreUrl, source, settings, Report, ct, retainedPageLimit);
-                    if (!result.SearchRestored)
+                    if (result.SearchRestored)
+                        Report(new("restore", "filter-restored", "Filtre GLPI précédent restauré et vérifié."));
+                    else
                     {
                         result.Limitations.Add("Le filtre précédent n’a pas pu être restauré dans la session GLPI ; la page de recherche affichée est conservée.");
                         if (!restoreAllowed) Report(new("restore", "restore-unconfirmed", restoreSkipped));
@@ -714,6 +726,20 @@ public sealed partial class BrowserService
                 report(new("restore", "restore-unconfirmed", "La fermeture de la fenêtre de restauration n’est pas confirmée ; une nouvelle indexation attendra sa fermeture."));
             }
         }
+    }
+
+    // A prior interrupted inventory may have left Statut = Tous in the browser's session.
+    // Inspect only the list already loaded. Never open a page or change a filter here.
+    internal async Task CheckInheritedHistoryAsync(IPage page, string portalUrl, int previousRows, CancellationToken ct)
+    {
+        if (previousRows <= 0 || !TargetUrlPolicy.IsTicketList(page.Url, portalUrl)
+            || new Uri(portalUrl).Query.Length != 0) return;
+        var source = new Uri(page.Url);
+        var list = await ReadLibraryIndexDomAsync(page, source, "count", ct);
+        if (!list.Ready || !list.DocumentReady || !list.AllStatuses || list.Limit <= 0
+            || list.Count <= list.Limit || list.Count < 10L * previousRows) return;
+        throw new InvalidOperationException($"GLPI affiche tous les statuts, soit {list.Count:N0} tickets pour {previousRows:N0} lignes dans le relevé précédent. "
+            + "Actualisation suspendue avant la collecte. Rétablissez vos filtres dans GLPI ou choisissez « Actualiser tout l’historique » dans Données.");
     }
 
     private Task<LibraryIndexDom> ReadLibraryIndexDomAsync(IPage page, Uri source, string mode, CancellationToken ct,

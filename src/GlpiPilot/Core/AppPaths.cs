@@ -68,6 +68,8 @@ public static class AppPaths
         // Browser call logs can contain snippets of the page or locator text.
         // Keep only the error's first line, never an HTML snippet or a stack trace.
         var message = error.GetBaseException().Message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? error.GetType().Name;
+        if (message.StartsWith("net::ERR_NAME_NOT_RESOLVED", StringComparison.Ordinal))
+            return "Adresse introuvable (DNS). Vérifiez la connexion au réseau de l’organisation ou au VPN puis relancez la demande.";
         message = Regex.Replace(message, "<[^>]+>.*", "[détail de page masqué]");
         return SafeLog(message);
     }
