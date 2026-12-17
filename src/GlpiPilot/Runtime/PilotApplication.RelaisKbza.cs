@@ -707,7 +707,9 @@ public sealed partial class PilotApplication
         RelaisKbzaScope? scope = null;
         var history = Flag(args, "history", true) && !SessionLocked && (RelaisKbzaTest is not null || !IsTestMode && !IsSimulationInstance);
         var learning = history && Flag(args, "learn", true);
-        if (history && KbzaReadyForUse())
+        // Bind the owner and installation before the question, even when first-use setup is still running.
+        var kbzaStarted = history && (KbzaReadyForUse() || KbzaPreparing);
+        if (kbzaStarted)
         {
             try { scope = RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner()); }
             catch (InvalidOperationException) { }
@@ -747,13 +749,24 @@ public sealed partial class PilotApplication
         // Keeping that conversation must not silently confirm it through the
         // automatic learner, nor restore a token or an executable action.
         learning &= memoryTurn is null;
-        object report = new { state = history ? "unavailable" : "off", message = history ? "KBZA n’a pas conservé cet échange : le composant ou l’identité n’est pas disponible." : "Historique désactivé : cet échange et ses dérivés ne sont pas conservés." };
+        object report = new { state = history ? "unavailable" : "off", message = history ? "KBZA n’a pas pu conserver cet échange. Vérifiez le moteur privé dans les réglages de l’Assistant." : "Historique désactivé : cet échange et ses dérivés ne sont pas conservés." };
         if (history && KbzaPreparing)
         {
             report = new { state = "preparing", message = "Le moteur privé KBZA est en préparation. Cet échange n’est pas conservé tant que la préparation n’est pas terminée." };
             ReportRelaisComponent("kbza", "working", "Préparation automatique du moteur privé KBZA. La question actuelle continue sans mémoire durable.");
         }
-        if (scope is not null && !SessionLocked && RelaisMemorySpace() == expectedSpace && Revision == revision)
+        else if (kbzaStarted && scope is null)
+            report = new { state = "unavailable", message = "KBZA n’a pas conservé cet échange. Vérifiez l’installation GLPI et l’identité sélectionnées." };
+        else if (scope is not null && (SessionLocked || Revision != revision))
+            report = new { state = "unavailable", message = "La session a changé pendant la réponse. Cet échange reste hors de l’historique." };
+        bool sameSpace = false;
+        if (scope is not null && !SessionLocked && Revision == revision)
+        {
+            try { sameSpace = RelaisMemorySpace() == expectedSpace; }
+            catch (InvalidOperationException) { }
+            if (!sameSpace) report = new { state = "unavailable", message = "L’identité a changé ou n’est plus disponible. Cet échange reste hors de l’historique." };
+        }
+        if (scope is not null && sameSpace && KbzaReadyForUse() && !SessionLocked && Revision == revision)
         {
             var question = memoryTurn?.Question ?? Text(args, "question", 128 * 1024);
             var words = memoryTurn?.Answer ?? KbzaVisibleAnswer(answer);

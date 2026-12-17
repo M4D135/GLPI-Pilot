@@ -99,6 +99,41 @@ public sealed partial class PilotApplication
         return string.Join(' ', DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(keywords)));
     }
 
+    // Only choose among fixed questions. No GLPI text or model suggestion becomes
+    // a diagnosis, or a proposed procedure, when the product alone is a match.
+    private static readonly (string Pattern, string Step)[] RelaisApplicationSteps =
+    [
+        (@"\b(?:demarr\w*|lancem\w*|ouvrir|ouverture|s ouvre)\b", "à l’ouverture"),
+        (@"\b(?:connex\w*|connect\w*|authentifi\w*|identifi\w*|mot de passe|acces)\b", "à la connexion"),
+        (@"\b(?:enregistr\w*|sauvegard\w*)\b", "à l’enregistrement"),
+        (@"\b(?:imprim\w*|impression)\b", "à l’impression"),
+        (@"\b(?:export\w*|import\w*|telecharg\w*)\b", "pendant un transfert de fichier"),
+        (@"\b(?:saisi\w*|formulair\w*)\b", "pendant la saisie"),
+        (@"\b(?:valid\w*|confirmation)\b", "à la validation"),
+        (@"\b(?:install\w*|mise a jour)\b", "pendant l’installation ou la mise à jour")
+    ];
+
+    private static string RelaisNearAnswer(string answer, string question, IReadOnlyList<RelaisTicketMention> nearby)
+    {
+        if (nearby.Count == 0 || answer is not (RelaisPrompts.Near or RelaisChatPolicy.Unknown) ||
+            RelaisMessage.NamesTicket(question) || RelaisIncidentIntent.Query(question) is not null) return answer;
+        var text = DashboardService.Normalize(question);
+        if (!Regex.IsMatch(text, @"\b(?:appli|application|logiciel|progiciel|programme|portail|app|site web)\b") ||
+            !Regex.IsMatch(text, @"\b(?:problemes?|soucis?|incident|panne|difficultes?|bug|dysfonctionnement|erreur|(?:marche|fonctionne) (?:pas|plus))\b") ||
+            Regex.IsMatch(text, @"\b(?:tickets?|combien|liste|historique|code|erreur \w*\d+|lente?\w*|ralenti\w*|rame|plant\w*|fige\w*|bloqu\w*|crash\w*|ferme|ecran|affich\w*|impossible|refus\w*|indisponible|inaccessible|depuis|lorsque|quand|pendant)\b") ||
+            RelaisMessage.Distinctive(question).Any(t => t.Code) ||
+            RelaisApplicationSteps.Any(s => Regex.IsMatch(text, s.Pattern))) return answer;
+
+        var steps = nearby.Select(ticket =>
+        {
+            var title = DashboardService.Normalize(ticket.Title);
+            return RelaisApplicationSteps.FirstOrDefault(s => Regex.IsMatch(title, s.Pattern)).Step;
+        }).Where(step => !string.IsNullOrEmpty(step)).Distinct().Take(2).ToArray();
+        var choices = steps.Length == 0 ? "à l’ouverture, à la connexion" : string.Join(", ", steps);
+        return RelaisPrompts.NearApplication + " Le problème se produit-il " + choices +
+            " ou pendant une autre opération ? Précisez l’action tentée et le message exact, ou décrivez ce qui se passe à l’écran.";
+    }
+
     private static string RelaisMissingDetail(string question)
     {
         var normalized = DashboardService.Normalize(question);

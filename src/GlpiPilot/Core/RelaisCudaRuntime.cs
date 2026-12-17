@@ -74,8 +74,11 @@ internal static partial class RelaisCudaRuntime
         Volatile.Write(ref suspended, cause);
         Notice(cause + " Repli demandé vers le processeur.");
     }
+    private static string Included => Path.Combine(AppContext.BaseDirectory, "wad", "offline", "cuda-b13077");
+    internal static bool Bundled => AppPaths.SimulationRoot is null && AppPaths.TestDataRoot is null && Directory.Exists(Path.Combine(Included, "bin"));
     private static string? Generation()
     {
+        if (Bundled) return Included;
         if (!File.Exists(Current)) return null;
         UpdateService.EnsureNoLinks(Current);
         if (new FileInfo(Current).Length != 32 || !Guid.TryParseExact(File.ReadAllText(Current), "N", out var id)) return null;
@@ -203,6 +206,7 @@ internal static partial class RelaisCudaRuntime
     {
         if (!Directory.Exists(Root) && !on) return;
         UpdateService.EnsureNoLinks(Root);
+        if (on && Bundled) Directory.CreateDirectory(Root);
         if (!Directory.Exists(Root)) throw new InvalidOperationException("Installez le composant CUDA.");
         using var lease = RelaisModelCatalog.LockComponent(Root);
         if (on)

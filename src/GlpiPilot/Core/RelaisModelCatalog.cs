@@ -10,7 +10,7 @@ namespace GlpiPilot.Core;
 // weights. MemoryEstimated: that need was not measured yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
-    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false);
+    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false, int FileCount = 1);
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
@@ -126,7 +126,7 @@ internal static partial class RelaisModelCatalog
         "3093af03b1a635e67b084b1d8c03c5f5e020fd05", "bge-reranker-v2-m3-Q8_0.gguf", "bge-reranker-v2-m3-q8_0.gguf", 635676416,
         "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
         "Relit les souvenirs de conversation déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré.", "", RelaisPromptStyle.Gguf);
-    private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false, UseProxy = true, MaxAutomaticRedirections = 8 }) { Timeout = Timeout.InfiniteTimeSpan };
     // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
     internal static TimeSpan DownloadIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
     private static string ManagedDirectory => Path.Combine(AppPaths.DataRoot, "Relais", "models");
@@ -223,7 +223,7 @@ internal static partial class RelaisModelCatalog
             MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
             // The free memory of the moment does not cover the model, whatever the installed memory allows.
             memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
-            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model))).ToArray();
+            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model), FileCount: model.Files.Count)).ToArray();
     }
 
     /// <summary>The search by meaning, as the list shows the models.</summary>
@@ -241,9 +241,10 @@ internal static partial class RelaisModelCatalog
     internal static string SelectedId(string? packRoot = null)
     {
         var root = packRoot ?? PackDirectory;
+        foreach (var choicePath in Portable(root) ? new[] { ChoicePath, Path.Combine(PortableDirectory, "selected-model.txt") } : new[] { ChoicePath })
         try
         {
-            var choice = new FileInfo(ChoicePath);
+            var choice = new FileInfo(choicePath);
             if (choice.Exists && choice.Length <= 128)
             {
                 var id = File.ReadAllText(choice.FullName).Trim();
@@ -282,19 +283,19 @@ internal static partial class RelaisModelCatalog
             foreach (var part in model.Files)
             {
                 ct.ThrowIfCancellationRequested();
-                var path = Path.Combine(ManagedDirectory, part.FileName);
+                var path = Path.Combine(StorageDirectory(PackDirectory, model), part.FileName);
                 bool present = bundled || (File.Exists(path) && await MatchesAsync(path, part, ct));
                 long remaining = present ? 0 : Math.Max(0L, part.Bytes - PartialBytes(path + ".partial", part.Bytes));
                 required += remaining;
                 files.Add(new { name = part.FileName, verified = present, remaining, size = part.Bytes });
             }
         }
-        var available = new DriveInfo(Path.GetPathRoot(ManagedDirectory)!).AvailableFreeSpace;
+        var available = new DriveInfo(Path.GetPathRoot(StorageDirectory(PackDirectory, Get(id)))!).AvailableFreeSpace;
         return new { files, available, required, enough = available >= required };
     }
 
     internal static Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null) =>
-        InstallFileAsync(packRoot, Get(modelId), ManagedDirectory, Downloads, ct, received);
+        InstallFileAsync(packRoot, Get(modelId), StorageDirectory(packRoot, Get(modelId), writing: true), Downloads, ct, received);
 
     internal static async Task InstallFileAsync(string packRoot, RelaisModelFile model, string directory, HttpClient http, CancellationToken ct, IProgress<long>? received = null)
     {
@@ -309,7 +310,7 @@ internal static partial class RelaisModelCatalog
             if (File.Exists(existing) && await MatchesAsync(existing, part, ct).ConfigureAwait(false)) verified.Add(part.FileName);
         }
         if (verified.Count == model.Files.Count) { received?.Report(model.DownloadBytes); return; }
-        foreach (var bundled in BundledWeightsDirectories(packRoot, model))
+        foreach (var bundled in BundledWeightsDirectories(packRoot, model).Where(folder => !string.Equals(folder, directory, StringComparison.OrdinalIgnoreCase)))
             if (await CompleteDirectoryAsync(bundled, model, ct).ConfigureAwait(false)) { received?.Report(model.DownloadBytes); return; }
         var remaining = model.Files.Where(part => !verified.Contains(part.FileName))
             .Sum(part => Math.Max(0, part.Bytes - PartialBytes(Path.Combine(directory, part.FileName) + ".partial", part.Bytes)));
@@ -405,10 +406,41 @@ internal static partial class RelaisModelCatalog
     {
         var drive = new DriveInfo(Path.GetPathRoot(file.Name)!);
         if (drive.AvailableFreeSpace < model.Bytes - file.Length) throw new IOException("Espace disque insuffisant pour les poids sélectionnés.");
+        var segmented = model.Style == RelaisPromptStyle.Qwen4 && model.Release is null;
+        var failures = 0;
+        var segments = 0;
+        while (file.Length < model.Bytes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var offset = file.Length;
+            if (++segments > 4096) throw new IOException("Trop de réponses fragmentées du dépôt. Utilisez l’import GGUF.");
+            try
+            {
+                await ReceiveRangeAsync(file, model, http, offset, segmented, ct, received).ConfigureAwait(false);
+            }
+            catch (Exception error) when (segmented && !ct.IsCancellationRequested && failures < 3 &&
+                (error is HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway
+                    or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout or HttpStatusCode.InternalServerError }
+                 || error is RelaisReceptionException))
+            {
+                if (file.Length == model.Bytes) break; // SHA-256 is still mandatory.
+                await Task.Delay(TimeSpan.FromSeconds(1 << ++failures), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private sealed class RelaisReceptionException(string message) : IOException(message);
+
+    private static async Task ReceiveRangeAsync(FileStream file, RelaisModelFile model, HttpClient http, long offset,
+        bool segmented, CancellationToken ct, IProgress<long>? received)
+    {
+        // Start each range at the pinned repository, never at an expired CDN redirect.
+        const long chunk = 256L * 1024 * 1024;
+        var end = segmented ? Math.Min(model.Bytes, offset + chunk) - 1 : model.Bytes - 1;
         using var request = new HttpRequestMessage(HttpMethod.Get, model.DownloadUrl);
-        long offset = file.Length;
-        if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
-        // The client has no global timeout. This one restarts with every block received.
+        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/5.9.8");
+        request.Headers.AcceptEncoding.ParseAdd("identity");
+        if (segmented || offset > 0) request.Headers.Range = new RangeHeaderValue(offset, segmented ? end : null);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
@@ -418,12 +450,23 @@ internal static partial class RelaisModelCatalog
             if (response.StatusCode == HttpStatusCode.PartialContent)
             {
                 var range = response.Content.Headers.ContentRange;
-                if (range?.From != offset || range.To != model.Bytes - 1 || range.Length != model.Bytes)
+                if (range?.From != offset || range.Unit != "bytes" || range.To is not long last || last < offset
+                    || last > end || range.Length != model.Bytes || (!segmented && last != end))
                     throw new InvalidDataException("La plage du téléchargement ne correspond pas au modèle publié.");
+                end = last;
             }
-            else if (response.StatusCode == HttpStatusCode.OK) { offset = 0; file.SetLength(0); }
+            else if (response.StatusCode == HttpStatusCode.OK)
+            {
+                if (response.Content.Headers.ContentLength is long size && size != model.Bytes)
+                    throw new InvalidDataException("La taille reçue ne correspond pas au modèle. La reprise est conservée.");
+                if (offset > 0 && segmented)
+                    throw new InvalidDataException("Le serveur ignore la reprise. Le fichier partiel est conservé. Utilisez les liens du navigateur puis Importer les GGUF.");
+                offset = 0;
+                end = model.Bytes - 1;
+                file.SetLength(0);
+            }
             else throw new InvalidDataException("Réponse de téléchargement inattendue.");
-            if (response.Content.Headers.ContentLength is long length && length != model.Bytes - offset)
+            if (response.Content.Headers.ContentLength is long length && length != end - offset + 1)
                 throw new InvalidDataException("La taille annoncée diffère de celle publiée pour ce modèle.");
             file.Position = offset;
             long lastReported = offset;
@@ -433,9 +476,12 @@ internal static partial class RelaisModelCatalog
             while (true)
             {
                 idle.CancelAfter(DownloadIdleTimeout);
-                int read = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+                int read;
+                try { read = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false); }
+                catch (IOException) when (!ct.IsCancellationRequested)
+                { throw new RelaisReceptionException("Connexion interrompue. Le téléchargement reste reprenable."); }
                 if (read <= 0) break;
-                if (read > model.Bytes - file.Position) throw new InvalidDataException("Le téléchargement dépasse la taille du modèle publié.");
+                if (read > end + 1 - file.Position) throw new InvalidDataException("Le téléchargement dépasse la plage publiée.");
                 await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 if (file.Position - lastReported >= 4 * 1024 * 1024 || file.Position == model.Bytes)
                 {
@@ -446,8 +492,8 @@ internal static partial class RelaisModelCatalog
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new IOException("Le téléchargement ne reçoit plus de données. Relancez-le pour reprendre où il s’est arrêté.");
+            throw new RelaisReceptionException("Le téléchargement ne reçoit plus de données. Relancez-le pour reprendre où il s’est arrêté.");
         }
-        if (file.Position != model.Bytes) throw new IOException("Téléchargement interrompu. Relancez l’installation pour reprendre la réception.");
+        if (file.Position != end + 1) throw new RelaisReceptionException("Téléchargement interrompu. Relancez l’installation pour reprendre la réception.");
     }
 }

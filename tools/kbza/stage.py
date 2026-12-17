@@ -13,8 +13,8 @@ import shutil
 import tempfile
 
 HERE = Path(__file__).absolute().parent
-SOURCE_HASH = "30bbff2eaa26838cbb2f0185f6f6bfb48986ae05113f59612276fec2b8c02e49"
-UPSTREAM = "0ea8984684a8e01d190b488a19c67bc6526ea99f"
+SOURCE_HASH = "b442a10e0428fdf486ece0bdda47ac33ed914ee7ff83a1c6fa5b56954d7efb07"
+UPSTREAM = "bf935df0529b652a433dbb0ce19b6c58f1072ed7"
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 
 

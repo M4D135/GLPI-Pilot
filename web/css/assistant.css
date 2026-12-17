@@ -4,9 +4,10 @@
 .assistant {
   --assistant-fill: calc(100dvh - var(--topbar) - 36px - 114px);
   display: flex; flex-direction: column; gap: 14px;
-  width: 100%; max-width: 920px; min-height: max(360px, var(--assistant-fill)); margin-inline: auto; min-width: 0;
+  width: 100%; min-width: 0; min-height: max(360px, var(--assistant-fill));
 }
-.relais-user-main .assistant { --assistant-fill: calc(100dvh - 2 * clamp(1rem, 3vw, 2.5rem) - 80px); max-width: none; }
+.relais-user-main:has(> .assistant-layout) { width: 100%; }
+.relais-user-main .assistant { --assistant-fill: calc(100dvh - 2 * clamp(1rem, 3vw, 2.5rem) - 80px); }
 .assistant-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Header: source, its state, model, new conversation. */
@@ -93,7 +94,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-journal-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
 .assistant-journal-mark:disabled :is(input, textarea, .button[aria-pressed=true]) { opacity: 1; color: var(--text); -webkit-text-fill-color: currentColor; }
 .assistant-journal-mark .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.assistant-journal-detail { flex-basis: 100%; display: grid; gap: 8px; max-width: 520px; }
+.assistant-journal-detail { flex-basis: 100%; display: grid; gap: 8px; min-width: 0; }
 .assistant-document-viewer { display: grid; gap: 12px; min-width: 0; }
 .assistant-document-passages { display: grid; gap: 10px; min-width: 0; }
 .assistant-document-viewer h3, .assistant-document-viewer h4, .assistant-document-viewer p { margin: 0; }
@@ -115,7 +116,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 
 /* Empty state and thread. */
 .assistant-stage { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
-.assistant-empty { margin: auto; padding: 28px 8px; max-width: 560px; text-align: center; display: grid; justify-items: center; gap: 10px; }
+.assistant-empty { margin-block: auto; padding: 28px 8px; min-width: 0; text-align: center; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; }
 .assistant-empty[hidden] { display: none; }
 .assistant-empty h2 { margin: 0; font: 650 20px/1.3 var(--font-display); }
 .assistant-empty p { margin: 0; color: var(--muted); }
@@ -128,7 +129,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-items:empty { display: none; }
 .assistant-msg { display: flex; gap: 10px; min-width: 0; scroll-margin-top: 12px; }
 .assistant-msg.is-operator { justify-content: flex-end; }
-.assistant-msg.is-operator .assistant-bubble { max-width: min(78%, 640px); padding: 9px 14px; border-radius: 14px 14px 4px 14px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border)); }
+.assistant-msg.is-operator .assistant-bubble { min-width: 0; max-width: 100%; padding: 9px 14px; border-radius: 14px 14px 4px 14px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border)); }
 .assistant-msg.is-operator p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; margin-top: 2px; border-radius: 10px; color: var(--accent); background: var(--accent-soft); }
 .assistant-avatar .icon { width: 16px; height: 16px; }
@@ -348,9 +349,10 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-layout { width: 100%; min-width: 0; container: assistant-layout / inline-size; }
 .assistant-workspace {
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px;
-  width: 100%; max-width: 1220px; min-width: 0; margin-inline: auto;
+  width: 100%; min-width: 0;
 }
 .assistant-workspace > .assistant { width: 100%; min-width: 0; container: assistant-chat / inline-size; }
+.assistant-workspace :is(.assistant-stage, .assistant-thread, .assistant-composer, .assistant-compose-box) { width: 100%; min-width: 0; }
 .assistant-history-panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface); }
 .assistant-history-panel > summary { cursor: pointer; font-weight: 650; }
 .assistant-history-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -359,9 +361,20 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-history-title { font-size: 18px; margin-block: 4px 18px; overflow-wrap: anywhere; }
 .assistant-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @container assistant-layout (min-width: 820px) {
-  .assistant-workspace { grid-template-columns: clamp(220px, 25%, 270px) minmax(0, 1fr); }
+  .assistant-workspace { grid-template-columns: clamp(240px, 20%, 420px) minmax(0, 1fr); }
   .assistant-history-panel { position: sticky; top: 0; }
   .assistant-history-panel .assistant-conversations { max-height: calc(100dvh - var(--topbar) - 190px); }
+}
+
+/* Adapt to the conversation's actual width after the navigation and history columns. */
+@container assistant-chat (min-width: 900px) {
+  .assistant-empty .assistant-suggestions { display: grid; width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .assistant-empty .assistant-chip { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .assistant-components-used { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .assistant-sources { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); align-items: start; }
+}
+@container assistant-chat (min-width: 1100px) {
+  .assistant-components { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 }
 
 .assistant-evidence, .assistant-status-fold, .assistant-recall-group { margin-block: 8px; min-width: 0; }

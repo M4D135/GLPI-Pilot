@@ -29,8 +29,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     internal const string Schema = "glpi-kbza/1";
     internal const string VectorProfile = "glpi-bge-m3-q4_k_m-int8-normalized/1";
     internal const string RankingProfile = "glpi-bge-reranker-v2-m3/1";
-    internal const string UpstreamCommit = "0ea8984684a8e01d190b488a19c67bc6526ea99f";
-    internal const int MaximumWireCharacters = 2 * 1024 * 1024;
+    internal const string UpstreamCommit = "bf935df0529b652a433dbb0ce19b6c58f1072ed7";
+    internal const int MaximumWireBytes = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     internal string Root { get; } = Path.GetFullPath(componentRoot);
     internal string DataRoot { get; } = Path.GetFullPath(dataRoot);
@@ -76,10 +76,11 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             await WriteAsync(process, new { action, arguments }, token).ConfigureAwait(false);
             var calls = 0;
+            var frames = new FrameReader(process.StandardOutput.BaseStream);
             while (true)
             {
-                var line = await ReadLineAsync(process.StandardOutput, token).ConfigureAwait(false);
-                using var message = JsonDocument.Parse(line);
+                var line = await frames.ReadAsync(token).ConfigureAwait(false);
+                using var message = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
                 var body = message.RootElement;
                 if (body.GetProperty("schema").GetString() != Schema) throw new InvalidDataException("Réponse KBZA incompatible.");
                 if (body.GetProperty("kind").GetString() == "result")
@@ -100,6 +101,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
                 if (body.GetProperty("kind").GetString() != "request" || ++calls > 64)
                     throw new InvalidDataException("Le dialogue KBZA dépasse sa limite.");
                 var id = body.GetProperty("id").GetInt32();
+                if (id != calls) throw new InvalidDataException("La séquence des appels KBZA est incohérente.");
                 var name = body.GetProperty("action").GetString() ?? "";
                 if (name is not ("embed" or "visible" or "source" or "rerank")) throw new InvalidDataException("Appel KBZA inconnu.");
                 object? reply;
@@ -216,7 +218,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
             var converted = new List<string>();
-            for (int i = 0; i < paths.Length; i++) converted.Add(await ReadLineAsync(process.StandardOutput, ct).ConfigureAwait(false));
+            var frames = new FrameReader(process.StandardOutput.BaseStream);
+            for (int i = 0; i < paths.Length; i++) converted.Add(await frames.ReadAsync(ct).ConfigureAwait(false));
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
             await errors.ConfigureAwait(false);
             if (process.ExitCode != 0 || converted.Any(path => !path.StartsWith('/') || path.Contains('\0')))
@@ -229,24 +232,41 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     private static async Task WriteAsync(Process process, object value, CancellationToken ct)
     {
         var text = JsonSerializer.Serialize(value, Json);
-        if (text.Length > MaximumWireCharacters) throw new InvalidDataException("La demande KBZA dépasse sa limite.");
+        if (Encoding.UTF8.GetByteCount(text) > MaximumWireBytes - Encoding.UTF8.GetByteCount(process.StandardInput.NewLine)) throw new InvalidDataException("La demande KBZA dépasse sa limite.");
         await process.StandardInput.WriteLineAsync(text.AsMemory(), ct).ConfigureAwait(false);
         await process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    private static async Task<string> ReadLineAsync(StreamReader stream, CancellationToken ct)
+    // Bound the protocol in UTF-8 bytes including LF, as the Python bridge does.
+    // Keep unread bytes for the next path or callback instead of awaiting every character.
+    internal sealed class FrameReader(Stream stream)
     {
-        // StreamReader.ReadLineAsync has no length limit. A protocol pipe is read
-        // in bounded characters so a malformed dependency cannot grow memory indefinitely.
-        var text = new StringBuilder();
-        var one = new char[1];
-        while (await stream.ReadAsync(one.AsMemory(), ct).ConfigureAwait(false) == 1)
+        private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+        private readonly byte[] _buffer = new byte[8192];
+        private int _offset, _end;
+
+        internal async Task<string> ReadAsync(CancellationToken ct)
         {
-            if (one[0] == '\n') return text.ToString().TrimEnd('\r');
-            text.Append(one[0]);
-            if (text.Length > MaximumWireCharacters) throw new InvalidDataException("Réponse KBZA trop volumineuse.");
+            using var frame = new MemoryStream();
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (_offset == _end)
+                {
+                    _offset = 0;
+                    _end = await stream.ReadAsync(_buffer.AsMemory(), ct).ConfigureAwait(false);
+                    if (_end == 0) throw new EndOfStreamException("KBZA s’est arrêté sans confirmer l’opération.");
+                }
+                var lf = Array.IndexOf(_buffer, (byte)'\n', _offset, _end - _offset);
+                var count = (lf < 0 ? _end : lf) - _offset;
+                if (frame.Length + count >= MaximumWireBytes) throw new InvalidDataException("Réponse KBZA trop volumineuse.");
+                frame.Write(_buffer, _offset, count);
+                _offset += count;
+                if (lf < 0) continue;
+                _offset++;
+                return StrictUtf8.GetString(frame.GetBuffer(), 0, (int)frame.Length).TrimEnd('\r');
+            }
         }
-        throw new EndOfStreamException("KBZA s’est arrêté sans confirmer l’opération.");
     }
 
     private static void Stop(Process process)

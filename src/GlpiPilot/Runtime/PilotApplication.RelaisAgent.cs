@@ -172,6 +172,7 @@ public sealed partial class PilotApplication
             var model = RelaisModelCatalog.Get(Text(a,"modelId",80));
             lock (_relaisInstallGate)
             {
+                if (_relaisFileTransfer is not null) throw new InvalidOperationException("Une copie de modèles est en cours.");
                 if (_relaisInstall is { State: "downloading" } running)
                     throw new InvalidOperationException(running.ModelId == model.Id ? "Ce modèle est déjà en cours de téléchargement."
                         : "Un autre modèle est en cours de téléchargement. Attendez sa fin ou interrompez-le.");
@@ -204,21 +205,56 @@ public sealed partial class PilotApplication
             }
             return new { removed = true, modelId = RelaisModelCatalog.RankingId };
         });
+        Register("relais.agent.browser", async (a, ct) =>
+        {
+            RequireRelaisPreferences();
+            var model = RelaisModelCatalog.Language(Text(a, "modelId", 80));
+            if (model.Style != RelaisPromptStyle.Qwen4) throw new InvalidOperationException("Lien réservé à Qwen4.");
+            var part = Number(a, "part", 0, 0, model.Files.Count - 1);
+            ct.ThrowIfCancellationRequested();
+            await Host.OpenExternalAsync(model.Files[part].DownloadUrl);
+            return new { opened = true };
+        });
+        Register("relais.agent.transfer.cancel", (_, _) =>
+        {
+            RequireRelaisPreferences();
+            lock (_relaisInstallGate) _relaisFileTransfer?.Cancel();
+            return Task.FromResult<object?>(new { cancelled = true });
+        });
+        Register("relais.agent.master", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            var parent = await Host.PickFolderAsync("Créer un MasterPack privé dans ce dossier");
+            if (parent is null) return new { cancelled = true };
+            RequireRelaisPreferences();
+            return await TransferModelsAsync(ct, async (token, progress) =>
+            {
+                var result = await Task.Run(() => RelaisModelCatalog.ExportMasterAsync(parent, token, progress), token);
+                return new { cancelled = false, name = result.Name, modelCount = result.ModelCount, bytes = result.Bytes };
+            });
+        });
         Register("relais.agent.import", async (_, ct) =>
         {
             RequireRelaisPreferences();
-            await StopDocumentJobAsync();
-            var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
-            if (path is null) return new { cancelled = true, modelId = "" };
-            string modelId;
-            using (RelaisIndexForWork().Pause(forPack: true))
-            using (await RelaisLocalModel.WritingPackAsync(ct))
+            var paths = await Host.OpenFilesAsync("Choisir un ZIP ou tous les GGUF d’un modèle", "Modèles (*.gguf, *.zip)|*.gguf;*.zip");
+            if (paths.Length == 0) return new { cancelled = true, modelId = "" };
+            RequireRelaisPreferences();
+            return await TransferModelsAsync(ct, async (token, progress) =>
             {
-                modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
-                if (modelId is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)) RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
-            }
-            WakeRelaisIndex();
-            return new { cancelled = false, modelId };
+                await StopDocumentJobAsync();
+                string modelId;
+                using (RelaisIndexForWork().Pause(forPack: true))
+                using (await RelaisLocalModel.WritingPackAsync(token))
+                {
+                    var pack = RelaisModelCatalog.PackDirectory;
+                    modelId = paths.Length == 1 && paths[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                        ? await RelaisModelCatalog.ImportPackAsync(pack, paths[0], token)
+                        : await RelaisModelCatalog.ImportGgufAsync(paths, token, progress);
+                    if (modelId is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)) RelaisModelCatalog.Select(pack, modelId);
+                }
+                WakeRelaisIndex();
+                return new { cancelled = false, modelId };
+            });
         });
         Register("relais.agent.ask", AskRelaisWithTurnAsync);
         Register("relais.agent.recover", RecoverRelaisAsync);
@@ -741,6 +777,32 @@ public sealed partial class PilotApplication
         public Task Completion = Task.CompletedTask;
     }
     private readonly object _relaisInstallGate = new();
+    private CancellationTokenSource? _relaisFileTransfer;
+    private async Task<object?> TransferModelsAsync(CancellationToken ct, Func<CancellationToken, IProgress<long>, Task<object?>> action)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lock (_relaisInstallGate)
+        {
+            if (_relaisFileTransfer is not null || _relaisInstall is { State: "downloading" })
+                throw new InvalidOperationException("Un transfert de modèles est déjà en cours.");
+            _relaisFileTransfer = stop;
+        }
+        try
+        {
+            long next = 0;
+            return await action(stop.Token, new RelaisInstallProgress(bytes =>
+            {
+                if (bytes < next) return;
+                next = bytes + 32 * 1024 * 1024;
+                Publish("relais.agent.transfer.progress", new { bytes });
+            }));
+        }
+        finally
+        {
+            lock (_relaisInstallGate) _relaisFileTransfer = null;
+        }
+    }
+
     private RelaisInstallJob? _relaisInstall;
     // Downloads, verifies, then selects the weights of a language model like an imported pack. The runtime checks replace it.
     private Func<string,string,CancellationToken,IProgress<long>,Task> _relaisInstaller = async (root,id,ct,progress) =>

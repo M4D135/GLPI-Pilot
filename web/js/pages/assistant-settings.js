@@ -44,8 +44,39 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     (isMeaning(noticeId) ? meaningNotice : isRanking(noticeId) ? rankingNotice : modelNotice).textContent = noticeText;
   }
   const engineNote = el('p', { class: 'help' });
-  const importPack = button('Importer le pack LLM…', async () => {
-    const imported = await call('relais.agent.import');
+  const transferStatus = el('p', { class: 'help', role: 'status' });
+  const stopTransfer = button('Interrompre la copie', () => call('relais.agent.transfer.cancel'));
+  stopTransfer.hidden = true;
+  async function transfer(operation) {
+    if (install) { notice('Terminez ou interrompez le téléchargement en cours.'); return; }
+    transferStatus.textContent = 'Sélection et vérification des fichiers…';
+    importPack.disabled = master.disabled = true;
+    const off = api.on('relais.agent.transfer.progress', event => {
+      if (signal.aborted) return;
+      stopTransfer.hidden = false;
+      transferStatus.textContent = gigabytes(event.bytes) + ' traités · vérification SHA-256 en cours…';
+    });
+    try {
+      const result = await call(operation);
+      transferStatus.textContent = '';
+      return result;
+    } catch (error) {
+      transferStatus.textContent = error.message || 'Copie interrompue.';
+    } finally {
+      off?.();
+      stopTransfer.hidden = true;
+      importPack.disabled = master.disabled = false;
+    }
+  }
+  const master = button('Créer un MasterPack…', async () => {
+    if (!await confirm('Préparer une copie privée ?', 'La copie comprend l’application, les composants hors ligne et tous les modèles de conversation complets du catalogue. Les comptes, réglages personnels, tickets et conversations restent sur ce poste. Choisissez un disque avec assez de place et réservez la copie aux destinataires autorisés.', 'Choisir le dossier')) return;
+    const result = await transfer('relais.agent.master');
+    if (!result || result.cancelled || signal.aborted) return;
+    transferStatus.textContent = 'MasterPack prêt · ' + result.name + ' · ' + result.modelCount + ' modèle(s) · ' + gigabytes(result.bytes) + '. Copiez le dossier entier.';
+  }, { icon: 'folder' });
+  const importPack = button('Importer un GGUF ou un ZIP…', async () => {
+    const imported = await transfer('relais.agent.import');
+    if (!imported) return;
     if (signal.aborted || imported?.cancelled) return;
     const revision = installRevision;
     if (!await reread() || revision !== installRevision) return;
@@ -55,7 +86,9 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   importPack.dataset.setting = 'assistant-pack';
   const components = assistantComponents({ navigate: setting => navigate('settings', { section: 'assistant', setting }) });
   const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
-    engineNote, withMeaningField, modelList, toolbar(importPack));
+    engineNote, withMeaningField, modelList,
+    el('p', { class: 'help', text: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF. Le MasterPack rassemble les modèles déjà installés et les nouveaux téléchargements dans le dossier models, à côté de GLPI-Pilot.exe.' }),
+    toolbar(importPack, master, stopTransfer), transferStatus);
   const modelCard = mark(card('Assistant local',
     el('p', { class: 'help', text: 'BGE retrouve les tickets et documents pertinents, OpenCode organise les recherches et les lectures, puis le modèle rédige à partir des sources. Leur utilisation réelle est indiquée dans chaque réponse.' }),
     components.node, modelSummary, modelNotice, modelCatalogue), 'assistant-model');
@@ -173,7 +206,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     if (status?.version) {
-      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
         + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
         + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
       modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),
@@ -245,7 +278,16 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
           { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
             attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
       }
-      if (ranking && (model.removable || model.installed || model.issue))
+      if (!model.installed && model.generation === 'Qwen 4') {
+        for (let part = 0; part < (model.fileCount || 1); part++) {
+          const label = model.fileCount === 2 ? (part ? 'Navigateur · 2/2 · table n-gram' : 'Navigateur · 1/2 · poids') : 'Télécharger via le navigateur';
+          actions.push(button(label, async () => {
+            await call('relais.agent.browser', { modelId: model.id, part });
+            notice(model.fileCount === 2 ? 'Téléchargez les deux fichiers, puis sélectionnez-les ensemble dans Importer un GGUF ou un ZIP.' : 'Une fois le téléchargement terminé, choisissez Importer un GGUF ou un ZIP.');
+          }, { attributes: { 'aria-label': label + ' · ' + model.name } }));
+        }
+      }
+      if (ranking && model.removable)
         actions.push(button('Retirer', () => removeRanking(model), { danger: true, disabled: !!install,
           attributes: { 'aria-label': 'Retirer ' + model.name } }));
       if (actions.length) row.append(el('div', { class: 'row' }, ...actions));

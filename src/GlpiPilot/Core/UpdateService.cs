@@ -75,7 +75,7 @@ public sealed record UpdateOutcome(string State, string Detail, string Version, 
 public static partial class UpdateService
 {
     // The complete 5.8 knowledge runtime carries BGE and licensed KBZA runtime sources, but no chat model weights.
-    public const long MaximumArchiveBytes = 2L * 1024 * 1024 * 1024, MaximumPayloadBytes = 5L * 1024 * 1024 * 1024, MaximumFileBytes = 1024L * 1024 * 1024;
+    public const long MaximumArchiveBytes = 4L * 1024 * 1024 * 1024, MaximumPayloadBytes = 6L * 1024 * 1024 * 1024, MaximumFileBytes = 1024L * 1024 * 1024;
     public const int MaximumFiles = 50000;
     public const string AdminExecutable = "GLPI-Pilot-Admin.exe";
     public const string DeploymentDefaultFileName = "GLPI-Pilot.deployment.json";
@@ -122,7 +122,7 @@ public static partial class UpdateService
         ct.ThrowIfCancellationRequested(); installRoot = Path.GetFullPath(installRoot).TrimEnd(Path.DirectorySeparatorChar); updatesRoot = Path.GetFullPath(updatesRoot);
         ValidateInstallRoot(installRoot); EnsureNoLinks(updatesRoot); Directory.CreateDirectory(updatesRoot);
         using var zipFile = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (zipFile.Length is <= 0 or > MaximumArchiveBytes) throw new InvalidDataException("L’archive doit être un ZIP non vide d’au plus 2 Gio.");
+        if (zipFile.Length is <= 0 or > MaximumArchiveBytes) throw new InvalidDataException("L’archive doit être un ZIP non vide d’au plus 4 Gio.");
         var archiveHash = HashStream(zipFile, MaximumArchiveBytes, ct); if (!archiveHash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("L’empreinte de l’archive ne correspond pas à la publication attendue. Aucun fichier n’a été installé.");
         zipFile.Position = 0; using var archive = new ZipArchive(zipFile, ZipArchiveMode.Read, false);
         if (archive.Entries.Count is < 4 or > MaximumFiles + 5000) throw new InvalidDataException("Le nombre d’entrées de l’archive est invalide.");

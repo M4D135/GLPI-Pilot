@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections import Counter, deque
 from contextlib import contextmanager
 import hashlib
 import json
@@ -20,8 +21,8 @@ import time
 import uuid
 
 SCHEMA = "glpi-kbza/1"
-UPSTREAM = "0ea8984684a8e01d190b488a19c67bc6526ea99f"
-SOURCE_MANIFEST_SHA256 = "30bbff2eaa26838cbb2f0185f6f6bfb48986ae05113f59612276fec2b8c02e49"
+UPSTREAM = "bf935df0529b652a433dbb0ce19b6c58f1072ed7"
+SOURCE_MANIFEST_SHA256 = "b442a10e0428fdf486ece0bdda47ac33ed914ee7ff83a1c6fa5b56954d7efb07"
 VECTOR_PROFILE = "glpi-bge-m3-q4_k_m-int8-normalized/1"
 # The reranker GLPI serves beside BGE. Its scores only order one answer and are never stored.
 RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"
@@ -132,6 +133,20 @@ def load_upstream(root):
     return conversation_api
 
 
+def _wire_object(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("wire_duplicate_field")
+    return value
+
+
+def _wire_number(value):
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("wire_nonfinite")
+    return parsed
+
+
 class Wire:
     def __init__(self, source=None, target=None):
         self.source = source or sys.stdin.buffer
@@ -142,7 +157,8 @@ class Wire:
         raw = self.source.readline(MAX_WIRE + 1)
         if not raw or len(raw) > MAX_WIRE or not raw.endswith(b"\n"):
             raise ValueError("wire_unavailable_or_oversize")
-        return json.loads(raw)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_wire_object,
+                          parse_constant=_wire_number, parse_float=_wire_number)
 
     def write(self, payload):
         raw = (canonical(payload) + "\n").encode("utf-8")
@@ -152,11 +168,11 @@ class Wire:
         self.target.flush()
 
     def request(self, action, arguments):
-        self.next_id += 1
-        self.write({"schema": SCHEMA, "kind": "request", "id": self.next_id,
+        self.write({"schema": SCHEMA, "kind": "request", "id": self.next_id + 1,
                     "action": action, "arguments": arguments})
+        self.next_id += 1
         reply = self.read()
-        if (type(reply) is not dict or reply.get("id") != self.next_id
+        if (type(reply) is not dict or type(reply.get("id")) is not int or reply["id"] != self.next_id
                 or reply.get("schema") != SCHEMA or reply.get("ok") is not True):
             raise ValueError("host_callback_unconfirmed")
         return reply.get("result")
@@ -183,6 +199,8 @@ class HostEncoder:
             raise ValueError("embedding_count_mismatch")
         result = []
         for encoded in vectors:
+            if type(encoded) is not str:
+                raise ValueError("embedding_encoding_invalid")
             packed = base64.b64decode(encoded, validate=True)
             if len(packed) != 1024:
                 raise ValueError("embedding_dimension_mismatch")
@@ -231,9 +249,15 @@ class HostReranker:
         scores = reply.get("scores")
         if type(scores) is not list or len(scores) != len(texts):
             raise ValueError("rerank_count_mismatch")
-        if any(type(value) not in (int, float) or not math.isfinite(value) for value in scores):
+        if any(type(value) not in (int, float) for value in scores):
             raise ValueError("rerank_score_invalid")
-        return [float(value) for value in scores]
+        try:
+            values = [float(value) for value in scores]
+        except OverflowError:
+            raise ValueError("rerank_score_invalid") from None
+        if not all(map(math.isfinite, values)):
+            raise ValueError("rerank_score_invalid")
+        return values
 
 
 def bge_connector(journal, home, encoder, audit=None, reranker=None):
@@ -322,6 +346,35 @@ EXTERNAL_PREFIXES = ("hook-", "qwen-", "claude-", "opencode-", "codex-", "hermes
                      "spark-", "embedding-")
 EXTERNAL_ACTIONS = {"import-apply", "import-plan", "import-settings-apply", "import-settings-plan",
                     "capture-selftest", "capture-status", "append", "propose"}
+
+
+def _matched_excerpt(value, query, aliases=(), limit=2400):
+    """Keep the original contiguous text around the most distinct matching terms."""
+    if len(value) <= limit:
+        return value
+    words = re.compile(r"[^\W_]+")
+    terms = {token.casefold() for part in (query, *aliases) for token in words.findall(part)
+             if len(token) >= 3 or token.isdecimal() or token.isupper()}
+    counts, matches = Counter(), deque()
+    best, start, end = (0, 0), 0, 0
+    for hit in words.finditer(value):
+        term = hit.group().casefold()
+        if term not in terms or hit.end() - hit.start() > limit:
+            continue
+        matches.append((hit.start(), term))
+        counts[term] += 1
+        # Discard stale and redundant leading tokens. A repeated word cannot
+        # outrank a passage that mentions several different query terms.
+        while hit.end() - matches[0][0] > limit or counts[matches[0][1]] > 1:
+            _, old = matches.popleft()
+            counts[old] -= 1
+            if counts[old] == 0:
+                del counts[old]
+        score = (len(counts), matches[0][0] - hit.end())
+        if score > best:
+            best, start, end = score, matches[0][0], hit.end()
+    offset = min(len(value) - limit, max(0, (start + end - limit) // 2))
+    return value[offset:offset + limit]
 
 
 class Bridge:
@@ -759,6 +812,8 @@ class Bridge:
         originals, records = {}, []
         for source in results:
             record = self.journal.read_record(source["record_type"], source["id"], source["revision"], source["sha256"])
+            if record["id"] in originals:  # Same verified hit from a local abbreviation.
+                continue
             originals[record["id"]] = record
             records.append(source)
         # Native GLPI capture gives the question and its answer the same turn prefix.
@@ -1089,7 +1144,8 @@ class Bridge:
                 seen.add(event["id"])
                 matches.append({"conversation": event["session_id"], "title": self._title(event["session_id"]),
                     "message": event["id"], "role": event["role"], "at": event["recorded_at"],
-                    "excerpt": event["text"][:2400], "complete": len(event["text"]) <= 2400,
+                    "excerpt": _matched_excerpt(event["text"], args["query"], args.get("aliases", [])),
+                    "complete": len(event["text"]) <= 2400,
                     "reference": {key: event[key] for key in ("record_type", "id", "revision", "sha256")},
                     "sources": self._public_sources(self._sources_of(event) or []), "truth": "not_assessed",
                     "revisionGraph": found["revisionGraph"],

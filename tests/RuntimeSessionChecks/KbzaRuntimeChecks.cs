@@ -16,6 +16,17 @@ internal static class KbzaRuntimeChecks
         throw new InvalidOperationException("An inaccessible KBZA source/scope was accepted.");
     }
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("KBZA: protocol frames preserve Unicode across buffers and enforce a byte limit including LF", async () =>
+        {
+            var first = new string('a', 8191) + "é";
+            using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(first + "\r\nseconde\n"));
+            var reader = new RelaisKbza.FrameReader(input);
+            Check(await reader.ReadAsync(default) == first, "A split UTF-8 character was lost.");
+            Check(await reader.ReadAsync(default) == "seconde", "A buffered line was lost.");
+            var value = new string('é', RelaisKbza.MaximumWireBytes / 2);
+            using var over = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(value + "\n"));
+            await Refuse(() => new RelaisKbza.FrameReader(over).ReadAsync(default));
+        }),
         ("KBZA: scopes preserve legacy technical ownership and separate proven users and installations", () =>
         {
             var technical = RelaisKbzaScope.Of("", false, "");

@@ -26,13 +26,13 @@ export function relaisCudaCard({ api, signal }) {
     if (node.hidden) return;
     state.textContent = s.downloading ? 'Réception et vérification des fichiers CUDA…' : s.enabled
       ? 'CUDA0 sélectionné pour la génération et OpenCode. BGE et le reclasseur utilisent le processeur.'
-      : 'CUDA 13.5 est facultatif et son gain sur ce poste reste à mesurer.';
+      : s.bundled ? 'CUDA 13.5 est inclus. Son utilisation nécessite un pilote NVIDIA compatible sur ce poste.' : 'CUDA 13.5 est facultatif et son gain sur ce poste reste à mesurer.';
     result.textContent = [s.message, s.last].filter(Boolean).join(' ');
     const controls = s.downloading ? [button('Interrompre', () => run('cancel'))] : [
-      button(s.removable ? 'Vérifier et réparer' : 'Télécharger (662 Mo)', install),
+      ...(s.bundled ? [] : [button(s.removable ? 'Vérifier et réparer' : 'Télécharger (662 Mo)', install)]),
       ...(s.installed || s.enabled ? [button(s.enabled ? 'Revenir au processeur' : 'Essayer CUDA0', () => run('enable', { on: !s.enabled })),
         ...(s.enabled && s.installed ? [button('Réessayer CUDA0', () => run('enable', { on: true }))] : [])] : []),
-      ...(s.removable ? [button('Retirer', remove, { danger: true })] : []),
+      ...(!s.bundled && s.removable ? [button('Retirer', remove, { danger: true })] : []),
       button('Actualiser le diagnostic', () => run('status'))
     ];
     actions.replaceChildren(toolbar(...controls),

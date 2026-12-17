@@ -307,12 +307,14 @@ internal static class RelaisPrompts
     internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
     /// <summary>Said above the closest tickets when none is close enough to be quoted.</summary>
     internal const string Near = "J’ai trouvé des tickets proches. Vous pouvez les consulter ci-dessous. Je n’ai pas pu confirmer de solution pour cette demande.";
+    internal const string NearApplication = "Les tickets proches ne permettent pas de confirmer une solution pour cette application.";
     private const string Same = "Avec cette précision, la piste reste la même :";
     /// <summary>An answer made of the words of the one before, said to be so.</summary>
     internal static string SameAs(string answer) => Same + (!char.IsLetter(answer[0]) ? "\n" + answer
         : " " + (answer.Length > 1 && char.IsUpper(answer[1]) ? answer : char.ToLower(answer[0], CultureInfo.InvariantCulture) + answer[1..]));
     /// <summary>What an answer offers, without what the application says in it itself.</summary>
-    internal static string Offered(string answer) => answer is Unknown or UnknownAnywhere or UnknownAgain or Near ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
+    internal static string Offered(string answer) => answer is Unknown or UnknownAnywhere or UnknownAgain or Near ||
+        answer.StartsWith(NearApplication, StringComparison.Ordinal) ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
     /// <summary>What the application says before an advice no ticket supports, then before an answer drawn from its sheets alone. Once
     /// something was offered, it says that the tickets hold nothing else.</summary>
     internal static string GeneralMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus. Piste générale du modèle, à vérifier :"
