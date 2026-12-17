@@ -181,6 +181,8 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; backg
 .page-content { display: flex; flex-direction: column; gap: var(--space); min-width: 0; }
 #content { min-width: 0; }
 .statusbar { border-top: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; gap: 10px; padding: 0 20px; color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 0; }
+/* The footer receipt belongs to the previous snapshot until the new one commits. */
+[data-collecting] .statusbar .reception-summary { display: none; }
 .statusbar .status-text { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .statusbar .button { font-size: 11px; padding: 2px 7px; min-height: 32px; background: transparent; border-color: transparent; }
 .statusbar .button:hover:not(:disabled) { border-color: var(--border); }

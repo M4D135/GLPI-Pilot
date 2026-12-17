@@ -58,7 +58,9 @@ public sealed partial class PilotApplication
         {
             var settings = Settings.Copy();
             var ticketSource = TargetUrlPolicy.IsPortalRoot(settings.PortalUrl) || TargetUrlPolicy.IsTicketList(settings.PortalUrl, settings.PortalUrl);
-            return !IsSimulationInstance && ticketSource && !Flag(args, "displayedSearch")
+            // An unqualified refresh must never expand a filtered view to the entire installation.
+            var fullHistory = Flag(args, "fullHistory") && !Flag(args, "displayedSearch");
+            return !IsSimulationInstance && ticketSource && fullHistory
                 ? await RefreshTicketHistoryAsync(settings, ct).ConfigureAwait(false)
                 : await RunCollectionAsync(settings, true, ct).ConfigureAwait(false);
         });

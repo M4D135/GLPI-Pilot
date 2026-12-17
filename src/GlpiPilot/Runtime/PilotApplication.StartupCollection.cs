@@ -142,8 +142,7 @@ public sealed partial class PilotApplication
         }
         ct.ThrowIfCancellationRequested();
         Log("DÉMARRAGE · collecte de la recherche GLPI active.");
-        // Startup keeps the displayed search. The explicit collect.run command
-        // without this flag refreshes every ticket in the history instead.
+        // Startup, Live and the scheduler all request the displayed search explicitly.
         var displayedSearch = JsonSerializer.SerializeToElement(new { displayedSearch = true });
         var result = await _handlers["collect.run"](displayedSearch, ct).ConfigureAwait(false);
         return new { started = true, skipped = false, startupCollection = StartupCollectionState(), result };

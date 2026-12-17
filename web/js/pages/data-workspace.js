@@ -72,10 +72,10 @@ export async function renderDataWorkspace(ctx) {
       for (const notice of live.querySelectorAll(':scope > .notice.danger[role="alert"]')) notice.remove();
       await saveConnection(); await call('collect.run', { displayedSearch: true }); await ctx.refresh();
     }, { primary: simulation, icon: 'download' }),
-      simulation ? null : button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run'); await ctx.refresh(); }, { primary: true, icon: 'refresh' }),
+      simulation ? null : button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run', { fullHistory: true }); await ctx.refresh(); }, { primary: true, icon: 'refresh' }),
       simulation ? null : button('Ouvrir GLPI complet', async () => { await prepareConnection(); await call('collect.connect'); }, { icon: 'arrow' }),
       simulation ? null : button('Préparer la collecte pour Relais', async () => { await prepareConnection(); await openTool('collection', { fullHistory: true }); }, { icon: 'layers' })),
-    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'L’actualisation charge tous les statuts dans la recherche et le cache. L’export de la recherche affichée conserve les filtres GLPI. La collecte maître ajoute les contenus des fiches pour la recherche de solutions et Relais.' }),
+    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'GLPI Live et Actualiser conservent les filtres de la recherche. « Actualiser tout l’historique » lit tous les statuts visibles, hors corbeille. Cette lecture peut prendre plusieurs minutes. La collecte maître ajoute les contenus des fiches pour la recherche de solutions et Relais.' }),
     toolbar(button('Recherches mémorisées', manageSearches, { icon: 'layers', attributes: { 'data-open-panel': 'sources' } }),
       button('Collecter plusieurs recherches', () => openGroupedCollection(ctx, { beforeOpen: prepareConnection, onSaved: savedSettings, manageSources: () => openTool('sources') }), { icon: 'layers' }),
       button('Inspection et reprise', () => openTool('collect'), { attributes: { 'data-open-panel': 'collect' } })));

@@ -19,7 +19,7 @@ export async function sourceCacheCard(ctx, { compact = false } = {}) {
     host.append(toolbar(badge(ctx.state.session.cachedSource ? 'Cache local consulté' : 'Copie locale disponible', 'info'),
       el('strong', { text: source })),
       el('p', { class: 'help', text: `${formatNumber(data.rows)} lignes · observation du ${formatDate(data.extractedAt)} · mémorisée le ${formatDate(data.savedAt)}` }),
-      el('p', { text: 'Relevé daté consultable hors connexion. État de la session SSO non vérifié. « Revenir au GLPI Live » lance une nouvelle collecte.' }));
+      el('p', { text: 'Relevé daté consultable hors connexion. État de la session SSO non vérifié. « Revenir au GLPI Live » collecte la recherche GLPI avec ses filtres.' }));
     if (data.error) host.append(el('p', { class: 'notice warning', text: data.error }));
     if (data.recovered) host.append(el('p', { class: 'notice warning', text: 'La copie précédente a été retrouvée après un problème de lecture de la plus récente. Vérifiez la date affichée.' }));
     if (data.complete === false) host.append(el('p', { class: 'help', text: 'Cette copie conserve les limites du relevé d’origine ; elle ne certifie pas un inventaire complet de GLPI.' }));
@@ -30,7 +30,7 @@ export async function sourceCacheCard(ctx, { compact = false } = {}) {
       host.append(el('p', { class: 'help', text: 'Copie locale datée. Configuration GLPI conservée.' }),
         toolbar(button('Revenir au GLPI Live', async () => {
           try {
-            await ctx.api.call('collect.run', {});
+            await ctx.api.call('collect.run', { displayedSearch: true });
             await ctx.refresh();
           } catch (error) {
             if (error.name !== 'AbortError') ctx.notify('Retour au GLPI Live impossible : ' + error.message, 'danger');

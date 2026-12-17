@@ -2,6 +2,25 @@ using GlpiPilot.Core;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("One wait entry per page, live elapsed time, verified counts and independent pages", () =>
+    {
+        var clock = new TestClock();
+        var display = new LibraryIndexDisplay(clock);
+        var start = new LibraryIndexProgress("page", "phase-start", "");
+        var waiting = new LibraryIndexProgress("page", "request-pending", "");
+        Require(!display.Present(start, 1, 25, 86).Record);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var first = display.Present(waiting, 1, 25, 86);
+        Require(first.Record && first.Notice.Message.Contains("Page 2") && first.Notice.Message.Contains("25/86"));
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var again = display.Present(waiting, 1, 25, 86);
+        Require(!again.Record && again.Notice.Message.Contains("15 s"));
+        Require(display.Present(new("page", "page-read", "ok"), 2, 50, 86).Record);
+        display.Present(start, 2, 50, 86);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var next = display.Present(waiting, 2, 50, 86);
+        Require(next.Record && next.Notice.Message.Contains("Page 3") && next.Notice.Message.Contains("depuis 5 s"));
+    }),
     ("A native request and the real DOMContentLoaded barrier stay active beyond the inactivity threshold", () =>
     {
         var clock = new TestClock(); var state = new LibraryIndexActivityState(5, clock); var request = new object();
