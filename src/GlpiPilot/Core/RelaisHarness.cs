@@ -62,16 +62,20 @@ internal static class RelaisHarnessStop
 {
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
+    internal const string MissingEvidence = "missing-evidence", UnexpectedRead = "unexpected-read", ExpectedQuestion = "expected-question";
     internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
-        or UnsupportedValue or Contact or Markup;
+        or UnsupportedValue or Contact or Markup or MissingEvidence or UnexpectedRead or ExpectedQuestion;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
+        MissingEvidence => "la réponse ne précisait pas quel passage justifiait sa conclusion",
+        UnexpectedRead => "le modèle a demandé une nouvelle lecture pendant la correction",
+        ExpectedQuestion => "il manquait une précision sur le symptôme et le modèle n’a pas formulé de question exploitable",
         UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
         Contact => "la rédaction contenait une adresse ou un lien à ne pas afficher",
         Markup => "la rédaction contenait une balise ou un champ entre chevrons",
@@ -498,7 +502,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (correcting)
                 {
                     call.Answer.TrySetResult(new("Aucune lecture supplémentaire pendant la correction.", Failed: true));
-                    stop = RelaisHarnessStop.Invented;
+                    stop = RelaisHarnessStop.UnexpectedRead;
                     return;
                 }
                 if (++served > question.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
@@ -662,6 +666,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         : invalidCitation ? RelaisHarnessStop.Invented
                         : finalDraft ? RelaisHarnessText.DraftStop(answered,
                             RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known).Count) : "";
+                    if (finalDraft && issue.Length == 0)
+                    {
+                        if (tools.ClarificationOnly && (draft != answered || !RelaisHarnessText.Clarification(answered)))
+                            issue = RelaisHarnessStop.ExpectedQuestion;
+                        else if ((correcting || tools.RequireEvidence) && draft == answered && !RelaisHarnessText.Clarification(answered))
+                            issue = RelaisHarnessStop.MissingEvidence;
+                    }
                     if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
@@ -689,24 +700,24 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                             RelaisHarnessStop.UnsupportedValue => "Une valeur est absente des sources. Omets les paramètres, chemins, codes et quantités non cités à l’identique. Ne propose aucune commande.",
                             RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "Retire les liens, adresses, coordonnées, balises et signatures. Utilise du texte simple.",
                             RelaisHarnessStop.Invented => "Une référence n’a pas pu être vérifiée.",
+                            RelaisHarnessStop.MissingEvidence => "Il manque le repère du passage utilisé.",
                             _ => "Donne une réponse courte en français."
                         };
                         claimed = false;
                         active = clock.Elapsed;
-                        asked = current.Acp.RequestAsync("session/prompt", Prompt(session,
-                            correction + " Réécris la réponse complète et concise sans appel d’outil. "
+                        var retry = tools.ClarificationOnly ? RelaisHarnessText.FinalInstructions([], true)
+                            + "\nRéécris uniquement cette question. Commence directement par le mot Quel ou À. Termine par ?"
+                            : correction + " Réécris la réponse complète et concise sans appel d’outil. "
                             + allowed + " Vérifie chaque affirmation dans son extrait. Retire celles sans appui au lieu de changer leur référence. "
-                            + "Sans référence utile, réponds uniquement par une question de clarification sans proposer de manipulation."), CancellationToken.None);
+                            + "Sans référence utile, réponds uniquement par une question de clarification sans proposer de manipulation.";
+                        asked = current.Acp.RequestAsync("session/prompt", Prompt(session, retry), CancellationToken.None);
                         Report("question.retry", elapsed, Math.Max(served, calls.Count));
                         continue;
                     }
                     // Dropping the citation while keeping an unsupported assertion is not a correction.
-                    if (correcting && !(answered.EndsWith('?') && RelaisHarnessClaims.SentenceEnd(answered, 0) == answered.Length))
-                    {
-                        var supported = positions is not null ? draft != answered
-                            : RelaisHarnessAnswer.HasSearchResult(answered, RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count, tools);
-                        if (!supported) { stop = RelaisHarnessStop.Invented; break; }
-                    }
+                    if (correcting && !finalDraft && !RelaisHarnessText.Clarification(answered) &&
+                        !RelaisHarnessAnswer.HasSearchResult(answered, RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count, tools))
+                    { stop = RelaisHarnessStop.MissingEvidence; break; }
                     if (!RelaisHarnessText.OnlyAnnouncesSearch(answered)) break;
 
                     // An ACP end_turn may contain only an announcement. Keep the same question, scope, clock and call budgets.

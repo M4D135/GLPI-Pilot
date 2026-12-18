@@ -76,12 +76,43 @@ namespace GlpiPilot.Runtime
         public void LoadEnrichedSessionFixture(CityEnrichmentResult locations, AppSettings? context = null) => SetResult(locations.Data, locations, context: context);
         public void RegisterSessionFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => Register(name, handler);
         public void UseRelaisInstallerFixture(Func<string, string, CancellationToken, IProgress<long>, Task> installer) => _relaisInstaller = installer;
-        // A verified pack whose transaction is absent: update.install runs up to the updater, which refuses it.
-        public string PreparedUpdateFixture(string version)
+        // InspectImpact reads both inventories from disk before the engine is stopped.
+        // Only the transaction journal is missing, so LaunchUpdater cannot start a process.
+        public PreparedUpdate PreparedUpdateFixture(string version)
         {
-            var prepared = new PreparedUpdate { WorkRoot = Path.Combine(TerrainUpdatesRoot, "absente"), Package = new() { Version = version } };
+            static UpdatePackageMetadata WritePack(string root, string release)
+            {
+                string[] files = ["GLPI-Pilot.exe", "wad/.playwright/node/win32_x64/node.exe",
+                    "wad/.playwright/package/cli.js", .. UpdateService.RequiredLightWebViewFiles];
+                foreach (var name in files)
+                {
+                    var path = Path.Combine(root, name);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, release + " " + name);
+                }
+                var metadata = new UpdatePackageMetadata
+                {
+                    Application = "GLPI Pilot", Version = release, Target = "win-x64", Edition = "PROD-LIGHT",
+                    SelfContained = true, SourceCommit = new string('a', 40), Ui = "webview2",
+                    WebView2Sdk = "1.0.1.0", WebView2Loader = UpdateService.EvergreenLoader,
+                    ExecutableSha256 = UpdateService.HashFile(Path.Combine(root, "GLPI-Pilot.exe"))
+                };
+                File.WriteAllText(Path.Combine(root, "wad/version.json"), JsonSerializer.Serialize(metadata));
+                File.WriteAllLines(Path.Combine(root, "wad/SHA256SUMS.txt"),
+                    UpdateService.Inventory(root).Select(entry => entry.Value + "  " + entry.Key));
+                return metadata;
+            }
+            var prepared = new PreparedUpdate
+            {
+                InstallRoot = Path.Combine(TerrainUpdatesRoot, "installed"), WorkRoot = Path.Combine(TerrainUpdatesRoot, "staged"),
+                ArchiveSha256 = new string('b', 64)
+            };
+            WritePack(prepared.InstallRoot, "9.9.8");
+            prepared.Package = WritePack(prepared.StageRoot, version);
+            prepared.PreviousFiles = UpdateService.Inventory(prepared.InstallRoot);
+            prepared.Files = UpdateService.Inventory(prepared.StageRoot);
             _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
-            return prepared.Id;
+            return prepared;
         }
         // The bench checks replace the live agent and report what the real one records while it works.
         public void UseRelaisBenchFixture(Func<JsonElement, CancellationToken, Task<object?>> ask) => RelaisBenchAgent = ask;

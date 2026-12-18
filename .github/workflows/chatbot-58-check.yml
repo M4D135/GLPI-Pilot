@@ -2,6 +2,15 @@ name: Chatbot 5.8 · contrats et interface Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      targeted:
+        description: Contrôler la rédaction, le portail fictif et les écrans de l’assistant
+        type: boolean
+        default: false
+      with_model:
+        description: Inclure le modèle 4B et OpenCode du pack public dans les contrôles ciblés
+        type: boolean
+        default: false
   push:
     branches: [feat/chat-context-index-memory-5.8.0]
 
@@ -9,11 +18,56 @@ permissions:
   contents: read
 
 concurrency:
-  group: chatbot-58-${{ github.ref }}
+  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}-${{ inputs.with_model }}
   cancel-in-progress: true
 
 jobs:
+  answers:
+    if: inputs.targeted
+    name: ${{ matrix.test }} · Windows et données fictives
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(inputs.with_model && '["redaction","actions","creation","interface","portail","modele"]' || '["redaction","actions","creation","interface","portail"]') }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+      - name: Exécuter le scénario isolé
+        shell: pwsh
+        run: |
+          $test = '${{ matrix.test }}'
+          $project, $option = switch ($test) {
+            'actions' { 'RuntimeSessionChecks', '--relais-actions-only' }
+            'creation' { 'RelaisLiveChecks', '--only-create' }
+            'portail' { 'RelaisLiveChecks', '--only-written' }
+            default { 'TicketResolutionChecks', '--redaction' }
+          }
+          dotnet build "tests/$project" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:GLPI_TEST_CHROMIUM = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |
+            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $env:GLPI_TEST_CHROMIUM) { throw 'Edge absent.' }
+          if ($test -eq 'interface') {
+            $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
+            $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
+            & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs --draft-only
+          } elseif ($test -eq 'modele') {
+            python -I tests/TicketResolutionChecks/real-draft.py
+          } else {
+            dotnet run --no-build --project "tests/$project" -c Release -- $option
+          }
+          exit $LASTEXITCODE
   contracts:
+    if: ${{ !inputs.targeted }}
     name: Chatbot, historique et index · Windows
     runs-on: windows-2025
     timeout-minutes: 40

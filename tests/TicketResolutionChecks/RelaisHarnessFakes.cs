@@ -91,7 +91,10 @@ internal static class RelaisHarnessFakes
                             text = first.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         // Only the original session can correct a draft, using its original card.
                         else if (text.Contains("[[redaction-", StringComparison.Ordinal)) draftPrompts[current] = text;
-                        else if (draftPrompts.Remove(current, out var draft) && text.Contains("(A)", StringComparison.Ordinal))
+                        else if (draftPrompts.Remove(current, out var draft) &&
+                            (text.Contains("(A)", StringComparison.Ordinal) ||
+                             draft.Contains("[[redaction-sans-source]]", StringComparison.Ordinal) &&
+                             text.StartsWith(RelaisHarnessText.FinalInstructions([], true), StringComparison.Ordinal)))
                             text = draft.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         _ = Task.Run(() => PromptAsync(id, current, text, prompts[current].Token));
                         break;
@@ -148,6 +151,14 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "redaction-clarification": Say("Le profil est incorrect (Z)."); End(); break;
+                    case "redaction-clarification-suite": Say("Je ne peux pas confirmer ce cas. À quelle étape cela bloque-t-il ?"); End(); break;
+                    case "redaction-sans-source": Say("Le profil est incorrect (A)."); End(); break;
+                    case "redaction-sans-source-suite": Say("Quel message voyez-vous à la connexion ?"); End(); break;
+                    case "redaction-absente":
+                    case "redaction-absente-suite": Say("Le profil doit être remplacé."); End(); break;
+                    case "redaction-inventee":
+                    case "redaction-inventee-suite": Say("Le profil doit être remplacé (source Z)."); End(); break;
                     case "redaction-valeur":
                     case "redaction-echec":
                         Say("Le délai documenté pour LUMEN est de 45 minutes (A)."); End(); break;

@@ -1,0 +1,41 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace GlpiPilot.Core;
+
+// The exact message and evidence contract sent to the final, tool-free ACP session.
+// Cards retain their display positions even if the reranker changes their order.
+internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Positions)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+        { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    internal static RelaisDraftRequest Create(string question, string audience,
+        IReadOnlyList<(int Position, string Text, string Problem)> passages, string[] leads, string original,
+        bool live, bool incident, bool clarify, bool alternative, bool partial)
+    {
+        if (clarify)
+        {
+            // Neither personal data from nearby tickets nor a request to diagnose
+            // belongs in a clarification about an unidentified symptom.
+            var input = JsonSerializer.Serialize(new { question, autreSolutionDemandee = alternative }, Json);
+            return new(RelaisHarnessText.FinalInstructions([], true) + "\n" + RelaisLocalModel.Sealed(input), question, []);
+        }
+        var positions = passages.Select(p => p.Position).ToArray();
+        // An earlier answer may contain display ordinals [1], [2] unrelated to these cards.
+        var narrative = incident || positions.Length > 0 ? null : RelaisVectors.Cut(original, 1800);
+        var facts = JsonSerializer.Serialize(new
+        {
+            question, autreSolutionDemandee = alternative, resultat = narrative,
+            modeDeRecherche = live ? "Session en direct, seuls les extraits ci-joints font preuve" : "Cache local uniquement",
+            examenExhaustif = false, partiel = partial,
+            sources = passages.Select(p => new { repere = $"({(char)('A' + p.Position - 1)})", extrait = p.Text,
+                symptomeNonProbant = p.Problem.Length > 0 ? p.Problem : null }),
+            pistesNonConfirmees = leads
+        }, Json);
+        var prompt = audience + "\n" + RelaisHarnessText.FinalInstructions(positions, false) + "\n" + RelaisLocalModel.Sealed(facts);
+        // A value seen only in a lead or a symptom is not a verified parameter for a procedure.
+        var known = question + "\n" + narrative + "\n" + string.Join('\n', passages.Select(p => p.Text));
+        return new(prompt, known, positions);
+    }
+}

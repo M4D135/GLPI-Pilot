@@ -119,6 +119,18 @@ try
         await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
         Console.WriteLine($"{passed}/{total} model download checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
+    if (args is ["--real-draft"])
+    {
+        await RelaisRealDraftChecks.RealDraftAsync(root);
+        return;
+    }
+    if (args is ["--redaction"])
+    {
+        await Check("Texte et contrôles de rédaction", RelaisHarnessChecks.Texts);
+        await Check("Correction dans la même session ACP", () => RelaisHarnessChecks.DraftValidationAsync(Path.Combine(root, "redaction")));
+        await Check("Clarification après référence invalide", () => RelaisHarnessChecks.ClarificationAsync(Path.Combine(root, "clarification")));
+        Console.WriteLine($"{passed}/{total} contrôles de rédaction réussis."); Environment.ExitCode = passed == total ? 0 : 1; return;
+    }
     if (args is ["--harnais-metrics-only"])
     {
         await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);

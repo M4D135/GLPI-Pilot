@@ -361,26 +361,21 @@ async function run(request, reply) {
   function draftingFailed(result) {
     if (!result?.draftIssue) return false;
     reply.node.classList.add('is-error');
-    const receipt = liveReceipt(result);
-    const leads = [];
-    if (!env.user && request.source === 'live' && result.readingsVerified === true && result.conversationId &&
-        chat.pending?.scope === questionScope(env.state.session)) {
-      const seen = new Set();
-      for (const source of result.sources || []) {
-        if (!source.ticketId || seen.has(source.ticketId) || !isRemedy(source) || !source.text || source.document || source.conversation) continue;
-        const point = result.points?.find(p => !p.sheet && !p.document && !p.conversation && p.sourceKey === source.key);
-        if (result.points?.length && !point) continue;
-        seen.add(source.ticketId);
-        leads.push({ source, quote: point?.quote });
-      }
-    }
-    const excerpts = leads.length ? unconfirmedLeads(leads, ({ source, quote }, number) =>
-      liveCard(source, number, result.conversationId, result.observedAt, quote, true)) : null;
+    const liveTech = request.source === 'live' && canInspectReadings() && !signal.aborted &&
+      chat.pending?.requestId === requestId && chat.pending.scope === questionScope(env.state.session);
+    const receipt = liveTech ? liveReceipt(result) : null;
+    const leads = liveTech && result.readingsVerified === true && result.conversationId ? draftObservations(result) : [];
+    const excerpts = leads.length ? unconfirmedLeads(leads, ({ source }, number) =>
+      liveCard(source, number, result.conversationId, result.observedAt, '', true)) : null;
+    const unavailable = !liveTech || leads.length ? '' : result.consultation?.read > 0
+      ? 'Les fiches ont été consultées, mais aucun extrait vérifiable ne peut être affiché dans cette session. Précisez le symptôme ou le message d’erreur pour cibler la prochaine recherche.'
+      : 'Aucun extrait de ticket vérifiable pour cette demande. Vous pouvez préciser le symptôme ou relancer la recherche.';
     reply.bubble.replaceChildren(...componentNodes(),
       el('strong', { text: leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
-      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) },
-        ...(!env.user && request.source === 'live' && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
+      ...failedNote(unavailable),
+      suggestions([{ label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
+        ...(liveTech && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
       ...(receipt ? [receipt] : []),
       ...(excerpts ? [excerpts] : []));
     return true;
@@ -602,10 +597,40 @@ function refChip(number, card) {
     'aria-description': origin,
     'aria-label': 'Source ' + number, onClick: () => reveal(card) });
 }
+function canInspectReadings() {
+  return chat.source === 'live' && !env.user && audience() !== 'user' && env.state.session?.profile?.active !== 'user';
+}
+// A rejected draft cannot supply quotes or determine which observations are accessible.
+// Prefer the actual ticket excerpt and use a nearby ticket only when not already shown.
+function draftObservations(result) {
+  const seen = new Set(), closures = new Set(), leads = [];
+  for (const source of result.sources || []) {
+    if (source.administrativeClosure || source.context?.event === 'Clôture administrative' || source.section === 'Clôture administrative')
+      closures.add(source.key);
+  }
+  function add(source) {
+    const id = String(source.ticketId || '');
+    if (!/^[1-9]\d*$/.test(id) || seen.has(id) || !source.key || !source.text?.trim() ||
+        source.document || source.conversation || source.sheet || source.help || source.archived ||
+        closures.has(source.key)) return;
+    seen.add(id);
+    leads.push({ source });
+  }
+  for (const source of result.sources || []) add(source);
+  for (const item of result.similar || []) {
+    if (item.administrativeClosure) continue;
+    const parts = (item.passages || []).filter(p => p.texte?.trim() && !p.administrativeClosure && p.section !== 'Clôture administrative');
+    if (!parts.length && item.passages?.length) continue;
+    add({ key: item.key, ticketId: item.ticket?.id, label: (parts.length && item.title) || 'Ticket #' + item.ticket?.id,
+      section: parts.length ? '' : 'Liste', text: parts.length
+        ? parts.map(p => [p.section, p.texte].filter(Boolean).join('\n')).join('\n\n') : item.title });
+  }
+  return leads;
+}
 // A verified read does not prove that the intervention fits the current issue.
 // Neither the subject nor the author's name belongs in a collapsed summary.
 function unconfirmedLeads(leads, render) {
-  const scope = questionScope(env.state.session);
+  const scope = questionScope(env.state.session), signal = chat.scope.signal;
   const title = plural(leads.length, 'piste GLPI à vérifier', 'pistes GLPI à vérifier');
   const events = { Suivi: 'Suivi', Tâche: 'Tâche', Solution: 'Rubrique Solution' };
   const group = el('section', { class: 'assistant-leads', 'aria-label': title },
@@ -624,7 +649,7 @@ function unconfirmedLeads(leads, render) {
         toggle.textContent = 'Lire l’extrait';
         return;
       }
-      if (env.user || !chat.thread.contains(row) || questionScope(env.state.session) !== scope) {
+      if (signal.aborted || !canInspectReadings() || !chat.thread.contains(row) || questionScope(env.state.session) !== scope) {
         row.open = false;
         return;
       }
@@ -1141,7 +1166,7 @@ function liveCard(source, number, conversation, observedAt, quote, draftFailed =
   if (source.document) return documentCard(source.document, number, quote);
   const context = env.user ? null : source.context;
   const eventInfo = [context?.date, context?.author].filter(Boolean).join(' · ');
-  const result = isRemedy(source) ? context?.confirmation : null;
+  const result = !draftFailed && isRemedy(source) ? context?.confirmation : null;
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),

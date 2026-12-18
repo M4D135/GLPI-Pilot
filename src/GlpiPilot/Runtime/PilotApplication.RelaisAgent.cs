@@ -457,7 +457,7 @@ public sealed partial class PilotApplication
             DashboardService.Normalize(question) is "continuer" or "reprendre la recherche" or "continuer la recherche";
         var retry = !resume && audience != "user" && id.Length > 0 && requestedAction.Length == 0 &&
             !args.TryGetProperty("branchRefs", out _) && LiveRetryFeedback(original) && LiveIncidentForRetry(chat).Length > 0;
-        var unread = retry && chat.CanResume && chat.ResumeIncident == chat.PreviousQuestion
+        var unread = retry && chat.CanResume && chat.ResumeIncident == RetryQuestion(chat)
             ? chat.PendingReads.Where(ticket => !chat.CompletedReads.Contains(ticket)).Distinct().ToArray() : [];
         if (!resume)
         {
@@ -555,11 +555,14 @@ public sealed partial class PilotApplication
                     {
                         Thread = chat.Thread, Quotes = true, Documents = null, Sheets = [], Conversations = null
                     };
-                    var incident = chat.PreviousQuestion;
+                    var incident = RetryQuestion(chat);
                     return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage)
                         { Unread = unread }, subject, ct);
                 }
-                return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
+                // A short reply in an established thread may need the regular
+                // scoped follow-up path, even without a distinctive incident term.
+                if (id.Length == 0 || chat.Thread is not { IsOpen: false } || chat.SupportIssue.Length == 0)
+                    return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
             }
             // The model answers a technician with something else. An end user is offered a ticket.
             if (chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))

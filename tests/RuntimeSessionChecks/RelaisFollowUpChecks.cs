@@ -5,9 +5,29 @@ using GlpiPilot.Runtime;
 internal static class RelaisFollowUpChecks
 {
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Relais actions: une connexion impossible et des coupures gardent des recherches et des précédents distincts", () =>
+        {
+            const string blocked = "problemes de vpn, connexion impossible";
+            const string drops = "La connexion VPN se coupe";
+            var search = PilotApplication.ConnectionFixture(blocked, "Impossible de se connecter au VPN");
+            Require(search.Terms.SequenceEqual(["vpn"]) && search.History.SequenceEqual(["vpn", "connexion"]),
+                "Un seul filtre de titre produit dans GLPI, et les deux termes dans le cache.");
+            Require(search.Useful && !search.Unrelated &&
+                !PilotApplication.ConnectionFixture(blocked, "Problème VPN").Useful,
+                "Un titre générique ne doit pas suffire pour identifier la panne.");
+            Require(PilotApplication.ConnectionFixture(blocked, "Déconnexions VPN régulières").Unrelated &&
+                PilotApplication.ConnectionFixture(drops, "Connexion VPN impossible").Unrelated &&
+                PilotApplication.ConnectionFixture(drops, "Déconnexions VPN régulières").Useful,
+                "Une coupure après connexion ne prouve pas une impossibilité de connexion, ni l’inverse.");
+            Require(!PilotApplication.ConnectionFixture(blocked, "Déconnexion VPN puis impossible de se reconnecter").Unrelated &&
+                PilotApplication.ConnectionFixture(blocked + ", erreur de conformité", "Connexion VPN impossible").Terms[0] == "conformité",
+                "Préserver les incidents mixtes et la priorité du diagnostic explicite.");
+            return Task.CompletedTask;
+        }),
         ("Relais actions: le fil restauré conserve les tickets montrés et la recherche connectée utilise le titre", async () =>
         {
-            await using var f = new SessionFixture();
+            var browser = new RelaisResponseBrowser { SupportsDescription = true };
+            await using var f = new SessionFixture(browser.Service);
             var key = TicketLibraryRules.Key(new("405", RelaisResponseBrowser.TicketUrl("405")));
             var thread = RelaisThread.After(null, "badge", "Quel ticket ?", "Voici le ticket.", []) with { Shown = [key] };
             Require(f.App.RestoreRelaisThreadFixture(thread)?.Shown.SequenceEqual([key]) == true,
@@ -15,6 +35,9 @@ internal static class RelaisFollowUpChecks
             await f.App.SeedRelaisComposedFixtureAsync("405", "Badge refusé", "Le badge a été remplacé.");
             Require((await f.App.IncidentQueriesFixtureAsync(key)).SequenceEqual(["badge", "Lecteur de badges bloqué"]),
                 "Après un refus, la recherche connectée essaie le titre du modèle.");
+            Require(browser.TextSearches.Contains(("1", "badge")) && browser.TextSearches.Contains(("21", "badge")) &&
+                !browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)),
+                "La recherche doit vérifier le titre et la description dans le portail simulé sans ouvrir de fiche après le refus.");
         }),
         ("Relais actions: live follow-ups stay on the one ticket named before, and another subject leaves it", async () =>
         {
@@ -49,6 +72,13 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
+        internal static (string[] Terms, string[] History, bool Useful, bool Unrelated) ConnectionFixture(string question, string title)
+        {
+            var focus = new RelaisTitleFocus(question, [question]);
+            var intent = new RelaisIncidentFocus(question, true);
+            return (focus.Terms, focus.HistoryTerms, intent.UsefulTitle(focus.Evaluate(title), title), intent.Unrelated(title, ""));
+        }
+
         internal RelaisThread? RestoreRelaisThreadFixture(RelaisThread thread) =>
             RelaisThreadOf(JsonSerializer.SerializeToElement(new { thread }, Json));
 

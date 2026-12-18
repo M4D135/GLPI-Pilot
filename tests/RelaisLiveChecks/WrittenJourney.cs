@@ -156,8 +156,12 @@ internal static class WrittenJourney
                 && cited.GetProperty("ticketId").GetString() == "71" && cited.GetProperty("url").GetString() == Url("71") && cited.GetProperty("key").GetString() == point.GetProperty("sourceKey").GetString()
                 && point.GetProperty("quote").GetString() == tickets[0].Solution && cited.GetProperty("verifiedSolution").GetBoolean()
                 && reply.GetProperty("unverified").GetArrayLength() == 0 && reply.GetProperty("mark").GetString() == "", "a reworded answer is refused and the verified passage of its source is shown", Trace(reply));
-            Ensure(labels.SequenceEqual(["Je lis votre message", "Je cherche", "J’écris"]) && shown.All(text => text.Length == 0)
-                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.Contains("fiche GLPI #71", StringComparison.Ordinal)), "plain progress, no draft shown, its detail kept with the answer", string.Join(" | ", labels) + " / " + string.Join(" | ", shown));
+            const string firstRead = "Lecture de la fiche GLPI #71";
+            Ensure(labels.Where(label => label is "Je lis votre message" or "Je cherche" or firstRead or "J’écris")
+                    .SequenceEqual(["Je lis votre message", "Je cherche", firstRead, "J’écris"])
+                && shown.All(text => text.Length == 0) && labels.All(label => !label.Contains("15 minutes", StringComparison.Ordinal))
+                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "read" && s.GetProperty("label").GetString() == firstRead),
+                "live read shown in order and kept with the answer, no unverified draft shown", string.Join(" | ", labels) + " / " + string.Join(" | ", shown));
             Pass("question : recherche bornée, deux générations, reformulation refusée, passage vérifié affiché");
             var chat = reply.GetProperty("conversationId").GetString()!;
 
@@ -267,25 +271,40 @@ internal static class WrittenJourney
             await app.RelaisLibraryFixture.SaveDetailAsync(Seed(tickets[2]), Detail(tickets[2], "La carte graphique de l’écran a été remplacée par une neuve."), Complete, "fixture-v1");
             reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
             cited = reply.GetProperty("sources").EnumerateArray().Single();
-            Ensure(Piece(1).Contains("Kyocera FS-2100", StringComparison.Ordinal) && cited.GetProperty("label").GetString() == "Cache et GLPI · solution #71" && read.Count(id => id == "71") == 1, "a kept solution", Trace(reply));
+            Ensure(Piece(1).Contains(tickets[0].Title, StringComparison.Ordinal) && Piece(1).Contains(tickets[0].Solution, StringComparison.Ordinal)
+                && Cites(reply, "71", true) && cited.GetProperty("label").GetString() == "Ticket #71 · " + tickets[0].Title
+                && cited.GetProperty("url").GetString() == Url("71") && cited.GetProperty("text").GetString() == tickets[0].Solution
+                && read.Count(id => id == "71") == 1, "a live solution takes precedence over its cached duplicate", Trace(reply));
             reply = await Ask("écran noir au démarrage", Read("recherche", "écran noir", "Écran noir au démarrage (carte graphique)"), "Utiles : 1\nChangez le câble vidéo [1].");
             Ensure(!asked.Any(a => a.Text.Contains("carte graphique de l’écran", StringComparison.Ordinal)) && Piece(1).Contains("Le câble vidéo a été changé.", StringComparison.Ordinal)
                 && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("label").GetString() == "Ticket #73 · Écran noir au démarrage"), "a kept solution GLPI no longer shows", Trace(reply));
             Pass("solution conservée : lue dans GLPI avant d’être utilisée, sinon écartée");
 
-            // A technician looks for tickets like this one: the model reads what the library proposes, then GLPI confirms it.
+            // An existence question can be answered directly from the live report without judging a local candidate.
             const string alike = "Y a-t-il déjà eu un ticket de bourrage papier sur une Kyocera ?";
             static string[] Alike(JsonElement answer) => Mode(answer) == "incidents" ? answer.GetProperty("similar").EnumerateArray().Select(t => t.GetProperty("ticket").GetProperty("id").GetString()!).ToArray() : [];
             same = "oui"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");
-            Ensure(Alike(reply).SequenceEqual(["71"]) && Kinds() == "same" && read.SequenceEqual(["71"]), "a ticket the model recognises", Trace(reply));
-            var held = reply.GetProperty("similar")[0].GetProperty("passages").EnumerateArray().Select(p => (p.GetProperty("section").GetString(), p.GetProperty("texte").GetString())).ToArray();
-            Ensure(held.Length == 2 && held[1] == ("Rubrique Solution", tickets[0].Solution), "its recorded solution, as GLPI shows it now", Trace(reply));
+            Ensure(Alike(reply).SequenceEqual(["71"]) && asked.Count == 0 && read.SequenceEqual(["71"]) && titles.Contains("bourrage"),
+                "an exact live incident needs no local model confirmation", Trace(reply));
+            var incident = reply.GetProperty("similar")[0];
+            var held = incident.GetProperty("passages").EnumerateArray().Select(p => (p.GetProperty("section").GetString(), p.GetProperty("texte").GetString())).ToArray();
+            Ensure(incident.GetProperty("state").GetString() == "Clos" && incident.GetProperty("ticket").GetProperty("url").GetString() == Url("71")
+                && held.Length == 1 && held[0] == ("Description", tickets[0].Problem) && reply.GetProperty("sources").GetArrayLength() == 0
+                && !reply.GetProperty("answer").GetString()!.Contains(tickets[0].Solution, StringComparison.Ordinal),
+                "a verified incident description is not a request for a remedy", Trace(reply));
+            // Without a direct match the library still proposes #71. Neither a refusal nor an
+            // interrupted model reading may turn the cached record into an authorised live source.
+            hidden = "71";
             same = "non"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
-            Ensure(Mode(reply) != "incidents" && asked.Count(a => a.Kind == "same") == 1, "a ticket the model refuses", Trace(reply));
+            Ensure(Mode(reply) != "incidents" && asked.Count(a => a.Kind == "same") == 1 && !read.Contains("71")
+                && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("ticketId").GetString() != "71"),
+                "a refused local candidate cannot substitute for a missing live result", Trace(reply));
             same = ""; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : aucun");
-            Ensure(Mode(reply) != "incidents" && reply.GetProperty("sources").EnumerateArray().All(s => !s.GetProperty("label").GetString()!.Contains("#71", StringComparison.Ordinal)),
-                "without an answer of the model, no ticket it did not recognise is shown", Trace(reply));
-            Pass("recherche de tickets : relus par le modèle, puis confirmés dans GLPI");
+            Ensure(Mode(reply) != "incidents" && asked.Any(a => a.Kind == "same") && !read.Contains("71")
+                && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("ticketId").GetString() != "71"),
+                "an interrupted model reading cannot publish a cached ticket", Trace(reply));
+            hidden = "";
+            Pass("recherche de tickets · constat GLPI en direct et contrôle des pistes locales");
 
             // The memory: a sentence kept under a ticket shows only while this session still finds that ticket, and what did not work is left out.
             app.SealRelaisMemoryFixture();
@@ -379,13 +398,16 @@ internal static class WrittenJourney
             await app.RelaisDocumentLibraryFixture.EnabledAsync(document.Id, true, default);
             app.ScriptRelaisModelFixture(null);
             reply = await Ask(documentQuestion, "", "");
-            // Since 5.8, a message asked without a model is searched among tickets and documents alike: GLPI is asked for titles only,
-            // no ticket is read, and the document is quoted as it is written.
+            // Without the required stack the exact document excerpt survives as evidence, never as generated prose.
             Ensure(Mode(reply) == "written" && asked.Count == 0 && read.Count == 0 && titles.Count <= 4 && titles.All(t => !t.Contains(' '))
                 && reply.GetProperty("points").GetArrayLength() == 1 && reply.GetProperty("points")[0].GetProperty("quote").GetString() == reimbursement
-                && reply.GetProperty("answer").GetString()!.Contains("1. " + reimbursement, StringComparison.Ordinal)
+                && reply.GetProperty("sources").EnumerateArray().ToArray() is [var documentSource]
+                && documentSource.GetProperty("document").GetProperty("documentId").GetString() == document.Id
+                && documentSource.GetProperty("text").GetString() == reimbursement
+                && !reply.TryGetProperty("readingsVerified", out _)
+                && reply.GetProperty("answer").GetString() == "" && reply.TryGetProperty("draftIssue", out var issue) && !string.IsNullOrWhiteSpace(issue.GetString())
                 && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString() == RelaisAnswer.Quoted),
-                "without an LLM the document is quoted as it is written, and no ticket is read", Trace(reply));
+                "without an LLM the document remains evidence, drafting is unavailable and no ticket is read", Trace(reply));
             Pass("documents : question RH hors informatique, origine citée, désactivation immédiate et extraits sans LLM");
 
             if (Failures.Count > 0) throw new InvalidDataException(Failures.Count + " expectations failed: " + string.Join(" ‖ ", Failures));

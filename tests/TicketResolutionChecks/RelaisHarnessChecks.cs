@@ -178,6 +178,47 @@ internal static class RelaisHarnessChecks
         await DraftValidationAsync(Path.Combine(root, "redaction"));
     }
 
+    internal static async Task ClarificationAsync(string root)
+    {
+        var emptyDraft = RelaisDraftRequest.Create("Problème LUMEN", "diagnostic exigé", [(1, "profil", "nom privé")],
+            ["autre piste"], "ancien [1]", live: true, incident: true, clarify: true, alternative: false, partial: true);
+        Require(emptyDraft.Positions.Length == 0 && emptyDraft.Known == "Problème LUMEN" &&
+            !new[] { "diagnostic exigé", "nom privé", "profil", "autre piste", "[1]", "(A)" }.Any(s => emptyDraft.Prompt.Contains(s)),
+            "ni carte, ni repère, ni injonction à diagnostiquer quand il faut préciser la panne");
+        var ordered = RelaisDraftRequest.Create("LUMEN", "", [(3, "troisième extrait", "code 843"), (1, "premier extrait", "")],
+            ["piste 974"], "ancien [1]", live: true, incident: true, clarify: false, alternative: false, partial: true);
+        Require(ordered.Positions.SequenceEqual([3, 1]) && ordered.Prompt.Contains("(C)") && !ordered.Prompt.Contains("[1]") &&
+            ordered.Known.Contains("troisième extrait") && !ordered.Known.Contains("843") && !ordered.Known.Contains("974"),
+            "la preuve exclut les anciennes références, les constats et les pistes");
+        Require(RelaisHarnessText.NumberDraft("Délai (source C), puis [A].", [3, 1], true) == "Délai [3], puis [1]." &&
+            RelaisHarnessText.NumberDraft("Délai [1].", [1], true) is null && RelaisHarnessText.NumberDraft("Délai (B).", [3, 1], true) is null &&
+            RelaisHarnessText.NumberDraft("Délai (source Z).", [], true) is null, "repères exacts fournis, même après reclassement");
+        Require(!RelaisHarnessText.Clarification("La cause est certaine. Quel message voyez-vous ?") &&
+            !RelaisHarnessText.Clarification("Pouvez-vous désactiver le filtrage ?") &&
+            !RelaisHarnessText.Clarification("Pourriez-vous installer le nouveau client ?") &&
+            RelaisHarnessText.Clarification("Lors de la connexion au VPN, quel message apparaît ?") &&
+            RelaisHarnessText.Clarification("Bonjour ! Quel message voyez-vous ?"), "question autonome et sans manipulation");
+        using var bench = new Bench(root);
+        using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
+        var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };
+        var result = await bench.Harness.AskAsync("[[redaction-clarification]] Problème de VPN, connexion impossible.\n(A) Le client refuse un profil.",
+            "Le client refuse un profil.", tools, bench.Stages.Add, bench.Written.Add, default);
+        Require(result is { Answered: true, Retries: 1, Calls: 0 } && result.Text.EndsWith("À quelle étape cela bloque-t-il ?", StringComparison.Ordinal)
+            && !result.Text.Contains("(Z)") && tools.Calls == 0, "question de précision rejetée · " + result.Stop);
+        var empty = new RelaisHarnessFakes.Tools { DraftPositions = [], ClarificationOnly = true, RequireEvidence = true };
+        var answer = await bench.Harness.AskAsync("[[redaction-sans-source]] Problème de VPN", "", empty, bench.Stages.Add, null, default);
+        Require(answer is { Answered: true, Retries: 1, Calls: 0, Text: "Quel message voyez-vous à la connexion ?" },
+            "la correction sans preuve ne peut donner qu’une question · " + answer.Stop);
+        foreach (var (scenario, reason) in new[] { ("absente", RelaisHarnessStop.MissingEvidence), ("inventee", RelaisHarnessStop.Invented) })
+        {
+            var technical = new RelaisHarnessFakes.Tools { DraftPositions = [1], RequireEvidence = true };
+            var invalid = await bench.Harness.AskAsync("[[redaction-" + scenario + "]] Connexion impossible.\n(A) Le profil est inconnu.",
+                "Le profil est inconnu.", technical, bench.Stages.Add, null, default);
+            Require(invalid is { Answered: false, Retries: 1, Calls: 0, Text.Length: 0 } && invalid.Stop == reason,
+                "une affirmation sans repère valide reste bloquée · " + invalid.Stop);
+        }
+    }
+
     internal static async Task DraftValidationAsync(string root)
     {
         using var bench = new Bench(root);

@@ -158,8 +158,10 @@ public sealed partial class PilotApplication
                 && _details.IsSubsetOf(keys) && _devices.IsSubsetOf(keys) && Evaluate(text).Complete;
         }
         internal bool Anchored => _codes.Count > 0 || _products.Count > 0;
-        internal bool HasSymptom => Diagnostic.Length > 0 || _codes.Count > 0 || _details.Count > 0;
-        private static bool Generic(string word) => SupportStop.Contains(word) || word is "tickets" or "ticket" or "glpi" or "resolus"
+        internal bool HasSymptom { get; }
+        private static bool Generic(string word) => SupportStop.Contains(word) ||
+            word is "problemes" or "incidents" or "soucis" or "pannes" or "impossibles" or "erreurs"
+            or "tickets" or "ticket" or "glpi" or "resolus"
             or "ouverts" or "clos" or "actifs" or "fermes" or "anciens" or "application" or "appli" or "logiciel" or "outil"
             or "progiciel" or "module" or "code" or "erreur" or "error" or "statut" or "http" or "https";
         internal readonly record struct Match(int Codes, int Products, int Details, int Devices, bool Specific, bool Complete);
@@ -181,7 +183,8 @@ public sealed partial class PilotApplication
                 else if (word.All(char.IsDigit)) continue;
                 else if (!term.Subject && NamesDiagnostic(term.Text)) _details.Add(term.Key);
                 else if (named.Contains(term.Key) && !RelaisMessage.IsVague(term)) { _products.Add(term.Key); literal.Add((term.Text, 1)); }
-                else if (SupportBroad.Contains(word) || term.Broad) { _devices.Add(term.Key); literal.Add((term.Text, 4)); }
+                else if (SupportBroad.Contains(word) || term.Broad || !term.Subject && RelaisIncidentFocus.ConnectionTerm(word))
+                { _devices.Add(term.Key); literal.Add((term.Text, 4)); }
                 else if (term.Subject || term.Text.Length >= 2 && term.Text.All(char.IsUpper))
                 { _products.Add(term.Key); literal.Add((term.Text, 2)); }
                 else if (word.Length >= 3 && (!RelaisMessage.IsVague(term) || word.StartsWith("bloqu", StringComparison.Ordinal)
@@ -191,6 +194,8 @@ public sealed partial class PilotApplication
             // A portal filter is a single substring. Search the named failure
             // before a popular product. The history FTS can intersect both,
             // even if the failure is mentioned only in a follow-up.
+            HasSymptom = Diagnostic.Length > 0 || _codes.Count > 0 || _details.Count > 0 ||
+                Anchored && RelaisIncidentFocus.ConnectionTerm(question);
             if (Diagnostic.Length > 0) literal.Add((Diagnostic, -1));
             var ordered = literal.OrderBy(item => item.Priority).Select(item => item.Text).ToArray();
             HistoryTerms = ordered.Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
@@ -198,9 +203,14 @@ public sealed partial class PilotApplication
                 .Where(term => term.Text.Length is >= 3 and <= 64 && !term.Text.All(char.IsDigit) &&
                     !Generic(TicketLibraryResolutionService.RelaisNormalize(term.Text)) &&
                     !SupportBroad.Contains(TicketLibraryResolutionService.RelaisNormalize(term.Text))).Select(term => term.Text);
+            // GLPI interprets each term as a separate search, not an AND.
+            // Keep the symptom in the local intersection and title scoring,
+            // without a second global query for "connexion" or "coupures".
             Terms = ordered.Concat(extra).Concat(literal.Where(item => item.Priority >= 3 && item.Text.Length > 4 &&
                     item.Text.EndsWith('s') && !item.Text.Any(char.IsDigit)).Select(item => item.Text[..^1]))
-                .Distinct(StringComparer.OrdinalIgnoreCase).Take(RelaisTitleSearches).ToArray();
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where((text, index) => index == 0 || !Anchored || !RelaisIncidentFocus.ConnectionTerm(text))
+                .Take(RelaisTitleSearches).ToArray();
         }
 
         internal Match Evaluate(string text)
@@ -225,8 +235,19 @@ public sealed partial class PilotApplication
         private static readonly Regex Failure = new(
             @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
         private static readonly Regex SignIn = new(
-            @"\b(?:(?:de|re)?connexions?|(?:de|re)?connect\w*|authentifi\w*|login|ouverture de session|identifiants?|mot de passe|acces (?:impossible|refuse\w*|bloque\w*)|plus (?:d )?acces|acceder)\b", RegexOptions.CultureInvariant);
-        private readonly bool _signIn;
+            @"\b(?:(?:re)?connexions?|(?:re)?connect(?:e(?:r|s|z|nt|es?)?|ion|ait|ant)?|authentifi\w*|login|ouverture de session|identifiants?|mot de passe|acces (?:\w+ )?(?:impossible|refuse\w*|bloque\w*)|plus (?:d )?acces|acceder)\b", RegexOptions.CultureInvariant);
+        private static readonly Regex Drops = new(
+            @"\b(?:deconnexions?|deconnect\w*|coupures?|(?:se )?coupe(?:nt)?|decroch\w*|intermittent\w*|instabl\w*|pertes? (?:de |du |de la )?(?:connexion|liaison|reseau|session))\b", RegexOptions.CultureInvariant);
+        private static readonly Regex Refusal = new(
+            @"\b(?:impossible\w*|echecs?|echou\w*|refus\w*|bloqu\w*|invalide\w*|inaccessible\w*|(?:arrive|parvient|peut|peux|connecte) (?:plus|pas|jamais)|(?:pas|plus) (?:de connexion|d acces))\b", RegexOptions.CultureInvariant);
+        internal static bool ConnectionTerm(string term)
+        {
+            var word = DashboardService.Normalize(term);
+            return SignIn.IsMatch(word) || Drops.IsMatch(word);
+        }
+        private readonly bool _signIn, _blocked, _drops;
+        internal const int SameFailure = 4;
+        internal bool ConnectionIssue => Incident && (_signIn || _drops);
         private readonly RelaisRemedyFit _fit;
         private readonly RelaisTitleFocus _subject;
         internal bool Incident { get; }
@@ -236,13 +257,18 @@ public sealed partial class PilotApplication
             _subject = new(question, [], _fit);
             var text = DashboardService.Normalize(question);
             _signIn = SignIn.IsMatch(text);
+            var blocked = _signIn && Refusal.IsMatch(text);
+            var drops = Drops.IsMatch(text);
+            // An operator may report both a disconnection and a failed
+            // reconnection. Only distinguish the two when the request does.
+            _blocked = blocked && !drops;
+            _drops = drops && !blocked;
             Incident = (incident || Failure.IsMatch(text) || Regex.IsMatch(text,
                 @"\b(?:resolutions?|solutions?|resoudre|corriger|reparer|resolu|regle|depanner|depannage|precedents?|remedier|correctifs?)\b",
                 RegexOptions.CultureInvariant)) && !GrantOnly(text);
         }
         private static bool GrantOnly(string text) => AccessRequest.IsMatch(text) && !Failure.IsMatch(text);
-        internal bool Unrelated(string title, string problem) =>
-            Incident && GrantOnly(DashboardService.Normalize(title + " " + problem));
+        internal bool Unrelated(string title, string problem) => Symptom(title + " " + problem) < 0;
         internal bool Unrelated(string title, RelaisLiveDetail detail) =>
             Unrelated(title, detail.Problem) || Incident && !Failure.IsMatch(DashboardService.Normalize(title + " " + detail.Problem))
                 && detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" && e.Visibility != "Privée" &&
@@ -288,9 +314,27 @@ public sealed partial class PilotApplication
             if (!Incident) return 0;
             var text = DashboardService.Normalize(report);
             if (GrantOnly(text)) return -1;
+            if (_blocked || _drops)
+            {
+                var blocked = SignIn.IsMatch(text) && Refusal.IsMatch(text);
+                var drops = Drops.IsMatch(text);
+                if (_blocked && blocked || _drops && drops) return SameFailure;
+                if (blocked || drops) return -1;
+            }
             var failure = Failure.IsMatch(text);
             if (_signIn && SignIn.IsMatch(text)) return failure ? 3 : 2;
             return failure ? 1 : 0;
+        }
+
+        internal bool UsefulTitle(RelaisTitleFocus.Match match, string title)
+        {
+            if (!Incident) return match.Complete;
+            var symptom = Symptom(title);
+            // A generic product failure is insufficient for a connection
+            // incident. Do not lose other explicit qualifiers in the title.
+            if (ConnectionIssue && _subject.Diagnostic.Length == 0)
+                return match.Complete && symptom >= 2;
+            return match.Complete && symptom > 0;
         }
 
         // An intervention lacking a confirmed outcome is only a lead.
@@ -383,7 +427,7 @@ public sealed partial class PilotApplication
                 {
                     if (detail.Hit is not { } hit || Known(RelaisTicketKey(hit.Id, hit.Url)) || detail.Reserve.Length > 0 ||
                         LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is not (5 or 6) ||
-                        !match.Evaluate(hit.Title + " " + detail.Problem).Complete || intent.Symptom(hit.Title + " " + detail.Problem) <= 0 ||
+                        !intent.UsefulTitle(match.Evaluate(hit.Title + " " + detail.Problem), hit.Title + " " + detail.Problem) ||
                         intent.Unrelated(hit.Title, detail) || RelaisAdministrativeClosure.Only(passage) ||
                         !detail.Evidence.Any(e => KbzaEligibleSolution(e) && e.Text == passage && intent.Applicable(hit.Title, detail, e))) continue;
                     BindRelaisScope(chat, detail.Scope);
@@ -626,12 +670,13 @@ public sealed partial class PilotApplication
                 }
             }
             if (!onlyRequested && !liveFirst) await Try(AddIndexAsync);
-            bool UsefulTitle(RelaisLiveHit hit) => focus.Evaluate(hit.Title).Complete &&
-                (!intent.Incident || intent.Symptom(hit.Title) > 0);
+            bool UsefulTitle(RelaisLiveHit hit) => intent.UsefulTitle(focus.Evaluate(hit.Title), hit.Title);
             (RelaisLiveQuery Query, string Cursor)? nextHistory = null;
-            async Task<bool> ReadTitlePageAsync(RelaisLiveQuery query, string? cursor = null)
+            async Task<(bool More, bool Active, bool Historical)> ReadTitlePageAsync(RelaisLiveQuery query, string? cursor = null)
             {
                 var more = false;
+                var hasActive = false;
+                var hasHistorical = false;
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
@@ -656,9 +701,11 @@ public sealed partial class PilotApplication
                     {
                         if (Known(RelaisTicketKey(hit.Id, hit.Url)) || reading.Failed && chat.CompletedReads.Contains(hit.Id)) continue;
                         RegisterHit(hit, query);
+                        hasActive |= active.Contains(hit.Id);
+                        hasHistorical |= historical.Contains(hit.Id);
                     }
                 });
-                return more;
+                return (more, hasActive, hasHistorical);
             }
             // A complete all-status page covers both groups. Only split a truncated
             // page for a missing group, retaining the original dates and other filters.
@@ -674,11 +721,14 @@ public sealed partial class PilotApplication
                 {
                     if (RelaisTurnFacts.Exhausted || SaveReadTime()) break;
                     var query = branch with { Text = term, Description = description };
-                    var more = await ReadTitlePageAsync(query);
-                    if (!more || !balance || !allStatuses || turn.Listing) continue;
-                    if (!Covered(historical) && !RelaisTurnFacts.Exhausted && !SaveReadTime())
+                    var page = await ReadTitlePageAsync(query);
+                    if (!page.More || !balance || !allStatuses || turn.Listing) continue;
+                    // Repeating the same term with a status filter does not
+                    // improve an already represented group's symptom match.
+                    // A missing group on a truncated page still needs a pass.
+                    if (!page.Historical && !RelaisTurnFacts.Exhausted && !SaveReadTime())
                         await ReadTitlePageAsync(query with { StatusGroup = "closed" });
-                    if (historyFirst && !Covered(active) && !RelaisTurnFacts.Exhausted && !SaveReadTime())
+                    if (historyFirst && !page.Active && !RelaisTurnFacts.Exhausted && !SaveReadTime())
                         await ReadTitlePageAsync(query with { StatusGroup = "active" });
                 }
             }
@@ -738,7 +788,12 @@ public sealed partial class PilotApplication
                 if (diagnostic.Length > 0)
                     diagnosticIds.UnionWith(pool.Where(id => focus.NamesDiagnostic(hits[id].Title)));
                 bool Relevant(string id) => symptoms[id] >= 0 && (matches[id].Specific || describedIds.Contains(id) || diagnosticIds.Contains(id));
-                int Priority(string id) => diagnosticIds.Contains(id) && Relevant(id) ? (matches[id].Specific ? 2 : 1) : 0;
+                int Priority(string id)
+                {
+                    if (!Relevant(id)) return 0;
+                    if (diagnosticIds.Contains(id)) return matches[id].Specific ? 2 : 1;
+                    return diagnostic.Length == 0 && symptoms[id] == RelaisIncidentFocus.SameFailure && matches[id].Specific ? 1 : 0;
+                }
                 bool Precedent(string id) => historical.Contains(id) && Relevant(id);
                 var byWords = pool.OrderByDescending(Priority).ThenByDescending(Relevant).ThenByDescending(id => matches[id].Codes)
                     .ThenByDescending(id => symptoms[id]).ThenByDescending(id => matches[id].Complete).ThenByDescending(id => matches[id].Products)
@@ -750,7 +805,8 @@ public sealed partial class PilotApplication
                 string TitleKey(string id) => DashboardService.Normalize(hits[id].Title);
                 var currentMatches = byWords.Where(id => historyFirst && active.Contains(id) && Relevant(id)).Take(2).ToArray();
                 var precedents = byWords.Where(Precedent).DistinctBy(TitleKey).Take(5).ToArray();
-                var targeted = byWords.Where(id => Priority(id) > 0).DistinctBy(TitleKey).Take(5).ToArray();
+                var targeted = byWords.Where(id => Priority(id) > 0).OrderByDescending(historical.Contains)
+                    .DistinctBy(TitleKey).Take(5).ToArray();
                 var named = requested.Where(matches.ContainsKey).Union(targeted).Union(precedents).Union(currentMatches).Union(byWords.DistinctBy(TitleKey).Take(22))
                     .Union(byWords.Where(describedIds.Contains).Take(5)).Union(byWords.Where(indexed.Contains).Take(8))
                     .Union(byWords).Take(40).ToArray();
@@ -773,7 +829,8 @@ public sealed partial class PilotApplication
                     .ThenByDescending(id => matches[id].Complete).ToArray();
                 var previous = ordered.Where(Precedent).ToArray();
                 return requested.Where(matches.ContainsKey)
-                    .Union(ordered.Where(id => Priority(id) > 0).Take(3))
+                    .Union(ordered.Where(id => Priority(id) > 0).OrderByDescending(Priority)
+                        .ThenByDescending(historical.Contains).DistinctBy(TitleKey).Take(3))
                     .Union(previous.Take(historyFirst ? 1 : 0)).Union(ordered.Take(1))
                     .Union(previous.Take(historyFirst ? 2 : 1)).Union(ordered.Where(currentMatches.Contains).Take(1))
                     .Union(ordered.Where(id => indexed.Contains(id) && Relevant(id)).Take(1))
@@ -806,7 +863,13 @@ public sealed partial class PilotApplication
                         }
                         else if (contentIds.Contains(hit.Id)) return;
                         var titleText = RelaisConfirmedTitle(detail, native.Contains(hit.Id) ? hit.Title : "");
-                        if (!requested.Contains(hit.Id) && intent.Unrelated(titleText, detail)) return;
+                        if (!requested.Contains(hit.Id) && intent.Unrelated(titleText, detail))
+                        {
+                            // An incoming title or semantic lead can hide the
+                            // opposite failure. Preserve room for the next case.
+                            if (intent.ConnectionIssue) inspected--;
+                            return;
+                        }
                         // The portal may have returned a fuzzy match. A broad
                         // lead cannot stand in for the reported fault, even in
                         // the list of unconfirmed observations.
@@ -905,11 +968,17 @@ public sealed partial class PilotApplication
             var titled = hits.Keys.Where(id => !historyLeads.Contains(id) || hits[id].Title.Length > 0).ToArray();
             var rankedTitles = titled.Length == 0 ? [] : await RankTitlesAsync(titled);
             var contentLeads = contentIds.Where(historyLeads.Contains).Take(reading.Failed ? 3 : 2);
-            var shortlist = rankedTitles.Where(diagnosticIds.Contains).Take(1).Union(contentLeads.Take(diagnostic.Length > 0 ? 1 : 0))
+            var matchingReports = rankedTitles.Where(id => diagnostic.Length == 0 && intent.ConnectionIssue && requested.Count == 0 &&
+                historical.Contains(id) && intent.Symptom(hits[id].Title) == RelaisIncidentFocus.SameFailure && focus.Evaluate(hits[id].Title).Specific)
+                .DistinctBy(id => DashboardService.Normalize(hits[id].Title)).Take(2);
+            var shortlist = matchingReports.Union(rankedTitles.Where(diagnosticIds.Contains).Take(1))
+                .Union(contentLeads.Take(diagnostic.Length > 0 ? 1 : 0))
                 .Union(rankedTitles.Where(diagnosticIds.Contains).Take(3))
                 .Union(rankedTitles.Take(reading.Failed ? 0 : 1)).Union(historyLeads.Take(2))
                 .Union(contentLeads).Union(turn.Unread.Where(historyLeads.Contains).Take(1))
                 .Union(rankedTitles).Union(historyLeads).ToArray();
+            if (intent.ConnectionIssue && diagnostic.Length == 0 && requested.Count == 0)
+                shortlist = shortlist.OrderBy(id => intent.Symptom(hits[id].Title) < 0).ToArray();
             await InspectAsync(shortlist, RelaisTurnFacts.Candidates);
             // Do not turn a closed-without-answer notice into a stopping criterion.
             // When the ranked batch produced no remedy, inspect one further filtered
