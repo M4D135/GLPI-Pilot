@@ -97,6 +97,7 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
     private static readonly RelaisDraftRequest Listed = Request("Que faire du service Alto ?",
         ["Solution documentée · Ne pas redémarrer, réinstaller ou supprimer le service Alto. Attendre la fin de la synchronisation."]);
+    private static readonly RelaisDraftRequest Tablet = Request("La tablette Nyx ne charge plus sur son socle, quelle solution ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -380,6 +381,24 @@ internal static class RelaisDraftReviewChecks
         ("piste suggérée par une question", Retry, true, false,
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas. Est-ce que vous avez vérifié si le certificat VPN n'est pas expiré sur ce portable ?",
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas.", ""),
+        ("repères intervertis", Vpn, true, false,
+            "Si le VPN refuse la connexion avec l’erreur VX-4471, vérifiez d’abord que l’horloge du poste n’est pas en retard de neuf minutes (A). Si ce n’est pas le cas, supprimez le profil VPN « Accès-Nomade » et réimportez le fichier de configuration depuis la console d’inscription, puis redémarrez le service Agent Nomade (B).",
+            "Si le VPN refuse la connexion avec l’erreur VX-4471, vérifiez d’abord que l’horloge du poste n’est pas en retard de neuf minutes (B). Si ce n’est pas le cas, supprimez le profil VPN « Accès-Nomade » et réimportez le fichier de configuration depuis la console d’inscription, puis redémarrez le service Agent Nomade (A).", ""),
+        ("repère d’un autre extrait, valeur inventée", Vpn, true, false,
+            "Supprimez le profil VPN « Accès-Nomade », réimportez le fichier de configuration depuis la console d’inscription et attendez 45 minutes (B).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("virgule avant le repère", Cuts, true, false,
+            "Mettez à jour le pilote de la carte réseau, (A).",
+            "Mettez à jour le pilote de la carte réseau (A).", ""),
+        ("phrase entière sur la recherche partielle", Badge, true, false,
+            "Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr qui clignote en violet. La recherche partielle a montré que les fiches proches ne permettent pas d’avancer, car elles ne traitent pas ce symptôme spécifique. Quel est le modèle exact du lecteur ?",
+            "Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr qui clignote en violet. La recherche partielle a montré que les fiches proches ne permettent pas d’avancer. Quel est le modèle exact du lecteur ?", ""),
+        ("question sur une version installée", Tablet, true, false,
+            "Je n'ai trouvé aucune solution vérifiée pour le chargement de la tablette Nyx sur son socle. Quelle est la version exacte du firmware installé sur la tablette ?",
+            null, ""),
+        ("question qui suppose un geste", Tablet, true, false,
+            "Je n'ai trouvé aucune solution vérifiée pour le chargement de la tablette Nyx sur son socle. Quel voyant s'allume une fois la batterie remplacée ?",
+            "Je n'ai trouvé aucune solution vérifiée pour le chargement de la tablette Nyx sur son socle.", ""),
         ("salut", Greeting, false, false,
             "Bonjour, comment puis-je vous aider ?",
             null, ""),

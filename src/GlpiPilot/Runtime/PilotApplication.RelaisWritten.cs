@@ -1200,7 +1200,7 @@ public sealed partial class PilotApplication
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
         turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans source assez proche", (evidence.Count, "source vérifiée", "sources vérifiées"), (sheets.Count, "fiche intégrée", "fiches intégrées"), (documents.Count, "passage de document", "passages de documents")));
-        if (talk.Quotes) turn.Trace("answer", RelaisAnswer.Quoted);
+        if (talk.Quotes) turn.Trace("answer", OpenCodeControlsChat ? RelaisAnswer.Gathered : RelaisAnswer.Quoted);
         // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less, and
         // nothing else unsure. The solution of a ticket that the agent read is quoted in what follows it.
         static bool Published(RelaisPiece p) => p.Unranked && p.Source.VerifiedSolution;

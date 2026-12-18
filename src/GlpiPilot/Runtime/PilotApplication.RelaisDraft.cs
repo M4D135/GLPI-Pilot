@@ -255,6 +255,7 @@ public sealed partial class PilotApplication
             .ToHashSet(StringComparer.Ordinal));
         answer["modelDraft"] = true;
         answer["modelExplanation"] = true;
+        foreach (var step in Items(answer["steps"]).Where(s => Read(s, "label") == RelaisAnswer.Quoted)) step["label"] = RelaisAnswer.Gathered;
         answer[field] = text;
         // The page shows the text with its numbered sources, no longer the bare passages it was written from.
         if (!live && points.Length > 0 && Read(answer, "mode") == "sources") answer["mode"] = text == lettered ? "advice" : "written";

@@ -1296,6 +1296,8 @@ internal static class RelaisAnswer
 
     /// <summary>The step that says why an answer is made of quotations.</summary>
     internal const string Quoted = "Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas.";
+    /// <summary>The same passages, when OpenCode writes the answer from them.</summary>
+    internal const string Gathered = "Passages vérifiés réunis pour la rédaction.";
     private sealed record Piece(string Text, RelaisCase? Case = null, RelaisSheet? Sheet = null, RelaisDocumentSource? Document = null);
 
     // A single solved incident recognised by the same reader can supply its own solution, without another model call.
