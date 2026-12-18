@@ -147,8 +147,15 @@ public sealed partial class PilotApplication
     private sealed class RelaisTitleFocus
     {
         private readonly HashSet<string> _codes = new(StringComparer.Ordinal), _products = new(StringComparer.Ordinal),
-            _details = new(StringComparer.Ordinal), _devices = new(StringComparer.Ordinal);
+            _details = new(StringComparer.Ordinal), _devices = new(StringComparer.Ordinal), _told = new(StringComparer.Ordinal);
         private readonly RelaisRemedyFit _fit;
+        // « …, comment la remettre en service ? » is what the operator wants, and no ticket tells its own breakdown that way. A verb of
+        // repair counts as a description only where it is also said elsewhere: « le rétablissement du tunnel échoue, comment le rétablir ? ».
+        private static readonly Regex Wish = new(@"\b(?:comment|que faire|quoi faire|quelles?)\b[^.?!;:]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex Repair = new(
+            @"^(?:(?:re)?mettre|retablir|corriger|reparer|resoudre|depanner|debloquer|retrouver|recuperer|relancer|remedier|regler|eviter|reactiver|service|marche|route|fonction|procedure|suivre)$",
+            RegexOptions.CultureInvariant);
+        private HashSet<string> Described => _told.Count > 0 ? _told : _details;
         internal string Diagnostic => _fit.DiagnosticTerm;
         internal bool NamesDiagnostic(string text) => Diagnostic.Length > 0 && _fit.MatchesDiagnostic(text);
         internal readonly string[] Terms;
@@ -157,20 +164,21 @@ public sealed partial class PilotApplication
         {
             var keys = TicketLibraryResolutionService.RelaisContentWords(text);
             return Anchored && HasSymptom && _codes.IsSubsetOf(keys) && _products.IsSubsetOf(keys)
-                && _details.IsSubsetOf(keys) && _devices.IsSubsetOf(keys) && Evaluate(text).Complete;
+                && Described.IsSubsetOf(keys) && _devices.IsSubsetOf(keys) && Evaluate(text).Complete;
         }
         /// <summary>The same for a question that names no product and no code, as « en visioconférence, mes correspondants ne m’entendent
         /// plus »: all that it describes when that is two words, most of it otherwise. Read it in a title and a description, never in a remedy.</summary>
         internal bool SameReport(string report)
         {
-            if (Anchored || _details.Count < 2) return false;
+            var described = Described;
+            if (Anchored || described.Count < 2) return false;
             var keys = TicketLibraryResolutionService.RelaisContentWords(report);
-            var shared = keys.Count(_details.Contains);
-            return (_details.Count == 2 ? shared == 2 : shared * 3 >= _details.Count * 2) && Evaluate(report).Complete;
+            var shared = keys.Count(described.Contains);
+            return (described.Count == 2 ? shared == 2 : shared * 3 >= described.Count * 2) && Evaluate(report).Complete;
         }
         /// <summary>Whether a ticket is about what the question names or describes. Another application with the same symptom is not.</summary>
         internal bool Concerns(string text) => Anchored ? Evaluate(text).Specific
-            : TicketLibraryResolutionService.RelaisContentWords(text).Count(_details.Contains) * 2 >= _details.Count;
+            : TicketLibraryResolutionService.RelaisContentWords(text).Count(Described.Contains) * 2 >= Described.Count;
         internal bool Anchored => _codes.Count > 0 || _products.Count > 0;
         internal bool HasSymptom { get; }
         private static readonly Regex Stated = new(
@@ -194,13 +202,14 @@ public sealed partial class PilotApplication
             var numeric = Regex.Matches(question, @"\b(?:code|erreur|error|http|statut)\s*[:=-]?\s*(\d{2,12})\b",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
             var literal = new List<(string Text, int Priority)>();
+            var stated = TicketLibraryResolutionService.RelaisContentWords(Wish.Replace(question, " ")).ToHashSet(StringComparer.Ordinal);
             foreach (var term in RelaisMessage.SearchTerms(question))
             {
                 var word = TicketLibraryResolutionService.RelaisNormalize(term.Text);
                 if (word.Length > 64 || Generic(word) && !(word == "glpi" && named.Contains(term.Key))) continue;
                 if (term.Code || numeric.Contains(word)) { _codes.Add(term.Key); literal.Add((term.Text, 0)); }
                 else if (word.All(char.IsDigit)) continue;
-                else if (!term.Subject && NamesDiagnostic(term.Text)) _details.Add(term.Key);
+                else if (!term.Subject && NamesDiagnostic(term.Text)) { _details.Add(term.Key); _told.Add(term.Key); }
                 else if (named.Contains(term.Key) && !RelaisMessage.IsVague(term)) { _products.Add(term.Key); literal.Add((term.Text, 1)); }
                 else if (SupportBroad.Contains(word) || term.Broad || !term.Subject && RelaisIncidentFocus.ConnectionTerm(word))
                 { _devices.Add(term.Key); literal.Add((term.Text, 4)); }
@@ -208,7 +217,10 @@ public sealed partial class PilotApplication
                 { _products.Add(term.Key); literal.Add((term.Text, 2)); }
                 else if (word.Length >= 3 && (!RelaisMessage.IsVague(term) || word.StartsWith("bloqu", StringComparison.Ordinal)
                     || word.StartsWith("plant", StringComparison.Ordinal) || word.StartsWith("coup", StringComparison.Ordinal)))
-                { _details.Add(term.Key); literal.Add((term.Text, 3)); }
+                {
+                    _details.Add(term.Key); literal.Add((term.Text, 3));
+                    if (stated.Contains(term.Key) || !Repair.IsMatch(word)) _told.Add(term.Key);
+                }
             }
             // A portal filter is a single substring. Search the named failure
             // before a popular product. The history FTS can intersect both,
@@ -243,6 +255,43 @@ public sealed partial class PilotApplication
                 && (_devices.Count == 0 || devices > 0 || codes + products > 0);
             return new(codes, products, details, devices, specific, complete);
         }
+    }
+
+    private static string RelaisReported(RelaisPiece piece) => piece.Title + "\n" + piece.Problem;
+
+    /// <summary>A solution written for the very breakdown that the question describes.</summary>
+    private static bool SameIncident(RelaisTitleFocus focus, RelaisPiece piece) => piece.Source.TicketId.Length > 0 && IsRecordedSolution(piece.Source) &&
+        (focus.ExactIncident(RelaisReported(piece) + "\n" + piece.Source.Text) || focus.SameReport(RelaisReported(piece)));
+
+    /// <summary>The solutions of the same breakdown come first, and are quoted even when they repeat neither the device nor the symptom. Beside
+    /// one of them, the solution of another application or of another failure is no second source: « remplacez le galet d’entraînement » repairs
+    /// no printer that is offline.</summary>
+    private static List<RelaisPiece> SameIncidentFirst(RelaisTitleFocus focus, IEnumerable<RelaisPiece> found, Func<RelaisPiece, bool>? eligible = null)
+    {
+        var pieces = found.Select(p => SameIncident(focus, p) ? p with { Precise = true } : p).OrderByDescending(p => p.Precise)
+            .Where(p => eligible is null || eligible(p)).ToList();
+        if (pieces.Any(p => p.Precise))
+            pieces.RemoveAll(p => !p.Precise && p.Source.TicketId.Length > 0 && !focus.Concerns(RelaisReported(p) + "\n" + p.Source.Text));
+        return pieces;
+    }
+
+    /// <summary>After « ça n’a pas suffi », once every solution of the same breakdown was told, another subject is no other lead. A ticket that
+    /// shares too few words with the question stays when the reranker, having read what it reports, takes it for the same incident.</summary>
+    private static async Task<List<RelaisPiece>> ReportedAlikeAsync(RelaisTurn turn, RelaisTitleFocus focus, List<RelaisPiece> pieces, CancellationToken ct)
+    {
+        if (pieces.Any(p => p.Precise) || turn.Talk.Rank is not { } rank) return pieces;
+        var doubtful = pieces.Where(p => !focus.Concerns(focus.Anchored ? RelaisReported(p) + "\n" + p.Source.Text : RelaisReported(p))).ToList();
+        if (doubtful.Count == 0) return pieces;
+        float[]? scores;
+        try
+        {
+            scores = await rank(RelaisVectors.Cut(turn.Request, RelaisSearch.RankedQuestion),
+                doubtful.Select(p => RelaisVectors.Cut(RelaisReported(p), RelaisSearch.RankedCharacters)).ToList(), ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return pieces; }
+        if (scores is null || scores.Length != doubtful.Count) return pieces;
+        var apart = doubtful.Where((_, i) => !(scores[i] >= RelaisThresholds.DescribedScore)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        return pieces.Where(p => !apart.Contains(p.Key)).ToList();
     }
 
     // A request to grant access and a failure of an existing service can name
@@ -429,6 +478,10 @@ public sealed partial class PilotApplication
             (RelaisMessage.SearchTerms(original).Any(t => t.Subject || t.Code || t.Broad) ||
                 Regex.IsMatch(DashboardService.Normalize(original), @"\b(?:anciens?|precedents?|historique|incidents?)\b"));
         var intent = new RelaisIncidentFocus(user || turn.Listing ? "" : original, incident.Length > 0 || shortIncident);
+        var subject = new RelaisTitleFocus(original, []);
+        // Three solutions about something else do not end a search: they are kept, but the next tickets are read all the same.
+        bool Answers(RelaisPiece p) => p.Source.VerifiedSolution && (requested.Contains(p.Source.TicketId) || subject.Concerns(RelaisReported(p) + "\n" + p.Source.Text));
+        int Nearness(RelaisPiece p) => SameIncident(subject, p) ? 2 : Answers(p) ? 1 : 0;
         bool Unrelated(string id, string title, string problem) => !requested.Contains(id) && intent.Unrelated(title, problem);
         pieces.RemoveAll(piece => Unrelated(piece.Source.TicketId, piece.Title, piece.Problem) ||
             piece.Source.VerifiedSolution && !requested.Contains(piece.Source.TicketId) &&
@@ -469,13 +522,14 @@ public sealed partial class PilotApplication
         // Keep leads for context, but let a checked resolution from local
         // history displace a lead. Keep them in Known to avoid duplicate reads.
         var fillWithResolutions = intent.Incident && requested.Count == 0 && !user && !turn.Listing;
-        var remaining = RelaisThresholds.Tickets - pieces.Count(p => !fillWithResolutions || p.Source.VerifiedSolution);
+        var remaining = RelaisThresholds.Tickets - pieces.Count(p => !fillWithResolutions || Answers(p));
         if (!filtered && !onlyRequested && remaining > 0 && !RelaisTurnFacts.Exhausted) await Try(ReadKeptAsync);
         // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
         if (!user && !liveFirst && pieces.Count < RelaisThresholds.Tickets
             && (pieces.Count < 2 || RelaisAttribution.ReferencedIds(turn.ScopedQuestion).Any(id => pieces.All(p => p.Source.TicketId != id)))) await ReadTitlesAsync();
         if (RelaisTurnFacts.Exhausted && RelaisTurnFacts.Current is { } budget) turn.SearchIncomplete = budget.Incomplete = true;
-        return pieces.OrderByDescending(p => fillWithResolutions && p.Source.VerifiedSolution).Take(RelaisThresholds.Tickets).ToList();
+        return pieces.OrderByDescending(p => fillWithResolutions && p.Source.VerifiedSolution).ThenByDescending(p => fillWithResolutions ? Nearness(p) : 0)
+            .Take(RelaisThresholds.Tickets).ToList();
 
         // A refusal of GLPI leaves out what it refused, while the session and its scope provably hold.
         async Task Try(Func<Task> read)
@@ -600,6 +654,14 @@ public sealed partial class PilotApplication
                     elsewhere[id] = other = !focus.Evaluate((hits.TryGetValue(id, out var hit) ? hit.Title + "\n" : "") + outline.Title + "\n" + outline.Text).Specific;
                 return other;
             }
+            // « Le bac 2 bourre » shares neither « apparaît » nor « hors ligne » with the question, wherever the ticket is read: it waits.
+            var aside = new Dictionary<string, bool>(StringComparer.Ordinal);
+            bool Aside(string id)
+            {
+                if (focus.Anchored || !focus.HasSymptom || !outlines.TryGetValue(id, out var outline) || outline.Text.Length == 0) return false;
+                if (!aside.TryGetValue(id, out var other)) aside[id] = other = !focus.Concerns(outline.Title + "\n" + outline.Text);
+                return other;
+            }
             // Solved by what was already told.
             bool Repaired(string id)
             {
@@ -616,7 +678,7 @@ public sealed partial class PilotApplication
                 if (toldRemedies?.Copy() is { } ahead)
                     foreach (var id in kept.Where(id => !fruitless.Contains(id)))
                         if (outlines.TryGetValue(id, out var outline) && outline.Remedy.Length > 0 && !ahead.Adds(outline.Remedy)) again.Add(id);
-                return kept.OrderBy(fruitless.Contains).ThenBy(again.Contains).ToArray();
+                return kept.OrderBy(fruitless.Contains).ThenBy(Aside).ThenBy(again.Contains).ToArray();
             }
             async Task CollectHistoryAsync()
             {
@@ -930,7 +992,7 @@ public sealed partial class PilotApplication
                     await Try(async () =>
                     {
                         var hit = candidate;
-                        if (pieces.Count + read.Count(item => item.Piece.Source.VerifiedSolution) >= RelaisThresholds.Tickets
+                        if (pieces.Count + read.Count(item => Answers(item.Piece)) >= RelaisThresholds.Tickets
                             || inspected >= limit) return;
                         // Three tickets closed without an answer say that none is documented. The others stay in the queue of a longer search.
                         if (fruitless.Contains(hit.Id) && !opened.Contains(hit.Id) && ++unanswered > RelaisThresholds.Tickets) return;
@@ -1103,6 +1165,7 @@ public sealed partial class PilotApplication
             int ReportMatch(RelaisPiece piece) => intent.Symptom(piece.Title + " " + piece.Problem);
             foreach (var i in Enumerable.Range(0, read.Count).OrderByDescending(i => requested.Contains(read[i].Piece.Source.TicketId))
                 .ThenByDescending(i => read[i].Piece.Source.VerifiedSolution)
+                .ThenByDescending(i => intent.Incident ? Nearness(read[i].Piece) : 0)
                 .ThenByDescending(i => ReportMatch(read[i].Piece))
                 .ThenByDescending(i => read[i].Piece.Intervention.Length > 0)
                 .ThenByDescending(i => historical.Contains(read[i].Piece.Source.TicketId)))

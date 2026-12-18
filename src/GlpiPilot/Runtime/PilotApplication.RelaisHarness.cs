@@ -337,15 +337,9 @@ public sealed partial class PilotApplication
                 turn.Question.Length <= 300 && !RelaisSecondRequest.IsMatch(DashboardService.Normalize(turn.Question)))
             {
                 var focus = new RelaisTitleFocus(turn.Question, []);
-                bool Exact(RelaisPiece p) => p.Source.TicketId.Length > 0 && IsRecordedSolution(p.Source) &&
-                    (focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text) || focus.SameReport(p.Title + "\n" + p.Problem));
-                // The same device and the same symptom: the solution is quoted even when it repeats neither of them.
-                var readings = tools.CurrentReadings().Select(p => Exact(p) ? p with { Precise = true } : p).ToList();
-                // Beside it, the solution of another application is no second source of the answer.
-                if (readings.Any(p => p.Precise))
-                    readings.RemoveAll(p => !p.Precise && p.Source.TicketId.Length > 0 && !focus.Concerns(p.Title + "\n" + p.Problem + "\n" + p.Source.Text));
+                var readings = SameIncidentFirst(focus, tools.CurrentReadings());
                 var matching = readings.Any(p => IsRecordedSolution(p.Source) && p.Source.TicketId.Length > 0 &&
-                    (focus.Diagnostic.Length > 0 || Exact(p)));
+                    (focus.Diagnostic.Length > 0 || SameIncident(focus, p)));
                 // Only shorten a negative turn after *both* native filters actually
                 // returned, and after the full readings. Leave open questions to the tools.
                 var checkedSymptom = focus.Diagnostic.Length > 0 && !searched.SearchIncomplete &&
