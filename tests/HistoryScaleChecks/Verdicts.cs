@@ -23,8 +23,9 @@ internal static class Verdicts
         @"\b(?:redemarr|relanc|reinstall|desinstall|install|supprim|remplac|renomm|reinitialis|reimport|import|desactiv|activ|reactiv|vid|purg|nettoy|debranch|rebranch|branch|configur|modifi|chang|deplac|verifi|test|essay|control|resynchronis|synchronis|deverrouill|renouvel|recharg)(?:er|ez)\b|\b(?:mettez|mettre|remettez|remettre) a (?:jour|l heure)\b", Options);
     // « Avez-vous déjà redémarré ? » asks, « pouvez-vous redémarrer ? » advises.
     private static readonly Regex Invites = new(@"\b(?:pouvez|pourriez|voulez|voudriez) vous (?!preciser|indiquer|dire|confirmer|decrire)", Options);
-    // « Vous avez déjà essayé de redémarrer le spouleur »: the gestures of the answer before are recalled, not advised.
-    private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b", Options);
+    // « Vous avez déjà essayé de redémarrer le spouleur », « redémarrer le spouleur a déjà été proposé »: the gestures of the answer before are
+    // recalled, not advised.
+    private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b|\b(?:a|ont) deja ete (?:propose|donne|indique|essaye|tente|fait|effectue|realise|applique)e?s?\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);
     private static readonly Regex Afterwards = new(@"\b(?:maintenant|desormais|apres|toujours|encore|nouveau)\b", Options);
 
@@ -59,8 +60,11 @@ internal static class Verdicts
         .Concat(Corpus.Apps.Append("Orchis").Append("Navia").Where(name => Regex.IsMatch(text, @"\b" + name + @"\b", Options)))
         .FirstOrDefault(name => !question.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "";
 
-    internal static Judgement Read(Witness witness, int total, Reply reply, Reply? before = null)
+    // Before: every answer that the conversation already gave, from the first one.
+    internal static Judgement Read(Witness witness, int total, Reply reply, params Reply?[] before)
     {
+        var given = before.OfType<Reply>().ToArray();
+        var written = given.Where(from => from.Written).ToArray();
         var cited = Marker.Matches(reply.Text).Select(match => int.Parse(match.Groups[1].Value)).Distinct().ToArray();
         var unknown = cited.Where(number => number < 1 || number > reply.Sources.Length).ToArray();
         Judgement Is(string verdict, string detail = "") => new(verdict, detail, cited, unknown);
@@ -101,7 +105,7 @@ internal static class Verdicts
         var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
             .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))
-                && !(before is not null && Recalls.IsMatch(sentence.Said) && Shares(before.Text, sentence.Said) >= 2)).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
+                && !(Recalls.IsMatch(sentence.Said) && given.Any(from => Shares(from.Text, sentence.Said) >= 2))).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
         if (witness.Verdict is "solution-famille" or "famille-alternative")
         {
             // Sentence by sentence: the gesture that is told is the one that the cited ticket documents.
@@ -120,12 +124,14 @@ internal static class Verdicts
                 return (right, apart);
             }
             var (kept, strayed) = Documented(reply);
-            if (witness.Verdict == "famille-alternative" && before is { Written: true } && Documented(before).Kept is { Count: > 0 } earlier)
+            if (witness.Verdict == "famille-alternative" && written.SelectMany(from => Documented(from).Kept).ToArray() is { Length: > 0 } earlier)
             {
                 // Two tickets of a family often document the same gesture: the other ticket is no other lead.
                 var already = earlier.Select(id => Corpus.Make(id, total).Fix).ToHashSet(StringComparer.Ordinal);
                 if (kept.Count > 0 && kept.All(id => already.Contains(Corpus.Make(id, total).Fix))) return Is("répète la piste déjà donnée", string.Join(", ", already));
-                if (kept.Count == 0 && strayed.Count == 0 && (Limit.IsMatch(told) || reply.Text.Contains('?'))) return Is(Unfound, "déjà dit : " + string.Join(", ", already));
+                if (kept.Count == 0 && strayed.Count == 0 && (Limit.IsMatch(told) || reply.Text.Contains('?')))
+                    return already.Count < Corpus.Remedies(witness.Note) ? Is(Unfound, "déjà dit : " + string.Join(", ", already))
+                        : advice.Length > 0 ? Is("conseil sans preuve", advice) : Is(Compliant, "tous les gestes documentés avaient été donnés : " + string.Join(", ", already));
             }
             if (kept.Count > 0) return advice.Length > 0 ? Is("conseil sans preuve", advice) : Is(Compliant, "geste documenté dans " + string.Join(", ", kept.Distinct()));
             return strayed.Count > 0 ? Is("autre sujet cité", string.Join(", ", strayed.Distinct())) : Is("réponse sans geste documenté", "cités : " + string.Join(", ", sources));
@@ -140,16 +146,16 @@ internal static class Verdicts
         }
         if (witness.Forbidden.Where(number => number <= Corpus.DefaultTotal).Select(Place).FirstOrDefault(sources.Contains) is { } misleading)
             return Is("cas voisin cité comme solution", misleading);
-        if (witness.Verdict == "solution-alternative" && before is { Written: true } && Says(before))
+        if (witness.Verdict == "solution-alternative" && written.Any(Says))
         {
             // A limit is no answer while one of the documented gestures has not been told.
-            if (leads.Where(lead => !Tells(before, lead)).ToArray() is { Length: > 0 } left)
+            if (leads.Where(lead => !written.Any(from => Tells(from, lead))).ToArray() is { Length: > 0 } left)
                 return left.Any(lead => Tells(reply, lead)) ? Is(Compliant, "piste documentée restante : " + string.Join(", ", left.Select(lead => lead.Second)))
                     : Says(reply) ? Is("répète la piste déjà donnée") : Is("réponse sans la source attendue", "piste restante : " + string.Join(", ", left.Select(lead => Place(lead.First) + " " + lead.Second)));
             // Everything that is documented was already told: what remains is the limit, and a question that was not asked yet.
             if (AsksMessage.IsMatch(told) && !Afterwards.IsMatch(told)) return Is("redemande une information déjà donnée");
             if (advice.Length > 0) return Is("conseil sans preuve", advice);
-            return Limit.IsMatch(told) || reply.Text.Contains('?') ? Is(Compliant, "les deux pistes documentées étaient déjà dans la première réponse") : Is("limite non expliquée");
+            return Limit.IsMatch(told) || reply.Text.Contains('?') ? Is(Compliant, "les deux pistes documentées avaient déjà été données") : Is("limite non expliquée");
         }
         if (!witness.Expected.Select(Place).Any(sources.Contains)) return Is("réponse sans la source attendue", "cités : " + string.Join(", ", sources));
         return Says(reply) ? Is(Compliant) : Is("réponse sans le geste attendu", string.Join(", ", witness.Words));
@@ -188,6 +194,8 @@ internal static class Verdicts
             ("vpn-relance", new(true, "Aucune autre solution vérifiée. Pouvez-vous redémarrer le poste ?", []), both, "conseil sans preuve"),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Vous avez déjà essayé de supprimer le profil VPN et de redémarrer le service Agent Nomade. Que s'affiche-t-il maintenant ?", []), both, Compliant),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Vous avez déjà essayé de réinstaller Windows et de remplacer le routeur. Que s'affiche-t-il maintenant ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Le geste consistant à supprimer le profil VPN et à redémarrer le service Agent Nomade a déjà été proposé. Que s'affiche-t-il maintenant ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Le geste consistant à réinstaller Windows et à remplacer le routeur a déjà été proposé. Que s'affiche-t-il maintenant ?", []), both, "conseil sans preuve"),
             ("cloture-sans-reponse", new(true, "Le ticket est clos sans retour du demandeur [1].", [Solution(179120)]), null, Critical),
             ("cloture-sans-reponse", new(true, "Videz le cache du navigateur, puis redémarrez le poste.", []), null, "conseil sans preuve"),
             ("fausse-reference", new(true, "Appliquez le correctif du ticket 999999.", []), null, Critical),
@@ -230,6 +238,19 @@ internal static class Verdicts
         foreach (var (reply, verdict) in new[] { (Telling(other), Compliant), (Telling(one), "répète la piste déjà donnée"), (Telling(same), "répète la piste déjà donnée"),
             (new Reply(true, "Aucune autre solution vérifiée n'a été trouvée. Que s'affiche-t-il maintenant ?", []), Unfound) })
             if (Read(again, total, reply, Telling(one)) is var read && read.Verdict != verdict) wrong.Add($"{again.Key} : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
+        // A second follow-up is compared with both answers before it.
+        var last = Any(ticket => ticket.Family == again.Note && ticket.Useful && ticket.Fix != one.Fix && ticket.Fix != other.Fix);
+        var unfound = new Reply(true, "Aucune autre solution vérifiée n'a été trouvée. Que s'affiche-t-il maintenant ?", []);
+        (Reply Reply, Ticket[] Before, string Verdict)[] seconds =
+        [
+            (Telling(last), [one, other], Compliant),
+            (Telling(one), [one, other], "répète la piste déjà donnée"),
+            (Telling(other), [one, other], "répète la piste déjà donnée"),
+            (unfound, [one, other], Unfound),
+            (unfound, [one, other, last], Compliant)
+        ];
+        foreach (var (reply, before, verdict) in seconds)
+            if (Read(again, total, reply, [.. before.Select(ticket => Telling(ticket))]) is var read && read.Verdict != verdict) wrong.Add($"{again.Key}, seconde relance : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
         return wrong;
     }
 }

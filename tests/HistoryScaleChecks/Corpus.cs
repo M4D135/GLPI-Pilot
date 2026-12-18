@@ -29,6 +29,7 @@ internal static class Corpus
 {
     internal const ulong Seed = 0x5920_1800_00UL;
     internal const int DefaultTotal = 180_000;
+    internal static int Remedies(string family) => Families.First(item => item.Key == family).Remedies.Length;
     internal static readonly string[] StatusLabels = ["", "Nouveau", "En cours (Attribué)", "En cours (Planifié)", "En attente", "Résolu", "Clos"];
     internal static readonly string[] Entities = ["Entité racine > Siège", "Entité racine > Agences", "Entité racine > Ateliers"];
     private static readonly DateTime Epoch = new(2018, 1, 8, 8, 0, 0, DateTimeKind.Unspecified);
@@ -220,6 +221,7 @@ internal static class Corpus
         Usual("courant-vpn-coupures", "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?", "vpn-coupures"),
         Usual("courant-imprimante", "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "imprimante-hors-ligne"),
         Again("courant-imprimante-relance", "imprimante-hors-ligne"),
+        Again("courant-imprimante-seconde-relance", "imprimante-hors-ligne") with { Question = "Ça ne marche toujours pas." },
         Usual("courant-messagerie", "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "messagerie"),
         Usual("courant-lecteur", "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "lecteur-reseau"),
         Usual("courant-micro", "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "audio"),
@@ -230,7 +232,7 @@ internal static class Corpus
     ];
 
     private static Witness Usual(string key, string question, string family) => new(key, question, [], [999999], [], "solution-famille", family);
-    // Asked right after the question before it, in the same conversation: the subject is kept, and the same gesture is not told twice.
+    // Asked right after the question before it, in the same conversation: the subject is kept, and no gesture of an earlier answer is told again.
     private static Witness Again(string key, string family) => new(key, "Ça n'a pas suffi.", [], [999999], [], "famille-alternative", family);
 
     private static Entry F(int step, string text) => new("followup", default, $"#{step}", text);

@@ -472,7 +472,7 @@ internal static class Stages
         }
         report.Line("ETAT_KBZA", new { secondes = Math.Round(kbza.Elapsed.TotalSeconds, 1), status });
 
-        var conversation = ""; Verdicts.Reply? before = null;
+        var conversation = ""; var before = new List<Verdicts.Reply>();
         var cases = new List<object>();
         // The application keeps no draft in its journal. On fictional tickets, the bench reads each of them
         // with the reason of its refusal, and the engine's own token counts.
@@ -524,8 +524,9 @@ internal static class Stages
             var raw = answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty);
             var reply = turn is null ? new Verdicts.Reply(written, text, Verdicts.Shown(answer), raw, failure, Text(answer, "mark"))
                 : new Verdicts.Reply(written, turn.Screen.Text, Verdicts.Shown(answer), raw + "\n" + turn.Screen.Whole, failure, turn.Screen.Mark);
-            var judged = Verdicts.Read(witness, options.Total, reply, follow ? before : null);
-            if (!follow) before = reply;
+            if (!follow) before.Clear();
+            var judged = Verdicts.Read(witness, options.Total, reply, [.. before]);
+            before.Add(reply);
             var summary = new
             {
                 witness.Key, witness.Question, attendu = witness.Verdict, verdict = judged.Verdict, precision = judged.Detail, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
