@@ -8,9 +8,10 @@ using GlpiPilot.Core;
 // tell a difference from chance. It never replaces the questions asked through the whole chain.
 internal static class Drafts
 {
-    // Attendus: the extracts of which at least one gesture has to be told. Proche: one of them reports this very incident.
+    // Attendus: the extracts of which at least one gesture has to be told. Proche: one of them reports this very incident. Precision: only the
+    // product is known, and the model has to ask one question.
     internal sealed record Source(string Extrait, string Titre = "", string Symptome = "");
-    internal sealed record Case(string Cle, string Question, Source[] Sources, int[] Attendus, string Raison = "", string Propose = "", bool Relance = false, bool Limites = false, bool Proche = true);
+    internal sealed record Case(string Cle, string Question, Source[] Sources, int[] Attendus, string Raison = "", string Propose = "", bool Relance = false, bool Limites = false, bool Proche = true, bool Precision = false);
 
     private sealed class NoTools() : RelaisToolbox(null)
     {
@@ -21,7 +22,7 @@ internal static class Drafts
     }
 
     private static RelaisDraftRequest Request(Case item) => RelaisDraftRequest.Create(item.Question, RelaisHarnessText.DraftAudience("tech"),
-        [.. item.Sources.Select((source, i) => (i + 1, source.Extrait, source.Symptome))], [], "", live: true, incident: true, clarify: false, alternative: item.Relance,
+        [.. item.Sources.Select((source, i) => (i + 1, source.Extrait, source.Symptome))], [], "", live: true, incident: true, clarify: item.Precision, alternative: item.Relance,
         partial: item.Raison.Length > 0, limits: item.Limites, proposed: item.Propose, titles: item.Sources.Select((source, i) => (i + 1, source.Titre)).ToDictionary(p => p.Item1, p => p.Titre),
         reason: item.Raison) with { Matched = item.Proche };
 
@@ -55,7 +56,7 @@ internal static class Drafts
                 lock (engine) engine.Clear();
                 var request = Request(item);
                 using var turn = new RelaisTurnFacts("balanced") { Interactive = true, LiveQuestion = true };
-                var result = await harness.AskAsync(request.Prompt, request.Known, new NoTools { DraftPositions = request.Positions, RequireEvidence = true, Draft = request }, _ => { }, null, default, "balanced");
+                var result = await harness.AskAsync(request.Prompt, request.Known, new NoTools { DraftPositions = request.Positions, ClarificationOnly = item.Precision, RequireEvidence = true, Draft = request }, _ => { }, null, default, "balanced");
                 (string Issue, string Text)[] written;
                 lock (drafts) written = [.. drafts];
                 // The same conditions as the application, before it shows a text.
@@ -64,7 +65,7 @@ internal static class Drafts
                     && RelaisHarnessText.NumberDraft(text, request.Positions, true) is not null;
                 var told = shown ? RelaisDraftReview.ToldPositions(text, request) : [];
                 var row = new Row(item.Cle, round, Math.Round(result.TotalMs / 1000, 1), Tokens(RelaisHarnessEnginePhase.Prompt), Tokens(RelaisHarnessEnginePhase.Cached), Tokens(RelaisHarnessEnginePhase.Generate),
-                    shown, result.Stop, text, [.. told.Order()], item.Limites ? text.Contains('?') && told.Count == 0 : item.Attendus.Length == 0 || item.Attendus.Any(told.Contains), Clipped(text),
+                    shown, result.Stop, text, [.. told.Order()], item.Precision ? RelaisHarnessText.Clarification(text) : item.Limites ? text.Contains('?') && told.Count == 0 : item.Attendus.Length == 0 || item.Attendus.Any(told.Contains), Clipped(text),
                     [.. written.Select(d => new Attempt(d.Issue, d.Text))]);
                 rows.Add(row);
                 report.Line("TIRAGE", row);
