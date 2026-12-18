@@ -25,6 +25,11 @@ internal static class RelaisAdministrativeClosureChecks
             "Suppr. du profil puis reinstall du client VPN. Connexion rétablie.",
             "Barrette mémoire remplacée. Plus aucun plantage depuis.",
             "Certificat expiré, renouvelé et importé. L’application s’ouvre correctement.",
+            "Cache vidé, problème résolu.",
+            "Câble remplacé, tout fonctionne. Je reste à votre disposition.",
+            "Compte débloqué, l’utilisateur a pu se connecter.",
+            "Extension supprimée. Le message d’erreur n’apparaît plus.",
+            "Suppression des travaux bloqués dans la file. Impression OK.",
             "Bonjour,\nLe copieur n’imprimait plus depuis hier. Rouleaux nettoyés, les pages sortent correctement.\nN’hésitez pas à nous recontacter si besoin.\nCordialement."
         })
             Expect(RelaisHistoryProof.Confirmed(proof) && RelaisHistoryProof.Completed(proof) && RelaisHistoryProof.Restored(proof),
@@ -85,7 +90,15 @@ internal static class RelaisAdministrativeClosureChecks
             "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK.",
             "Reboot demandé à l’utilisateur, la connexion fonctionne.", "Reset du compteur de relances, le dossier est accessible.",
             "Documentation du poste remise à l’utilisateur, tout fonctionne.", "MAJ de la fiche du poste. L’accès fonctionne.",
-            "Le poste fonctionne de nouveau. Câble remplacé, l’écran clignote encore.", "Pilote mis à jour, service réinstallé correctement."
+            "Le poste fonctionne de nouveau. Câble remplacé, l’écran clignote encore.", "Pilote mis à jour, service réinstallé correctement.",
+            // The gesture is named and nobody made it, or what follows is about something else than the failure.
+            "Réinstallation reportée. La connexion fonctionne.", "Remplacement du poste refusé par l’utilisateur. Tout fonctionne.",
+            "Disque remplacé. Poste bien récupéré par l’utilisateur.", "Toner remplacé. Une autre cartouche est disponible.",
+            "Cache vidé, service redémarré correctement.", "Poste remplacé. L’ancien poste est opérationnel.",
+            "Câble remplacé. Le blocage ne dépend plus de nous.", "Carte réseau remplacée. Plus de coupures que la veille.",
+            "Cache vidé. L’erreur bloque toujours l’application qui ne répond plus.", "Profil recréé. L’application fonctionne au ralenti.",
+            "Pilote réinstallé. Problème résolu pour un seul utilisateur.", "Câble remplacé. L’utilisateur confirme la réception du matériel.",
+            "Le second écran reste noir après raccordement. L’écran intégré est opérationnel.", "Câble remplacé. Le second écran reste noir. L’écran intégré fonctionne."
         })
             Expect(!RelaisHistoryProof.Confirmed(insufficient), "Une clôture, une consigne ou la validation d’un contact ne documente pas une résolution.");
 
