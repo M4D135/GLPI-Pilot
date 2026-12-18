@@ -125,6 +125,29 @@ internal static class RelaisAdministrativeClosureChecks
             Expect(!RelaisAdministrativeClosure.Only(action + "\n" + label) && !RelaisAdministrativeClosure.Only(label + ". " + action),
                 "La formule courte ne masque pas une intervention placée avant ou après.");
         }
+        // The ticket is not always named, and the reason is often an automatic rule, a review or another request.
+        foreach (var label in new[]
+        {
+            "Clôture automatique : aucune réponse de l'utilisateur après trois relances.", "Sans retour du demandeur. Clôture.", "Fermeture administrative.",
+            "Ticket clos administrativement lors de la revue mensuelle des demandes anciennes.", "Fermeture : doublon d'une autre demande.", "Clôture pour inactivité.",
+            "Ticket fermé à la demande du responsable, sans intervention.", "Ticket clôturé automatiquement après 30 jours d'inactivité.", "Doublon du ticket 4521.",
+            "Clôture automatique du ticket après 15 jours sans réponse.", "Demande clôturée : l'utilisateur ne s'est pas manifesté.", "Demande annulée par le demandeur.",
+            "Doublon, déjà traité dans le ticket #4521.", "Demandeur injoignable, ticket clos.", "Relances sans réponse, nous clôturons la demande.",
+            "Ticket fermé en masse lors du nettoyage annuel des tickets anciens."
+        })
+            Expect(RelaisAdministrativeClosure.Only(label) && RelaisAdministrativeClosure.States(label) && !RelaisAdministrativeClosure.Only(label + " " + action)
+                && !RelaisAdministrativeClosure.Only(action + "\n" + label), "Une clôture automatique, périodique ou en doublon ne décrit aucune solution : " + label);
+        foreach (var state in new[] { "Résolu.", "Réglé", "OK", "RAS", "Bonjour,\nRésolu.\nCordialement", "Sans objet." })
+            Expect(RelaisAdministrativeClosure.Only(state) && !RelaisAdministrativeClosure.States(state) && !RelaisAdministrativeClosure.ClosingStep(state),
+                "Un état sans méthode n’est ni une solution ni une clôture : " + state);
+        foreach (var technical in new[]
+        {
+            "Ticket clos après deux relances du service.", "Ticket clos après relance du spouleur.", "Fermeture automatique du client.", "Doublon d'adresse IP sur le réseau.",
+            "Compte en doublon supprimé, ticket clos.", "Ticket clos suite à la purge de la file.", "Nettoyage du cache, ticket fermé.", "Session fermée après 30 jours.",
+            "Délai porté à 30 jours, ticket clos.", "Demande annulée dans la file d'impression.", "Utilisateur ajouté au groupe VPN, ticket clos.", "Fermeture sans enregistrement du fichier.",
+            "Déjà traité par la mise à jour 4.2.", "Redémarrage.", "Vu avec le réseau : port activé."
+        })
+            Expect(!RelaisAdministrativeClosure.Only(technical), "Un geste, une cause ou une valeur écrit avec la clôture reste une solution lisible : " + technical);
         Expect(!RelaisAdministrativeClosure.Only("Clôturé sans réponse du serveur.")
             && !RelaisAdministrativeClosure.Only("Le client est fermé faute de retour.")
             && !RelaisAdministrativeClosure.Only("Clos en l’absence de réponse du capteur.")

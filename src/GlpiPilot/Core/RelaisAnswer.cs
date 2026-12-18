@@ -465,7 +465,7 @@ internal static class RelaisAnswerText
             start = cut.Index + cut.Length;
         }
         if (!Add(text.Length)) return steps;
-        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.Only(step));
+        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.ClosingStep(step));
         if (last >= 0) steps.RemoveRange(last + 1, steps.Count - last - 1);
         return steps;
 
