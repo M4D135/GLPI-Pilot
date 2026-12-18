@@ -11,6 +11,13 @@ internal static class RelaisFilePdf
 {
     internal static byte[] Export(IEnumerable<string> lines, CancellationToken ct)
     {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1)) throw new PlatformNotSupportedException("L’export PDF nécessite Windows.");
+        return RenderWindows(lines, ct);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows6.1")]
+    private static byte[] RenderWindows(IEnumerable<string> lines, CancellationToken ct)
+    {
         const int width = 1240, height = 1754, left = 95, top = 105, bottom = 1598;
         using var canvas = new Bitmap(width, height, PixelFormat.Format24bppRgb);
         using var drawing = Graphics.FromImage(canvas);

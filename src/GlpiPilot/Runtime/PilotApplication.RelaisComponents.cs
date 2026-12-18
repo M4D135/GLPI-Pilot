@@ -29,6 +29,7 @@ public sealed partial class PilotApplication
         internal string FollowUpIncident { get; set; } = "";
         internal bool AlternativeRequested { get; set; }
         internal bool PreparedIncident { get; set; }
+        internal bool NeedsSymptom { get; set; }
         internal bool QuestionEmbedded { get; set; }
         internal bool KbzaConfirmed { get; set; }
         internal RelaisMeaningRun Meaning { get; } = new();

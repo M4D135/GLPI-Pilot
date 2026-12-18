@@ -18,7 +18,9 @@ Lorsqu’une erreur précise est reconnue, l’Assistant technique la recherche 
 
 Le symptôme sert à rapprocher les cas. La résolution doit encore s’appuyer sur une intervention documentée. Le tri écarte notamment les clôtures sans réponse, les simples accords de clôture et les interventions à distance sans geste technique décrit. La bibliothèque réévalue progressivement les anciens passages. **Accueil › Historique de l’Assistant** distingue les titres enregistrés des fiches à jour. Le total du portail ne mesure pas la couverture du cache.
 
-Pour un dépannage simple dont les lectures suffisent, OpenCode peut rédiger directement à partir des passages retenus. Les demandes complexes gardent leurs outils de recherche. Si le modèle annonce une opération non vérifiée, une phrase isolée peut être retirée quand les autres phrases sont indépendantes et citées. Sinon, le contrôle peut demander une seule reformulation dans la même session, sans relancer la collecte. Une demande d’accès refusée reste bloquée.
+Pour un dépannage simple dont les lectures suffisent, OpenCode peut rédiger directement à partir des passages retenus. Si seul le nom d’une application est connu, l’Assistant peut demander à quelle étape le problème survient en s’appuyant sur les cas relus. Les demandes complexes gardent leurs outils de recherche.
+
+Si le modèle annonce une opération non vérifiée, une phrase isolée peut être retirée quand les autres phrases sont indépendantes et citées. Le contrôle distingue également les références inconnues, les valeurs absentes des sources, les adresses et les balises. OpenCode peut corriger ces défauts une seule fois dans la même session, sans relancer la collecte. Le contrôle s’applique aussi à la nouvelle rédaction. Une demande d’accès refusée reste bloquée.
 
 Si aucune synthèse ne passe les contrôles, ouvrez individuellement les pistes encore consultables avec **Lire l’extrait**. Une piste n’établit pas la solution du cas en cours. **Réessayer avec OpenCode** relance la demande.
 

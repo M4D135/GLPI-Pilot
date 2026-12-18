@@ -3,6 +3,11 @@
   <ItemGroup Condition="'@(Compile->WithMetadataValue('Filename', 'RelaisDocumentTextReader'))' != ''">
     <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
+  <!-- The portable test hosts include the Windows PDF writer via Core/*.cs.
+       They do not inherit the application's Windows Forms reference. -->
+  <ItemGroup Condition="'@(Compile->WithMetadataValue('Filename', 'RelaisFilePdf'))' != '' and '$(UseWindowsForms)' != 'true'">
+    <PackageReference Include="System.Drawing.Common" Version="10.0.13" />
+  </ItemGroup>
   <!-- Browser test hosts already embedding the native export adapter also
        exercise collection preparation. Pure Core hosts need no browser asset. -->
   <ItemGroup Condition="'@(EmbeddedResource->WithMetadataValue('Filename', 'native-export'))' != ''">

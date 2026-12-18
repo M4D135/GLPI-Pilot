@@ -157,6 +157,19 @@ internal static class RelaisHarnessText
             + string.Join(" ", positions.Select(i => $"({(char)('A' + i - 1)})"))
             + ". N’utilise ni référence chiffrée, ni numéro de ticket, ni autre repère.";
 
+    // Keep the text, addresses and unsupported values out of the diagnostic and
+    // the correction prompt. Use the same gate before retry and before display.
+    internal static string DraftStop(string text, int unknownValues)
+    {
+        if (text.Length < 3) return RelaisHarnessStop.Empty;
+        if (text.Length > 6000) return RelaisHarnessStop.Incomplete;
+        if (Regex.IsMatch(text, @"\[\d+\]", Options)) return RelaisHarnessStop.Invented;
+        if (Regex.IsMatch(text, @"https?://|\bwww\.|\S+@\S+", Options | RegexOptions.NonBacktracking))
+            return RelaisHarnessStop.Contact;
+        if (Regex.IsMatch(text, @"<[^>]+>", Options)) return RelaisHarnessStop.Markup;
+        return unknownValues > 0 ? RelaisHarnessStop.UnsupportedValue : "";
+    }
+
     private static readonly Regex DraftMarker = new(
         @"(?:(?<square>\[)|\()\s*(?<ref>[A-Z])(?:\s*(?:[,;/]|et)\s*(?<ref>[A-Z]))*\s*(?(square)\]|\))", RegexOptions.CultureInvariant);
     private static readonly Regex UnsupportedMarker = new(

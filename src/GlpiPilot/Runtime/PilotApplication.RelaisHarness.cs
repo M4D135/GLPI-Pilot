@@ -338,15 +338,24 @@ public sealed partial class PilotApplication
                     run.Observed.Checked.Count > 0 && run.Observed.FirstPages.Keys
                         .Where(q => q.Text.Equals(focus.Diagnostic, StringComparison.OrdinalIgnoreCase))
                         .Select(q => q.Description).Distinct().Count() == 2;
-                if (matching || checkedSymptom)
+                // A product name without a symptom cannot identify which of
+                // several incidents applies. Ask for the distinction directly
+                // after looking up that product, without inventing a diagnosis.
+                var productOnly = focus.Anchored && !focus.HasSymptom && run.Observed.Checked.Count > 0 &&
+                    run.Observed.FirstPages.Count > 0 && Regex.IsMatch(DashboardService.Normalize(turn.Question),
+                        @"^(?:(?:un |une |j ai un |on a un )?(?:probleme|incident|souci|panne|bug)(?: avec| sur| de)? )?(?:l )?(?:application|logiciel|appli|portail|outil|progiciel) [a-z0-9]+$");
+                if (matching || checkedSymptom || productOnly)
                 {
                     turn.Stage("Vérification des extraits avant rédaction par OpenCode");
-                    turn.Trace("harness", matching
+                    turn.Trace("harness", productOnly
+                        ? "Application retrouvée. OpenCode va préciser le symptôme avec vous."
+                        : matching
                         ? "Préparation de la synthèse à partir des résolutions et du symptôme signalé."
                         : "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
                     ReportRelaisComponent("opencode", "working", "Préparation de la synthèse à partir des lectures GLPI.", tools.Calls);
                     var evidence = await QuoteRelaisReadingsAsync(searched, readings, ct);
                     run.PreparedIncident = true;
+                    run.NeedsSymptom = productOnly;
                     return evidence;
                 }
             }
