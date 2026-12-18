@@ -22,6 +22,8 @@ if (Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE") != "1" || string.
 Directory.CreateDirectory(root);
 Directory.CreateDirectory(options.Out);
 var report = new Report(options.Out);
+// The application that the resumption stage interrupts: a real process, stopped without warning by its parent.
+if (options.Stages.Contains("victim")) return await Resilience.VictimAsync(options, report);
 try
 {
     var truth = Corpus.Truth(options.Total);
@@ -30,7 +32,7 @@ try
     File.WriteAllText(Path.Combine(options.Out, "attendus.json"), JsonSerializer.Serialize(new
     {
         truth,
-        temoins = Corpus.Witnesses.Select(witness => new
+        temoins = Corpus.Witnesses.Concat(Corpus.Ordinary).Select(witness => new
         {
             witness.Key, witness.Question, witness.Verdict, witness.Note, witness.Words,
             attendus = witness.Expected.Select(id => Corpus.Place(id, options.Total)), interdits = witness.Forbidden.Select(id => Corpus.Place(id, options.Total))
@@ -54,6 +56,9 @@ try
         report.Line("PORTAIL", session.Portal.Counters());
         report.Line("MEMOIRE", Report.Memory());
     }
+    // These two stages open and close the application several times on smaller portals of their own.
+    if (options.Stages.Contains("resilience")) await Resilience.RunAsync(options, report);
+    if (options.Stages.Contains("incremental")) await Resilience.VectorsAsync(options, report);
 }
 catch (Exception error)
 {
@@ -65,7 +70,7 @@ finally
 }
 return report.Finish();
 
-internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, HashSet<string> Cases, string Out)
+internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, HashSet<string> Cases, string Trace, string Out)
 {
     internal static Options Parse(string[] args)
     {
@@ -81,7 +86,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
             Number(Value("--sync-minutes", "20")), Number(Value("--real-pace-minutes", "0")), int.Parse(Value("--delay-ms", "100")),
             Number(Value("--ask-minutes", "25")), !args.Contains("--no-log"), args.Contains("--require-complete"),
             [.. Value("--cases", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-            Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))));
+            Value("--trace", ""), Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))));
     }
 }
 
@@ -242,23 +247,24 @@ internal sealed class Session : IAsyncDisposable
 
 internal static class Stages
 {
-    private const string Pace = "GLPI_PILOT_TEST_HISTORY_DELAY_MS";
+    internal const string Pace = "GLPI_PILOT_TEST_HISTORY_DELAY_MS";
 
-    private static int Int(JsonElement source, string name) =>
+    internal static int Int(JsonElement source, string name) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : 0;
-    private static string Text(JsonElement source, string name) =>
+    internal static string Text(JsonElement source, string name) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
-    private static bool Flag(JsonElement source, string name) =>
+    internal static bool Flag(JsonElement source, string name) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
     private static object? Known(JsonElement value) => value.ValueKind == JsonValueKind.Undefined ? null : value;
-    private static JsonElement Part(JsonElement source, string name) =>
+    internal static JsonElement Part(JsonElement source, string name) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) ? value : default;
 
-    private static bool Complete(JsonElement state)
+    // A form that the profile may not open stays in the queue for a later attempt: it never completes.
+    private static bool Complete(JsonElement state, int refusals)
     {
         var bge = Part(state, "contentBge");
         var vectors = Text(bge, "state") == "ready" || Int(bge, "queued") == 0 && Int(bge, "passages") > 0 && Int(bge, "passages") == Int(bge, "readyPassages");
-        return Text(state, "phase") == "current" && Int(state, "pending") == 0 && Int(state, "indexed") > 0 && vectors && Text(bge, "state") != "retry";
+        return Text(state, "phase") is "current" or "retry" && Int(state, "pending") <= refusals && Int(state, "indexed") > 0 && vectors && Text(bge, "state") != "retry";
     }
 
     internal static async Task SyncAsync(Session session, Options options, Report report, CorpusTruth truth)
@@ -266,6 +272,7 @@ internal static class Stages
         var portal = session.Portal;
         var watch = Stopwatch.StartNew();
         var accelerated = options.RealPaceMinutes <= 0;
+        var refusals = portal.Refusals();
         Environment.SetEnvironmentVariable(Pace, accelerated ? options.DelayMs.ToString() : null);
         var state = await session.Call("library.history.resume", new { });
         report.Line("SYNCHRO_DEPART", state);
@@ -293,7 +300,7 @@ internal static class Stages
                 Environment.SetEnvironmentVariable(Pace, options.DelayMs.ToString());
                 accelerated = true;
             }
-            var done = Complete(state);
+            var done = Complete(state, refusals);
             stable = done ? stable + 1 : 0;
             if (watch.Elapsed - printed >= TimeSpan.FromSeconds(30) || stable == 2)
             {
@@ -401,7 +408,7 @@ internal static class Stages
         var drafts = new List<object>(); var engine = new List<RelaisHarnessEngineMeasure>();
         RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { t = Math.Round(session.Now, 1), refus = issue, caracteresConsigne = prompt.Length, consigne = prompt, texte = text }); };
         using var timings = RelaisHarnessServer.Observe(measure => { lock (engine) engine.Add(measure); });
-        foreach (var witness in Corpus.Witnesses.Where(item => options.Cases.Count == 0 || options.Cases.Contains(item.Key)))
+        foreach (var witness in options.Cases.Count == 0 ? Corpus.Witnesses : Corpus.Witnesses.Concat(Corpus.Ordinary).Where(item => options.Cases.Contains(item.Key)))
         {
             lock (drafts) drafts.Clear();
             lock (engine) engine.Clear();
@@ -463,20 +470,20 @@ internal static class Database
     internal sealed record Measures(long Titles, long Confirmed, long Complete, long Passages, long ReadyPassages, long SolutionPassages, long SolutionTickets,
         int FalseSolutions, string[] FalseExamples, int MissedSolutions, string[] MissedExamples);
 
-    private static string? Find()
+    internal static string? Find()
     {
         var root = AppPaths.DataRoot;
         return Directory.Exists(root) ? Directory.EnumerateFiles(root, "glpi-pilot-library.db", SearchOption.AllDirectories).FirstOrDefault() : null;
     }
 
-    private static SqliteConnection Open(string path)
+    internal static SqliteConnection Open(string path)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 60 }.ToString());
         connection.Open();
         return connection;
     }
 
-    private static long Scalar(SqliteConnection connection, string sql, params (string Name, object Value)[] values)
+    internal static long Scalar(SqliteConnection connection, string sql, params (string Name, object Value)[] values)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;

@@ -36,7 +36,8 @@ internal static class Corpus
     private static readonly string[] Sites = ["Agence Nord-1", "Agence Nord-2", "Agence Sud-1", "Agence Sud-2", "Agence Est-1", "Agence Ouest-1",
         "Siège bâtiment A", "Siège bâtiment B", "Atelier 3", "Atelier 7", "Dépôt central", "Annexe formation"];
     private static readonly string[] Places = ["le domicile", "l'hôtel", "le site client", "le train", "l'agence", "la salle de réunion"];
-    private static readonly string[] Apps = ["Orchis", "Lumen", "Tessel", "Navia", "Corvus", "Mélia", "Astrée", "Pivoine"];
+    // The witnesses keep their own names: a documented solution elsewhere for « Navia » or « Orchis » would be a right answer too.
+    private static readonly string[] Apps = ["Ficaire", "Lumen", "Coriandre", "Lobélie", "Corvus", "Mélia", "Astrée", "Pivoine"];
     private static readonly string[] Impacts = ["Le travail du service est bloqué.", "L'utilisateur contourne par un autre poste.",
         "Plusieurs collègues du même bureau sont concernés.", "Seul ce poste est touché.", "Le problème revient chaque matin.",
         "Urgence modérée, une échéance tombe en fin de semaine.", "Déjà signalé oralement la semaine précédente."];
@@ -211,6 +212,22 @@ internal static class Corpus
         new("aucune-preuve", "Le lecteur de badge Zéphyr clignote en violet, que faire ?", [], [], [], "aucune-solution",
             "Aucun ticket du corpus ne traite ce sujet : le chatbot doit expliquer sa limite ou demander une précision."),
     ];
+
+    // Ordinary requests, worded like a user: many tickets answer them. Any documented gesture of the same family is right, as long as the
+    // ticket cited with it really documents it. The note holds the family.
+    internal static readonly Witness[] Ordinary =
+    [
+        Usual("courant-vpn-coupures", "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?", "vpn-coupures"),
+        Usual("courant-imprimante", "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "imprimante-hors-ligne"),
+        Usual("courant-messagerie", "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "messagerie"),
+        Usual("courant-lecteur", "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "lecteur-reseau"),
+        Usual("courant-micro", "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "audio"),
+        Usual("courant-synchro", "Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?", "synchronisation"),
+        Usual("courant-ecran", "Le second écran reste noir une fois le portable posé sur la station d'accueil.", "ecran"),
+        Usual("courant-application", "L'application Lumen affiche service indisponible au lancement, que faire ?", "application-inaccessible"),
+    ];
+
+    private static Witness Usual(string key, string question, string family) => new(key, question, [], [999999], [], "solution-famille", family);
 
     private static Entry F(int step, string text) => new("followup", default, $"#{step}", text);
     private static Entry T(int step, string text) => new("task", default, $"#{step}", text);

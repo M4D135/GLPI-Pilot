@@ -22,6 +22,14 @@
     {
       "nom": "limites",
       "cas": "acces-refuse,aucune-preuve"
+    },
+    {
+      "nom": "courant-1",
+      "cas": "courant-vpn-coupures,courant-imprimante,courant-messagerie,courant-lecteur"
+    },
+    {
+      "nom": "courant-2",
+      "cas": "courant-micro,courant-synchro,courant-ecran,courant-application"
     }
   ]
 }

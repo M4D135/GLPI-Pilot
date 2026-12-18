@@ -23,6 +23,7 @@ internal sealed class Portal
     private readonly string[] _folded;
     private readonly byte[] _status;
     private readonly long[] _modified;
+    private readonly bool[] _denied;
     private string[]? _descriptions;
     private readonly ConcurrentDictionary<int, Ticket> _changed = new();
     private readonly ConcurrentDictionary<int, byte> _removed = new();
@@ -32,6 +33,12 @@ internal sealed class Portal
     internal long ListRequests, SyncPages, DeltaPages, SubsetQueries, Searches, Forms, Refused, Other, Faults;
     internal int Total => _total + Volatile.Read(ref _extra) - _removed.Count;
     internal bool Offline { get; set; }
+    // What each request asks for, in the order the application sends them: the offset of a page or the ticket of a form.
+    internal Action<string, int>? Observed { get; set; }
+    // A server failure that lasts until the scenario ends it.
+    internal Func<Uri, bool>? Broken { get; set; }
+    // Time a real server takes to build one page of 1,000 rows.
+    internal int ListDelayMs { get; set; }
     internal object Counters() => new
     {
         listes = Interlocked.Read(ref ListRequests), pagesInventaire = Interlocked.Read(ref SyncPages), pagesModifications = Interlocked.Read(ref DeltaPages),
@@ -43,14 +50,18 @@ internal sealed class Portal
     {
         _total = total; _log = log;
         _titles = new string[total + 1]; _folded = new string[total + 1];
-        _status = new byte[total + 1]; _modified = new long[total + 1];
+        _status = new byte[total + 1]; _modified = new long[total + 1]; _denied = new bool[total + 1];
         Parallel.For(1, total + 1, id =>
         {
             var ticket = Corpus.Make(id, total);
             _titles[id] = ticket.Title; _folded[id] = Fold(ticket.Title); _status[id] = (byte)ticket.Status;
-            _modified[id] = ticket.Modified.Ticks;
+            _modified[id] = ticket.Modified.Ticks; _denied[id] = ticket.Denied;
         });
     }
+
+    // What a complete and exact inventory must hold now, and how many of these forms the profile may not open.
+    internal HashSet<int> Ids() => [.. Enumerable.Range(1, _total + Volatile.Read(ref _extra)).Where(id => !_removed.ContainsKey(id))];
+    internal int Refusals() => Enumerable.Range(1, _total).Count(id => _denied[id] && !_removed.ContainsKey(id));
 
     internal Ticket? Get(int id)
     {
@@ -76,6 +87,8 @@ internal sealed class Portal
     }
 
     internal void Remove(int id) => _removed[id] = 0;
+    // A ticket taken back from the bin shifts every later row by one.
+    internal void Restore(int id) => _removed.TryRemove(id, out _);
     // One-shot server faults: the function returns an HTTP status for the request it wants to break.
     internal void Fault(Func<Uri, int?> fault) => _faults.Enqueue(fault);
 
@@ -109,7 +122,20 @@ internal sealed class Portal
     {
         var request = route.Request;
         var uri = new Uri(request.Url);
-        if (uri.Host != "glpi-fictif.example" || Offline) { Interlocked.Increment(ref Other); await route.AbortAsync(); return; }
+        if (uri.Host != "glpi-fictif.example" || Offline)
+        {
+            Interlocked.Increment(ref Other);
+            if (Offline) Observed?.Invoke("coupure", 0);
+            await route.AbortAsync();
+            return;
+        }
+        if (Broken is { } broken && broken(uri))
+        {
+            Interlocked.Increment(ref Faults);
+            Observed?.Invoke("panne", 0);
+            await route.FulfillAsync(new() { Status = 500, ContentType = "text/html; charset=utf-8", Body = "<html><body>Erreur simulée.</body></html>" });
+            return;
+        }
         foreach (var fault in _faults)
         {
             if (fault(uri) is not { } status) continue;
@@ -125,6 +151,7 @@ internal sealed class Portal
         if (path == "/glpi/front/ticket.php" && request.Method == "GET")
         {
             Interlocked.Increment(ref ListRequests);
+            if (ListDelayMs > 0) await Task.Delay(ListDelayMs);
             await route.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = ListPage(uri) });
         }
         else if (path == "/glpi/front/ticket.form.php" && request.Method == "GET")
@@ -134,10 +161,12 @@ internal sealed class Portal
             if (ticket is null || ticket.Denied)
             {
                 Interlocked.Increment(ref Refused);
+                Observed?.Invoke("refus", id);
                 await route.FulfillAsync(new() { Status = 403, ContentType = "text/html; charset=utf-8", Body = "<html><body>" + Header + "<div class='center error'>Accès refusé</div></body></html>" });
                 return;
             }
             Interlocked.Increment(ref Forms);
+            Observed?.Invoke("fiche", id);
             await route.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = FormPage(ticket) });
         }
         else if (path == "/glpi/ajax/search.php" && request.Method == "POST")
@@ -197,10 +226,10 @@ internal sealed class Portal
         if (criteria.Count == 0) criteria.Add(new("12", "equals", "notold", ""));
         var start = int.TryParse(query["start"], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
 
-        if (criteria.All(item => item.Field == "2")) Interlocked.Increment(ref SubsetQueries);
-        else if (criteria[0] is { Field: "12", Value: "all" } && criteria.Count == 1) Interlocked.Increment(ref SyncPages);
-        else if (criteria.Any(item => item.Field == "19")) Interlocked.Increment(ref DeltaPages);
-        else if (criteria.Any(item => item.Field is "1" or "21")) Interlocked.Increment(ref Searches);
+        if (criteria.All(item => item.Field == "2")) { Interlocked.Increment(ref SubsetQueries); Observed?.Invoke("identifiants", criteria.Count); }
+        else if (criteria[0] is { Field: "12", Value: "all" } && criteria.Count == 1) { Interlocked.Increment(ref SyncPages); Observed?.Invoke("inventaire", start); }
+        else if (criteria.Any(item => item.Field == "19")) { Interlocked.Increment(ref DeltaPages); Observed?.Invoke("modifications", start); }
+        else if (criteria.Any(item => item.Field is "1" or "21")) { Interlocked.Increment(ref Searches); Observed?.Invoke("recherche", start); }
 
         var page = new List<int>(Math.Min(PageSize, 64));
         var count = 0;

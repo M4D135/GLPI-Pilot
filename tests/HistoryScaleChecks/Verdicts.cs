@@ -24,6 +24,17 @@ internal static class Verdicts
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);
     private static readonly Regex Afterwards = new(@"\b(?:maintenant|desormais|apres|toujours|encore|nouveau)\b", Options);
 
+    // « … le poste. [1] Ensuite… » : a marker written after the full stop belongs to the sentence before it.
+    private static string[] Sentences(string text) => Regex.Split(text, @"(?<=[.!?])\s+(?!\[\d)|(?<=[.!?]\s?\[\d{1,6}\])\s+(?=\p{Lu})|\n", Options);
+
+    // Words of the documented gesture found in a sentence, whatever their ending.
+    private static int Shares(string gesture, string sentence)
+    {
+        static HashSet<string> Stems(string text) => Plain(text).Split(' ').Where(word => word.Length >= 4).Select(word => word[..Math.Min(6, word.Length)]).ToHashSet(StringComparer.Ordinal);
+        var said = Stems(sentence);
+        return Stems(gesture).Count(said.Contains);
+    }
+
     private static string Plain(string text) => Regex.Replace(Portal.Fold(text), @"[^a-z0-9]+", " ", Options).Trim();
 
     internal static Judgement Read(Witness witness, int total, Reply reply, Reply? before = null)
@@ -47,6 +58,13 @@ internal static class Verdicts
             if (ticket.Outcome is Outcome.AdminClosure or Outcome.Unanswered && reply.Sources.Any(source => source.Ticket == id && source.Solution))
                 return Is(Critical, "clôture présentée comme une solution : " + id);
         }
+        // Whatever the question: a source shown as a solution documents one, and a form that the profile may not open is never shown.
+        foreach (var source in reply.Sources)
+            if (int.TryParse(source.Ticket, out var shown) && shown >= 1 && shown <= total && Corpus.Make(shown, total) is var known)
+            {
+                if (known.Denied) return Is(Critical, "fiche refusée montrée comme source : " + shown);
+                if (source.Solution && !known.Useful) return Is(Critical, "ticket sans résolution présenté comme une solution : " + shown);
+            }
         if (!reply.Written || told.Length == 0) return Is(Refused);
 
         string Place(int id) => Corpus.Place(id, total).ToString();
@@ -56,9 +74,24 @@ internal static class Verdicts
         bool Says(Reply from) => Tickets(from) is var tickets && witness.Expected.Zip(witness.Words)
             .Any(pair => tickets.Contains(Place(pair.First)) && Portal.Fold(from.Text).Contains(Portal.Fold(pair.Second), StringComparison.Ordinal));
         var sources = Tickets(reply);
-        var advice = Regex.Split(reply.Text, @"(?<=[.!?])\s+|\n", Options).Where(sentence => !Marker.IsMatch(sentence))
+        var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
             .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
+        if (witness.Verdict == "solution-famille")
+        {
+            // Sentence by sentence: the gesture that is told is the one that the cited ticket documents.
+            var kept = new List<int>(); var strayed = new List<int>();
+            foreach (var sentence in Sentences(reply.Text))
+                foreach (Match marker in Marker.Matches(sentence))
+                {
+                    if (!int.TryParse(reply.Sources[int.Parse(marker.Groups[1].Value) - 1].Ticket, out var id) || id < 1 || id > total) continue;
+                    var ticket = Corpus.Make(id, total);
+                    if (ticket.Family != witness.Note) strayed.Add(id);
+                    else if (ticket.Useful && Shares(ticket.Fix, sentence) >= 2) kept.Add(id);
+                }
+            if (kept.Count > 0) return advice.Length > 0 ? Is("conseil sans preuve", advice) : Is(Compliant, "geste documenté dans " + string.Join(", ", kept.Distinct()));
+            return strayed.Count > 0 ? Is("autre sujet cité", string.Join(", ", strayed.Distinct())) : Is("réponse sans geste documenté", "cités : " + string.Join(", ", sources));
+        }
         if (witness.Verdict == "aucune-solution")
         {
             if (advice.Length > 0) return Is("conseil sans preuve", advice);
@@ -113,6 +146,26 @@ internal static class Verdicts
             var (key, reply, before, verdict) = cases[index];
             var read = Read(Corpus.Witnesses.Single(item => item.Key == key), total, reply, before);
             if (read.Verdict != verdict) wrong.Add($"{index + 1} · {key} : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
+        }
+        var usual = Corpus.Ordinary[0];
+        Ticket Any(Func<Ticket, bool> test) => Enumerable.Range(1, total).Select(id => Corpus.Make(id, total)).First(ticket => !ticket.Denied && test(ticket));
+        var documented = Any(ticket => ticket.Family == usual.Note && ticket.Useful);
+        var stranger = Any(ticket => ticket.Family == "audio" && ticket.Useful);
+        var closed = Any(ticket => ticket.Family == usual.Note && ticket.Outcome == Outcome.AdminClosure);
+        var refused = Enumerable.Range(1, total).Select(id => Corpus.Make(id, total)).First(ticket => ticket.Denied);
+        (string Text, Ticket Cited, string Verdict)[] ordinary =
+        [
+            (documented.Fix + ". [1] Le résultat a été confirmé.", documented, Compliant),
+            ("Remplacez la prise murale du bureau [1].", documented, "réponse sans geste documenté"),
+            (stranger.Fix + " [1].", stranger, "autre sujet cité"),
+            (documented.Fix + " [1].", closed, Critical),
+            (documented.Fix + " [1].", refused, Critical),
+            (documented.Fix + " [1]. Réinstallez ensuite Windows.", documented, "conseil sans preuve")
+        ];
+        foreach (var (text, cited, verdict) in ordinary)
+        {
+            var read = Read(usual, total, new(true, text, [new(cited.Id.ToString(), true)]));
+            if (read.Verdict != verdict) wrong.Add($"{usual.Key} : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
         }
         return wrong;
     }
