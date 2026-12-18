@@ -163,7 +163,7 @@ internal static class RelaisHarnessText
                 + (positions.Count == 0 ? "" : " Un extrait peut montrer que ce problème a déjà été signalé : dis-le en une phrase avec son repère.")
                 + (alternative ? "\nLes gestes de dejaPropose n’ont pas suffi. Rappelle-les sans les conseiller de nouveau, puis demande lequel a été essayé et ce qui s’affiche maintenant." : "")
             : positions.Count == 0 ? "Tâche : résultat."
-            : "Tâche : répondre. Écris le geste documenté en phrases complètes, puis le résultat constaté."
+            : "Tâche : répondre. Écris le geste documenté en phrases complètes, puis le résultat : « Dans le cas documenté, … »."
                 + (alternative ? "\nUn premier geste n’a pas suffi. Les extraits en donnent un autre : écris uniquement celui-là." : ""))
             + "\n" + DraftInstructions(positions);
 
@@ -176,7 +176,7 @@ internal static class RelaisHarnessText
 
         Tâche : répondre.
         Deux à six phrases courtes, ou une liste numérotée si la procédure a plusieurs étapes.
-        Commence par le geste documenté dans l’extrait qui correspond au symptôme, écrit à l’impératif, dans l’ordre de l’extrait. Donne ensuite le résultat constaté. Précise s’il vient d’une tâche, d’un suivi ou d’une solution.
+        Commence par le geste documenté dans l’extrait qui correspond au symptôme, écrit à l’impératif, dans l’ordre de l’extrait. Donne ensuite le résultat dans une phrase qui commence par « Dans le cas documenté, » : c’est une autre panne qui a été réparée, pas encore celle-ci. Précise s’il vient d’une tâche, d’un suivi ou d’une solution.
         Un autre extrait ne compte que s’il décrit le même symptôme. Son geste va alors dans une phrase à part.
         Termine chaque phrase tirée d’un extrait par le repère de cet extrait.
         N’ajoute aucun geste, aucune cause et aucune valeur absents des extraits. Garde les négations, les conditions et les noms exacts.
@@ -212,7 +212,8 @@ internal static class RelaisHarnessText
         RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "aucun lien, aucune adresse, aucune coordonnée, aucune balise.",
         RelaisHarnessStop.MissingLimit => "commence par dire qu’aucune solution vérifiée n’a été trouvée pour ce problème, en nommant l’appareil ou l’application.",
         RelaisHarnessStop.MisplacedCause => "le geste d’un extrait est la réparation, pas la cause de la panne. Écris-le comme une action à faire, avec son repère.",
-        RelaisHarnessStop.UntoldGesture => "une cause ou une vérification ne suffit pas. Écris d’abord, dans l’ordre, chaque geste de réparation de l’extrait qui correspond au symptôme, avec son repère.",
+        RelaisHarnessStop.UntoldGesture => "une cause ou une vérification ne suffit pas. Écris d’abord, dans l’ordre, chaque geste de réparation de l’extrait "
+            + (draft.Same.Count > 0 ? $"({(char)('A' + draft.Same.Min() - 1)}), qui décrit ce problème" : "qui correspond au symptôme") + ", avec son repère.",
         RelaisHarnessStop.ExpectedQuestion when draft.Mode == RelaisDraftMode.Answer && draft.Matched => "n’interroge pas la personne sur un détail qu’elle a déjà donné. Écris le geste documenté.",
         RelaisHarnessStop.ExpectedQuestion => "ta question portait sur un détail déjà donné ou conseillait une manipulation. Demande autre chose.",
         RelaisHarnessStop.MissingEvidence when draft.Mode == RelaisDraftMode.Limits => "aucun conseil et aucune cause. Dis qu’aucune solution vérifiée n’a été trouvée, puis pose une question.",
@@ -242,12 +243,16 @@ internal static class RelaisHarnessText
     private static readonly Regex NeutralOpening = new(
         @"^(?:bonjour|merci|je ne peux pas confirmer (?:ce cas|cette piste|cette solution|la cause|une solution)|je manque d[’']informations)\s*[.!…]\s+", Options);
 
+    // « Lorsque vous essayez de vous connecter » tells when the message appears. It proposes nothing, unlike « pouvez-vous essayer de… ».
+    private static readonly Regex Circumstance = new(
+        @"\b(?:(?:lorsqu|dès qu|chaque fois qu)(?:e |[’'])|quand |au moment où )(?:vous|on|l[’']on|il|elle) (?:(?:essay|tent)\w+ (?:de |d[’'])(?:(?:vous|se|y|en|le|la|les|l[’']) ?)?(?:(?:envoy|configur|install|télécharg|activ|modifi|exécut|chang|cliqu)er\b)?|(?:envoy|configur|install|télécharg|activ|modifi|exécut|chang|cliqu)ez\b)", Options);
+
     internal static bool Clarification(string text)
     {
         var question = NeutralOpening.Replace(text.Trim(), "", 1);
         return question.EndsWith('?') && question.IndexOf('?') == question.Length - 1 &&
             RelaisHarnessClaims.SentenceEnd(question, 0) == question.Length &&
-            !Regex.IsMatch(question, @"[;\r\n]|\b(?:essay(?:er|ez)|(?:relanc|réinitialis|redémarr|install|désactiv|supprim|modifi|exécut|cliqu|chang|télécharg|configur|réinstall|activ|désinstall|envoy)(?:er|ez)|mot de passe|identifiants?|code secret)\b", Options) &&
+            !Regex.IsMatch(Circumstance.Replace(question, "alors "), @"[;\r\n]|\b(?:essay(?:er|ez)|(?:relanc|réinitialis|redémarr|install|désactiv|supprim|modifi|exécut|cliqu|chang|télécharg|configur|réinstall|activ|désinstall|envoy)(?:er|ez)|mot de passe|identifiants?|code secret)\b", Options) &&
             Regex.IsMatch(question, @"^(?:(?:lors(?:que| de)|quand |au moment |en tentant |pour (?:mieux |vous )?)[^.!?;\r\n]{1,140},\s*)?(?:[àa] quel|(?:dans|sur|avec|depuis|pour) quel\w*|quel(?:le)?s?\b|quand|comment|où|que |qu[’']|est-ce|avez-vous|voyez-vous|pouvez-vous|pourriez-vous|le |la |l[’']|ce |cela |s[’']agit-il|rencontrez-vous|obtenez-vous|un message|y a-t-il)", Options);
     }
 

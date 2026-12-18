@@ -198,6 +198,15 @@ internal static class RelaisHarnessChecks
             !RelaisHarnessText.Clarification("Pourriez-vous installer le nouveau client ?") &&
             RelaisHarnessText.Clarification("Lors de la connexion au VPN, quel message apparaît ?") &&
             RelaisHarnessText.Clarification("Bonjour ! Quel message voyez-vous ?"), "question autonome et sans manipulation");
+        // When the message appears is part of the question. What the person is asked to do is not.
+        foreach (var (asked, accepted) in new[]
+        {
+            ("Quel message d'erreur exact apparaît lorsque vous essayez de vous connecter au VPN ?", true), ("Quel message d’erreur exact affiche le portail quand vous tentez de l’ouvrir ?", true),
+            ("Lorsque vous cliquez sur l’icône, quel message s’affiche ?", true), ("Pouvez-vous essayer de vous reconnecter ?", false), ("Que se passe-t-il si vous essayez un autre navigateur ?", false),
+            ("Que se passe-t-il quand vous essayez de redémarrer le poste ?", false), ("Que se passe-t-il quand vous désactivez le filtrage ?", false),
+            ("Quel message apparaît lorsque vous essayez de vous connecter avec vos identifiants ?", false)
+        })
+            Require(RelaisHarnessText.Clarification(asked) == accepted, "question de précision : " + asked);
         using var bench = new Bench(root);
         using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
         var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };

@@ -540,14 +540,29 @@ public static class TicketLibraryRelaisAssistant
         var found = new List<RelaisTicketView>();
         // What did not work is left out with every ticket that records the same.
         var left = new HashSet<string>(StringComparer.Ordinal);
+        var told = new List<string>();
+        static string Remedy(RelaisSolutionRow solution) => string.Join('\n', solution.Parts.Select(part => part.Excerpt));
         var rejected = (talk.Recall?.Failed ?? Enumerable.Empty<string>()).Concat(talk.Tried).Where(RelaisAnswer.IsTicket).Distinct(StringComparer.Ordinal).ToList();
         if (rejected.Count > 0)
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, rejected, ct).ConfigureAwait(false))
-                left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
+                foreach (var solution in RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented))
+                {
+                    left.Add(RelaisClosures.Key(solution.Words));
+                    told.Add(Remedy(solution));
+                }
+        // « Redémarrage du spouleur sur le poste » records the same as « Spouleur d'impression relancé ».
+        var remedies = told.Count == 0 ? null : new RelaisDraftReview.Remedies(question + "\n" + previous, told);
+        var repeated = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool Repeats(RelaisSolutionRow solution)
+        {
+            if (remedies is null || !solution.Documented) return false;
+            if (!repeated.TryGetValue(solution.Citation.ChunkKey, out var held)) repeated[solution.Citation.ChunkKey] = held = remedies.Holds(Remedy(solution));
+            return held;
+        }
         var history = !publicOnly && !RelaisAdministrativeClosure.RequestsProcedure(question)
             ? RelaisAttribution.ReferencedIds(question) : [];
         bool Stays(RelaisSolutionRow solution) => (solution.Documented || solution.Citation.IsAdministrativeClosure)
-            && !left.Contains(RelaisClosures.Key(solution.Words));
+            && !left.Contains(RelaisClosures.Key(solution.Words)) && !Repeats(solution);
         var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)

@@ -25,6 +25,8 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     internal string Context { get; init; } = "";
     /// <summary>Whether one of the extracts reports the same device and the same symptom. Otherwise a limit or a question answers as well.</summary>
     internal bool Matched { get; init; } = true;
+    /// <summary>The extracts that report this very incident. The others are only close to it.</summary>
+    internal IReadOnlyCollection<int> Same { get; init; } = [];
     /// <summary>What the person was already told about this incident, when it was not enough.</summary>
     internal string Proposed { get; init; } = "";
     /// <summary>How an extract begins when it tells a repair that was verified.</summary>

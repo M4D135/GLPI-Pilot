@@ -8,7 +8,7 @@ namespace GlpiPilot.Core;
 /// the others stand without it: a second generation costs a minute on a laptop processor. A documented gesture is never cut short: what is
 /// wrong in it has to be written again. Nothing is added to the words of the model, except the letter of the only extract that holds them.
 /// The number of a list that has a single step goes too, the reason that a limit was not given, and a condition that nothing supports.</summary>
-internal static class RelaisDraftReview
+internal static partial class RelaisDraftReview
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant;
 
@@ -16,7 +16,8 @@ internal static class RelaisDraftReview
     internal sealed record Outcome(string Text, string Issue, int Dropped = 0, int Marked = 0, string Spare = "");
 
     // A gesture as a text tells it: its family, whether it is refused or failed, the words of its sentence, and where it is advised what follows it.
-    private sealed record Gesture(int Family, bool Refused, HashSet<string> Objects, string Target);
+    // Before and After are what its own clause says around its Word, At the place of that word: « suppression » belongs to two families.
+    private sealed record Gesture(int Family, bool Refused, HashSet<string> Objects, string Target, string Before, string Word, string After, int At);
 
     private sealed class Unit(string text, bool cell)
     {
@@ -159,7 +160,7 @@ internal static class RelaisDraftReview
         {
             // « Recréez le profil. L'envoi fonctionne de nouveau (A). »: the letter that closes the paragraph is the one of its gesture.
             marked += Complete(kept, given);
-            untold = strict && !last && draft.Matched && Untold(kept, given);
+            untold = strict && !last && draft.Matched && (Untold(kept, given) || Aside(kept, given));
             marked += Adopt(kept, given);
             if (strict && draft.Positions.Length > 0 && !kept.Any(u => Tells(u, given)))
             {
@@ -169,7 +170,7 @@ internal static class RelaisDraftReview
                 var honest = (last || !draft.Matched) && (topical && kept.Any(u => !u.Cell && (u.Limit || u.Asks && !draft.Matched))
                     || kept is [{ Asks: true }] && dropped == 0);
                 if (found == 0 && !honest) return new("", RelaisHarnessStop.MissingEvidence, dropped);
-                untold |= found > 0 && !last && draft.Matched && Untold(kept, given);
+                untold |= found > 0 && !last && draft.Matched && (Untold(kept, given) || Aside(kept, given));
             }
         }
         var text = Compose(lines, laid || marked + exchanged > 0 || kept.Any(u => u.Shortened), dropped, plain);
@@ -271,6 +272,13 @@ internal static class RelaisDraftReview
         unit.Issue = RelaisHarnessText.DraftStop(unit.Bare.PadRight(3), unknown.Count);
         if (unit.Wrong || !(strict || limits || draft.Positions.Length > 0)) return;
         if (unit.Cell && own.Count == 0) { unit.Issue = RelaisHarnessStop.MissingEvidence; return; }
+        // « Le paramètre « Écoute » »: between quotation marks, it is the name of something that the person would look for.
+        if (Label.Matches(unit.Bare).Select(label => Told(label.Groups["name"].Value))
+            .Any(name => name.Count(w => !given.Told.Contains(w) && !given.Recalled.Contains(w)) is > 0 and var made && made * 2 >= name.Length))
+        {
+            unit.Issue = RelaisHarnessStop.UnsupportedValue;
+            return;
+        }
 
         // « Vous avez activé l'accès au micro »: what a technician did for someone else is told as a gesture to do, not as what the person did.
         // « Vérifiez que la MTU n'est pas fixée à 1350 », when the repair set it to 1350, sends the person the opposite way.
@@ -376,6 +384,7 @@ internal static class RelaisDraftReview
         unit.Issue = RelaisHarnessStop.MissingEvidence;
     }
 
+    private static readonly Regex Label = new(@"[«“""]\s*(?<name>[^«»“”""\n]{2,80}?)\s*[»”""]", Options);
     private static List<int> Kinds(Match told) => Enumerable.Range(0, Families.Length).Where(i => Families[i].Held.IsMatch(told.Groups["what"].Value)).ToList();
     private static readonly Regex Deed = new(@"^(?:(?:donc|ainsi|puisque|comme) )?vous (?:avez|aviez) (?:(?:bien|deja|donc|aussi|ensuite|correctement) )*(?<what>\w+)", Options);
     private static readonly Regex Denied = new(@"\bne? (?:est|sont|soit|soient|etait|etaient|a ete|ont ete|reste|restent) (?:pas|plus) (?<what>\w+(?: \w+)?)", Options);
@@ -555,6 +564,15 @@ internal static class RelaisDraftReview
             return done.Count > 0 && RelaisDraftRequest.Documented(given.Draft.Evidence[position]) && !kept.Any(u => !u.Asks && !u.Recalled && !u.Tried
                 && (u.Marks.Contains(position) && Step.IsMatch(u.Folded) || (u.Marks.Count == 0 || u.Marks.Contains(position)) && done.Any(i => Families[i].Held.IsMatch(u.Folded))));
         });
+    }
+
+    // « Supprimez les messages archivés (B). », when (A) reports this very incident and how it was repaired: the repair of a ticket that is only
+    // close to it may follow, never stand alone.
+    private static bool Aside(List<Unit> kept, Given given)
+    {
+        var cited = kept.Where(u => !u.Limit && !u.Asks).SelectMany(u => u.Own).ToHashSet();
+        return cited.Count > 0 && !given.Draft.Same.Any(cited.Contains) && given.Draft.Same.Any(p => given.Done.TryGetValue(p, out var done)
+            && done.Any(g => !g.Refused) && RelaisDraftRequest.Documented(given.Draft.Evidence[p]));
     }
 
     // « Le symptôme est celui de l’extrait (A). Redémarrez le spouleur. »: the letter sits beside the gesture of the same paragraph, which the
@@ -800,7 +818,7 @@ internal static class RelaisDraftReview
         "rien changé change ticket tickets fiche fiches dossier demande incident précédent précédents cas similaire similaires comparable proche même autre symptôme symptômes problème panne "
         + "solution solutions résolution correction correctif documenté documentée documentées vérifié vérifiée geste gestes action étape étapes procédure résultat constaté observé confirmé confirmée "
         + "suivi suivis tâche tâches technicien utilisateur utilisatrice extrait extraits source sources indique rapporte décrit décrite mentionne selon d’après intervention historique "
-        + "possible possibilité piste seconde première deuxième ensuite puis enfin voici ici cette recherche relu relue relues consiste avoir été était étaient fait faire correctement convenablement normalement effectué effectuée réalisé réalisée permis permet "
+        + "possible possibilité piste seconde première deuxième ensuite puis enfin voici ici cette recherche relu relue relues consiste avoir être été était étaient fait faire correctement convenablement normalement effectué effectuée réalisé réalisée permis permet "
         + "ont avait avaient déjà proposé proposée proposés proposées essayé essayée tenté tentée succès effet application logiciel appli programme outil "
         // The words that only build a sentence: « veuillez recréer votre profil », « une fois cela appliqué ».
         + "veuillez pouvez pourriez peut peuvent doit doivent devez devrait faut faudra convient votre vos notre nos leur leurs lui on ils elles celui celle ceux celles cela ceci dont qu "
@@ -842,7 +860,7 @@ internal static class RelaisDraftReview
         Family(@"renouvel\w*", @"(?:renouvel|renew|prolong)\w*|nouveau certificat|certificat (?:\w+ ){0,3}?(?:refait|regener|reemis)\w*"),
         Family(@"(?:re)?associ(?:er|ez)|(?:re)?appair\w*|(?:re)?enrol\w*|jumel\w*", @"(?:re)?associ\w*|(?:re)?appair\w*|(?:re)?enrol\w*|jumel\w*"),
         Family(@"restaur(?:er|ez|ation)", @"(?:restaur|rollback|recuper)\w*|retour (?:arriere|a (?:l ancienne|la) version)"),
-        Family(@"repar(?:er|ez|ation|ations)", @"repar\w*"),
+        Family(@"repar(?:er|ez|ation|ations)", @"repar(?!t)\w*"),
         Family(@"execut(?:er|ez)", @"execut\w*|lanc\w*|commande\w*"),
         Family(@"deplac(?:er|ez)|copi(?:er|ez)|migr(?:er|ez|ation)", @"(?:deplac|copi|migr|transfer|bascul)\w*")
     ];
@@ -863,6 +881,9 @@ internal static class RelaisDraftReview
         @"\b(?:puis|ensuite|afin|pour|avant|apres|si|comme|lorsque|lorsqu|car|en \w+ant|et (?:de )?(?:verifi|control|redemand|confirm|test|essay)\w*)\b", Options);
     private static readonly Regex Linking = new(@"^(?: (?:ensuite|puis|alors|aussi|egalement|enfin|d abord))+\b", Options);
     private static readonly Regex Owned = new(@"\b(?:de|a|sur|dans|avec|depuis) (?:votre|vos|son|sa|ses|leurs?) (?:comptes?|sessions?|bureaux?)\b", Options);
+    // « Le câble doit être rebranché » tells what to do as much as « rebranchez le câble ».
+    private static readonly Regex Due = new(@"\b(?:doit|doivent|devra|devront|devrait|devraient) (?:(?:ensuite|donc|aussi|egalement|alors|d abord|bien|simplement|manuellement|correctement|completement) )*"
+        + @"etre (?:(?:ensuite|donc|aussi|egalement|alors|d abord|bien|simplement|manuellement|correctement|completement) )*(?:(?<verb>\w{3,}?)ee?s?|(?<update>mis(?:e|es)?)(?= a (?:\w+ )?jour))\b", Options);
     private static readonly Regex Ongoing = new(@"^(?:de|d|ni|ou|et|pas|plus|jamais)\b", Options);
     private static readonly Regex Forbidding = new(@"\b(?:faut|doit|doivent|devez|convient|recommande) (?:pas|plus|jamais)\b|\bne (?:pas|plus|jamais) \w+er $", Options);
     private static readonly Regex Refusing = new(
@@ -879,9 +900,12 @@ internal static class RelaisDraftReview
     private static List<Gesture> Gestures(string text, bool said, bool advice = false)
     {
         var found = new List<Gesture>();
+        var read = 0;
         foreach (var sentence in Split.Split(Full(text)))
         {
-            var clauses = Clause.Split(sentence).Select(part => DashboardService.Normalize(part)).Where(part => part.Length > 0).ToList();
+            read += 10000;
+            var clauses = Clause.Split(sentence).Select(part => DashboardService.Normalize(part)).Where(part => part.Length > 0)
+                .Select(part => said ? Due.Replace(part, Order) : part).ToList();
             var folded = string.Join(' ', clauses);
             var starts = new List<int>();
             foreach (var clause in clauses) starts.Add(starts.Count == 0 ? 0 : starts[^1] + clauses[starts.Count - 1].Length + 1);
@@ -910,13 +934,18 @@ internal static class RelaisDraftReview
                 var before = folded[(whole ? 0 : start)..match.Start];
                 var after = folded[match.End..next];
                 var close = starts.Where(s => s > match.Start).Select(s => s - 1).DefaultIfEmpty(folded.Length).First();
+                var own = after[..Math.Clamp(close - match.End, 0, after.Length)];
+                var opened = matches.Take(i).Where(m => m.End <= match.Start).Select(m => m.End).Append(start).Max();
                 var advised = match.Word.EndsWith("er", StringComparison.Ordinal) || match.Word.EndsWith("ez", StringComparison.Ordinal) || match.Word.StartsWith("mett", StringComparison.Ordinal);
                 found.Add(new(match.Family, Refusing.IsMatch(before) || Negated.IsMatch(before) && NotAfter.IsMatch(after) || Failure.IsMatch(after), objects,
-                    advised ? after[..Math.Clamp(close - match.End, 0, after.Length)] : ""));
+                    advised ? own : "", folded[opened..match.Start], match.Word, own, read + match.Start));
             }
         }
         return found;
     }
+
+    private static string Order(Match due) => due.Groups["update"].Success ? "mettre"
+        : due.Groups["verb"].Value is { Length: > 0 } verb && verb != "vid" && Families.Any(f => f.Said.IsMatch(verb + "er")) ? verb + "er" : due.Value;
 
     private static (bool Acts, bool Partly, bool Held) Supported(Unit unit, IReadOnlyCollection<Gesture> support)
     {

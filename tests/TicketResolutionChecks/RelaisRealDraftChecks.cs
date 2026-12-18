@@ -24,7 +24,8 @@ internal static class RelaisRealDraftChecks
             Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch]
         });
 
-        const string audience = "Tu assistes un technicien du service informatique. Décris le diagnostic, la procédure documentée et le contrôle de résolution. Distingue les faits corroborés des étapes à vérifier.";
+        // The line that the application sends for a technician.
+        var audience = RelaisHarnessText.DraftAudience("tech");
         const string question = "L’application LUMEN affiche l’erreur E742 à l’ouverture. Quelle correction a fonctionné dans le cas documenté ?";
         const string extrait = "Résolution dans l’historique · LUMEN affichait l’erreur E742 à l’ouverture. Le technicien a renommé le profil local. L’application s’ouvre de nouveau après le renommage du profil.";
         var request = RelaisDraftRequest.Create(question, audience,

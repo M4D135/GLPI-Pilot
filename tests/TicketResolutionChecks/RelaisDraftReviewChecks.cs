@@ -5,7 +5,7 @@ internal static class RelaisDraftReviewChecks
 {
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
-    private static RelaisDraftRequest Request(string question, string[] evidence, string[]? problems = null, bool limits = false, string proposed = "", bool matched = true, bool partial = true, string reason = "")
+    private static RelaisDraftRequest Request(string question, string[] evidence, string[]? problems = null, bool limits = false, string proposed = "", bool matched = true, bool partial = true, string reason = "", int[]? same = null)
     {
         var positions = Enumerable.Range(1, evidence.Length).ToArray();
         var symptoms = positions.Where(p => p <= (problems?.Length ?? 0)).ToDictionary(p => p, p => problems![p - 1]);
@@ -13,7 +13,7 @@ internal static class RelaisDraftReviewChecks
         {
             Mode = limits ? RelaisDraftMode.Limits : RelaisDraftMode.Answer, Question = question,
             Evidence = positions.ToDictionary(p => p, p => evidence[p - 1]), Problems = symptoms,
-            Context = string.Join('\n', symptoms.Values.Append(reason)), Proposed = proposed, Matched = matched, Partial = partial
+            Context = string.Join('\n', symptoms.Values.Append(reason)), Proposed = proposed, Matched = matched, Partial = partial, Same = same ?? []
         };
     }
 
@@ -53,6 +53,13 @@ internal static class RelaisDraftReviewChecks
         limits: true);
     private static readonly RelaisDraftRequest Dock = Request("Le second écran reste noir sur la station d'accueil, comment faire ?",
         ["Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Microphone = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?",
+        ["Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur."],
+        problems: ["Les correspondants n'entendent pas l'utilisateur en réunion.", "Les correspondants n'entendent pas l'utilisateur en réunion. Le problème revient chaque matin."]);
+    private static readonly RelaisDraftRequest Outbox = Request("Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?",
+        ["Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "Solution documentée · Cause : boîte aux lettres pleine. Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur."],
+        problems: ["Les messages envoyés restent bloqués dans la boîte d'envoi.", "Le client de messagerie redemande le mot de passe en boucle."],
+        same: [1]);
     private static readonly RelaisDraftRequest Greeting = Request("Bonjour",
         []);
     private static readonly RelaisDraftRequest Blocked = Request("Le VPN reste bloqué, que faire ?",
@@ -533,6 +540,29 @@ internal static class RelaisDraftReviewChecks
         ("compte déverrouillé dans l’annuaire", Locked, true, false,
             "Déverrouillez le compte Active Directory de l'utilisateur (A).",
             null, ""),
+        // « Écoute » was read in no ticket: the person would look for a setting that nobody named.
+        ("paramètre qu’aucune fiche ne nomme", Microphone, true, false,
+            "Vérifiez que le paramètre « Micro » est bien activé dans les paramètres de confidentialité (A). Ensuite, vérifiez que le paramètre « Écoute » est bien activé dans les paramètres de confidentialité (B).",
+            "Vérifiez que le paramètre « Micro » est bien activé dans les paramètres de confidentialité (A).", ""),
+        ("nom inventé dans le geste documenté", Microphone, true, false,
+            "Activez l'accès au micro depuis l'onglet « Périphériques avancés » des paramètres de confidentialité (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("nom déjà donné à la personne", Retry, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour l'erreur VX-4471 du VPN. Les gestes déjà proposés étaient la suppression du profil « Accès-Nomade » et son réimport. Que s'affiche-t-il maintenant ?",
+            null, ""),
+        // The bench really read it: the mailbox of another incident was told to be emptied, the profile of this one was not told.
+        ("réparation d’une fiche seulement proche", Outbox, true, false,
+            "Veuillez supprimer les messages archivés de plus de deux ans dans la boîte aux lettres. (B) L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("réparation d’une fiche proche, seconde rédaction", Outbox, true, true,
+            "Veuillez supprimer les messages archivés de plus de deux ans dans la boîte aux lettres. (B) L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+            null, ""),
+        ("même incident d’abord, fiche proche ensuite", Outbox, true, false,
+            "Recréez le profil de messagerie (A). Si la boîte aux lettres est pleine, supprimez les messages archivés de plus de deux ans (B).",
+            null, ""),
+        ("résultat dit comme celui d’un cas documenté", Outbox, true, false,
+            "Recréez le profil de messagerie (A). Dans le cas documenté, l'envoi fonctionne de nouveau, confirmé par l'utilisateur (A).",
+            null, ""),
     ];
 
     internal static Task Run()
@@ -611,6 +641,33 @@ internal static class RelaisDraftReviewChecks
             "une intervention du ticket se raconte, sans jamais être attribuée à l’assistant");
         Require(RelaisHarnessText.Unverified("Le copieur du 2e étage est de nouveau disponible.", "copieur").Count == 0 &&
             RelaisHarnessText.Unverified("Attendez 45 minutes.", "Attendre 20 minutes.").Count == 1, "un étage n’est pas une valeur technique");
+        Require(RelaisHarnessText.Correction(RelaisHarnessStop.UntoldGesture, Outbox).Contains("l’extrait (A), qui décrit ce problème", StringComparison.Ordinal)
+            && RelaisHarnessText.Correction(RelaisHarnessStop.UntoldGesture, Vpn).Contains("l’extrait qui correspond au symptôme", StringComparison.Ordinal), "la remarque nomme l’extrait du même incident");
+        // After « ça n'a pas suffi », the same gesture told in other words is no other solution. One more step or another object is.
+        const string printing = "L'imprimante apparaît hors ligne", tunnel = "Le VPN se coupe toutes les dix minutes", blank = "L'application Lumen affiche une page blanche";
+        foreach (var (asked, told, remedy, held) in new[]
+        {
+            (printing, "Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "Spouleur relancé, OK.", true),
+            (printing, "Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi.", "Le câble de l'imprimante a été rebranché sur la prise murale, l'imprimante répond.", true),
+            (printing, "Le câble de l'imprimante doit être rebranché sur la prise murale.", "Rebranchement du câble de l'imprimante sur la prise murale.", true),
+            (printing, "Redémarrage du spouleur", "Arrêt du spouleur, purge du dossier de file d'attente puis redémarrage du spouleur", false),
+            (printing, "Redémarrage du spouleur", "Redémarrage du poste", false),
+            (printing, "Redémarrage de l'imprimante", "Redémarrage du spouleur d'impression", false),
+            (printing, "Redémarrage du spouleur", "Même correctif que le ticket #42", false),
+            (tunnel, "MTU fixée à 1350", "MTU réduite à 1350 sur l'interface du VPN", true),
+            (tunnel, "MTU fixée à 1350", "MTU fixée à 1200", false),
+            (tunnel, "Mise à jour du pilote de la carte réseau", "Pilote réseau mis à jour depuis le site du constructeur", true),
+            (tunnel, "Mise à jour du pilote de la carte réseau", "Réinstallation du pilote de la carte réseau", false),
+            (blank, "Suppression du cache et des cookies du navigateur pour le site de l'application", "Vidage du cache du navigateur", true),
+            (blank, "Vidage du cache du navigateur", "Suppression du cache et des cookies du navigateur pour le site de l'application", false),
+            (blank, "Recréation du profil local de l'application", "Profil recréé.", true),
+            (blank, "Recréation du profil local de l'application", "Recréation du profil de messagerie", false)
+        })
+            Require(new RelaisDraftReview.Remedies(asked, [told]).Holds(remedy) == held, "remède " + (held ? "déjà donné" : "différent") + " : " + told + " → " + remedy);
+        var given = new RelaisDraftReview.Remedies(printing);
+        var once = given.Copy();
+        Require(once.Adds("Redémarrage du spouleur") && !once.Adds("Spouleur relancé, OK.") && once.Adds("Redémarrage du poste") && !given.Holds("Redémarrage du spouleur"),
+            "deux fiches du même geste ne font qu’une piste, sans changer ce qui a été dit");
         foreach (var issue in new[] { RelaisHarnessStop.ActionClaim, RelaisHarnessStop.Invented, RelaisHarnessStop.UnsupportedValue, RelaisHarnessStop.Contact, RelaisHarnessStop.Markup,
             RelaisHarnessStop.MissingLimit, RelaisHarnessStop.ExpectedQuestion, RelaisHarnessStop.MissingEvidence, RelaisHarnessStop.MisplacedCause, RelaisHarnessStop.UntoldGesture, RelaisHarnessStop.Empty })
             Require(RelaisHarnessText.Correction(issue, answer).StartsWith(RelaisHarnessText.CorrectionMark, StringComparison.Ordinal) &&

@@ -96,6 +96,12 @@ public sealed partial class PilotApplication
             .Select(text => RelaisVectors.Flat(text)).Where(text => text.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         turn.ExcludedRemedies = tried;
+        // « Redémarrage du spouleur sur le poste » of another ticket is what « redémarrez le spouleur d'impression » already told.
+        static string Remedy(RelaisAgentCitation source) => source.Context is { Anchor.Length: > 0 } context ? context.Anchor : source.Text;
+        var remedies = new RelaisDraftReview.Remedies(turn.Request, chat.Citations.Where(c => c.VerifiedSolution && c.TicketId.Length > 0 &&
+                thread.Said.Contains(RelaisTicketKey(c.TicketId, c.Url)))
+            .Concat(chat.Cited.Where(p => !OpenCodeControlsChat || thread.Said.Contains(p.Key)).Select(p => p.Source)).Select(source => Remedy(source)).Distinct());
+        turn.ToldRemedies = remedies;
         turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Question, ct);
         var found = await SearchRelaisPiecesAsync(turn, ct, liveFirst: true);
         ct.ThrowIfCancellationRequested();
@@ -103,9 +109,9 @@ public sealed partial class PilotApplication
         if (FindRelaisConversation(chat.Id) != chat || SessionLocked || !ReferenceEquals(chat.Thread, thread))
             throw new RelaisScopeChangedException("Le contexte de la conversation a changé pendant la relance.");
 
-        // A second ticket may simply copy the same procedure verbatim.
+        // A second ticket may simply copy the same procedure, verbatim or in other words.
         var alternatives = found.Where(p => p.Source.VerifiedSolution && p.Source.TicketId.Length > 0 &&
-            !thread.Said.Contains(p.Key) && tried.Add(RelaisVectors.Flat(p.Source.Text))).ToList();
+            !thread.Said.Contains(p.Key) && tried.Add(RelaisVectors.Flat(p.Source.Text)) && remedies.Adds(Remedy(p.Source))).ToList();
         var result = alternatives.Count == 0 ? null
             : await WriteRelaisAsync(turn, alternatives, advise: false, ct, searched: true);
         if (result is null)

@@ -100,6 +100,8 @@ public sealed partial class PilotApplication
             }
             answer["draftIssue"] = reason;
             answer[field] = "";
+            // Nothing was written from them after all: the passages stand as they are.
+            foreach (var step in Items(answer["steps"]).Where(s => Read(s, "label") == RelaisAnswer.Gathered)) step["label"] = RelaisAnswer.Quoted;
             ReportRelaisComponent("opencode", "fallback", reason, prior.Calls);
         }
         Check();
@@ -125,7 +127,8 @@ public sealed partial class PilotApplication
         JsonObject? SourceAt(int position) => points.Length == 0 ? sources.ElementAtOrDefault(position - 1)
             : points.ElementAtOrDefault(position - 1) is { } point ? sources.FirstOrDefault(x => Read(x, "key") == Read(point, "sourceKey")) : null;
         var titles = new Dictionary<int, string>();
-        bool documented = false, matched = false;
+        bool documented = false;
+        var same = new HashSet<int>();
         var passages = new List<(int Position, string Text, string Problem)>();
         for (int i = 0; i < Math.Min(8, points.Length > 0 ? points.Length : sources.Length); i++)
         {
@@ -174,12 +177,13 @@ public sealed partial class PilotApplication
             {
                 documented = true;
                 var reported = titles[i + 1] + "\n" + Read(source?["context"], "problem") + "\n" + problemContext;
-                matched |= fit.DiagnosticTerm.Length > 0 ? fit.MatchesDiagnostic(reported + "\n" + excerpt, confirmation)
-                    : named.ExactIncident(reported + "\n" + excerpt) || named.SameReport(reported);
+                if (fit.DiagnosticTerm.Length > 0 ? fit.MatchesDiagnostic(reported + "\n" + excerpt, confirmation)
+                    : named.ExactIncident(reported + "\n" + excerpt) || named.SameReport(reported)) same.Add(i + 1);
             }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
         }
+        var matched = same.Count > 0;
         var ordered = passages.ToArray();
         if (ordered.Length > 0 && run.Rank.View.State == "skipped")
             ordered = await RankRelaisCandidatesAsync(RelaisAgentTalk(), question, ordered, x => x.Text, ct);
@@ -213,7 +217,7 @@ public sealed partial class PilotApplication
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
             unanswered || RelaisTurnFacts.Current is { Incomplete: true } || answer["searchIncomplete"]?.GetValue<bool>() == true,
             limits, !followUp ? "" : live ? chat!.Proposed : run.Proposed, titles,
-            unanswered ? "GLPI n’a renvoyé aucune lecture" : "toutes les fiches proches n’ont pas été relues") with { Matched = matched };
+            unanswered ? "GLPI n’a renvoyé aucune lecture" : "toutes les fiches proches n’ont pas été relues") with { Matched = matched, Same = same };
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
