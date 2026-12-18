@@ -195,6 +195,8 @@ internal static class RelaisHarnessChecks
             RelaisHarnessText.NumberDraft("Délai (source Z).", [], true) is null, "repères exacts fournis, même après reclassement");
         Require(!RelaisHarnessText.Clarification("La cause est certaine. Quel message voyez-vous ?") &&
             !RelaisHarnessText.Clarification("Pouvez-vous désactiver le filtrage ?") &&
+            !RelaisHarnessText.Clarification("Pourriez-vous installer le nouveau client ?") &&
+            RelaisHarnessText.Clarification("Lors de la connexion au VPN, quel message apparaît ?") &&
             RelaisHarnessText.Clarification("Bonjour ! Quel message voyez-vous ?"), "question autonome et sans manipulation");
         using var bench = new Bench(root);
         using var turn = new RelaisTurnFacts("balanced") { Interactive = true };

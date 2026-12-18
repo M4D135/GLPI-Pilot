@@ -706,6 +706,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         claimed = false;
                         active = clock.Elapsed;
                         var retry = tools.ClarificationOnly ? RelaisHarnessText.FinalInstructions([], true)
+                            + "\nRéécris uniquement cette question. Commence directement par le mot Quel ou À. Termine par ?"
                             : correction + " Réécris la réponse complète et concise sans appel d’outil. "
                             + allowed + " Vérifie chaque affirmation dans son extrait. Retire celles sans appui au lieu de changer leur référence. "
                             + "Sans référence utile, réponds uniquement par une question de clarification sans proposer de manipulation.";

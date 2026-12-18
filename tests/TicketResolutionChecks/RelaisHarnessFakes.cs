@@ -94,7 +94,7 @@ internal static class RelaisHarnessFakes
                         else if (draftPrompts.Remove(current, out var draft) &&
                             (text.Contains("(A)", StringComparison.Ordinal) ||
                              draft.Contains("[[redaction-sans-source]]", StringComparison.Ordinal) &&
-                             text == RelaisHarnessText.FinalInstructions([], true)))
+                             text.StartsWith(RelaisHarnessText.FinalInstructions([], true), StringComparison.Ordinal)))
                             text = draft.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         _ = Task.Run(() => PromptAsync(id, current, text, prompts[current].Token));
                         break;
