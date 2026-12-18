@@ -1456,6 +1456,11 @@ export async function renderRelais(ctx) {
     onDelete: id => { if (chat.id === id) newConversation(); },
     onRename: value => { if (chat.id === value.id) { chat.title = value.title; const title = chat.thread.querySelector('.assistant-history-title'); if (title) title.textContent = value.title; } }
   });
+  let preparedAt = 0;
+  function prepareModel() {
+    preparedAt = Date.now();
+    void Promise.resolve(api.call('relais.warm', { ...assistantEngines(), ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  }
   root.classList.add('assistant-layout');
   const historyPanel = el('details', { class: 'assistant-history-panel' }, el('summary', { text: 'Mes conversations' }), history.node);
   root.append(el('div', { class: 'assistant-workspace' }, historyPanel, page));
@@ -1469,6 +1474,8 @@ export async function renderRelais(ctx) {
     event.preventDefault(); if (!chat.pending) submit();
   });
   input.addEventListener('input', () => {
+    // The engine stops when it is left alone for five minutes: it is prepared again while the question is being written.
+    if (!chat.pending && Date.now() - preparedAt > 4 * 60 * 1000) prepareModel();
     invalidatePreview();
     if (hint.classList.contains('is-warning')) { hint.classList.remove('is-warning'); paintHint(); }
     fit();
@@ -1813,7 +1820,7 @@ export async function renderRelais(ctx) {
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
   if (!user) { void refreshComponents(); void journal.load(); }
-  void Promise.resolve(api.call('relais.warm', { ...assistantEngines(), ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  prepareModel();
   return leave;
 }
 

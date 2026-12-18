@@ -278,6 +278,22 @@ internal static class RelaisHarnessChecks
         // What is only looked at is written again with the gesture. When it is not, the first text, which was right, stands.
         await Is(Documented("redaction-sans-geste"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
         await Is(Documented("redaction-verification"), "Vérifiez d’abord le profil LUMEN et le service Passerelle (A).", 1);
+
+        // Read ahead without any tool, the instructions are those of this writing: the question that follows starts nothing.
+        using var ahead = new Bench(Path.Combine(root, "avance"));
+        Require(!ahead.Harness.Keep([]), "rien n’est lu avant le démarrage");
+        await ahead.Harness.WarmAsync([], default);
+        Require(ahead.Harness.Keep([]) && !ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([], "autre.gguf"), "les consignes de la rédaction sont lues d’avance, pour ce modèle");
+        var (folder, request) = (ahead.Folders.Single(), Documented("redaction-relue"));
+        using (new RelaisTurnFacts("balanced") { Interactive = true })
+        {
+            var draft = await ahead.Harness.AskAsync(request.Prompt, request.Known,
+                new RelaisHarnessFakes.Tools { DraftPositions = request.Positions, RequireEvidence = true, Draft = request }, ahead.Stages.Add, null, default);
+            Require(draft.Answered && ahead.Engines.Length == 1 && ahead.Folders.Single() == folder && !ahead.Stages.Contains(RelaisHarness.Preparing),
+                "la rédaction reprend ce qui a été préparé : " + draft);
+        }
+        await ahead.Harness.WarmAsync(RelaisToolbox.Names, default);
+        Require(ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([]) && ahead.Engines.Length == 1, "le même moteur lit ensuite les consignes avec outils");
     }
 
     internal static async Task UserAsync(string root)

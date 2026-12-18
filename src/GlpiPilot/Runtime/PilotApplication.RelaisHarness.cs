@@ -241,16 +241,22 @@ public sealed partial class PilotApplication
 
     private readonly SemaphoreSlim _relaisWarmGate = new(1, 1);
 
-    /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
-    private void WarmRelaisHarness(string modelId)
+    /// <summary>Starts it ahead of a supported question, or while the application looks for what the model will read. No error: the question
+    /// itself says what fails. A technician is answered without any tool, from what the application found: those instructions are the ones
+    /// that are read ahead, unless the question is about to be given to the model with its tools.</summary>
+    private void WarmRelaisHarness(string modelId, bool tools = false, CancellationToken ct = default)
     {
         if (RelaisSleeping || RelaisDocumentsPreparing || OpenCodeControlsChat &&
             (!KbzaReadyForUse() || !RelaisMeaningInstalled || RelaisRankingIssue() is not null ||
              _relaisExecution.Value is not null && RelaisModelBarrier() is not null)) return;
-        var background = RelaisBackgroundToken;
-        var names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : RelaisToolbox.Names;
+        IReadOnlyList<string> names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : tools || !OpenCodeControlsChat ? RelaisToolbox.Names : [];
+        lock (_relaisHarnessGate) if (_relaisHarness?.Keep(names, RelaisTestHarness is null ? RelaisHarnessWeights(modelId) : null) == true) return;
+        // A question that is stopped stops what it had started to prepare.
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(RelaisBackgroundToken, ct);
+        var background = linked.Token;
         _ = Task.Run(async () =>
         {
+            using var ended = linked;
             try
             {
                 if (!await _relaisWarmGate.WaitAsync(0, background).ConfigureAwait(false)) return;
@@ -317,6 +323,9 @@ public sealed partial class PilotApplication
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
             turn.Stage("Recherche des précédents et vérification des solutions dans GLPI");
+            // The model loads and reads its instructions while GLPI answers.
+            WarmRelaisHarness(modelId, tools: turn.User || _relaisExecution.Value is not { AlternativeRequested: false } || turn.Question.Length > 300 ||
+                RelaisSecondRequest.IsMatch(DashboardService.Normalize(turn.Question)), ct);
             var first = await tools.RunAsync(RelaisTools.Search,
                 JsonSerializer.SerializeToElement(new { question = RelaisVectors.Cut(turn.Question, 300) }), _ => { }, ct);
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);

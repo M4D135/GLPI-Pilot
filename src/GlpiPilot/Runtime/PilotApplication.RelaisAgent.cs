@@ -562,6 +562,7 @@ public sealed partial class PilotApplication
                         Thread = chat.Thread, Quotes = true, Documents = null, Sheets = [], Conversations = null
                     };
                     var incident = RetryQuestion(chat);
+                    if (modelReady) WarmRelaisHarness(componentModel, ct: ct);
                     return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage)
                         { Unread = unread }, subject, ct);
                 }

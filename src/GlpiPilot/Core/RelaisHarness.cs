@@ -142,6 +142,15 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     internal bool Running => component is { Child.Alive: true } || engine is { Alive: true };
     /// <summary>The next question goes on from what was read. A generation of the usual path takes the engine back and leaves the component.</summary>
     internal bool Warm => component is { Child.Alive: true } && engine is { Alive: true };
+    /// <summary>Whether this model has already read the instructions that go with these tools. Another question is coming: what runs then
+    /// stays on for as long as after an answer.</summary>
+    internal bool Keep(IReadOnlyList<string> names, string? weights = null)
+    {
+        if (component is not { Read: true } current || engine is not { Alive: true } running || weights is not null && running.Weights != weights ||
+            !running.SameSettings(running.Weights) || !current.Serves(string.Join(',', names), running.Port)) return false;
+        Volatile.Write(ref lastUse, Environment.TickCount64);
+        return true;
+    }
     internal Action<RelaisHarnessTrace>? Trace { get; init; }
     /// <summary>The checks over invented tickets read a draft with the reason of its refusal ("" when kept). The application never
     /// sets it: neither its journal nor its messages hold a rejected draft.</summary>
@@ -170,6 +179,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         internal bool Serves(string tools, int enginePort) => child.Alive && !acp.Closed.IsCompleted && names == tools && port == enginePort && policy == (RelaisChatPolicy.Current?.Fingerprint ?? "");
         /// <summary>The updates of the session being followed, in the order they came.</summary>
         internal Action<string, JsonElement>? Updated { get; set; }
+        /// <summary>The model has written a first word from these instructions: it keeps what it read of them.</summary>
+        internal bool Read { get; set; }
         public void Dispose()
         {
             hub.Dispose();
@@ -250,6 +261,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 stop = RelaisHarnessStop.Component;
                 stage(Thinking);
                 var result = await TurnAsync(current, prompt, known, tools, stage, written, started, limits.ForQuestion(reasoning), clock, ct).ConfigureAwait(false);
+                current.Read |= result.Answered || result.FirstWordMs > 0;
                 result = Note(result);
                 Report("question.stop", clock, result.Calls, stop: result.Stop, characters: result.Text.Length);
                 return result with { TotalMs = clock.Elapsed.TotalMilliseconds };
@@ -342,6 +354,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     if (RelaisAcpClient.Text(result, "stopReason") != "end_turn") { Report("warm.failed", clock, stop: RelaisHarnessStop.Refused); return; }
                 }
                 if (first.Task.IsCompletedSuccessfully) awaitingFirstQwen4Prompt = false;
+                current.Read = true;
                 Report(first.Task.IsCompleted ? "warm.first" : "warm.complete", clock);
             }
             finally { if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent(); }

@@ -60,7 +60,7 @@ public sealed partial class PilotApplication
         using var again = orchestrated ? RelaisDeepAgain(componentModel, ct) : null;
         if (orchestrated && RelaisHarnessReady(componentModel))
         {
-            if (await FindRelaisLibraryEvidenceAsync(fixture ?? TicketLibrary, installation, args, talk, progress, ct).ConfigureAwait(false) is { } evidence)
+            if (await FindRelaisLibraryEvidenceAsync(fixture ?? TicketLibrary, installation, args, componentModel, talk, progress, ct).ConfigureAwait(false) is { } evidence)
             {
                 if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
                 return Told(evidence, "");
@@ -89,7 +89,7 @@ public sealed partial class PilotApplication
     // A reported breakdown is looked for in the kept tickets before the model writes anything. Left to choose, it could conclude that no
     // solution exists without having searched, and it wrote a whole answer only to have it written again from the same passages. « Ça n’a
     // pas suffi » searches the first problem again, without what was proposed. Null leaves the message to the model and its tools.
-    private async Task<RelaisLocalAnswer?> FindRelaisLibraryEvidenceAsync(TicketLibraryStore store, string installation, JsonElement args, RelaisTalk talk,
+    private async Task<RelaisLocalAnswer?> FindRelaisLibraryEvidenceAsync(TicketLibraryStore store, string installation, JsonElement args, string modelId, RelaisTalk talk,
         Action<string>? progress, CancellationToken ct)
     {
         if (!OpenCodeControlsChat || installation.Length == 0 || _relaisExecution.Value is not { } run || args.TryGetProperty("branchRefs", out _)) return null;
@@ -103,6 +103,7 @@ public sealed partial class PilotApplication
         if (tried is not null) talk = talk with { Thread = null, Tried = tried.Said };
         // A refinement that names no device keeps the subject of the questions before it.
         var previous = tried is not null || RelaisMessage.Distinctive(asked).Any(t => t.Subject) ? "" : Text(args, "previous", 600);
+        WarmRelaisHarness(modelId, ct: ct);
         progress?.Invoke(tried is null ? "Recherche dans les fiches conservées sur ce poste" : "Recherche d’une autre solution dans les fiches conservées sur ce poste");
         var found = await TicketLibraryRelaisAssistant.AskAsync(store, installation, asked, previous, ct, broad: true, progress: progress, talk: talk).ConfigureAwait(false);
         if (found.Mode is not ("sources" or "undocumented" or "empty" or "incidents")) return null;

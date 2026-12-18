@@ -208,6 +208,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await noStarterQuestions();
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
     assert.deepEqual(await last('relais.warm'), { useModel: true, memory: true, rerank: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
+    // Left alone, the engine stops. Writing a question prepares it again, once and before it is sent.
+    const prepared = async () => (await ops('relais.warm')).length, opened = await prepared();
+    await input.fill('B');
+    assert.equal(await prepared(), opened);
+    await page.evaluate(() => { const now = H.now = Date.now; Date.now = () => now.call(Date) + 5 * 60 * 1000; });
+    await input.fill('Bo'); await input.fill('Bon');
+    assert.equal(await prepared(), opened + 1);
+    await page.evaluate(() => { Date.now = H.now; }); await input.fill('');
     // Conversation and memory remain available locally without tickets or a GLPI session.
     assert.equal(await page.locator('.assistant-state').innerText(), 'Conversation et mémoire de ce poste');
     assert.equal(await input.isEnabled(), true);
