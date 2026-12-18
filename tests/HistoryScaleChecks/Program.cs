@@ -63,7 +63,7 @@ finally
 }
 return report.Finish();
 
-internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, string Out)
+internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, HashSet<string> Cases, string Out)
 {
     internal static Options Parse(string[] args)
     {
@@ -78,6 +78,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
         return new(total, [.. Value("--stages", "corpus").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
             Number(Value("--sync-minutes", "20")), Number(Value("--real-pace-minutes", "0")), int.Parse(Value("--delay-ms", "100")),
             Number(Value("--ask-minutes", "25")), !args.Contains("--no-log"), args.Contains("--require-complete"),
+            [.. Value("--cases", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
             Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))));
     }
 }
@@ -381,8 +382,15 @@ internal static class Stages
 
         var conversation = "";
         var cases = new List<object>();
-        foreach (var witness in Corpus.Witnesses)
+        // The application keeps no draft in its journal. On fictional tickets, the bench reads each of them
+        // with the reason of its refusal, and the engine's own token counts.
+        var drafts = new List<object>(); var engine = new List<RelaisHarnessEngineMeasure>();
+        RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { t = Math.Round(session.Now, 1), refus = issue, caracteresConsigne = prompt.Length, consigne = prompt, texte = text }); };
+        using var timings = RelaisHarnessServer.Observe(measure => { lock (engine) engine.Add(measure); });
+        foreach (var witness in Corpus.Witnesses.Where(item => options.Cases.Count == 0 || options.Cases.Contains(item.Key)))
         {
+            lock (drafts) drafts.Clear();
+            lock (engine) engine.Clear();
             var expected = witness.Expected.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
             var forbidden = witness.Forbidden.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
             var follow = witness.Key == "vpn-relance";
@@ -399,6 +407,9 @@ internal static class Stages
             catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
             var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
             var events = session.TakeEvents(since);
+            object[] written0; RelaisHarnessEngineMeasure[] measured;
+            lock (drafts) written0 = [.. drafts];
+            lock (engine) measured = [.. engine.Where(item => item.Phase is RelaisHarnessEnginePhase.Prompt or RelaisHarnessEnginePhase.Generate)];
             if (!follow) conversation = Text(answer, "conversationId");
 
             var text = Text(answer, "answer");
@@ -427,15 +438,18 @@ internal static class Stages
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
                 consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),
-                etapes = events.Count, memoire = Report.Memory()
+                moteur = measured.Select(item => new { phase = item.Phase == RelaisHarnessEnginePhase.Prompt ? "lecture" : "ecriture", jetons = item.Tokens, secondes = Math.Round(item.Milliseconds / 1000, 1), jetonsParSeconde = Math.Round(item.TokensPerSecond, 1) }),
+                brouillons = written0.Length, etapes = events.Count, memoire = Report.Memory()
             };
             cases.Add(summary);
             report.Line("CAS_CHAT", summary);
-            report.Save($"chat-{witness.Key}.json", new { summary, reponse = Known(answer), evenements = events });
+            report.Save($"chat-{witness.Key}.json", new { summary, brouillons = written0, reponse = Known(answer), evenements = events });
+            foreach (var draft in written0) report.Line("BROUILLON", draft);
             report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", !critical && failure.Length == 0,
                 failure.Length > 0 ? failure : $"repères inconnus {unknown.Length}, interdits {wrongSolution.Length + leaked.Length}");
             report.Check($"Chat · {witness.Key} : {witness.Verdict}", verdict == "conforme", $"{verdict} en {seconds} s ; sources {string.Join(",", cited)} ; rejet « {issue} »");
         }
+        RelaisHarness.DraftChecked = null;
         report.Save("chat.json", cases);
     }
 }

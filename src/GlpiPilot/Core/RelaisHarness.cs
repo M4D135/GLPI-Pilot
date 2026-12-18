@@ -140,6 +140,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     /// <summary>The next question goes on from what was read. A generation of the usual path takes the engine back and leaves the component.</summary>
     internal bool Warm => component is { Child.Alive: true } && engine is { Alive: true };
     internal Action<RelaisHarnessTrace>? Trace { get; init; }
+    /// <summary>The checks over invented tickets read a draft with the reason of its refusal ("" when kept). The application never
+    /// sets it: neither its journal nor its messages hold a rejected draft.</summary>
+    internal static Action<string, string, string>? DraftChecked { get; set; }
 
     private void Report(string phase, Stopwatch clock, int calls = 0, string tool = "", string stop = "", int characters = 0)
     {
@@ -673,6 +676,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         else if ((correcting || tools.RequireEvidence) && draft == answered && !RelaisHarnessText.Clarification(answered))
                             issue = RelaisHarnessStop.MissingEvidence;
                     }
+                    if (DraftChecked is { } observed) observed(issue, prompt, raw);
                     if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,

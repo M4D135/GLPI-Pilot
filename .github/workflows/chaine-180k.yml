@@ -14,8 +14,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Lire le plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      groupes: ${{ steps.plan.outputs.groupes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: echo "groupes=$(jq -c '.groupes' tests/HistoryScaleChecks/plan.json)" >> "$GITHUB_OUTPUT"
   chaine:
-    name: Faux GLPI, synchro, BGE, KBZA, OpenCode et modèle local · Windows
+    name: Chaîne réelle · ${{ matrix.groupe.nom }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        groupe: ${{ fromJSON(needs.plan.outputs.groupes) }}
     runs-on: windows-2025
     timeout-minutes: 330
     defaults:
@@ -59,6 +76,7 @@ jobs:
           "PLAN_DELAY=$($plan.delayMs)" >> $env:GITHUB_ENV
           "PLAN_ASK=$($plan.askMinutes)" >> $env:GITHUB_ENV
           "PLAN_PACK=$($plan.pack)" >> $env:GITHUB_ENV
+          "PLAN_CASES=${{ matrix.groupe.cas }}" >> $env:GITHUB_ENV
       - name: Compiler l'hôte de test
         run: |
           dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
@@ -113,7 +131,7 @@ jobs:
       - name: Synchroniser, vectoriser, chercher et interroger le chat
         run: |
           New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
-          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --cases "$env:PLAN_CASES" --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
       - name: Relever les journaux de l'application et retirer les poids
         if: always()
@@ -131,5 +149,5 @@ jobs:
         if: always()
         uses: ./.github/actions/retain-evidence
         with:
-          name: chaine-180k-${{ github.run_id }}-${{ github.run_attempt }}
+          name: chaine-180k-${{ matrix.groupe.nom }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/chaine-180k/

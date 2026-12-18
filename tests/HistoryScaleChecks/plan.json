@@ -1,9 +1,27 @@
 {
   "total": 4000,
   "stages": "corpus,sync,search,chat",
-  "syncMinutes": 12,
+  "syncMinutes": 5,
   "realPaceMinutes": 0,
   "delayMs": 100,
   "askMinutes": 25,
-  "pack": true
+  "pack": true,
+  "groupes": [
+    {
+      "nom": "vpn",
+      "cas": "vpn-suivi-ancien,vpn-relance"
+    },
+    {
+      "nom": "application",
+      "cas": "application-page-blanche,cloture-sans-reponse"
+    },
+    {
+      "nom": "impression",
+      "cas": "impression-tache-ancienne,fausse-reference"
+    },
+    {
+      "nom": "limites",
+      "cas": "acces-refuse,aucune-preuve"
+    }
+  ]
 }
