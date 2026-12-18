@@ -82,6 +82,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
 
     // ----- Offline: tickets kept on this workstation -----
     const ALONE = 'Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :';
+    // Same live fixtures and assertions as the full suite, without any preceding preference or model changes.
+    if (process.argv.includes('--draft-only')) {
+      await page.evaluate(setupLive, [ALONE, true]);
+      await page.evaluate(() => H.mount(H.live));
+      await input.waitFor();
+      await noStarterQuestions();
+      await checkDrafts();
+      assert.deepEqual(errors, []);
+      console.log('PASS Assistant · observations vérifiées après échec de synthèse, droits, confidentialité et brouillon GLPI.');
+      return;
+    }
     const SHEET_ALONE = 'Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :';
     // The application keeps a double sign with the word before it in what it says itself.
     const spaced = text => text.replace(/ (?=[:;?!])/g, '\u00a0');
@@ -191,7 +202,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.mount(H.offline));
     await noStarterQuestions();
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
-    assert.deepEqual(await last('relais.warm'), { useModel: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
+    assert.deepEqual(await last('relais.warm'), { useModel: true, memory: true, rerank: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
     // Conversation and memory remain available locally without tickets or a GLPI session.
     assert.equal(await page.locator('.assistant-state').innerText(), 'Conversation et mémoire de ce poste');
     assert.equal(await input.isEnabled(), true);
@@ -1045,8 +1056,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await downloads.getByText('Utilisé', { exact: true }).count(), 1);
 
     // ----- GLPI in real time, technician -----
-    await page.evaluate(([ALONE]) => {
-      let live = false, token = 0;
+    function setupLive([ALONE, initiallyConnected]) {
+      let live = initiallyConnected, token = 0;
       const talk = (kind, answer, label) => ({ conversationId: 'conv', answer, talk: kind, steps: [{ tool: 'talk', label }], sources: [], stopReason: 'conversation', hasMore: false });
       // What the model writes from what it read in GLPI: [n] names the n-th point, a ticket or a sheet of the application.
       const written = { conversationId: 'conv', mode: 'written', mark: '', hasMore: false, stopReason: '', observedAt: '2026-03-02T09:30:00Z', unverified: ['Réglages > Bac'],
@@ -1073,15 +1084,20 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Lecture native de la liste' });
           if (args.question === 'attente') return H.hold(signal);
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
-          if (args.question === 'Synthèse refusée' || args.question === 'Périmètre non vérifié' || args.question.startsWith('Problème de VPN')) {
+          if (args.question === 'Observations seules' || args.question === 'Synthèse refusée' || args.question === 'Périmètre non vérifié' || args.question.startsWith('Problème de VPN')) {
             const excerpt = (key, ticketId, event, extra = {}) => ({ key, ticketId, label: 'Sujet nominatif ' + ticketId,
               verifiedSolution: true, text: 'Intervention ' + ticketId + ' · contact@exemple.test',
               context: { event, author: 'Auteur fictif', problem: 'Constat confidentiel' }, ...extra });
+            const similar = [{ key: 'S6', ticket: { id: '49' }, title: 'Sujet nominatif 49', passages: [{ section: 'Description du ticket', texte: 'Observation confidentielle' }] }];
+            if (args.question === 'Observations seules') return { conversationId: 'refus', draftIssue: 'Référence non vérifiable.', readingsVerified: true,
+              consultation: { searches: 7, read: 9, closedRead: 6, activeRead: 3, closedWithSolution: 1, administrativeClosures: 3 }, similar };
             return { conversationId: 'refus', draftIssue: 'Synthèse impossible à vérifier.', readingsVerified: args.question === 'Synthèse refusée',
               consultation: { searches: 1, read: 4, closedRead: 4, activeRead: 0, contentCompared: 220, contentCandidates: 6, contentTextCandidates: 4, contentOverlap: 3 },
               sources: [excerpt('S1', '45', 'Suivi'), excerpt('S2', '45', 'Tâche'), excerpt('S3', '46', 'Tâche'),
                 excerpt('S4', '47', 'Solution', { administrativeClosure: true }), excerpt('S5', '48', 'Solution', { verifiedSolution: false })],
-              points: ['S1', 'S2', 'S3', 'S4', 'S5'].map(sourceKey => ({ sourceKey })) };
+              similar: [...similar, { key: 'S7', ticket: { id: '45' }, title: 'Doublon' },
+                { key: 'S4', ticket: { id: '47' }, title: 'Même clôture, sans indicateur' }],
+              points: ['S1', 'S2', 'S3', 'S4'].map(sourceKey => ({ sourceKey })) };
           }
           if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
           if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
@@ -1116,7 +1132,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'workplace.actions.invalidate' || op === 'relais.agent.open' || op === 'workplace.ticket.browser') return {};
         throw new Error('Opération inattendue : ' + op);
       };
-    }, [ALONE]);
+    }
+    await page.evaluate(setupLive, [ALONE, false]);
     await page.evaluate(() => H.mount(H.live));
     // Choose live explicitly when no GLPI session is open; the saved automatic choice allows local conversation.
     await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
@@ -1258,64 +1275,90 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByRole('button', { name: '#77 · Traceur muet' }).click();
     await page.waitForFunction(() => H.calls('relais.agent.open').length === 3);
     assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S7' });
-    // A failed synthesis authorizes neither a solution badge nor disclosure of raw ticket data.
-    reply = await ask('Périmètre non vérifié');
-    assert.equal(await reply.locator('.assistant-leads, .assistant-source').count(), 0);
-    assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|extraits à vérifier/);
-    reply = await ask('Synthèse refusée');
-    const leads = reply.locator('.assistant-leads');
-    const leadRows = leads.locator(':scope > details');
-    assert.equal(await leadRows.count(), 2);
-    assert.deepEqual(await leads.locator('summary strong').allTextContents(), ['Ticket #45 · Suivi', 'Ticket #46 · Tâche']);
-    assert.equal(await reply.locator('.assistant-source').count(), 0);
-    assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|Constat confidentiel|Solution documentée/);
-    assert.match(await reply.locator('.assistant-receipt').textContent(), /4 tickets proposés par mots, dont 3 également proposés par BGE/);
-    const firstLead = leadRows.first(), firstToggle = firstLead.locator(':scope > summary');
-    await firstToggle.press('Enter');
-    await firstLead.locator('.assistant-source').waitFor();
-    assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), false);
-    assert.match(await firstLead.locator('.assistant-passage').first().innerText(), /Intervention 45/);
-    assert.equal(await firstLead.getByRole('button', { name: 'Ouvrir dans GLPI' }).count(), 1);
-    await firstLead.locator('.assistant-report summary').click();
-    await leadRows.last().locator(':scope > summary').click();
-    await leadRows.last().locator('.assistant-source').waitFor();
-    assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), true);
-    await firstToggle.press('Enter');
-    await firstLead.locator('.assistant-source').waitFor({ state: 'detached' });
-    assert.doesNotMatch(await firstLead.textContent(), /contact@exemple\.test/);
-    await firstToggle.press('Space');
-    await firstLead.getByText('Constat confidentiel', { exact: true }).waitFor();
-    await freshConversation();
-    // A report of a failed connection must never turn into a dropped connection or leak free text.
-    reply = await ask('Problème de VPN, impossible de se connecter, erreur de conformité. Test Nomfictif, agent@example.test, #123456.');
-    await reply.getByRole('button', { name: 'Créer une demande', exact: true }).click();
-    const formTitle = page.getByLabel('Titre du ticket', { exact: true }), formBody = page.getByLabel('Description du ticket', { exact: true });
-    assert.equal(await formTitle.inputValue(), 'VPN · Connexion impossible · Erreur de conformité');
-    assert.match(await formBody.inputValue(), /erreur de conformité/i);
-    assert.doesNotMatch(await formBody.inputValue(), /coupure|Nomfictif|123456|@|Sujet nominatif/i);
-    const prepareTicket = page.getByRole('button', { name: 'Préparer l’aperçu GLPI' });
-    await formTitle.fill('VPN fictif');
-    await prepareTicket.click();
-    await page.getByText('Aucun formulaire natif de création utilisable.').waitFor();
-    assert.equal(await formTitle.inputValue(), 'VPN fictif');
-    await formBody.fill('Précision ajoutée après erreur.');
-    await page.getByRole('button', { name: 'Copier la description' }).click();
-    assert.deepEqual(await last('app.copy'), { text: 'Précision ajoutée après erreur.' });
-    await page.evaluate(() => { H.formReady = true; });
-    await prepareTicket.click();
-    await page.getByRole('button', { name: 'Confirmer la création dans GLPI' }).waitFor();
-    assert.equal((await last('relais.ticket.create.prepare')).description, 'Précision ajoutée après erreur.');
-    await formBody.fill('Nouvelle modification.');
-    assert.deepEqual(await last('relais.ticket.create.cancel'), { token: 'preview-1' });
-    assert.equal((await ops('relais.ticket.create.confirm')).length, 0);
-    await freshConversation();
-    const draftVariants = await page.evaluate(async () => {
-      const { incidentDraft } = await import('/js/pages/relais-ticket-draft.js');
-      const initial = incidentDraft('VPN impossible de se connecter');
-      const more = incidentDraft('Ça n’a pas suffi.', incidentDraft('Erreur de conformité', initial));
-      return [more.title, incidentDraft('La connexion VPN se coupe').title, incidentDraft('Mon imprimante n’imprime plus', more).title];
-    });
-    assert.deepEqual(draftVariants, ['VPN · Connexion impossible · Erreur de conformité', 'VPN · Coupures de connexion', 'Impression impossible']);
+    async function checkDrafts() {
+      // A failed synthesis authorizes neither a solution badge nor disclosure of raw ticket data.
+      let reply = await ask('Périmètre non vérifié');
+      assert.equal(await reply.locator('.assistant-leads, .assistant-source').count(), 0);
+      assert.match(await reply.textContent(), /aucun extrait vérifiable ne peut être affiché/);
+      assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|extraits à vérifier/);
+      reply = await ask('Observations seules');
+      const observation = reply.locator('.assistant-leads > details');
+      assert.equal(await observation.count(), 1);
+      assert.doesNotMatch(await reply.textContent(), /Observation confidentielle|Sujet nominatif|Solution documentée/);
+      assert.match(await reply.locator('.assistant-receipt').textContent(), /3 clôtures administratives écartées/);
+      assert.equal(await reply.getByRole('button', { name: 'Relancer la recherche et la rédaction' }).count(), 1);
+      await observation.locator('summary').press('Enter');
+      await observation.locator('.assistant-source').waitFor();
+      assert.match(await observation.innerText(), /Observation confidentielle/);
+      await observation.getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
+      assert.deepEqual(await last('relais.agent.open'), { conversationId: 'refus', key: 'S6', passage: '' });
+      reply = await ask('Synthèse refusée');
+      const leads = reply.locator('.assistant-leads');
+      const leadRows = leads.locator(':scope > details');
+      assert.equal(await leadRows.count(), 4);
+      assert.deepEqual(await leads.locator('summary strong').allTextContents(), ['Ticket #45 · Suivi', 'Ticket #46 · Tâche', 'Ticket #48 · Rubrique Solution', 'Ticket #49']);
+      assert.equal(await reply.locator('.assistant-source').count(), 0);
+      assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|Constat confidentiel|Solution documentée/);
+      assert.match(await reply.locator('.assistant-receipt').textContent(), /4 tickets proposés par mots, dont 3 également proposés par BGE/);
+      const firstLead = leadRows.first(), firstToggle = firstLead.locator(':scope > summary');
+      await firstToggle.press('Enter');
+      await firstLead.locator('.assistant-source').waitFor();
+      assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), false);
+      assert.match(await firstLead.locator('.assistant-passage').first().innerText(), /Intervention 45/);
+      assert.equal(await firstLead.getByRole('button', { name: 'Ouvrir dans GLPI' }).count(), 1);
+      await firstLead.locator('.assistant-report summary').click();
+      await leadRows.last().locator(':scope > summary').click();
+      await leadRows.last().locator('.assistant-source').waitFor();
+      assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), true);
+      await firstToggle.press('Enter');
+      await firstLead.locator('.assistant-source').waitFor({ state: 'detached' });
+      assert.doesNotMatch(await firstLead.textContent(), /contact@exemple\.test/);
+      await firstToggle.press('Space');
+      await firstLead.getByText('Constat confidentiel', { exact: true }).waitFor();
+      // Permission may change after receipt, before a collapsed observation is opened.
+      for (const change of [{ revision: -1 }, { profile: { active: 'user' } }]) {
+        assert.equal(await leadRows.nth(1).evaluate(async (row, change) => {
+          const previous = H.state.session;
+          H.state.session = { ...previous, ...change };
+          try {
+            await new Promise(resolve => { row.addEventListener('toggle', resolve, { once: true }); row.open = true; });
+            return !row.open && !row.querySelector('.assistant-source');
+          } finally { H.state.session = previous; }
+        }, change), true);
+      }
+      await freshConversation();
+      // A report of a failed connection must never turn into a dropped connection or leak free text.
+      reply = await ask('Problème de VPN, impossible de se connecter, erreur de conformité. Test Nomfictif, agent@example.test, #123456.');
+      await reply.getByRole('button', { name: 'Créer une demande', exact: true }).click();
+      const formTitle = page.getByLabel('Titre du ticket', { exact: true }), formBody = page.getByLabel('Description du ticket', { exact: true });
+      assert.equal(await formTitle.inputValue(), 'VPN · Connexion impossible · Erreur de conformité');
+      assert.match(await formBody.inputValue(), /erreur de conformité/i);
+      assert.doesNotMatch(await formBody.inputValue(), /coupure|Nomfictif|123456|@|Sujet nominatif/i);
+      const prepareTicket = page.getByRole('button', { name: 'Préparer l’aperçu GLPI' });
+      await formTitle.fill('VPN fictif');
+      await prepareTicket.click();
+      await page.getByText('Aucun formulaire natif de création utilisable.').waitFor();
+      assert.equal(await formTitle.inputValue(), 'VPN fictif');
+      await formBody.fill('Précision ajoutée après erreur.');
+      await page.getByRole('button', { name: 'Copier la description' }).click();
+      assert.deepEqual(await last('app.copy'), { text: 'Précision ajoutée après erreur.' });
+      await page.evaluate(() => { H.formReady = true; });
+      await prepareTicket.click();
+      await page.getByRole('button', { name: 'Confirmer la création dans GLPI' }).waitFor();
+      assert.equal((await last('relais.ticket.create.prepare')).description, 'Précision ajoutée après erreur.');
+      await formBody.fill('Nouvelle modification.');
+      assert.deepEqual(await last('relais.ticket.create.cancel'), { token: 'preview-1' });
+      assert.equal((await ops('relais.ticket.create.confirm')).length, 0);
+      await freshConversation();
+      const draftVariants = await page.evaluate(async () => {
+        const { incidentDraft } = await import('/js/pages/relais-ticket-draft.js');
+        const initial = incidentDraft('VPN impossible de se connecter');
+        const more = incidentDraft('Ça n’a pas suffi.', incidentDraft('Erreur de conformité', initial));
+        return [more.title, incidentDraft('La connexion VPN se coupe').title, incidentDraft('Mon imprimante n’imprime plus', more).title];
+      });
+      assert.deepEqual(draftVariants, ['VPN · Connexion impossible · Erreur de conformité', 'VPN · Coupures de connexion', 'Impression impossible']);
+    }
+    await checkDrafts();
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
       Temps: 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.',

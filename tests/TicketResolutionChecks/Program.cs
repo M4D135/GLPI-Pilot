@@ -119,6 +119,11 @@ try
         await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
         Console.WriteLine($"{passed}/{total} model download checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
+    if (args is ["--real-draft"])
+    {
+        await RelaisRealDraftChecks.RealDraftAsync(root);
+        return;
+    }
     if (args is ["--redaction"])
     {
         await Check("Texte et contrôles de rédaction", RelaisHarnessChecks.Texts);

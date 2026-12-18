@@ -143,7 +143,10 @@ internal static class RelaisHarnessConfig
     internal static string Write(int port, int context, IReadOnlyList<string> tools, string instructions = Instructions, RelaisSamplingProfile? sampling = null)
     {
         if (instructions == Instructions && RelaisChatPolicy.Current?.Audience == "user") instructions = UserInstructions;
+        var review = instructions == ReviewInstructions;
         instructions = RelaisChatPolicy.Instructions(instructions);
+        if (review) instructions += "\nPour cette rédaction sans outils, le format demandé prime sur le style configuré. "
+            + "Une question de clarification ne requiert ni diagnostic ni citation. N’ajoute jamais de référence absente des données.";
         object[] permissions = [new { action = "*", resource = "*", effect = "deny" }, new { action = "relais_*", resource = "*", effect = "allow" }];
         var agents = new Dictionary<string, object>
         {

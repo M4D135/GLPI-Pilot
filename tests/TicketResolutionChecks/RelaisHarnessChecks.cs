@@ -180,6 +180,12 @@ internal static class RelaisHarnessChecks
 
     internal static async Task ClarificationAsync(string root)
     {
+        Require(RelaisHarnessText.NumberDraft("Délai (source C), puis [A].", [3, 1], true) == "Délai [3], puis [1]." &&
+            RelaisHarnessText.NumberDraft("Délai [1].", [1], true) is null && RelaisHarnessText.NumberDraft("Délai (B).", [3, 1], true) is null &&
+            RelaisHarnessText.NumberDraft("Délai (source Z).", [], true) is null, "repères exacts fournis, même après reclassement");
+        Require(!RelaisHarnessText.Clarification("La cause est certaine. Quel message voyez-vous ?") &&
+            !RelaisHarnessText.Clarification("Pouvez-vous désactiver le filtrage ?") &&
+            RelaisHarnessText.Clarification("Bonjour ! Quel message voyez-vous ?"), "question autonome et sans manipulation");
         using var bench = new Bench(root);
         using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
         var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };

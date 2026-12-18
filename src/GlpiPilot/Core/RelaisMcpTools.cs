@@ -202,6 +202,8 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal virtual IReadOnlyList<string> AllowedNames => Names;
     /// <summary>Visible card positions for the final drafting pass only. Null for search, routing and other tasks.</summary>
     internal IReadOnlyCollection<int>? DraftPositions { get; init; }
+    internal bool ClarificationOnly { get; init; }
+    internal bool RequireEvidence { get; init; }
     internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];

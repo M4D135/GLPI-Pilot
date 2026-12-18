@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chatbot-58-${{ github.ref }}
+  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [redaction, actions, creation, interface, portail]
+        test: [redaction, actions, creation, interface, portail, modele]
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -55,7 +55,9 @@ jobs:
           if ($test -eq 'interface') {
             $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
             $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
-            & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs
+            & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs --draft-only
+          } elseif ($test -eq 'modele') {
+            python -I tests/TicketResolutionChecks/real-draft.py
           } else {
             dotnet run --no-build --project "tests/$project" -c Release -- $option
           }
