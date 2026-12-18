@@ -107,6 +107,11 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Listed = Request("Que faire du service Alto ?",
         ["Solution documentée · Ne pas redémarrer, réinstaller ou supprimer le service Alto. Attendre la fin de la synchronisation."]);
     private static readonly RelaisDraftRequest Tablet = Request("La tablette Nyx ne charge plus sur son socle, quelle solution ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
+    private static readonly RelaisDraftRequest Drive = Request("Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?",
+        ["Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.", "Solution documentée · Cause : script de connexion interrompu. Ajout du lecteur réseau sur le poste par le script de connexion. L'accès est rétabli, confirmé par l'utilisateur."],
+        problems: ["Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés.", "Un message d'accès refusé s'affiche à l'ouverture du dossier partagé. L'utilisateur contourne par un autre poste."]);
+    private static readonly RelaisDraftRequest Sheet = Request("Le scanner Orion n'envoie plus les numérisations vers le dossier partagé, que faire ?",
+        ["Fiche générale · 1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -162,7 +167,7 @@ internal static class RelaisDraftReviewChecks
             null, RelaisHarnessStop.UntoldGesture),
         ("vérification sans le geste, dernière rédaction", Vpn, true, true,
             Looked,
-            "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).\nRedémarrez ensuite le service Agent Nomade (A).", ""),
+            "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).\nRedémarrez ensuite le service Agent Nomade (A).\nLa connexion VPN doit alors être rétablie.", ""),
         ("étape dite avec un autre verbe", Renamed, true, false,
             "Donnez un autre nom au dossier de profil local « OrchisData », puis ouvrez une nouvelle session (A).",
             null, ""),
@@ -433,7 +438,7 @@ internal static class RelaisDraftReviewChecks
             "(1) Si les fichiers modifiés hors ligne ne remontent plus en raison d'un nom dépassant la longueur admise, la solution documentée consiste à modifier le nom du fichier pour qu'il respecte cette limite (B). La synchronisation fonctionne alors de nouveau.",
             "Si les fichiers modifiés hors ligne ne remontent plus en raison d'un nom dépassant la longueur admise, la solution documentée consiste à modifier le nom du fichier pour qu'il respecte cette limite (B). La synchronisation fonctionne alors de nouveau.", ""),
         ("repère porté par une phrase écartée", Sync, true, true,
-            "Veuillez modifier les noms de fichiers dépassant la longueur admise. Cela permet d'éviter l'erreur de synchronisation. (A)",
+            "Veuillez modifier les noms de fichiers dépassant la longueur admise. Cela réduit aussi la charge nocturne du serveur central. (A)",
             "Veuillez modifier les noms de fichiers dépassant la longueur admise (A).", ""),
         ("repère après le point", Voice, true, false,
             "Vérifiez que le son de votre microphone est bien activé dans les paramètres de confidentialité. (A) Si cela ne résout rien, vérifiez également que la configuration d'accès au micro n'est pas restreinte. (B)",
@@ -450,6 +455,46 @@ internal static class RelaisDraftReviewChecks
         ("vide", Vpn, true, false,
             "  ",
             null, RelaisHarnessStop.Empty),
+        // What the bench refused without a reason: the words that only build a sentence counted as additions, and the letter was looked for too late.
+        ("geste sans repère, résultat cité après lui", Mailbox, true, false,
+            "Veuillez recréer le profil de messagerie.\n\nLe résultat a été confirmé par l’utilisateur. (A)",
+            "Veuillez recréer le profil de messagerie (A).\nLe résultat a été confirmé par l’utilisateur. (A)", ""),
+        ("repère trouvé par l’objet du geste", Mailbox, true, false,
+            "Veuillez recréer le profil de messagerie de votre compte. Le problème est dû à un profil de messagerie endommagé. Une fois le profil recréé, l'envoi fonctionne de nouveau.",
+            "Veuillez recréer le profil de messagerie de votre compte (A). Le problème est dû à un profil de messagerie endommagé. Une fois le profil recréé, l'envoi fonctionne de nouveau (A).", ""),
+        ("mots qui ne font que bâtir la phrase", Sync, true, false,
+            "Veuillez modifier les noms des fichiers pour qu’ils ne dépassent pas la longueur admise, comme indiqué dans l’historique (A). Une fois cela effectué, la synchronisation fonctionne de nouveau, confirmé par l’utilisateur.",
+            null, ""),
+        ("but et geste dans la même phrase", Renamed, true, false,
+            "Le geste documenté pour corriger est le renommage du dossier de profil local « OrchisData » suivi d’une nouvelle ouverture de session (A). La vérification a confirmé que Orchis s’ouvre normalement après cette intervention.",
+            null, ""),
+        ("geste dit au gérondif", Sync, true, false,
+            "Vous pouvez corriger en modifiant les noms des fichiers pour qu'ils n'excèdent pas la longueur admise, car c'est la cause de l'échec de la remontée. (A) La synchronisation fonctionne ensuite de nouveau. (B)",
+            null, ""),
+        ("repère écrit en toutes lettres", Vpn, true, false,
+            "Veuillez supprimer le profil VPN « Accès-Nomade » sur le portable Falco.\nEnsuite, réimportez le fichier de configuration depuis la console d’inscription et redémarrez le service Agent Nomade.\n\nLe résultat est une connexion rétablie, confirmée par l’utilisateur au téléphone (extrait A).",
+            "Veuillez supprimer le profil VPN « Accès-Nomade » sur le portable Falco (A).\nEnsuite, réimportez le fichier de configuration depuis la console d’inscription et redémarrez le service Agent Nomade (A).\nLe résultat est une connexion rétablie, confirmée par l’utilisateur au téléphone (A).", ""),
+        ("vérifications d’une fiche générale sans repère", Sheet, true, false,
+            "Vérifiez l'adresse choisie pour la numérisation ainsi que les indésirables bloqués. Vérifiez également que le dossier partagé existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur.",
+            "Vérifiez l'adresse choisie pour la numérisation ainsi que les indésirables bloqués (A). Vérifiez également que le dossier partagé existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur (A).", ""),
+        ("vérifications étrangères à la fiche", Sheet, true, false,
+            "Vérifiez l'alimentation électrique du bâtiment et le fusible du tableau général.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("résultat contraire ajouté au geste", Printer, true, false,
+            "Veuillez redémarrer le spouleur d'impression sur le poste (A). Cela a été testé, le résultat est que rien ne sort de l'imprimante du couloir actuellement.",
+            "Veuillez redémarrer le spouleur d'impression sur le poste (A).", ""),
+        ("interprétation ajoutée au geste", Voice, true, false,
+            "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A). Cela signifie que l'accès au micro fonctionne en réunion.",
+            "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A).", ""),
+        ("condition tirée du symptôme du ticket cité", Mailbox, true, false,
+            "Lorsque les messages restent bloqués dans la boîte d’envoi et que seul ce poste est touché, il faut recréer le profil de messagerie (A).\nSi le client redemande le mot de passe en boucle ou si plusieurs collègues du même bureau sont concernés, la cause est une boîte aux lettres pleine et il faut supprimer les messages archivés de plus de deux ans (B).",
+            null, ""),
+        ("vérification dont le repère ne dit rien", Drive, true, false,
+            "Veuillez ouvrir le lecteur réseau en question et vérifier son état dans l'explorateur Windows. (A)\nVeuillez ajouter votre compte utilisateur au groupe d'accès correspondant du partage concerné. (A)",
+            "Veuillez ajouter votre compte utilisateur au groupe d'accès correspondant du partage concerné. (A)", ""),
+        ("essai sans résultat, dit comme tel", Tried, true, false,
+            "Remplacez la carte réseau (A). Le redémarrage du poste n'avait rien donné (A).",
+            null, ""),
     ];
 
     internal static Task Run()
