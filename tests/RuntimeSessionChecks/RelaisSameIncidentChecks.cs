@@ -38,6 +38,22 @@ internal static class RelaisSameIncidentChecks
             Require((await PilotApplication.ReportedAlikeFixture(Offline, null, Jam, Told)).Length == 2 &&
                 (await PilotApplication.ReportedAlikeFixture(Offline, (_, _, _) => Task.FromException<float[]?>(new InvalidOperationException("arrêté")), Jam, Told)).Length == 2,
                 "Sans reclasseur, ou s’il s’arrête, la relance garde ce qu’elle a lu.");
+        }),
+        ("Relais actions: le reclasseur ne lit que les fiches intégrées qui parlent de la panne", async () =>
+        {
+            string[] read = [];
+            Task<float[]?> Rank(string question, IReadOnlyList<string> passages, CancellationToken ct) { read = [.. passages]; return Task.FromResult<float[]?>(new float[passages.Count]); }
+            var sheets = RelaisSheets.Parse("""
+                [{"titre":"Imprimante hors ligne","questions":["Pourquoi mon imprimante est-elle hors ligne ?"],"reponse":"Vérifiez le câble réseau."},
+                 {"titre":"Imprimante lente","questions":["Pourquoi mon imprimante est-elle lente ?"],"reponse":"Réduisez la qualité."},
+                 {"titre":"Imprimante sans couleur","questions":["Pourquoi mon imprimante sort-elle du gris ?"],"reponse":"Activez la couleur."}]
+                """);
+            // Without a vector, the sheets are found by their words and the library is never opened.
+            var every = await RelaisSheets.RankAsync(null!, sheets, "imprimante hors ligne", null, default, rank: Rank);
+            Require(every.Count == 3 && read.Length == 3, "Les trois fiches nomment l’imprimante.");
+            var kept = await RelaisSheets.RankAsync(null!, sheets, "imprimante hors ligne", null, default, rank: Rank, about: sheet => sheet.Title.Contains("hors ligne", StringComparison.Ordinal));
+            Require(kept.Count == 1 && kept[0].Sheet.Key == sheets[0].Key && read.Length == 1 && read[0].StartsWith("Imprimante hors ligne", StringComparison.Ordinal),
+                "Une fiche écartée d’avance ne coûte aucun calcul.");
         })
     ];
 

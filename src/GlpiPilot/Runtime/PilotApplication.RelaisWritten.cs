@@ -1273,15 +1273,17 @@ public sealed partial class PilotApplication
             && TicketLibraryResolutionService.RelaisContentWords(p.Source.Text).Distinct().Count(questionWords.Contains) >= 2;
         var evidence = found.Where(p => p.Source.TicketId.Length == 0 ? !attribution.Exclusive
             : Observed(p) || admitted.Contains(p) && p.Source.VerifiedSolution).ToList();
-        var rankedSheets = attribution.Exclusive ? [] : await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets,
-            reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning, talk.Rank);
-        if (directIncident)
+        RelaisBeside BesideEvidence(IReadOnlyList<(RelaisSheet Sheet, double? Closeness)> ranked) => RelaisAnswer.Beside(asked, reading.Search,
+            evidence.Select(p => (p.Title, p.Closeness)).ToList(), evidence.Any(p => p.Precise), ranked, talk.Sheets);
+        var beside = BesideEvidence([]);
+        // For an incident, no sheet stands beside a ticket that speaks of it, and only the sheets about its symptom can be shown. Reading the
+        // others with the reranker took up to seven seconds of a laptop's processor and changed nothing.
+        if (!attribution.Exclusive && !(directIncident && beside.Certain))
         {
-            var need = new RelaisTitleFocus(turn.Request.Length > 0 ? turn.Request : turn.Question, []);
-            rankedSheets.RemoveAll(sheet => !need.HasSymptom || !need.Evaluate(sheet.Sheet.VectorText).Complete);
+            var need = directIncident ? new RelaisTitleFocus(turn.Request.Length > 0 ? turn.Request : turn.Question, []) : null;
+            beside = BesideEvidence(await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct,
+                talk.Recall, talk.Meaning, talk.Rank, need is null ? null : sheet => need.HasSymptom && need.Evaluate(sheet.VectorText).Complete));
         }
-        var beside = RelaisAnswer.Beside(asked, reading.Search, evidence.Select(p => (p.Title, p.Closeness)).ToList(),
-            evidence.Any(p => p.Precise), rankedSheets, talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
         var observations = attribution.Nearby.Select(index => tickets[index]).ToList();
