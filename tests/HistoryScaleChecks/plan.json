@@ -19,7 +19,7 @@
     },
     {
       "nom": "impression",
-      "cas": "impression-tache-ancienne,courant-imprimante,courant-imprimante-relance,courant-imprimante-seconde-relance",
+      "cas": "impression-tache-ancienne,courant-imprimante,courant-imprimante-relance,courant-imprimante-seconde-relance,courant-imprimante-troisieme-relance",
       "options": "--window"
     },
     {

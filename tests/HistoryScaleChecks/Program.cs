@@ -70,6 +70,7 @@ try
     }
     // These two stages open and close the application several times on smaller portals of their own.
     if (options.Stages.Contains("resilience")) await Resilience.RunAsync(options, report);
+    if (options.Stages.Contains("proximite")) await Proximity.RunAsync(options, report);
     if (options.Stages.Contains("incremental")) await Resilience.VectorsAsync(options, report);
     if (options.Stages.Contains("redaction")) await Drafts.RunAsync(options, report);
     if (options.Stages.Contains("memoire")) await Exchanges.RunAsync(report);

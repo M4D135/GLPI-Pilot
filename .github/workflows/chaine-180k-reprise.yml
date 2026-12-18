@@ -29,7 +29,7 @@ jobs:
       matrix:
         etape:
           - { nom: 'Reprise et total variable', cle: reprise, stages: resilience, pile: false }
-          - { nom: 'Vecteurs, redémarrage et hors ligne', cle: vecteurs, stages: incremental, pile: true }
+          - { nom: 'Vecteurs, redémarrage et hors ligne', cle: vecteurs, stages: 'proximite,incremental', pile: true }
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:

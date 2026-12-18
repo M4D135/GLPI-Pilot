@@ -222,6 +222,8 @@ internal static class Corpus
         Usual("courant-imprimante", "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "imprimante-hors-ligne"),
         Again("courant-imprimante-relance", "imprimante-hors-ligne"),
         Again("courant-imprimante-seconde-relance", "imprimante-hors-ligne") with { Question = "Ça ne marche toujours pas." },
+        // The three documented gestures are told by then: a paper jam is no fourth lead.
+        Again("courant-imprimante-troisieme-relance", "imprimante-hors-ligne") with { Question = "Toujours pareil." },
         Usual("courant-messagerie", "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "messagerie"),
         Usual("courant-lecteur", "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "lecteur-reseau"),
         Usual("courant-micro", "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "audio"),
