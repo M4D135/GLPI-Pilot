@@ -53,8 +53,6 @@ internal static class RelaisDraftReviewChecks
         limits: true);
     private static readonly RelaisDraftRequest Dock = Request("Le second écran reste noir sur la station d'accueil, comment faire ?",
         ["Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur."]);
-    private static readonly RelaisDraftRequest Sync = Request("Le client de synchronisation reste bloqué sur un fichier, que faire ?",
-        ["Solution documentée · Cause : client arrêté. Réinitialisation du client de synchronisation. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Cause : nom de fichier trop long. Renommage d'un fichier dont le nom dépasse la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur."]);
     private static readonly RelaisDraftRequest Greeting = Request("Bonjour",
         []);
     private static readonly RelaisDraftRequest Blocked = Request("Le VPN reste bloqué, que faire ?",
