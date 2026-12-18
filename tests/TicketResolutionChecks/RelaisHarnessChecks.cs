@@ -280,7 +280,7 @@ internal static class RelaisHarnessChecks
         await Is(Documented("redaction-verification"), "Vérifiez d’abord le profil LUMEN et le service Passerelle (A).", 1);
 
         // Read ahead without any tool, the instructions are those of this writing: the question that follows starts nothing.
-        using var ahead = new Bench(Path.Combine(root, "avance"));
+        using var ahead = new Bench(Path.Combine(root, "avance"), Fast with { Cancel = RelaisHarnessLimits.Default.Cancel });
         Require(!ahead.Harness.Keep([]), "rien n’est lu avant le démarrage");
         await ahead.Harness.WarmAsync([], default);
         Require(ahead.Harness.Keep([]) && !ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([], "autre.gguf"), "les consignes de la rédaction sont lues d’avance, pour ce modèle");
@@ -292,8 +292,10 @@ internal static class RelaisHarnessChecks
             Require(draft.Answered && ahead.Engines.Length == 1 && ahead.Folders.Single() == folder && !ahead.Stages.Contains(RelaisHarness.Preparing),
                 "la rédaction reprend ce qui a été préparé : " + draft);
         }
+        var told = ahead.Traces.Count;
         await ahead.Harness.WarmAsync(RelaisToolbox.Names, default);
-        Require(ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([]) && ahead.Engines.Length == 1, "le même moteur lit ensuite les consignes avec outils");
+        Require(ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([]) && ahead.Engines.Length == 1, $"le même moteur lit ensuite les consignes avec outils · {ahead.Engines.Length} moteur(s) · "
+            + string.Join(", ", ahead.Traces.Skip(told).Select(t => $"{t.Phase} {t.ElapsedMs:0} ms {t.Stop}".TrimEnd())));
     }
 
     internal static async Task UserAsync(string root)

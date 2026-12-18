@@ -89,13 +89,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await input.waitFor();
       await noStarterQuestions();
       await checkDrafts();
+      await page.evaluate(() => H.mount(H.live));
+      await input.waitFor();
+      await freshConversation();
+      await checkSession();
       await page.evaluate(() => H.mount(H.live, { profile: { active: 'user' } }));
       const restricted = await ask('Observations seules', page.getByLabel('Décrire le problème', { exact: true }));
       assert.equal((await last('relais.agent.ask')).audience, 'user');
       assert.equal(await restricted.locator('.assistant-leads, .assistant-source, .assistant-receipt').count(), 0);
       assert.doesNotMatch(await restricted.textContent(), /Observation confidentielle|Sujet nominatif|Ticket #49/);
       assert.deepEqual(errors, []);
-      console.log('PASS Assistant · observations vérifiées après échec de synthèse, droits, confidentialité et brouillon GLPI.');
+      console.log('PASS Assistant · observations vérifiées après échec de synthèse, droits, confidentialité et brouillon GLPI ; conversation gardée après un tableau actualisé.');
       return;
     }
     const SHEET_ALONE = 'Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :';
@@ -1384,22 +1388,27 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.locator('.assistant-msg.is-pending').waitFor();
     await page.getByRole('button', { name: 'Arrêter' }).click();
     await page.getByText('Réponse arrêtée.', { exact: true }).waitFor();
-    // A table collected again keeps the live conversation, its thread and what is being typed. The next question continues it.
-    await page.evaluate(() => { Object.assign(H.state.session, { revision: 41, accessRevision: 1 }); });
-    const shown = await page.locator('.assistant-msg').count();
-    await input.fill('Rapide');
-    await page.evaluate(() => { H.state.session.revision = 42; H.emit('session.changed', H.state.session); });
-    assert.equal(await input.inputValue(), 'Rapide');
-    assert.equal(await page.locator('.assistant-msg').count(), shown);
-    await ask('Rapide');
-    assert.notEqual((await last('relais.agent.ask')).conversationId, '');
-    // Another source ends it on the host: the thread says so before the next question.
-    await page.evaluate(() => { delete H.state.session.accessRevision; H.state.session.revision = 2; });
-    await ask('Fini');
-    await page.getByText('Le relevé GLPI a changé : la conversation en direct repart de zéro.', { exact: true }).waitFor();
-    assert.equal((await last('relais.agent.ask')).conversationId, '');
-    await ask('Rapide');
-    assert.equal((await last('relais.agent.ask')).conversationId, 'stop');
+    await checkSession();
+    // Run alone as well with « --draft-only »: the full suite goes through many other screens before this one.
+    async function checkSession() {
+      await ask('Rapide');
+      // A table collected again keeps the live conversation, its thread and what is being typed. The next question continues it.
+      await page.evaluate(() => { Object.assign(H.state.session, { revision: 41, accessRevision: H.state.session.revision }); });
+      const shown = await page.locator('.assistant-msg').count();
+      await input.fill('Rapide');
+      await page.evaluate(() => { H.state.session.revision = 42; H.emit('session.changed', H.state.session); });
+      assert.equal(await input.inputValue(), 'Rapide');
+      assert.equal(await page.locator('.assistant-msg').count(), shown);
+      await ask('Rapide');
+      assert.equal((await last('relais.agent.ask')).conversationId, 'stop');
+      // Another source ends it on the host: the thread says so before the next question.
+      await page.evaluate(() => { delete H.state.session.accessRevision; H.state.session.revision = 2; });
+      await ask('Fini');
+      await page.getByText('Le relevé GLPI a changé : la conversation en direct repart de zéro.', { exact: true }).waitFor();
+      assert.equal((await last('relais.agent.ask')).conversationId, '');
+      await ask('Rapide');
+      assert.equal((await last('relais.agent.ask')).conversationId, 'stop');
+    }
     await freshConversation();
     await ask('Rapide');
     assert.equal((await last('relais.agent.ask')).conversationId, '');

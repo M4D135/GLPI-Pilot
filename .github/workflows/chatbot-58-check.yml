@@ -11,6 +11,10 @@ on:
         description: Inclure le modèle 4B et OpenCode du pack public dans les contrôles ciblés
         type: boolean
         default: false
+      reference:
+        description: Autre version à soumettre aux mêmes contrats, par exemple main pour comparer (vide, celle de la branche)
+        type: string
+        default: ''
   push:
     branches: [feat/chat-context-index-memory-5.8.0]
 
@@ -18,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}-${{ inputs.with_model }}
+  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}-${{ inputs.with_model }}-${{ inputs.reference }}
   cancel-in-progress: true
 
 jobs:
@@ -80,6 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.reference || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -88,7 +93,7 @@ jobs:
       - name: Préparer les preuves et compiler le vrai hôte Windows
         run: |
           New-Item -ItemType Directory -Path artifacts/chatbot-58 -Force | Out-Null
-          "Commit: $env:GITHUB_SHA`nRun: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT`nQualification des contrats et de l’interface ; aucun pack KBZA privé ni modèle génératif dans ce job." |
+          "Commit: $(git rev-parse HEAD)`nRun: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT`nQualification des contrats et de l’interface ; aucun pack KBZA privé ni modèle génératif dans ce job." |
             Set-Content artifacts/chatbot-58/context.log
           dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 | Tee-Object artifacts/chatbot-58/build.log
           if ($LASTEXITCODE) { throw 'Le vrai hôte Windows ne compile pas.' }
