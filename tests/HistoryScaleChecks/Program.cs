@@ -71,6 +71,7 @@ try
     // These two stages open and close the application several times on smaller portals of their own.
     if (options.Stages.Contains("resilience")) await Resilience.RunAsync(options, report);
     if (options.Stages.Contains("incremental")) await Resilience.VectorsAsync(options, report);
+    if (options.Stages.Contains("redaction")) await Drafts.RunAsync(options, report);
 }
 catch (Exception error)
 {
@@ -99,6 +100,11 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
     internal bool Cancel { get; init; }
     internal bool Saving { get; init; }
     internal bool Opening { get; init; }
+    // The writing step alone: the facts, how many times each of them is written, and the share of them that this job takes.
+    internal string DraftFacts { get; init; } = "";
+    internal int Repeat { get; init; } = 1;
+    internal int Part { get; init; } = 1;
+    internal int Parts { get; init; } = 1;
 
     internal static Options Parse(string[] args)
     {
@@ -120,6 +126,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
         {
             First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"), EarlierMinutes = Number(Value("--earlier-minutes", "0")),
             Window = args.Contains("--window"), Cancel = args.Contains("--cancel-first"), Saving = args.Contains("--save-between"), Opening = args.Contains("--collect-on-opening"),
+            DraftFacts = Value("--drafts", Path.Combine("tests", "HistoryScaleChecks", "redaction.json")), Repeat = int.Parse(Value("--repeat", "4")), Part = int.Parse(Value("--part", "1")), Parts = int.Parse(Value("--parts", "1")),
             PackOut = Value("--pack-out", "") is { Length: > 0 } pack ? Path.GetFullPath(pack) : "", LotsIn = Value("--lots", "") is { Length: > 0 } lots ? Path.GetFullPath(lots) : ""
         };
     }

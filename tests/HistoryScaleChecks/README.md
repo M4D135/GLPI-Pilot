@@ -22,6 +22,9 @@ par OpenCode et le modèle local du pack public.
   L'application importe ensuite le résultat, relit tout l'inventaire et refuse tout vecteur qui ne correspond pas au texte de sa fiche.
   `contenus` compare chaque fiche en cache au corpus, mot pour mot. `balayage` est une simulation, annoncée comme telle :
   les 180 000 titres sont inventoriés, mais les vecteurs sont aléatoires. Elle ne mesure que la durée d'une recherche à l'échelle.
+- `Drafts.cs` : étape `redaction`. Les extraits fictifs de `redaction.json` sont rédigés plusieurs fois par le vrai OpenCode et le vrai
+  modèle du pack. Elle sert à comparer deux versions des consignes sur assez de tirages (acceptés du premier coup, refus, geste dit,
+  jetons lus). Elle ne cherche rien : les questions posées à toute la chaîne restent la référence.
 - `plan.json` : paramètres de l'exécution lancée par `.github/workflows/chaine-180k.yml`.
 - `lots.json` : lots, reprise et questions de l'exécution lancée par `.github/workflows/chaine-180k-lots.yml`.
 - `preparer-pile.ps1` : reçoit, vérifie et pose la pile du pack public à côté de l'hôte de test.
