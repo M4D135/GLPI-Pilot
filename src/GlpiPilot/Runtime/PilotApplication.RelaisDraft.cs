@@ -45,7 +45,8 @@ public sealed partial class PilotApplication
                 var focus = new RelaisTitleFocus(question, []);
                 bool Untold(string id) => !tickets.Contains(id) && (chat.Cited.Any(p => p.Source.TicketId == id && p.Source.VerifiedSolution) ||
                     run.Observed.Checked.TryGetValue(id, out var detail) && detail.Evidence.Any(e => e.VerifiedRemedy &&
-                        focus.ExactIncident(RelaisConfirmedTitle(detail, "") + "\n" + detail.Problem + "\n" + e.Text)));
+                        (focus.ExactIncident(RelaisConfirmedTitle(detail, "") + "\n" + detail.Problem + "\n" + e.Text)
+                            || focus.SameReport(RelaisConfirmedTitle(detail, "") + "\n" + detail.Problem))));
                 chat.CompletedReads.RemoveWhere(Untold);
                 chat.Thread = thread with { Said = chat.SaidBefore.Concat(chat.Cited
                     .Where(p => p.Source.TicketId.Length == 0 || tickets.Contains(p.Source.TicketId)).Select(p => p.Key))
@@ -172,8 +173,9 @@ public sealed partial class PilotApplication
             if (kind is not ("Observation" or "Conversation, non probante" or "Clôture administrative sans résolution technique"))
             {
                 documented = true;
-                var reported = titles[i + 1] + "\n" + Read(source?["context"], "problem") + "\n" + problemContext + "\n" + excerpt;
-                matched |= fit.DiagnosticTerm.Length > 0 ? fit.MatchesDiagnostic(reported, confirmation) : named.ExactIncident(reported);
+                var reported = titles[i + 1] + "\n" + Read(source?["context"], "problem") + "\n" + problemContext;
+                matched |= fit.DiagnosticTerm.Length > 0 ? fit.MatchesDiagnostic(reported + "\n" + excerpt, confirmation)
+                    : named.ExactIncident(reported + "\n" + excerpt) || named.SameReport(reported);
             }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
@@ -200,14 +202,18 @@ public sealed partial class PilotApplication
         var limits = !clarify && !documented && (run.PreparedIncident || answer["ticketDraft"] is null && answer["action"] is null &&
             ReportsRelaisIncident(question, null) && !RelaisAgentProtocol.NamesStatus(question) &&
             !Regex.IsMatch(DashboardService.Normalize(question), @"\b(?:quels? tickets?|(?:derniers?|tous les|mes) tickets?)\b", RegexOptions.CultureInvariant));
-        var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
+        // A small model told that a ticket is only a lead still names its application and its workstation. Where the answer is a limit or a
+        // documented gesture, the near tickets stay on the page, under their own title.
+        var leads = audience == "user" || clarify || limits || matched ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
             .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
             .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
+        // « Aucune solution n’a été trouvée » is no conclusion of a search that GLPI never answered.
+        var unanswered = live && RelaisTurnFacts.Current is { HasConsulted: false };
         var request = RelaisDraftRequest.Create(question, RelaisHarnessText.DraftAudience(audience), ordered, leads, original,
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
-            // « Aucune solution n’a été trouvée » is no conclusion of a search that GLPI never answered.
-            RelaisTurnFacts.Current is { Incomplete: true } || answer["searchIncomplete"]?.GetValue<bool>() == true || live && RelaisTurnFacts.Current is { HasConsulted: false },
-            limits, !followUp ? "" : live ? chat!.Proposed : run.Proposed, titles) with { Matched = matched };
+            unanswered || RelaisTurnFacts.Current is { Incomplete: true } || answer["searchIncomplete"]?.GetValue<bool>() == true,
+            limits, !followUp ? "" : live ? chat!.Proposed : run.Proposed, titles,
+            unanswered ? "GLPI n’a renvoyé aucune lecture" : "toutes les fiches proches n’ont pas été relues") with { Matched = matched };
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);

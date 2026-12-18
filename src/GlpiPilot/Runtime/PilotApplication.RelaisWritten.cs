@@ -157,8 +157,23 @@ public sealed partial class PilotApplication
             return Anchored && HasSymptom && _codes.IsSubsetOf(keys) && _products.IsSubsetOf(keys)
                 && _details.IsSubsetOf(keys) && _devices.IsSubsetOf(keys) && Evaluate(text).Complete;
         }
+        /// <summary>The same for a question that names no product and no code, as « en visioconférence, mes correspondants ne m’entendent
+        /// plus »: all that it describes when that is two words, most of it otherwise. Read it in a title and a description, never in a remedy.</summary>
+        internal bool SameReport(string report)
+        {
+            if (Anchored || _details.Count < 2) return false;
+            var keys = TicketLibraryResolutionService.RelaisContentWords(report);
+            var shared = keys.Count(_details.Contains);
+            return (_details.Count == 2 ? shared == 2 : shared * 3 >= _details.Count * 2) && Evaluate(report).Complete;
+        }
+        /// <summary>Whether a ticket is about what the question names or describes. Another application with the same symptom is not.</summary>
+        internal bool Concerns(string text) => Anchored ? Evaluate(text).Specific
+            : TicketLibraryResolutionService.RelaisContentWords(text).Count(_details.Contains) * 2 >= _details.Count;
         internal bool Anchored => _codes.Count > 0 || _products.Count > 0;
         internal bool HasSymptom { get; }
+        private static readonly Regex Stated = new(
+            @"^(?:(?:indisponible|inaccessible|injoignable|introuvable|inutilisable|impossible|informatique|metier)s?|(?:concerne|bloque|arrete|plante|coupe|fige|ferme|refuse|limite|interrompu|suspendu)e?s?|lente?s?|(?:reste|affiche|fonctionne|demarre|tombe|rame)(?:nt)?|repond(?:ent)?)$",
+            RegexOptions.CultureInvariant);
         private static bool Generic(string word) => SupportStop.Contains(word) ||
             word is "problemes" or "incidents" or "soucis" or "pannes" or "impossibles" or "erreurs"
             or "tickets" or "ticket" or "glpi" or "resolus"
@@ -171,6 +186,8 @@ public sealed partial class PilotApplication
             var named = Regex.Matches(question,
                 @"\b(?:application|appli|logiciel|progiciel|outil|portail|service|module|client|plateforme)\s+(?:[«""“']\s*)?([\p{L}\d][\p{L}\d_.-]{1,63})",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                // « service indisponible » tells a state. Taken for a name, it made the tickets of every other application look specific.
+                .Where(m => !Stated.IsMatch(DashboardService.Normalize(m.Groups[1].Value)))
                 .SelectMany(m => TicketLibraryResolutionService.RelaisContentWords(m.Groups[1].Value)).ToHashSet(StringComparer.Ordinal);
             var numeric = Regex.Matches(question, @"\b(?:code|erreur|error|http|statut)\s*[:=-]?\s*(\d{2,12})\b",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
@@ -592,7 +609,8 @@ public sealed partial class PilotApplication
                     (e.HistoryResolution || RelaisAttribution.RecordedOperation(e.Body)) && intent.Applicable(hit.Title, detail, e));
                 if (remedy is null) return;
                 var piece = RelaisTicketPiece(chat, detail, hit.Title, remedy.Text, RelaisTitle(id, hit.Title))
-                    with { NativeStatus = hit.Status, NativeDate = hit.Created };
+                    // The same symptom and a recorded operation, both verified: after « ça n’a pas suffi », it is still told.
+                    with { NativeStatus = hit.Status, NativeDate = hit.Created, Precise = true };
                 var ranked = await RankRelaisCandidatesAsync(turn.Talk, original, new[] { piece }, p => p.Text, ct);
                 if (ranked.Length == 0) return;
                 pieces.AddRange(ranked);
