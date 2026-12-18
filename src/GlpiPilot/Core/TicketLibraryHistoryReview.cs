@@ -8,6 +8,7 @@ public sealed partial class TicketLibraryStore
 {
     // Review the previous classifier's hints without opening GLPI. Keep the
     // old vectors available until a replacement is ready in the same commit.
+    // Every status is concerned: the short rows of a table now share a passage.
     // The cursor advances with the lot and survives cancellation or shutdown.
     private static bool ReviewHistoryProofs(SqliteConnection c, SqliteTransaction tx, HistorySync state, CancellationToken ct)
     {
@@ -17,7 +18,6 @@ public sealed partial class TicketLibraryStore
             SELECT t.ticket_key,t.revision FROM history_bge_review r
             CROSS JOIN history_bge_tickets t ON t.run=r.run
             WHERE r.run=$r AND t.ticket_key>r.after_key AND t.ticket_key<=r.last_key
-              AND t.status IN (5,6)
             ORDER BY t.ticket_key LIMIT $n
             """, ("$r", state.Run), ("$n", batch)))
         using (var reader = query.ExecuteReader())
