@@ -69,6 +69,26 @@ internal static class RelaisDraftReviewChecks
         problems: ["Navia ne s'ouvre plus sur un poste.", "Navia refuse l'accès à un compte."],
         matched: false);
 
+    // Extracts and drafts of the bench of the whole chain, as the component wrote them.
+    private static readonly RelaisDraftRequest Sync = Request("Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?",
+        ["Résolution dans l’historique · Suivi · Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "Solution documentée · Cause : nom de fichier trop long. Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur."],
+        problems: ["Les fichiers modifiés hors ligne ne remontent pas. Déjà signalé oralement la semaine précédente.", "Les fichiers modifiés hors ligne ne remontent pas. L'utilisateur contourne par un autre poste."]);
+    private static readonly RelaisDraftRequest Screen = Request("Le second écran reste noir une fois le portable posé sur la station d'accueil.",
+        ["Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur.", "Résolution dans l’historique · Suivi · Remplacement du câble vidéo. L'affichage fonctionne normalement, confirmé par l'utilisateur."],
+        problems: ["Le second écran reste noir une fois le portable posé sur la station d'accueil. Le problème revient chaque matin.", "Le second écran reste noir une fois le portable posé sur la station d'accueil. Déjà signalé oralement la semaine précédente."]);
+    private static readonly RelaisDraftRequest Printer = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?",
+        ["Solution documentée · Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "Résolution dans l’historique · Suivi · Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi, confirmé par l'utilisateur."],
+        problems: ["Le poste ne trouve plus l'imprimante du couloir. Le problème revient chaque matin.", "Le poste ne trouve plus l'imprimante du couloir. L'utilisateur contourne par un autre poste."]);
+    private static readonly RelaisDraftRequest Mailbox = Request("Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?",
+        ["Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "Solution documentée · Cause : boîte aux lettres pleine. Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur."],
+        problems: ["Les messages envoyés restent bloqués dans la boîte d'envoi. Seul ce poste est touché.", "Le client de messagerie redemande le mot de passe en boucle. Plusieurs collègues du même bureau sont concernés."]);
+    private static readonly RelaisDraftRequest Renamed = Request("Orchis affiche une page blanche après l'authentification, comment corriger ?",
+        ["Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice."],
+        problems: ["Orchis affiche une page blanche après l'authentification sur le poste du service comptable. Les autres applications fonctionnent."]);
+    private static readonly RelaisDraftRequest Shortcut = Request("L'application Lumen affiche service indisponible au lancement, que faire ?",
+        ["Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Recréation du profil local de l'application. L'application est accessible, confirmé par l'utilisateur."],
+        problems: ["Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente.", "L'application affiche une page blanche après l'authentification. L'utilisateur contourne par un autre poste."]);
+
     // The draft, then the text that is shown or the reason why it has to be written again. No text and no reason: shown as it was written.
     private static readonly (string Name, RelaisDraftRequest Given, bool Strict, bool Last, string Draft, string? Text, string Issue)[] Cases =
     [
@@ -224,13 +244,34 @@ internal static class RelaisDraftReviewChecks
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471.", ""),
         ("résultat sans son geste", Blank, true, false,
             "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)\n2. L’application est accessible, confirmé par l’utilisateur. (B)",
-            "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)", ""),
+            "Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)", ""),
         ("résultat avec son geste", Blank, true, false,
             "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)\n2. Sinon, recréez le profil local de l’application. L’application est accessible, confirmé par l’utilisateur. (B)",
             null, ""),
-        ("cause sans geste", Vpn, true, false,
+        ("geste donné pour cause", Vpn, true, false,
+            Causes,
+            null, RelaisHarnessStop.MisplacedCause),
+        ("geste donné pour cause, dernière rédaction", Vpn, true, true,
             Causes,
             null, ""),
+        ("geste donné pour cause : fichiers", Sync, true, false,
+            "La cause identifiée est une modification des noms de fichiers dépassant la longueur admise [A]. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur [A].",
+            null, RelaisHarnessStop.MisplacedCause),
+        ("cause et geste", Shortcut, true, false,
+            "La cause documentée d'un message « service indisponible » au lancement de Lumen est un raccourci pointant vers l'ancien serveur. Le geste consiste à remplacer le raccourci par la nouvelle adresse du service, ce qui rend l'application accessible, confirmé par l'utilisateur (A).",
+            null, ""),
+        ("durée inventée à côté du geste", Screen, true, false,
+            "L'extrait (B) indique que le remplacement du câble vidéo a été effectué et que l'affichage fonctionne normalement, confirmé par l'utilisateur. Le problème persiste depuis au moins deux semaines. Le symptôme n'est pas nouveau : il a déjà été signalé oralement la semaine précédente.",
+            "L'extrait (B) indique que le remplacement du câble vidéo a été effectué et que l'affichage fonctionne normalement, confirmé par l'utilisateur.", ""),
+        ("repère à côté du geste", Printer, true, false,
+            "Le symptôme décrit correspond à la situation documentée dans l'extrait (A). Le service d'impression arrêté est la cause identifiée : il faut redémarrer le spouleur d'impression sur le poste concerné. Le résultat attendu est que l'impression fonctionne de nouveau, confirmé par l'utilisateur.",
+            "Le symptôme décrit correspond à la situation documentée dans l'extrait (A). Le service d'impression arrêté est la cause identifiée : il faut redémarrer le spouleur d'impression sur le poste concerné (A). Le résultat attendu est que l'impression fonctionne de nouveau, confirmé par l'utilisateur.", ""),
+        ("liste d’une seule étape", Mailbox, true, false,
+            "1. Le profil de messagerie a été recréé, confirmant que les messages étaient bloqués dans la boîte d'envoi. (A)",
+            "Le profil de messagerie a été recréé, confirmant que les messages étaient bloqués dans la boîte d'envoi. (A)", ""),
+        ("repère oublié et phrases vides", Renamed, true, false,
+            "Renommez le dossier de profil local « OrchisData » puis ouvrez une nouvelle session d’Orchis.\nLa page blanche s’affiche toujours après l’authentification.\n\nLe nom exact du dossier de profil est « OrchisData ».",
+            "Renommez le dossier de profil local « OrchisData » puis ouvrez une nouvelle session d’Orchis (A).", ""),
         ("autre incident : limite et question", Neighbour, true, false,
             "Aucune solution vérifiée ne décrit une indisponibilité de Navia pour tout le service. Le message apparaît-il aussi depuis un autre site ?",
             null, ""),
@@ -286,6 +327,10 @@ internal static class RelaisDraftReviewChecks
             limits: true, proposed: "Suppression du profil VPN.");
         Require(retry is { Mode: RelaisDraftMode.Limits, Positions.Length: 0, Proposed: "Suppression du profil VPN." } && retry.Prompt.Contains("dejaPropose") &&
             retry.Prompt.Contains("partielle") && retry.Prompt.Contains("aucune solution vérifiée"), "la relance rappelle les gestes proposés et la limite de la recherche");
+        var other = RelaisDraftRequest.Create(question, "", [(1, "Solution documentée · Correction de l’horloge du poste.", "")], [], "", live: true, incident: true, clarify: false, alternative: true,
+            partial: false, proposed: "Suppression du profil VPN.");
+        Require(other is { Mode: RelaisDraftMode.Answer, Proposed: "Suppression du profil VPN." } && !other.Prompt.Contains("dejaPropose") &&
+            !other.Prompt.Contains("Suppression du profil VPN"), "un geste déjà proposé n’est pas remis sous les yeux du modèle quand une autre solution existe");
         Require(RelaisHarnessText.WithoutUnread("Voir le ticket #42, puis [43].", id => id == "42") == "Voir le ticket #42, puis (référence non relue)." &&
             RelaisHarnessText.WithoutUnread("Ouvrir le dossier 2024 du partage.", _ => false) == "Ouvrir le dossier 2024 du partage.",
             "un ticket non relu perd son numéro, un nom de dossier le garde");
@@ -302,7 +347,7 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisHarnessText.Unverified("Le copieur du 2e étage est de nouveau disponible.", "copieur").Count == 0 &&
             RelaisHarnessText.Unverified("Attendez 45 minutes.", "Attendre 20 minutes.").Count == 1, "un étage n’est pas une valeur technique");
         foreach (var issue in new[] { RelaisHarnessStop.ActionClaim, RelaisHarnessStop.Invented, RelaisHarnessStop.UnsupportedValue, RelaisHarnessStop.Contact, RelaisHarnessStop.Markup,
-            RelaisHarnessStop.MissingLimit, RelaisHarnessStop.ExpectedQuestion, RelaisHarnessStop.MissingEvidence, RelaisHarnessStop.Empty })
+            RelaisHarnessStop.MissingLimit, RelaisHarnessStop.ExpectedQuestion, RelaisHarnessStop.MissingEvidence, RelaisHarnessStop.MisplacedCause, RelaisHarnessStop.Empty })
             Require(RelaisHarnessText.Correction(issue, answer).StartsWith(RelaisHarnessText.CorrectionMark, StringComparison.Ordinal) &&
                 !RelaisHarnessText.Correction(issue, retry).Contains("défaut à éviter :  ", StringComparison.Ordinal), "remarque de correction pour " + issue);
     }

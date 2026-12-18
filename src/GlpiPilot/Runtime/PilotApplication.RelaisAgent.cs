@@ -626,7 +626,9 @@ public sealed partial class PilotApplication
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
             var shortcut = audience == "user" ? null : resume ? new RelaisAgentMove("next") : statusList ?? DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
-            var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
+            var reported = audience != "user" && !resume && statusList is null && requestedAction.Length == 0 &&
+                !RelaisAgentProtocol.NamesStatus(question) && ReportsRelaisIncident(question, chat.Thread);
+            var listing = audience != "user" && !reported && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var inventory = audience != "user" && Regex.IsMatch(DashboardService.Normalize(question),
                 @"^(?:(?:donne|montre|affiche)(?:[- ]moi)? (?:la )?liste des?|liste (?:les|des)) (?:imprimantes|ordinateurs|moniteurs|peripheriques|telephones|logiciels|equipements)(?: de (?:mon|notre) (?:entite|parc))?[ ?.! ]*$", RegexOptions.CultureInvariant);
             var listed = statusList is not null || inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
@@ -634,7 +636,7 @@ public sealed partial class PilotApplication
             // chooses each typed move. The host checks it again against the question,
             // the active profile and GLPI, exactly as with a manual operation.
             var nativePlan = OpenCodeControlsChat && modelReady && audience != "user" && shortcut is null &&
-                (listed || requestedAction.Length > 0 || hint.Intent is "objects" or "modules" ||
+                (listed || requestedAction.Length > 0 || !reported && hint.Intent is "objects" or "modules" ||
                  Regex.IsMatch(DashboardService.Normalize(question),
                     @"\b(?:parc informatique|inventaire|ordinateurs|imprimantes|moniteurs|peripheriques|logiciels|modules glpi|tableau de bord|tickets du groupe|tickets attribues|tickets de priorite)\b",
                     RegexOptions.CultureInvariant) && RelaisIncidentSubject(question, chat.Thread).Length == 0);

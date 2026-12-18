@@ -6,7 +6,8 @@ namespace GlpiPilot.Core;
 
 /// <summary>The final text of the component, read sentence by sentence before it is shown. A sentence that nothing supports is left out when
 /// the others stand without it: a second generation costs a minute on a laptop processor. A documented gesture is never cut short: what is
-/// wrong in it has to be written again. Nothing is added to the words of the model, except the letter of the only extract that holds them.</summary>
+/// wrong in it has to be written again. Nothing is added to the words of the model, except the letter of the only extract that holds them.
+/// The number of a list that has a single step goes too.</summary>
 internal static class RelaisDraftReview
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant;
@@ -104,6 +105,15 @@ internal static class RelaisDraftReview
         if (acting.Count > 0)
             foreach (var unit in units.Where(u => !u.Dropped && !u.Acts && u.Own.Count > 0 && !u.Limit && !u.Asks && !u.Announces && Result.IsMatch(u.Folded)))
                 unit.Dropped = unit.Own.All(p => given.Done.TryGetValue(p, out var done) && done.Any(g => !g.Refused)) && !acting.Any(u => u.Marks.Overlaps(unit.Own));
+        // Beside the documented gesture, a sentence without a letter and without one word of the extracts only tells the question again.
+        if (acting.Count > 0 && given.Sources.Count > 0)
+            for (var i = 0; i < units.Count; i++)
+            {
+                var unit = units[i];
+                if (unit.Dropped || unit.Acts || unit.Own.Count > 0 || unit.Limit || unit.Asks || unit.Announces || Origin.IsMatch(unit.Folded)
+                    || i + 1 < units.Count && !units[i + 1].Dropped && Leaning.IsMatch(units[i + 1].Folded)) continue;
+                unit.Dropped = !Told(unit.Bare).Any(w => !given.Asked.Contains(w) && given.Sources.Values.Any(words => words.Contains(w)));
+            }
         Orphans(lines);
         var kept = units.Where(u => !u.Dropped).ToList();
         var dropped = units.Count - kept.Count;
@@ -124,6 +134,7 @@ internal static class RelaisDraftReview
                 || kept is [{ Asks: true }] && dropped == 0);
             if (marked == 0 && !honest) return new("", RelaisHarnessStop.MissingEvidence, dropped);
         }
+        if (!limits) marked += Complete(kept, given);
         var text = Compose(lines, laid || marked > 0, dropped, plain);
         // The same gate as before the display, on the text as it will be shown.
         var issue = RelaisHarnessText.DraftStop(text, 0);
@@ -229,6 +240,11 @@ internal static class RelaisDraftReview
             unit.Issue = own.Count > 0 ? RelaisHarnessStop.UnsupportedValue : RelaisHarnessStop.MissingEvidence;
             return;
         }
+        if (!last && unit.Acts && unit.Held && !unit.Limit && !unit.Asks && Misplaced(unit, given, marks))
+        {
+            unit.Issue = RelaisHarnessStop.MisplacedCause;
+            return;
+        }
         // What is already given is not asked again.
         if (unit.Asks && (!last && !unit.Limit && given.Message && AsksMessage.IsMatch(unit.Folded) && !Afterwards.IsMatch(unit.Folded) || advises && !unit.Held))
         {
@@ -244,6 +260,25 @@ internal static class RelaisDraftReview
         var covered = said.Count(w => pool.Contains(w) || tried.Contains(w));
         if (own.Count > 0 ? said.Length >= 3 && covered * 5 < said.Length * 2 : (said.Length >= 3 || Check.IsMatch(unit.Folded)) && covered * 5 < said.Length * 3)
             unit.Issue = RelaisHarnessStop.MissingEvidence;
+    }
+
+    // « La cause est que le service doit être redémarré », « la cause identifiée est une modification des noms »: the repair told as what broke.
+    // « La cause est le service arrêté : redémarrez-le » tells both. Only an extract that calls the gesture a cause supports the first ones.
+    private static bool Misplaced(Unit unit, Given given, List<int> marks)
+    {
+        var heads = new HashSet<int>();
+        void Head(Match claim)
+        {
+            if (!claim.Success || heads.Count > 0) return;
+            var what = claim.Groups["what"].Value;
+            var owed = Owed.IsMatch(what);
+            for (var i = 0; i < Families.Length; i++)
+                if (Families[i].Said.Match(what) is { Success: true } said && (said.Index == 0 || owed)) heads.Add(i);
+        }
+        Head(CauseIs.Match(unit.Folded));
+        Head(IsCause.Match(unit.Folded));
+        return heads.Count > 0 && !given.Draft.Evidence.Where(e => marks.Count == 0 || marks.Contains(e.Key)).SelectMany(e => Split.Split(e.Value))
+            .Select(part => DashboardService.Normalize(part)).Any(sentence => CauseWord.IsMatch(sentence) && heads.Any(i => Families[i].Held.IsMatch(sentence)));
     }
 
     // ----- The letter that the model forgot -----------------------------------------------------------------------------------------
@@ -265,13 +300,33 @@ internal static class RelaisDraftReview
             if (ranked.Count == 0 || ranked[0].Share < .6 || ranked.Count > 1 && ranked[0].Share - ranked[1].Share < .25) return 0;
             found.Add((unit, ranked[0].Position));
         }
-        foreach (var (unit, position) in found)
-        {
-            var end = Closing.Match(unit.Text).Index;
-            unit.Text = unit.Text[..end].TrimEnd() + " (" + (char)('A' + position - 1) + ")" + unit.Text[end..];
-            unit.Own.Add(position);
-        }
+        foreach (var (unit, position) in found) Letter(unit, position);
         return found.Count;
+    }
+
+    // « Le symptôme est celui de l’extrait (A). Redémarrez le spouleur. »: the letter sits beside the gesture of the same paragraph, which the
+    // extract holds with its values. The gesture gets it too, so that the source is found where the advice is.
+    private static int Complete(List<Unit> kept, Given given)
+    {
+        var count = 0;
+        foreach (var (position, extract) in given.Draft.Evidence)
+        {
+            if (kept.Any(u => u.Own.Contains(position) && (u.Acts && u.Held || u.Announces))) continue;
+            foreach (var unit in kept.Where(u => u.Acts && u.Held && !u.Recalled && !u.Limit && !u.Asks && u.Own.Count == 0 && u.Marks.SetEquals([position])).ToList())
+            {
+                if (RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + extract).Count > 0) continue;
+                Letter(unit, position);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void Letter(Unit unit, int position)
+    {
+        var end = Closing.Match(unit.Text).Index;
+        unit.Text = unit.Text[..end].TrimEnd() + " (" + (char)('A' + position - 1) + ")" + unit.Text[end..];
+        unit.Own = [.. unit.Own, position];
     }
 
     // ----- Reading and writing the text ---------------------------------------------------------------------------------------------
@@ -349,7 +404,9 @@ internal static class RelaisDraftReview
 
     private static string Compose(List<Line> lines, bool laid, int dropped, string plain)
     {
-        if (!laid && dropped == 0) return plain;
+        // A list of a single step is a sentence.
+        var alone = lines.Count(l => l.Kept && l.Item) == 1;
+        if (!laid && dropped == 0 && !alone) return plain;
         var text = new StringBuilder();
         foreach (var block in lines.GroupBy(l => l.Block))
         {
@@ -359,7 +416,7 @@ internal static class RelaisDraftReview
             {
                 if (line.Ordered) number++;
                 if (text.Length > 0) text.Append('\n');
-                text.Append(line.Ordered && renumber ? number.ToString(CultureInfo.InvariantCulture) + ". " : line.Lead);
+                text.Append(alone ? "" : line.Ordered && renumber ? number.ToString(CultureInfo.InvariantCulture) + ". " : line.Lead);
                 text.AppendJoin(' ', line.Units.Where(u => !u.Dropped).Select(u => u.Text));
             }
         }
@@ -393,6 +450,11 @@ internal static class RelaisDraftReview
     private static readonly Regex Leaning = new(@"^(?:cela|ceci|ca|c est|il s agit|elle|celui ci|celle ci|ces? dernier\w*|cette (?:derniere|operation|action|manipulation|etape|procedure|intervention|solution|resolution)|ce (?:geste|changement|redemarrage|correctif)|(?:l un|l une|lequel|laquelle|lesquels|lesquelles|aucune?|chacune?) de ces|ces (?:deux|trois|gestes?|actions?|manipulations?|operations?|etapes?|elements?|pistes?|solutions?))\b", Options);
     private static readonly Regex Following = new(@"^(?:apres quoi|ensuite|puis|enfin)\b", Options);
     private static readonly Regex Result = new(@"\b(?:retabli\w*|accessibles?|fonctionn\w*|resolu\w*|confirm\w*|operationnel\w*|de nouveau|normal\w*|reussi\w*|disponibles?)\b", Options);
+    private static readonly Regex Origin = new(@"\b(?:suivis?|taches?|solutions?|historique)\b", Options);
+    private static readonly Regex CauseWord = new(@"\b(?:causes?|origine)\b", Options);
+    private static readonly Regex CauseIs = new(@"\bcauses?\b(?: \w+){0,12}? (?:est|etait|serait|sont|etaient|vient|venait|provient|provenait) (?:(?:une?|la|le|l|les|des|du|de|d|liee?s?|due?s?|a|au|aux|probablement) )*(?<what>.+)$", Options);
+    private static readonly Regex IsCause = new(@"^(?:(?:une?|la|le|l|les|cette|cet|ce) )?(?<what>.+?) (?:est|etait|serait|constitue) (?:(?:bien|donc|probablement) )?(?:la|une) (?:\w+ )?cause\b", Options);
+    private static readonly Regex Owed = new(@"^qu\w* (?:.+ )?(?:doit|doivent|devait|devaient|faut|fallait)\b", Options);
     private static readonly Regex Condition = new(@"\b(?:attention|sauf|uniquement|seulement|ne|n|pas|jamais|sans|avant|condition|si|tant que|interdit\w*|obligatoire\w*)\b", Options);
     private static readonly Regex Request = new(@"\b(?:veuillez|merci de|pouvez vous|pourriez vous)\s+(?:me\s+|nous\s+)?(?:precis|indiqu|fourn|decri|communiqu|transmet|confirm|donn|dire)\w*|^(?:precisez|indiquez|decrivez|dites moi)\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);

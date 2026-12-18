@@ -180,9 +180,10 @@ internal static class RelaisHarnessText
                 Un autre extrait ne compte que s’il décrit le même symptôme. Son geste va alors dans une phrase à part.
                 Termine chaque phrase tirée d’un extrait par le repère de cet extrait.
                 N’ajoute aucun geste, aucune cause et aucune valeur absents des extraits. Garde les négations, les conditions et les noms exacts.
+                Le geste d’un extrait est ce qui a réparé la panne, jamais sa cause.
                 Si le symptôme diffère, dis-le et pose une seule question sur un détail non donné.
                 Une piste ou un symptôme ne justifie aucun conseil. Un ticket clos ne prouve pas une solution. Ne dis jamais que tu es intervenu.
-                """ + (alternative ? "\nLes gestes de dejaPropose n’ont pas suffi : ne les conseille pas de nouveau." : ""))
+                """ + (alternative ? "\nUn premier geste n’a pas suffi. Les extraits en donnent un autre : écris uniquement celui-là." : ""))
             + "\nNi référence interne, ni numéro de ticket, ni nom de personne ou de poste, ni lien, ni adresse, ni balise.\n" + DraftInstructions(positions);
 
     /// <summary>Who reads the final text. What each audience may see was decided before: the draft is only given that.</summary>
@@ -200,6 +201,7 @@ internal static class RelaisHarnessText
         RelaisHarnessStop.UnsupportedValue => "chaque geste, chaque nom et chaque valeur doivent figurer dans l’extrait dont la phrase porte le repère. Aucune référence interne, aucun nom de poste.",
         RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "aucun lien, aucune adresse, aucune coordonnée, aucune balise.",
         RelaisHarnessStop.MissingLimit => "commence par dire qu’aucune solution vérifiée n’a été trouvée pour ce problème, en nommant l’appareil ou l’application.",
+        RelaisHarnessStop.MisplacedCause => "le geste d’un extrait est la réparation, pas la cause de la panne. Écris-le comme une action à faire, avec son repère.",
         RelaisHarnessStop.ExpectedQuestion when draft.Mode == RelaisDraftMode.Answer && draft.Matched => "n’interroge pas la personne sur un détail qu’elle a déjà donné. Écris le geste documenté.",
         RelaisHarnessStop.ExpectedQuestion => "ta question portait sur un détail déjà donné ou conseillait une manipulation. Demande autre chose.",
         RelaisHarnessStop.MissingEvidence when draft.Mode == RelaisDraftMode.Limits => "aucun conseil et aucune cause. Dis qu’aucune solution vérifiée n’a été trouvée, puis pose une question.",

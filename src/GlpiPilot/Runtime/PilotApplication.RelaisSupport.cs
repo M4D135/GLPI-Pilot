@@ -158,9 +158,15 @@ public sealed partial class PilotApplication
         + @"(?:sans (?:interroger |consulter |utiliser |chercher dans )?|ne (?:cherche|consulte|interroge|utilise|lis|regarde) pas (?:dans )?|ignore |evite )(?:les |des |le )?(?:glpi|tickets?)(?! (?:cree|ouvert|existant)))\b",
         RegexOptions.CultureInvariant);
 
+    // « Cherche hors ligne » restricts the sources. « L’imprimante apparaît hors ligne », « les fichiers modifiés hors ligne ne remontent
+    // plus » tell the breakdown itself.
+    private static readonly Regex RelaisOffline = new(
+        @"\b(?:cherche\w*|recherche\w*|repond\w*|regarde\w*|consulte\w*|uniquement|seulement|cache|bibliotheque|tickets?|fiches?) (?:\w+ ){0,2}hors (?:ligne|connexion)\b|^hors (?:ligne|connexion)\b",
+        RegexOptions.CultureInvariant);
+
     private static bool RelaisFileIncident(string text) => !RelaisDocumentsOnly(text) &&
         Regex.IsMatch(text, @"\b(?:documents?|fichiers?|dossiers?)\b") &&
-        !Regex.IsMatch(text, @"\b(?:historique|conversations?|souvenirs?|memoire|kbza|rappelle|hors ligne|hors connexion|selon|d apres|uniquement|seulement)\b") &&
+        !Regex.IsMatch(text, @"\b(?:historique|conversations?|souvenirs?|memoire|kbza|rappelle|selon|d apres|uniquement|seulement)\b") && !RelaisOffline.IsMatch(text) &&
         Regex.IsMatch(text, @"\b(?:synchronis\w*|ouvr\w*|charg\w*|telecharg\w*|sauvegard\w*|partag\w*) (?:pas|plus|jamais)|\b(?:erreur|echec|impossible|bloqu\w*)\b");
 
     // A concrete incident in the technical live chat. Never turn a history lookup, an explicit
@@ -172,7 +178,8 @@ public sealed partial class PilotApplication
         var text = DashboardService.Normalize(question);
         if (RelaisFileIncident(text)) return Regex.IsMatch(text, @"\bsynchronis\w*") ? "synchronisation documents" : "documents";
         if (RelaisMessage.Read(question, thread?.Text ?? "").Kind != RelaisMessage.Search ||
-            RelaisDocumentsOnly(text) || Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|fiches? conservees?|hors ligne|hors connexion)\b", RegexOptions.CultureInvariant)) return "";
+            RelaisDocumentsOnly(text) || Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire(?! (?:insuffisante?|saturee?|pleine|vive))|kbza|rappelle|fiches? conservees?)\b", RegexOptions.CultureInvariant) ||
+            RelaisOffline.IsMatch(text)) return "";
         var terms = RelaisMessage.Distinctive(question);
         if (!terms.Any(t => t.Code) && !RelaisSymptom.IsMatch(text) && !Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|(?:fonctionne|marche|arrive|synchronise|repond|imprime|demarre|ouvre|connecte) (?:pas|plus|jamais)|connexion|deconnexions?|connecter|tickets?|decroche|instable|deconnecte|tombe|refuse|injoignable|lent|lenteur|fige|indisponible|inaccessible|expire|echoue|perte|ecran noir)\b", RegexOptions.CultureInvariant)) return "";
         if (!terms.Any(t => t.Subject) && Regex.IsMatch(text, @"\btunnel\b", RegexOptions.CultureInvariant))
@@ -189,7 +196,28 @@ public sealed partial class PilotApplication
         @"\b(?:page blanche|clignot\w*|que faire)\b"
         + @"|(?<!\bje )(?<!\btu )(?<!\bvous )(?<!\bnous )(?<!\bon )\b(?:ne|n) (?:s |se )?(?!(?:est|sont|a|ont|faut|dit|veut|veux|peut|peuvent|peux|sais|sait|doit|doivent|suis|vois|voit|trouve|trouvons|comprends|concerne|suffit) )[a-z]{2,}[a-rt-y] (?:plus|pas|jamais)\b"
         + @"|\bn est (?:plus|pas) (?:accessible|reconnue?|disponible|detectee?|visible|alimentee?)\b"
+        + @"|\breste(?:nt)? (?:(?:toujours|encore|tout|toute|completement) )?(?:noire?s?|blancs?|blanches?|figee?s?|allumee?s?|eteinte?s?|bloquee?s?|coincee?s?|muets?|muettes?|vides?|grisee?s?)\b"
+        + @"|\bse (?:fige|ferme|coupe|verrouille|deconnecte|bloque|deregle)(?:nt)?\b|\b(?:apparai(?:t|ssent)|passe(?:nt)?|est|sont) (?:comme )?hors (?:ligne|connexion)\b|\bdisparai(?:t|ssent)\b"
         + @"|(?<=[a-z0-9] )(?<!\bje )(?<!\bqui )(?<!\bn )affiche(?:nt)? (?!(?:moi|nous|les|tous|toutes|la liste|le tableau)\b)", RegexOptions.CultureInvariant);
+
+    // Whatever the intent model leans to, « le scanner n’envoie plus les numérisations vers le dossier » is a breakdown to look for, not a
+    // request for the scanners or for the modules of the portal.
+    private static bool ReportsRelaisIncident(string question, RelaisThread? thread) =>
+        !RelaisShown.IsMatch(DashboardService.Normalize(question)) && RelaisIncidentSubject(question, thread).Length > 0;
+    private static readonly Regex RelaisShown = new(
+        @"^(?:(?:bonjour|bonsoir|salut) )?(?:(?:peux tu|pouvez vous|pourriez vous|merci de|je (?:veux|voudrais|souhaite)) )?(?:me |nous )?"
+        + @"(?:(?:liste|montre|affiche|donne|filtre|compte|exporte|trouve|retrouve|cherche|recherche|ouvre)(?:r|z)?(?! (?:moi )?(?:comment|pourquoi|une? solution|la solution|des solutions))|combien"
+        + @"|(?:(?:les|mes|nos|tous les|toutes les) )?(?:\d+ )?(?:derniere?s? )?(?:\d+ )?(?:tickets|incidents|demandes)"
+        + @"|(?:quel(?:le)?s?|dans quel(?:le)?s?) (?:sont (?:les |mes |nos )?)?(?:tickets?|incidents?|demandes?|modules?|rubriques?|objets?|ordinateurs?|imprimantes?|equipements?|logiciels?|postes?|techniciens?|groupes?))\b",
+        RegexOptions.CultureInvariant);
+
+    // What asks for more than the documented fix keeps the tools of the model: a comparison, a count, a document, a ticket to prepare, a
+    // second request. « Mon compte est bloqué », « internet ne marche plus » and « Orchis ne s’ouvre plus » ask for nothing else.
+    private static readonly Regex RelaisSecondRequest = new(
+        @"\b(?:compar\w*|listes?|liste[rz]|exporte[rz]?|combien|tickets?|ensuite|puis|(?:d |une? |des )?autres? (?:solutions?|pistes?|cas|exemples?)"
+        + @"|(?:compte|compter|comptez) (?:les|le nombre|combien)"
+        + @"|(?:cree|creer|creez|ouvre|ouvrir|ouvrez|prepare|preparer|preparez|redige|rediger|redigez|modifie|modifier|modifiez|envoie|envoyer|envoyez)(?: (?:moi|lui|leur|nous))? (?:une?|le|la|ce|cette|mon|ma) (?:nouve\w+ )?(?:tickets?|demandes?|incidents?|mails?|messages?|reponses?|suivis?)"
+        + @"|(?:cherche|recherche|regarde|verifie|trouve|consulte|selon|d apres)\w* (?:\w+ ){0,3}(?:documents?|documentation|internet|web))\b", RegexOptions.CultureInvariant);
 
     // Only choose among fixed questions. No GLPI text or model suggestion becomes
     // a diagnosis, or a proposed procedure, when the product alone is a match.

@@ -325,8 +325,7 @@ public sealed partial class PilotApplication
             if (!first.Failed && tools.Initial is { } searched && tools.FailedReadings == 0 &&
                 tools.Action is null && chat.Scope.Length > 0 && !turn.User && RelaisTurnFacts.WaitForModel &&
                 _relaisExecution.Value is { AlternativeRequested: false } run && RelaisModelBarrier() is null &&
-                turn.Question.Length <= 300 && !Regex.IsMatch(DashboardService.Normalize(turn.Question),
-                    @"\b(?:compar\w*|liste\w*|compt\w*|export\w*|document\w*|fichiers?|internet|web|tickets?|ensuite|puis|autre\w*|encore|envoie\w*|cree\w*|ouvr\w*|modifi\w*)\b"))
+                turn.Question.Length <= 300 && !RelaisSecondRequest.IsMatch(DashboardService.Normalize(turn.Question)))
             {
                 var focus = new RelaisTitleFocus(turn.Question, []);
                 bool Exact(RelaisPiece p) => p.Source.TicketId.Length > 0 && IsRecordedSolution(p.Source) &&

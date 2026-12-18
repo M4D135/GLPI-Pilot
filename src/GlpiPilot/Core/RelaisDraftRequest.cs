@@ -54,7 +54,8 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         var narrative = incident || positions.Length > 0 || original.Length == 0 ? null : RelaisVectors.Cut(original, 1800);
         var facts = JsonSerializer.Serialize(new
         {
-            question, resultat = narrative, dejaPropose = Given(proposed),
+            // A small model copies the gesture it is told not to advise. It only reads it when nothing else was found and it has to recall it.
+            question, resultat = narrative, dejaPropose = limits ? Given(proposed) : null,
             recherche = partial ? "partielle" : limits ? "terminée" : null,
             perimetre = live ? null : "Cache local de ce poste, sans lecture de GLPI",
             sources = passages.Count == 0 ? null : passages.Select(p => new { repere = $"({(char)('A' + p.Position - 1)})",

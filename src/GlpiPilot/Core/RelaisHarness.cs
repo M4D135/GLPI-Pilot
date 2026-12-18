@@ -63,18 +63,19 @@ internal static class RelaisHarnessStop
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
     internal const string MissingEvidence = "missing-evidence", UnexpectedRead = "unexpected-read", ExpectedQuestion = "expected-question";
-    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit";
+    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit", MisplacedCause = "misplaced-cause";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
-        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or UnexpectedRead or ExpectedQuestion;
+        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or MisplacedCause or UnexpectedRead or ExpectedQuestion;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
         MissingEvidence => "la réponse ne précisait pas quel passage justifiait sa conclusion",
         MissingLimit => "la réponse ne disait pas clairement qu’aucune solution vérifiée n’a été trouvée",
+        MisplacedCause => "la rédaction donnait pour cause de la panne le geste qui l’a réparée",
         UnexpectedRead => "le modèle a demandé une nouvelle lecture pendant la correction",
         ExpectedQuestion => "il manquait une précision sur le symptôme et le modèle n’a pas formulé de question exploitable",
         UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
