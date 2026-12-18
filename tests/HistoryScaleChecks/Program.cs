@@ -81,8 +81,10 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
         }
         static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
         var total = int.Parse(Value("--total", Corpus.DefaultTotal.ToString()));
-        if (total < 4000) throw new ArgumentException("Le corpus réduit garde les cas témoins à partir de 4 000 tickets.");
-        return new(total, [.. Value("--stages", "corpus").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+        HashSet<string> stages = [.. Value("--stages", "corpus").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        // The application that gets killed only lists and reads tickets: it needs no witness.
+        if (total < 4000 && !stages.Contains("victim")) throw new ArgumentException("Le corpus réduit garde les cas témoins à partir de 4 000 tickets.");
+        return new(total, stages,
             Number(Value("--sync-minutes", "20")), Number(Value("--real-pace-minutes", "0")), int.Parse(Value("--delay-ms", "100")),
             Number(Value("--ask-minutes", "25")), !args.Contains("--no-log"), args.Contains("--require-complete"),
             [.. Value("--cases", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],

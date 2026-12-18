@@ -24,7 +24,7 @@ internal static class Resilience
         internal int[] Since(int mark, string kind) { lock (_seen) return [.. _seen.Skip(mark).Where(item => item.Kind == kind).Select(item => item.Value)]; }
     }
 
-    internal sealed record Snapshot(string Run, int Titles, int Next, bool Scanning, string LastFull,
+    internal sealed record Snapshot(string Run, int Titles, int Next, string Pass, bool Scanning, string LastFull,
         HashSet<int> Listed, HashSet<int> Confirmed, HashSet<int> Staged, HashSet<int> Current);
 
     private static string List(IEnumerable<int> values, int limit = 12)
@@ -57,7 +57,7 @@ internal static class Resilience
             using var data = JsonDocument.Parse(select.ExecuteScalar() as string ?? "{}");
             var cursor = Stages.Part(data.RootElement, "cursor");
             return new(pass.Run, (int)Database.Scalar(connection, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$r", ("$r", pass.Run)),
-                Stages.Int(cursor, "nextStart"), cursor.ValueKind == JsonValueKind.Object, Stages.Text(data.RootElement, "lastFull"),
+                Stages.Int(cursor, "nextStart"), Stages.Text(cursor, "runId"), cursor.ValueKind == JsonValueKind.Object, Stages.Text(data.RootElement, "lastFull"),
                 Ids("SELECT ticket_id FROM ticket_search_index_rows WHERE run_id=$r"),
                 Ids("SELECT i.ticket_id FROM history_queue q JOIN ticket_search_index_rows i ON i.run_id=q.run AND i.ticket_key=q.ticket_key WHERE q.run=$r AND q.pending=0"),
                 Ids("SELECT i.ticket_id FROM ticket_history_stage s JOIN ticket_search_index_rows i ON i.ticket_key=s.ticket_key WHERE i.run_id=$r"),
@@ -277,11 +277,16 @@ internal static class Resilience
         var start = Read();
         var victim = start?.Confirmed.Where(id => id is > 0 and < 900).DefaultIfEmpty(0).Min() ?? 0;
         if (victim == 0) { report.Check("Total variable : une fiche ancienne est déjà confirmée", false, "Aucune fiche confirmée dans la première page."); return; }
-        foreach (var (name, change) in new (string, Action)[]
+        var listed = portal.Ids();
+        int near = listed.Where(id => id is > 1400 and < 1600).Min(), far = listed.Where(id => id is > 2400 and < 2600).Min();
+        // Page: the request during which the list changes. Same: the first page is untouched, so the pass has no reason to start again.
+        foreach (var (name, page, same, change) in new (string, int, bool, Action)[]
         {
-            ("en hausse", () => { portal.Append("Borne Obsidia3 : écran figé", "La borne Obsidia3 reste figée."); portal.Append("Borne Obsidia4 : écran figé", "La borne Obsidia4 reste figée."); }),
-            ("en baisse", () => portal.Remove(victim)),
-            ("décalé par un ticket restauré", () => portal.Restore(victim))
+            ("en hausse", 1000, true, () => { portal.Append("Borne Obsidia3 : écran figé", "La borne Obsidia3 reste figée."); portal.Append("Borne Obsidia4 : écran figé", "La borne Obsidia4 reste figée."); }),
+            ("en baisse", 1000, false, () => portal.Remove(victim)),
+            ("décalé par un ticket restauré", 1000, false, () => portal.Restore(victim)),
+            ("en baisse au-delà de la page lue", 1000, true, () => portal.Remove(far)),
+            ("en baisse derrière la page lue", 3000, true, () => portal.Remove(near))
         })
         {
             AgeFullPass();
@@ -289,10 +294,11 @@ internal static class Resilience
             var mark = trace.Mark();
             var changed = 0;
             var messages = new List<string>();
+            var passes = new HashSet<string>(StringComparer.Ordinal);
             var watch = Stopwatch.StartNew();
             Snapshot? now = null;
             var done = false;
-            trace.Next = (kind, value) => { if (kind == "inventaire" && value == 1000 && Interlocked.Exchange(ref changed, 1) == 0) change(); };
+            trace.Next = (kind, value) => { if (kind == "inventaire" && value == page && Interlocked.Exchange(ref changed, 1) == 0) change(); };
             await using (var session = await Session.OpenAsync(portal, options, report))
             {
                 while (!done && watch.Elapsed.TotalMinutes < 5)
@@ -301,6 +307,7 @@ internal static class Resilience
                     var message = Stages.Text(state, "phase") + " · " + Stages.Text(state, "message");
                     if (messages.Count == 0 || messages[^1] != message) messages.Add(message);
                     now = Read();
+                    if (now is { Pass.Length: > 0 }) passes.Add(now.Pass);
                     done = Volatile.Read(ref changed) == 1 && now is { Scanning: false } && now.LastFull != before?.LastFull && now.Listed.SetEquals(portal.Ids());
                     if (!done && !Stages.Flag(state, "running")) await session.Call("library.history.resume", new { });
                     await Task.Delay(300);
@@ -308,12 +315,14 @@ internal static class Resilience
             }
             trace.Next = null;
             var pages = trace.Since(mark, "inventaire");
-            report.Line("TOTAL_VARIABLE", new { cas = name, secondes = Math.Round(watch.Elapsed.TotalSeconds, 1), pagesDemandees = pages, depuisLeDebut = pages.Count(page => page == 0), messages = messages.Where(item => item.StartsWith("attention", StringComparison.Ordinal)).Distinct() });
+            report.Line("TOTAL_VARIABLE", new { cas = name, secondes = Math.Round(watch.Elapsed.TotalSeconds, 1), pagesDemandees = pages, passes = passes.Count, messages = messages.Where(item => item.StartsWith("attention", StringComparison.Ordinal)).Distinct() });
             report.Check($"Total {name} pendant l'inventaire : la liste finale est exacte, sans doublon ni oubli", done && now!.Titles == portal.Total,
                 $"{now?.Titles} titres, {now?.Listed.Count} numéros distincts, {portal.Total} servis");
             if (name == "en baisse")
                 report.Check("Ticket retiré de GLPI : sa fiche ne sert plus de réponse", now is not null && !now.Current.Contains(victim) && !now.Listed.Contains(victim), $"#{victim}");
-            report.Check($"Total {name} : les autres fiches confirmées sont conservées", before is not null && now is not null && before.Current.Where(id => id != victim).All(now.Current.Contains),
+            if (same)
+                report.Check($"Total {name} : l'inventaire continue sans repartir de zéro", done && passes.Count == 1, $"{passes.Count} passe, pages demandées : {List(pages)}");
+            report.Check($"Total {name} : les autres fiches confirmées sont conservées", before is not null && now is not null && before.Current.Where(portal.Ids().Contains).All(now.Current.Contains),
                 $"{before?.Current.Count} avant, {now?.Current.Count} après");
         }
     }
