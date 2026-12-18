@@ -243,9 +243,11 @@ public sealed partial class PilotApplication
         return talk;
     }
 
-    private RelaisThread? RelaisThreadOf(JsonElement args)
+    private RelaisThread? RelaisThreadOf(JsonElement args) =>
+        _relaisHistoryThread.Value is { } history ? RelaisThread.Resumed(RelaisThreadSent(args), history) : RelaisThreadSent(args);
+
+    private static RelaisThread? RelaisThreadSent(JsonElement args)
     {
-        if (_relaisHistoryThread.Value is { } history) return history;
         if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return null;
         List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];

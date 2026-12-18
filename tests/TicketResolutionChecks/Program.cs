@@ -152,6 +152,7 @@ try
     await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.ConfigurationAsync(Path.Combine(root, "harnais-configuration")));
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
     await Check("Assistant approfondi · rédaction relue phrase par phrase : gestes, valeurs, limites et relance", RelaisDraftReviewChecks.Run);
+    await Check("Assistant · fil de la page et historique KBZA : relance, effacement et reprise", RelaisThreadChecks.Run);
     await Check("Assistant approfondi · rédaction refaite à partir du même message, dans une session neuve", () => RelaisHarnessChecks.ReviewedDraftAsync(Path.Combine(root, "harnais-relecture")));
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);
     await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);

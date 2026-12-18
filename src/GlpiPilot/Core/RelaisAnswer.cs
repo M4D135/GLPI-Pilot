@@ -17,6 +17,8 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     // Server-restored provenance only. It is not accepted from or serialized to
     // the browser's conversation thread.
     internal IReadOnlyList<RelaisConversationSource> ConversationSources { get; init; } = [];
+    /// <summary>Whether the history kept back a part of what it restored, because it was erased or corrected.</summary>
+    internal bool Withheld { get; init; }
     // Only an in-process public answer can attest its exact sources and thread text.
     internal Provenance? PublicSources { get; init; }
     internal sealed record Provenance(string Installation, RelaisThread Value, IReadOnlyList<RelaisSolutionSource> Tickets, IReadOnlyList<RelaisSheet> Sheets);
@@ -38,6 +40,18 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
         return new(RelaisVectors.Cut(subject, SubjectCharacters), RelaisVectors.Cut(question, QuestionCharacters), Kept(answer), keys,
             (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList())
         { Root = continued is { IsOpen: false, Root.Length: > 0 } ? continued.Root : RelaisVectors.Cut(question, QuestionCharacters) };
+    }
+    /// <summary>The exchange that the page sends back while the history holds the same conversation. Only the page knows the breakdown it began
+    /// with and the tickets it was answered with: without them « ça n’a pas suffi » is a search for « suffi ». The history knows what was
+    /// erased, and the page does not bring it back.</summary>
+    internal static RelaisThread Resumed(RelaisThread? sent, RelaisThread history)
+    {
+        if (sent is not { Question.Length: > 0 }) return history;
+        static string Flat(string text) => DashboardService.Normalize(text);
+        bool Holds(string role, Func<string, bool> same) => history.ConversationSources.Any(event_ => event_.Role == role && same(event_.Text));
+        var erased = history.Withheld && !(Holds("user", text => Flat(RelaisVectors.Cut(text, QuestionCharacters)) == Flat(sent.Question))
+            && Holds("assistant", text => Flat(Kept(text)).StartsWith(Flat(sent.Answer), StringComparison.Ordinal)));
+        return erased ? history : sent with { ConversationSources = history.ConversationSources };
     }
     internal static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 

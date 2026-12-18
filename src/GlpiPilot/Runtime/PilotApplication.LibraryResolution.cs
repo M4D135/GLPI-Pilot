@@ -116,7 +116,8 @@ public sealed partial class PilotApplication
         run.Proposed = RelaisDraftReview.DescribesGesture(tried.Answer) ? tried.Answer : "";
         return found.Thread is not { } next ? found : found with
         {
-            Thread = next with { Root = tried.Root, Said = tried.Said.Concat(next.Said).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys).ToList() }
+            // The exchange is the one that was just written: the history of the conversation ends with the same words.
+            Thread = next with { Question = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), Root = tried.Root, Said = tried.Said.Concat(next.Said).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys).ToList() }
         };
     }
 

@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -322,19 +324,39 @@ public sealed partial class PilotApplication
         var result = await KbzaCallAsync(scope, "glpi-conversation-window", new { conversation = id }, live,
             new(Text(args, "conversationId", 64), Text(args, "requestId", 80)), ct).ConfigureAwait(false);
         var messages = (result["matches"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
-        var user = messages.LastOrDefault(row => row["role"]?.GetValue<string>() == "user");
+        static bool By(JsonObject row, string role) => row["role"]?.GetValue<string>() == role;
+        static string Words(JsonObject? row) => row?["excerpt"]?.GetValue<string>() ?? "";
+        var user = messages.LastOrDefault(row => By(row, "user"));
         if (user is null) return null;
-        var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => row["role"]?.GetValue<string>() == "assistant");
-        var question = user["excerpt"]?.GetValue<string>() ?? "";
-        var answer = assistant?["excerpt"]?.GetValue<string>() ?? "";
+        var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => By(row, "assistant"));
+        var (question, answer) = (Words(user), Words(assistant));
+        // A conversation reopened over the kept tickets: « ça n’a pas suffi » is about the breakdown reported before it, and the tickets which
+        // answered it are not proposed again. A live conversation only takes the words of its own session.
+        var opened = live ? user : messages.LastOrDefault(row => By(row, "user") && !LiveRetryFeedback(Words(row)) && RelaisMessage.Alone(Words(row)) is null) ?? user;
+        List<string> told = live ? [] : messages.Skip(messages.IndexOf(opened) + 1).Where(row => By(row, "assistant")).SelectMany(KbzaToldTickets)
+            .Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys).ToList();
         var sources = messages.Select(row => new RelaisConversationSource(RelaisConversationSource.Prefix + (row["message"]?.GetValue<string>() ?? ""),
             row["conversation"]?.GetValue<string>() ?? id, row["title"]?.GetValue<string>() ?? "Conversation conservée", row["role"]?.GetValue<string>() ?? "user",
             DateTimeOffset.TryParse(row["at"]?.GetValue<string>(), out var at) ? at : DateTimeOffset.UnixEpoch, row["excerpt"]?.GetValue<string>() ?? "",
             row["reference"]?["revision"]?.GetValue<string>() ?? "", row["reference"]?["sha256"]?.GetValue<string>() ?? "")
             { RevisionGraph = row["revisionGraph"]?.GetValue<string>() ?? "", CorrectionNotice = row["correctionNotice"]?.GetValue<string>() ?? "" }).ToList();
         return new(RelaisVectors.Cut(user["title"]?.GetValue<string>() ?? "Conversation conservée", RelaisThread.SubjectCharacters),
-            RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], [])
-            { Root = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), ConversationSources = sources };
+            RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], told)
+            { Root = RelaisVectors.Cut(Words(opened), RelaisThread.QuestionCharacters), ConversationSources = sources, Withheld = (result["withheld"]?.GetValue<int>() ?? 0) > 0 };
+    }
+
+    // The tickets that an archived answer told: those that its text numbers among its cards, or all those it rests on when it numbers none.
+    private static IEnumerable<string> KbzaToldTickets(JsonObject row)
+    {
+        var keys = (row["sources"]?.AsArray() ?? []).OfType<JsonObject>().Select(source => source["ticket"]?.GetValue<string>() ?? "")
+            .Where(key => key.Length > 0 && RelaisAnswer.IsTicket(key)).Distinct(StringComparer.Ordinal).ToList();
+        var text = row["excerpt"]?.GetValue<string>() ?? "";
+        var cards = Regex.Matches(text, @"^Ticket #(?<id>\d{1,12}) · ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        if (cards.Count == 0 || cards.Count != keys.Count) return keys;
+        var numbers = Regex.Matches(text[..cards[0].Index], @"\[(?<n>\d{1,2})\]", RegexOptions.CultureInvariant).Select(m => m.Groups["n"].Value).ToHashSet(StringComparer.Ordinal);
+        var told = cards.Where((_, i) => numbers.Contains((i + 1).ToString(CultureInfo.InvariantCulture)))
+            .SelectMany(card => keys.Where(key => key.EndsWith(":ticket:" + card.Groups["id"].Value, StringComparison.OrdinalIgnoreCase))).ToList();
+        return told.Count > 0 ? told : keys;
     }
 
     private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false,
