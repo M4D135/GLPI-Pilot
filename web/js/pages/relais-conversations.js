@@ -15,7 +15,7 @@ export function conversationPage(value) {
   return {
     id: value.id, title: titleOf(value.title), restorable: value.restorable === true,
     anchor: idOf(value.anchor), before: value.before || null, hasBefore: value.hasBefore === true,
-    after: value.after || null, hasMore: value.hasMore === true,
+    after: value.after || null, hasMore: value.hasMore === true, unverified: value.unverified === true,
     messages: value.messages.filter(message => message && ['user', 'assistant'].includes(message.role)).map(message => ({
       id: idOf(message.id), role: message.role, content: message.withheld ? '' : idOf(message.content), at: message.at || null,
       sources: message.withheld ? [] : sourceList(message.sources), withheld: message.withheld === true, complete: message.complete !== false,
@@ -61,7 +61,7 @@ export function mergeConversationPages(previous, next, direction = 'after') {
     const order = new Map([...next.messages, ...previous.messages].map(message => message.id).filter((id, index, ids) => ids.indexOf(id) === index).map((id, index) => [id, index]));
     messages.sort((a, b) => order.get(a.id) - order.get(b.id));
   }
-  return { ...next, messages, anchor: previous.anchor || next.anchor,
+  return { ...next, messages, anchor: previous.anchor || next.anchor, unverified: previous.unverified || next.unverified,
     ...(direction === 'before' ? { after: previous.after, hasMore: previous.hasMore }
       : { before: previous.before, hasBefore: previous.hasBefore }) };
 }
@@ -164,7 +164,8 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
       selected = id; previous.hidden = !(opened.hasBefore && opened.before); next.hidden = !(opened.hasMore && opened.after);
       const masked = opened.messages.filter(message => message.withheld).length;
       notice.textContent = 'Conversation ouverte.' + (opened.hasBefore || opened.hasMore ? ' Une partie de l’historique reste à charger.' : '')
-        + (masked ? ' Des messages dont les sources ne sont plus accessibles restent masqués.' : '')
+        + (!masked ? '' : opened.unverified ? ' Des messages restent masqués : leurs sources n’ont pas toutes pu être revérifiées dans GLPI.'
+          : ' Des messages dont les sources ne sont plus accessibles restent masqués.')
         + (!opened.restorable ? ' La reprise de cette conversation n’est pas autorisée actuellement.' : '');
       if (!query.value.trim()) drawSessions();
       await onOpen?.({ ...opened, scope: { ...request.captured }, selectedMessageId: anchor || ((cursor || before) ? page.messages[0]?.id || '' : ''), displayOnly: true });

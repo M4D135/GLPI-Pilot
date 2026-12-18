@@ -80,6 +80,12 @@ internal static class RelaisMemoryThresholds
     internal const int Solutions = 3, Expansions = 3, VectorsAtOnce = 8;
     /// <summary>How many tickets one question asks GLPI for, to know whether the session still sees what is tied to them.</summary>
     internal const int Checks = 4;
+    /// <summary>The same for the exchanges of one conversation, which rest on all the tickets that answered it. Each is read once for a
+    /// question, and none any more once this time is spent.</summary>
+    internal const int ConversationChecks = 24;
+    internal static readonly TimeSpan ConversationTime = TimeSpan.FromSeconds(12);
+    /// <summary>How long a conversation that could not be read again whole is left alone.</summary>
+    internal static readonly TimeSpan ConversationPause = TimeSpan.FromMinutes(10);
     /// <summary>Words in a row that make a copy of a text, how much of a sentence may be one, and the row that is one alone.</summary>
     internal const int CopiedWords = 5, CopiedRow = 8;
     internal const double Copied = .6;

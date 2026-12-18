@@ -69,7 +69,7 @@ public sealed partial class PilotApplication
         _lastInterrupted = null;
         lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
         _relaisMemory?.Close();
-        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
+        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear(); _kbzaUnread.Clear();
     }
 
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)
@@ -211,15 +211,28 @@ public sealed partial class PilotApplication
     private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>
         item.Ticket.Length == 0 || await TicketLibrary.GetAsync(item.Ticket, ct).ConfigureAwait(false) is { } kept && kept.Installation == item.Installation;
 
+    // A recall asks GLPI for a few tickets. One given conversation is told with all those it rests on, or not at all.
+    private bool AdmitsRelaisCheck(RelaisSight sight, KbzaLookup? lookup)
+    {
+        if (lookup?.Conversation is { } conversation ? !conversation.Admits() : sight.Checks >= RelaisMemoryThresholds.Checks)
+        {
+            if (lookup is not null) lookup.Incomplete = true;
+            sight.Skipped++;
+            return false;
+        }
+        if (sight.Checks++ == 0 && sight.RequestId.Length > 0) Publish("relais.agent.progress", new { requestId = sight.RequestId, tool = "stage", label = "Vérification de ce qui est retenu" });
+        return true;
+    }
+
     // The first answer of GLPI to a question tells under which rights it is asked: what was seen before counts only under the same ones.
-    private async Task<bool> SeesRelaisTicketAsync(RelaisMemoryItem item, RelaisSight sight, CancellationToken ct)
+    private async Task<bool> SeesRelaisTicketAsync(RelaisMemoryItem item, RelaisSight sight, CancellationToken ct, KbzaLookup? lookup = null)
     {
         string Session(string scope) => Settings.ActiveSourceId + "|" + Revision + "|" + scope + "|" + item.Ticket;
         if (sight.Scope.Length > 0 && _relaisSeen.TryGetValue(Session(sight.Scope), out var known) && known.At > DateTimeOffset.UtcNow - RelaisSeenLife) return known.Seen;
-        if (sight.Checks == RelaisMemoryThresholds.Checks) { sight.Skipped++; return false; }
-        if (sight.Checks++ == 0 && sight.RequestId.Length > 0) Publish("relais.agent.progress", new { requestId = sight.RequestId, tool = "stage", label = "Vérification de ce qui est retenu" });
+        if (!AdmitsRelaisCheck(sight, lookup)) return false;
         try
         {
+            using var reading = lookup?.Conversation?.Reading();
             var page = await Browser.SearchRelaisLiveAsync(Settings.Copy(), new(TicketId: item.TicketId), null, ct);
             var expected = sight.Scope.Length > 0 ? sight.Scope : FindRelaisConversation(sight.Conversation)?.Scope ?? "";
             // Rights that changed since prove nothing.

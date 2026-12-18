@@ -26,6 +26,13 @@ internal static class RelaisThreadChecks
         var plain = History(Event("user", question), archived);
         Require(RelaisThread.Resumed(null, plain) == plain && RelaisThread.Resumed(sent with { Question = "" }, plain) == plain,
             "une conversation rouverte reprend ce que l’historique a conservé");
+        // An exchange is tied to the last messages only: the journal reaches the others through them, for the rights as for an erasure.
+        var (first, then, reply) = (Event("user", question), Event("user", "Ça n’a pas suffi."), Event("assistant", "Rebranchez le câble du scanner [1]."));
+        var chained = History(first, archived, then, reply) with { Followed = new HashSet<string>([first.Key, archived.Key], StringComparer.Ordinal) };
+        Require(chained.ConversationHeads.Select(message => message.Key).SequenceEqual([then.Key, reply.Key]) && plain.ConversationHeads.Count() == 2,
+            "le nouvel échange suit les derniers messages");
+        Require(RelaisThread.Resumed(again, chained) is { ConversationSources.Count: 4 } going && going.Answer == "" && going.ConversationHeads.Select(message => message.Key).SequenceEqual([then.Key, reply.Key]),
+            "le fil de la page garde les liens de l’historique");
         // Something was kept back: the page brings back only what the history still holds.
         var elsewhere = History(Event("user", "Une autre question"), Event("assistant", "Une autre réponse")) with { Withheld = true };
         Require(RelaisThread.Resumed(sent, elsewhere) == elsewhere, "un échange effacé de l’historique ne revient pas par la page");

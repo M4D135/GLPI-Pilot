@@ -1433,7 +1433,8 @@ export async function renderRelais(ctx) {
         el('div', { class: 'assistant-row' }, el('small', { text: 'Sujet repris. Si le service ou l’entité a changé, repartez sans ce contexte.' }),
           control('Repartir sans ce contexte', newConversation)));
       for (const message of value.messages) {
-        const content = message.withheld ? 'Message masqué : ses sources ne sont plus accessibles dans votre session.' : message.content;
+        const content = !message.withheld ? message.content : value.unverified ? 'Message masqué : ses sources n’ont pas toutes pu être revérifiées dans GLPI.'
+          : 'Message masqué : ses sources ne sont plus accessibles dans votre session.';
         let item;
         if (message.role === 'user') item = operatorMessage(content);
         else { const reply = assistantMessage(); reply.bubble.append(el('p', { class: 'assistant-history-text', text: content })); item = reply.node; }

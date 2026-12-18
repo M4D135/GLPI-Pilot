@@ -142,21 +142,24 @@ public sealed partial class PilotApplication
         var revision = Revision;
         var memorySpace = RelaisMemorySpace();
         var previousThread = _relaisHistoryThread.Value;
+        var previousTickets = _kbzaTickets.Value;
+        _kbzaTickets.Value = new();
         try
         {
-            try { _relaisHistoryThread.Value = await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
+            try { _relaisHistoryThread.Value = KbzaOngoing(args, live) ? null : await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
             {
                 ct.ThrowIfCancellationRequested();
                 if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
                 _relaisHistoryThread.Value = null;
-                historyNotice = "Historique KBZA temporairement indisponible : la question actuelle est poursuivie sans reprise des anciens échanges.";
+                historyNotice = (error is KbzaUnreadException ? "Cette conversation repose sur trop de tickets pour être revérifiée entièrement dans GLPI"
+                    : "Historique KBZA temporairement indisponible") + " : la question actuelle est poursuivie sans reprise des anciens échanges.";
             }
             if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace())
                 throw new InvalidOperationException("L’identité ou les droits ont changé pendant la reprise de la conversation.");
             answer = await AskWithMemoryAsync(args, live, ask, ct).ConfigureAwait(false);
         }
-        finally { _relaisHistoryThread.Value = previousThread; }
+        finally { _relaisHistoryThread.Value = previousThread; _kbzaTickets.Value = previousTickets; }
         if (JsonSerializer.SerializeToNode(answer, RelaisJson) is not JsonObject node) return answer;
         if (live && !RelaisPublic && !ConversationOnly)
             node["consultation"] = JsonSerializer.SerializeToNode(facts.Summary(), RelaisJson);
