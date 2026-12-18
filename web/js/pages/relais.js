@@ -20,8 +20,9 @@ import { turnEstimate, recordTiming, assistantQueue } from './relais-work.js';
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
 const MAX_MESSAGES = 80, SHOWN_SOURCES = 4;
-// The host forgets a live conversation after 20 minutes without use: the next question starts afresh a little before.
-const LIVE_IDLE = 19 * 60 * 1000;
+// The host forgets a live conversation after 20 minutes without use, or 8 hours for a technician who tries the repair before coming back:
+// the next question starts afresh a little before.
+const LIVE_IDLE = { user: 19 * 60 * 1000, technical: (8 * 60 - 1) * 60 * 1000 };
 const LIMITS = { live: 2000, cache: 600 };
 const DOUBT = 'À vérifier : ne figure pas dans les sources';
 const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors connexion' };
@@ -128,9 +129,11 @@ export function clearRelaisContext() {
   if (draft) draft.value = '';
   env.page?.paint();
 }
+// A table collected again keeps the conversation. Another source, another profile or an opened snapshot ends it.
+const accessRevision = session => session?.accessRevision ?? session?.revision;
 function questionScope(session) {
   const profile = session?.profile;
-  return JSON.stringify([session?.revision, session?.sourceId, session?.accountScope, session?.entityScope, profile?.active, profile?.assigned, !!profile?.canConfigure,
+  return JSON.stringify([accessRevision(session), session?.sourceId, session?.accountScope, session?.entityScope, profile?.active, profile?.assigned, !!profile?.canConfigure,
     [...(profile?.choices || [])].sort(), !!session?.testMode]);
 }
 function watchQuestion(api, pending) {
@@ -190,12 +193,12 @@ function previousQuestions() {
   const two = chat.asked.slice(-2).join('\n');
   return two.length <= LIMITS.cache ? two : chat.asked.at(-1) || '';
 }
-// A new GLPI relevé or a long pause ends the live conversation on the host: say so before the next question.
+// Another source or a long pause ends the live conversation on the host: say so before the next question.
 function freshLiveContext() {
   if (!chat.liveId) return;
-  const revision = env.state.session?.revision;
-  const reason = revision !== chat.liveRevision ? 'Le relevé GLPI a changé : la conversation en direct repart de zéro.'
-    : Date.now() - chat.liveUsed > LIVE_IDLE ? 'Plus de 20 minutes sans question : la conversation en direct repart de zéro.' : '';
+  const reason = accessRevision(env.state.session) !== chat.liveRevision ? 'Le relevé GLPI a changé : la conversation en direct repart de zéro.'
+    : Date.now() - chat.liveUsed > LIVE_IDLE[env.user ? 'user' : 'technical']
+      ? `Plus de ${env.user ? '20 minutes' : '8 heures'} sans question : la conversation en direct repart de zéro.` : '';
   if (!reason) return;
   invalidatePreview(); retireDraft(); chat.liveId = ''; chat.livePermissions = null; chat.liveRevision = null; chat.incident = null;
   append(el('p', { class: 'assistant-divider', text: reason }));
@@ -210,7 +213,7 @@ function openRequest(incident = chat.incident) {
   if (env.user || chat.source !== 'live' || chat.pending || chat.sending || !env.page?.ready()) return false;
   // A slow CPU turn may outlive the host conversation. Keep only the fixed
   // labels from the selected incident, never an expired ID or a changed scope.
-  const changed = chat.liveId && chat.liveRevision !== env.state.session?.revision;
+  const changed = chat.liveId && chat.liveRevision !== accessRevision(env.state.session);
   freshLiveContext();
   if (changed) incident = null;
   invalidatePreview();
@@ -462,7 +465,7 @@ async function run(request, reply) {
         if (draftingFailed(answer)) return;
         if (answer.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(answer, place('live'), ask)); return; }
         chat.livePermissions = { ...request.permissions, recall: recall && !request.omitMemory };
-        chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
+        chat.liveId = answer.conversationId; chat.liveRevision = accessRevision(state.session); chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
       if (!env.user && answer && documentsEnabled() && !request.only) recordGuideUse(answer, request.text);

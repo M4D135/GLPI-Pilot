@@ -177,7 +177,7 @@ public sealed partial class PilotApplication
         WriteBusinessLocalState(state);
         if (changed.Count > 0)
         {
-            Revision++; InvalidatePreparedActions(); _terrainTourContext = null; _terrainProjection = null;
+            RefreshRevision(); InvalidatePreparedActions(); _terrainTourContext = null; _terrainProjection = null;
             Publish("settings.changed", new { settings = Settings, revision = Revision });
             Publish("workplace.changed", new { revision = Revision, shared = true });
             Publish("technicians.changed", new { shared = true }); Publish("calendar.changed", new { shared = true });

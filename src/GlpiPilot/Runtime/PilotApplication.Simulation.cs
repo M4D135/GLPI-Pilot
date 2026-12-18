@@ -61,7 +61,7 @@ public sealed partial class PilotApplication
                 interpretation.History.RestoreLastOnStartup = false;
                 next = new PilotApplication(new SimulationHost(Host, realDataRoot, sourcePath), (name, value) =>
                 { if (ReferenceEquals(_simulation, next)) Publish(name, value); }, interpretation, null, null, root);
-                next._revision = revision;
+                next.Revision = revision;
                 next._localFileTest = new(_result, _locations, _historicalDocument, _resultContext?.Copy(), "", fileName,
                     sourceRows, fileReadComplete, missingFormulaValues);
                 next.RebaseSimulationSettings(next.Settings);
@@ -72,7 +72,7 @@ public sealed partial class PilotApplication
                 ct.ThrowIfCancellationRequested();
             }
             Volatile.Write(ref _mapTileGrant, null);
-            _simulation = next; _revision = next.Revision;
+            _simulation = next; Revision = next.Revision;
             var previousPause = _simulationRelaisPause;
             _simulationRelaisPause = background; background = null;
             try { if (previous is not null) await previous.DisposeAsync().ConfigureAwait(false); }

@@ -1376,8 +1376,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.locator('.assistant-msg.is-pending').waitFor();
     await page.getByRole('button', { name: 'Arrêter' }).click();
     await page.getByText('Réponse arrêtée.', { exact: true }).waitFor();
-    // A new GLPI relevé ends the live conversation on the host: the thread says so before the next question.
-    await page.evaluate(() => { H.state.session.revision = 2; });
+    // A table collected again keeps the live conversation, its thread and what is being typed. The next question continues it.
+    await page.evaluate(() => { Object.assign(H.state.session, { revision: 41, accessRevision: 1 }); });
+    const shown = await page.locator('.assistant-msg').count();
+    await input.fill('Rapide');
+    await page.evaluate(() => { H.state.session.revision = 42; H.emit('session.changed', H.state.session); });
+    assert.equal(await input.inputValue(), 'Rapide');
+    assert.equal(await page.locator('.assistant-msg').count(), shown);
+    await ask('Rapide');
+    assert.notEqual((await last('relais.agent.ask')).conversationId, '');
+    // Another source ends it on the host: the thread says so before the next question.
+    await page.evaluate(() => { delete H.state.session.accessRevision; H.state.session.revision = 2; });
     await ask('Fini');
     await page.getByText('Le relevé GLPI a changé : la conversation en direct repart de zéro.', { exact: true }).waitFor();
     assert.equal((await last('relais.agent.ask')).conversationId, '');

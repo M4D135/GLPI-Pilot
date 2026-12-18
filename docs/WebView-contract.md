@@ -14,10 +14,10 @@ Membres communs fournis par le socle :
 - `SnapshotDocument? HistoricalDocument { get; private set; }`
 - `CityEnrichmentResult? Locations { get; private set; }`
 - `BrowserService Browser { get; }`, `SnapshotStore Snapshots { get; }`, `BackgroundWorkScheduler Jobs { get; }`
-- `IPilotHost Host { get; }`, `long Revision { get; private set; }`
+- `IPilotHost Host { get; }`, `long Revision { get; private set; }`, `long AccessRevision { get; }` : la seconde ne change qu’avec la source, le profil, un fichier, un relevé archivé ou la démonstration. Un tableau actualisé et un réglage ne changent que la première ; l’assistant garde alors sa conversation.
 - `void Register(string op, Func<JsonElement, CancellationToken, Task<object?>> handler)`
 - `ExtractionResult RequireResult()` ; `void RequireCurrentResult()` vérifie le contexte requis par l’action. Les opérations de l’instance de simulation utilisent leurs adaptateurs locaux ; les actions GLPI ordinaires exigent leur propre source actuelle vérifiable.
-- `void SetResult(ExtractionResult data, CityEnrichmentResult? locations = null, SnapshotDocument? historical = null)` invalide les vues/calculs par révision et publie session.changed.
+- `void SetResult(ExtractionResult data, CityEnrichmentResult? locations = null, SnapshotDocument? historical = null)` invalide les vues/calculs par révision et publie session.changed. L’état de session porte `revision` et `accessRevision`.
 - `void SaveSettings()` valide/enregistre puis publie settings.changed.
 - `string DataPath(string fixedName)` uniquement pour des noms constants de l’application.
 - `void Publish(string eventName, object? data)` ; `void Log(string message)`.

@@ -87,12 +87,15 @@ public sealed partial class PilotApplication
     private bool RelaisOnline => !SessionLocked && !IsTestMode && !IsFileSource && !IsCachedSource && !IsHistorical
         && (!ConversationOnly || Browser.HasRelaisSupportSession(Settings))
         && RelaisLibraryContext() is { Available: true } context && context.Installation == ObjectIdentity.Installation(Settings.PortalUrl);
+    // A technician tries the repair before coming back with « ça n'a pas suffi ». The post of a user may be shared.
+    private static TimeSpan RelaisConversationLife(string audience) => audience == "user" ? TimeSpan.FromMinutes(20) : TimeSpan.FromHours(8);
     private RelaisConversation? FindRelaisConversation(string id)
     {
         return RelaisOnline && _relaisChats.TryGetValue(id, out var chat) && chat.Installation == ObjectIdentity.Installation(Settings.PortalUrl)
             && chat.Audience == OperatorView().Active && (chat.Audience != "user" || chat.SupportIdentity == Browser.RequireRelaisSupportIdentity(Settings))
-            && chat.Profile == Settings.ActiveSourceId && chat.Revision == Revision &&
-            (ReferenceEquals(_relaisTiming.Value?.ActiveChat, chat) || chat.LastUse > DateTimeOffset.UtcNow.AddMinutes(-20)) ? chat : null;
+            // A table collected again leaves the conversation as it is: its rights are read again in GLPI at every question.
+            && chat.Profile == Settings.ActiveSourceId && chat.Revision >= AccessRevision &&
+            (ReferenceEquals(_relaisTiming.Value?.ActiveChat, chat) || chat.LastUse > DateTimeOffset.UtcNow - RelaisConversationLife(chat.Audience)) ? chat : null;
     }
     private string RelaisSingleTicket(string conversationId) => FindRelaisConversation(conversationId)?.SelectedTicket ?? "";
     private string RelaisConversationScope(string conversationId) => FindRelaisConversation(conversationId)?.Scope ?? "";
