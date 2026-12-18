@@ -1,14 +1,14 @@
 {
   "total": 180000,
   "taille": 5000,
-  "lots": [1, 36],
-  "reprise": "",
-  "syncMinutes": 40,
+  "lots": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36],
+  "reprise": "50357526357",
+  "syncMinutes": 290,
   "delayMs": 80,
-  "processeurs": 8,
-  "complet": false,
-  "balayage": true,
-  "index": false,
+  "processeurs": 12,
+  "complet": true,
+  "balayage": false,
+  "index": true,
   "indexMinutes": 150,
   "askMinutes": 25,
   "groupes": [
@@ -16,25 +16,29 @@
       "nom": "contenus et recherche",
       "cle": "recherche",
       "etapes": "sync,contenus,search",
-      "cas": ""
+      "cas": "",
+      "options": ""
     },
     {
       "nom": "vpn et application",
       "cle": "vpn-application",
       "etapes": "sync,search,chat",
-      "cas": "vpn-suivi-ancien,vpn-relance,application-page-blanche,cloture-sans-reponse,courant-vpn-coupures,courant-application"
+      "cas": "vpn-suivi-ancien,vpn-relance,application-page-blanche,cloture-sans-reponse,courant-vpn-coupures,courant-application",
+      "options": "--window --save-between"
     },
     {
       "nom": "impression et limites",
       "cle": "impression-limites",
       "etapes": "sync,search,chat",
-      "cas": "impression-tache-ancienne,fausse-reference,acces-refuse,aucune-preuve,courant-imprimante"
+      "cas": "impression-tache-ancienne,fausse-reference,acces-refuse,aucune-preuve,courant-imprimante",
+      "options": "--window --cancel-first"
     },
     {
       "nom": "demandes courantes",
       "cle": "courant",
       "etapes": "sync,search,chat",
-      "cas": "courant-messagerie,courant-lecteur,courant-micro,courant-synchro,courant-ecran"
+      "cas": "courant-messagerie,courant-lecteur,courant-micro,courant-synchro,courant-ecran",
+      "options": "--window"
     }
   ]
 }

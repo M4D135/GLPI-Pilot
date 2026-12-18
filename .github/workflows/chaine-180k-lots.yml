@@ -88,7 +88,8 @@ jobs:
     if: needs.plan.outputs.lots != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 18
+      # Quatre des vingt places gratuites restent aux autres contrôles de la branche.
+      max-parallel: 16
       matrix:
         lot: ${{ fromJSON(needs.plan.outputs.lots) }}
     runs-on: windows-2025
@@ -245,6 +246,7 @@ jobs:
       QUESTION: ${{ fromJSON(needs.plan.outputs.reglages).askMinutes }}
       ETAPES: ${{ matrix.groupe.etapes }}
       CAS: ${{ matrix.groupe.cas }}
+      OPTIONS: ${{ matrix.groupe.options }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -272,7 +274,8 @@ jobs:
           Get-ChildItem "$env:BIN/distribution" | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Tee-Object "$env:EVIDENCE/index.txt"
       - name: Importer, relire l'inventaire, chercher et répondre
         run: |
-          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --stages $env:ETAPES --cases "$env:CAS" --sync-minutes $env:MINUTES --delay-ms $env:DELAI --ask-minutes $env:QUESTION --from-pack --require-complete --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          $options = @("$env:OPTIONS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --stages $env:ETAPES --cases "$env:CAS" --sync-minutes $env:MINUTES --delay-ms $env:DELAI --ask-minutes $env:QUESTION --from-pack --require-complete --out $env:EVIDENCE @options 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
       - name: Relever les journaux de l'application et retirer les poids
         if: always()
