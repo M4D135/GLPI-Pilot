@@ -7,7 +7,7 @@ namespace GlpiPilot.Core;
 /// <summary>The final text of the component, read sentence by sentence before it is shown. A sentence that nothing supports is left out when
 /// the others stand without it: a second generation costs a minute on a laptop processor. A documented gesture is never cut short: what is
 /// wrong in it has to be written again. Nothing is added to the words of the model, except the letter of the only extract that holds them.
-/// The number of a list that has a single step goes too.</summary>
+/// The number of a list that has a single step goes too, and the reason that a limit was not given.</summary>
 internal static class RelaisDraftReview
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant;
@@ -22,7 +22,7 @@ internal static class RelaisDraftReview
         internal readonly bool Cell = cell;
         internal string Text = text, Bare = "", Folded = "", Issue = "";
         internal HashSet<int> Own = [], Marks = [];
-        internal bool Dropped, Acts, Partly, Held, Tried, Recalled, Limit, Asks, Announces;
+        internal bool Dropped, Shortened, Acts, Partly, Held, Tried, Recalled, Limit, Asks, Announces;
         internal bool Wrong => Issue.Length > 0;
     }
 
@@ -105,6 +105,24 @@ internal static class RelaisDraftReview
         if (acting.Count > 0)
             foreach (var unit in units.Where(u => !u.Dropped && !u.Acts && u.Own.Count > 0 && !u.Limit && !u.Asks && !u.Announces && Result.IsMatch(u.Folded)))
                 unit.Dropped = unit.Own.All(p => given.Done.TryGetValue(p, out var done) && done.Any(g => !g.Refused)) && !acting.Any(u => u.Marks.Overlaps(unit.Own));
+        // « Vérifiez ensuite que le pilote n'est pas obsolète », without a letter beside the documented gesture: it gets the one of the only
+        // extract it is made of, or it is an advice that nothing documents. Looking at the result of that same gesture needs none.
+        var lettered = 0;
+        if (acting.Count > 0 && given.Sources.Count > 0)
+            foreach (var unit in units.Where(u => !u.Dropped && !u.Acts && u.Own.Count == 0 && !u.Limit && !u.Asks && !u.Announces && Check.IsMatch(u.Folded)))
+            {
+                var said = Told(Check.Replace(unit.Folded, " "));
+                var known = acting.SelectMany(u => u.Marks).Where(given.Sources.ContainsKey).SelectMany(p => given.Sources[p]).Concat(given.Asked).ToHashSet(StringComparer.Ordinal);
+                if (said.Length > 0 && said.All(known.Contains)) continue;
+                var ranked = given.Sources.Select(s => (Position: s.Key, Shared: said.Count(s.Value.Contains))).OrderByDescending(s => s.Shared).ToList();
+                if (ranked[0].Shared >= 2 && ranked[0].Shared * 5 >= said.Length * 3 && (ranked.Count == 1 || (ranked[0].Shared - ranked[1].Shared) * 4 >= said.Length)
+                    && RelaisHarnessText.Unverified(unit.Bare, draft.Question + "\n" + draft.Evidence[ranked[0].Position]).Count == 0)
+                {
+                    Letter(unit, ranked[0].Position);
+                    lettered++;
+                }
+                else unit.Dropped = true;
+            }
         // Beside the documented gesture, a sentence without a letter and without one word of the extracts only tells the question again.
         if (acting.Count > 0 && given.Sources.Count > 0)
             for (var i = 0; i < units.Count; i++)
@@ -120,7 +138,7 @@ internal static class RelaisDraftReview
         if (kept.Count == 0 || kept.All(u => u.Announces)) return new("", first.Length > 0 ? first : RelaisHarnessStop.Empty, dropped);
 
         // ----- What has to be there -------------------------------------------------------------------------------------------------
-        var marked = 0;
+        var marked = lettered;
         var topical = kept.SelectMany(u => Told(u.Bare)).Any(given.Topic.Contains);
         if (limits)
         {
@@ -128,14 +146,15 @@ internal static class RelaisDraftReview
         }
         else if (strict && draft.Positions.Length > 0 && !kept.Any(u => Tells(u, given)))
         {
-            marked = Attribute(kept, given);
+            var found = Attribute(kept, given);
+            marked += found;
             // When no extract reports the same incident, saying so and asking what differs is the answer, not a way out of it.
             var honest = (last || !draft.Matched) && (topical && kept.Any(u => !u.Cell && (u.Limit || u.Asks && !draft.Matched))
                 || kept is [{ Asks: true }] && dropped == 0);
-            if (marked == 0 && !honest) return new("", RelaisHarnessStop.MissingEvidence, dropped);
+            if (found == 0 && !honest) return new("", RelaisHarnessStop.MissingEvidence, dropped);
         }
         if (!limits) marked += Complete(kept, given);
-        var text = Compose(lines, laid || marked > 0, dropped, plain);
+        var text = Compose(lines, laid || marked > 0 || kept.Any(u => u.Shortened), dropped, plain);
         // The same gate as before the display, on the text as it will be shown.
         var issue = RelaisHarnessText.DraftStop(text, 0);
         if (issue.Length == 0 && RelaisHarnessText.NumberDraft(text, draft.Positions, true) is null) issue = RelaisHarnessStop.Invented;
@@ -196,6 +215,13 @@ internal static class RelaisDraftReview
         var draft = given.Draft;
         var own = unit.Own.Where(given.Sources.ContainsKey).ToList();
         var marks = unit.Marks.Where(given.Sources.ContainsKey).ToList();
+        if (own.Count == 0) Shorten(unit, given);
+        // « La recherche est partielle » after a search that went to its end is a limit of its own.
+        if (own.Count == 0 && !unit.Wrong && !draft.Partial && AboutSearch.IsMatch(unit.Folded) && Unfinished.IsMatch(unit.Text))
+        {
+            unit.Issue = RelaisHarnessStop.MissingEvidence;
+            return;
+        }
         IReadOnlyList<Gesture> support = marks.Count > 0 ? marks.SelectMany(p => given.Done[p]).ToList() : given.Everything;
         unit.Limit = Limit.IsMatch(unit.Folded);
         unit.Asks = unit.Bare.TrimEnd('*', ' ', '»').EndsWith('?') || Request.IsMatch(unit.Folded);
@@ -254,12 +280,50 @@ internal static class RelaisDraftReview
         if (unit.Limit || unit.Asks || unit.Announces) return;
 
         // A cause, a check or a conclusion of its own is made of the words of the question and of the extracts, or it is an addition.
-        var said = unit.Held ? Objects(unit.Folded) : Told(unit.Bare);
+        var checks = !unit.Acts && Check.IsMatch(unit.Folded);
+        var said = unit.Held ? Objects(unit.Folded) : Told(checks ? Check.Replace(unit.Folded, " ") : unit.Bare);
         var pool = unit.Recalled ? given.Recalled : own.Count > 0 ? near : given.Told;
-        var tried = unit.Tried ? own.SelectMany(p => Words(draft.Problems.GetValueOrDefault(p) ?? "")).ToHashSet(StringComparer.Ordinal) : [];
-        var covered = said.Count(w => pool.Contains(w) || tried.Contains(w));
-        if (own.Count > 0 ? said.Length >= 3 && covered * 5 < said.Length * 2 : (said.Length >= 3 || Check.IsMatch(unit.Folded)) && covered * 5 < said.Length * 3)
+        var more = unit.Tried ? own.SelectMany(p => Words(draft.Problems.GetValueOrDefault(p) ?? "")).ToHashSet(StringComparer.Ordinal) : [];
+        if (checks && own.Count > 0)
+        {
+            // « Vérifiez que l'heure est synchronisée » speaks of « resynchronisation de l'heure »: the gesture is covered by its family, what is
+            // looked at by a word of the extract.
+            var done = own.SelectMany(p => given.Done[p]).Where(g => !g.Refused).Select(g => g.Family).Distinct()
+                .SelectMany(i => Families[i].Held.Matches(unit.Folded).Select(m => m.Value)).SelectMany(word => Told(word)).ToHashSet(StringComparer.Ordinal);
+            var looked = said.Where(w => !done.Contains(w)).ToList();
+            if (looked.Count > 0 && !looked.Any(pool.Contains))
+            {
+                unit.Issue = RelaisHarnessStop.MissingEvidence;
+                return;
+            }
+            more.UnionWith(done);
+        }
+        var covered = said.Count(w => pool.Contains(w) || more.Contains(w));
+        if (own.Count > 0 ? said.Length >= 3 && covered * 5 < said.Length * 2 : (said.Length >= 3 || checks) && covered * 5 < said.Length * 3)
             unit.Issue = RelaisHarnessStop.MissingEvidence;
+    }
+
+    // « La recherche reste partielle car nous ne disposons pas des journaux »: what follows « partielle », or the reason of a limit, is what was
+    // given with the question, or the sentence ends before it. The limit itself stays true.
+    private static void Shorten(Unit unit, Given given)
+    {
+        var search = AboutSearch.IsMatch(unit.Folded);
+        var state = search ? Unfinished.Match(unit.Text) : Match.Empty;
+        var end = state.Success ? state.Index + state.Length : -1;
+        if (end < 0)
+        {
+            var reason = search || Limit.IsMatch(unit.Folded) ? Reason.Match(unit.Text) : Match.Empty;
+            if (!reason.Success || Words(unit.Text[..reason.Index]).Count < 2) return;
+            end = reason.Index;
+        }
+        var why = Told(Reason.Replace(" " + unit.Text[end..], " "));
+        if (why.Length == 0 || why.Count(given.Told.Contains) * 5 >= why.Length * 3) return;
+        var kept = unit.Text[..end].TrimEnd();
+        unit.Text = (Bold.Matches(kept).Count % 2 == 0 ? kept : Bold.Replace(kept, "")) + ".";
+        unit.Shortened = true;
+        unit.Bare = Bold.Replace(unit.Text, "").Trim();
+        unit.Folded = DashboardService.Normalize(unit.Bare);
+        unit.Announces = false;
     }
 
     // « La cause est que le service doit être redémarré », « la cause identifiée est une modification des noms »: the repair told as what broke.
@@ -464,22 +528,27 @@ internal static class RelaisDraftReview
     private static readonly Regex NoMessage = new(@"^(?:v?\d+(?:[.,]\d+)*|\d+(?:er|re|e|[èe]re|[èe]me|nd|nde))$", Options);
     private static readonly Regex Equipment = new(@"\b(?:poste|pc|ordinateur|portable|imprimante|copieur|scanner|serveur|[ée]cran|tablette|t[ée]l[ée]phone|salle|bureau|windows|version|office|mod[èe]le|s[ée]rie|r[ée]f[ée]rence)\b(?:(?!erreur|code|message|affich)[^.?!\n]){0,25}$", Options | RegexOptions.IgnoreCase);
     private static readonly Regex QuotedMessage = new(@"\b(?:message|erreur|affiche)\b[^.?!\n]{0,20}[«""“]", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex AboutSearch = new(@"^(?:la|cette|notre|ma|les) (?:recherches?|pistes?|verifications?)\b", Options);
+    private static readonly Regex Unfinished = new(@"\b(?:partiell?es?|incompl[èe]tes?)\b", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Reason = new(@"[\s,;:–—-]+(?:car\b|parce\s+qu(?:e\b|['’])|puisqu(?:e\b|['’])|faute\s+d(?:e\b|['’])|sans\s+acc[èe]s\b|en\s+raison\b)", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Check = new(@"\b(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm)(?:er|ez)\b", Options);
-    private static readonly Regex Advice = new(@"\b(?:essay|relanc|reinitialis|redemarr|install|desactiv|supprim|modifi|execut|cliqu|chang|telecharg|configur|reinstall|activ|desinstall|envoy|remplac|debranch|branch|rebranch|renomm|recre|reimport|import|vid|purg|nettoy|deplac|copi|ajout|verifi|test|control|inser)(?:er|ez)\b", Options);
+    // « Que se passe-t-il lorsque vous essayez la connexion ? » advises nothing, « essayez la connexion » does.
+    private const string Handling = @"(?:essay|relanc|reinitialis|redemarr|install|desactiv|supprim|modifi|execut|cliqu|chang|telecharg|configur|reinstall|activ|desinstall|envoy|remplac|debranch|branch|rebranch|renomm|recre|reimport|import|vid|purg|nettoy|deplac|copi|ajout|verifi|test|control|inser)";
+    private static readonly Regex Advice = new(@"\b" + Handling + @"er\b|(?<!\bvous )\b" + Handling + @"ez\b", Options);
 
     // What was looked for and not found, or what an extract does not say.
     private static readonly Regex Limit = new(
         @"\b(?:aucune?|pas de|pas d|sans|ni) (?:\w+ ){0,3}?(?:solutions?|resolutions?|corrections?|correctifs?|procedures?|remedes?|extraits?|sources?|preuves?|tickets?|fiches?|precedents?|reponses?|elements?|documents?|informations?|gestes?|details?|diagnostics?)\b"
         + @"|\b(?:n|ne) (?:\w+ ){1,4}?(?:pas|aucune?|ni|rien)\b(?: \w+){0,6} ?(?:trouv|permet|confirm|verifi|document|indiqu|etabli|preuv|solution|resolution|correspond|conclu|suffi|extrait|source|ticket|inform|applicab)\w*"
         + @"|\b(?:n|ne) (?:\w+ ){0,3}?(?:permet|permettent|precise|precisent|indique|indiquent|confirme|confirment|documente|documentent|decrit|decrivent|contient|contiennent|correspond|correspondent|dispose|disposons|trouve|suffit|suffisent|peux|peut|prouve|prouvent|mentionne|mentionnent) (?:pas|aucune?|ni|rien)\b"
-        + @"|\b(?:informations?|elements?|preuves?|extraits?|donnees?|sources?) (?:\w+ )?insuffisant\w*|\breste(?:nt)? (?:partielle?s?|incomplete?s?|inconnue?s?|a confirmer|sans (?:solution|reponse))|\bnon (?:document|confirm|verifi|resolu)\w*", Options);
+        + @"|\b(?:informations?|elements?|preuves?|extraits?|donnees?|sources?) (?:\w+ )?insuffisant\w*|\b(?:recherches?|verifications?) (?:est|sont) (?:\w+ ){0,2}?(?:partielle?s?|incomplete?s?)\b|\breste(?:nt)? (?:partielle?s?|incomplete?s?|inconnue?s?|a confirmer|sans (?:solution|reponse))|\bnon (?:document|confirm|verifi|resolu)\w*", Options);
 
     // Neither evidence nor invention: what tells where a fact comes from, and the names every program goes by.
     private static readonly HashSet<string> Neutral = Words(
         "ticket tickets fiche fiches dossier demande incident précédent précédents cas similaire similaires comparable proche même autre symptôme symptômes problème panne "
         + "solution solutions résolution correction correctif documenté documentée documentées vérifié vérifiée geste gestes action étape étapes procédure résultat constaté observé confirmé confirmée "
         + "suivi suivis tâche tâches technicien utilisateur utilisatrice extrait extraits source sources indique rapporte décrit décrite mentionne selon d’après intervention historique "
-        + "possible possibilité piste seconde première deuxième ensuite puis enfin voici ici cette recherche relu relue relues consiste avoir été fait faire effectué effectuée réalisé réalisée permis permet "
+        + "possible possibilité piste seconde première deuxième ensuite puis enfin voici ici cette recherche relu relue relues consiste avoir été fait faire correctement convenablement normalement effectué effectuée réalisé réalisée permis permet "
         + "ont avait avaient déjà proposé proposée proposés proposées essayé essayée tenté tentée succès effet application logiciel appli programme outil");
     // The words of any question.
     private static readonly HashSet<string> Common = Words(
@@ -520,6 +589,9 @@ internal static class RelaisDraftReview
     private static (Regex, Regex) Family(string said, string held) => (new(@"\b(?:" + said + @")\b", Options), new(@"\b(?:" + held + @")\b", Options));
 
     private static readonly Regex Split = new(@"(?<=[.;!?])\s+|\n", Options);
+    private static readonly Regex Clause = new(@"[,:;]\s+|\s[–—-]\s", Options);
+    private static readonly Regex Ongoing = new(@"^(?:de|d|ni|ou|et|pas|plus|jamais)\b", Options);
+    private static readonly Regex Forbidding = new(@"\b(?:faut|doit|doivent|devez|convient|recommande) (?:pas|plus|jamais)\b|\bne (?:pas|plus|jamais) \w+er $", Options);
     private static readonly Regex Refusing = new(
         @"(?:\bne (?:pas|plus|jamais)(?: \w+)?|\bne?(?: \w+) (?:pas|jamais)(?: \w+){0,3}|\b(?:sans|ni|aucune?|evite[rz]|pas de|pas d|interdi\w*(?: de| d)?)(?: \w+)?) $", Options);
     private static readonly Regex Negated = new(@"\bne $", Options);
@@ -536,7 +608,10 @@ internal static class RelaisDraftReview
         var found = new List<Gesture>();
         foreach (var sentence in Split.Split(text))
         {
-            var folded = DashboardService.Normalize(sentence);
+            var clauses = Clause.Split(sentence).Select(part => DashboardService.Normalize(part)).Where(part => part.Length > 0).ToList();
+            var folded = string.Join(' ', clauses);
+            var starts = new List<int>();
+            foreach (var clause in clauses) starts.Add(starts.Count == 0 ? 0 : starts[^1] + clauses[starts.Count - 1].Length + 1);
             var matches = Families.SelectMany((family, index) => (said ? family.Said : family.Held).Matches(folded)
                     .Select(m => (Start: m.Index, End: m.Index + m.Length, Family: index, Word: m.Value)))
                 .OrderBy(m => m.Start).ThenBy(m => m.End).ThenBy(m => m.Family).ToList();
@@ -548,7 +623,12 @@ internal static class RelaisDraftReview
                 // « Aucun remplacement n’est documenté » advises nothing, « aucune solution, redémarrez » does.
                 if (advice && !match.Word.EndsWith("er", StringComparison.Ordinal) && !match.Word.EndsWith("ez", StringComparison.Ordinal)) continue;
                 var next = matches.Skip(i + 1).Where(m => m.Start >= match.End).Select(m => m.Start).DefaultIfEmpty(folded.Length).First();
-                var before = folded[..match.Start];
+                // « Si cela ne résout pas le problème, supprimez le profil »: a refusal ends with its clause. « Ne supprimez ni le profil, ni le
+                // dossier » and « il ne faut pas supprimer le profil, redémarrer le poste » go on with it.
+                var start = starts.Last(s => s <= match.Start);
+                var whole = Ongoing.IsMatch(folded[start..]) || start == match.Start && match.Word.EndsWith("er", StringComparison.Ordinal)
+                    && Forbidding.IsMatch(folded[..start]) && !folded.StartsWith("si ", StringComparison.Ordinal);
+                var before = folded[(whole ? 0 : start)..match.Start];
                 var after = folded[match.End..next];
                 found.Add(new(match.Family, Refusing.IsMatch(before) || Negated.IsMatch(before) && NotAfter.IsMatch(after) || Failure.IsMatch(after), objects));
             }

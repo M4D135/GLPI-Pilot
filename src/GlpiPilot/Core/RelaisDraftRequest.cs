@@ -27,11 +27,13 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     internal bool Matched { get; init; } = true;
     /// <summary>What the person was already told about this incident, when it was not enough.</summary>
     internal string Proposed { get; init; } = "";
+    /// <summary>Whether the search was stopped before its end. A text that says so when it was not is wrong.</summary>
+    internal bool Partial { get; init; } = true;
 
     internal static RelaisDraftRequest Create(string question, string audience,
         IReadOnlyList<(int Position, string Text, string Problem)> passages, string[] leads, string original,
         bool live, bool incident, bool clarify, bool alternative, bool partial,
-        bool limits = false, string proposed = "", IReadOnlyDictionary<int, string>? titles = null)
+        bool limits = false, string proposed = "", IReadOnlyDictionary<int, string>? titles = null, string reason = "")
     {
         if (clarify)
         {
@@ -56,7 +58,8 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         {
             // A small model copies the gesture it is told not to advise. It only reads it when nothing else was found and it has to recall it.
             question, resultat = narrative, dejaPropose = limits ? Given(proposed) : null,
-            recherche = partial ? "partielle" : limits ? "terminée" : null,
+            // Left without the reason, a small model makes one up.
+            recherche = partial ? reason.Length > 0 ? "partielle : " + reason : "partielle" : limits ? "terminée" : null,
             perimetre = live ? null : "Cache local de ce poste, sans lecture de GLPI",
             sources = passages.Count == 0 ? null : passages.Select(p => new { repere = $"({(char)('A' + p.Position - 1)})",
                 titre = Given(titled[p.Position]), extrait = evidence[p.Position], symptomeNonProbant = Given(problems[p.Position]) }).ToArray(),
@@ -69,7 +72,8 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         return new(prompt, known, positions)
         {
             Mode = limits ? RelaisDraftMode.Limits : RelaisDraftMode.Answer, Question = question, Evidence = evidence, Problems = problems,
-            Context = string.Join('\n', problems.Values.Concat(titled.Values).Concat(leads).Where(t => t.Length > 0)), Proposed = proposed
+            Context = string.Join('\n', problems.Values.Concat(titled.Values).Concat(leads).Append(partial ? reason : "").Where(t => t.Length > 0)),
+            Proposed = proposed, Partial = partial
         };
     }
 

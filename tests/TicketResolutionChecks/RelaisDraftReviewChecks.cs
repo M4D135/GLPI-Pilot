@@ -5,7 +5,7 @@ internal static class RelaisDraftReviewChecks
 {
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
-    private static RelaisDraftRequest Request(string question, string[] evidence, string[]? problems = null, bool limits = false, string proposed = "", bool matched = true)
+    private static RelaisDraftRequest Request(string question, string[] evidence, string[]? problems = null, bool limits = false, string proposed = "", bool matched = true, bool partial = true, string reason = "")
     {
         var positions = Enumerable.Range(1, evidence.Length).ToArray();
         var symptoms = positions.Where(p => p <= (problems?.Length ?? 0)).ToDictionary(p => p, p => problems![p - 1]);
@@ -13,7 +13,7 @@ internal static class RelaisDraftReviewChecks
         {
             Mode = limits ? RelaisDraftMode.Limits : RelaisDraftMode.Answer, Question = question,
             Evidence = positions.ToDictionary(p => p, p => evidence[p - 1]), Problems = symptoms,
-            Context = string.Join('\n', symptoms.Values), Proposed = proposed, Matched = matched
+            Context = string.Join('\n', symptoms.Values.Append(reason)), Proposed = proposed, Matched = matched, Partial = partial
         };
     }
 
@@ -88,6 +88,14 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Shortcut = Request("L'application Lumen affiche service indisponible au lancement, que faire ?",
         ["Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Recréation du profil local de l'application. L'application est accessible, confirmé par l'utilisateur."],
         problems: ["Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente.", "L'application affiche une page blanche après l'authentification. L'utilisateur contourne par un autre poste."]);
+
+    private static readonly RelaisDraftRequest Cuts = Request("Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
+        ["Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Économie d'énergie de la carte Wi-Fi désactivée dans le gestionnaire de périphériques. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Muted = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
+    private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
+    private static readonly RelaisDraftRequest Listed = Request("Que faire du service Alto ?",
+        ["Solution documentée · Ne pas redémarrer, réinstaller ou supprimer le service Alto. Attendre la fin de la synchronisation."]);
+    private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     // The draft, then the text that is shown or the reason why it has to be written again. No text and no reason: shown as it was written.
     private static readonly (string Name, RelaisDraftRequest Given, bool Strict, bool Last, string Draft, string? Text, string Issue)[] Cases =
@@ -287,6 +295,46 @@ internal static class RelaisDraftReviewChecks
         ("autre incident : hors sujet", Neighbour, true, false,
             "Les extraits ne contiennent pas la valeur demandée.",
             null, RelaisHarnessStop.MissingEvidence),
+        // Drafts that were refused, or shown with a sentence that nothing supports, when the index was asked through the chat.
+        ("vérification puis geste conditionnel", Vpn, true, false,
+            "Vérifiez que le temps est correctement synchronisé avec le contrôleur de domaine. (B)\n\nSi cela ne résout pas le problème, supprimez le profil VPN « Accès-Nomade » du poste. (A)",
+            null, ""),
+        ("refus limité à sa proposition", Vpn, true, false,
+            "N’éteignez pas le poste, supprimez le profil VPN « Accès-Nomade ». (A)",
+            null, ""),
+        ("refus qui se poursuit", Vpn, true, false,
+            "Il ne faut pas supprimer le profil VPN, redémarrer le service Agent Nomade. (A)",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("énumération de gestes refusés", Listed, true, false,
+            "Réinstallez le service Alto. (A)",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("vérification étrangère à son extrait", Vpn, true, false,
+            "Resynchronisez l’heure du poste avec le contrôleur de domaine. (B) Vérifiez que le micrologiciel est synchronisé. (B)",
+            "Resynchronisez l’heure du poste avec le contrôleur de domaine (B).", ""),
+        ("vérification sans repère, dans un seul extrait", Cuts, true, false,
+            "Désactivez l'économie d'énergie de la carte Wi-Fi dans le gestionnaire de périphériques, comme cela a été fait pour un autre cas similaire (B).\nVérifiez ensuite que le pilote de la carte réseau n'est pas obsolète.",
+            "Désactivez l'économie d'énergie de la carte Wi-Fi dans le gestionnaire de périphériques, comme cela a été fait pour un autre cas similaire (B).\nVérifiez ensuite que le pilote de la carte réseau n'est pas obsolète (A).", ""),
+        ("vérification que rien ne documente", Cuts, true, false,
+            "Désactivez l'économie d'énergie de la carte Wi-Fi dans le gestionnaire de périphériques (B).\nVérifiez aussi l’alimentation du boîtier.",
+            "Désactivez l'économie d'énergie de la carte Wi-Fi dans le gestionnaire de périphériques (B).", ""),
+        ("contrôle du résultat", Cuts, true, false,
+            "Désactivez l'économie d'énergie de la carte Wi-Fi dans le gestionnaire de périphériques (B).\nVérifiez ensuite la connexion VPN pendant une visioconférence.",
+            null, ""),
+        ("raison inventée d’une recherche partielle", Muted, true, false,
+            NoSound + " La recherche reste partielle car nous ne disposons pas du détail complet des configurations testées ou des logs de l'appareil. Quel modèle exact d'appareil est utilisé ?",
+            NoSound + " La recherche reste partielle. Quel modèle exact d'appareil est utilisé ?", ""),
+        ("raison donnée d’une recherche partielle", Muted, true, false,
+            NoSound + " La recherche est partielle, car toutes les fiches proches n’ont pas été relues. Quel casque utilisez-vous ?",
+            null, ""),
+        ("recherche dite partielle et terminée", Searched, true, false,
+            NoSound + " La recherche est partielle. Quel casque utilisez-vous ?",
+            NoSound + " Quel casque utilisez-vous ?", ""),
+        ("phrase sur la recherche sans appui", Badge, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour le lecteur de badge Zéphyr qui clignote en violet. La recherche a été limitée à l'état d'erreur visible sans accès au diagnostic détaillé du système. Quelle est la valeur affichée sur l'écran du lecteur ?",
+            "Aucune solution vérifiée n'a été trouvée pour le lecteur de badge Zéphyr qui clignote en violet. Quelle est la valeur affichée sur l'écran du lecteur ?", ""),
+        ("essai raconté dans une question", Muted, true, false,
+            NoSound + " Que se passe-t-il lorsque vous testez le micro dans une autre réunion ?",
+            null, ""),
         ("salut", Greeting, false, false,
             "Bonjour, comment puis-je vous aider ?",
             null, ""),
@@ -327,6 +375,11 @@ internal static class RelaisDraftReviewChecks
             limits: true, proposed: "Suppression du profil VPN.");
         Require(retry is { Mode: RelaisDraftMode.Limits, Positions.Length: 0, Proposed: "Suppression du profil VPN." } && retry.Prompt.Contains("dejaPropose") &&
             retry.Prompt.Contains("partielle") && retry.Prompt.Contains("aucune solution vérifiée"), "la relance rappelle les gestes proposés et la limite de la recherche");
+        var unread = RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: true, limits: true,
+            reason: "GLPI n’a renvoyé aucune lecture");
+        Require(unread is { Partial: true, Context: "GLPI n’a renvoyé aucune lecture" } && unread.Prompt.Contains("partielle : GLPI n’a renvoyé aucune lecture") &&
+            !RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: false, limits: true).Partial,
+            "la raison d’une recherche partielle est transmise avec la question");
         var other = RelaisDraftRequest.Create(question, "", [(1, "Solution documentée · Correction de l’horloge du poste.", "")], [], "", live: true, incident: true, clarify: false, alternative: true,
             partial: false, proposed: "Suppression du profil VPN.");
         Require(other is { Mode: RelaisDraftMode.Answer, Proposed: "Suppression du profil VPN." } && !other.Prompt.Contains("dejaPropose") &&
