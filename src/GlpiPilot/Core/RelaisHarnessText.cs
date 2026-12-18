@@ -39,6 +39,38 @@ internal static class RelaisHarnessText
     /// <summary>States are written by the application: what says something was sent, recorded or changed is left out.</summary>
     internal static (string Text, bool Claimed) Clean(string text, IReadOnlyCollection<RelaisToolTicket>? tickets = null) => RelaisHarnessClaims.Without(Plain(text), tickets ?? []);
 
+    // A standalone acknowledgement at either edge must not cost a second
+    // generation on CPU. Keep only intact, independently cited sentences.
+    // Never splice two clauses back together or discard a cited condition.
+    internal static bool IndependentDraft(string raw, string cleaned, IReadOnlyCollection<int> positions)
+    {
+        if (positions.Count == 0 || cleaned.Length < 3 || raw.Length > 12000) return false;
+        var plain = Plain(raw);
+        var removed = false;
+        var cited = false;
+        for (int at = 0, end; at < plain.Length; at = end)
+        {
+            end = RelaisHarnessClaims.SentenceEnd(plain, at);
+            var sentence = plain[at..end].Trim();
+            if (sentence.Length == 0) continue;
+            var (rest, claimed) = RelaisHarnessClaims.Without(sentence, []);
+            if (claimed)
+            {
+                if (removed || rest.Length > 0 || at != 0 && end != plain.Length ||
+                    !RedundantAcknowledgement.IsMatch(sentence)) return false;
+                removed = true;
+                continue;
+            }
+            if (NumberDraft(sentence, positions, true) is not { } numbered || numbered == sentence) return false;
+            cited = true;
+        }
+        return removed && cited && !Clean(cleaned).Claimed;
+    }
+
+    private static readonly Regex RedundantAcknowledgement = new(
+        @"^(?:(?:c['’]est\s+)?(?:noté|fait|enregistré|retenu)|j['’]ai\s+(?:clôturé|fermé|créé|enregistré|modifié|transmis)\s+(?:le ticket|la demande|votre demande|votre ticket))[.!…]*$",
+        Options);
+
     /// <summary>What may be shown while it is written: its whole sentences, as they will stay, up to one that cites a ticket nobody read.</summary>
     internal static string Shown(string text, IReadOnlyCollection<RelaisToolTicket> tickets, Func<string, bool> known)
     {

@@ -12,6 +12,8 @@ public sealed partial class PilotApplication
     {
         internal bool CanRead, CanWrite, StorageFailed;
         internal readonly Dictionary<string, RelaisLiveDetail> Checked = new(StringComparer.Ordinal);
+        // Same question only. Never transfer a symptom between cache revisions.
+        internal readonly Dictionary<(string Key, string Chunk, string Hash), string> DiagnosticReports = [];
         internal readonly Dictionary<RelaisLiveQuery, RelaisLivePage> FirstPages = [];
         internal (string Installation, string Scope)? ContentScope;
         internal readonly Dictionary<int, Lazy<Task<IReadOnlyList<string>>>> Content = [];
@@ -65,7 +67,7 @@ public sealed partial class PilotApplication
     // OpenCode refinements of this question share a scan only in the same
     // installation, authorization scope and status selection.
     private async Task<IReadOnlyList<string>> RelaisContentIdsAsync(RelaisConversation chat, RelaisTalk talk,
-        string scope, string question, byte[]? vector, string[] terms, int statuses, bool canCompare, CancellationToken ct)
+        string scope, string question, byte[]? vector, string[] terms, string diagnostic, int statuses, bool canCompare, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (scope.Length == 0 || chat.Audience == "user" || Observation is not { StorageFailed: false } run ||
@@ -104,6 +106,14 @@ public sealed partial class PilotApplication
                     facts?.Progress?.Invoke("Recherche des mots dans les descriptions, suivis, tâches et solutions du cache.");
                     text = await TicketLibrary.HistoryIncidentLeadsAsync(chat.Installation, scope, terms, excluded, ct, statuses);
                     CheckScope();
+                    // The product may occur only in GLPI's title, outside the
+                    // indexed timeline. Keep the error, not the generic product,
+                    // when relaxing the intersection. Live checks still apply.
+                    if (text.Count == 0 && terms.Length > 1 && diagnostic.Length > 0)
+                    {
+                        text = await TicketLibrary.HistoryIncidentLeadsAsync(chat.Installation, scope, [diagnostic], excluded, ct, statuses);
+                        CheckScope();
+                    }
                 }
                 catch (Exception error) when (OptionalIndexFailure(error) || error is TimeoutException or InvalidCastException)
                 {
@@ -146,7 +156,8 @@ public sealed partial class PilotApplication
                 facts?.Progress?.Invoke($"Historique local · {text.Count:N0} pistes par les mots · {compared:N0} passages comparés par BGE · {merged.Count:N0} tickets distincts avant vérification GLPI.");
             // Preserve a place for a literal error code in an otherwise generic
             // discussion and for a semantically related ticket without that code.
-            return merged.Take(1).Union(text.Take(1)).Union(semantic.Take(1)).Union(merged).ToArray();
+            var first = diagnostic.Length > 0 && text.Count > 0 ? text : merged;
+            return first.Take(1).Union(text.Take(1)).Union(semantic.Take(1)).Union(merged).ToArray();
         }
     }
 

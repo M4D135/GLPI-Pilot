@@ -8,11 +8,15 @@ public sealed partial class PilotApplication
 {
     /// <summary>Title candidates only. Their texts never enter evidence until GLPI authorizes a live detail read.</summary>
     private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct,
-        (string Titles, string History)? checkedScopes = null)
+        (string Titles, string History)? checkedScopes = null, HashSet<string>? literalLeads = null)
     {
         if (turn.User || string.IsNullOrWhiteSpace(words) ||
             checkedScopes is { } known && known.Titles.Length == 0 && known.History.Length == 0) return [];
         var learned = await FindObservedRelaisAsync(turn, words, ct);
+        // The observed index includes follow-ups whose title need not mention
+        // the search term. Preserve those IDs for ranking, never their contents.
+        if (literalLeads is not null && TicketLibrarySearch.MatchTokens(words).Length == 1)
+            literalLeads.UnionWith(learned.Select(h => h.Seed.Ticket.Id));
         if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
@@ -140,8 +144,12 @@ public sealed partial class PilotApplication
         // status constraint. The table currently displayed is never the candidate pool.
         var terms = TicketLibraryResolutionService.RelaisQueryTerms(request.Text);
         var keys = terms.Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
-        var term = terms.OrderByDescending(t => t.Code).ThenByDescending(t => t.Subject)
+        // The extracted topic may omit the word introducing an error. Read
+        // its qualifier from the original question, as for a solution search.
+        var focus = new RelaisTitleFocus(request.Text, [], new RelaisRemedyFit(question));
+        var subject = terms.OrderByDescending(t => t.Code).ThenByDescending(t => t.Subject)
             .Select(t => t.Text).FirstOrDefault(t => t.Length is >= 3 and <= 64);
+        var term = focus.Diagnostic.Length > 0 ? focus.Diagnostic : subject;
         var direct = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
         var described = new HashSet<string>(StringComparer.Ordinal);
         var historical = new HashSet<string>(StringComparer.Ordinal);
@@ -196,8 +204,18 @@ public sealed partial class PilotApplication
                     if (!active.Any(id => Useful(direct[id]))) await ReadPageAsync(query with { StatusGroup = "active" });
                 }
             }
-            if (!direct.Values.Any(Useful))
-                foreach (var search in searches) await ReadPageAsync(search with { Text = term, Description = true });
+            if (focus.Diagnostic.Length > 0 || !direct.Values.Any(Useful))
+                foreach (var search in searches)
+                {
+                    var query = search with { Text = term, Description = true };
+                    if (!await ReadPageAsync(query) || !both) continue;
+                    if (!historical.Overlaps(described)) await ReadPageAsync(query with { StatusGroup = "closed" });
+                    if (!active.Overlaps(described)) await ReadPageAsync(query with { StatusGroup = "active" });
+                }
+            // A symptom in a follow-up is not searchable by GLPI's description
+            // criterion. Keep a product fallback when neither field matched.
+            if (direct.Count == 0 && subject is not null && subject != term)
+                foreach (var search in searches) await ReadPageAsync(search with { Text = subject });
         }
         // Verify reported symptoms from live details. A request for a remedy must go through
         // the normal solution checks, never be satisfied by a title alone.
@@ -208,9 +226,8 @@ public sealed partial class PilotApplication
             if (consultHistory && !RelaisTurnFacts.Exhausted && Observation is { StorageFailed: false })
             {
                 var scopes = await RelaisIndexScopesAsync(chat, settings, ct);
-                var focus = new RelaisTitleFocus(request.Text, []);
                 var ids = await RelaisContentIdsAsync(chat, talk, scopes.History, question, null,
-                    focus.HistoryTerms, HistoryStatusMask(searches), talk.Vectors is not null && talk.Meaning.View.State != "fallback", ct);
+                    focus.HistoryTerms, focus.Diagnostic, HistoryStatusMask(searches), talk.Vectors is not null && talk.Meaning.View.State != "fallback", ct);
                 content.AddRange(ids.Where(id => !chat.CompletedReads.Contains(id)));
             }
             // Keep space for a hit whose only match is in a description or
@@ -231,7 +248,9 @@ public sealed partial class PilotApplication
                     if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
                 }
             }
-            var top = direct.Values.OrderByDescending(Useful).ThenByDescending(h => described.Contains(h.Id))
+            bool Targeted(RelaisLiveHit hit) => focus.Diagnostic.Length > 0 &&
+                (focus.NamesDiagnostic(hit.Title) || described.Contains(hit.Id));
+            var top = direct.Values.OrderByDescending(Useful).ThenByDescending(Targeted).ThenByDescending(h => described.Contains(h.Id))
                 .ThenByDescending(h => TicketLibraryResolutionService.RelaisContentWords(h.Title).Count(keys.Contains)).ToArray();
             var candidates = top.Take(1).Concat(top.Where(h => historical.Contains(h.Id)).Take(1)).Concat(top.Where(h => active.Contains(h.Id)).Take(1))
                 .Concat(content.Where(direct.ContainsKey).Take(2).Select(id => direct[id]))
@@ -239,6 +258,8 @@ public sealed partial class PilotApplication
             var ranked = await RankRelaisCandidatesAsync(talk, question, candidates, hit => hit.Title, ct);
             var ordered = both && !request.OneExample ? ranked.Where(h => historical.Contains(h.Id)).Take(1)
                 .Concat(ranked.Where(h => active.Contains(h.Id)).Take(1)).Concat(ranked).DistinctBy(h => h.Id) : ranked;
+            if (focus.Diagnostic.Length > 0)
+                ordered = ordered.OrderByDescending(Useful).ThenByDescending(Targeted);
             foreach (var hit in ordered)
             {
                 if (found.Count >= (request.OneExample ? 1 : 5) || RelaisTurnFacts.Exhausted) break;
@@ -262,10 +283,14 @@ public sealed partial class PilotApplication
                     }
                     else
                     {
+                        // The product can be in the title and the error in one
+                        // public follow-up. Never piece together several events.
+                        var missing = keys.Except(observed).ToHashSet(StringComparer.Ordinal);
                         var block = detail.Evidence.FirstOrDefault(e => e.Event is "Suivi" or "Tâche" && e.Visibility != "Privée" &&
-                            !e.AdministrativeClosure && keys.IsSubsetOf(TicketLibraryResolutionService.RelaisContentWords(e.Body)));
+                            !e.AdministrativeClosure && (e.PublicHistory ? missing : keys)
+                                .IsSubsetOf(TicketLibraryResolutionService.RelaisContentWords(e.Body)));
                         if (block is null) continue;
-                        mention = record.WithPassages(keys, "", block.Body, block.Event);
+                        mention = record.WithPassages(missing, "", block.Body, block.Event);
                     }
                     if (mention.Passages.Count == 0) continue;
                     var source = CiteRelais(chat, RelaisTitle(hit.Id, title), mention.Passages[0].Texte, hit.Id, detail.Url);

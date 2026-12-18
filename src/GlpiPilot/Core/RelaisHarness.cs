@@ -61,13 +61,15 @@ internal sealed record RelaisHarnessLimits
 internal static class RelaisHarnessStop
 {
     internal const string Dependency = "dependency";
+    internal const string ActionClaim = "action-claim";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
-    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed;
+    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
+        ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
         UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "une référence ne correspondait pas aux extraits vérifiés", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
@@ -637,28 +639,41 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 {
                     if (events.Reader.TryPeek(out _)) continue;
                     if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
-                    (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
+                    var raw = text.ToString();
+                    (answered, claimed) = RelaisHarnessText.Clean(raw, tools.Tickets);
                     var positions = tools.DraftPositions;
+                    var finalDraft = positions is not null && tools.AllowedNames.Count == 0 && tools.Action is null;
+                    if (claimed && finalDraft && current.Acp.Refused == refusedBefore &&
+                        RelaisHarnessText.IndependentDraft(raw, answered, positions!))
+                    {
+                        claimed = false;
+                        stage("OpenCode a écarté une annonce d’action. Vérification des phrases citées.");
+                    }
                     var draft = positions is null ? answered : RelaisHarnessText.NumberDraft(answered, positions, true);
                     var invalidCitation = draft is null || RelaisHarnessText.Invented(answered, tools.Knows).Count > 0;
-                    if (invalidCitation)
+                    if (invalidCitation || claimed && finalDraft)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
                         // without another search, a fresh time budget or reusing the rejected prose.
                         var ids = tools.SourceIds;
-                        if (correcting || !interactive || claimed || current.Acp.Refused != refusedBefore || tools.Action is not null ||
+                        if (correcting || !interactive || claimed && !finalDraft || current.Acp.Refused != refusedBefore || tools.Action is not null ||
                             positions is null && ids.Count == 0)
-                        { stop = RelaisHarnessStop.Invented; break; }
+                        { stop = claimed && finalDraft ? RelaisHarnessStop.ActionClaim : RelaisHarnessStop.Invented; break; }
                         var allowed = positions is not null ? RelaisHarnessText.DraftInstructions(positions)
                             : "Cite seulement les extraits lus avec les repères " + string.Join(" ", ids.Select(id => "[" + id + "]")) + ".";
                         ct.ThrowIfCancellationRequested();
                         correcting = true;
                         Forget();
                         answered = "";
-                        stage("OpenCode corrige une référence avec les extraits déjà lus.");
+                        stage(claimed ? "OpenCode reformule la réponse sans annoncer d’action, avec les mêmes extraits."
+                            : "OpenCode corrige une référence avec les extraits déjà lus.");
+                        var correction = claimed
+                            ? "Tu as attribué une intervention non vérifiée à l’assistant. Décris uniquement le cas passé en l’attribuant explicitement au suivi ou à la source. Ne déclare aucune action, aucun changement de statut ni aucun résultat pour la demande actuelle."
+                            : "Une référence n’a pas pu être vérifiée.";
+                        claimed = false;
                         active = clock.Elapsed;
                         asked = current.Acp.RequestAsync("session/prompt", Prompt(session,
-                            "Une référence n’a pas pu être vérifiée. Réécris la réponse complète sans appel d’outil. "
+                            correction + " Réécris la réponse complète et concise sans appel d’outil. "
                             + allowed + " Vérifie chaque affirmation dans son extrait. Retire celles sans appui au lieu de changer leur référence. "
                             + "Sans référence utile, réponds uniquement par une question de clarification sans proposer de manipulation."), CancellationToken.None);
                         Report("question.retry", elapsed, Math.Max(served, calls.Count));

@@ -150,7 +150,7 @@ internal static class RelaisHistoryProof
     private static string Eligible(string body)
     {
         if (string.IsNullOrWhiteSpace(body) || body.Contains('?')) return "";
-        var text = Normalize(body);
+        var text = Normalize(RelaisAdministrativeClosure.WithoutReopenInvitation(body));
         return Reservation.IsMatch(text.ReplaceLineEndings(" ")) || Failure.IsMatch(text) ? "" : text;
     }
 

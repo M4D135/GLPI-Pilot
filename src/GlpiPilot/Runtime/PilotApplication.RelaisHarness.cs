@@ -320,6 +320,36 @@ public sealed partial class PilotApplication
             var first = await tools.RunAsync(RelaisTools.Search,
                 JsonSerializer.SerializeToElement(new { question = RelaisVectors.Cut(turn.Question, 300) }), _ => { }, ct);
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+            // In an interactive support turn the final ACP prompt is issued before KBZA
+            // records the exchange. Don't generate a first draft solely to extract quotes.
+            if (!first.Failed && tools.Initial is { } searched && tools.FailedReadings == 0 &&
+                tools.Action is null && chat.Scope.Length > 0 && !turn.User && RelaisTurnFacts.WaitForModel &&
+                _relaisExecution.Value is { AlternativeRequested: false } run && RelaisModelBarrier() is null &&
+                turn.Question.Length <= 300 && !Regex.IsMatch(DashboardService.Normalize(turn.Question),
+                    @"\b(?:compar\w*|liste\w*|compt\w*|export\w*|document\w*|fichiers?|internet|web|tickets?|ensuite|puis|autre\w*|encore|envoie\w*|cree\w*|ouvr\w*|modifi\w*)\b"))
+            {
+                var focus = new RelaisTitleFocus(turn.Question, []);
+                var readings = tools.CurrentReadings();
+                var matching = readings.Any(p => IsRecordedSolution(p.Source) && p.Source.TicketId.Length > 0 &&
+                    (focus.Diagnostic.Length > 0 || focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text)));
+                // Only shorten a negative turn after *both* native filters actually
+                // returned, and after the full readings. Leave open questions to the tools.
+                var checkedSymptom = focus.Diagnostic.Length > 0 && !searched.SearchIncomplete &&
+                    run.Observed.Checked.Count > 0 && run.Observed.FirstPages.Keys
+                        .Where(q => q.Text.Equals(focus.Diagnostic, StringComparison.OrdinalIgnoreCase))
+                        .Select(q => q.Description).Distinct().Count() == 2;
+                if (matching || checkedSymptom)
+                {
+                    turn.Stage("Vérification des extraits avant rédaction par OpenCode");
+                    turn.Trace("harness", matching
+                        ? "Préparation de la synthèse à partir des résolutions et du symptôme signalé."
+                        : "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
+                    ReportRelaisComponent("opencode", "working", "Préparation de la synthèse à partir des lectures GLPI.", tools.Calls);
+                    var evidence = await QuoteRelaisReadingsAsync(searched, readings, ct);
+                    run.PreparedIncident = true;
+                    return evidence;
+                }
+            }
             prompt += "\nIdentifie le produit et le symptôme. Pour chaque solution, vérifie que le symptôme est comparable. "
                 + "Privilégie les étapes des solutions validées des tickets résolus ou clos. Une clôture administrative ne prouve aucune correction. "
                 + "Dans les suivis et tâches, distingue le geste réalisé du résultat constaté. Mentionne leur provenance. "
@@ -419,6 +449,14 @@ public sealed partial class PilotApplication
         return AnsweredRelais(turn, [], answer, subject, (_, _) => "");
     }
 
+    // Use only the snapshot verified during this question, under these rights.
+    private string CheckedDiagnostic(RelaisRemedyFit fit, string scope, string id, string url)
+    {
+        if (fit.DiagnosticTerm.Length == 0 || scope.Length == 0 || Observation is not { } current ||
+            !current.Checked.TryGetValue(id, out var detail) || detail.Id != id || detail.Url != url || detail.Scope != scope) return "";
+        return RelaisIncidentFocus.PublicDiagnostic(fit, RelaisConfirmedTitle(detail, ""), detail);
+    }
+
     /// <summary>The tools over the session of the operator, by the readings of the usual path. A ticket is read when it was shown, or when
     /// the conversation names it; an action is previewed when the person asked for that one.</summary>
     private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named, turn.Talk)
@@ -437,13 +475,14 @@ public sealed partial class PilotApplication
         {
             var safe = InitialPieces.Select(p => Pieces.GetValueOrDefault(p.Source.TicketId, p));
             if (FailedReadings == 0)
-                safe = safe.Concat(Pieces.Values.Where(p => p.Source.VerifiedSolution));
+                safe = safe.Concat(Pieces.Values.Where(p => IsRecordedSolution(p.Source)));
             return safe.DistinctBy(p => p.Key).ToList();
         }
 
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
-            var asked = turn with { Question = question, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
+            var request = turn.Request.Length > 0 ? turn.Request : turn.Question;
+            var asked = turn with { Question = question, Request = request, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
             var initial = !_searched && app.OpenCodeControlsChat && question == RelaisVectors.Cut(turn.Question, 300);
             if (initial) asked = asked with { Question = turn.Question,
                 Reading = new(RelaisReading.Question, RelaisIncidentSubject(turn.Question, turn.Chat.Thread), turn.Question) };
@@ -452,10 +491,20 @@ public sealed partial class PilotApplication
             if (initial && asked.Reading.Subject.Length > 0) asked = asked with { Listing = false };
             var readings = await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct, liveFirst: true), ct);
             if (initial) { Initial = asked; InitialPieces = readings; }
-            var found = readings.Where(piece => piece.Source.TicketId.Length > 0).ToList();
-            foreach (var piece in found) Pieces[piece.Source.TicketId] = piece;
+            // A reformulation by the model must not erase the user's named failure.
+            var original = new RelaisRemedyFit(request);
+            var namedTicket = RelaisMessage.NamesTicket(request);
+            var found = new List<RelaisPiece>();
+            foreach (var piece in readings.Where(p => p.Source.TicketId.Length > 0))
+            {
+                var report = app.CheckedDiagnostic(original, turn.Chat.Scope, piece.Source.TicketId, piece.Source.Url);
+                if (!initial && !namedTicket && !original.MatchesDiagnostic(piece.Title, piece.Problem, piece.Source.Text,
+                    piece.Source.Context?.Confirmation?.Text, report)) continue;
+                Pieces[piece.Source.TicketId] = piece;
+                found.Add(report.Length == 0 ? piece : piece with { Problem = report + "\n" + piece.Problem });
+            }
             return found.Select(piece => new RelaisToolTicket(piece.Source.TicketId, piece.Source.Url, piece.Title,
-                Status: piece.NativeStatus, Solution: piece.Source.VerifiedSolution ? piece.Source.Text : "",
+                Status: piece.NativeStatus, Solution: IsRecordedSolution(piece.Source) ? piece.Source.Text : "",
                 Problem: (piece.Source.AdministrativeClosure ? "Clôture administrative sans résolution technique. " + piece.Source.Text :
                     piece.Problem.Length > 0 ? piece.Problem : piece.Source.VerifiedSolution ? "" : piece.Source.Text))
                 { ObservedDate = piece.NativeDate, ResolutionOrigin = piece.Source.Context?.Event ?? "",
@@ -552,7 +601,8 @@ public sealed partial class PilotApplication
         await RelaisRecall.SettleAsync(talk, installation, publicOnly: false, question, ct).ConfigureAwait(false);
         var kept = talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
-        var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited));
+        var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited))
+            { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports };
         var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);

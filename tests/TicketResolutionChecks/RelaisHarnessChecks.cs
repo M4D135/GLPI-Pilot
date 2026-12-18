@@ -707,6 +707,26 @@ internal static class RelaisHarnessChecks
         RelaisToolTicket Ticket(string id, string status) => new(id, "https://assistance.example/glpi/front/ticket.form.php?id=" + id, "VPN coupé", Status: status);
         RelaisToolTicket[] open = [Ticket("42", "En cours (Attribué)")], closed = [Ticket("42", "Clos"), Ticket("77", "Résolu")], mixed = [Ticket("42", "Clos"), Ticket("43", "En attente")];
         string Clean(string text, params RelaisToolTicket[] tickets) => RelaisHarnessText.Clean(text, tickets).Text;
+        var compliance = new RelaisRemedyFit("VPN, impossible de se connecter, erreur de conformité");
+        Require(compliance.DiagnosticTerm == "conformité" && compliance.MatchesDiagnostic("VPN", "Poste non conforme")
+            && compliance.MatchesDiagnostic("Erreur de conformite") && !compliance.MatchesDiagnostic("VPN", "Authentification refusée"),
+            "le symptôme de conformité ne se déduit pas de la seule présence du produit");
+        Require(new RelaisRemedyFit("Erreur de non-conformité VPN").DiagnosticTerm == "conformité"
+            && new RelaisRemedyFit("échec de connexion VPN").DiagnosticTerm.Length == 0,
+            "ne pas filtrer les pannes de connexion sur un mot générique");
+        Require(RelaisAdministrativeClosure.Only("Suite à votre accord, nous clôturons votre ticket.")
+            && RelaisAdministrativeClosure.Only("Nous n’avons pas eu de réponse à notre demande d’information. Nous clôturons donc cette demande.")
+            && !RelaisAdministrativeClosure.Only("Le certificat a été renouvelé. La connexion fonctionne. Nous clôturons la demande."),
+            "distinguer une formule de clôture d’une intervention documentée");
+        const string documented = "Le suivi décrit le renouvellement du certificat (A).";
+        bool Independent(string raw) => RelaisHarnessText.IndependentDraft(raw, Clean(raw), [1]);
+        Require(Independent("J’ai fermé le ticket. " + documented) && Independent(documented + " J’ai créé le ticket."),
+            "une phrase autonome et citée reste utilisable après retrait d’un accusé isolé");
+        Require(!Independent("J’ai créé le ticket. Aucun problème.")
+            && !Independent("J’ai fermé le ticket. La connexion fonctionne (B).")
+            && !Independent(documented + " J’ai créé le ticket. " + documented)
+            && !Independent("J’ai fermé le ticket car la connexion fonctionne (A)."),
+            "réécriture obligatoire si une citation manque, si le sens change ou si la référence est inconnue");
         Require(Clean("<think>je pense</think> Bonjour.") == "Bonjour.", "réflexion retirée");
         Require(Clean("‹b> reste") == "<b> reste", "signes rendus");
         // What only the application may say, in the words of a small model.

@@ -104,9 +104,10 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await question.isVisible(),false);
     assert.equal(await page.locator('.assistant-state').innerText(),'Connexion requise');
     await page.getByRole('button',{name:'Se connecter à GLPI'}).click();await question.waitFor();
+    assert.equal(await page.locator('.assistant-empty .assistant-suggestions, .assistant-empty .assistant-chip').count(),0);
     assert.equal(askCount('relais.agent.connect'),1);
     assert.equal(await page.locator('.assistant-state').innerText(),'Connecté à GLPI');
-    await question.fill('Besoin d’aide sur le matériel fictif'); await send.click();
+    await question.fill('Problème de VPN, impossible de se connecter, erreur de conformité. Contact test@example.test.'); await send.click();
     await page.getByText('Aucune solution vérifiée.').waitFor();
     const request=calls.find(c=>c.op==='relais.agent.ask').args;
     assert.equal(request.audience,'user');
@@ -129,7 +130,8 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await page.locator('.assistant-components [data-component]').count(),0,'Per-reply reports do not expose global administration controls.');
     // The ticket draft is a card of the thread; its rules are those of 5.3.
     await page.locator('.assistant-msg').last().getByRole('button',{name:'Rédiger un ticket'}).click();
-    assert.equal(await page.getByLabel('Titre du ticket').inputValue(),'Incident fictif');
+    assert.equal(await page.getByLabel('Titre du ticket').inputValue(),'VPN · Connexion impossible · Erreur de conformité');
+    assert.doesNotMatch(await page.getByLabel('Description du ticket').inputValue(),/test@example|scénario fictif|coupure/i);
     await page.getByLabel('Titre du ticket').fill('Titre relu');
     await page.getByLabel('Description du ticket').fill('Description relue et modifiée');
     const review=page.getByRole('button',{name:'Préparer l’aperçu GLPI'}), commit=page.getByRole('button',{name:'Confirmer la création dans GLPI'});
