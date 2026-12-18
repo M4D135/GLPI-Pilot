@@ -156,8 +156,9 @@ internal sealed class Portal
 
     private static string Operator(int index, string field, string requested)
     {
+        // GLPI labels its number operator "est" whether it submits "equals" or "contains".
         var usual = field switch { "1" or "21" => ("contains", "contient"), "15" or "19" => ("lessthan", "avant"), _ => ("equals", "est") };
-        var chosen = requested.Length == 0 || requested == usual.Item1 ? usual : (requested, requested);
+        var chosen = requested.Length == 0 || requested == usual.Item1 ? usual : field == "2" && requested == "contains" ? ("contains", "est") : (requested, requested);
         return Select($"criteria[{index}][searchtype]", chosen.Item1, [chosen]);
     }
 

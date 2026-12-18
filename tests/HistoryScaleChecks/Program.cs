@@ -422,7 +422,7 @@ internal static class Stages
             var summary = new
             {
                 witness.Key, witness.Question, attendu = witness.Verdict, verdict, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
-                mode = Text(answer, "mode"), caracteres = text.Length, sourcesCitees = cited, solutionsVerifiees = solutions, reperes = markers, reperesInconnus = unknown,
+                mode = Text(answer, "mode"), caracteres = text.Length, reponse = text.Length <= 900 ? text : text[..900] + "…", sourcesCitees = cited, solutionsVerifiees = solutions, reperes = markers, reperesInconnus = unknown,
                 motsManquants = words, interditsPresentes = wrongSolution.Concat(leaked).Distinct(),
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
