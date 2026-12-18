@@ -93,6 +93,15 @@ internal static class RelaisDraftReviewChecks
 
     private static readonly RelaisDraftRequest Cuts = Request("Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
         ["Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Économie d'énergie de la carte Wi-Fi désactivée dans le gestionnaire de périphériques. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Packets = Request("Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
+        ["Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "Solution documentée · Cause : fragmentation des paquets. Modification de la configuration de l'interface VPN : MTU fixée à 1350. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur."],
+        problems: ["Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin.", "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Seul ce poste est touché."]);
+    private static readonly RelaisDraftRequest Voice = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?",
+        ["Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur."],
+        problems: ["Les correspondants n'entendent pas l'utilisateur en réunion.", "Les correspondants n'entendent pas l'utilisateur en réunion. Le problème revient chaque matin."]);
+    // The way technicians write: abbreviations, no verb, several facts on one line.
+    private static readonly RelaisDraftRequest Terse = Request("Le raccourci Pivoine n'ouvre plus rien, que faire ?",
+        ["Résolution dans l’historique · Suivi · Raccourci pointant sur l'ancien srv. Suppr. du raccourci bureau + recréé avec la nouvelle adresse, MAJ des favoris. Test ok avec l'utilisateur."]);
     private static readonly RelaisDraftRequest Muted = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
     private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
     private static readonly RelaisDraftRequest Listed = Request("Que faire du service Alto ?",
@@ -399,6 +408,42 @@ internal static class RelaisDraftReviewChecks
         ("question qui suppose un geste", Tablet, true, false,
             "Je n'ai trouvé aucune solution vérifiée pour le chargement de la tablette Nyx sur son socle. Quel voyant s'allume une fois la batterie remplacée ?",
             "Je n'ai trouvé aucune solution vérifiée pour le chargement de la tablette Nyx sur son socle.", ""),
+        ("abréviations du technicien", Terse, true, false,
+            "Supprimez le raccourci du bureau et recréez-le avec la nouvelle adresse (A). Mettez ensuite à jour les favoris (A).",
+            null, ""),
+        ("geste absent malgré les abréviations", Terse, true, false,
+            "Réinstallez l'application Pivoine sur le poste (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("geste prêté à la personne", Voice, true, false,
+            "Vous avez activé l'accès au micro dans les paramètres de confidentialité (A). Les correspondants vous entendent normalement en réunion.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("inverse du geste", Packets, true, false,
+            "Veuillez vérifier que la MTU de votre interface VPN n'est pas fixée à 1350, car une fragmentation des paquets peut provoquer des coupures répétées du VPN (B).",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("inverse du geste à côté du bon", Packets, true, true,
+            "Mettez à jour le pilote de la carte réseau (A). Vérifiez aussi que la MTU de l'interface VPN n'est pas fixée à 1350 (B).",
+            "Mettez à jour le pilote de la carte réseau (A).", ""),
+        ("remède donné pour ce qui a cassé", Sync, true, false,
+            "La modification de nom de fichier dépassant la longueur admise a empêché la remontée des fichiers modifiés hors ligne. Le changement effectué dans l’historique (A) a rétabli la synchronisation, confirmé par l’utilisateur.",
+            null, RelaisHarnessStop.MisplacedCause),
+        ("« réparer la panne » n’est pas un geste", Vpn, true, true,
+            "Réparer la panne consiste d’abord à supprimer le profil VPN « Accès-Nomade », puis à réimporter le fichier de configuration depuis la console d'inscription et enfin à redémarrer le service Agent Nomade (A). La connexion est alors rétablie.",
+            null, ""),
+        ("un seul numéro en tête", Sync, true, false,
+            "(1) Si les fichiers modifiés hors ligne ne remontent plus en raison d'un nom dépassant la longueur admise, la solution documentée consiste à modifier le nom du fichier pour qu'il respecte cette limite (B). La synchronisation fonctionne alors de nouveau.",
+            "Si les fichiers modifiés hors ligne ne remontent plus en raison d'un nom dépassant la longueur admise, la solution documentée consiste à modifier le nom du fichier pour qu'il respecte cette limite (B). La synchronisation fonctionne alors de nouveau.", ""),
+        ("repère porté par une phrase écartée", Sync, true, true,
+            "Veuillez modifier les noms de fichiers dépassant la longueur admise. Cela permet d'éviter l'erreur de synchronisation. (A)",
+            "Veuillez modifier les noms de fichiers dépassant la longueur admise (A).", ""),
+        ("repère après le point", Voice, true, false,
+            "Vérifiez que le son de votre microphone est bien activé dans les paramètres de confidentialité. (A) Si cela ne résout rien, vérifiez également que la configuration d'accès au micro n'est pas restreinte. (B)",
+            null, ""),
+        ("suite d’une phrase écartée", Printer, true, false,
+            "Contrôlez les journaux du pare-feu périphérique. Si cela ne résout rien, redémarrez le spouleur d'impression sur le poste (A).",
+            "Redémarrez le spouleur d'impression sur le poste (A).", ""),
+        ("terminaison inventée", Renamed, true, false,
+            "Renommagez le dossier de profil local « OrchisData » puis ouvrez une nouvelle session (A).",
+            "Renommez le dossier de profil local « OrchisData » puis ouvrez une nouvelle session (A).", ""),
         ("salut", Greeting, false, false,
             "Bonjour, comment puis-je vous aider ?",
             null, ""),
@@ -473,7 +518,9 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisDraftReview.ToldPositions("Un suivi décrit la suppression du profil VPN « Accès-Nomade » (A). Une tâche décrit la resynchronisation de l’heure du poste (B).", Vpn).SetEquals([1, 2])
             && RelaisDraftReview.ToldPositions("Procédure documentée (A) :\n1. Supprimez le profil VPN.\n2. Redémarrez le service Agent Nomade.", Vpn).SetEquals([1])
             && RelaisDraftReview.ToldPositions("Le dossier du scanner Orion renvoie à un autre ticket (A).", Pointing).SetEquals([1])
-            && RelaisDraftReview.ToldPositions("L’application est accessible, confirmé par l’utilisateur. (B)", Blank).Count == 0, "gestes réellement proposés par le texte");
+            && RelaisDraftReview.ToldPositions("L’application est accessible, confirmé par l’utilisateur. (B)", Blank).Count == 0
+            && RelaisDraftReview.ToldPositions("Réduisez la MTU de l’interface VPN à 1350 (B).", Packets).SetEquals([2])
+            && RelaisDraftReview.ToldPositions("Contactez le service informatique si les coupures continuent (B).", Packets).Count == 0, "gestes réellement proposés par le texte");
         Require(RelaisDraftReview.DescribesGesture("Suppression du profil puis redémarrage du service.") && !RelaisDraftReview.DescribesGesture("Même correctif que le ticket #42."),
             "un renvoi vers un autre ticket ne décrit aucun geste");
         Require(RelaisHarnessClaims.Personal("J’ai supprimé le profil (A).") && RelaisHarnessClaims.Personal("1. Ensuite, nous avons modifié le ticket (A).") &&
