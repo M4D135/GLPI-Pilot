@@ -31,7 +31,7 @@ internal static class RelaisRealDraftChecks
             [(1, extrait, "LUMEN affiche l’erreur E742 au démarrage.")], [], "Ancien texte [42]",
             live: true, incident: true, clarify: false, alternative: false, partial: true);
         var positions = request.Positions;
-        var tools = new RelaisHarnessFakes.Tools { DraftPositions = positions, RequireEvidence = true };
+        var tools = new RelaisHarnessFakes.Tools { DraftPositions = positions, RequireEvidence = true, Draft = request };
         var result = await harness.AskAsync(request.Prompt, request.Known, tools, _ => { }, null, default, "balanced");
         var rejected = RelaisHarnessText.DraftStop(result.Text, result.Unverified.Count);
         var numbered = RelaisHarnessText.NumberDraft(result.Text, positions, true);

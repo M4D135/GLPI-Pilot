@@ -28,6 +28,9 @@ public sealed partial class PilotApplication
         // conversation and given to the local engine only.
         public RelaisThread? Thread { get; set; }
         public List<RelaisPiece> Cited { get; set; } = [];
+        // What had been told before the last answer, and the gestures told since the incident was described: « ça n’a pas suffi » answers them.
+        public IReadOnlyList<string> SaidBefore { get; set; } = [];
+        public string Proposed { get; set; } = "";
         public string SupportIssue { get; set; } = "";
         public string SelectedTicket { get; set; } = "";
         public RelaisLiveQuery? Query { get; set; }

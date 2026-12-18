@@ -1256,7 +1256,7 @@ public sealed partial class PilotApplication
             answer = RelaisNearAnswer(answer, turn.Question, near);
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
         return AnsweredRelais(turn, cited, answer, reading.Search,
-            (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search), coverAnswer: true),
+            (text, number) => OpenCodeControlsChat && text.Length <= 320 ? text : TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search), coverAnswer: true),
             cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : cited.All(piece => piece.IsSheet) ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
             cited.Count > 0 && !talk.Quotes && refused is null ? RelaisAnswerText.Unverified(answer, known) : [], near);
     }
@@ -1302,6 +1302,7 @@ public sealed partial class PilotApplication
     {
         chat.PreviousQuestion = question; chat.PreviousAnswer = answer;
         chat.Cited = cited.ToList();
+        chat.SaidBefore = continued?.Said ?? [];
         var tickets = chat.Cited.Select(piece => piece.Source.TicketId).Where(id => id.Length > 0).Distinct().Take(2).ToList();
         var requested = RelaisAttribution.ReferencedIds(kept ?? question);
         chat.SelectedTicket = tickets is [var ticket] && (requested.Count == 1 && requested[0] == ticket

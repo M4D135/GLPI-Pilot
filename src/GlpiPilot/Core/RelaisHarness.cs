@@ -63,17 +63,18 @@ internal static class RelaisHarnessStop
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
     internal const string MissingEvidence = "missing-evidence", UnexpectedRead = "unexpected-read", ExpectedQuestion = "expected-question";
-    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup";
+    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
-        or UnsupportedValue or Contact or Markup or MissingEvidence or UnexpectedRead or ExpectedQuestion;
+        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or UnexpectedRead or ExpectedQuestion;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
         MissingEvidence => "la réponse ne précisait pas quel passage justifiait sa conclusion",
+        MissingLimit => "la réponse ne disait pas clairement qu’aucune solution vérifiée n’a été trouvée",
         UnexpectedRead => "le modèle a demandé une nouvelle lecture pendant la correction",
         ExpectedQuestion => "il manquait une précision sur le symptôme et le modèle n’a pas formulé de question exploitable",
         UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
@@ -479,6 +480,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
         awaitingFirstQwen4Prompt = false;
         bool warmingReported = false;
+        // What the final text was given, when it is read sentence by sentence, and the message that was really sent.
+        var expected = tools is { DraftPositions: not null, AllowedNames.Count: 0, Draft.Mode: not RelaisDraftMode.Question } ? tools.Draft : null;
+        var sent = prompt;
         Report("question.prompt", elapsed);
         var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
@@ -655,7 +659,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     (answered, claimed) = RelaisHarnessText.Clean(raw, tools.Tickets);
                     var positions = tools.DraftPositions;
                     var finalDraft = positions is not null && tools.AllowedNames.Count == 0 && tools.Action is null;
-                    if (claimed && finalDraft && current.Acp.Refused == refusedBefore &&
+                    if (claimed && finalDraft && expected is null && current.Acp.Refused == refusedBefore &&
                         RelaisHarnessText.IndependentDraft(raw, answered, positions!))
                     {
                         claimed = false;
@@ -676,7 +680,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         else if ((correcting || tools.RequireEvidence) && draft == answered && !RelaisHarnessText.Clarification(answered))
                             issue = RelaisHarnessStop.MissingEvidence;
                     }
-                    if (DraftChecked is { } observed) observed(issue, prompt, raw);
+                    if (finalDraft && expected is not null)
+                    {
+                        // A sentence that nothing supports is left out when the others stand without it. The rest is written again.
+                        var review = RelaisDraftReview.Review(raw, expected, tools.RequireEvidence || correcting && expected.Positions.Length > 0, correcting);
+                        (answered, claimed, issue) = (review.Text, review.Issue == RelaisHarnessStop.ActionClaim, review.Issue);
+                        if (issue.Length == 0 && review.Dropped > 0) stage("OpenCode a rédigé la réponse. Les phrases sans appui dans les extraits ont été écartées.");
+                    }
+                    if (DraftChecked is { } observed) observed(issue, sent, raw);
                     if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
@@ -709,6 +720,15 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         };
                         claimed = false;
                         active = clock.Elapsed;
+                        if (expected is not null)
+                        {
+                            // The same message in a new session: the engine already read it, and the rejected text is not there to be commented on.
+                            session = await SessionAsync(current, ct).ConfigureAwait(false);
+                            sent = prompt + "\n" + RelaisHarnessText.Correction(issue, expected);
+                            asked = current.Acp.RequestAsync("session/prompt", Prompt(session, sent), CancellationToken.None);
+                            Report("question.retry", elapsed, Math.Max(served, calls.Count));
+                            continue;
+                        }
                         var retry = tools.ClarificationOnly ? RelaisHarnessText.FinalInstructions([], true)
                             + "\nRéécris uniquement cette question. Commence directement par le mot Quel ou À. Termine par ?"
                             : correction + " Réécris la réponse complète et concise sans appel d’outil. "
@@ -774,7 +794,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (stop is RelaisHarnessStop.Component or RelaisHarnessStop.Tools or RelaisHarnessStop.Refused) StopComponent();
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
-        var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
+        // The review already compared each value with the extract that its sentence cites.
+        var unverified = stop.Length == 0 && expected is null ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
         return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries + (correcting ? 1 : 0), current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
     }
 

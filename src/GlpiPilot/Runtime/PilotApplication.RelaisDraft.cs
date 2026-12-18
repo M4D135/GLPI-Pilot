@@ -35,9 +35,31 @@ public sealed partial class PilotApplication
                 chat is not null && (!ReferenceEquals(chat, FindRelaisConversation(chat.Id)) || chat.Scope != scope))
                 throw new RelaisScopeChangedException("L’identité ou les droits ont changé pendant la rédaction.");
         }
+        // « Ça n’a pas suffi » answers what was told, not all that was read. A solution left out of the text, or lost with a draft that was
+        // refused, was never proposed: the next turn may still find it. Null when the text tells all that it cites.
+        void Remember(string told, HashSet<string>? tickets)
+        {
+            if (chat is null || chat.Audience == "user" || chat.PreviousAnswer != original || chat.Thread is not { } thread) return;
+            if (tickets is not null)
+            {
+                var focus = new RelaisTitleFocus(question, []);
+                bool Untold(string id) => !tickets.Contains(id) && (chat.Cited.Any(p => p.Source.TicketId == id && p.Source.VerifiedSolution) ||
+                    run.Observed.Checked.TryGetValue(id, out var detail) && detail.Evidence.Any(e => e.VerifiedRemedy &&
+                        focus.ExactIncident(RelaisConfirmedTitle(detail, "") + "\n" + detail.Problem + "\n" + e.Text)));
+                chat.CompletedReads.RemoveWhere(Untold);
+                chat.Thread = thread with { Said = chat.SaidBefore.Concat(chat.Cited
+                    .Where(p => p.Source.TicketId.Length == 0 || tickets.Contains(p.Source.TicketId)).Select(p => p.Key))
+                    .Distinct().TakeLast(RelaisThread.Keys).ToList() };
+            }
+            var gestures = !RelaisDraftReview.DescribesGesture(told) ? ""
+                : RelaisVectors.Cut(RelaisVectors.Flat(RelaisHarnessText.DraftMarker.Replace(told, "")), 350);
+            chat.Proposed = !run.AlternativeRequested || chat.Proposed.Length == 0 ? gestures
+                : gestures.Length == 0 ? chat.Proposed : chat.Proposed + "\n" + gestures;
+        }
         async Task Unavailable(string reason)
         {
             Check();
+            Remember("", []);
             // The chat may still offer actual GLPI excerpts. A failed draft is not a
             // substitute for the live rights check, even when the cards are already local.
             answer.Remove("readingsVerified");
@@ -82,12 +104,23 @@ public sealed partial class PilotApplication
         var sources = Items(answer["sources"]).ToArray();
         var points = Items(answer["points"]).ToArray();
         var fit = new RelaisRemedyFit(question);
+        var named = new RelaisTitleFocus(question, []);
+        // The title carries the symptom in a few words. An end user never sees the one of somebody else.
+        string TitleIn(JsonNode? source) => audience != "user" && RelaisTitlePrefix + Read(source, "ticketId") + " · " is var prefix &&
+            Read(source, "label").StartsWith(prefix, StringComparison.Ordinal) ? Read(source, "label")[prefix.Length..] : "";
+        JsonObject? SourceAt(int position) => points.Length == 0 ? sources.ElementAtOrDefault(position - 1)
+            : points.ElementAtOrDefault(position - 1) is { } point ? sources.FirstOrDefault(x => Read(x, "key") == Read(point, "sourceKey")) : null;
+        var titles = new Dictionary<int, string>();
+        bool documented = false, matched = false;
         var passages = new List<(int Position, string Text, string Problem)>();
         for (int i = 0; i < Math.Min(8, points.Length > 0 ? points.Length : sources.Length); i++)
         {
             var point = points.ElementAtOrDefault(i);
             var source = point is null ? sources[i] : sources.FirstOrDefault(x => Read(x, "key") == Read(point, "sourceKey"));
-            var excerpt = new[] { Read(point, "quote"), Read(source, "text"), Read(source, "excerpt"),
+            // The quotation of a card may hold the result alone: the gesture is in the same passage, which is short enough to be read whole.
+            var ticket = Read(source, "ticketId");
+            var whole = ticket.Length > 0 && Read(source, "text") is { Length: <= 1100 } passage ? passage : "";
+            var excerpt = new[] { whole, Read(point, "quote"), Read(source, "text"), Read(source, "excerpt"),
                 Read(point?["document"], "excerpt"), Read(point?["sheet"], "text"), Read(point?["conversation"], "text") }
                 .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
             if (excerpt is null) continue;
@@ -99,6 +132,9 @@ public sealed partial class PilotApplication
                 : origin is "Suivi" or "Tâche" && source?["verifiedSolution"]?.GetValue<bool>() != false
                     ? "Résolution dans l’historique · " + origin
                 : source?["verifiedSolution"]?.GetValue<bool>() == true ? "Solution documentée" : "Observation";
+            // « Même correctif que le ticket #42 » documents nothing: nobody read that other ticket here.
+            if (ticket.Length > 0 && RelaisHarnessText.Mentions(excerpt).Any(m => m.Sure && m.Id != ticket) && !RelaisDraftReview.DescribesGesture(excerpt))
+                kind = "Observation";
             var confirmation = Read(source?["context"]?["confirmation"], "text");
             var problemContext = live && scope.Length > 0 && (audience is "tech" or "admin") &&
                 chat?.Audience == audience && Read(source, "ticketId").Length > 0 &&
@@ -116,6 +152,13 @@ public sealed partial class PilotApplication
                 if (!string.IsNullOrEmpty(report) && fit.MatchesDiagnostic(report))
                     problemContext = "Suivi public · " + report;
             }
+            titles[i + 1] = TitleIn(source);
+            if (kind is not ("Observation" or "Conversation, non probante" or "Clôture administrative sans résolution technique"))
+            {
+                documented = true;
+                var reported = titles[i + 1] + "\n" + Read(source?["context"], "problem") + "\n" + problemContext + "\n" + excerpt;
+                matched |= fit.DiagnosticTerm.Length > 0 ? fit.MatchesDiagnostic(reported, confirmation) : named.ExactIncident(reported);
+            }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
         }
@@ -131,23 +174,30 @@ public sealed partial class PilotApplication
             if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
             Check();
             answer["modelDraft"] = true;
+            Remember(original, null);
             return;
         }
 
-        var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0;
+        var clarify = run.NeedsSymptom;
+        // An incident for which nothing verified was found: the answer says so, and asks for what would help. A list, a count or a form
+        // that is being prepared is no such answer.
+        var limits = !clarify && !documented && (run.PreparedIncident || answer["ticketDraft"] is null && answer["action"] is null &&
+            RelaisIncidentSubject(question, null).Length > 0 && !RelaisAgentProtocol.NamesStatus(question) &&
+            !Regex.IsMatch(DashboardService.Normalize(question), @"\b(?:list\w*|compt\w*|montr\w*|quels? tickets?|(?:derniers?|tous les|mes) tickets?)\b", RegexOptions.CultureInvariant));
         var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
             .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
             .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
-        var request = RelaisDraftRequest.Create(question, AudiencePrompt(audience), ordered, leads, original,
+        var request = RelaisDraftRequest.Create(question, RelaisHarnessText.DraftAudience(audience), ordered, leads, original,
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
-            RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true);
+            RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true,
+            limits, followUp ? chat!.Proposed : "", titles) with { Matched = matched };
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
         // A slow GLPI lookup or CPU cannot expire an interactive generation.
         // Cancellation and changes of rights remain authoritative.
         var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), request.Prompt,
-            request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
+            request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident, Draft = request }, label =>
             {
                 if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
             }, null, ct).ConfigureAwait(false);
@@ -170,10 +220,13 @@ public sealed partial class PilotApplication
         }
         var numbered = RelaisHarnessText.NumberDraft(text, positions, points.Length != 0);
         if (numbered is null) { await Unavailable("La réponse mentionne une source qui n’a pas été relue."); return; }
+        var lettered = text;
         text = numbered;
         if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
         Check();
         if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }
+        Remember(request.Mode == RelaisDraftMode.Answer ? lettered : "", RelaisHarnessText.CitedPositions(lettered)
+            .Select(position => Read(SourceAt(position), "ticketId")).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal));
         answer["modelDraft"] = true;
         answer["modelExplanation"] = true;
         answer[field] = text;

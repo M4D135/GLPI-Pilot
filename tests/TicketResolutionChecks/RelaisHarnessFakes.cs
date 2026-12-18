@@ -89,6 +89,9 @@ internal static class RelaisHarnessFakes
                         if (text.Contains("[[promesse-", StringComparison.Ordinal)) searchPrompts[current] = text;
                         else if (text == RelaisHarnessConfig.ContinueSearch && searchPrompts.Remove(current, out var first))
                             text = first.Replace("]]", "-suite]]", StringComparison.Ordinal);
+                        // A reviewed draft is written again from the whole message, in a session that never saw the refused text.
+                        else if (text.Contains("[[redaction-", StringComparison.Ordinal) && text.Contains(RelaisHarnessText.CorrectionMark, StringComparison.Ordinal))
+                            text = draftPrompts.ContainsKey(current) ? "[[texte]]" : text.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         // Only the original session can correct a draft, using its original card.
                         else if (text.Contains("[[redaction-", StringComparison.Ordinal)) draftPrompts[current] = text;
                         else if (draftPrompts.Remove(current, out var draft) &&
@@ -155,6 +158,13 @@ internal static class RelaisHarnessFakes
                     case "redaction-clarification-suite": Say("Je ne peux pas confirmer ce cas. À quelle étape cela bloque-t-il ?"); End(); break;
                     case "redaction-sans-source": Say("Le profil est incorrect (A)."); End(); break;
                     case "redaction-sans-source-suite": Say("Quel message voyez-vous à la connexion ?"); End(); break;
+                    case "redaction-relue": Say("Un suivi décrit la suppression du profil LUMEN, puis le redémarrage du service Passerelle (A). Référence interne : DEM-003412."); End(); break;
+                    case "redaction-refaite": Say("Redémarrez l’ordinateur (A)."); End(); break;
+                    case "redaction-refaite-suite": Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A)."); End(); break;
+                    case "redaction-limite": Say("Redémarrez le lecteur de badge Zéphyr."); End(); break;
+                    case "redaction-limite-suite": Say("Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?"); End(); break;
+                    case "redaction-hors-sujet":
+                    case "redaction-hors-sujet-suite": Say("La valeur demandée est absente des extraits."); End(); break;
                     case "redaction-absente":
                     case "redaction-absente-suite": Say("Le profil doit être remplacé."); End(); break;
                     case "redaction-inventee":

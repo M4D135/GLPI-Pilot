@@ -329,9 +329,12 @@ public sealed partial class PilotApplication
                     @"\b(?:compar\w*|liste\w*|compt\w*|export\w*|document\w*|fichiers?|internet|web|tickets?|ensuite|puis|autre\w*|encore|envoie\w*|cree\w*|ouvr\w*|modifi\w*)\b"))
             {
                 var focus = new RelaisTitleFocus(turn.Question, []);
-                var readings = tools.CurrentReadings();
+                bool Exact(RelaisPiece p) => p.Source.TicketId.Length > 0 && IsRecordedSolution(p.Source) &&
+                    focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text);
+                // The same device and the same symptom: the solution is quoted even when it repeats neither of them.
+                var readings = tools.CurrentReadings().Select(p => Exact(p) ? p with { Precise = true } : p).ToList();
                 var matching = readings.Any(p => IsRecordedSolution(p.Source) && p.Source.TicketId.Length > 0 &&
-                    (focus.Diagnostic.Length > 0 || focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text)));
+                    (focus.Diagnostic.Length > 0 || Exact(p)));
                 // Only shorten a negative turn after *both* native filters actually
                 // returned, and after the full readings. Leave open questions to the tools.
                 var checkedSymptom = focus.Diagnostic.Length > 0 && !searched.SearchIncomplete &&
@@ -344,14 +347,19 @@ public sealed partial class PilotApplication
                 var productOnly = focus.Anchored && !focus.HasSymptom && run.Observed.Checked.Count > 0 &&
                     run.Observed.FirstPages.Count > 0 && Regex.IsMatch(DashboardService.Normalize(turn.Question),
                         @"^(?:(?:un |une |j ai un |on a un )?(?:probleme|incident|souci|panne|bug)(?: avec| sur| de)? )?(?:l )?(?:application|logiciel|appli|portail|outil|progiciel) [a-z0-9]+$");
-                if (matching || checkedSymptom || productOnly)
+                // The titles, the descriptions and the kept history were searched, then the closest tickets were read. More turns of the
+                // model over the same tools cost minutes on a laptop processor, and end with the same limit to state.
+                var nothingFound = !matching && !productOnly && (focus.Anchored || focus.HasSymptom) &&
+                    (run.Observed.Checked.Count > 0 || run.Observed.FirstPages.Count > 0 || !searched.SearchIncomplete);
+                if (matching || checkedSymptom || productOnly || nothingFound)
                 {
                     turn.Stage("Vérification des extraits avant rédaction par OpenCode");
                     turn.Trace("harness", productOnly
                         ? "Application retrouvée. OpenCode va préciser le symptôme avec vous."
                         : matching
                         ? "Préparation de la synthèse à partir des résolutions et du symptôme signalé."
-                        : "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
+                        : checkedSymptom ? "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur."
+                        : "Recherche et relecture terminées. Aucune résolution du même incident dans les fiches relues.");
                     ReportRelaisComponent("opencode", "working", "Préparation de la synthèse à partir des lectures GLPI.", tools.Calls);
                     var evidence = await QuoteRelaisReadingsAsync(searched, readings, ct);
                     run.PreparedIncident = true;

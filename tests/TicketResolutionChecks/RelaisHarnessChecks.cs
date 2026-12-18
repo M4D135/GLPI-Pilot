@@ -248,6 +248,35 @@ internal static class RelaisHarnessChecks
         }
     }
 
+    // The final text is read sentence by sentence. What has to be written again is asked from the same message, in a new session: the refused
+    // text is not there to be commented on.
+    internal static async Task ReviewedDraftAsync(string root)
+    {
+        using var bench = new Bench(root);
+        static RelaisDraftRequest Documented(string scenario) => RelaisDraftRequest.Create("LUMEN refuse la connexion avec l’erreur LX-4471, que faire ? [[" + scenario + "]]",
+            RelaisHarnessText.DraftAudience("tech"),
+            [(1, "Résolution dans l’historique · Suivi · Suppression du profil LUMEN, puis redémarrage du service Passerelle. Connexion rétablie.", "")], [], "",
+            live: true, incident: true, clarify: false, alternative: false, partial: false);
+        static RelaisDraftRequest Unknown(string scenario) => RelaisDraftRequest.Create("Le lecteur de badge Zéphyr clignote en violet, que faire ? [[" + scenario + "]]",
+            RelaisHarnessText.DraftAudience("tech"), [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: false, limits: true);
+        async Task Is(RelaisDraftRequest request, string text, int retries, string stop = "")
+        {
+            using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
+            bench.Written.Clear();
+            var before = bench.Traces.Count;
+            var tools = new RelaisHarnessFakes.Tools { DraftPositions = request.Positions, RequireEvidence = true, Draft = request };
+            var result = await bench.Harness.AskAsync(request.Prompt, request.Known, tools, bench.Stages.Add, bench.Written.Add, default);
+            Require(result.Text == text && result.Stop == stop && result.Answered == (stop.Length == 0) && result.Retries == retries &&
+                result.Unverified.Count == 0 && tools.Calls == 0, $"rédaction relue · {result.Stop} · {result.Retries} · {result.Text}");
+            Require(bench.Traces.Skip(before).Count(t => t.Phase == "question.retry") == retries && bench.Written.All(w => w.Length == 0 || w == text),
+                "une seule nouvelle rédaction, aucun texte refusé transmis");
+        }
+        await Is(Documented("redaction-relue"), "Un suivi décrit la suppression du profil LUMEN, puis le redémarrage du service Passerelle (A).", 0);
+        await Is(Documented("redaction-refaite"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
+        await Is(Unknown("redaction-limite"), "Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?", 1);
+        await Is(Documented("redaction-hors-sujet"), "", 1, RelaisHarnessStop.MissingEvidence);
+    }
+
     internal static async Task UserAsync(string root)
     {
         using var bench = new Bench(root);

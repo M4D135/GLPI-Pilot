@@ -569,8 +569,10 @@ internal static class RelaisAnswerText
             foreach (Match match in form.Matches(new string(left)))
             {
                 var value = match.Value.TrimEnd('.', ',', ';', ':', '!', '?', '»', '"', '”', '\'', '’', ')', ' ');
-                if (value.Length == 0 || Ordinal.IsMatch(value)) continue;
+                if (value.Length == 0) continue;
                 Array.Fill(left, ' ', match.Index, match.Length);
+                // « 2e étage » is no value, and its digit must not be read alone by the next form.
+                if (Ordinal.IsMatch(value)) continue;
                 // A number is looked for without the word that follows it.
                 var precise = form == Precise[^1] ? Regex.Match(value, @"^[\d.,:/]*\d").Value : value;
                 if (!held.Any(h => Holds(h, Fold(precise)))) found.Add((match.Index, value));

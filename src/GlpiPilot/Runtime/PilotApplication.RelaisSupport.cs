@@ -92,7 +92,7 @@ public sealed partial class PilotApplication
         turn.Trace("retry", "Reprise du problème initial dans GLPI en écartant les pistes déjà proposées.");
         var tried = chat.Citations.Where(c => c.VerifiedSolution && c.TicketId.Length > 0 &&
                 thread.Said.Contains(RelaisTicketKey(c.TicketId, c.Url)))
-            .Select(c => c.Text).Concat(chat.Cited.Select(p => p.Source.Text))
+            .Select(c => c.Text).Concat(chat.Cited.Where(p => !OpenCodeControlsChat || thread.Said.Contains(p.Key)).Select(p => p.Source.Text))
             .Select(text => RelaisVectors.Flat(text)).Where(text => text.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         turn.ExcludedRemedies = tried;
@@ -174,7 +174,7 @@ public sealed partial class PilotApplication
         if (RelaisMessage.Read(question, thread?.Text ?? "").Kind != RelaisMessage.Search ||
             RelaisDocumentsOnly(text) || Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|fiches? conservees?|hors ligne|hors connexion)\b", RegexOptions.CultureInvariant)) return "";
         var terms = RelaisMessage.Distinctive(question);
-        if (!terms.Any(t => t.Code) && !Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|(?:fonctionne|marche|arrive|synchronise|repond|imprime|demarre|ouvre|connecte) (?:pas|plus|jamais)|connexion|deconnexions?|connecter|tickets?|decroche|instable|deconnecte|tombe|refuse|injoignable|lent|lenteur|fige|indisponible|inaccessible|expire|echoue|perte|ecran noir)\b", RegexOptions.CultureInvariant)) return "";
+        if (!terms.Any(t => t.Code) && !RelaisSymptom.IsMatch(text) && !Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|(?:fonctionne|marche|arrive|synchronise|repond|imprime|demarre|ouvre|connecte) (?:pas|plus|jamais)|connexion|deconnexions?|connecter|tickets?|decroche|instable|deconnecte|tombe|refuse|injoignable|lent|lenteur|fige|indisponible|inaccessible|expire|echoue|perte|ecran noir)\b", RegexOptions.CultureInvariant)) return "";
         if (!terms.Any(t => t.Subject) && Regex.IsMatch(text, @"\btunnel\b", RegexOptions.CultureInvariant))
             return ""; // an unqualified tunnel need not be a VPN
         var named = terms.Where(t => t.Subject).ToArray();
@@ -182,6 +182,14 @@ public sealed partial class PilotApplication
         var keywords = string.Join(' ', (named.Length > 0 ? named : terms).Select(t => t.Text));
         return string.Join(' ', DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(keywords)));
     }
+
+    // What a device or a program does, or no longer does, told without any word for a breakdown: « le scanner n’envoie plus… », « Orchis
+    // affiche une page blanche ». The first two persons and the general verbs stay out: « je ne veux pas », « ce n’est pas urgent ».
+    private static readonly Regex RelaisSymptom = new(
+        @"\b(?:page blanche|clignot\w*|que faire)\b"
+        + @"|(?<!\bje )(?<!\btu )(?<!\bvous )(?<!\bnous )(?<!\bon )\b(?:ne|n) (?:s |se )?(?!(?:est|sont|a|ont|faut|dit|veut|veux|peut|peuvent|peux|sais|sait|doit|doivent|suis|vois|voit|trouve|trouvons|comprends|concerne|suffit) )[a-z]{2,}[a-rt-y] (?:plus|pas|jamais)\b"
+        + @"|\bn est (?:plus|pas) (?:accessible|reconnue?|disponible|detectee?|visible|alimentee?)\b"
+        + @"|(?<=[a-z0-9] )(?<!\bje )(?<!\bqui )(?<!\bn )affiche(?:nt)? (?!(?:moi|nous|les|tous|toutes|la liste|le tableau)\b)", RegexOptions.CultureInvariant);
 
     // Only choose among fixed questions. No GLPI text or model suggestion becomes
     // a diagnosis, or a proposed procedure, when the product alone is a match.
