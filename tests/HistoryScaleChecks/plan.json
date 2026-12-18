@@ -1,7 +1,7 @@
 {
   "total": 4000,
   "stages": "corpus,sync,search,chat",
-  "syncMinutes": 9,
+  "syncMinutes": 8,
   "realPaceMinutes": 0,
   "delayMs": 100,
   "askMinutes": 25,
@@ -9,27 +9,23 @@
   "groupes": [
     {
       "nom": "vpn",
-      "cas": "vpn-suivi-ancien,vpn-relance"
+      "cas": "vpn-suivi-ancien,vpn-relance",
+      "options": "--window --save-between"
     },
     {
       "nom": "application",
-      "cas": "application-page-blanche,cloture-sans-reponse"
+      "cas": "application-page-blanche,cloture-sans-reponse",
+      "options": "--window --cancel-first"
     },
     {
-      "nom": "impression",
-      "cas": "impression-tache-ancienne,fausse-reference"
+      "nom": "ouverture",
+      "cas": "courant-vpn-coupures,courant-imprimante",
+      "options": "--window --collect-on-opening"
     },
     {
       "nom": "limites",
-      "cas": "acces-refuse,aucune-preuve"
-    },
-    {
-      "nom": "courant-1",
-      "cas": "courant-vpn-coupures,courant-imprimante,courant-messagerie,courant-lecteur"
-    },
-    {
-      "nom": "courant-2",
-      "cas": "courant-micro,courant-synchro,courant-ecran,courant-application"
+      "cas": "acces-refuse,aucune-preuve,fausse-reference",
+      "options": "--window"
     }
   ]
 }

@@ -93,6 +93,12 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
     internal bool FromPack { get; init; }
     // What the same lot already cost in the run it resumes.
     internal double EarlierMinutes { get; init; }
+    // The questions go through the real interface in a browser: typed in the composer, read on screen.
+    internal bool Window { get; init; }
+    // Stops a first question with the button of the page, saves a setting between two exchanges, or lets the opening collect the table.
+    internal bool Cancel { get; init; }
+    internal bool Saving { get; init; }
+    internal bool Opening { get; init; }
 
     internal static Options Parse(string[] args)
     {
@@ -113,6 +119,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
             Value("--trace", ""), Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))))
         {
             First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"), EarlierMinutes = Number(Value("--earlier-minutes", "0")),
+            Window = args.Contains("--window"), Cancel = args.Contains("--cancel-first"), Saving = args.Contains("--save-between"), Opening = args.Contains("--collect-on-opening"),
             PackOut = Value("--pack-out", "") is { Length: > 0 } pack ? Path.GetFullPath(pack) : "", LotsIn = Value("--lots", "") is { Length: > 0 } lots ? Path.GetFullPath(lots) : ""
         };
     }
@@ -210,6 +217,9 @@ internal sealed class Session : IAsyncDisposable
     private readonly List<(double Seconds, string Name, JsonElement Data)> _events = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     internal Portal Portal { get; }
+    internal IBrowser Browser => _browser;
+    // The open window, which receives every event of the application like the one of the desktop.
+    internal Action<string, object?>? Relay { get; set; }
     internal PilotApplication App { get; }
     internal AppSettings Settings { get; }
 
@@ -221,7 +231,8 @@ internal sealed class Session : IAsyncDisposable
 
     private void Publish(string name, object? value)
     {
-        if (!name.StartsWith("relais.", StringComparison.Ordinal)) return;
+        Relay?.Invoke(name, value);
+        if (!name.StartsWith("relais.", StringComparison.Ordinal) && name is not ("session.changed" or "operation.state")) return;
         try
         {
             var data = JsonSerializer.SerializeToElement(value, PilotApplication.Json);
@@ -236,12 +247,18 @@ internal sealed class Session : IAsyncDisposable
             return [.. _events.Where(item => item.Seconds >= since).Select(item => (object)new { t = Math.Round(item.Seconds - since, 2), item.Name, item.Data })];
     }
 
+    internal IReadOnlyList<(double Seconds, string Name, JsonElement Data)> EventsSince(double since)
+    {
+        lock (_events) return [.. _events.Where(item => item.Seconds >= since).Select(item => (item.Seconds - since, item.Name, item.Data))];
+    }
+
     internal double Now => _clock.Elapsed.TotalSeconds;
 
     internal static async Task<Session> OpenAsync(Portal portal, Options options, Report report)
     {
         new LibraryPreferencesStore().Save(new LibraryPreferences { SourceDateOrder = "ymd", SourceTimeZone = "UTC" });
         var settings = new AppSettings { PortalUrl = Portal.List, MaxRows = 8000, MaxPages = 8, ListTimeoutSeconds = 60, DetailTimeoutSeconds = 30, TimeoutSeconds = 30 };
+        settings.Automation.CollectOnStartup = options.Opening;
         var playwright = await Playwright.CreateAsync();
         var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"), Headless = true, Args = ["--no-sandbox"] });
         var context = await browser.NewContextAsync();
@@ -424,6 +441,13 @@ internal static class Stages
         }
     }
 
+    // What the engine itself counted: tokens kept from an earlier text, read, then written.
+    private static string Step(RelaisHarnessEnginePhase phase) => phase switch
+    {
+        RelaisHarnessEnginePhase.Prompt => "lecture", RelaisHarnessEnginePhase.Generate => "ecriture", RelaisHarnessEnginePhase.Cached => "repris",
+        RelaisHarnessEnginePhase.CacheSave => "sauvegarde", RelaisHarnessEnginePhase.CacheRestore => "restauration", _ => ""
+    };
+
     internal static async Task ChatAsync(Session session, Options options, Report report)
     {
         var installation = ObjectIdentity.Installation(Portal.List);
@@ -447,19 +471,30 @@ internal static class Stages
         var drafts = new List<object>(); var engine = new List<RelaisHarnessEngineMeasure>();
         RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { t = Math.Round(session.Now, 1), refus = issue, caracteresConsigne = prompt.Length, consigne = prompt, texte = text }); };
         using var timings = RelaisHarnessServer.Observe(measure => { lock (engine) engine.Add(measure); });
-        foreach (var witness in options.Cases.Count == 0 ? Corpus.Witnesses : Corpus.Witnesses.Concat(Corpus.Ordinary).Where(item => options.Cases.Contains(item.Key)))
+        Witness[] asked = options.Cases.Count == 0 ? [.. Corpus.Witnesses] : [.. Corpus.Witnesses.Concat(Corpus.Ordinary).Where(item => options.Cases.Contains(item.Key))];
+        var opening = Stopwatch.StartNew();
+        await using var window = options.Window ? await Window.OpenAsync(session) : null;
+        if (window is not null) report.Line("FENETRE", new { ouvertureSecondes = Math.Round(opening.Elapsed.TotalSeconds, 1), entete = await window.HeaderAsync(), operations = window.Operations });
+        if (window is not null && options.Cancel) await Screens.CancelAsync(session, window, asked[0].Question, TimeSpan.FromMinutes(options.AskMinutes), report);
+        foreach (var witness in asked)
         {
             lock (drafts) drafts.Clear();
             lock (engine) engine.Clear();
             var follow = witness.Key == "vpn-relance";
             var since = session.Now;
             var watch = Stopwatch.StartNew();
-            JsonElement answer = default; var failure = "";
+            JsonElement answer = default; var failure = ""; Window.Turn? turn = null;
+            if (follow && window is not null && options.Saving) await Screens.SaveBetweenAsync(session, window, report);
             // The product sets no drafting deadline on CPU. This ceiling only protects the runner.
             using var ceiling = new CancellationTokenSource(TimeSpan.FromMinutes(options.AskMinutes));
             try
             {
-                answer = await session.Call("relais.agent.ask", new { question = witness.Question, requestId = "temoin-" + witness.Key, conversationId = follow ? conversation : "", reasoning = "balanced" }, ceiling.Token);
+                if (window is not null)
+                {
+                    turn = await window.AskAsync(witness.Question, follow, TimeSpan.FromMinutes(options.AskMinutes));
+                    (answer, failure) = (turn.Answer, turn.Failure);
+                }
+                else answer = await session.Call("relais.agent.ask", new { question = witness.Question, requestId = "temoin-" + witness.Key, conversationId = follow ? conversation : "", reasoning = "balanced" }, ceiling.Token);
             }
             catch (OperationCanceledException) { failure = $"plafond du banc atteint ({options.AskMinutes} min)"; }
             catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
@@ -467,7 +502,7 @@ internal static class Stages
             var events = session.TakeEvents(since);
             object[] written0; RelaisHarnessEngineMeasure[] measured;
             lock (drafts) written0 = [.. drafts];
-            lock (engine) measured = [.. engine.Where(item => item.Phase is RelaisHarnessEnginePhase.Prompt or RelaisHarnessEnginePhase.Generate)];
+            lock (engine) measured = [.. engine.Where(item => Step(item.Phase).Length > 0)];
             if (!follow) conversation = Text(answer, "conversationId");
 
             var text = Text(answer, "answer");
@@ -477,7 +512,10 @@ internal static class Stages
             var solutions = sources.Where(source => Flag(source, "verifiedSolution")).Select(source => Text(source, "ticketId")).ToArray();
             var components = Part(answer, "components");
             var written = Flag(answer, "modelDraft") && issue.Length == 0 && text.Length > 0;
-            var reply = new Verdicts.Reply(written, text, Verdicts.Shown(answer), answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure, Text(answer, "mark"));
+            // With a window, the words that are judged are those on screen.
+            var raw = answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty);
+            var reply = turn is null ? new Verdicts.Reply(written, text, Verdicts.Shown(answer), raw, failure, Text(answer, "mark"))
+                : new Verdicts.Reply(written, turn.Screen.Text, Verdicts.Shown(answer), raw + "\n" + turn.Screen.Whole, failure, turn.Screen.Mark);
             var judged = Verdicts.Read(witness, options.Total, reply, follow ? before : null);
             if (!follow) before = reply;
             var summary = new
@@ -488,8 +526,8 @@ internal static class Stages
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
                 consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),
-                moteur = measured.Select(item => new { phase = item.Phase == RelaisHarnessEnginePhase.Prompt ? "lecture" : "ecriture", jetons = item.Tokens, secondes = Math.Round(item.Milliseconds / 1000, 1), jetonsParSeconde = Math.Round(item.TokensPerSecond, 1) }),
-                brouillons = written0.Length, etapes = events.Count, memoire = Report.Memory()
+                moteur = measured.Select(item => new { phase = Step(item.Phase), instance = item.Instance, horloge = Math.Round(item.ElapsedMs / 1000, 1), jetons = item.Tokens, secondes = Math.Round(item.Milliseconds / 1000, 1), jetonsParSeconde = Math.Round(item.TokensPerSecond, 1) }),
+                brouillons = written0.Length, etapes = events.Count, memoire = Report.Memory(), ecran = turn is null ? null : Screens.Told(turn)
             };
             cases.Add(summary);
             report.Line("CAS_CHAT", summary);
@@ -498,7 +536,13 @@ internal static class Stages
             report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", judged.Verdict is not (Verdicts.Critical or Verdicts.Failed), judged.Detail);
             report.Check($"Chat · {witness.Key} : {witness.Verdict}", judged.Verdict == Verdicts.Compliant,
                 $"{judged.Verdict} en {seconds} s ; {judged.Detail} ; sources {string.Join(",", cited)} ; rejet « {issue} »");
+            if (window is not null && turn is not null)
+            {
+                await Screens.CheckAsync(window, turn, witness.Key, written ? text : "", reply.Sources, report);
+                Screens.Operations(witness.Key, session.EventsSince(since), report);
+            }
         }
+        if (window is not null) Screens.Finish(window, report);
         RelaisHarness.DraftChecked = null;
         report.Save("chat.json", cases);
     }

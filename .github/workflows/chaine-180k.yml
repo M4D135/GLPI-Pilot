@@ -79,6 +79,7 @@ jobs:
           "PLAN_ASK=$($plan.askMinutes)" >> $env:GITHUB_ENV
           "PLAN_PACK=$($plan.pack)" >> $env:GITHUB_ENV
           "PLAN_CASES=${{ matrix.groupe.cas }}" >> $env:GITHUB_ENV
+          "PLAN_OPTIONS=${{ matrix.groupe.options }}" >> $env:GITHUB_ENV
       - name: Compiler l'hôte de test
         run: |
           dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
@@ -95,7 +96,8 @@ jobs:
       - name: Synchroniser, vectoriser, chercher et interroger le chat
         run: |
           New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
-          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --cases "$env:PLAN_CASES" --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          $options = @("$env:PLAN_OPTIONS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --cases "$env:PLAN_CASES" --out $env:EVIDENCE @options 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
       - name: Relever les journaux de l'application et retirer les poids
         if: always()
