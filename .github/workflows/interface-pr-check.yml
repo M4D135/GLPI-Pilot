@@ -18,7 +18,7 @@ jobs:
   assistant-components:
     name: Assistant · BGE et OpenCode dans la conversation
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -37,17 +37,21 @@ jobs:
           $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $browser) { throw 'No Chromium browser on the runner.' }
           $env:GLPI_TEST_CHROMIUM = $browser
+          # Chaque suite tourne, même après un échec : un seul contrôle en défaut ne cache pas les autres.
+          $failed = @()
           dotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win 2>&1 | Tee-Object 'artifacts/assistant-components/search-and-tools.log'
-          if ($LASTEXITCODE -ne 0) { throw 'Échec des recherches BGE ou du composant OpenCode.' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'recherches BGE ou composant OpenCode' }
           dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-routing.log'
-          if ($LASTEXITCODE -ne 0) { throw 'Échec des parcours OpenCode en direct ou sur la bibliothèque.' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'parcours OpenCode en direct ou sur la bibliothèque' }
           dotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-user-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-user-routing.log'
-          if ($LASTEXITCODE -ne 0) { throw 'Échec du parcours OpenCode Utilisateur, de ses sources publiques ou de leur révocation.' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'parcours OpenCode Utilisateur, ses sources publiques ou leur révocation' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-background-only 2>&1 | Tee-Object 'artifacts/assistant-components/background-pause.log'
-          if ($LASTEXITCODE -ne 0) { throw 'La préparation BGE doit laisser la priorité aux questions.' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'priorité des questions sur la préparation BGE' }
           dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --documents-only 2>&1 | Tee-Object 'artifacts/assistant-components/documents-runtime.log'
-          if ($LASTEXITCODE -ne 0) { throw 'La préparation des documents, sa reprise ou ses droits ont échoué.' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'préparation des documents, sa reprise ou ses droits' }
+          if ($failed) { throw 'En échec : ' + ($failed -join ', ') + '.' }
       - name: Vérifier les états affichés, les replis et les interruptions
+        if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -57,10 +61,12 @@ jobs:
           $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
           $env:GLPI_TEST_SCREENSHOTS = Join-Path $PWD 'artifacts/assistant-components'
           # Profile assertions run inside relais-ui.cjs in the model-downloads job; its helper is not a standalone script.
+          $failed = @()
           foreach ($script in @('relais-harness-ui', 'relais-documents-ui')) {
             & (Join-Path $driver 'node/win32_x64/node.exe') "tests/TicketResolutionChecks/$script.cjs" 2>&1 | Tee-Object "artifacts/assistant-components/$script.log"
-            if ($LASTEXITCODE -ne 0) { throw "Échec des écrans de l’assistant : $script" }
+            if ($LASTEXITCODE -ne 0) { $failed += $script }
           }
+          if ($failed) { throw 'Écrans du chat en échec : ' + ($failed -join ', ') + '.' }
       - name: Conserver les preuves de l’assistant
         if: always()
         uses: ./.github/actions/retain-evidence
