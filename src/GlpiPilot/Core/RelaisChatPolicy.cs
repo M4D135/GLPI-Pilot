@@ -160,16 +160,18 @@ internal sealed class RelaisTurnFacts : IDisposable
     // Counts describe independent server filters. Never add their totals or expose search text.
     private object? _titles;
     private int _observedTitles, _observedDetails, _reusedDetails;
-    private int _contentCompared, _contentCandidates, _contentSolutions;
+    private int _contentCompared, _contentCandidates, _contentSolutions, _contentTextCandidates, _contentOverlap;
     // A matched passage is a lead only. Count distinct tickets here, never
     // add them to the sets of native reads or confirmed solutions.
-    internal void ContentInventory(int compared, IReadOnlyList<HistoryPassageHit> hits)
+    internal void ContentInventory(int compared, IReadOnlyList<HistoryPassageHit> hits, IReadOnlyList<string>? textIds = null)
     {
         lock (_read)
         {
             _contentCompared = compared;
             _contentCandidates = hits.Select(hit => hit.Key).Distinct().Count();
             _contentSolutions = hits.Where(hit => hit.Solution).Select(hit => hit.Key).Distinct().Count();
+            _contentTextCandidates = textIds?.Distinct(StringComparer.Ordinal).Count() ?? 0;
+            _contentOverlap = textIds?.Intersect(hits.Select(hit => hit.Id), StringComparer.Ordinal).Count() ?? 0;
         }
     }
     private bool _indexFailed, _knowledgeMatch;
@@ -335,7 +337,8 @@ internal sealed class RelaisTurnFacts : IDisposable
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
             reusedDetails = _reusedDetails, contentCompared = _contentCompared,
-            contentCandidates = _contentCandidates, contentSolutions = _contentSolutions };
+            contentCandidates = _contentCandidates, contentSolutions = _contentSolutions,
+            contentTextCandidates = _contentTextCandidates, contentOverlap = _contentOverlap };
     }
 
     internal object Summary()
@@ -343,6 +346,7 @@ internal sealed class RelaisTurnFacts : IDisposable
         lock (_read) return new { searches = _queries, filters = _filters.ToArray(), titles = _titles, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             observedTitles = _observedTitles, observedDetails = _observedDetails, reusedDetails = _reusedDetails,
             contentCompared = _contentCompared, contentCandidates = _contentCandidates, contentSolutions = _contentSolutions,
+            contentTextCandidates = _contentTextCandidates, contentOverlap = _contentOverlap,
             observedIndexFailed = _indexFailed, knowledgeMatch = _knowledgeMatch,
             administrativeClosures = _administrativeClosures.Count, historyResolutions = _historyResolutions.Count,
             unrelatedRemedies = _unrelatedRemedies.Count,

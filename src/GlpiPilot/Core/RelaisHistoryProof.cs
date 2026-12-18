@@ -43,6 +43,16 @@ internal static class RelaisHistoryProof
         + @"|relance (?:du |de la |le |la )?(?:service|spouleur|serveur|application)");
     private static readonly Regex Contact = Words(@"relance (?:du |le )?(?:client|demandeur|utilisateur)|(?:ticket|demande|dossier) (?:mis a jour|modifie|supprime)|mise a jour (?:du ticket|du dossier|de la demande)");
     private static readonly Regex Clauses = new(@"[.,;!\n\r]|\b(?:puis|donc|et)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex After = new(@"^ (?:apres|suite a|grace a) ", RegexOptions.CultureInvariant);
+    // An objection is stronger than an administrative change of status. Keep it
+    // distinct from a question, a conditional instruction or an initial symptom.
+    private static readonly Regex Failure = Words(
+        @"sans (?:succes|effet|resultat|amelioration)|aucune amelioration|(?:toujours|encore) (?:ko|hs|en panne|la meme erreur|le meme probleme)"
+        + @"|(?:non|pas) (?:resolue?|corrigee?)|(?:probleme|incident|blocage|panne|erreur) (?:est )?(?:(?:toujours|encore) presente?|persiste|revient|revenue?)"
+        + @"|(?:fonctionne|marche|se connecte|repond) (?:toujours |encore )?(?:pas|plus)|(?:connexion|acces|test) (?:est )?(?:toujours |encore )?(?:refuse\w*|impossible|ko|en echec)"
+        + @"|(?:solution|correctif|depannage) (?:est )?(?:inefficace|sans effet)|(?:ticket|incident|demande) (?:a ete |est )?(?:re)?ouvert a nouveau");
+    internal static string[] Sentences(string text) => text.Split(['.', ';', '!', '\r', '\n'],
+        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // Bare "OK", a confirmed appointment and an administrative status are deliberately insufficient.
     private const string Function = @"acces|connexions?|authentification|impressions?|imprimantes?|services?|applications?|logiciels?|postes?|serveurs?|equipements?|appareils?|capteurs?|reseau|vpn|wifi|wi fi|messagerie|envoi|reception|synchronisation|ouverture|session|fonctionnement";
@@ -79,31 +89,73 @@ internal static class RelaisHistoryProof
                && !Subjects.Any(r => r != Network && r.IsMatch(outcome));
     }
 
+    internal static bool ReportsFailure(string body)
+    {
+        var text = Normalize(body);
+        if (!Failure.IsMatch(text)) return false;
+        string? failed = null;
+        foreach (var sentence in Sentences(text))
+        {
+            if (sentence.Contains('?')) continue;
+            var failure = Failure.Match(sentence);
+            if (failure.Success)
+            {
+                if (!Regex.IsMatch(sentence[..failure.Index], @"\bsi\b", RegexOptions.CultureInvariant)) failed = sentence;
+            }
+            else if (failed is not null && !Reservation.IsMatch(sentence) && Positive.IsMatch(sentence)
+                && Compatible(failed, sentence)) failed = null;
+        }
+        return failed is not null;
+    }
+
     internal static bool Confirms(string action, string outcome)
     {
         var a = Eligible(action);
         var b = Eligible(outcome);
-        return HasOperation(a) && Positive.IsMatch(b) && !HasOperation(b) && Compatible(a, b);
+        return Positive.IsMatch(b) && !HasOperation(b) && Clauses.Split(a).LastOrDefault(IsOperation) is { } intervention
+            && Clauses.Split(b).FirstOrDefault(c => Positive.IsMatch(c)) is { } result && Compatible(intervention, result);
     }
 
     internal static bool Confirmed(string body)
     {
         var text = Eligible(body);
-        if (!Positive.IsMatch(text) || !HasOperation(text)) return false;
-        var clauses = Clauses.Split(text);
-        return clauses.Where(HasOperation).Any(action => clauses.Any(result => Positive.IsMatch(result) && Compatible(action, result)));
+        if (!Positive.IsMatch(text)) return false;
+        // Pair the result with the nearest preceding action. A successful test
+        // before a later repair cannot validate it, even in the same note.
+        string? action = null;
+        foreach (var clause in Clauses.Split(text))
+        {
+            var result = Positive.Match(clause);
+            if (!result.Success)
+            {
+                if (IsOperation(clause)) action = clause;
+                continue;
+            }
+            var before = clause[..result.Index];
+            var after = clause[(result.Index + result.Length)..];
+            if (After.IsMatch(after) && IsOperation(after))
+                return Compatible(after, clause[..(result.Index + result.Length)]);
+            if (IsOperation(before)) return Compatible(before, clause[result.Index..]);
+            if (action is not null && Compatible(action, clause)) return true;
+        }
+        return false;
     }
 
     internal static bool Completed(string body) => HasOperation(Eligible(body));
     internal static bool Restored(string body) => Positive.IsMatch(Eligible(body));
 
+    private static string Normalize(string body) =>
+        Spaces.Replace(TicketLibraryResolutionService.RelaisNormalize(body), " ");
+
     private static string Eligible(string body)
     {
         if (string.IsNullOrWhiteSpace(body) || body.Contains('?')) return "";
-        var text = Spaces.Replace(TicketLibraryResolutionService.RelaisNormalize(body), " ");
-        return Reservation.IsMatch(text.ReplaceLineEndings(" ")) ? "" : text;
+        var text = Normalize(body);
+        return Reservation.IsMatch(text.ReplaceLineEndings(" ")) || Failure.IsMatch(text) ? "" : text;
     }
 
-    private static bool HasOperation(string text) => text.Length > 0 && Clauses.Split(text).Any(clause =>
-        Operation.IsMatch(clause) && Target.IsMatch(clause) && !Contact.IsMatch(clause));
+    private static bool IsOperation(string clause) =>
+        Operation.IsMatch(clause) && Target.IsMatch(clause) && !Contact.IsMatch(clause);
+
+    private static bool HasOperation(string text) => text.Length > 0 && Clauses.Split(text).Any(IsOperation);
 }

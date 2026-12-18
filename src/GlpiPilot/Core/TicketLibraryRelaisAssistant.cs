@@ -222,7 +222,7 @@ public sealed partial class TicketLibraryStore
         RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
             if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
-        var closures = RelaisClosures.Learn(RelaisSolutionTexts(c, installation, ct), ct);
+        var closures = Interruptible(c, ct, () => RelaisClosures.Learn(ReadSolutionTexts(c, installation, ct), ct));
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
@@ -260,49 +260,61 @@ public sealed partial class TicketLibraryStore
         return vocabulary;
     }, ct);
 
-    // Changes with the complete, current solved tickets learnt by the caches.
+    // A generation per installation avoids hashing every solved ticket before
+    // every question. Invalidate both sides of a change, including withdrawal,
+    // a move between sites, and swaps that keep the same counts and revisions.
+    private const string RelaisGenerationSchemaSql = """
+        CREATE TABLE IF NOT EXISTS relais_learning_generation(installation TEXT PRIMARY KEY,stamp TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS relais_learning_added AFTER INSERT ON ticket_library_tickets
+        WHEN NEW.status_code IN (5,6) AND NEW.details_current=1 AND NEW.detail_complete=1 BEGIN
+            INSERT INTO relais_learning_generation VALUES(NEW.installation,hex(randomblob(16)))
+                ON CONFLICT(installation) DO UPDATE SET stamp=excluded.stamp;
+        END;
+        CREATE TRIGGER IF NOT EXISTS relais_learning_removed AFTER DELETE ON ticket_library_tickets
+        WHEN OLD.status_code IN (5,6) AND OLD.details_current=1 AND OLD.detail_complete=1 BEGIN
+            INSERT INTO relais_learning_generation VALUES(OLD.installation,hex(randomblob(16)))
+                ON CONFLICT(installation) DO UPDATE SET stamp=excluded.stamp;
+        END;
+        CREATE TRIGGER IF NOT EXISTS relais_learning_updated AFTER UPDATE ON ticket_library_tickets
+        WHEN (OLD.status_code IN (5,6) AND OLD.details_current=1 AND OLD.detail_complete=1)
+          OR (NEW.status_code IN (5,6) AND NEW.details_current=1 AND NEW.detail_complete=1) BEGIN
+            INSERT INTO relais_learning_generation VALUES(OLD.installation,hex(randomblob(16)))
+                ON CONFLICT(installation) DO UPDATE SET stamp=excluded.stamp;
+            INSERT INTO relais_learning_generation SELECT NEW.installation,hex(randomblob(16))
+                WHERE NEW.installation<>OLD.installation ON CONFLICT(installation) DO UPDATE SET stamp=excluded.stamp;
+        END;
+        """;
+
     private static string RelaisStamp(SqliteConnection c, string installation)
     {
-        using var command = Command(c, null, "SELECT ticket_key,local_revision,status_code FROM ticket_library_tickets WHERE installation=$installation AND status_code IN (5,6) AND details_current=1 AND detail_complete=1 ORDER BY status_code,ticket_key", ("$installation", installation));
-        using var reader = command.ExecuteReader();
-        using var stamp = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        Span<byte> version = stackalloc byte[20];
-        while (reader.Read())
-        {
-            var key = Encoding.UTF8.GetBytes(reader.GetString(0));
-            // Length-prefixed identities distinguish simultaneous arrivals and departures.
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(version, key.Length);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[4..], reader.GetInt64(1));
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[12..], reader.GetInt64(2));
-            stamp.AppendData(version);
-            stamp.AppendData(key);
-        }
-        return Convert.ToHexString(stamp.GetHashAndReset());
+        using var command = Command(c, null, "SELECT stamp FROM relais_learning_generation WHERE installation=$site", ("$site", installation));
+        return command.ExecuteScalar() as string ?? "";
     }
 
     // The first fragment of every solution row of the installation's solved tickets, with the ticket title.
     internal static List<(string Ticket, string Title, string Text)> RelaisSolutionTexts(SqliteConnection c, string installation, CancellationToken ct)
+        => Interruptible(c, ct, () => ReadSolutionTexts(c, installation, ct).ToList());
+
+    private static IEnumerable<(string Ticket, string Title, string Text)> ReadSolutionTexts(
+        SqliteConnection c, string installation, CancellationToken ct)
     {
         using var command = Command(c, null, """
             SELECT t.ticket_key,t.title,c.body,json_extract(c.citation_json,'$.section'),json_extract(c.citation_json,'$.sectionKey'),json_extract(c.citation_json,'$.row')
             FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
             WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
-              AND json_extract(c.citation_json,'$.isSolution')=1
+              AND CASE WHEN json_valid(c.citation_json) THEN json_extract(c.citation_json,'$.isSolution')=1 ELSE 0 END
             ORDER BY c.chunk_id
             """, ("$installation", installation));
-        return Interruptible(c, ct, () =>
+        var seen = new HashSet<(string Ticket, object Section, object Tab, object Row)>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
-            var rows = new List<(string, string, string)>(); var seen = new HashSet<string>(StringComparer.Ordinal);
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                ct.ThrowIfCancellationRequested();
-                var ticket = reader.GetString(0);
-                if (seen.Add(ticket + "\n" + reader.GetValue(3) + "\n" + reader.GetValue(4) + "\n" + reader.GetValue(5))
-                    && !RelaisAdministrativeClosure.Only(reader.GetString(2))) rows.Add((ticket, reader.GetString(1), reader.GetString(2)));
-            }
-            return rows;
-        });
+            ct.ThrowIfCancellationRequested();
+            var ticket = reader.GetString(0);
+            if (!seen.Add((ticket, reader.GetValue(3), reader.GetValue(4), reader.GetValue(5)))) continue;
+            var text = reader.GetString(2);
+            if (!RelaisAdministrativeClosure.Only(text)) yield return (ticket, reader.GetString(1), text);
+        }
     }
 
     // Every source that influenced the model must still be selected and confirmed

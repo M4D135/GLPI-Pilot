@@ -4,27 +4,44 @@ namespace GlpiPilot.Core;
 
 public sealed partial class TicketLibraryStore
 {
-    // Bump when the windowing, eligibility rules or input format change. A migration
-    // needs neither a second portal scan nor a synchronous reading of the documents.
+    // Keep the text/vector contract independent of evidence classification.
+    // A changed proof rule alone must not flush the cache or break MasterPacks.
     private const string PassageModel = RelaisVectors.Model + "/history/1";
+    private const string PassagePolicy = PassageModel + "/proof/2";
 
     private static void InitializeHistoryPassages(SqliteConnection c, SqliteTransaction tx)
     {
         Execute(c, tx, HistoryPassageSchemaSql);
         using var version = Command(c, tx, "SELECT model FROM history_bge_version WHERE singleton=1");
-        if (version.ExecuteScalar() as string == PassageModel) return;
+        var stored = version.ExecuteScalar() as string;
+        if (stored == PassagePolicy) return;
+        if (stored == PassageModel)
+        {
+            Execute(c, tx, """
+                INSERT OR REPLACE INTO history_bge_review(run,after_key,last_key)
+                SELECT h.run,'',(SELECT t.ticket_key FROM history_bge_tickets t
+                    WHERE t.run=h.run ORDER BY t.ticket_key DESC LIMIT 1)
+                FROM history_pass h WHERE EXISTS(SELECT 1 FROM history_bge_tickets t WHERE t.run=h.run);
+                UPDATE history_bge_version SET model=$m WHERE singleton=1;
+                """, ("$m", PassagePolicy));
+            return;
+        }
         Execute(c, tx, """
+            DELETE FROM history_bge_review;
             DELETE FROM history_bge_parts;
             DELETE FROM history_bge_tickets;
             DELETE FROM history_bge_counts;
             DELETE FROM history_bge_work;
             INSERT INTO history_bge_work SELECT run,ticket_key FROM history_queue WHERE pending=0;
             INSERT OR REPLACE INTO history_bge_version VALUES(1,$m);
-            """, ("$m", PassageModel));
+            """, ("$m", PassagePolicy));
     }
 
     private const string HistoryPassageSchemaSql = """
         CREATE TABLE IF NOT EXISTS history_bge_version(singleton INTEGER PRIMARY KEY,model TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS history_bge_review(
+            run TEXT PRIMARY KEY REFERENCES history_pass(run) ON DELETE CASCADE,
+            after_key TEXT NOT NULL,last_key TEXT NOT NULL,examined INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS history_queue_key ON history_queue(ticket_key,run);
         CREATE TABLE IF NOT EXISTS history_bge_work(
             run TEXT NOT NULL,ticket_key TEXT NOT NULL,PRIMARY KEY(run,ticket_key),

@@ -15,6 +15,9 @@ public sealed partial class TicketLibraryStore
               PRIMARY KEY(scope,ticket_key));
             CREATE TABLE IF NOT EXISTS ticket_history_owner(
               ticket_key TEXT PRIMARY KEY,scope TEXT NOT NULL,confirmation TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS ticket_history_forms(
+              ticket_key TEXT PRIMARY KEY REFERENCES ticket_library_tickets(ticket_key) ON DELETE CASCADE,
+              confirmation TEXT NOT NULL, fingerprint TEXT NOT NULL);
             """;
 
     // Native list readers may attach forcetab or resolve numeric status from
@@ -70,31 +73,88 @@ public sealed partial class TicketLibraryStore
             WHERE q.run=$run AND p.scope=$scope AND q.ticket_key=$key AND q.stamp=$stamp AND q.pending=1
             """, ("$run", state.Run), ("$scope", state.Scope), ("$key", key), ("$stamp", stamp)) == 1;
 
+    internal sealed record HistoryTarget(bool Pending, long Revision = 0, bool AllTabs = false,
+        TicketLibraryDocument? Stage = null, string Confirmation = "", string Form = "");
+
+    // Both paths require an exact local owner and a fresh targeted GLPI check.
+    // Never adopt a manual read, a pending write, another account's body or a
+    // conflicting version just because its title and modification date match.
+    private static HistoryTarget? ReusableHistoryTarget(SqliteConnection c, SqliteTransaction? tx,
+        HistorySync state, TicketLibrarySeed seed, string key, long revision, bool allTabs)
+    {
+        var current = Read(c, tx, key);
+        if (current == null || current.LocalRevision != revision || current.Installation != state.Installation
+            || !MatchesPackTitle(current, key, seed) || !OwnHistoryCopy(c, tx, state.Scope, current)) return null;
+        if (LibraryCollectionScopePlanner.CanReuse(seed, current, TicketLibraryAcquisition.ReaderSignature))
+            return new(true, revision, allTabs, Confirmation: current.ConfirmationId);
+
+        // A form fingerprint can only save tab reads for a short period. Its
+        // lifetime is measured from the complete read, never the latest probe.
+        var now = DateTimeOffset.UtcNow;
+        if (current.ReadAt is not { } read || read > now || read < now.AddDays(-1)) return null;
+        using var form = Command(c, tx, """
+            SELECT fingerprint FROM ticket_history_forms WHERE ticket_key=$k AND confirmation=$proof
+            """, ("$k", key), ("$proof", current.ConfirmationId));
+        return form.ExecuteScalar() is string { Length: 64 } fingerprint
+            ? new(true, revision, allTabs, Confirmation: current.ConfirmationId, Form: fingerprint) : null;
+    }
+
     // Pausing for a conversation can restart the same in-memory batch after
     // only some of its final checks committed. Do not fetch those tickets again.
-    internal Task<(bool Pending, long Revision, bool AllTabs, TicketLibraryDocument? Stage)> HistoryTargetAsync(
-        HistorySync state, string key, string stamp, CancellationToken ct) =>
-        Run<(bool, long, bool, TicketLibraryDocument?)>(c =>
+    internal Task<HistoryTarget> HistoryTargetAsync(HistorySync state, TicketLibrarySeed seed, string key, string stamp, CancellationToken ct) =>
+        Run<HistoryTarget>(c =>
         {
-            // Only the final merge needs the previous body. Avoid materializing
-            // its entire timeline just to determine the revision and tab mode.
+            // Only a possible cache hit or the final merge needs the old body.
+            // One malformed local ticket must not poison an entire batch.
             using var cmd = Command(c, null, """
-                SELECT coalesce(t.local_revision,0),json_extract(t.document_json,'$.readerSignature')
+                SELECT coalesce(t.local_revision,0),json_extract(t.document_json,'$.readerSignature'),
+                    coalesce(t.details_current=1 AND t.detail_complete=1 AND o.scope=p.scope,0)
                 FROM history_queue q JOIN history_pass p ON p.run=q.run
                 LEFT JOIN ticket_library_tickets t ON t.ticket_key=q.ticket_key
+                LEFT JOIN ticket_history_owner o ON o.ticket_key=q.ticket_key
                 WHERE q.run=$run AND p.scope=$scope AND q.ticket_key=$key AND q.stamp=$stamp AND q.pending=1
+                  AND (t.ticket_key IS NULL OR json_valid(t.document_json))
                   AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=q.ticket_key)
                 """, ("$run", state.Run), ("$scope", state.Scope), ("$key", key), ("$stamp", stamp));
             long revision;
-            bool allTabs;
+            bool allTabs, owned;
             using (var rd = cmd.ExecuteReader())
             {
-                if (!rd.Read()) return (false, 0, false, null);
+                if (!rd.Read()) return new(false);
                 revision = rd.GetInt64(0);
                 allTabs = !rd.IsDBNull(1) && rd.GetString(1) == TicketLibraryAcquisition.AllTabsReader;
+                owned = rd.GetBoolean(2);
             }
-            return (true, revision, allTabs, ReadHistoryStage(c, state.Scope, key, revision));
+            var stage = ReadHistoryStage(c, state.Scope, key, revision);
+            if (stage == null && owned && ReusableHistoryTarget(c, null, state, seed, key, revision, allTabs) is { } known)
+                return known;
+            return new(true, revision, allTabs, stage);
         }, ct);
+
+    internal Task<bool> ConfirmHistoryReuseAsync(HistorySync state, string key, string stamp, HistoryTarget target,
+        TicketLibrarySeed latest, CancellationToken ct) => Run(c =>
+    {
+        using var tx = c.BeginTransaction();
+        if (target.Confirmation.Length == 0 || !HistoryQueued(c, tx, state, key, stamp)
+            || ReusableHistoryTarget(c, tx, state, latest, key, target.Revision, target.AllTabs) != target) return false;
+        AcknowledgeHistory(c, tx, state, key, stamp);
+        ct.ThrowIfCancellationRequested();
+        tx.Commit(); return true;
+    }, ct);
+
+    // A native refusal or a missing ID in the final, scope-checked result
+    // immediately retires the automatic copy. A transient network failure does not.
+    internal Task RejectHistoryTargetAsync(HistorySync state, string key, string stamp,
+        long revision, CancellationToken ct) => Run(c =>
+    {
+        using var tx = c.BeginTransaction();
+        if (!HistoryQueued(c, tx, state, key, stamp)
+            || ScalarLong(c, tx, "SELECT coalesce(MAX(local_revision),0) FROM ticket_library_tickets WHERE ticket_key=$k",
+                ("$k", key)) != revision) return false;
+        RevokeHistoryBody(c, tx, state.Scope, key);
+        ct.ThrowIfCancellationRequested();
+        tx.Commit(); return true;
+    }, ct);
 
     internal Task StageHistoryDetailAsync(string scope, TicketLibraryDocument document, long revision, CancellationToken ct)
     {
@@ -110,7 +170,7 @@ public sealed partial class TicketLibraryStore
     }
 
     internal Task<bool> FinishHistoryDetailAsync(HistorySync state, string key, string stamp, long revision, string proof,
-        TicketLibraryDocument? confirmed, CancellationToken ct) => Run(c =>
+        TicketLibraryDocument? confirmed, CancellationToken ct, string form = "") => Run(c =>
     {
         var scope = state.Scope;
         using var tx = c.BeginTransaction();
@@ -152,17 +212,25 @@ public sealed partial class TicketLibraryStore
         var accepted = saved.Conflicts == 0 && saved.DetailComplete
             && saved.ContentHash == confirmed.ContentHash && TicketLibraryRules.IsContentConfirmed(saved);
         if (accepted && saved.ConfirmationId == proof)
+        {
             RecordHistoryOwner(c, tx, scope, saved);
+            if (form.Length == 64)
+                Execute(c, tx, """
+                    INSERT OR REPLACE INTO ticket_history_forms(ticket_key,confirmation,fingerprint) VALUES($k,$proof,$form)
+                    """, ("$k", key), ("$proof", proof), ("$form", form));
+        }
         // The visibility of this body and its acknowledgement must survive a
         // stop together. An interrupted batch then has only unfinished work.
-        if (accepted)
-            Execute(c, tx, """
-                UPDATE history_queue SET pending=0,failures=0,retry=0,checked=unixepoch()
-                WHERE run=$r AND ticket_key=$k AND stamp=$s AND pending=1
-                """, ("$r", state.Run), ("$k", key), ("$s", stamp));
+        if (accepted) AcknowledgeHistory(c, tx, state, key, stamp);
         ct.ThrowIfCancellationRequested();
         tx.Commit(); return accepted;
     }, ct);
+
+    private static void AcknowledgeHistory(SqliteConnection c, SqliteTransaction tx, HistorySync state, string key, string stamp) =>
+        Execute(c, tx, """
+            UPDATE history_queue SET pending=0,failures=0,retry=0,checked=unixepoch()
+            WHERE run=$r AND ticket_key=$k AND stamp=$s AND pending=1
+            """, ("$r", state.Run), ("$k", key), ("$s", stamp));
 
     private static void RecordHistoryOwner(SqliteConnection c, SqliteTransaction tx, string scope, TicketLibraryDocument document) =>
         Execute(c, tx, """
@@ -170,7 +238,7 @@ public sealed partial class TicketLibraryStore
             ON CONFLICT(ticket_key) DO UPDATE SET scope=excluded.scope,confirmation=excluded.confirmation
             """, ("$key", document.Key), ("$scope", scope), ("$proof", document.ConfirmationId));
 
-    private static bool OwnHistoryCopy(SqliteConnection c, SqliteTransaction tx, string scope, TicketLibraryDocument document)
+    private static bool OwnHistoryCopy(SqliteConnection c, SqliteTransaction? tx, string scope, TicketLibraryDocument document)
     {
         if (document.Pending || document.CentralRevision != 0 ||
             !document.ConfirmationPending && !TicketLibraryRules.IsContentConfirmed(document)) return false;

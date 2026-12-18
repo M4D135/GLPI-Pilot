@@ -17,49 +17,66 @@ internal sealed class RelaisClosures
     /// installation takes a while: the question that waits for it can still be stopped.</summary>
     internal static RelaisClosures Learn(IEnumerable<(string Ticket, string Title, string Text)> solutions, CancellationToken ct = default)
     {
-        var groups = new Dictionary<string, (string[] Words, Dictionary<string, string> Titles)>(StringComparer.Ordinal);
+        // A unique solution can never be boilerplate. Allocate the member set
+        // and retain its words only when it first appears on a second ticket.
+        var groups = new Dictionary<string, (string First, HashSet<string>? Members, string[]? Words)>(StringComparer.Ordinal);
         var titles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (ticket, title, text) in solutions)
         {
             ct.ThrowIfCancellationRequested();
             titles.TryAdd(ticket, title);
             var words = TicketLibraryResolutionService.RelaisContentWords(text);
+            if (words.Length == 0) continue;
             var key = Key(words);
-            if (!groups.TryGetValue(key, out var group)) groups[key] = group = (words, new(StringComparer.Ordinal));
-            group.Titles.TryAdd(ticket, title);
+            if (!groups.TryGetValue(key, out var group)) groups.Add(key, (ticket, null, null));
+            else if (group.Members != null) group.Members.Add(ticket);
+            else if (ticket != group.First)
+                groups[key] = (group.First, new HashSet<string>(StringComparer.Ordinal) { group.First, ticket }, words);
         }
-        // A text repeated in one ticket out of two hundred is common enough to be a closing habit, never fewer than three times.
         var threshold = Math.Max(3, (int)Math.Ceiling(titles.Count / 200d));
-        var titleWords = titles.ToDictionary(p => p.Key, p => TicketLibraryResolutionService.RelaisContentWords(p.Value).Where(w => w.Any(char.IsLetter)).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
-        // On a library large enough for frequencies to mean something, a word present in most titles (a site name,
-        // a prefix of the helpdesk) tells no family of tickets apart.
-        var boilerplate = new HashSet<string>(StringComparer.Ordinal);
-        if (titles.Count >= 50)
-            boilerplate.UnionWith(titleWords.Values.SelectMany(w => w).GroupBy(w => w, StringComparer.Ordinal).Where(g => g.Count() > 0.3 * titles.Count).Select(g => g.Key));
-        var generic = new HashSet<string>(StringComparer.Ordinal); var lexicon = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, group) in groups)
+        var common = groups.Where(pair => pair.Value.Members?.Count >= threshold).ToArray();
+        if (common.Length == 0) return new() { Tickets = titles.Count, Threshold = threshold };
+        var needed = common.SelectMany(pair => pair.Value.Members!).ToHashSet(StringComparer.Ordinal);
+        var titleWords = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var frequencies = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (ticket, title) in titles)
         {
             ct.ThrowIfCancellationRequested();
-            if (group.Words.Length == 0 || group.Titles.Count < threshold) continue;
-            var family = group.Titles.Keys.Select(ticket => titleWords[ticket].Where(w => !boilerplate.Contains(w)).ToHashSet(StringComparer.Ordinal)).ToList();
-            var (oneFamily, names) = Family(group.Words, family);
-            // The same fix repeated within one family documents it. A text of two words must also name what the tickets
-            // are about, like « Toner remplacé » on toner tickets; a text of one word closes them.
-            var letters = group.Words.Count(w => w.Any(char.IsLetter));
+            var words = TicketLibraryResolutionService.RelaisContentWords(title).Where(w => w.Any(char.IsLetter)).ToArray();
+            if (needed.Contains(ticket)) titleWords.Add(ticket, words);
+            if (titles.Count >= 50)
+                foreach (var word in words) frequencies[word] = frequencies.GetValueOrDefault(word) + 1;
+        }
+        var generic = new HashSet<string>(StringComparer.Ordinal); var lexicon = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, group) in common)
+        {
+            ct.ThrowIfCancellationRequested();
+            var words = group.Words!;
+            var members = group.Members!;
+            var solutionWords = words.ToHashSet(StringComparer.Ordinal);
+            var shared = new Dictionary<string, int>(StringComparer.Ordinal);
+            var named = 0;
+            foreach (var ticket in members)
+            {
+                ct.ThrowIfCancellationRequested();
+                bool mentioned = false;
+                foreach (var term in titleWords[ticket])
+                {
+                    if (frequencies.GetValueOrDefault(term) > 0.3 * titles.Count) continue;
+                    shared[term] = shared.GetValueOrDefault(term) + 1;
+                    mentioned |= solutionWords.Contains(term);
+                }
+                if (mentioned) named++;
+            }
+            var oneFamily = shared.Values.Any(n => n >= 0.6 * members.Count);
+            var names = named >= 0.5 * members.Count;
+            // A repeated repair within one family can still be a genuine fix.
+            var letters = words.Count(w => w.Any(char.IsLetter));
             if (letters >= 3 && (oneFamily || names) || letters == 2 && names) continue;
             generic.Add(key);
-            // Only a text spread over unrelated tickets teaches closing words. Those of a terse fix kept to one family
-            // would turn other short fixes into closures: « remplacée » would reject « Batterie remplacée ».
-            if (!oneFamily && !names) lexicon.UnionWith(group.Words.Where(w => w.Any(char.IsLetter)));
+            if (!oneFamily && !names) lexicon.UnionWith(words.Where(w => w.Any(char.IsLetter)));
         }
         return new() { Generic = generic, Lexicon = lexicon, Tickets = titles.Count, Threshold = threshold };
-    }
-
-    // One family: a title word shared by most of the tickets. Named: the text shares a word with most of their titles.
-    private static (bool OneFamily, bool Names) Family(string[] words, IReadOnlyList<HashSet<string>> titles)
-    {
-        var shared = titles.SelectMany(t => t).GroupBy(w => w, StringComparer.Ordinal).Select(g => g.Count()).DefaultIfEmpty(0).Max();
-        return (shared >= 0.6 * titles.Count, titles.Count(t => t.Overlaps(words)) >= 0.5 * titles.Count);
     }
 
     /// <summary>A solution documents a fix unless it is a learnt closure, or names nothing beyond closure words, numbers

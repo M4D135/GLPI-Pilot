@@ -154,14 +154,16 @@ public sealed partial class TicketLibraryStore
             if (rd.Read()) { previous = rd.GetString(0); oldPriority = rd.GetInt64(1); }
         if (previous == stamp)
         {
-            // When the list hides date_mod, a positive modification filter is itself a
-            // signal. Never refresh the entire backlog just for a missing column.
-            if (delta && seed.LastModifiedRaw.Length == 0)
+            // A positive modification filter is meaningful even when the
+            // displayed version is blank, relative or otherwise ambiguous.
+            // If GLPI supports neither signal, periodically revalidate such
+            // tickets on the regular inventory, preserving the queue order.
+            if ((delta || s.NoDateFilter) && (seed.LastModifiedRaw.Length == 0 || seed.LastModifiedPrecision == "unknown"))
             {
                 var priority = s.Ordinal + 1;
                 using var refresh = Command(c, tx, "UPDATE history_queue SET pending=1,priority=$n WHERE run=$r AND ticket_key=$k AND pending=0 AND checked<$cut",
                     ("$r", s.Run), ("$k", key), ("$n", HistoryResolved(seed) ? -priority : priority),
-                    ("$cut", DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeSeconds()));
+                    ("$cut", (delta ? DateTimeOffset.UtcNow.AddHours(-6) : DateTimeOffset.UtcNow.AddDays(-7)).ToUnixTimeSeconds()));
                 if (refresh.ExecuteNonQuery() != 0) s.Ordinal = priority;
             }
             // Previous releases used only positive priorities. Migrate as we

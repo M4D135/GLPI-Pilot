@@ -13,7 +13,8 @@ public sealed partial class PilotApplication
         internal bool CanRead, CanWrite, StorageFailed;
         internal readonly Dictionary<string, RelaisLiveDetail> Checked = new(StringComparer.Ordinal);
         internal readonly Dictionary<RelaisLiveQuery, RelaisLivePage> FirstPages = [];
-        internal (string Installation, string Scope, Lazy<Task<IReadOnlyList<string>>> Lookup)? Content;
+        internal (string Installation, string Scope)? ContentScope;
+        internal readonly Dictionary<int, Lazy<Task<IReadOnlyList<string>>>> Content = [];
     }
 
     private RelaisObservation? Observation => !SessionLocked && !RelaisPublic && !ConversationOnly &&
@@ -45,11 +46,26 @@ public sealed partial class PilotApplication
     private static bool PassageQueryReady(byte[]? query) =>
         query is { Length: 1024 } && query.AsSpan().ContainsAnyExcept((byte)0);
 
-    // Let the incident lookup, OpenCode tools and any later direct search share
-    // one scan of the original question during this request. A reformulation can
-    // change the native searches but cannot broaden the history scope.
+    // A native status filter narrows both index searches before ranking. An
+    // unfiltered branch covers the whole inventory. Dates, groups and all other
+    // criteria still require a native check before a detail can be used.
+    private static int HistoryStatusMask(IEnumerable<RelaisLiveQuery> filters)
+    {
+        int mask = 0;
+        foreach (var filter in filters)
+        {
+            if (filter.StatusCode is >= 1 and <= 6) mask |= 1 << filter.StatusCode.Value;
+            else if (filter.StatusGroup == "active") mask |= 0b0011110;
+            else if (filter.StatusGroup == "closed") mask |= 0b1100000;
+            else return 0;
+        }
+        return mask;
+    }
+
+    // OpenCode refinements of this question share a scan only in the same
+    // installation, authorization scope and status selection.
     private async Task<IReadOnlyList<string>> RelaisContentIdsAsync(RelaisConversation chat, RelaisTalk talk,
-        string scope, string question, byte[]? vector, CancellationToken ct)
+        string scope, string question, byte[]? vector, string[] terms, int statuses, bool canCompare, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (scope.Length == 0 || chat.Audience == "user" || Observation is not { StorageFailed: false } run ||
@@ -57,19 +73,19 @@ public sealed partial class PilotApplication
         Lazy<Task<IReadOnlyList<string>>> lookup;
         lock (run)
         {
-            run.Content ??= (chat.Installation, scope, new Lazy<Task<IReadOnlyList<string>>>(ScanAsync));
-            var saved = run.Content.Value;
-            if (saved.Installation != chat.Installation || saved.Scope != scope)
+            run.ContentScope ??= (chat.Installation, scope);
+            if (run.ContentScope.Value != (chat.Installation, scope))
                 throw new RelaisScopeChangedException("Le périmètre de l’historique GLPI a changé.");
-            lookup = saved.Lookup;
+            if (!run.Content.TryGetValue(statuses, out lookup!))
+                run.Content[statuses] = lookup = new(ScanAsync);
         }
         var ids = await lookup.Value;
-        ct.ThrowIfCancellationRequested();
         CheckScope();
         return ids;
 
         void CheckScope()
         {
+            ct.ThrowIfCancellationRequested();
             if (Observation != run || chat.Revision != Revision)
                 throw new RelaisScopeChangedException("La session GLPI a changé pendant la recherche dans l’historique.");
         }
@@ -77,40 +93,60 @@ public sealed partial class PilotApplication
         async Task<IReadOnlyList<string>> ScanAsync()
         {
             var facts = RelaisTurnFacts.Current;
-            try
+            var excluded = chat.CompletedReads.ToHashSet(StringComparer.Ordinal);
+            IReadOnlyList<string> text = [];
+            HistoryPassageHit[] valid = [];
+            int compared = 0;
+            if (terms.Length > 0)
             {
-                var query = vector ?? await RelaisAnswer.VectorAsync(talk, question, ct);
-                if (query is null || !PassageQueryReady(query)) return [];
-                CheckScope();
-                // Snapshot before the database worker starts. Filtering the
-                // returned 40 alone would starve later turns of new tickets.
-                var excluded = chat.CompletedReads.ToHashSet(StringComparer.Ordinal);
-                facts?.Progress?.Invoke(excluded.Count == 0
-                    ? "BGE compare la demande aux passages de l’historique GLPI indexés sur ce poste."
-                    : $"BGE recherche d’autres pistes en écartant {excluded.Count:N0} fiches déjà lues.");
-                var (items, compared) = await TicketLibrary.SearchHistoryPassagesAsync(chat.Installation, scope, query, 40, ct, excluded);
-                ct.ThrowIfCancellationRequested();
-                CheckScope();
-                var valid = items.Where(hit => hit.Id is { Length: > 0 and <= 20 } && hit.Id[0] != '0' &&
-                    !excluded.Contains(hit.Id) && hit.Id.All(char.IsAsciiDigit) && hit.Key == RelaisTicketKey(hit.Id,
-                        chat.Installation + "/front/ticket.form.php?id=" + hit.Id)).ToArray();
-                var distinct = valid.Select(hit => hit.Id).Distinct(StringComparer.Ordinal).ToArray();
-                facts?.ContentInventory(compared, valid);
-                if (compared > 0)
+                try
                 {
-                    talk.Meaning.Tickets(valid.Select(hit => hit.Key));
-                    facts?.Progress?.Invoke($"BGE · {compared:N0} passages comparés · {distinct.Length} tickets candidats avant vérification dans GLPI.");
+                    facts?.Progress?.Invoke("Recherche des mots dans les descriptions, suivis, tâches et solutions du cache.");
+                    text = await TicketLibrary.HistoryIncidentLeadsAsync(chat.Installation, scope, terms, excluded, ct, statuses);
+                    CheckScope();
                 }
-                return distinct;
+                catch (Exception error) when (OptionalIndexFailure(error) || error is TimeoutException or InvalidCastException)
+                {
+                    CheckScope();
+                    facts?.IndexFailed();
+                    facts?.Progress?.Invoke("Index textuel indisponible. Poursuite de la recherche dans les autres sources.");
+                }
             }
-            catch (Exception error) when (OptionalIndexFailure(error) || error is TimeoutException or InvalidCastException)
+            if (canCompare)
             {
-                ct.ThrowIfCancellationRequested();
-                CheckScope();
-                facts?.IndexFailed();
-                facts?.Progress?.Invoke("Index des passages indisponible. La recherche continue dans GLPI.");
-                return [];
+                try
+                {
+                    var query = vector ?? await RelaisAnswer.VectorAsync(talk, question, ct);
+                    CheckScope();
+                    if (query != null && PassageQueryReady(query))
+                    {
+                        facts?.Progress?.Invoke(excluded.Count == 0
+                            ? "BGE compare la demande aux passages de l’historique GLPI indexés sur ce poste."
+                            : $"BGE recherche d’autres pistes en écartant {excluded.Count:N0} fiches déjà lues.");
+                        var result = await TicketLibrary.SearchHistoryPassagesAsync(chat.Installation, scope, query, 40, ct, excluded, statuses);
+                        CheckScope();
+                        compared = result.Compared;
+                        valid = result.Items.Where(hit => hit.Id is { Length: > 0 and <= 20 } && hit.Id[0] != '0' &&
+                            !excluded.Contains(hit.Id) && hit.Id.All(char.IsAsciiDigit) && hit.Key == RelaisTicketKey(hit.Id,
+                                chat.Installation + "/front/ticket.form.php?id=" + hit.Id)).ToArray();
+                        if (compared > 0) talk.Meaning.Tickets(valid.Select(hit => hit.Key));
+                    }
+                }
+                catch (Exception error) when (OptionalIndexFailure(error) || error is TimeoutException or InvalidCastException)
+                {
+                    CheckScope();
+                    facts?.IndexFailed();
+                    facts?.Progress?.Invoke("Index BGE de l’historique indisponible. Poursuite avec les mots et GLPI.");
+                }
             }
+            var semantic = valid.Select(hit => hit.Id).Distinct(StringComparer.Ordinal).ToArray();
+            facts?.ContentInventory(compared, valid, text);
+            var merged = RelaisSearch.Fuse(text, semantic, query: question);
+            if (compared > 0 || text.Count > 0)
+                facts?.Progress?.Invoke($"Historique local · {text.Count:N0} pistes par les mots · {compared:N0} passages comparés par BGE · {merged.Count:N0} tickets distincts avant vérification GLPI.");
+            // Preserve a place for a literal error code in an otherwise generic
+            // discussion and for a semantically related ticket without that code.
+            return merged.Take(1).Union(text.Take(1)).Union(semantic.Take(1)).Union(merged).ToArray();
         }
     }
 

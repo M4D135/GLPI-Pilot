@@ -218,6 +218,17 @@ public sealed partial class BrowserService
                     await ReadDiscoveredTicketTabAsync(page, reference, options, result, treatment, progress, ct);
                 else if (treatment != null) treatment.Loaded = true;
             }
+            if (history is not null && formVersion.Length > 0)
+            {
+                history.Form = await HistoryFormFingerprintAsync(page, result, formVersion, ct);
+                if (history.Form.Length > 0 && history.Form == history.PreviousForm)
+                {
+                    EnsureTicketPageIdentity(page, reference);
+                    await CheckHistoryIdentityAsync(page, settings, history.Scope, ct);
+                    history.Reused = true;
+                    return result; // Consumed as a probe only, never persisted as a complete read.
+                }
+            }
             if (libraryCoverage != null)
                 await ReadLibraryConsultationTabsAsync(page, reference, settings, options, result, libraryCoverage, progress, ct, allLibraryTabs);
             ct.ThrowIfCancellationRequested();

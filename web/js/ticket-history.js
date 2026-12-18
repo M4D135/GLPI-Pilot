@@ -274,6 +274,8 @@ export function historyBgePanel() {
     solutions.show(bge?.readySolutions, bge?.solutions);
     const remaining = measuredCount(bge?.tickets) && measuredCount(bge.readyTickets) ? bge.tickets - bge.readyTickets : 0;
     queue.textContent = [
+      measuredCount(bge?.reviewed) && ('Réexamen des résolutions du cache en cours · ' + count(bge.reviewed) +
+        (bge.reviewed === 1 ? ' fiche examinée.' : ' fiches examinées.') + ' Les passages déjà indexés restent consultables.'),
       bge?.queued > 0 && count(bge.queued) + (bge.queued === 1 ? ' fiche en attente de découpage' : ' fiches en attente de découpage'),
       remaining > 0 && count(remaining) + (remaining === 1 ? ' fiche avec des passages à vectoriser' : ' fiches avec des passages à vectoriser')
     ].filter(Boolean).join(' · ');
