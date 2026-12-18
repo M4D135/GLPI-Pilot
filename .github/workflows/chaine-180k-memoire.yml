@@ -1,6 +1,6 @@
 # Données entièrement fictives. Aucune publication, aucun GLPI réel, aucun poids téléversé.
-# Le vrai moteur KBZA du pack public, sans modèle ni portail : la durée de ses relectures quand une conversation s'allonge, puis sa suite de
-# contrôles existante. La même suite est jouée sur main, pour distinguer un échec ancien d'une régression.
+# Le vrai moteur KBZA du pack public, sans modèle ni portail : la durée de ses relectures quand une conversation s'allonge, la limite qu'annonce
+# l'application, puis sa suite de contrôles existante. La même suite est jouée sur main : seul un échec que main n'a pas arrête ce travail.
 name: Chaîne 180k · mémoire KBZA et conversations longues
 
 on:
@@ -10,6 +10,7 @@ on:
     paths:
       - 'tests/HistoryScaleChecks/Exchanges.cs'
       - 'src/GlpiPilot/Core/RelaisKbza.cs'
+      - 'src/GlpiPilot/Core/RelaisConversationSource.cs'
       - 'src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs'
       - 'src/GlpiPilot/Runtime/PilotApplication.RelaisKbzaSolutions.cs'
       - 'tests/RuntimeSessionChecks/Kbza*.cs'
@@ -67,7 +68,7 @@ jobs:
         run: |
           ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
           "GLPI_KBZA_PACK=$(Join-Path $PWD "$env:BIN/wad/components/kbza")" >> $env:GITHUB_ENV
-      - name: Conserver quatorze échanges d'une même conversation
+      - name: Conserver les échanges d'une même conversation jusqu'à la limite du journal
         env:
           GLPI_PILOT_TEST_MODE: '1'
         run: |
@@ -75,17 +76,24 @@ jobs:
           New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
           & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages memoire --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'Une mesure ne satisfait pas ses contrôles. Voir chaine.log et rapport.json.' }
-      - name: Suite KBZA existante, sur la branche
+      # Un échec que main connaît déjà n'est pas une régression : seule la différence arrête ce travail.
+      - name: Suite KBZA existante, comparée à celle de main
         if: ${{ !cancelled() && env.GLPI_KBZA_PACK != '' }}
         run: |
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- --kbza-only 2>&1 | Tee-Object "$env:EVIDENCE/suite-branche.log"
-          if ($LASTEXITCODE) { throw 'La suite KBZA échoue sur la branche. Voir suite-branche.log.' }
-      - name: La même suite, sur main
-        if: ${{ !cancelled() && env.GLPI_KBZA_PACK != '' }}
-        continue-on-error: true
-        run: |
           dotnet run --project reference-main/tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- --kbza-only 2>&1 | Tee-Object "$env:EVIDENCE/suite-main.log"
-          if ($LASTEXITCODE) { throw 'La suite KBZA échoue aussi sur main. Voir suite-main.log.' }
+          $lus = @{}
+          foreach ($nom in 'branche', 'main') {
+            $lignes = @(Get-Content "$env:EVIDENCE/suite-$nom.log" | Where-Object { $_ -match '^(PASS|FAIL) ' })
+            $lus[$nom] = @{ bons = @($lignes | Where-Object { $_ -like 'PASS *' } | ForEach-Object { $_.Substring(5) }); mauvais = @($lignes | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { $_.Substring(5) }) }
+            "SUITE_KBZA $nom : $($lus[$nom].bons.Count) réussis, $($lus[$nom].mauvais.Count) en échec" | Tee-Object -Append "$env:EVIDENCE/suite-comparaison.log"
+          }
+          $perdus = @($lus['main'].bons | Where-Object { $_ -notin $lus['branche'].bons })
+          $neufs = @($lus['branche'].mauvais | Where-Object { $_ -notin $lus['main'].mauvais })
+          $lus['branche'].mauvais | ForEach-Object { "DEJA_SUR_MAIN $($_ -in $lus['main'].mauvais) · $_" } | Tee-Object -Append "$env:EVIDENCE/suite-comparaison.log"
+          if ($lus['branche'].bons.Count -eq 0) { throw 'La suite KBZA ne s''est pas déroulée sur la branche. Voir suite-branche.log.' }
+          if ($perdus.Count -or $neufs.Count) { throw "La branche échoue là où main réussit : $(($perdus + $neufs | Select-Object -Unique) -join ' ; ')" }
+          exit 0
       - name: Retirer les poids
         if: always()
         run: |

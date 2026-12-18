@@ -27,9 +27,9 @@ par OpenCode et le modèle local du pack public.
 - `Drafts.cs` : étape `redaction`. Les extraits fictifs de `redaction.json` sont rédigés plusieurs fois par le vrai OpenCode et le vrai
   modèle du pack. Elle sert à comparer deux versions des consignes sur assez de tirages (acceptés du premier coup, refus, geste dit,
   jetons lus). Elle ne cherche rien : les questions posées à toute la chaîne restent la référence.
-- `Exchanges.cs` : étape `memoire`. Quatorze échanges d'une même conversation sont conservés par le vrai moteur KBZA du pack, sans modèle
-  ni portail, pour lire le temps de chaque relecture à mesure que la conversation s'allonge. `.github/workflows/chaine-180k-memoire.yml`
-  la lance avec la suite `--kbza-only` de `RuntimeSessionChecks`, sur la branche puis sur `main`.
+- `Exchanges.cs` : étape `memoire`. Les échanges d'une même conversation sont conservés par le vrai moteur KBZA du pack, sans modèle ni
+  portail, jusqu'à la limite de son journal, pour lire le temps de chaque relecture à mesure que la conversation s'allonge.
+  `.github/workflows/chaine-180k-memoire.yml` la lance, puis compare la suite `--kbza-only` de `RuntimeSessionChecks` à celle de `main`.
 - `plan.json` : paramètres de l'exécution lancée par `.github/workflows/chaine-180k.yml`.
 - `lots.json` : lots, reprise et questions de l'exécution lancée par `.github/workflows/chaine-180k-lots.yml`.
 - `preparer-pile.ps1` : reçoit, vérifie et pose la pile du pack public à côté de l'hôte de test.
