@@ -592,8 +592,14 @@ public sealed partial class PilotApplication
                 }
             }
             // « Application Pivoine inaccessible » answers nothing about Lumen. It would be refused once opened.
-            bool Elsewhere(string id) => focus.Anchored && outlines.TryGetValue(id, out var outline) && outline.Text.Length > 0 &&
-                !focus.Evaluate((hits.TryGetValue(id, out var hit) ? hit.Title + "\n" : "") + outline.Title + "\n" + outline.Text).Specific;
+            var elsewhere = new Dictionary<string, bool>(StringComparer.Ordinal);
+            bool Elsewhere(string id)
+            {
+                if (!focus.Anchored || !outlines.TryGetValue(id, out var outline) || outline.Text.Length == 0) return false;
+                if (!elsewhere.TryGetValue(id, out var other))
+                    elsewhere[id] = other = !focus.Evaluate((hits.TryGetValue(id, out var hit) ? hit.Title + "\n" : "") + outline.Title + "\n" + outline.Text).Specific;
+                return other;
+            }
             // Solved by what was already told.
             bool Repaired(string id)
             {
@@ -877,7 +883,7 @@ public sealed partial class PilotApplication
                     .ThenByDescending(id => matches[id].Details).ThenByDescending(id => describedIds.Contains(id))
                     .ThenByDescending(id => matches[id].Devices).ThenByDescending(documented.Contains).ThenByDescending(historical.Contains)
                     .ThenByDescending(indexed.Contains).ToArray();
-                if (toldRemedies is not null) byWords = byWords.Where(id => !Repaired(id)).Take(80).ToArray();
+                if (toldRemedies is not null) byWords = byWords.Where(id => !Repaired(id)).ToArray();
                 // The lexical prefix can contain the same title dozens of times. Reserve
                 // room for distinct descriptions, historical results and the title index.
                 string TitleKey(string id) => DashboardService.Normalize(hits[id].Title);

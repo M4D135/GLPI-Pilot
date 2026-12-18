@@ -112,6 +112,14 @@ internal static partial class RelaisDraftReview
         var first = units.FirstOrDefault(u => u.Wrong)?.Issue ?? "";
         if (units.FirstOrDefault(u => u.Wrong && !Removable(u)) is { } firm) return new("", firm.Issue);
         foreach (var unit in units) unit.Dropped = unit.Wrong;
+        // Where nothing was found, « Le problème a été constaté lors de la dernière maintenance » is told by nothing, and « Quelle est la procédure à
+        // suivre ? » gives the person's own question back.
+        if (limits)
+            foreach (var unit in units.Where(u => !u.Dropped && !u.Limit && !u.Announces && !u.Recalled))
+            {
+                if (unit.Asks) unit.Dropped = HandedBack.IsMatch(unit.Folded) && !Attempted.IsMatch(unit.Folded);
+                else if (!OfSearch.IsMatch(unit.Folded) && Told(unit.Bare) is { Length: > 0 } words) unit.Dropped = words.Count(given.Told.Contains) * 2 < words.Length;
+            }
         // « L'application est accessible (B) » is the result of a gesture that nothing tells: after the gesture of (A), it would prove another one.
         var acting = units.Where(u => !u.Dropped && u.Acts && u.Held).ToList();
         if (acting.Count > 0)
@@ -543,14 +551,22 @@ internal static partial class RelaisDraftReview
     // model, unless they hold the very same words of it: either one is then its source.
     private static int Holder(Unit unit, Given given, Func<int, bool> among)
     {
-        var said = Objects(unit.Folded);
+        // « Pour rétablir le lecteur réseau du service, ajoutez le compte… »: what the gesture is for says nothing of its source.
+        var aim = Purpose.Match(unit.Text);
+        var deed = aim.Success ? DashboardService.Normalize(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(unit.Text[aim.Length..], " "), "").Trim()) : "";
+        var said = Objects(deed.Length > 0 && Gestures(deed, said: true).Count > 0 ? deed : unit.Folded);
         if (said.Length == 0) return 0;
         var ranked = given.Sources.Where(s => among(s.Key) && Supported(unit, given.Done[s.Key]).Held
                 && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[s.Key]).Count == 0)
             .Select(s => (Position: s.Key, Shared: said.Where(s.Value.Contains).ToHashSet(StringComparer.Ordinal)))
             .OrderByDescending(s => s.Shared.Count).ThenBy(s => s.Position).ToList();
-        if (ranked.Count == 0 || ranked[0].Shared.Count * 5 < said.Length * 3) return 0;
-        return ranked.Skip(1).Any(s => (ranked[0].Shared.Count - s.Shared.Count) * 4 < said.Length && !s.Shared.SetEquals(ranked[0].Shared)) ? 0 : ranked[0].Position;
+        if (ranked.Count == 0) return 0;
+        // « … du navigateur pour la page de connexion à Navia », « … sur le poste concerné »: what the question already says, and what only names
+        // the machine of the person, proves nothing against an extract that holds a word of the gesture which is not in the question.
+        var shared = ranked[0].Shared;
+        var weighed = said.Count(w => shared.Contains(w) || !given.Asked.Contains(w) && !Qualifying.Contains(w));
+        if (shared.Count == 0 || shared.Count * 5 < (shared.Any(w => !given.Asked.Contains(w)) ? weighed : said.Length) * 3) return 0;
+        return ranked.Skip(1).Any(s => (shared.Count - s.Shared.Count) * 4 < weighed && !s.Shared.SetEquals(shared)) ? 0 : ranked[0].Position;
     }
 
     // « Vérifiez l'heure du poste, car un retard de neuf minutes cause l'erreur (B). »: the extract that is cited tells how it was repaired, and
@@ -791,6 +807,10 @@ internal static partial class RelaisDraftReview
     private static readonly Regex Equipment = new(@"\b(?:poste|pc|ordinateur|portable|imprimante|copieur|scanner|serveur|[ée]cran|tablette|t[ée]l[ée]phone|salle|bureau|windows|version|office|mod[èe]le|s[ée]rie|r[ée]f[ée]rence)\b(?:(?!erreur|code|message|affich)[^.?!\n]){0,25}$", Options | RegexOptions.IgnoreCase);
     private static readonly Regex QuotedMessage = new(@"\b(?:message|erreur|affiche)\b[^.?!\n]{0,20}[«""“]", Options | RegexOptions.IgnoreCase);
     private static readonly Regex AboutSearch = new(@"^(?:la|cette|notre|ma|les) (?:recherches?|pistes?|verifications?)\b", Options);
+    private static readonly Regex HandedBack = new(@"^(?:(?:et|mais|alors|sinon|enfin) )?(?:quel(?:le)?s? (?:est|sont|serait|seraient) (?:la |le |les |l )?(?:procedures?|solutions?|demarches?|marche a suivre|methodes?|correctifs?|corrections?|causes?|gestes?|etapes?)\b|que (?:faire|faut il faire|puis je faire|dois je faire)\b|comment (?:resoudre|corriger|reparer|depanner|retablir|regler)\b)", Options);
+    private static readonly Regex Attempted = new(@"\b(?:deja|avez|avait|aviez|essaye\w*|tente\w*|effectue\w*|affiche\w*|indique\w*|message\w*)\b", Options);
+    private static readonly Regex OfSearch = new(@"\b(?:recherch\w*|fiches?|precedents?|relu\w*|consult\w*|dossiers?|historique)\b", Options);
+    private static readonly Regex Purpose = new(@"^(?:afin\s+d(?:e\s|['’])|pour\s)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Opening = new(@"^(?:lorsqu(?:e\b|['’])|quand\b|si\b|s['’]il|comme\b|puisqu(?:e\b|['’])|d[èe]s\s+qu(?:e\b|['’])|dans\s+le\s+cas\b|en\s+cas\b)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
     // « Ouvrez une nouvelle session », « il faut recréer le profil »: something to do, whatever its verb, unless it is only looked at.
     private static readonly Regex Step = new(@"^(?:(?:ensuite|puis|enfin|sinon|d abord|il faut|vous devez|vous pouvez) )*(?!(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm|not)(?:ez|er)\b)[a-z]{3,}(?:ez|er|ir|re)\b", Options);
