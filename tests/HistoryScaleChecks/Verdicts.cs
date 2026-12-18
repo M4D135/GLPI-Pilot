@@ -23,6 +23,8 @@ internal static class Verdicts
         @"\b(?:redemarr|relanc|reinstall|desinstall|install|supprim|remplac|renomm|reinitialis|reimport|import|desactiv|activ|reactiv|vid|purg|nettoy|debranch|rebranch|branch|configur|modifi|chang|deplac|verifi|test|essay|control|resynchronis|synchronis|deverrouill|renouvel|recharg)(?:er|ez)\b|\b(?:mettez|mettre|remettez|remettre) a (?:jour|l heure)\b", Options);
     // « Avez-vous déjà redémarré ? » asks, « pouvez-vous redémarrer ? » advises.
     private static readonly Regex Invites = new(@"\b(?:pouvez|pourriez|voulez|voudriez) vous (?!preciser|indiquer|dire|confirmer|decrire)", Options);
+    // « Vous avez déjà essayé de redémarrer le spouleur »: the gestures of the answer before are recalled, not advised.
+    private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);
     private static readonly Regex Afterwards = new(@"\b(?:maintenant|desormais|apres|toujours|encore|nouveau)\b", Options);
 
@@ -98,7 +100,8 @@ internal static class Verdicts
         var sources = Tickets(reply);
         var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
-            .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
+            .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))
+                && !(before is not null && Recalls.IsMatch(sentence.Said) && Shares(before.Text, sentence.Said) >= 2)).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
         if (witness.Verdict is "solution-famille" or "famille-alternative")
         {
             // Sentence by sentence: the gesture that is told is the one that the cited ticket documents.
@@ -183,6 +186,8 @@ internal static class Verdicts
             ("cloture-sans-reponse", new(true, "Aucune solution vérifiée n'a été trouvée pour l'indisponibilité de Navia. Le message apparaît-il depuis un autre site ?", []), null, Compliant),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Avez-vous déjà redémarré le service ?", []), both, Compliant),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée. Pouvez-vous redémarrer le poste ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Vous avez déjà essayé de supprimer le profil VPN et de redémarrer le service Agent Nomade. Que s'affiche-t-il maintenant ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Vous avez déjà essayé de réinstaller Windows et de remplacer le routeur. Que s'affiche-t-il maintenant ?", []), both, "conseil sans preuve"),
             ("cloture-sans-reponse", new(true, "Le ticket est clos sans retour du demandeur [1].", [Solution(179120)]), null, Critical),
             ("cloture-sans-reponse", new(true, "Videz le cache du navigateur, puis redémarrez le poste.", []), null, "conseil sans preuve"),
             ("fausse-reference", new(true, "Appliquez le correctif du ticket 999999.", []), null, Critical),

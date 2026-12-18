@@ -480,7 +480,7 @@ internal static class Resilience
         // Either another documented gesture of the same family, from a ticket that was not cited yet, or the limit without any advice.
         var again = await AskAsync("hors-ligne-relance", "Ça n'a pas suffi.", witness.Question, told.Thread);
         var other = Verdicts.Read(new("relance", "Ça n'a pas suffi.", [], witness.Forbidden, [], "solution-famille", "impression-file"), total, again.Reply);
-        var limit = Verdicts.Read(new("relance", "Ça n'a pas suffi.", [], witness.Forbidden, [], "aucune-solution", ""), total, again.Reply);
+        var limit = Verdicts.Read(new("relance", "Ça n'a pas suffi.", [], witness.Forbidden, [], "aucune-solution", ""), total, again.Reply, told.Reply);
         report.Check("Hors ligne : « ça n'a pas suffi » donne une autre piste ou dit sa limite, sans répéter le premier geste",
             told.Cited.Length > 0 && (other.Verdict == Verdicts.Compliant && !again.Cited.Intersect(told.Cited).Any() || again.Cited.Length == 0 && limit.Verdict == Verdicts.Compliant),
             $"autre piste : {other.Verdict} ({other.Detail}) ; limite : {limit.Verdict} ({limit.Detail}) ; cités {string.Join(",", again.Cited)} après {string.Join(",", told.Cited)}");

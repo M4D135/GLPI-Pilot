@@ -9,22 +9,22 @@
   "groupes": [
     {
       "nom": "vpn",
-      "cas": "vpn-suivi-ancien,vpn-relance",
+      "cas": "vpn-suivi-ancien,vpn-relance,courant-vpn-coupures,acces-refuse",
       "options": "--window --save-between"
     },
     {
       "nom": "application",
-      "cas": "application-page-blanche,cloture-sans-reponse",
+      "cas": "application-page-blanche,cloture-sans-reponse,courant-application,courant-application-relance",
       "options": "--window --cancel-first"
     },
     {
-      "nom": "ouverture",
-      "cas": "courant-vpn-coupures,courant-imprimante",
-      "options": "--window --collect-on-opening"
+      "nom": "impression",
+      "cas": "impression-tache-ancienne,courant-imprimante,courant-imprimante-relance",
+      "options": "--window"
     },
     {
       "nom": "limites",
-      "cas": "acces-refuse,aucune-preuve,fausse-reference",
+      "cas": "fausse-reference,aucune-preuve,courant-micro,courant-ecran",
       "options": "--window"
     }
   ]
