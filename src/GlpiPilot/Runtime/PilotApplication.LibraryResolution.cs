@@ -60,6 +60,11 @@ public sealed partial class PilotApplication
         using var again = orchestrated ? RelaisDeepAgain(componentModel, ct) : null;
         if (orchestrated && RelaisHarnessReady(componentModel))
         {
+            if (await FindRelaisLibraryEvidenceAsync(fixture ?? TicketLibrary, installation, args, talk, progress, ct).ConfigureAwait(false) is { } evidence)
+            {
+                if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+                return Told(evidence, "");
+            }
             (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, reasoning, talk, progress, ct, fixture).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             if (deep is not null) return Told(deep, "");
@@ -80,6 +85,41 @@ public sealed partial class PilotApplication
         RelaisLocalAnswer Told(RelaisLocalAnswer said, string before) =>
             RelaisPresent.ForDisplay(Text(args, "question", 600), said, before);
     }
+
+    // A reported breakdown is looked for in the kept tickets before the model writes anything. Left to choose, it could conclude that no
+    // solution exists without having searched, and it wrote a whole answer only to have it written again from the same passages. « Ça n’a
+    // pas suffi » searches the first problem again, without what was proposed. Null leaves the message to the model and its tools.
+    private async Task<RelaisLocalAnswer?> FindRelaisLibraryEvidenceAsync(TicketLibraryStore store, string installation, JsonElement args, RelaisTalk talk,
+        Action<string>? progress, CancellationToken ct)
+    {
+        if (!OpenCodeControlsChat || installation.Length == 0 || _relaisExecution.Value is not { } run || args.TryGetProperty("branchRefs", out _)) return null;
+        var question = Text(args, "question", 600);
+        var tried = LiveRetryFeedback(question) && talk.Thread is { IsOpen: false, Root.Length: > 0, Said.Count: > 0 } before && ReportsRelaisIncident(before.Root, null)
+            ? before : null;
+        if (tried is null && (RelaisIncidentIntent.Query(question) is not null || RelaisSecondRequest.IsMatch(DashboardService.Normalize(question)) ||
+            !ReportsRelaisIncident(question, talk.Thread))) return null;
+        var asked = tried?.Root ?? question;
+        // Compared with its own exchange, the first question would be taken for a remark about the answer.
+        if (tried is not null) talk = talk with { Thread = null, Tried = tried.Said };
+        // A refinement that names no device keeps the subject of the questions before it.
+        var previous = tried is not null || RelaisMessage.Distinctive(asked).Any(t => t.Subject) ? "" : Text(args, "previous", 600);
+        progress?.Invoke(tried is null ? "Recherche dans les fiches conservées sur ce poste" : "Recherche d’une autre solution dans les fiches conservées sur ce poste");
+        var found = await TicketLibraryRelaisAssistant.AskAsync(store, installation, asked, previous, ct, broad: true, progress: progress, talk: talk).ConfigureAwait(false);
+        if (found.Mode is not ("sources" or "undocumented" or "empty" or "incidents")) return null;
+        foreach (var source in found.Sources.Take(8))
+            if (await store.GetAsync(source.Key, ct).ConfigureAwait(false) is { } ticket && ticket.ContentHash == source.ContentHash)
+                run.Observed.Problems[source.Key] = RelaisTicketView.Description(ticket);
+        run.PreparedIncident = true;
+        if (tried is null) return found;
+        run.FollowUpIncident = asked;
+        run.AlternativeRequested = true;
+        run.Proposed = RelaisDraftReview.DescribesGesture(tried.Answer) ? tried.Answer : "";
+        return found.Thread is not { } next ? found : found with
+        {
+            Thread = next with { Root = tried.Root, Said = tried.Said.Concat(next.Said).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys).ToList() }
+        };
+    }
+
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 
     private async Task<IReadOnlyList<string>> RelaisInstallationsAsync(CancellationToken ct)

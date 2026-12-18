@@ -14,6 +14,8 @@ public sealed partial class PilotApplication
         internal readonly Dictionary<string, RelaisLiveDetail> Checked = new(StringComparer.Ordinal);
         // Same question only. Never transfer a symptom between cache revisions.
         internal readonly Dictionary<(string Key, string Chunk, string Hash), string> DiagnosticReports = [];
+        // The symptom of each kept ticket that is cited, read with its solution. It may be told, it never supports an advice.
+        internal readonly Dictionary<string, string> Problems = new(StringComparer.Ordinal);
         internal readonly Dictionary<RelaisLiveQuery, RelaisLivePage> FirstPages = [];
         internal (string Installation, string Scope)? ContentScope;
         internal readonly Dictionary<int, Lazy<Task<IReadOnlyList<string>>>> Content = [];

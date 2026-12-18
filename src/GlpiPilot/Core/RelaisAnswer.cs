@@ -39,7 +39,7 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
             (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList())
         { Root = continued is { IsOpen: false, Root.Length: > 0 } ? continued.Root : RelaisVectors.Cut(question, QuestionCharacters) };
     }
-    private static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
+    internal static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 
     /// <summary>A message that named nothing was asked for more.</summary>
     internal bool IsOpen => Subject == RelaisPrompts.VagueSubject;

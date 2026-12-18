@@ -149,6 +149,9 @@ public sealed partial class PilotApplication
             var question = Text(args, "question", 2000).Trim();
             if (!published && chat is not null && LiveRetryFeedback(question) && LiveIncidentForRetry(chat).Length > 0)
                 question = RetryQuestion(chat);
+            // Over the kept tickets the page sends the exchange back: « ça n’a pas suffi » is about its first question.
+            else if (!live && !published && LiveRetryFeedback(question) && RelaisThreadOf(args) is { IsOpen: false, Root.Length: > 0 } tried)
+                question = tried.Root;
             if (question.Length > 0)
             {
                 var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);

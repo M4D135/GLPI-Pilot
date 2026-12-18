@@ -99,6 +99,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal bool Reads { get; init; } = true;
     /// <summary>The person asked to search a message that the reading took for conversation: it is searched as a question.</summary>
     internal bool Search { get; init; }
+    /// <summary>The tickets whose solution this conversation already proposed, when it was not enough.</summary>
+    internal IReadOnlyList<string> Tried { get; init; } = [];
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The reranker of this request: the question, the passages in the order of the search, and one score per passage. Null
@@ -538,8 +540,9 @@ public static class TicketLibraryRelaisAssistant
         var found = new List<RelaisTicketView>();
         // What did not work is left out with every ticket that records the same.
         var left = new HashSet<string>(StringComparer.Ordinal);
-        if (talk.Recall is { Failed.Count: > 0 } lived)
-            foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
+        var rejected = (talk.Recall?.Failed ?? Enumerable.Empty<string>()).Concat(talk.Tried).Where(RelaisAnswer.IsTicket).Distinct(StringComparer.Ordinal).ToList();
+        if (rejected.Count > 0)
+            foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, rejected, ct).ConfigureAwait(false))
                 left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
         var history = !publicOnly && !RelaisAdministrativeClosure.RequestsProcedure(question)
             ? RelaisAttribution.ReferencedIds(question) : [];

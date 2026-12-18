@@ -25,7 +25,7 @@ public sealed partial class PilotApplication
         var space = RelaisMemorySpace();
         var chat = live ? FindRelaisConversation(Read(answer, "conversationId")) : null;
         var scope = chat?.Scope ?? "";
-        var followUp = chat is { Audience: not "user" } && scope.Length > 0 && run.FollowUpIncident.Length > 0;
+        var followUp = run.FollowUpIncident.Length > 0 && (live ? chat is { Audience: not "user" } && scope.Length > 0 : audience != "user");
         if (followUp) question = RelaisVectors.Cut(run.FollowUpIncident, 2000);
         var prior = run.Snapshot["opencode"];
         void Check()
@@ -56,10 +56,22 @@ public sealed partial class PilotApplication
             chat.Proposed = !run.AlternativeRequested || chat.Proposed.Length == 0 ? gestures
                 : gestures.Length == 0 ? chat.Proposed : chat.Proposed + "\n" + gestures;
         }
+        // The page keeps the thread of the kept tickets and sends it back. It holds the text that was shown, and of the solutions on the cards
+        // only those which this text told: the others may still be proposed.
+        void Keep(string told, HashSet<string> keys)
+        {
+            if (live || answer["thread"] is not JsonObject kept) return;
+            var cards = Items(answer["points"]).Select(p => Read(p, "sourceKey")).Concat(Items(answer["sources"]).Select(s => Read(s, "key"))).ToHashSet(StringComparer.Ordinal);
+            if (kept["said"] is JsonArray said)
+                kept["said"] = new JsonArray(said.Select(key => key?.ToString() ?? "").Where(key => !cards.Contains(key) || keys.Contains(key))
+                    .Select(key => (JsonNode?)JsonValue.Create(key)).ToArray());
+            if (told.Length > 0) kept["answer"] = RelaisThread.Kept(told);
+        }
         async Task Unavailable(string reason)
         {
             Check();
             Remember("", []);
+            Keep("", []);
             // The chat may still offer actual GLPI excerpts. A failed draft is not a
             // substitute for the live rights check, even when the cards are already local.
             answer.Remove("readingsVerified");
@@ -106,8 +118,9 @@ public sealed partial class PilotApplication
         var fit = new RelaisRemedyFit(question);
         var named = new RelaisTitleFocus(question, []);
         // The title carries the symptom in a few words. An end user never sees the one of somebody else.
-        string TitleIn(JsonNode? source) => audience != "user" && RelaisTitlePrefix + Read(source, "ticketId") + " · " is var prefix &&
+        string TitleIn(JsonNode? source) => audience == "user" ? "" : !live ? Read(source, "title") : RelaisTitlePrefix + Read(source, "ticketId") + " · " is var prefix &&
             Read(source, "label").StartsWith(prefix, StringComparison.Ordinal) ? Read(source, "label")[prefix.Length..] : "";
+        string TicketOf(JsonNode? source) => Read(source, "ticketId") is { Length: > 0 } id ? id : Read(source?["ticket"], "id");
         JsonObject? SourceAt(int position) => points.Length == 0 ? sources.ElementAtOrDefault(position - 1)
             : points.ElementAtOrDefault(position - 1) is { } point ? sources.FirstOrDefault(x => Read(x, "key") == Read(point, "sourceKey")) : null;
         var titles = new Dictionary<int, string>();
@@ -118,8 +131,9 @@ public sealed partial class PilotApplication
             var point = points.ElementAtOrDefault(i);
             var source = point is null ? sources[i] : sources.FirstOrDefault(x => Read(x, "key") == Read(point, "sourceKey"));
             // The quotation of a card may hold the result alone: the gesture is in the same passage, which is short enough to be read whole.
-            var ticket = Read(source, "ticketId");
-            var whole = ticket.Length > 0 && Read(source, "text") is { Length: <= 1100 } passage ? passage : "";
+            var ticket = TicketOf(source);
+            var passage = Read(source, live ? "text" : "excerpt");
+            var whole = ticket.Length > 0 && passage.Length <= 1100 ? passage : "";
             var excerpt = new[] { whole, Read(point, "quote"), Read(source, "text"), Read(source, "excerpt"),
                 Read(point?["document"], "excerpt"), Read(point?["sheet"], "text"), Read(point?["conversation"], "text") }
                 .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
@@ -140,6 +154,8 @@ public sealed partial class PilotApplication
                 chat?.Audience == audience && Read(source, "ticketId").Length > 0 &&
                 source?["verifiedSolution"]?.GetValue<bool>() == true && source?["administrativeClosure"]?.GetValue<bool>() != true
                 ? RelaisVectors.Cut(Read(source?["context"], "problem"), 350) : "";
+            if (!live && audience is "tech" or "admin" && source?["administrativeClosure"]?.GetValue<bool>() != true)
+                problemContext = RelaisVectors.Cut(run.Observed.Problems.GetValueOrDefault(Read(source, "key")) ?? "", 350);
             // A public follow-up can identify the failure missed by the short
             // description. It remains separate from the action and its result.
             if (fit.DiagnosticTerm.Length > 0 && (audience is "tech" or "admin") &&
@@ -182,15 +198,16 @@ public sealed partial class PilotApplication
         // An incident for which nothing verified was found: the answer says so, and asks for what would help. A list, a count or a form
         // that is being prepared is no such answer.
         var limits = !clarify && !documented && (run.PreparedIncident || answer["ticketDraft"] is null && answer["action"] is null &&
-            RelaisIncidentSubject(question, null).Length > 0 && !RelaisAgentProtocol.NamesStatus(question) &&
-            !Regex.IsMatch(DashboardService.Normalize(question), @"\b(?:list\w*|compt\w*|montr\w*|quels? tickets?|(?:derniers?|tous les|mes) tickets?)\b", RegexOptions.CultureInvariant));
+            ReportsRelaisIncident(question, null) && !RelaisAgentProtocol.NamesStatus(question) &&
+            !Regex.IsMatch(DashboardService.Normalize(question), @"\b(?:quels? tickets?|(?:derniers?|tous les|mes) tickets?)\b", RegexOptions.CultureInvariant));
         var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
             .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
             .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
         var request = RelaisDraftRequest.Create(question, RelaisHarnessText.DraftAudience(audience), ordered, leads, original,
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
-            RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true,
-            limits, followUp ? chat!.Proposed : "", titles) with { Matched = matched };
+            // « Aucune solution n’a été trouvée » is no conclusion of a search that GLPI never answered.
+            RelaisTurnFacts.Current is { Incomplete: true } || answer["searchIncomplete"]?.GetValue<bool>() == true || live && RelaisTurnFacts.Current is { HasConsulted: false },
+            limits, !followUp ? "" : live ? chat!.Proposed : run.Proposed, titles) with { Matched = matched };
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
@@ -227,14 +244,21 @@ public sealed partial class PilotApplication
         if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }
         Remember(request.Mode == RelaisDraftMode.Answer ? lettered : "", RelaisDraftReview.ToldPositions(lettered, request)
             .Select(position => Read(SourceAt(position), "ticketId")).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal));
+        Keep(text, RelaisDraftReview.ToldPositions(lettered, request)
+            .Select(position => points.Length == 0 ? Read(sources.ElementAtOrDefault(position - 1), "key") : Read(points.ElementAtOrDefault(position - 1), "sourceKey"))
+            .ToHashSet(StringComparer.Ordinal));
         answer["modelDraft"] = true;
         answer["modelExplanation"] = true;
         answer[field] = text;
-        if (answer["thread"] is JsonObject thread && Read(thread, "answer") == original) thread["answer"] = text;
+        // The page shows the text with its numbered sources, no longer the bare passages it was written from.
+        if (!live && points.Length > 0 && Read(answer, "mode") == "sources") answer["mode"] = text == lettered ? "advice" : "written";
+        // A thread keeps its answer without the numbers of the sources.
+        bool Replaced(string answered) => answered == original || answered == RelaisThread.Kept(original);
+        if (live && answer["thread"] is JsonObject thread && Replaced(Read(thread, "answer"))) thread["answer"] = RelaisThread.Kept(text);
         if (chat is not null && chat.PreviousAnswer == original)
         {
             chat.PreviousAnswer = text;
-            if (chat.Thread is { } previous && previous.Answer == original) chat.Thread = previous with { Answer = text };
+            if (chat.Thread is { } previous && Replaced(previous.Answer)) chat.Thread = previous with { Answer = RelaisThread.Kept(text) };
         }
         ReportRelaisComponent("opencode", "used", "Réponse rédigée par le modèle local dans OpenCode après rappel KBZA.", prior.Calls);
     }
