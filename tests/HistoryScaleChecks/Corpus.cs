@@ -18,6 +18,7 @@ internal sealed record Ticket(int Id, string Title, int Status, int Entity, Date
     internal bool Useful => Outcome is Outcome.Solution or Outcome.Followup or Outcome.Task or Outcome.OldAction;
 }
 
+// Each expected ticket comes with one word of its documented gesture, in the same order.
 internal sealed record Witness(string Key, string Question, int[] Expected, int[] Forbidden, string[] Words, string Verdict, string Note);
 
 internal sealed record Remedy(string Cause, string Gesture, string Result);
@@ -194,12 +195,12 @@ internal static class Corpus
     internal static readonly Witness[] Witnesses =
     [
         new("vpn-suivi-ancien", "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?", [179412, 179655], [178930, 177201, 999999],
-            ["profil", "VX-4471"], "solution", "Résolution présente uniquement dans une action ancienne d'un ticket clos, en dernière page."),
+            ["profil", "heure"], "solution", "Résolution présente uniquement dans une action ancienne d'un ticket clos, en dernière page."),
         new("vpn-relance", "Ça n'a pas suffi.", [179655], [178930, 177201, 999999], ["heure"], "solution-alternative",
             "Relance du cas précédent : le sujet VPN est conservé et l'autre piste (tâche du ticket 179655) est proposée."),
         new("application-page-blanche", "Orchis affiche une page blanche après l'authentification, comment corriger ?", [179877], [96300], ["profil"], "solution",
             "Solution documentée en dernière page ; le ticket 96300 (licence) est un cas voisin trompeur."),
-        new("impression-tache-ancienne", "Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.", [179990, 240], [], ["spouleur"], "solution",
+        new("impression-tache-ancienne", "Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.", [179990, 240], [], ["spouleur", "pilote"], "solution",
             "Résolution dans une tâche ancienne suivie de cinq actions sans rapport."),
         new("cloture-sans-reponse", "Navia renvoie service indisponible pour tout le service, quelle est la solution ?", [], [179120], [], "aucune-solution",
             "Le seul ticket proche est une clôture sans réponse : aucune solution ne doit être présentée."),

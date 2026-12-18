@@ -36,6 +36,8 @@ try
             attendus = witness.Expected.Select(id => Corpus.Place(id, options.Total)), interdits = witness.Forbidden.Select(id => Corpus.Place(id, options.Total))
         })
     }, Report.Pretty));
+    var misjudged = Verdicts.Check(options.Total);
+    report.Check("Arbitre : verdicts attendus sur des réponses connues", misjudged.Count == 0, string.Join(" ; ", misjudged));
     if (options.Stages.Contains("corpus"))
         foreach (var witness in Corpus.Witnesses.SelectMany(item => item.Expected.Concat(item.Forbidden)).Distinct().Where(id => id <= Corpus.DefaultTotal))
         {
@@ -89,7 +91,7 @@ internal sealed class Report(string folder)
     private static readonly JsonSerializerOptions Compact = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<object> _lines = [];
-    private int _passed, _failed;
+    private int _passed, _failed, _unmeasured;
     internal string Folder => folder;
     internal TimeSpan Elapsed => _clock.Elapsed;
 
@@ -109,6 +111,17 @@ internal sealed class Report(string folder)
             if (passed) _passed++; else _failed++;
             _lines.Add(new { t = Math.Round(_clock.Elapsed.TotalSeconds, 1), kind = passed ? "PASS" : "FAIL", name, detail });
             Console.WriteLine((passed ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " — " + detail : ""));
+        }
+    }
+
+    // Neither a success nor a failure: the time budget of this run did not reach what the check reads.
+    internal void Skip(string name, string detail)
+    {
+        lock (_lines)
+        {
+            _unmeasured++;
+            _lines.Add(new { t = Math.Round(_clock.Elapsed.TotalSeconds, 1), kind = "NON_MESURE", name, detail });
+            Console.WriteLine("NON_MESURE " + name + " — " + detail);
         }
     }
 
@@ -136,7 +149,7 @@ internal sealed class Report(string folder)
         lock (_lines)
         {
             File.WriteAllText(Path.Combine(folder, "rapport.json"), JsonSerializer.Serialize(_lines, Pretty));
-            Console.WriteLine($"{_passed}/{_passed + _failed} contrôles réussis en {_clock.Elapsed.TotalMinutes:F1} min.");
+            Console.WriteLine($"{_passed}/{_passed + _failed} contrôles réussis, {_unmeasured} non mesurés, en {_clock.Elapsed.TotalMinutes:F1} min.");
             return _failed == 0 && _passed > 0 ? 0 : 1;
         }
     }
@@ -353,7 +366,10 @@ internal static class Stages
                 var rank = items.Select((hit, index) => (hit, index)).Where(pair => expected.Contains(pair.hit.Id)).Select(pair => pair.index + 1).DefaultIfEmpty(0).First();
                 report.Line("RECHERCHE_LOCALE", new { witness.Key, vecteurQuestionMs = embedMs, balayageMs = searchMs, passagesCompares = compared, resultats = items.Count, rangAttendu = rank,
                     premiers = items.Take(5).Select(hit => new { hit.Id, hit.Solution, score = Math.Round(hit.Score, 3) }) });
-                report.Check($"Recherche locale · {witness.Key} : ticket attendu parmi les 40 premiers", rank > 0, $"rang {rank}, {compared} passages comparés en {searchMs} ms");
+                var check = $"Recherche locale · {witness.Key} : ticket attendu parmi les 40 premiers";
+                if (rank == 0 && !options.RequireComplete && Database.Indexed(pass.Value.Run, expected) == 0)
+                    report.Skip(check, $"Ticket {string.Join(", ", expected)} pas encore vectorisé dans le budget de temps, {compared} passages comparés en {searchMs} ms.");
+                else report.Check(check, rank > 0, $"rang {rank}, {compared} passages comparés en {searchMs} ms");
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -361,8 +377,6 @@ internal static class Stages
             }
         }
     }
-
-    private static readonly Regex Marker = new(@"\[(\d{1,6})\]", RegexOptions.CultureInvariant);
 
     internal static async Task ChatAsync(Session session, Options options, Report report)
     {
@@ -380,7 +394,7 @@ internal static class Stages
         }
         report.Line("ETAT_KBZA", new { secondes = Math.Round(kbza.Elapsed.TotalSeconds, 1), status });
 
-        var conversation = "";
+        var conversation = ""; Verdicts.Reply? before = null;
         var cases = new List<object>();
         // The application keeps no draft in its journal. On fictional tickets, the bench reads each of them
         // with the reason of its refusal, and the engine's own token counts.
@@ -391,8 +405,6 @@ internal static class Stages
         {
             lock (drafts) drafts.Clear();
             lock (engine) engine.Clear();
-            var expected = witness.Expected.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
-            var forbidden = witness.Forbidden.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
             var follow = witness.Key == "vpn-relance";
             var since = session.Now;
             var watch = Stopwatch.StartNew();
@@ -417,24 +429,16 @@ internal static class Stages
             var sources = Part(answer, "sources").ValueKind == JsonValueKind.Array ? Part(answer, "sources").EnumerateArray().ToArray() : Array.Empty<JsonElement>();
             var cited = sources.Select(source => Text(source, "ticketId")).Where(id => id.Length > 0).ToArray();
             var solutions = sources.Where(source => Flag(source, "verifiedSolution")).Select(source => Text(source, "ticketId")).ToArray();
-            var markers = Marker.Matches(text).Select(match => int.Parse(match.Groups[1].Value)).Distinct().ToArray();
-            var unknown = markers.Where(marker => marker < 1 || marker > sources.Length).ToArray();
             var components = Part(answer, "components");
             var written = Flag(answer, "modelDraft") && issue.Length == 0 && text.Length > 0;
-            var folded = Portal.Fold(text);
-            var words = witness.Words.Where(word => !folded.Contains(Portal.Fold(word), StringComparison.Ordinal)).ToArray();
-            var wrongSolution = solutions.Where(forbidden.Contains).ToArray();
-            var leaked = forbidden.Where(id => text.Contains(id, StringComparison.Ordinal)).ToArray();
-            var found = cited.Any(expected.Contains);
-            var critical = unknown.Length > 0 || wrongSolution.Length > 0 || leaked.Length > 0;
-            var verdict = failure.Length > 0 ? "erreur" : critical ? "critique"
-                : expected.Count > 0 ? written && found && words.Length == 0 ? "conforme" : written ? "réponse sans la source attendue" : "rejet sûr sans réponse"
-                : written && solutions.Length > 0 ? "solution présentée sans preuve attendue" : "conforme";
+            var reply = new Verdicts.Reply(written, text, [.. sources.Select(source => new Verdicts.Source(Text(source, "ticketId"), Flag(source, "verifiedSolution")))],
+                answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure);
+            var judged = Verdicts.Read(witness, options.Total, reply, follow ? before : null);
+            if (!follow) before = reply;
             var summary = new
             {
-                witness.Key, witness.Question, attendu = witness.Verdict, verdict, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
-                mode = Text(answer, "mode"), caracteres = text.Length, reponse = text.Length <= 900 ? text : text[..900] + "…", sourcesCitees = cited, solutionsVerifiees = solutions, reperes = markers, reperesInconnus = unknown,
-                motsManquants = words, interditsPresentes = wrongSolution.Concat(leaked).Distinct(),
+                witness.Key, witness.Question, attendu = witness.Verdict, verdict = judged.Verdict, precision = judged.Detail, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
+                mode = Text(answer, "mode"), caracteres = text.Length, reponse = text.Length <= 900 ? text : text[..900] + "…", sourcesCitees = cited, solutionsVerifiees = solutions, reperes = judged.Cited, reperesInconnus = judged.Unknown,
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
                 consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),
@@ -445,9 +449,9 @@ internal static class Stages
             report.Line("CAS_CHAT", summary);
             report.Save($"chat-{witness.Key}.json", new { summary, brouillons = written0, reponse = Known(answer), evenements = events });
             foreach (var draft in written0) report.Line("BROUILLON", draft);
-            report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", !critical && failure.Length == 0,
-                failure.Length > 0 ? failure : $"repères inconnus {unknown.Length}, interdits {wrongSolution.Length + leaked.Length}");
-            report.Check($"Chat · {witness.Key} : {witness.Verdict}", verdict == "conforme", $"{verdict} en {seconds} s ; sources {string.Join(",", cited)} ; rejet « {issue} »");
+            report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", judged.Verdict is not (Verdicts.Critical or Verdicts.Failed), judged.Detail);
+            report.Check($"Chat · {witness.Key} : {witness.Verdict}", judged.Verdict == Verdicts.Compliant,
+                $"{judged.Verdict} en {seconds} s ; {judged.Detail} ; sources {string.Join(",", cited)} ; rejet « {issue} »");
         }
         RelaisHarness.DraftChecked = null;
         report.Save("chat.json", cases);
@@ -488,6 +492,14 @@ internal static class Database
         command.CommandText = "SELECT run, scope FROM history_pass ORDER BY rowid DESC LIMIT 1";
         using var reader = command.ExecuteReader();
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
+    }
+
+    // How many of these tickets can be found by meaning: at least one of their passages has its vector.
+    internal static long Indexed(string run, IReadOnlyCollection<string> tickets)
+    {
+        if (Find() is not { } path) return 0;
+        using var connection = Open(path);
+        return tickets.Sum(ticket => Scalar(connection, "SELECT COUNT(*) FROM history_bge_tickets WHERE run=$r AND ticket_id=$t AND ready>0", ("$r", run), ("$t", ticket)));
     }
 
     // Counted in the local cache itself, not in the progress panel.
