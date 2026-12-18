@@ -1,7 +1,7 @@
 {
   "total": 4000,
   "stages": "corpus,sync,search,chat",
-  "syncMinutes": 7,
+  "syncMinutes": 8,
   "realPaceMinutes": 0,
   "delayMs": 100,
   "askMinutes": 25,

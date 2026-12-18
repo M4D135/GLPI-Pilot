@@ -37,7 +37,7 @@ internal static class Corpus
         "Siège bâtiment A", "Siège bâtiment B", "Atelier 3", "Atelier 7", "Dépôt central", "Annexe formation"];
     private static readonly string[] Places = ["le domicile", "l'hôtel", "le site client", "le train", "l'agence", "la salle de réunion"];
     // The witnesses keep their own names: a documented solution elsewhere for « Navia » or « Orchis » would be a right answer too.
-    private static readonly string[] Apps = ["Ficaire", "Lumen", "Coriandre", "Lobélie", "Corvus", "Mélia", "Astrée", "Pivoine"];
+    internal static readonly string[] Apps = ["Ficaire", "Lumen", "Coriandre", "Lobélie", "Corvus", "Mélia", "Astrée", "Pivoine"];
     private static readonly string[] Impacts = ["Le travail du service est bloqué.", "L'utilisateur contourne par un autre poste.",
         "Plusieurs collègues du même bureau sont concernés.", "Seul ce poste est touché.", "Le problème revient chaque matin.",
         "Urgence modérée, une échéance tombe en fin de semaine.", "Déjà signalé oralement la semaine précédente."];
@@ -197,8 +197,8 @@ internal static class Corpus
     [
         new("vpn-suivi-ancien", "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?", [179412, 179655], [178930, 177201, 999999],
             ["profil", "heure"], "solution", "Résolution présente uniquement dans une action ancienne d'un ticket clos, en dernière page."),
-        new("vpn-relance", "Ça n'a pas suffi.", [179655], [178930, 177201, 999999], ["heure"], "solution-alternative",
-            "Relance du cas précédent : le sujet VPN est conservé et l'autre piste (tâche du ticket 179655) est proposée."),
+        new("vpn-relance", "Ça n'a pas suffi.", [179412, 179655], [178930, 177201, 999999], ["profil", "heure"], "solution-alternative",
+            "Relance du cas précédent : le sujet VPN est conservé et la piste documentée que la première réponse n'a pas donnée est proposée."),
         new("application-page-blanche", "Orchis affiche une page blanche après l'authentification, comment corriger ?", [179877], [96300], ["profil"], "solution",
             "Solution documentée en dernière page ; le ticket 96300 (licence) est un cas voisin trompeur."),
         new("impression-tache-ancienne", "Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.", [179990, 240], [], ["spouleur", "pilote"], "solution",
@@ -344,12 +344,13 @@ internal static class Corpus
     }
 
     // Ground truth for coverage checks. One pass over the whole corpus, a few seconds.
-    internal static CorpusTruth Truth(int total = DefaultTotal)
+    internal static CorpusTruth Truth(int total = DefaultTotal, int first = 1, int last = 0)
     {
-        var truth = new CorpusTruth { Total = total };
+        if (last <= 0) last = total;
+        var truth = new CorpusTruth { Total = last - first + 1 };
         var descriptions = new HashSet<string>(StringComparer.Ordinal);
         using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        for (var id = 1; id <= total; id++)
+        for (var id = first; id <= last; id++)
         {
             var ticket = Make(id, total);
             if (!descriptions.Add(ticket.Description)) truth.DuplicateDescriptions++;

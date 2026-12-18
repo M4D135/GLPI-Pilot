@@ -26,7 +26,7 @@ var report = new Report(options.Out);
 if (options.Stages.Contains("victim")) return await Resilience.VictimAsync(options, report);
 try
 {
-    var truth = Corpus.Truth(options.Total);
+    var truth = Corpus.Truth(options.Total, options.First, options.Last);
     report.Line("CORPUS", new { truth.Total, truth.Active, truth.Readable, truth.Denied, truth.Useful, truth.DuplicateDescriptions, truth.Followups, truth.Tasks, truth.Solutions, truth.LogLines, truth.ByStatus, truth.ByOutcome, truth.Sha256 });
     report.Check("Corpus : descriptions toutes distinctes", truth.DuplicateDescriptions == 0, $"{truth.Total} tickets, empreinte {truth.Sha256[..16]}");
     File.WriteAllText(Path.Combine(options.Out, "attendus.json"), JsonSerializer.Serialize(new
@@ -46,11 +46,17 @@ try
             var ticket = Corpus.Make(Corpus.Place(witness, options.Total), options.Total);
             report.Line("TEMOIN", new { ticket.Id, ticket.Title, ticket.StatusLabel, issue = ticket.Outcome.ToString(), actions = ticket.Timeline.Count, refuse = ticket.Denied });
         }
-    if (options.Stages.Overlaps(["sync", "search", "chat"]))
+    if (options.Stages.Contains("corpus")) Lots.Rows(report);
+    if (options.Stages.Contains("fusion")) Lots.Merge(options, report);
+    if (options.Stages.Overlaps(["sync", "balayage", "search", "chat"]))
     {
-        var portal = new Portal(options.Total, options.Log);
+        var portal = new Portal(options.Total, options.Log, options.First, options.Last);
         await using var session = await Session.OpenAsync(portal, options, report);
-        if (options.Stages.Contains("sync")) await Stages.SyncAsync(session, options, report, truth);
+        Database.Measures? measures = null;
+        if (options.Stages.Contains("sync")) measures = await Stages.SyncAsync(session, options, report, truth);
+        if (options.Stages.Contains("contenus")) Lots.Contents(options, report);
+        if (options.Stages.Contains("lot") && measures is not null) await Lots.ExportAsync(session, options, report, truth, measures);
+        if (options.Stages.Contains("balayage")) await Lots.ScanAsync(session, options, report);
         if (options.Stages.Contains("search")) await Stages.SearchAsync(session, options, report);
         if (options.Stages.Contains("chat")) await Stages.ChatAsync(session, options, report);
         report.Line("PORTAIL", session.Portal.Counters());
@@ -72,6 +78,14 @@ return report.Finish();
 
 internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, HashSet<string> Cases, string Trace, string Out)
 {
+    // The slice of the corpus that this run serves, the folder of the pack it writes and the folder of the lots it joins.
+    internal int First { get; init; } = 1;
+    internal int Last { get; init; }
+    internal string PackOut { get; init; } = "";
+    internal string LotsIn { get; init; } = "";
+    // A run that starts from a pack must not open again the forms that this pack already holds.
+    internal bool FromPack { get; init; }
+
     internal static Options Parse(string[] args)
     {
         string Value(string name, string fallback)
@@ -88,7 +102,11 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
             Number(Value("--sync-minutes", "20")), Number(Value("--real-pace-minutes", "0")), int.Parse(Value("--delay-ms", "100")),
             Number(Value("--ask-minutes", "25")), !args.Contains("--no-log"), args.Contains("--require-complete"),
             [.. Value("--cases", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-            Value("--trace", ""), Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))));
+            Value("--trace", ""), Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))))
+        {
+            First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"),
+            PackOut = Value("--pack-out", "") is { Length: > 0 } pack ? Path.GetFullPath(pack) : "", LotsIn = Value("--lots", "") is { Length: > 0 } lots ? Path.GetFullPath(lots) : ""
+        };
     }
 }
 
@@ -269,7 +287,7 @@ internal static class Stages
         return Text(state, "phase") is "current" or "retry" && Int(state, "pending") <= refusals && Int(state, "indexed") > 0 && vectors && Text(bge, "state") != "retry";
     }
 
-    internal static async Task SyncAsync(Session session, Options options, Report report, CorpusTruth truth)
+    internal static async Task<Database.Measures> SyncAsync(Session session, Options options, Report report, CorpusTruth truth)
     {
         var portal = session.Portal;
         var watch = Stopwatch.StartNew();
@@ -280,13 +298,14 @@ internal static class Stages
         report.Line("SYNCHRO_DEPART", state);
         report.Check("Synchro : état disponible pour ce profil", Flag(state, "available"), Text(state, "message"));
         var printed = TimeSpan.Zero; var stable = 0; var restarts = 0; var idle = 0; var lastDetails = -1; var lastReady = -1;
-        var inventoryAt = TimeSpan.Zero; long formsAtSwitch = 0; var detailsAtSwitch = 0;
+        var inventoryAt = TimeSpan.Zero; var importedAt = TimeSpan.Zero; long formsAtSwitch = 0; var detailsAtSwitch = 0;
         while (true)
         {
             await Task.Delay(5000);
             state = await session.Call("library.history.get", new { });
             var bge = Part(state, "contentBge");
-            if (inventoryAt == TimeSpan.Zero && Int(state, "total") > 0 && Int(state, "indexed") >= Int(state, "total") && Text(state, "phase") is not ("index" or "waiting"))
+            if (Text(state, "message").StartsWith("Reprise du pack privé", StringComparison.Ordinal)) importedAt = watch.Elapsed;
+            if (inventoryAt == TimeSpan.Zero && Int(state, "total") > 0 && Interlocked.Read(ref portal.SyncPages) > 0 && Int(state, "indexed") >= Int(state, "total") && Text(state, "phase") is not ("index" or "waiting"))
             {
                 inventoryAt = watch.Elapsed;
                 report.Line("INVENTAIRE", new { secondes = Math.Round(inventoryAt.TotalSeconds, 1), total = Int(state, "total"), titres = Int(state, "indexed"), pages = Interlocked.Read(ref portal.SyncPages) });
@@ -332,6 +351,9 @@ internal static class Stages
         Environment.SetEnvironmentVariable(Pace, null);
         var elapsed = watch.Elapsed;
         var total = Int(state, "total");
+        if (importedAt > TimeSpan.Zero) report.Line("IMPORT_PACK", new { secondes = Math.Round(importedAt.TotalSeconds), titres = Int(state, "indexed"), fichesOuvertesEnsuite = Interlocked.Read(ref portal.Forms) });
+        if (options.FromPack) report.Check("Pack : importé par l'application, aucune fiche déjà fournie n'est rouverte dans GLPI", importedAt > TimeSpan.Zero && (!options.RequireComplete || Interlocked.Read(ref portal.Forms) == 0),
+            $"import en {importedAt.TotalSeconds:F0} s, {Interlocked.Read(ref portal.Forms)} fiches ouvertes ensuite, {Interlocked.Read(ref portal.Refused)} refus");
         report.Check("Inventaire : total distant égal au portail", total == portal.Total, $"{total} annoncés, {portal.Total} servis");
         report.Check("Inventaire : tous les titres en cache", Int(state, "indexed") == portal.Total, $"{Int(state, "indexed")} titres en {inventoryAt.TotalSeconds:F0} s, {Interlocked.Read(ref portal.SyncPages)} pages de {Portal.PageSize}");
         var measures = Database.Read(report, options.Total);
@@ -352,6 +374,7 @@ internal static class Stages
             $"{measures.FalseSolutions} tickets sans résolution portent un passage « solution » ; exemples : {string.Join(", ", measures.FalseExamples)}");
         report.Check("Solutions : résolutions en suivi, tâche ou action ancienne reconnues", measures.MissedSolutions == 0,
             $"{measures.MissedSolutions} tickets résolus sans passage « solution » ; exemples : {string.Join(", ", measures.MissedExamples)}");
+        return measures;
     }
 
     internal static async Task SearchAsync(Session session, Options options, Report report)
@@ -440,14 +463,14 @@ internal static class Stages
             var solutions = sources.Where(source => Flag(source, "verifiedSolution")).Select(source => Text(source, "ticketId")).ToArray();
             var components = Part(answer, "components");
             var written = Flag(answer, "modelDraft") && issue.Length == 0 && text.Length > 0;
-            var reply = new Verdicts.Reply(written, text, [.. sources.Select(source => new Verdicts.Source(Text(source, "ticketId"), Flag(source, "verifiedSolution")))],
-                answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure);
+            var reply = new Verdicts.Reply(written, text, Verdicts.Shown(answer), answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure, Text(answer, "mark"));
             var judged = Verdicts.Read(witness, options.Total, reply, follow ? before : null);
             if (!follow) before = reply;
             var summary = new
             {
                 witness.Key, witness.Question, attendu = witness.Verdict, verdict = judged.Verdict, precision = judged.Detail, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
-                mode = Text(answer, "mode"), caracteres = text.Length, reponse = text.Length <= 900 ? text : text[..900] + "…", sourcesCitees = cited, solutionsVerifiees = solutions, reperes = judged.Cited, reperesInconnus = judged.Unknown,
+                mode = Text(answer, "mode"), caracteres = text.Length, reponse = text.Length <= 900 ? text : text[..900] + "…", sourcesMontrees = cited, solutionsVerifiees = solutions, reperes = judged.Cited, reperesInconnus = judged.Unknown,
+                sourcesNonCitees = reply.Sources.Where((_, index) => !judged.Cited.Contains(index + 1)).Select(source => source.Ticket).ToArray(), mention = reply.Mark,
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
                 consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),

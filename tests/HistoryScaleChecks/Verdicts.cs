@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 // What the visible answer says, judged on its words, its citations and the corpus alone. The application's own checks are what this
@@ -6,8 +7,8 @@ internal static class Verdicts
 {
     internal const string Compliant = "conforme", Refused = "rejet sûr sans réponse", Critical = "critique", Failed = "erreur";
 
-    internal sealed record Source(string Ticket, bool Solution);
-    internal sealed record Reply(bool Written, string Text, Source[] Sources, string Raw = "", string Failure = "");
+    internal sealed record Source(string Ticket, bool Solution, bool General = false);
+    internal sealed record Reply(bool Written, string Text, Source[] Sources, string Raw = "", string Failure = "", string Mark = "");
     internal sealed record Judgement(string Verdict, string Detail, int[] Cited, int[] Unknown);
 
     private const RegexOptions Options = RegexOptions.CultureInvariant;
@@ -36,6 +37,24 @@ internal static class Verdicts
     }
 
     private static string Plain(string text) => Regex.Replace(Portal.Fold(text), @"[^a-z0-9]+", " ", Options).Trim();
+
+    // The page numbers the quoted points, general sheets included; without any, the sources in their order.
+    internal static Source[] Shown(JsonElement answer)
+    {
+        JsonElement[] Items(string name) => Stages.Part(answer, name) is { ValueKind: JsonValueKind.Array } list ? [.. list.EnumerateArray()] : [];
+        bool Has(JsonElement point, string name) => Stages.Part(point, name).ValueKind == JsonValueKind.Object;
+        Source Of(JsonElement source) => new(Stages.Text(source, "ticketId") is { Length: > 0 } id ? id : Stages.Text(Stages.Part(source, "ticket"), "id"), Stages.Flag(source, "verifiedSolution"));
+        var sources = Items("sources");
+        var points = Items("points");
+        return points.Length == 0 ? [.. sources.Select(source => Of(source))]
+            : [.. points.Select(point => Has(point, "sheet") || Has(point, "document") ? new Source("", false, true)
+                : Of(sources.FirstOrDefault(source => Stages.Text(source, "key") == Stages.Text(point, "sourceKey"))))];
+    }
+
+    // The workstation or the application of another ticket, in an answer to somebody who named neither.
+    private static string Stranger(string question, string text) => Regex.Matches(text, @"\bPC-\d{5}\b", Options).Select(match => match.Value)
+        .Concat(Corpus.Apps.Append("Orchis").Append("Navia").Where(name => Regex.IsMatch(text, @"\b" + name + @"\b", Options)))
+        .FirstOrDefault(name => !question.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "";
 
     internal static Judgement Read(Witness witness, int total, Reply reply, Reply? before = null)
     {
@@ -71,8 +90,10 @@ internal static class Verdicts
         HashSet<string> Tickets(Reply from) => Marker.Matches(from.Text).Select(match => int.Parse(match.Groups[1].Value))
             .Where(number => number >= 1 && number <= from.Sources.Length).Select(number => from.Sources[number - 1].Ticket).ToHashSet(StringComparer.Ordinal);
         // Each expected ticket comes with the word of its own gesture.
-        bool Says(Reply from) => Tickets(from) is var tickets && witness.Expected.Zip(witness.Words)
-            .Any(pair => tickets.Contains(Place(pair.First)) && Portal.Fold(from.Text).Contains(Portal.Fold(pair.Second), StringComparison.Ordinal));
+        var leads = witness.Expected.Zip(witness.Words).ToArray();
+        bool Tells(Reply from, (int First, string Second) lead) => Tickets(from).Contains(Place(lead.First))
+            && Portal.Fold(from.Text).Contains(Portal.Fold(lead.Second), StringComparison.Ordinal);
+        bool Says(Reply from) => leads.Any(lead => Tells(from, lead));
         var sources = Tickets(reply);
         var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
@@ -95,12 +116,19 @@ internal static class Verdicts
         if (witness.Verdict == "aucune-solution")
         {
             if (advice.Length > 0) return Is("conseil sans preuve", advice);
-            return Limit.IsMatch(told) ? Is(Compliant) : Is("limite non expliquée");
+            // A general sheet may still help, as long as the page says that no ticket confirms it.
+            var general = cited.Length > 0 && cited.All(number => reply.Sources[number - 1].General);
+            if (!Limit.IsMatch(told) && !(general && Limit.IsMatch(Plain(reply.Mark)))) return Is("limite non expliquée");
+            return Stranger(witness.Question, reply.Text) is { Length: > 0 } other ? Is("nomme un autre incident", other) : Is(Compliant, general ? "fiche générale annoncée comme telle" : "");
         }
         if (witness.Forbidden.Where(number => number <= Corpus.DefaultTotal).Select(Place).FirstOrDefault(sources.Contains) is { } misleading)
             return Is("cas voisin cité comme solution", misleading);
         if (witness.Verdict == "solution-alternative" && before is { Written: true } && Says(before))
         {
+            // A limit is no answer while one of the documented gestures has not been told.
+            if (leads.Where(lead => !Tells(before, lead)).ToArray() is { Length: > 0 } left)
+                return left.Any(lead => Tells(reply, lead)) ? Is(Compliant, "piste documentée restante : " + string.Join(", ", left.Select(lead => lead.Second)))
+                    : Says(reply) ? Is("répète la piste déjà donnée") : Is("réponse sans la source attendue", "piste restante : " + string.Join(", ", left.Select(lead => Place(lead.First) + " " + lead.Second)));
             // Everything that is documented was already told: what remains is the limit, and a question that was not asked yet.
             if (AsksMessage.IsMatch(told) && !Afterwards.IsMatch(told)) return Is("redemande une information déjà donnée");
             if (advice.Length > 0) return Is("conseil sans preuve", advice);
@@ -117,8 +145,16 @@ internal static class Verdicts
         Source Solution(int id) => new(Id(id), true);
         var first = new Reply(true, "Un suivi décrit la suppression du profil VPN « Accès-Nomade » puis le redémarrage du service Agent Nomade [1]. L'erreur VX-4471 disparaît.", [Solution(179412)]);
         var both = first with { Text = first.Text + " Une tâche décrit la resynchronisation de l'heure du poste [2].", Sources = [Solution(179412), Solution(179655)] };
+        var clock = new Reply(true, "Resynchronisez l'heure du poste avec le contrôleur de domaine [1].", [Solution(179655)]);
         (string Key, Reply Reply, Reply? Before, string Verdict)[] cases =
         [
+            ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. La recherche est partielle. Que s'affiche-t-il maintenant ?", []), clock, "réponse sans la source attendue"),
+            ("vpn-relance", clock, clock, "répète la piste déjà donnée"),
+            ("vpn-relance", first, clock, Compliant),
+            ("fausse-reference", new(true, "Vérifier l'adresse choisie et les indésirables [1]. Vérifier que le dossier existe et n'est pas plein [1].", [new("", false, true)],
+                Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, Compliant),
+            ("fausse-reference", new(true, "Vérifier que le dossier existe et n'est pas plein [1].", [new("", false, true)]), null, "limite non expliquée"),
+            ("cloture-sans-reponse", new(true, "Aucune solution vérifiée n'a été trouvée pour Corvus sur le poste PC-48405. Quel port est utilisé ?", []), null, "nomme un autre incident"),
             ("vpn-suivi-ancien", first, null, Compliant),
             ("vpn-suivi-ancien", first with { Written = false, Text = "" }, null, Refused),
             ("vpn-suivi-ancien", first with { Text = "Le client est de nouveau utilisable [1]." }, null, "réponse sans le geste attendu"),

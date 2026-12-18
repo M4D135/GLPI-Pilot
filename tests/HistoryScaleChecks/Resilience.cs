@@ -458,14 +458,9 @@ internal static class Resilience
                 catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
             }
             var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
-            JsonElement[] Items(string name) => Stages.Part(answer, name) is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().ToArray() : [];
-            var kept = Items("sources");
-            // The page numbers the quoted points; without any, the sources in their order.
-            var shown = Items("points") is { Length: > 0 } points ? points.Select(point => kept.FirstOrDefault(source => Stages.Text(source, "key") == Stages.Text(point, "sourceKey"))).ToArray() : kept;
             var message = Stages.Text(answer, "message"); var issue = Stages.Text(answer, "draftIssue");
-            var reply = new Verdicts.Reply(Stages.Flag(answer, "modelDraft") && issue.Length == 0 && message.Length > 0, message,
-                [.. shown.Select(source => new Verdicts.Source(Stages.Text(Stages.Part(source, "ticket"), "id"), Stages.Flag(source, "verifiedSolution")))],
-                answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure);
+            var reply = new Verdicts.Reply(Stages.Flag(answer, "modelDraft") && issue.Length == 0 && message.Length > 0, message, Verdicts.Shown(answer),
+                answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure, Stages.Text(answer, "mark"));
             string[] cited = [.. Regex.Matches(message, @"\[(\d{1,2})\]").Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct()
                 .Where(number => number >= 1 && number <= reply.Sources.Length).Select(number => reply.Sources[number - 1].Ticket)];
             object[] written; lock (drafts) written = [.. drafts];

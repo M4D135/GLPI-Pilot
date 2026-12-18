@@ -18,6 +18,8 @@ internal sealed class Portal
     private static readonly (string Key, string Label)[] Fields = [("1", "Titre"), ("2", "ID"), ("12", "Statut"), ("15", "Date d'ouverture"), ("19", "Dernière modification"), ("21", "Description")];
 
     private readonly int _total;
+    // A lot serves one slice of the same corpus, under the same identifiers. The whole corpus is the slice from 1 to _total.
+    private readonly int _first, _last;
     private readonly bool _log;
     private readonly string[] _titles;
     private readonly string[] _folded;
@@ -31,7 +33,7 @@ internal sealed class Portal
     private int _extra;
 
     internal long ListRequests, SyncPages, DeltaPages, SubsetQueries, Searches, Forms, Refused, Other, Faults;
-    internal int Total => _total + Volatile.Read(ref _extra) - _removed.Count;
+    internal int Total => _last - _first + 1 + Volatile.Read(ref _extra) - _removed.Count;
     internal bool Offline { get; set; }
     // What each request asks for, in the order the application sends them: the offset of a page or the ticket of a form.
     internal Action<string, int>? Observed { get; set; }
@@ -46,12 +48,13 @@ internal sealed class Portal
         refus = Interlocked.Read(ref Refused), pannes = Interlocked.Read(ref Faults), autres = Interlocked.Read(ref Other)
     };
 
-    internal Portal(int total, bool log)
+    internal Portal(int total, bool log, int first = 1, int last = 0)
     {
-        _total = total; _log = log;
+        _total = total; _log = log; _first = first; _last = last > 0 ? last : total;
+        if (_first < 1 || _last < _first || _last > total) throw new ArgumentOutOfRangeException(nameof(first), $"Tranche {_first}-{_last} hors du corpus de {total} tickets.");
         _titles = new string[total + 1]; _folded = new string[total + 1];
         _status = new byte[total + 1]; _modified = new long[total + 1]; _denied = new bool[total + 1];
-        Parallel.For(1, total + 1, id =>
+        Parallel.For(_first, _last + 1, id =>
         {
             var ticket = Corpus.Make(id, total);
             _titles[id] = ticket.Title; _folded[id] = Fold(ticket.Title); _status[id] = (byte)ticket.Status;
@@ -60,14 +63,15 @@ internal sealed class Portal
     }
 
     // What a complete and exact inventory must hold now, and how many of these forms the profile may not open.
-    internal HashSet<int> Ids() => [.. Enumerable.Range(1, _total + Volatile.Read(ref _extra)).Where(id => !_removed.ContainsKey(id))];
-    internal int Refusals() => Enumerable.Range(1, _total).Count(id => _denied[id] && !_removed.ContainsKey(id));
+    internal HashSet<int> Ids() => [.. Served().Where(id => !_removed.ContainsKey(id))];
+    internal int Refusals() => Enumerable.Range(_first, _last - _first + 1).Count(id => _denied[id] && !_removed.ContainsKey(id));
+    private IEnumerable<int> Served() => Enumerable.Range(_first, _last - _first + 1).Concat(Enumerable.Range(_total + 1, Volatile.Read(ref _extra)));
 
     internal Ticket? Get(int id)
     {
         if (id < 1 || _removed.ContainsKey(id)) return null;
         if (_changed.TryGetValue(id, out var changed)) return changed;
-        return id <= _total ? Corpus.Make(id, _total) : null;
+        return id >= _first && id <= _last ? Corpus.Make(id, _total) : null;
     }
 
     // Changes made on the simulated server after the first inventory.
@@ -233,7 +237,6 @@ internal sealed class Portal
 
         var page = new List<int>(Math.Min(PageSize, 64));
         var count = 0;
-        var last = _total + Volatile.Read(ref _extra);
         if (criteria.All(item => item.Field == "2"))
         {
             foreach (var id in criteria.Select(item => int.TryParse(item.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var wanted) ? wanted : 0)
@@ -242,13 +245,13 @@ internal sealed class Portal
         }
         else if (criteria.Count == 1 && criteria[0] is { Field: "12", Value: "all" } && _removed.IsEmpty)
         {
-            count = last;
-            for (var id = start + 1; id <= Math.Min(start + PageSize, last); id++) page.Add(id);
+            count = Total;
+            page.AddRange(Served().Skip(start).Take(PageSize));
         }
         else
         {
             var tests = criteria.Select(Test).ToArray();
-            for (var id = 1; id <= last; id++)
+            foreach (var id in Served())
             {
                 if (_removed.ContainsKey(id)) continue;
                 var keep = tests[0](id);
