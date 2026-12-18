@@ -22,6 +22,7 @@ public sealed partial class PilotApplication
         var changed = 1;
         // One page that GLPI cannot return must not hold back the tickets already listed.
         (DateTimeOffset Until, string Reason)? held = null;
+        var moved = 0;
         bool TakeChange() => Interlocked.Exchange(ref changed, 0) != 0;
         void StartIfNeeded()
         {
@@ -50,11 +51,20 @@ public sealed partial class PilotApplication
                 if (state.Due && !(held?.Until > DateTimeOffset.UtcNow))
                 {
                     held = null;
-                    try { await ScanHistoryAsync(job, state, Changed, ct); }
+                    try
+                    {
+                        await ScanHistoryAsync(job, state, Changed, ct);
+                        moved = 0;
+                    }
                     catch (Exception error) when (!ct.IsCancellationRequested && HistoryListFailure(error))
                     {
                         state = await KeepHistoryListAsync(job, state, error, ct);
-                        held = (DateTimeOffset.UtcNow.AddMinutes(5), HistoryFailure(error));
+                        // GLPI answers, only its list has moved: it is read again at once. One that keeps moving waits like a page that fails.
+                        if (error is not TicketSyncDriftException || ++moved > 2)
+                        {
+                            held = (DateTimeOffset.UtcNow.AddMinutes(5), HistoryFailure(error));
+                            moved = 0;
+                        }
                     }
                     stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
                     Changed();
