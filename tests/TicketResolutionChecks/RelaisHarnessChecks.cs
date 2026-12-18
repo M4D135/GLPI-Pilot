@@ -180,6 +180,16 @@ internal static class RelaisHarnessChecks
 
     internal static async Task ClarificationAsync(string root)
     {
+        var emptyDraft = RelaisDraftRequest.Create("Problème LUMEN", "diagnostic exigé", [(1, "profil", "nom privé")],
+            ["autre piste"], "ancien [1]", live: true, incident: true, clarify: true, alternative: false, partial: true);
+        Require(emptyDraft.Positions.Length == 0 && emptyDraft.Known == "Problème LUMEN" &&
+            !new[] { "diagnostic exigé", "nom privé", "profil", "autre piste", "[1]", "(A)" }.Any(s => emptyDraft.Prompt.Contains(s)),
+            "ni carte, ni repère, ni injonction à diagnostiquer quand il faut préciser la panne");
+        var ordered = RelaisDraftRequest.Create("LUMEN", "", [(3, "troisième extrait", "code 843"), (1, "premier extrait", "")],
+            ["piste 974"], "ancien [1]", live: true, incident: true, clarify: false, alternative: false, partial: true);
+        Require(ordered.Positions.SequenceEqual([3, 1]) && ordered.Prompt.Contains("(C)") && !ordered.Prompt.Contains("[1]") &&
+            ordered.Known.Contains("troisième extrait") && !ordered.Known.Contains("843") && !ordered.Known.Contains("974"),
+            "la preuve exclut les anciennes références, les constats et les pistes");
         Require(RelaisHarnessText.NumberDraft("Délai (source C), puis [A].", [3, 1], true) == "Délai [3], puis [1]." &&
             RelaisHarnessText.NumberDraft("Délai [1].", [1], true) is null && RelaisHarnessText.NumberDraft("Délai (B).", [3, 1], true) is null &&
             RelaisHarnessText.NumberDraft("Délai (source Z).", [], true) is null, "repères exacts fournis, même après reclassement");

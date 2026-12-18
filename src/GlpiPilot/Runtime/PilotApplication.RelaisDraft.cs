@@ -133,34 +133,19 @@ public sealed partial class PilotApplication
         }
 
         var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0;
-        var positions = clarify ? Array.Empty<int>() : ordered.Select(p => p.Position).ToArray();
-        // An earlier answer may contain display ordinals [1], [2] unrelated to
-        // the final cards. Do not mix the two citation schemes or quote a title.
-        var narrative = run.PreparedIncident || positions.Length > 0 ? null : RelaisVectors.Cut(original, 1800);
-        var facts = clarify
-            ? JsonSerializer.Serialize(new { question, autreSolutionDemandee = followUp && run.AlternativeRequested }, RelaisJson)
-            : JsonSerializer.Serialize(new
-            {
-                question, autreSolutionDemandee = followUp && run.AlternativeRequested,
-                resultat = narrative,
-                modeDeRecherche = live ? "Session en direct, seuls les extraits ci-joints font preuve" : "Cache local uniquement",
-                examenExhaustif = false,
-                partiel = RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true,
-                sources = ordered.Select(p => new { repere = $"({(char)('A' + p.Position - 1)})", extrait = p.Text,
-                    symptomeNonProbant = p.Problem.Length > 0 ? p.Problem : null }),
-                pistesNonConfirmees = audience == "user" ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
-                    .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
-                    .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray()
-            }, RelaisJson);
-        var prompt = (clarify ? "" : AudiencePrompt(audience) + "\n") + RelaisHarnessText.FinalInstructions(positions, clarify);
+        var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
+            .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
+            .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
+        var request = RelaisDraftRequest.Create(question, AudiencePrompt(audience), ordered, leads, original,
+            live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
+            RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true);
+        var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
         // A slow GLPI lookup or CPU cannot expire an interactive generation.
         // Cancellation and changes of rights remain authoritative.
-        // A value seen only in a lead or a symptom is not a verified parameter for a procedure.
-        var known = clarify ? question : question + "\n" + narrative + "\n" + string.Join('\n', ordered.Select(p => p.Text));
-        var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), prompt + "\n" + RelaisLocalModel.Sealed(facts),
-            known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
+        var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), request.Prompt,
+            request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
             {
                 if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
             }, null, ct).ConfigureAwait(false);
