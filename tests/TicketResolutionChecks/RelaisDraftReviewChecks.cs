@@ -112,6 +112,16 @@ internal static class RelaisDraftReviewChecks
         problems: ["Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés.", "Un message d'accès refusé s'affiche à l'ouverture du dossier partagé. L'utilisateur contourne par un autre poste."]);
     private static readonly RelaisDraftRequest Sheet = Request("Le scanner Orion n'envoie plus les numérisations vers le dossier partagé, que faire ?",
         ["Fiche générale · 1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket."]);
+    // Written as technicians write: the draft tells the same in full words.
+    private static readonly RelaisDraftRequest Short = Request("La Wi-Fi coupe sans arrêt une fois le portable sur sa station, que faire ?",
+        ["Résolution dans l’historique · Suivi · MAJ pilote wifi + firmware dock, purge fichiers temp, chgt alim, tout fonctionne."],
+        problems: ["Coupures toutes les dix minutes."]);
+    private static readonly RelaisDraftRequest Suite = Request("Excel plante à l'ouverture, que faire ?",
+        ["Résolution dans l’historique · Suivi · Réparation Office en ligne, ok."],
+        problems: ["Excel se ferme seul."]);
+    private static readonly RelaisDraftRequest Locked = Request("Mon compte est refusé à l'ouverture de session, que faire ?",
+        ["Résolution dans l’historique · Suivi · Déverrouillage du compte Active Directory. La session s'ouvre de nouveau."],
+        problems: ["Le compte est verrouillé."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -494,6 +504,34 @@ internal static class RelaisDraftReviewChecks
             "Veuillez ajouter votre compte utilisateur au groupe d'accès correspondant du partage concerné. (A)", ""),
         ("essai sans résultat, dit comme tel", Tried, true, false,
             "Remplacez la carte réseau (A). Le redémarrage du poste n'avait rien donné (A).",
+            null, ""),
+        // One word of the extract beside an object that nothing names: the letter would vouch for an invented gesture.
+        ("objet absent du ticket cité", Vpn, true, false,
+            "Supprimez le fichier hosts (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("objet absent, à la suite d’un geste documenté", Vpn, true, false,
+            "Supprimez le profil VPN « Accès-Nomade » (A). Supprimez ensuite le fichier hosts (A).",
+            "Supprimez le profil VPN « Accès-Nomade » (A).", ""),
+        ("objet absent, dans la phrase d’un geste documenté", Vpn, true, false,
+            "Supprimez le profil VPN « Accès-Nomade », puis redémarrez le routeur central (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("ce qui a changé n’est pas ce qu’il faut changer", Sheet, true, false,
+            "Changez le mot de passe du compte (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("câble remplacé, écran à brancher", Screen, true, false,
+            "Branchez un autre écran (B).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("note abrégée, dite en toutes lettres", Short, true, false,
+            "Mettez à jour le pilote de la carte Wi-Fi et le micrologiciel de la station d'accueil (A). Supprimez les fichiers temporaires, puis remplacez le bloc d'alimentation (A).",
+            null, ""),
+        ("installation réparée, pas refaite", Suite, true, false,
+            "Réparez l'installation d'Office en ligne (A).",
+            null, ""),
+        ("Active Directory n’active rien", Locked, true, false,
+            "Activez le compte (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("compte déverrouillé dans l’annuaire", Locked, true, false,
+            "Déverrouillez le compte Active Directory de l'utilisateur (A).",
             null, ""),
     ];
 

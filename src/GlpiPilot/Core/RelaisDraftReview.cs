@@ -15,8 +15,8 @@ internal static class RelaisDraftReview
     /// <summary>Spare: a text that may be shown as it is, though it lacks the gesture. The first attempt is asked to tell it.</summary>
     internal sealed record Outcome(string Text, string Issue, int Dropped = 0, int Marked = 0, string Spare = "");
 
-    // A gesture as a text tells it: its family, whether it is refused or failed, and the words of its sentence.
-    private sealed record Gesture(int Family, bool Refused, HashSet<string> Objects);
+    // A gesture as a text tells it: its family, whether it is refused or failed, the words of its sentence, and where it is advised what follows it.
+    private sealed record Gesture(int Family, bool Refused, HashSet<string> Objects, string Target);
 
     private sealed class Unit(string text, bool cell)
     {
@@ -290,6 +290,14 @@ internal static class RelaisDraftReview
             && (objects.Count(near.Contains) * 3 < objects.Length
                 || given.Sources.Count > 0 && !objects.Any(w => given.Sources.Any(s => (marks.Count == 0 || marks.Contains(s.Key)) && s.Value.Contains(w)))))
             unit.Held = unit.Partly = false;
+        // « Supprimez le fichier hosts » is not what « suppression du profil, réimport du fichier de configuration » says. A documented gesture told in
+        // the same sentence has to be written again, never left out with the other.
+        if (unit.Acts && unit.Held && !unit.Recalled && Gestures(unit.Bare, said: true, advice: unit.Limit) is var told
+            && told.Count(g => Strange(g.Target, near)) is > 0 and var strange)
+        {
+            unit.Held = false;
+            unit.Partly = strange < told.Count;
+        }
         if (limits && advises && !unit.Recalled)
         {
             unit.Partly = false;
@@ -726,6 +734,15 @@ internal static class RelaisDraftReview
         TicketLibraryResolutionService.RelaisContentWords(RelaisShorthand.Expand(DashboardService.Normalize(text))).Select(Root)
             .Where(w => !Neutral.Contains(w)).Distinct(StringComparer.Ordinal).ToArray();
 
+    // Whether half of the words a gesture is applied to come neither from the question nor from the extract. « Pilote de la carte Wi-Fi » for « pilote
+    // wifi » only completes it.
+    private static bool Strange(string target, HashSet<string> near)
+    {
+        var words = Told(Check.Replace(Owned.Replace(Until.Split(Linking.Replace(target, ""))[0], " "), " ")).Where(w => !Qualifying.Contains(w)).ToList();
+        var strange = words.Count(w => !near.Contains(w));
+        return strange > 0 && strange * 2 >= words.Count;
+    }
+
     private static string[] Objects(string folded)
     {
         foreach (var (said, _) in Families) folded = said.Replace(folded, " ");
@@ -793,6 +810,12 @@ internal static class RelaisDraftReview
         "comment quel quelle quels quelles quoi pourquoi peux peut faire resoudre resolu regler trouve trouver obtenir moi je ai me dois puis faut existe reparer parviens arrive manipulation "
         + "fonctionne fonctionner fonctionnait tenter depanner retrouver suivre lorsque lorsqu apres avant depuis chez collegue autres encore aussi alors plutot sinon pareil souci soucis "
         + "marche marcher marchait voir montre cherche corriger tout toute tous");
+    // What only qualifies the object of a gesture, the machine of the person, and the kind of thing a name stands for: « le service IIS ».
+    private static readonly HashSet<string> Qualifying = Words(
+        "existant existante actuel actuelle ancien ancienne nouveau nouvelle neuf neuve concerné concernée concernés concernées complet complète entier entière correct correcte "
+        + "défectueux défectueuse endommagé endommagée corrompu corrompue bloqué bloquée bloqués bloquées lancé lancée lancés lancées manuellement proprement totalement entièrement complètement "
+        + "dernier dernière version récent récente disponible poste ordinateur pc portable machine appareil équipement matériel "
+        + "fichier fichiers carte cartes client service services réseau bloc cartouche programme programmes paramètre paramètres");
 
     // ----- The gestures -----------------------------------------------------------------------------------------------------------
 
@@ -813,7 +836,7 @@ internal static class RelaisDraftReview
         Family(@"(?:re)?configur(?:er|ez|ant)|reconfigur\w*|parametr(?:er|ez|age)|regl(?:er|ez|age)|modifi(?:er|ez|ant|cation|cations)|ajust(?:er|ez|ement)|corrig(?:er|ez)", @"(?:re)?configur\w*|parametr\w*|regl\w*|modifi\w*|ajust\w*|corrig\w*|correction\w*|chang\w*|remplac\w*|(?:defini|bascul|redui|augment|choisi|selectionn|decoch)\w*|reduction|(?:forc|fix|coch)(?:er|ez|e|ee|es|ees)|passee? (?:en|sur)|passage (?:en|sur)"),
         Family(@"(?:mise|mises|mettre|mettez) a (?:\w+ )?jour|actualis(?:er|ez|ation)", @"(?:mise?|mises|mettre|mettez) a (?:\w+ )?jour|actualis\w*|(?:nouvelle|derniere) version|montee de version|mis(?:e|es)? a niveau|patch\w*|upgrad\w*"),
         Family(@"(?:re)?synchronis(?:er|ez|ation|ant)", @"(?:re)?synchronis\w*|remis(?:e|es)? a l heure|recal(?:er|ez|e|ee|age)"),
-        Family(@"(?:re|de)?branch(?:er|ez|ement|ant)", @"(?:re|de)?branch\w*|(?:re)?cabl\w*|(?:enfich|reinser|reconnect)\w*"),
+        Family(@"(?:re|de)?branch(?:er|ez|ement|ant)", @"(?:re|de)?branch\w*|recabl\w*|cabl(?:er|ez|ee|ees|age|ages)|(?:enfich|reinser|reconnect)\w*"),
         Family(@"(?:re)?import(?:er|ez|ation|ant)|(?:re|tele)charg(?:er|ez|ement)|reimport", @"(?:re)?import\w*|(?:re|tele)charg\w*"),
         Family(@"deverrouill\w*|debloqu\w*|deblocage", @"deverrouill\w*|debloqu\w*|deblocage"),
         Family(@"renouvel\w*", @"(?:renouvel|renew|prolong)\w*|nouveau certificat|certificat (?:\w+ ){0,3}?(?:refait|regener|reemis)\w*"),
@@ -833,7 +856,13 @@ internal static class RelaisDraftReview
     private static readonly Regex Mending = new(@"^(?:repar|corrig|regl)", Options);
     private static readonly Regex Mended = new(@"^ (?:(?:la|le|l|les|cette|ce|cet|ces|votre|vos|un|une|des|de|du|d) )*(?:\w+ )?" + Fault + @"\b", Options);
     private static readonly Regex Aim = new(@"\bpour (?:(?:le|la|les|l|y|en|bien) )?$", Options);
+    private static readonly Regex Installed = new(@"\b(?:repar|supprim|nettoy|corrig|verifi|control)(?:er|ez) (?:l|la|votre|son|cette|une) $", Options);
     private static readonly Regex Manner = new(@"^ en \w+ant\b", Options);
+    // Where the object of a gesture ends, what may come before it, and what the person owns.
+    private static readonly Regex Until = new(
+        @"\b(?:puis|ensuite|afin|pour|avant|apres|si|comme|lorsque|lorsqu|car|en \w+ant|et (?:de )?(?:verifi|control|redemand|confirm|test|essay)\w*)\b", Options);
+    private static readonly Regex Linking = new(@"^(?: (?:ensuite|puis|alors|aussi|egalement|enfin|d abord))+\b", Options);
+    private static readonly Regex Owned = new(@"\b(?:de|a|sur|dans|avec|depuis) (?:votre|vos|son|sa|ses|leurs?) (?:comptes?|sessions?|bureaux?)\b", Options);
     private static readonly Regex Ongoing = new(@"^(?:de|d|ni|ou|et|pas|plus|jamais)\b", Options);
     private static readonly Regex Forbidding = new(@"\b(?:faut|doit|doivent|devez|convient|recommande) (?:pas|plus|jamais)\b|\bne (?:pas|plus|jamais) \w+er $", Options);
     private static readonly Regex Refusing = new(
@@ -868,6 +897,8 @@ internal static class RelaisDraftReview
                 // « Pour corriger la synchronisation, il faut… », « corriger en modifiant le nom »: the aim, the gesture is told beside it.
                 if (Faulty.IsMatch(folded[..match.Start]) || Mending.IsMatch(match.Word)
                     && (Mended.IsMatch(folded[match.End..]) || Aim.IsMatch(folded[..match.Start]) || Manner.IsMatch(folded[match.End..]))) continue;
+                // « Réparez l’installation d’Office » repairs it.
+                if (said && match.Word == "installation" && Installed.IsMatch(folded[..match.Start])) continue;
                 // « Aucun remplacement n’est documenté » advises nothing, « aucune solution, redémarrez » does.
                 if (advice && !match.Word.EndsWith("er", StringComparison.Ordinal) && !match.Word.EndsWith("ez", StringComparison.Ordinal)) continue;
                 var next = matches.Skip(i + 1).Where(m => m.Start >= match.End).Select(m => m.Start).DefaultIfEmpty(folded.Length).First();
@@ -878,7 +909,10 @@ internal static class RelaisDraftReview
                     && Forbidding.IsMatch(folded[..start]) && !folded.StartsWith("si ", StringComparison.Ordinal);
                 var before = folded[(whole ? 0 : start)..match.Start];
                 var after = folded[match.End..next];
-                found.Add(new(match.Family, Refusing.IsMatch(before) || Negated.IsMatch(before) && NotAfter.IsMatch(after) || Failure.IsMatch(after), objects));
+                var close = starts.Where(s => s > match.Start).Select(s => s - 1).DefaultIfEmpty(folded.Length).First();
+                var advised = match.Word.EndsWith("er", StringComparison.Ordinal) || match.Word.EndsWith("ez", StringComparison.Ordinal) || match.Word.StartsWith("mett", StringComparison.Ordinal);
+                found.Add(new(match.Family, Refusing.IsMatch(before) || Negated.IsMatch(before) && NotAfter.IsMatch(after) || Failure.IsMatch(after), objects,
+                    advised ? after[..Math.Clamp(close - match.End, 0, after.Length)] : ""));
             }
         }
         return found;
