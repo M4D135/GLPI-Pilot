@@ -148,6 +148,8 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "redaction-clarification": Say("Le profil est incorrect (Z)."); End(); break;
+                    case "redaction-clarification-suite": Say("Je ne peux pas confirmer ce cas. À quelle étape cela bloque-t-il ?"); End(); break;
                     case "redaction-valeur":
                     case "redaction-echec":
                         Say("Le délai documenté pour LUMEN est de 45 minutes (A)."); End(); break;

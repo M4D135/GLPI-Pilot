@@ -178,6 +178,17 @@ internal static class RelaisHarnessChecks
         await DraftValidationAsync(Path.Combine(root, "redaction"));
     }
 
+    internal static async Task ClarificationAsync(string root)
+    {
+        using var bench = new Bench(root);
+        using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
+        var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };
+        var result = await bench.Harness.AskAsync("[[redaction-clarification]] Problème de VPN, connexion impossible.\n(A) Le client refuse un profil.",
+            "Le client refuse un profil.", tools, bench.Stages.Add, bench.Written.Add, default);
+        Require(result is { Answered: true, Retries: 1, Calls: 0 } && result.Text.EndsWith("À quelle étape cela bloque-t-il ?", StringComparison.Ordinal)
+            && !result.Text.Contains("(Z)") && tools.Calls == 0, "question de précision rejetée · " + result.Stop);
+    }
+
     internal static async Task DraftValidationAsync(string root)
     {
         using var bench = new Bench(root);
