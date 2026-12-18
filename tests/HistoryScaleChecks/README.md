@@ -13,10 +13,21 @@ par OpenCode et le modèle local du pack public.
 - `Resilience.cs` : étapes `resilience` (arrêt brutal, reprise, total variable, ticket restauré, page en panne, coupure du réseau,
   mise à jour des seuls changements) et `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI).
   Les contrôles lisent les requêtes reçues par le faux GLPI et les lignes du cache.
+- `Lots.cs` : étapes `lot`, `fusion`, `contenus` et `balayage`. Un lot est l'application complète sur 5 000 tickets du même corpus,
+  exportée par son propre pack privé. `fusion` assemble les packs ligne à ligne et vérifie les 180 000 identifiants, un par un.
+  L'application importe ensuite le résultat, relit tout l'inventaire et refuse tout vecteur qui ne correspond pas au texte de sa fiche.
+  `contenus` compare chaque fiche en cache au corpus, mot pour mot. `balayage` est une simulation, annoncée comme telle :
+  les 180 000 titres sont inventoriés, mais les vecteurs sont aléatoires. Elle ne mesure que la durée d'une recherche à l'échelle.
 - `plan.json` : paramètres de l'exécution lancée par `.github/workflows/chaine-180k.yml`.
+- `lots.json` : lots, reprise et questions de l'exécution lancée par `.github/workflows/chaine-180k-lots.yml`.
 - `preparer-pile.ps1` : reçoit, vérifie et pose la pile du pack public à côté de l'hôte de test.
+  `preparer-runner.ps1` et `relever-journaux.ps1` isolent le profil de test, puis relèvent les journaux et retirent les poids.
+
+Reprendre des lots incomplets : mettre le numéro de l'exécution précédente dans `reprise` de `lots.json`. Un lot complet est repris
+tel quel ; un lot partiel est importé par l'application, qui ne lit que les fiches manquantes.
 
 Ce banc tourne sur GitHub Actions (Windows x64). `GLPI_PILOT_TEST_HISTORY_DELAY_MS` n'abaisse le délai entre deux
 requêtes GLPI que dans un profil de test isolé ; un poste réel garde une seconde et la pause par lot.
+`DOTNET_PROCESSOR_COUNT` double les fils de vectorisation des lots : c'est aussi une accélération du banc, pas un réglage du produit.
 
 Une ligne `NON_MESURE` signale ce que le budget de temps n'a pas permis d'atteindre : ni réussite, ni échec.

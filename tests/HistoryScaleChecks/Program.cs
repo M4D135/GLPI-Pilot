@@ -54,6 +54,12 @@ try
         await using var session = await Session.OpenAsync(portal, options, report);
         Database.Measures? measures = null;
         if (options.Stages.Contains("sync")) measures = await Stages.SyncAsync(session, options, report, truth);
+        if (options.Stages.Contains("lot"))
+        {
+            // Nothing may move between the counters, the comparison with the corpus and the export.
+            await session.Call("library.history.pause", new { });
+            measures = Database.Read(report, options.Total);
+        }
         if (options.Stages.Contains("contenus")) Lots.Contents(options, report);
         if (options.Stages.Contains("lot") && measures is not null) await Lots.ExportAsync(session, options, report, truth, measures);
         if (options.Stages.Contains("balayage")) await Lots.ScanAsync(session, options, report);
@@ -85,6 +91,8 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
     internal string LotsIn { get; init; } = "";
     // A run that starts from a pack must not open again the forms that this pack already holds.
     internal bool FromPack { get; init; }
+    // What the same lot already cost in the run it resumes.
+    internal double EarlierMinutes { get; init; }
 
     internal static Options Parse(string[] args)
     {
@@ -104,7 +112,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
             [.. Value("--cases", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
             Value("--trace", ""), Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))))
         {
-            First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"),
+            First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"), EarlierMinutes = Number(Value("--earlier-minutes", "0")),
             PackOut = Value("--pack-out", "") is { Length: > 0 } pack ? Path.GetFullPath(pack) : "", LotsIn = Value("--lots", "") is { Length: > 0 } lots ? Path.GetFullPath(lots) : ""
         };
     }
@@ -352,8 +360,14 @@ internal static class Stages
         var elapsed = watch.Elapsed;
         var total = Int(state, "total");
         if (importedAt > TimeSpan.Zero) report.Line("IMPORT_PACK", new { secondes = Math.Round(importedAt.TotalSeconds), titres = Int(state, "indexed"), fichesOuvertesEnsuite = Interlocked.Read(ref portal.Forms) });
-        if (options.FromPack) report.Check("Pack : importé par l'application, aucune fiche déjà fournie n'est rouverte dans GLPI", importedAt > TimeSpan.Zero && (!options.RequireComplete || Interlocked.Read(ref portal.Forms) == 0),
-            $"import en {importedAt.TotalSeconds:F0} s, {Interlocked.Read(ref portal.Forms)} fiches ouvertes ensuite, {Interlocked.Read(ref portal.Refused)} refus");
+        if (options.FromPack)
+        {
+            // Only the forms that the pack does not hold may be opened. The portal refuses the others before it counts them.
+            var provided = TicketLibraryStore.ReadHistoryPackInfo(Path.Combine(AppContext.BaseDirectory, "distribution", "history.sqlite"));
+            var opened = Interlocked.Read(ref portal.Forms);
+            report.Check("Pack : importé par l'application, aucune fiche déjà fournie n'est rouverte dans GLPI", importedAt > TimeSpan.Zero && opened <= truth.Readable - provided.Bodies,
+                $"{provided.Titles} titres, {provided.Bodies} fiches et {provided.PassageCount} passages fournis, import en {importedAt.TotalSeconds:F0} s, {opened} fiches ouvertes ensuite, {Interlocked.Read(ref portal.Refused)} refus");
+        }
         report.Check("Inventaire : total distant égal au portail", total == portal.Total, $"{total} annoncés, {portal.Total} servis");
         report.Check("Inventaire : tous les titres en cache", Int(state, "indexed") == portal.Total, $"{Int(state, "indexed")} titres en {inventoryAt.TotalSeconds:F0} s, {Interlocked.Read(ref portal.SyncPages)} pages de {Portal.PageSize}");
         var measures = Database.Read(report, options.Total);

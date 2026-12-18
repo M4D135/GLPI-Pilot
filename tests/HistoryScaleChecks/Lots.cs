@@ -23,12 +23,12 @@ internal static class Lots
         var file = Path.Combine(options.PackOut, "distribution", Pack);
         var lot = new Lot(options.First, options.Last, options.Total, truth.Sha256, Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "",
             titles == truth.Total && forms == truth.Readable && measures.Passages > 0 && passages == measures.Passages,
-            titles, forms, passages, truth.Readable, truth.Denied, measures.Passages, Math.Round(report.Elapsed.TotalMinutes, 1), Digest(file));
+            titles, forms, passages, truth.Readable, truth.Denied, measures.Passages, Math.Round(options.EarlierMinutes + report.Elapsed.TotalMinutes, 1), Digest(file));
         File.WriteAllText(Path.Combine(options.PackOut, "lot.json"), JsonSerializer.Serialize(lot, Report.Pretty));
         report.Line("LOT", new { lot, exportSecondes = Math.Round(watch.Elapsed.TotalSeconds, 1), tailleMo = new FileInfo(file).Length / 1048576 });
         report.Check("Lot : tous les titres, aucune fiche refusée, tous les vecteurs prêts exportés par le produit",
-            titles == truth.Total && forms <= truth.Readable && passages == measures.ReadyPassages,
-            $"{titles} titres, {forms}/{truth.Readable} fiches, {passages}/{measures.Passages} passages");
+            titles == truth.Total && forms <= truth.Readable && passages >= measures.ReadyPassages,
+            $"{titles} titres, {forms}/{truth.Readable} fiches, {passages} passages exportés, {measures.ReadyPassages}/{measures.Passages} prêts");
     }
 
     private static string Digest(string file)

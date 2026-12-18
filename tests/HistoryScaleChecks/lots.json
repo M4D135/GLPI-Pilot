@@ -1,0 +1,40 @@
+{
+  "total": 180000,
+  "taille": 5000,
+  "lots": [1, 36],
+  "reprise": "",
+  "syncMinutes": 40,
+  "delayMs": 80,
+  "processeurs": 8,
+  "complet": false,
+  "balayage": true,
+  "index": false,
+  "indexMinutes": 150,
+  "askMinutes": 25,
+  "groupes": [
+    {
+      "nom": "contenus et recherche",
+      "cle": "recherche",
+      "etapes": "sync,contenus,search",
+      "cas": ""
+    },
+    {
+      "nom": "vpn et application",
+      "cle": "vpn-application",
+      "etapes": "sync,search,chat",
+      "cas": "vpn-suivi-ancien,vpn-relance,application-page-blanche,cloture-sans-reponse,courant-vpn-coupures,courant-application"
+    },
+    {
+      "nom": "impression et limites",
+      "cle": "impression-limites",
+      "etapes": "sync,search,chat",
+      "cas": "impression-tache-ancienne,fausse-reference,acces-refuse,aucune-preuve,courant-imprimante"
+    },
+    {
+      "nom": "demandes courantes",
+      "cle": "courant",
+      "etapes": "sync,search,chat",
+      "cas": "courant-messagerie,courant-lecteur,courant-micro,courant-synchro,courant-ecran"
+    }
+  ]
+}

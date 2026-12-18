@@ -1,0 +1,285 @@
+# Données entièrement fictives, générées sur le runner. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+name: Chaîne 180k · lots, fusion et index complet
+
+# Des dizaines d'heures de runner : seul un changement de lots.json la lance. « reprise » est l'exécution dont les lots sont poursuivis.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths: ['tests/HistoryScaleChecks/lots.json']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chaine-180k-lots-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  GLPI_PILOT_TEST_MODE: '1'
+  BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+  EVIDENCE: artifacts/chaine-180k
+
+jobs:
+  plan:
+    name: Lire le plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      lots: ${{ steps.plan.outputs.lots }}
+      groupes: ${{ steps.plan.outputs.groupes }}
+      reglages: ${{ steps.plan.outputs.reglages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          plan=tests/HistoryScaleChecks/lots.json
+          {
+            echo "lots=$(jq -c '. as $p | [.lots[] | {cle: ("lot-" + (if . < 10 then "0" else "" end) + tostring), premier: ((. - 1) * $p.taille + 1), dernier: ([. * $p.taille, $p.total] | min)}]' "$plan")"
+            echo "groupes=$(jq -c '.groupes' "$plan")"
+            echo "reglages=$(jq -c 'del(.lots, .groupes)' "$plan")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  balayage:
+    name: Balayage simulé à l'échelle
+    needs: plan
+    if: fromJSON(needs.plan.outputs.reglages).balayage
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, trouver Edge et isoler le profil
+        run: ./tests/HistoryScaleChecks/preparer-runner.ps1 -Evidence $env:EVIDENCE
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Inventorier les 180 000 titres puis comparer une question à des vecteurs aléatoires
+        run: |
+          & "$env:BIN/HistoryScaleChecks.exe" --total ${{ fromJSON(needs.plan.outputs.reglages).total }} --stages sync,balayage --sync-minutes 20 --delay-ms 50 --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Contrôles non satisfaits. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application
+        if: always()
+        run: ./tests/HistoryScaleChecks/relever-journaux.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-balayage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/
+
+  lot:
+    name: ${{ matrix.lot.cle }} · tickets ${{ matrix.lot.premier }} à ${{ matrix.lot.dernier }}
+    needs: plan
+    if: needs.plan.outputs.lots != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        lot: ${{ fromJSON(needs.plan.outputs.lots) }}
+    runs-on: windows-2025
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      LOT: ${{ matrix.lot.cle }}
+      PREMIER: ${{ matrix.lot.premier }}
+      DERNIER: ${{ matrix.lot.dernier }}
+      TOTAL: ${{ fromJSON(needs.plan.outputs.reglages).total }}
+      MINUTES: ${{ fromJSON(needs.plan.outputs.reglages).syncMinutes }}
+      DELAI: ${{ fromJSON(needs.plan.outputs.reglages).delayMs }}
+      COMPLET: ${{ fromJSON(needs.plan.outputs.reglages).complet }}
+      REPRISE: ${{ fromJSON(needs.plan.outputs.reglages).reprise }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Consigner le contexte, trouver Edge et isoler le profil
+        run: ./tests/HistoryScaleChecks/preparer-runner.ps1 -Evidence $env:EVIDENCE
+      - name: Retrouver ce lot dans l'exécution reprise
+        if: env.REPRISE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:REPRISE -R $env:GITHUB_REPOSITORY -n $env:LOT --dir reprise
+          if ($LASTEXITCODE -or -not (Test-Path reprise/lot.json)) { "Aucun $env:LOT dans l'exécution $env:REPRISE : il est construit en entier."; $global:LASTEXITCODE = 0; exit 0 }
+          $lot = Get-Content -Raw reprise/lot.json | ConvertFrom-Json
+          $same = $lot.first -eq [int]$env:PREMIER -and $lot.last -eq [int]$env:DERNIER -and $lot.corpus -eq [int]$env:TOTAL
+          if (-not $same) { throw "Le lot repris porte sur les tickets $($lot.first) à $($lot.last) d'un corpus de $($lot.corpus)." }
+          "Repris de $env:REPRISE : $($lot.titles) titres, $($lot.forms)/$($lot.readable) fiches, $($lot.passages) passages, complet : $($lot.complete)." | Tee-Object "$env:EVIDENCE/reprise.log"
+          if ($lot.complete) {
+            New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+            Move-Item reprise artifacts/lot
+            'FINI=1' >> $env:GITHUB_ENV
+          } else { 'REPRIS=1' >> $env:GITHUB_ENV; "DEJA=$($lot.minutes)" >> $env:GITHUB_ENV }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        if: env.FINI != '1'
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Compiler l'hôte de test
+        if: env.FINI != '1'
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        if: env.FINI != '1'
+        timeout-minutes: 40
+        run: ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Lire, vectoriser et exporter ce lot
+        if: env.FINI != '1'
+        env:
+          # Deux fils de vectorisation au lieu d'un sur ces runners de quatre processeurs. Accélération du banc, comme le délai entre requêtes.
+          DOTNET_PROCESSOR_COUNT: ${{ fromJSON(needs.plan.outputs.reglages).processeurs }}
+        run: |
+          $extra = @()
+          if ($env:COMPLET -eq 'true') { $extra += '--require-complete' }
+          if ($env:REPRIS -eq '1') { Move-Item reprise/distribution "$env:BIN/distribution"; $extra += '--from-pack', '--earlier-minutes', $env:DEJA }
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --first $env:PREMIER --last $env:DERNIER --stages sync,contenus,lot --sync-minutes $env:MINUTES --delay-ms $env:DELAI --pack-out artifacts/lot --out $env:EVIDENCE @extra 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Le lot ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: ./tests/HistoryScaleChecks/relever-journaux.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      # Même partiel, le lot sert à la reprise suivante.
+      - name: Conserver le lot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.lot.cle }}
+          path: artifacts/lot/
+          if-no-files-found: ignore
+          compression-level: 1
+          retention-days: 5
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-${{ matrix.lot.cle }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/
+
+  fusion:
+    name: Fusion et couverture des lots
+    needs: [plan, lot]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.lot.result != 'skipped' }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte et isoler le profil
+        run: ./tests/HistoryScaleChecks/preparer-runner.ps1 -Evidence $env:EVIDENCE
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Recevoir les lots de cette exécution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -p 'lot-*' --dir lots
+          if ($LASTEXITCODE) { throw 'Lots non reçus.' }
+          Get-ChildItem lots -Recurse -File | Select-Object @{ n = 'Fichier'; e = { $_.FullName.Substring($PWD.Path.Length + 1) } }, Length | Format-Table -AutoSize | Out-String -Width 160 | Tee-Object "$env:EVIDENCE/lots.txt"
+      - name: Assembler les lots et vérifier leur couverture
+        run: |
+          $extra = @()
+          if ('${{ fromJSON(needs.plan.outputs.reglages).complet }}' -eq 'true') { $extra += '--require-complete' }
+          & "$env:BIN/HistoryScaleChecks.exe" --total ${{ fromJSON(needs.plan.outputs.reglages).total }} --stages corpus,fusion --lots lots --pack-out artifacts/index --out $env:EVIDENCE @extra 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Les lots ne couvrent pas le corpus attendu. Voir chaine.log et rapport.json.' }
+      - name: Conserver l'index assemblé
+        if: fromJSON(needs.plan.outputs.reglages).index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: index-180k
+          path: artifacts/index/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 5
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-fusion-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/
+
+  # L'application importe l'index assemblé, relit tout l'inventaire, puis répond à partir de ces mêmes fiches et vecteurs.
+  index:
+    name: Index complet · ${{ matrix.groupe.nom }}
+    needs: [plan, fusion]
+    if: ${{ !cancelled() && needs.fusion.result == 'success' && fromJSON(needs.plan.outputs.reglages).index }}
+    strategy:
+      fail-fast: false
+      matrix:
+        groupe: ${{ fromJSON(needs.plan.outputs.groupes) }}
+    runs-on: windows-2025
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TOTAL: ${{ fromJSON(needs.plan.outputs.reglages).total }}
+      MINUTES: ${{ fromJSON(needs.plan.outputs.reglages).indexMinutes }}
+      DELAI: ${{ fromJSON(needs.plan.outputs.reglages).delayMs }}
+      QUESTION: ${{ fromJSON(needs.plan.outputs.reglages).askMinutes }}
+      ETAPES: ${{ matrix.groupe.etapes }}
+      CAS: ${{ matrix.groupe.cas }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, trouver Edge et isoler le profil
+        run: ./tests/HistoryScaleChecks/preparer-runner.ps1 -Evidence $env:EVIDENCE
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        timeout-minutes: 40
+        run: ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Poser l'index assemblé à côté de l'application, comme un pack privé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -n index-180k --dir index
+          if ($LASTEXITCODE) { throw 'Index assemblé non reçu.' }
+          Move-Item index/distribution "$env:BIN/distribution"
+          Get-ChildItem "$env:BIN/distribution" | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Tee-Object "$env:EVIDENCE/index.txt"
+      - name: Importer, relire l'inventaire, chercher et répondre
+        run: |
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --stages $env:ETAPES --cases "$env:CAS" --sync-minutes $env:MINUTES --delay-ms $env:DELAI --ask-minutes $env:QUESTION --from-pack --require-complete --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: ./tests/HistoryScaleChecks/relever-journaux.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-index-${{ matrix.groupe.cle }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/
