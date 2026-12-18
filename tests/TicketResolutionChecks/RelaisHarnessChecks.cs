@@ -275,6 +275,9 @@ internal static class RelaisHarnessChecks
         await Is(Documented("redaction-refaite"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
         await Is(Unknown("redaction-limite"), "Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?", 1);
         await Is(Documented("redaction-hors-sujet"), "", 1, RelaisHarnessStop.MissingEvidence);
+        // What is only looked at is written again with the gesture. When it is not, the first text, which was right, stands.
+        await Is(Documented("redaction-sans-geste"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
+        await Is(Documented("redaction-verification"), "Vérifiez d’abord le profil LUMEN et le service Passerelle (A).", 1);
     }
 
     internal static async Task UserAsync(string root)

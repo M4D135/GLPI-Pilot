@@ -63,12 +63,12 @@ internal static class RelaisHarnessStop
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
     internal const string MissingEvidence = "missing-evidence", UnexpectedRead = "unexpected-read", ExpectedQuestion = "expected-question";
-    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit", MisplacedCause = "misplaced-cause";
+    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit", MisplacedCause = "misplaced-cause", UntoldGesture = "untold-gesture";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
-        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or MisplacedCause or UnexpectedRead or ExpectedQuestion;
+        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or MisplacedCause or UntoldGesture or UnexpectedRead or ExpectedQuestion;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
@@ -76,6 +76,7 @@ internal static class RelaisHarnessStop
         MissingEvidence => "la réponse ne précisait pas quel passage justifiait sa conclusion",
         MissingLimit => "la réponse ne disait pas clairement qu’aucune solution vérifiée n’a été trouvée",
         MisplacedCause => "la rédaction donnait pour cause de la panne le geste qui l’a réparée",
+        UntoldGesture => "la rédaction citait un ticket sans donner le geste qui l’a réparé",
         UnexpectedRead => "le modèle a demandé une nouvelle lecture pendant la correction",
         ExpectedQuestion => "il manquait une précision sur le symptôme et le modèle n’a pas formulé de question exploitable",
         UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
@@ -457,7 +458,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         bool writing = false, sentence = false, continued = false, correcting = false;
         int whole = 0, wordsForCalls = -1;
         double firstWord = 0;
-        string stop = "", answered = "";
+        string stop = "", answered = "", spare = "";
         bool claimed = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
@@ -687,8 +688,12 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         var review = RelaisDraftReview.Review(raw, expected, tools.RequireEvidence || correcting && expected.Positions.Length > 0, correcting);
                         (answered, claimed, issue) = (review.Text, review.Issue == RelaisHarnessStop.ActionClaim, review.Issue);
                         if (issue.Length == 0 && review.Dropped > 0) stage("OpenCode a rédigé la réponse. Les phrases sans appui dans les extraits ont été écartées.");
+                        if (review.Spare.Length > 0) spare = review.Spare;
                     }
                     if (DraftChecked is { } observed) observed(issue, sent, raw);
+                    // The first text was right and only lacked the gesture: it stands when it is not written again, or when the second one is refused.
+                    if (issue.Length > 0 && spare.Length > 0 && (correcting || !interactive || current.Acp.Refused != refusedBefore || tools.Action is not null))
+                        (answered, claimed, issue) = (spare, false, "");
                     if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
@@ -708,6 +713,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                             RelaisHarnessStop.ActionClaim => "OpenCode reformule la réponse sans annoncer d’action, avec les mêmes extraits.",
                             RelaisHarnessStop.Invented => "OpenCode corrige une référence avec les extraits déjà lus.",
                             RelaisHarnessStop.UnsupportedValue => "OpenCode revérifie une valeur dans les extraits déjà lus.",
+                            RelaisHarnessStop.UntoldGesture => "OpenCode complète la réponse avec le geste de réparation, sans nouvelle recherche.",
                             _ => "OpenCode reprend la rédaction avec les mêmes extraits, sans nouvelle recherche."
                         });
                         var correction = issue switch
@@ -778,6 +784,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             try
             {
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
+                // A second text cut short does not take the first one away either.
+                if (ended is "max_tokens" or "max_turn_requests" && spare.Length > 0) (answered, ended) = (spare, "end_turn");
                 int cited = RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count;
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
                     : continued && !RelaisHarnessAnswer.HasSearchResult(answered, cited, tools) ? RelaisHarnessStop.UnfinishedSearch

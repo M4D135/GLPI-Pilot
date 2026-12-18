@@ -27,6 +27,10 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     internal bool Matched { get; init; } = true;
     /// <summary>What the person was already told about this incident, when it was not enough.</summary>
     internal string Proposed { get; init; } = "";
+    /// <summary>How an extract begins when it tells a repair that was verified.</summary>
+    internal const string FromSolution = "Solution documentée", FromHistory = "Résolution dans l’historique";
+    internal static bool Documented(string extract) => extract.StartsWith(FromSolution, StringComparison.Ordinal) || extract.StartsWith(FromHistory, StringComparison.Ordinal);
+
     /// <summary>Whether the search was stopped before its end. A text that says so when it was not is wrong.</summary>
     internal bool Partial { get; init; } = true;
 

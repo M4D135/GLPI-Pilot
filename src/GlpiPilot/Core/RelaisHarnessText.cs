@@ -202,6 +202,7 @@ internal static class RelaisHarnessText
         RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "aucun lien, aucune adresse, aucune coordonnée, aucune balise.",
         RelaisHarnessStop.MissingLimit => "commence par dire qu’aucune solution vérifiée n’a été trouvée pour ce problème, en nommant l’appareil ou l’application.",
         RelaisHarnessStop.MisplacedCause => "le geste d’un extrait est la réparation, pas la cause de la panne. Écris-le comme une action à faire, avec son repère.",
+        RelaisHarnessStop.UntoldGesture => "une cause ou une vérification ne suffit pas. Écris d’abord, dans l’ordre, chaque geste de réparation de l’extrait qui correspond au symptôme, avec son repère.",
         RelaisHarnessStop.ExpectedQuestion when draft.Mode == RelaisDraftMode.Answer && draft.Matched => "n’interroge pas la personne sur un détail qu’elle a déjà donné. Écris le geste documenté.",
         RelaisHarnessStop.ExpectedQuestion => "ta question portait sur un détail déjà donné ou conseillait une manipulation. Demande autre chose.",
         RelaisHarnessStop.MissingEvidence when draft.Mode == RelaisDraftMode.Limits => "aucun conseil et aucune cause. Dis qu’aucune solution vérifiée n’a été trouvée, puis pose une question.",

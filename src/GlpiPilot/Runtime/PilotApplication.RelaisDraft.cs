@@ -145,8 +145,8 @@ public sealed partial class PilotApplication
                 : point?["conversation"] is not null ? "Conversation, non probante"
                 : source?["administrativeClosure"]?.GetValue<bool>() == true ? "Clôture administrative sans résolution technique"
                 : origin is "Suivi" or "Tâche" && source?["verifiedSolution"]?.GetValue<bool>() != false
-                    ? "Résolution dans l’historique · " + origin
-                : source?["verifiedSolution"]?.GetValue<bool>() == true ? "Solution documentée" : "Observation";
+                    ? RelaisDraftRequest.FromHistory + " · " + origin
+                : source?["verifiedSolution"]?.GetValue<bool>() == true ? RelaisDraftRequest.FromSolution : "Observation";
             // « Même correctif que le ticket #42 » documents nothing: nobody read that other ticket here.
             if (ticket.Length > 0 && RelaisHarnessText.Mentions(excerpt).Any(m => m.Sure && m.Id != ticket) && !RelaisDraftReview.DescribesGesture(excerpt))
                 kind = "Observation";

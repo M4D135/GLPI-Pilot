@@ -163,6 +163,10 @@ internal static class RelaisHarnessFakes
                     case "redaction-refaite-suite": Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A)."); End(); break;
                     case "redaction-limite": Say("Redémarrez le lecteur de badge Zéphyr."); End(); break;
                     case "redaction-limite-suite": Say("Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?"); End(); break;
+                    case "redaction-sans-geste":
+                    case "redaction-verification": Say("Vérifiez d’abord le profil LUMEN et le service Passerelle (A)."); End(); break;
+                    case "redaction-sans-geste-suite": Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A)."); End(); break;
+                    case "redaction-verification-suite":
                     case "redaction-hors-sujet":
                     case "redaction-hors-sujet-suite": Say("La valeur demandée est absente des extraits."); End(); break;
                     case "redaction-absente":

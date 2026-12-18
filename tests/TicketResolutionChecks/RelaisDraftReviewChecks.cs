@@ -97,6 +97,8 @@ internal static class RelaisDraftReviewChecks
         ["Solution documentée · Ne pas redémarrer, réinstaller ou supprimer le service Alto. Attendre la fin de la synchronisation."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
+    private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
+
     // The draft, then the text that is shown or the reason why it has to be written again. No text and no reason: shown as it was written.
     private static readonly (string Name, RelaisDraftRequest Given, bool Strict, bool Last, string Draft, string? Text, string Issue)[] Cases =
     [
@@ -136,9 +138,37 @@ internal static class RelaisDraftReviewChecks
         ("tentative conseillée", Vpn, true, false,
             "Réimportez le profil VPN (B). Resynchronisez l’heure du poste avec le contrôleur de domaine (B).",
             "Resynchronisez l’heure du poste avec le contrôleur de domaine (B).", ""),
-        ("valeur d’un autre extrait", Vpn, true, false,
+        ("valeur d’un autre extrait", Vpn, true, true,
             "L’horloge avait neuf minutes de retard (B). Le poste avait 12 minutes de retard (B).",
             "L’horloge avait neuf minutes de retard (B).", ""),
+        ("cause sans le geste", Vpn, true, false,
+            "L’horloge avait neuf minutes de retard (B).",
+            null, RelaisHarnessStop.UntoldGesture),
+        // The answer of the bench: what was looked at in (B), then one step of (A), without the repair that (B) tells.
+        ("vérification sans le geste", Vpn, true, false,
+            Looked,
+            null, RelaisHarnessStop.UntoldGesture),
+        ("vérification sans le geste, dernière rédaction", Vpn, true, true,
+            Looked,
+            "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).\nRedémarrez ensuite le service Agent Nomade (A).", ""),
+        ("étape dite avec un autre verbe", Renamed, true, false,
+            "Donnez un autre nom au dossier de profil local « OrchisData », puis ouvrez une nouvelle session (A).",
+            null, ""),
+        ("repère en fin de paragraphe", Mailbox, true, false,
+            "La cause est un profil de messagerie endommagé. Il faut recréer le profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur (A).",
+            "La cause est un profil de messagerie endommagé. Il faut recréer le profil de messagerie (A). L'envoi fonctionne de nouveau, confirmé par l'utilisateur (A).", ""),
+        ("condition sans appui avant le geste", Screen, true, false,
+            "Lorsque le problème est signalé en amont du support, un remplacement du câble vidéo a été réalisé dans l’historique du ticket. L’affichage fonctionne normalement, confirmé par l’utilisateur. (B)",
+            "Un remplacement du câble vidéo a été réalisé dans l’historique du ticket (B). L’affichage fonctionne normalement, confirmé par l’utilisateur. (B)", ""),
+        ("condition documentée avant le geste", Screen, true, false,
+            "Lorsque le second écran reste noir sur la station d’accueil, remplacez le câble vidéo (B).",
+            null, ""),
+        ("même geste dans deux extraits", Sync, true, false,
+            "La cause est que les noms de fichiers dépassent la longueur admise. La synchronisation a été corrigée en modifiant les noms des fichiers, confirmé par l'utilisateur.",
+            "La cause est que les noms de fichiers dépassent la longueur admise. La synchronisation a été corrigée en modifiant les noms des fichiers, confirmé par l'utilisateur (A).", ""),
+        ("neuf minutes n’est pas du matériel neuf", Vpn, true, false,
+            "Remplacez l’horloge du poste (B).",
+            null, RelaisHarnessStop.UnsupportedValue),
         ("repère inconnu", Vpn, true, false,
             "Supprimez le profil VPN « Accès-Nomade » (C).",
             null, RelaisHarnessStop.Invented),
@@ -387,6 +417,11 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisHarnessText.WithoutUnread("Voir le ticket #42, puis [43].", id => id == "42") == "Voir le ticket #42, puis (référence non relue)." &&
             RelaisHarnessText.WithoutUnread("Ouvrir le dossier 2024 du partage.", _ => false) == "Ouvrir le dossier 2024 du partage.",
             "un ticket non relu perd son numéro, un nom de dossier le garde");
+        var lacking = RelaisDraftReview.Review(Looked, Vpn, strict: true);
+        Require(lacking.Text.Length == 0 && lacking.Spare == RelaisDraftReview.Review(Looked, Vpn, strict: true, last: true).Text,
+            "le texte correct mais sans geste reste disponible si la seconde rédaction échoue");
+        Require(Cases.Where(c => c.Issue != RelaisHarnessStop.UntoldGesture).All(c => RelaisDraftReview.Review(c.Draft, c.Given, c.Strict, c.Last).Spare.Length == 0),
+            "un texte refusé pour une autre raison n’est jamais gardé");
         Require(RelaisDraftReview.ToldPositions(Causes, Vpn).SetEquals([1]), "une cause citée sans son geste n’a rien proposé");
         Require(RelaisDraftReview.ToldPositions("Un suivi décrit la suppression du profil VPN « Accès-Nomade » (A). Une tâche décrit la resynchronisation de l’heure du poste (B).", Vpn).SetEquals([1, 2])
             && RelaisDraftReview.ToldPositions("Procédure documentée (A) :\n1. Supprimez le profil VPN.\n2. Redémarrez le service Agent Nomade.", Vpn).SetEquals([1])
@@ -400,7 +435,7 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisHarnessText.Unverified("Le copieur du 2e étage est de nouveau disponible.", "copieur").Count == 0 &&
             RelaisHarnessText.Unverified("Attendez 45 minutes.", "Attendre 20 minutes.").Count == 1, "un étage n’est pas une valeur technique");
         foreach (var issue in new[] { RelaisHarnessStop.ActionClaim, RelaisHarnessStop.Invented, RelaisHarnessStop.UnsupportedValue, RelaisHarnessStop.Contact, RelaisHarnessStop.Markup,
-            RelaisHarnessStop.MissingLimit, RelaisHarnessStop.ExpectedQuestion, RelaisHarnessStop.MissingEvidence, RelaisHarnessStop.MisplacedCause, RelaisHarnessStop.Empty })
+            RelaisHarnessStop.MissingLimit, RelaisHarnessStop.ExpectedQuestion, RelaisHarnessStop.MissingEvidence, RelaisHarnessStop.MisplacedCause, RelaisHarnessStop.UntoldGesture, RelaisHarnessStop.Empty })
             Require(RelaisHarnessText.Correction(issue, answer).StartsWith(RelaisHarnessText.CorrectionMark, StringComparison.Ordinal) &&
                 !RelaisHarnessText.Correction(issue, retry).Contains("défaut à éviter :  ", StringComparison.Ordinal), "remarque de correction pour " + issue);
     }
