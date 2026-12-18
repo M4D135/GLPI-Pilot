@@ -378,6 +378,7 @@ public sealed partial class BrowserService
     internal static string Dispute(string kind, string text, string info)
     {
         if (kind is not ("Solution" or "Suivi" or "Validation" or "Événement" or "Tâche")) return "";
+        if (kind is "Suivi" or "Tâche") text = RelaisAdministrativeClosure.WithoutReopenInvitation(text);
         // The text of a solution can itself describe the original fault. Use its explicit
         // rejection or status, not generic failure words from the incident description.
         var normalized = DashboardService.Normalize(text + " " + info);

@@ -9,13 +9,28 @@ internal static class RelaisAdministrativeClosure
     private static readonly Regex Record = new(@"\b(?:(?:retrouv\w*|je cherche)(?:-moi)? (?:un|le|les|des|ce|ces) (?:ticket|incident|dossier)s?|(?:quels?|quelles?) (?:ticket|incident|dossier)s?|(?:quel (?:est|etait) le |quel )statut|(?:est-il|a-t-il) (?:ete )?(?:clos|cloture|ferme|resolu)|(?:quand|pourquoi|qui)\b.{0,50}\b(?:clos|clotur\w*|ferm\w*))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Token = new(@"[\p{L}\p{N}]+", RegexOptions.CultureInvariant);
     private static readonly Regex NamedTicket = new(@"\b(ticket|dossier) [\w@#.-]{1,32} (est (?:clos|cloture|ferme|resolu))\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Reopen = new(@"\b(?:ouvrir|rouvrir|reprendre) (?:un |une |le |la |ce |cette )?(?:nouveau |nouvelle )?(?:ticket|dossier|demande)\b", RegexOptions.CultureInvariant);
+    private const string Reopening = @"(?:(?:ouvrir|rouvrir|reprendre) (?:un |une |le |la |ce |cette )?(?:nouveau |nouvelle )?(?:ticket|dossier|demande)"
+        + @"|(?:faire|creer|deposer|soumettre) (?:une nouvelle demande|un nouveau ticket))";
+    private static readonly Regex Reopen = new(@"\b" + Reopening + @"\b", RegexOptions.CultureInvariant);
+    private static readonly Regex ReopenInvitation = new(
+        @"(?:\A|(?<=[.!;\r\n]))[ \t]*si (?:le|votre) probleme (?:persiste|perdure)(?:\s*[,;:]\s*|\s+)"
+        + @"(?:merci (?:de |d )(?:bien vouloir )?|nous vous invitons a |vous pouvez )?" + Reopening
+        + @"(?=[ \t]*(?:[.!;\r\n]|\z))", RegexOptions.CultureInvariant);
     // Only skip a leading GLPI date and short author field with a clear end. A sentence may follow on the same line.
     private const string AuthorWord = @"[\p{L}\[\(][\p{L}\p{N}.'’_@()\[\]-]{0,39}";
     private static readonly Regex SolutionHeader = new(
         @"\Asolution *[·•] *(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4})(?:[ t](?:a )?\d{1,2}:\d{2}(?::\d{2})?)?"
         + @" *[·•] *" + AuthorWord + "(?: " + AuthorWord + @"){0,3} *(?::|[·•]|\r?\n)", RegexOptions.CultureInvariant);
     private static readonly Regex NoReply = new(@"\b(?:sans|aucune?|(?:absence|faute|pas(?: eu| recu)?) de) (?:reponses?|retours?)\b", RegexOptions.CultureInvariant);
+    // The channel used to assist someone and a generic success statement do not
+    // tell us what was done. Recognise whole phrases, never isolated words like
+    // "poste", "main" or "distance" that could occur in a technical instruction.
+    private static readonly Regex Contact = new(
+        @"\b(?:(?:conversation|entretien|echange|appel) telephonique"
+        + @"|(?:prise (?:en|de) main|intervention) a distance(?: sur (?:le|votre|son|ce) poste(?: de travail)?)?)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Outcome = new(
+        @"\b(?:probleme|incident|souci|dysfonctionnement) (?:(?:est|etant|a (?:bien )?ete) )?(?:bien |desormais |maintenant )?(?:resolu|regle)\b",
+        RegexOptions.CultureInvariant);
     // A standalone label can omit the ticket noun. Match the entire label, never a fragment of a technical observation.
     private const string Silence = @"(?:sans|faute de|en l absence de) (?:reponse|retour)(?: du demandeur| de l utilisateur| de votre part)?";
     private const string CaseName = @"(?:(?:le|la|ce|cette|votre) )?(?:ticket|dossier|incident|demande)";
@@ -101,6 +116,16 @@ internal static class RelaisAdministrativeClosure
 
     internal static bool Only(RelaisSolutionRow row) => Only(string.Concat(row.Parts.Select(p => p.Excerpt)));
 
+    // For assessment only. Never change the native body, citation or digest. Do
+    // not remove a conditional technical instruction or a report of a real failure.
+    internal static string WithoutReopenInvitation(string text)
+    {
+        if (!text.Contains("persiste", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("perdure", StringComparison.OrdinalIgnoreCase)) return text;
+        var plain = TicketLibraryResolutionService.RelaisNormalize(text).Replace('’', ' ').Replace('\'', ' ');
+        return ReopenInvitation.Replace(plain, " ");
+    }
+
     private static string Normalize(string text)
     {
         var normalized = Regex.Replace(TicketLibraryResolutionService.RelaisNormalize(text), @"[^\S\r\n]+", " ", RegexOptions.CultureInvariant);
@@ -113,17 +138,23 @@ internal static class RelaisAdministrativeClosure
     {
         var normalized = Normalize(text);
         if (IsShortClosure(normalized)) return true;
-        if (!Closed.IsMatch(normalized) && !WithConsent(normalized)) return false;
+        // A result without a method must not be used as a remedy, but it does not
+        // prove a ticket was closed either. Keep States() specific to closure.
+        if (!Closed.IsMatch(normalized) && !WithConsent(normalized) && !Outcome.IsMatch(normalized)) return false;
         normalized = Regex.Replace(normalized, @"\baujourd['’]hui\b", "aujourdhui", RegexOptions.CultureInvariant);
         foreach (var clause in normalized.Split(['.', '!', '?', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var phrase = Signature.Replace(string.Join(' ', Token.Matches(clause).Select(m => m.Value)), "departement informatique");
             if (Salutation.IsMatch(phrase)) continue;
+            var contact = Contact.IsMatch(phrase);
+            if (contact) phrase = Contact.Replace(phrase, "intervention");
+            var outcome = Outcome.IsMatch(phrase);
+            if (outcome) phrase = Outcome.Replace(phrase, "probleme resolu");
             var consent = Consent.IsMatch(phrase);
             if (consent) phrase = Consent.Replace(phrase, "accord");
             var reopening = Reopen.IsMatch(phrase);
-            var administrative = consent || Closed.IsMatch(phrase) || ShortConsentClosure.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
-                || phrase is "si le probleme perdure" or "si le probleme persiste";
+            var administrative = contact || outcome || consent || Closed.IsMatch(phrase) || ShortConsentClosure.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
+                || phrase is "si le probleme perdure" or "si le probleme persiste" or "si votre probleme perdure" or "si votre probleme persiste";
             var words = (reopening ? Reopen.Replace(phrase, "demande") : phrase).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (!words.All(administrative ? Administrative.Contains : Courtesy.Contains)) return false;
         }

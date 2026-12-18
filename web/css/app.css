@@ -145,6 +145,35 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .breadcrumb-separator { color: var(--faint); }
 .top-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .top-actions .button { min-height: 32px; padding: 6px 10px; }
+.topbar:has(.assistant-trigger:is(:hover, :focus-visible)) { z-index: 4; }
+.top-actions .assistant-trigger {
+  position: relative; flex: none; white-space: nowrap; color: var(--accent);
+  border-color: color-mix(in srgb, currentColor 32%, var(--border)); background: var(--accent-soft);
+}
+.assistant-trigger-mark { display: grid; place-items: center; width: 16px; height: 16px; }
+.assistant-trigger[data-activity=ready] { color: var(--success); background: var(--success-soft); }
+.assistant-trigger[data-activity=review] { color: var(--warning); background: var(--warning-soft); }
+.assistant-trigger [data-relais-activity] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.assistant-trigger:is(:hover, :focus-visible)::after {
+  content: attr(data-hint); position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  z-index: 20; pointer-events: none; padding: 6px 10px; border-radius: 6px; box-shadow: var(--shadow);
+  background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion=normal] .assistant-trigger[data-activity=working] .assistant-trigger-mark {
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: assistant-lookup 1.15s linear infinite;
+  }
+  :root[data-motion=normal] .assistant-trigger[data-activity=working] .icon { display: none; }
+}
+@keyframes assistant-lookup { to { transform: rotate(1turn); } }
+@media (max-width: 950px) {
+  .top-actions .assistant-trigger { padding-inline: 8px; }
+  .assistant-trigger-name { display: none; }
+  .assistant-trigger:is(:hover, :focus-visible)::after { left: auto; right: 0; transform: none; }
+}
 .source-status { font-variant-numeric: tabular-nums; }
 .top-actions .source-status { display: block; max-width: 280px; text-overflow: ellipsis; }
 /* Theme switch of the top bar, same four icons and order as Domenia 2, FILPRO 2 and PESTO 2. */

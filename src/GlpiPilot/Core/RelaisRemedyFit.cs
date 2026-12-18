@@ -19,11 +19,42 @@ internal sealed class RelaisRemedyFit
 
     private readonly string _question;
     private readonly HashSet<string> _targets;
+    // A named error is more discriminating than a product and a broad symptom
+    // such as "impossible de se connecter". Preserve the original spelling for
+    // the native GLPI filter and compare whole words in one ticket at a time.
+    private static readonly Regex Diagnostic = new(
+        @"\b(?:erreurs?|d[ée]fauts?|[ée]checs?)\s*(?:[:=-]\s*)?(?:(?:de\s+(?:(?:la|le)\s+|l['’])?|d['’]|du\s+)(?:non[ -]?)?(?<name>[\p{L}\d]{3,48})|(?:non[ -]?)?(?<name>conformit[ée]|certificats?|compliance|chiffrement|licences?|[a-z]{0,16}\d[a-z\d]{1,23}))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex Compliance = Words(@"(?:non ?)?conform(?:ites?|es?)|(?:non ?)?complian(?:ce|t)");
+    private readonly string _diagnostic;
+    internal string DiagnosticTerm { get; }
     internal RelaisRemedyFit(string question)
     {
         _question = DashboardService.Normalize(question);
         _targets = RelaisMessage.SearchTerms(question).Where(t => t.Subject || t.Code)
             .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        DiagnosticTerm = Diagnostic.Matches(question).Select(m => m.Groups["name"].Value)
+            .FirstOrDefault(name => DashboardService.Normalize(name) is not ("connexion" or "connection" or "acces"
+                or "type" or "code" or "mon" or "son" or "mes" or "ses" or "notre" or "votre" or "leur" or "cette" or "cet"
+                or "lors" or "sur" or "apres" or "pour" or "avec" or "dans" or "depuis" or "service" or "serveur"
+                or "application" or "logiciel" or "fonctionnement" or "demarrage" or "non" or "mise" or "mot" or "prise"
+                or "reseau" or "chargement" or "session" or "client" or "site" or "compte" or "poste")) ?? "";
+        _diagnostic = DashboardService.Normalize(DiagnosticTerm);
+    }
+
+    internal bool MatchesDiagnostic(params string?[] fields)
+    {
+        if (_diagnostic.Length == 0) return true;
+        var compliance = Compliance.IsMatch(_diagnostic);
+        foreach (var field in fields)
+        {
+            if (string.IsNullOrWhiteSpace(field)) continue;
+            var value = DashboardService.Normalize(field);
+            if (compliance ? Compliance.IsMatch(value) : value.Split(' ').Any(word => word == _diagnostic ||
+                _diagnostic.Length >= 5 && _diagnostic.All(char.IsLetter) && (word == _diagnostic + "s" || _diagnostic == word + "s")))
+                return true;
+        }
+        return false;
     }
 
     // Unknown or abbreviated actions are left to normal attribution. A distinct

@@ -28,6 +28,7 @@ public sealed partial class PilotApplication
         // Bound to the current execution only. Never infer a topic from another saved conversation.
         internal string FollowUpIncident { get; set; } = "";
         internal bool AlternativeRequested { get; set; }
+        internal bool PreparedIncident { get; set; }
         internal bool QuestionEmbedded { get; set; }
         internal bool KbzaConfirmed { get; set; }
         internal RelaisMeaningRun Meaning { get; } = new();

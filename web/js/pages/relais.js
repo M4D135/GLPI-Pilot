@@ -101,9 +101,18 @@ function resetContext({ keepHistory = false } = {}) {
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   proofReturn = null; chat.scope.abort(); chat.scope = new AbortController();
 }
-function activity(text = '') {
+function activity(state = 'idle') {
   const label = document.querySelector('[data-relais-activity]');
-  if (label) { label.textContent = text ? ' · ' + text : ''; label.hidden = !text; }
+  const trigger = label?.closest('.assistant-trigger');
+  if (!trigger || trigger.dataset.activity === state) return;
+  const [text, symbol] = {
+    idle: ['', 'spark'], working: ['Recherche en cours', 'clock'],
+    ready: ['Réponse prête', 'check'], review: ['À vérifier', 'bell']
+  }[state];
+  trigger.dataset.activity = state;
+  trigger.dataset.hint = text ? 'Assistant · ' + text : 'Ouvrir l’assistant';
+  trigger.querySelector('.assistant-trigger-mark').replaceChildren(icon(symbol));
+  label.textContent = text;
 }
 function stopPending(reason) {
   if (!chat.pending) return;
@@ -194,14 +203,16 @@ function freshLiveContext() {
 
 function draftEditor(draft, conversationId) {
   return ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId,
-    draft, hold: busy => { chat.sending = busy; env.page?.paint(); } });
+    draft, canCopy: !env.user, hold: busy => { chat.sending = busy; env.page?.paint(); } });
 }
 // An explicit request for a new ticket opens local fields, never an action on an existing GLPI ticket.
 function openRequest(incident = chat.incident) {
   if (env.user || chat.source !== 'live' || chat.pending || chat.sending || !env.page?.ready()) return false;
-  const conversation = chat.liveId;
+  // A slow CPU turn may outlive the host conversation. Keep only the fixed
+  // labels from the selected incident, never an expired ID or a changed scope.
+  const changed = chat.liveId && chat.liveRevision !== env.state.session?.revision;
   freshLiveContext();
-  if (conversation !== chat.liveId) incident = null;
+  if (changed) incident = null;
   invalidatePreview();
   if (!chat.draft?.editing) {
     retireDraft();
@@ -232,11 +243,11 @@ function send(question, options = {}) {
   if (!env.user && !options.continuing && (options.only || options.withoutMemory || options.omitMemory || chat.isolated)) {
     resetContext(); chat.isolated = !!(options.only || options.withoutMemory || options.omitMemory);
   }
-  if (chat.source === 'live') freshLiveContext();
-  if (!env.user && chat.source === 'live') {
-    if (/^(?:merci de |peux-tu |pouvez-vous )?cr[ée]e[rz]? (?:une (?:nouvelle )?demande|un (?:nouveau )?(?:ticket|incident))\s*[.!?]?$/i.test(text.replace(/\s+/g, ' ')))
-      return openRequest();
-    chat.incident = incidentDraft(text, chat.incident);
+  if (chat.source === 'live') {
+    const creation = /^(?:merci de |peux-tu |pouvez-vous )?cr[ée]e[rz]? (?:une (?:nouvelle )?demande|un (?:nouveau )?(?:ticket|incident))(?:\s*:\s*(.+))?\s*[.!?]?$/i.exec(text.replace(/\s+/g, ' '));
+    if (!env.user && creation) return openRequest(creation[1] ? incidentDraft(creation[1]) : chat.incident);
+    freshLiveContext();
+    if (!creation || creation[1]) chat.incident = incidentDraft(creation?.[1] || text, chat.incident);
   }
   invalidatePreview(); retireDraft();
   const reply = assistantMessage();
@@ -346,28 +357,32 @@ async function run(request, reply) {
   if (estimate) technical.append(el('small', { class: 'assistant-estimate', text: estimate }));
   chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, coverage, background, recall, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
-  activity('Recherche en cours');
+  activity('working');
   function draftingFailed(result) {
     if (!result?.draftIssue) return false;
     reply.node.classList.add('is-error');
     const receipt = liveReceipt(result);
-    const cards = [];
-    if (!env.user && request.source === 'live' && result.readingsVerified && result.conversationId) {
+    const leads = [];
+    if (!env.user && request.source === 'live' && result.readingsVerified === true && result.conversationId &&
+        chat.pending?.scope === questionScope(env.state.session)) {
       const seen = new Set();
       for (const source of result.sources || []) {
         if (!source.ticketId || seen.has(source.ticketId) || !isRemedy(source) || !source.text || source.document || source.conversation) continue;
         const point = result.points?.find(p => !p.sheet && !p.document && !p.conversation && p.sourceKey === source.key);
         if (result.points?.length && !point) continue;
         seen.add(source.ticketId);
-        cards.push(liveCard(source, cards.length + 1, result.conversationId, result.observedAt, point?.quote, true));
+        leads.push({ source, quote: point?.quote });
       }
     }
+    const excerpts = leads.length ? unconfirmedLeads(leads, ({ source, quote }, number) =>
+      liveCard(source, number, result.conversationId, result.observedAt, quote, true)) : null;
     reply.bubble.replaceChildren(...componentNodes(),
-      el('strong', { text: cards.length ? 'Extraits disponibles sans synthèse validée' : 'Rédaction indisponible' }),
+      el('strong', { text: leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
-      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) }]),
+      suggestions([{ label: 'Réessayer avec OpenCode', run: () => retry(request, reply) },
+        ...(!env.user && request.source === 'live' && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
       ...(receipt ? [receipt] : []),
-      ...(cards.length ? [el('p', { text: 'Comparez les symptômes avec ceux de ces tickets avant de reprendre une intervention.' }), sourcesBlock(cards)] : []));
+      ...(excerpts ? [excerpts] : []));
     return true;
   }
   function modelLabel(result) {
@@ -483,7 +498,7 @@ async function run(request, reply) {
     viewer?.finish(signal.aborted ? 'Interrompu' : reply.node.classList.contains('is-error') ? 'Rédaction interrompue' : 'Terminé');
     if (chat.pending?.controller === controller) {
       chat.pending = null;
-      activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'À vérifier' : 'Réponse prête') : '');
+      activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'review' : 'ready') : 'idle');
     }
     // A background reply must never leave a newly prepared write ready for a later click.
     if (!env.page) { invalidatePreview(); chat.draft?.pause?.(); }
@@ -508,9 +523,10 @@ async function offerVerifiedExtracts(reply, requestId, scope) {
       if (!current()) { actions.remove(); return; }
       const result = await recover({ confirmed: true });
       if (!current()) return;
-      const excerpts = (result.sources || []).map(s => el('article', { class: 'assistant-source', tabIndex: -1 },
-        el('strong', { text: s.label }), passage(s.text)));
-      actions.replaceWith(excerpts.length ? sourcesBlock(excerpts) : el('p', { text: 'Aucun extrait encore vérifiable dans cette session.' }));
+      const leads = (result.sources || []).filter(s => s.ticketId && s.text && !s.administrativeClosure).map(source => ({ source }));
+      actions.replaceWith(leads.length ? unconfirmedLeads(leads, ({ source }) =>
+        el('article', { class: 'assistant-source', tabIndex: -1 }, el('strong', { text: source.label }), passage(source.text))) :
+        el('p', { text: 'Aucun extrait encore vérifiable dans cette session.' }));
     }), control('Écarter les extraits', async () => { actions.remove(); await recover({ discard: true }); }));
     reply.bubble.append(actions);
   } catch { /* No content is retained by the UI if the host cannot verify the request. */ }
@@ -585,6 +601,40 @@ function refChip(number, card) {
   return el('button', { type: 'button', class: 'assistant-ref', text: String(number), title: ['Voir la source ' + number, origin].filter(Boolean).join(' · '),
     'aria-description': origin,
     'aria-label': 'Source ' + number, onClick: () => reveal(card) });
+}
+// A verified read does not prove that the intervention fits the current issue.
+// Neither the subject nor the author's name belongs in a collapsed summary.
+function unconfirmedLeads(leads, render) {
+  const scope = questionScope(env.state.session);
+  const title = plural(leads.length, 'piste GLPI à vérifier', 'pistes GLPI à vérifier');
+  const events = { Suivi: 'Suivi', Tâche: 'Tâche', Solution: 'Rubrique Solution' };
+  const group = el('section', { class: 'assistant-leads', 'aria-label': title },
+    el('h4', { text: title }), el('p', { class: 'assistant-meta', text: 'Aucune solution validée pour cette demande. Les extraits d’origine peuvent contenir des données personnelles.' }));
+  for (const [index, lead] of leads.entries()) {
+    const { ticketId, context } = lead.source;
+    const ticket = /^\d+$/.test(ticketId) ? 'Ticket #' + ticketId : 'Extrait ' + (index + 1);
+    const label = [ticket, Object.hasOwn(events, context?.event) ? events[context.event] : '', context?.private ? 'Privé' : ''].filter(Boolean).join(' · ');
+    const toggle = el('span', { text: 'Lire l’extrait' });
+    const row = el('details', {}, el('summary', {}, el('strong', { text: label }), toggle));
+    let card = null;
+    row.addEventListener('toggle', () => {
+      if (!row.open) {
+        // Keep the user's choice of expanded passages on the detached card.
+        card?.remove();
+        toggle.textContent = 'Lire l’extrait';
+        return;
+      }
+      if (env.user || !chat.thread.contains(row) || questionScope(env.state.session) !== scope) {
+        row.open = false;
+        return;
+      }
+      card ??= render(lead, index + 1);
+      row.append(card);
+      toggle.textContent = 'Replier l’extrait';
+    });
+    group.append(row);
+  }
+  return group;
 }
 function sourcesBlock(cards) {
   const block = el('section', { class: 'assistant-sources-block', 'aria-label': 'Sources' },
@@ -737,19 +787,22 @@ function memoryRow(result, answer, request, points = null) {
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {
-  return env.user ? [{ label: 'Poursuivre le dépannage', run: () => send('Ça ne marche toujours pas') }, userCreate]
+  return env.user ? [{ label: 'Poursuivre le dépannage', run: () => send('Ça ne marche toujours pas') }, createRequestAction()]
     : [{ label: 'Chercher une autre piste', run: () => send('Ça n’a pas suffi.') }];
 }
-const userCreate = { label: 'Créer une demande', run: () => send('Créer une demande') };
+function createRequestAction() {
+  const incident = chat.incident, scope = chat.scope, conversation = chat.liveId, access = questionScope(env.state.session);
+  return { label: 'Créer une demande', run: () => {
+    if (scope.signal.aborted || access !== questionScope(env.state.session) || conversation !== chat.liveId || (env.user && incident !== chat.incident)) {
+      env.page?.hint('Le contexte a changé. Demandez un nouveau brouillon dans le fil actuel.'); return;
+    }
+    if (env.user) send('Créer une demande');
+    else openRequest(incident);
+  } };
+}
 function elsewhere(request) {
   const next = [];
-  if (chat.source === 'live') {
-    const incident = chat.incident, scope = chat.scope, conversation = chat.liveId;
-    next.push(env.user ? userCreate : { label: userCreate.label, run: () => {
-      if (scope.signal.aborted || conversation !== chat.liveId) { env.page?.hint('Le contexte a changé. Demandez un nouveau brouillon dans le fil actuel.'); return; }
-      openRequest(incident);
-    } });
-  }
+  if (chat.source === 'live') next.push(createRequestAction());
   if (chat.source === 'live' && !env.user && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
     switchSource('cache'); send(request.text, { display: request.display });
   } });
@@ -838,7 +891,8 @@ function proofKind(source, draftFailed = false) {
     : !valid ? 'Piste à vérifier'
     : event === 'Suivi' || event === 'Tâche' ? 'Résolution dans l’historique'
     : 'Solution documentée';
-  const origin = !closure && event && event !== 'Liste' && !(valid && event === 'Solution') ? event + ' · ' : '';
+  const origin = !closure && event && event !== 'Liste' && !(valid && event === 'Solution') ?
+    (event === 'Solution' ? 'Rubrique Solution' : event) + ' · ' : '';
   const tag = badge(origin + label, valid ? 'success' : closure || draftFailed ? 'warning' : '');
   tag.classList.add('assistant-proof-kind');
   return tag;
@@ -933,7 +987,7 @@ function liveReceipt(answer) {
   if (x.unrelatedRemedies > 0) coverage.push(plural(x.unrelatedRemedies, 'résolution écartée faute de lien avec le problème', 'résolutions écartées faute de lien avec le problème'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
   if (x.readCalls > x.read) coverage.push(plural(x.readCalls, 'lecture', 'lectures') + ' sur ' + plural(x.read, 'ticket distinct', 'tickets distincts'));
-  const detail = [activity, passages, textMatches, consulted || compared || textual || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'ticket cité avec résolution', 'tickets cités avec résolution')) : '',
+  const detail = [activity, passages, textMatches, !answer.draftIssue && (consulted || compared || textual || solutions || sheets) ? plural(solutions, 'ticket cité avec résolution', 'tickets cités avec résolution') : '',
     sheets && !answer.draftIssue ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : '',
     x.incomplete || answer.searchIncomplete ? 'Recherche partielle' : more ? 'Autres pages disponibles' : ''].filter(Boolean);
   const info = [x.lookups ? plural(x.lookups, 'vérification par numéro', 'vérifications par numéro') : '',
@@ -998,7 +1052,8 @@ function liveReply(answer, action, request, reply) {
     if (cards.length) parts.push(sourcesBlock(cards));
     if (answer.ticketDraft) {
       // While GLPI creates the ticket the conversation is neither reset nor continued: its receipt must reach the thread.
-      chat.draft = draftEditor(answer.ticketDraft, conversation);
+      // The server can offer a draft, but never copy raw request or ticket text into its fields.
+      chat.draft = draftEditor(chat.incident || incidentDraft(''), conversation);
       parts.push(el('div', { class: 'assistant-action' }, chat.draft.element));
     }
     if (!env.user) parts.push(trace(answer.steps, stopNote(answer) || LIVE_STOPS[answer.stopReason] || '', answer.observedAt));
@@ -1102,7 +1157,7 @@ function liveCard(source, number, conversation, observedAt, quote, draftFailed =
       el('strong', { text: ['Résultat confirmé dans ce ticket', result.event, result.date].filter(Boolean).join(' · ') }), passage(result.text, '')));
   }
   if (source.ticketId && context?.problem && !source.text?.includes(context.problem)) {
-    card.append(el('details', { class: 'assistant-report', open: draftFailed },
+    card.append(el('details', { class: 'assistant-report' },
       el('summary', { text: 'Constat de la fiche' }), passage(context.problem)));
   }
   const attempts = [...new Set(context?.attempts || [])].filter(text => text &&
@@ -1540,13 +1595,7 @@ export async function renderRelais(ctx) {
       : live ? ['Interroger GLPI en direct', 'Rechercher des tickets, lire une fiche, retrouver une solution ou préparer une modification. Chaque réponse cite ses sources ; aucune modification ne part sans confirmation.']
         : hasDocuments() ? ['Interroger vos connaissances', 'L’assistant cherche dans les documents activés et les tickets conservés. Chaque citation ouvre le passage exact de sa source.']
           : ['Poser une question', 'Comme à un collègue : l’assistant cherche dans les tickets résolus de ce poste, explique ce qui a réglé le problème et montre d’où vient chaque phrase.'];
-    const examples = user ? ['Mon imprimante n’imprime plus', 'Impossible de me connecter au VPN', 'Créer une demande']
-      : live ? ['Quels tickets sont encore ouverts ?', 'Comment a été résolue une coupure VPN ?', 'Quels modules GLPI sont disponibles ?']
-        : hasDocuments() && !chat.installation ? ['Que disent les documents sur la connexion VPN ?', 'Retrouve la procédure de dépannage', 'Quelle est la procédure de sauvegarde ?']
-          : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
     intro.replaceChildren(...[el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
-      available ? el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Exemples de questions' },
-        ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null,
       offered ? el('p', { class: 'assistant-empty-note' }, 'Le modèle a besoin de BGE. Pour l’utiliser, ', el('button', { type: 'button', class: 'assistant-link',
         text: 'ajoutez la recherche par le sens (' + formatNumber(meaning.downloadBytes / 1e9, { maximumFractionDigits: 1 }) + ' Go)',
         onClick: () => env.navigate?.('settings', { section: 'assistant', setting: 'assistant-meaning' }) }), '.') : null].filter(Boolean));
@@ -1633,7 +1682,7 @@ export async function renderRelais(ctx) {
   }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  activity(chat.pending ? "Recherche en cours" : "");
+  activity(chat.pending ? 'working' : 'idle');
   env.page = { ready, paint, settle, follow, fill, prepare(text, mode, item) {
     clearOmission();
     if (oneShot && mode === 'omit') {

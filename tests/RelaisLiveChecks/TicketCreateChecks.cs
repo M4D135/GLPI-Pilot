@@ -52,8 +52,23 @@ internal static class TicketCreateChecks
         {
             string operation=mode=="update"?"update":"add", id=mode=="existing"?"42":"0";
             string action=mode=="alien"?"https://outside.invalid/front/ticket.form.php":simple?"tracking.injector.php":"ticket.form.php";
-            string mandatory=mode=="mandatory"?"<label>Service<select name='service' required><option value=''></option></select></label>":"";
+            string mandatory=mode=="mandatory"?"<label>Valeur confidentielle fictive<select name='custom' required><option value=''></option></select></label>":"";
+            if(mode=="category") mandatory="<select name='itilcategories_id' required><option value='0'>---</option></select>";
+            if(mode=="duplicate") mandatory="<input type='hidden' name='content' value='contenu fictif'>";
             if(mode=="promoted") mandatory="<input type='hidden' name='_promoted_fup_id' value='781'>";
+            if(mode=="fromTask") mandatory="<input type='hidden' name='_promoted_task_id' value='781'>";
+            if(mode=="login") return "<form><input type='password'></form>";
+            if(mode=="native") return Header()+"""
+              <form action="ticket.php"><input type="text" name="name"></form>
+              <form id="itil-form" class="new-itil-object" style="display:contents" method="POST" action="ticket.form.php" enctype="multipart/form-data">
+                <input type="hidden" name="_glpi_csrf_token" value="fixture-only">
+                <input type="text" name="name"><textarea name="content"></textarea>
+                <input type="file" name="_filename[]" multiple>
+                <input type="email" multiple name="notification">
+                <select multiple name="options[]"><option selected value="1">Exemple</option></select>
+              </form>
+              <button type="submit" name="add" form="itil-form">Ajouter</button>
+              """;
             string actors="<select multiple data-actor-type='requester'><option selected data-text='Atelier local' value='User_23'>Atelier local</option></select>";
             string encoding=simple ? "multipart/form-data" : "application/x-www-form-urlencoded";
             string csrf=mode=="csrf"?"":"<input type='hidden' name='_glpi_csrf_token' value='fixture-only'>";
@@ -125,8 +140,23 @@ internal static class TicketCreateChecks
         await Reject(()=>Confirm(changed),"valeur du formulaire modifiée depuis l’aperçu");
         await Reject(()=>Prepare("foreign-session"),"périmètre étranger à la conversation");
         Assert(posts==1,"aucun envoi après refus de droit, de cible ou de valeur");
-        foreach(string variant in new[]{"existing","update","csrf","alien","mandatory","promoted"})
-        { mode=variant; await Reject(()=>Prepare(),"formulaire refusé "+variant); }
+        mode="native";
+        var native=await Prepare();
+        await app.CancelNewTicketAsync(native.Token,default);
+        Assert(posts==1&&context.Pages.Count==1,"aperçu sans envoi du formulaire natif avec pièces jointes multiples vides et bouton associé");
+        foreach(var (variant,reason) in new[]{("existing","ticket existant"),("update","modification"),("csrf","protection"),("alien","destination"),
+            ("mandatory","obligatoire"),("category","catégorie"),("promoted","relation"),("fromTask","relation"),("duplicate","Plusieurs"),
+            ("login","Reconnectez-vous"),("revoked","droit")})
+        {
+            mode=variant;
+            try { await Prepare(); throw new Exception("Le formulaire aurait dû être refusé "+variant); }
+            catch(InvalidOperationException ex)
+            {
+                Assert(ex.Message.Contains(reason,StringComparison.OrdinalIgnoreCase)&&!ex.Message.Contains("confidentielle")
+                    &&!ex.Message.Contains("fixture-only")&&!ex.Message.Contains(".invalid")&&posts==1&&context.Pages.Count==1,
+                    "refus motivé sans donnée du formulaire ni envoi "+variant);
+            }
+        }
         mode="";simple=true;var help=await Prepare();var simpleResult=await Confirm(help);
         Assert(help.FormUrl.EndsWith("helpdesk.public.php?create_ticket=1")&&simpleResult.State=="created"&&posts==2,"formulaire simplifié et injection GLPI authentifiée");
         Assert(posted[1].Contains("name=\"add\"")&&posted[1].Contains(title)&&posted[1].Contains("name=\"_glpi_csrf_token\""),

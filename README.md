@@ -8,11 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 5.9.18 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.18)**
+**[Télécharger GLPI-Pilot 5.9.19 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.19)**
 
-Vous utilisez déjà une version de la 5.9.11 à la 5.9.17 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.18/GLPI-Pilot_5.9.11-vers-5.9.18_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous utilisez déjà une version de la 5.9.11 à la 5.9.18 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.19/GLPI-Pilot_5.9.11-vers-5.9.19_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
 
-[Retrouver une intervention et contrôler ses sources](docs/RELEASE-5.9.18.md) · [Suivre les débits et élargir une recherche](docs/RELEASE-5.9.17.md) · [Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
+[Dépanner une erreur précise et préparer un ticket](docs/RELEASE-5.9.19.md) · [Retrouver une intervention et contrôler ses sources](docs/RELEASE-5.9.18.md) · [Suivre les débits et élargir une recherche](docs/RELEASE-5.9.17.md) · [Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
 
 ### Première installation
 

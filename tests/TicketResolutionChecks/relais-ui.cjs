@@ -62,9 +62,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await previous.dispose(); await settled();
       return replies.nth((await replies.count()) - 1);
     }
+    async function noStarterQuestions() {
+      assert.equal(await page.locator('.assistant-empty .assistant-suggestions, .assistant-empty .assistant-chip, [aria-label="Exemples de questions"]').count(), 0);
+    }
     async function freshConversation() {
       await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation' }).click();
       assert.equal(await page.locator('.assistant-items > *').count(), 0);
+      await noStarterQuestions();
     }
 
     // ----- A page of the main navigation, not a window -----
@@ -88,7 +92,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const vagueThread = { subject: '', question: 'problème de vpn', answer: 'Lequel est concerné ?', cited: [], said: [] };
     await page.evaluate(([ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]) => {
       const at = '2026-03-02T09:30:00Z';
-      const source = (key, id, title, excerpt) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at,
+      const source = (key, id, title, excerpt) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', verifiedSolution: true, readAt: at, solvedAt: at,
         chunkKey: key + '-1', contentHash: 'h-' + key, excerpt, group: 0 });
       const steps = [{ label: 'Recherche plein texte dans les tickets résolus ou clos : 4 tickets candidats.' }, { label: 'Lecture complète de 4 tickets.' }];
       const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.', thread: printerThread,
@@ -185,6 +189,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       };
     }, [ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]);
     await page.evaluate(() => H.mount(H.offline));
+    await noStarterQuestions();
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
     assert.deepEqual(await last('relais.warm'), { useModel: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
     // Conversation and memory remain available locally without tickets or a GLPI session.
@@ -202,11 +207,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-state').innerText(), 'Fiches de portail-a.exemple.test');
     assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Qwen fictif');
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
-    assert.deepEqual(await page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').allTextContents(),
-      ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré']);
+    await noStarterQuestions();
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'assistant-input');
     // A refresh of the header keeps the source chosen on the page, even before the first question, and leaves the focus
-    // on the control that had it: the gate and the examples are not rebuilt when nothing they say changed.
+    // on the control that had it, both on the gate and on the empty conversation.
     async function refreshKeepsFocus(event, control, mark) {
       await control.focus(); await control.evaluate((node, value) => { node.dataset.mark = value; }, mark);
       const reads = (await ops('library.relais.status')).length;
@@ -220,7 +224,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await switcher.getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
     await switcher.getByRole('button', { name: 'Hors connexion' }).click();
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
-    await refreshKeepsFocus('library.changed', page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').first(), 'intro');
+    await refreshKeepsFocus('library.changed', input, 'intro');
+    await noStarterQuestions();
     // A question over the limit is refused aloud; typing again brings the keyboard hint back, which no other key rewrites.
     const hintLine = page.locator('#assistant-hint');
     assert.equal(await hintLine.getAttribute('aria-live'), 'polite');
@@ -257,10 +262,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.getByRole('heading', { name: 'Sources · 2' }).count(), 1);
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1 · ticket 7', 'Source 2 · ticket 9']);
     assert.equal(await cards.first().locator('.assistant-source-title').innerText(), '#7 · <b>Imprimante</b> bloquée');
-    assert.equal(await cards.first().locator('.assistant-meta').innerText(), '2 mars 2026 · Fiches conservées · Solution');
-    assert.equal(await cards.last().locator('.assistant-meta').innerText(), 'Fiches conservées · Solution');
+    assert.deepEqual(await cards.first().locator('.assistant-meta > span').allTextContents(), ['Solution documentée', 'Fiche conservée · 2 mars 2026']);
+    assert.deepEqual(await cards.last().locator('.assistant-meta > span').allTextContents(), ['Solution documentée', 'Fiche conservée']);
     assert.equal(await cards.first().locator('mark').innerText(), 'galet bleu remplacé puis test d’impression réussi');
-    assert.equal(await cards.first().locator('.assistant-source-also').innerText(), 'Même solution : #8');
+    assert.equal(await cards.first().locator('.assistant-source-also').innerText(), 'Même solution · #8');
     await points.nth(1).getByRole('button', { name: 'Source 2' }).click();
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2 · ticket 9');
     await cards.first().getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
@@ -442,13 +447,16 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
     // The close tickets that the model did not keep come below, for the person to read.
     assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'TICKETS PROCHES, NON RETENUS · 1');
-    assert.deepEqual(await reply.getByRole('region', { name: 'Tickets proches, non retenus' }).locator('li').allTextContents(), ['#10 · Webcam <b>noire</b>2 mars 2026']);
+    assert.deepEqual(await reply.getByRole('region', { name: 'Tickets proches, non retenus' }).locator('li button').allTextContents(), ['#10 · Webcam <b>noire</b>']);
+    assert.equal(await reply.locator('.assistant-similar-date').innerText(), '2 mars 2026');
     await reply.getByRole('button', { name: '#10 · Webcam <b>noire</b>' }).click();
     await page.getByRole('dialog', { name: 'Ticket conservé' }).getByText('Fiche synthétique absente.').waitFor();
     assert.deepEqual(await last('library.ticket'), { key: 'k10' });
     await page.keyboard.press('Escape');
     reply = await ask('webcam bloquée');
     const nearby = reply.getByRole('region', { name: 'Tickets proches, non retenus' });
+    assert.equal(await nearby.locator('.assistant-passage').isVisible(), false);
+    await nearby.locator('summary').click();
     await nearby.getByText('Description du ticket', { exact: true }).waitFor();
     assert.equal(await nearby.locator('.assistant-passage').innerText(), 'La webcam reste <i>figée</i>.');
     assert.equal(await nearby.locator('i').count(), 0);
@@ -1065,6 +1073,16 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Lecture native de la liste' });
           if (args.question === 'attente') return H.hold(signal);
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
+          if (args.question === 'Synthèse refusée' || args.question === 'Périmètre non vérifié' || args.question.startsWith('Problème de VPN')) {
+            const excerpt = (key, ticketId, event, extra = {}) => ({ key, ticketId, label: 'Sujet nominatif ' + ticketId,
+              verifiedSolution: true, text: 'Intervention ' + ticketId + ' · contact@exemple.test',
+              context: { event, author: 'Auteur fictif', problem: 'Constat confidentiel' }, ...extra });
+            return { conversationId: 'refus', draftIssue: 'Synthèse impossible à vérifier.', readingsVerified: args.question === 'Synthèse refusée',
+              consultation: { searches: 1, read: 4, closedRead: 4, activeRead: 0, contentCompared: 220, contentCandidates: 6, contentTextCandidates: 4, contentOverlap: 3 },
+              sources: [excerpt('S1', '45', 'Suivi'), excerpt('S2', '45', 'Tâche'), excerpt('S3', '46', 'Tâche'),
+                excerpt('S4', '47', 'Solution', { administrativeClosure: true }), excerpt('S5', '48', 'Solution', { verifiedSolution: false })],
+              points: ['S1', 'S2', 'S3', 'S4', 'S5'].map(sourceKey => ({ sourceKey })) };
+          }
           if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
           if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
           if (args.question === 'explique le DNS') return args.search ? talk('salutation', 'Recherche faite.', 'Recherche demandée')
@@ -1088,6 +1106,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
               { key: 'S2', label: 'Recherche GLPI · tickets ouverts', text: '2 tickets ouverts.' },
               ...[43, 44, 45, 46].map(id => ({ key: 'S' + (id - 40), label: 'Ticket #' + id, text: 'Ticket fictif ' + id + '.', ticketId: String(id) }))] };
         }
+        if (op === 'relais.ticket.create.prepare') {
+          if (!H.formReady) throw new Error('Aucun formulaire natif de création utilisable.');
+          return { token: 'preview-1', title: args.title, description: args.description, fields: [], expiresAt: new Date(Date.now() + 60000).toISOString() };
+        }
+        if (op === 'relais.ticket.create.cancel') return { cancelled: true };
+        if (op === 'app.copy') return { copied: true };
         if (op === 'workplace.actions.confirm') return { state: 'verified', message: 'Clôture vérifiée par GLPI.' };
         if (op === 'workplace.actions.invalidate' || op === 'relais.agent.open' || op === 'workplace.ticket.browser') return {};
         throw new Error('Opération inattendue : ' + op);
@@ -1103,8 +1127,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI ouverte');
     assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Rédaction désactivée');
     await page.getByRole('heading', { name: 'Interroger GLPI en direct' }).waitFor();
+    await noStarterQuestions();
     // A model without the search by meaning: one quiet line of the empty page offers it, and leads to its settings.
-    await page.getByText('Pour retrouver aussi les tickets écrits avec d’autres mots, ajoutez la recherche par le sens (0,4 Go).', { exact: true }).waitFor();
+    await page.getByText('Le modèle a besoin de BGE. Pour l’utiliser, ajoutez la recherche par le sens (0,4 Go).', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'ajoutez la recherche par le sens (0,4 Go)' }).click();
     assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'settings', params: { section: 'assistant', setting: 'assistant-meaning' } });
     await input.fill('Tickets ouverts'); await input.press('Enter');
@@ -1121,10 +1146,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.getByRole('heading', { name: 'Sources · 6' }).count(), 1);
     assert.deepEqual(await live.evaluateAll(nodes => nodes.map(node => node.hidden)), [false, false, false, false, true, true]);
     assert.equal(await live.first().locator('.assistant-source-title').innerText(), 'Ticket #42');
-    assert.equal(await live.first().getByText('Solution vérifiée', { exact: true }).count(), 1);
+    assert.equal(await live.first().getByText('Solution documentée', { exact: true }).count(), 1);
     assert.equal(await live.first().locator('mark').innerText(), 'Galet remplacé, impression vérifiée');
     assert.match(await live.first().locator('.assistant-passage').innerText(), /^<img src=x onerror=alert\(1\)> Galet/);
-    assert.match(await live.first().locator('.assistant-meta').innerText(), /^Solution vérifiée\s*GLPI en direct · /);
+    assert.match(await live.first().locator('.assistant-meta').innerText(), /^Solution documentée\s*GLPI en direct · /);
     await reply.getByRole('button', { name: 'Afficher les 2 autres sources' }).click();
     assert.deepEqual(await live.evaluateAll(nodes => nodes.map(node => node.hidden)), [false, false, false, false, false, false]);
     // The button is gone: the keyboard goes on with the first source it revealed.
@@ -1133,7 +1158,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2');
     await live.first().getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
     await page.waitForFunction(() => H.calls('relais.agent.open').length === 1);
-    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1' });
+    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1', passage: 'Galet remplacé, impression vérifiée' });
     assert.equal(await live.nth(1).getByRole('button', { name: 'Ouvrir dans GLPI' }).count(), 1);
     assert.equal(await reply.locator('.assistant-note').count(), 0);
     await reply.locator('details.assistant-trace summary').click();
@@ -1210,12 +1235,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await reply.locator('article.assistant-source').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1', 'Source 2 · fiche intégrée']);
     const writtenCard = reply.locator('article.assistant-source').first();
     assert.equal(await writtenCard.locator('mark').innerText(), 'Galet <b>usé</b> remplacé, impression vérifiée');
-    assert.match(await writtenCard.locator('.assistant-meta').innerText(), /^Solution vérifiée\s*GLPI en direct · /);
+    assert.match(await writtenCard.locator('.assistant-meta').innerText(), /^Solution documentée\s*GLPI en direct · /);
     await reply.locator('.assistant-written').getByRole('button', { name: 'Source 2' }).click();
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2 · fiche intégrée');
     await writtenCard.getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
     await page.waitForFunction(() => H.calls('relais.agent.open').length === 2);
-    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1' });
+    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1', passage: 'Galet <b>usé</b> remplacé, impression vérifiée' });
     await reply.locator('details.assistant-trace summary').click();
     assert.equal(await reply.locator('details.assistant-trace li').count(), 2);
     await reply.getByText(/^Observé dans GLPI le /).waitFor();
@@ -1233,6 +1258,64 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByRole('button', { name: '#77 · Traceur muet' }).click();
     await page.waitForFunction(() => H.calls('relais.agent.open').length === 3);
     assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S7' });
+    // A failed synthesis authorizes neither a solution badge nor disclosure of raw ticket data.
+    reply = await ask('Périmètre non vérifié');
+    assert.equal(await reply.locator('.assistant-leads, .assistant-source').count(), 0);
+    assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|extraits à vérifier/);
+    reply = await ask('Synthèse refusée');
+    const leads = reply.locator('.assistant-leads');
+    const leadRows = leads.locator(':scope > details');
+    assert.equal(await leadRows.count(), 2);
+    assert.deepEqual(await leads.locator('summary strong').allTextContents(), ['Ticket #45 · Suivi', 'Ticket #46 · Tâche']);
+    assert.equal(await reply.locator('.assistant-source').count(), 0);
+    assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|Constat confidentiel|Solution documentée/);
+    assert.match(await reply.locator('.assistant-receipt').textContent(), /4 tickets proposés par mots, dont 3 également proposés par BGE/);
+    const firstLead = leadRows.first(), firstToggle = firstLead.locator(':scope > summary');
+    await firstToggle.press('Enter');
+    await firstLead.locator('.assistant-source').waitFor();
+    assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), false);
+    assert.match(await firstLead.locator('.assistant-passage').first().innerText(), /Intervention 45/);
+    assert.equal(await firstLead.getByRole('button', { name: 'Ouvrir dans GLPI' }).count(), 1);
+    await firstLead.locator('.assistant-report summary').click();
+    await leadRows.last().locator(':scope > summary').click();
+    await leadRows.last().locator('.assistant-source').waitFor();
+    assert.equal(await firstLead.locator('.assistant-report').evaluate(node => node.open), true);
+    await firstToggle.press('Enter');
+    await firstLead.locator('.assistant-source').waitFor({ state: 'detached' });
+    assert.doesNotMatch(await firstLead.textContent(), /contact@exemple\.test/);
+    await firstToggle.press('Space');
+    await firstLead.getByText('Constat confidentiel', { exact: true }).waitFor();
+    await freshConversation();
+    // A report of a failed connection must never turn into a dropped connection or leak free text.
+    reply = await ask('Problème de VPN, impossible de se connecter, erreur de conformité. Test Nomfictif, agent@example.test, #123456.');
+    await reply.getByRole('button', { name: 'Créer une demande', exact: true }).click();
+    const formTitle = page.getByLabel('Titre du ticket', { exact: true }), formBody = page.getByLabel('Description du ticket', { exact: true });
+    assert.equal(await formTitle.inputValue(), 'VPN · Connexion impossible · Erreur de conformité');
+    assert.match(await formBody.inputValue(), /erreur de conformité/i);
+    assert.doesNotMatch(await formBody.inputValue(), /coupure|Nomfictif|123456|@|Sujet nominatif/i);
+    const prepareTicket = page.getByRole('button', { name: 'Préparer l’aperçu GLPI' });
+    await formTitle.fill('VPN fictif');
+    await prepareTicket.click();
+    await page.getByText('Aucun formulaire natif de création utilisable.').waitFor();
+    assert.equal(await formTitle.inputValue(), 'VPN fictif');
+    await formBody.fill('Précision ajoutée après erreur.');
+    await page.getByRole('button', { name: 'Copier la description' }).click();
+    assert.deepEqual(await last('app.copy'), { text: 'Précision ajoutée après erreur.' });
+    await page.evaluate(() => { H.formReady = true; });
+    await prepareTicket.click();
+    await page.getByRole('button', { name: 'Confirmer la création dans GLPI' }).waitFor();
+    assert.equal((await last('relais.ticket.create.prepare')).description, 'Précision ajoutée après erreur.');
+    await formBody.fill('Nouvelle modification.');
+    assert.deepEqual(await last('relais.ticket.create.cancel'), { token: 'preview-1' });
+    assert.equal((await ops('relais.ticket.create.confirm')).length, 0);
+    await freshConversation();
+    const draftVariants = await page.evaluate(async () => {
+      const { incidentDraft } = await import('/js/pages/relais-ticket-draft.js');
+      const initial = incidentDraft('VPN impossible de se connecter');
+      const more = incidentDraft('Ça n’a pas suffi.', incidentDraft('Erreur de conformité', initial));
+      return [more.title, incidentDraft('La connexion VPN se coupe').title, incidentDraft('Mon imprimante n’imprime plus', more).title];
+    });
+    assert.deepEqual(draftVariants, ['VPN · Connexion impossible · Erreur de conformité', 'VPN · Coupures de connexion', 'Impression impossible']);
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
       Temps: 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.',

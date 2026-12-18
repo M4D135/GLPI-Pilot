@@ -217,5 +217,7 @@ public sealed partial class PilotApplication
         return "Quel message d’erreur s’affiche et à quelle étape ?";
     }
 
-    private static bool IsRecordedSolution(RelaisAgentCitation source) => source.VerifiedSolution;
+    private static bool IsRecordedSolution(RelaisAgentCitation source) =>
+        source.VerifiedSolution && !source.AdministrativeClosure && (source.TicketId.Length == 0 ||
+            !RelaisAdministrativeClosure.Only(source.Context is { Anchor.Length: > 0 } c ? c.Anchor : source.Text));
 }

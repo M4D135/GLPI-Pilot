@@ -446,6 +446,27 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
 {
     private string OriginalQuestion => Named.Written.Split('\n', 2)[0];
     private RelaisIncidentIntent.Request? OperatorScope => OriginalQuestion.Length > 0 ? RelaisIncidentIntent.Query(OriginalQuestion) : null;
+    internal Dictionary<(string Key, string Chunk, string Hash), string>? DiagnosticReports { get; init; }
+
+    // Only the reported symptom can come from this row. It cannot certify
+    // another action or make a disputed solution eligible.
+    private static string PublicReport(TicketLibraryDocument document, RelaisRemedyFit fit)
+    {
+        if (fit.DiagnosticTerm.Length == 0 || !TicketLibraryResolutionService.Eligible(document) ||
+            document.Conflicts != 0 || document.Detail is not { } detail) return "";
+        foreach (var section in detail.Sections.Where(s => s.Kind == "timeline" && s.Data.Complete && s.Data.Warnings.Count == 0))
+        foreach (var row in section.Data.Rows)
+        {
+            if (row.Length <= 4 || row[0] != "Suivi" || row[3].Length is 0 or > BrowserService.RelaisEvidenceCharacters ||
+                !TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row) || !fit.MatchesDiagnostic(row[3]) ||
+                RelaisAdministrativeClosure.Only(row[3]) || BrowserService.Dispute(row[0], row[3], row[4]).Length > 0) continue;
+            return DiagnosticLine(fit, row[3]);
+        }
+        return "";
+    }
+
+    internal static string DiagnosticLine(RelaisRemedyFit fit, string body) =>
+        RelaisHistoryProof.Sentences(body).FirstOrDefault(line => fit.MatchesDiagnostic(line)) ?? body;
 
     protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
     {
@@ -462,11 +483,14 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         var asked = OriginalQuestion.Length > 0 ? OriginalQuestion : question;
         var fit = new RelaisRemedyFit(asked);
         var namedIds = RelaisAttribution.ReferencedIds(asked);
-        var resolved = cases.Where(found => found.Ticket.Best is { } best && !RelaisAdministrativeClosure.Only(best)
-            && (namedIds.Contains(found.Ticket.Document.Seed.Ticket.Id) || !fit.Conflicts(found.Ticket.Excerpt)))
+        var resolved = cases.Where(found => found.Ticket.Best is { } best && !RelaisAdministrativeClosure.Only(best))
             .Where(found => scope is not { StatusCodes.Count: > 0 }
             || found.Ticket.Document.Seed.StatusCode is int code && scope.StatusCodes.Contains(code))
-            .Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
+            .Select(found => (View: found.Ticket, Report: PublicReport(found.Ticket.Document, fit)))
+            .Where(item => namedIds.Contains(item.View.Document.Seed.Ticket.Id) || !fit.Conflicts(item.View.Excerpt) &&
+                (fit.DiagnosticTerm.Length == 0 || fit.MatchesDiagnostic(item.View.Document.Seed.Title,
+                    RelaisTicketView.Description(item.View.Document), item.View.Excerpt, item.Report)))
+            .Select(item => Ticket(item.View, item.View.Excerpt, item.Report)).ToList();
         // Even a short tool result should keep a solution first and leave room for current reports.
         if (active.Count > 0) resolved.InsertRange(Math.Min(1, resolved.Count), active.Select(Observation));
         return resolved;
@@ -494,9 +518,12 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         if (!Allowed(document)) return null;
         var view = RelaisTicketView.Read(document, solutions, await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false), publicOnly: false);
         var fit = new RelaisRemedyFit(OriginalQuestion);
+        var report = PublicReport(document, fit);
         var namedTicket = RelaisAttribution.ReferencedIds(OriginalQuestion).Contains(ticket);
         view.Best = view.Solutions.Where(s => !s.Citation.IsAdministrativeClosure && !RelaisAdministrativeClosure.Only(s) &&
-            (namedTicket || !fit.Conflicts(string.Concat(s.Parts.Select(p => p.Excerpt)))))
+            (namedTicket || !fit.Conflicts(string.Concat(s.Parts.Select(p => p.Excerpt))) &&
+                (fit.DiagnosticTerm.Length == 0 || fit.MatchesDiagnostic(document.Seed.Title,
+                    RelaisTicketView.Description(document), string.Concat(s.Parts.Select(p => p.Excerpt)), report))))
             .OrderByDescending(s => s.Documented).ThenByDescending(s => s.Citation.IsSolution)
             .ThenByDescending(s => s.Actions).FirstOrDefault();
         var solution = view.Best is { } best ? string.Concat(best.Parts.Select(p => p.Excerpt)) : "";
@@ -515,7 +542,8 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         }
         if (follow.Count > 0) problem += " Suivis : " + string.Join(" / ", follow);
         else if (withheld) problem += " Suivis : visibilité publique non confirmée.";
-        return Ticket(view, solution) with { Problem = problem };
+        var result = Ticket(view, solution, report);
+        return result with { Problem = result.Problem.Length > 0 ? result.Problem + "\n" + problem : problem };
     }
 
     private static RelaisToolTicket Observation(RelaisTicketMention lead) =>
@@ -525,12 +553,15 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
             ObservedDate = lead.Observed is { } date ? "relevé du " + RelaisNamedTickets.Day(date) : ""
         };
 
-    private static RelaisToolTicket Ticket(RelaisTicketView view, string solution)
+    private RelaisToolTicket Ticket(RelaisTicketView view, string solution, string report)
     {
         var seed = view.Document.Seed;
-        return new(seed.Ticket.Id, seed.Ticket.Url, seed.Title, seed.Category, seed.Status, view.Date, solution)
+        var source = view.Best is null ? null : TicketLibraryRelaisAssistant.Source(view, 0, publicOnly: false);
+        if (report.Length > 0 && source is not null && DiagnosticReports is not null)
+            DiagnosticReports[(source.Key, source.ChunkKey, source.ContentHash)] = report;
+        return new(seed.Ticket.Id, seed.Ticket.Url, seed.Title, seed.Category, seed.Status, view.Date, solution, report)
         {
-            Source = view.Best is null ? null : TicketLibraryRelaisAssistant.Source(view, 0, publicOnly: false),
+            Source = source,
             ResolutionOrigin = view.Best?.Citation.ResolutionOrigin ?? "", Hash = view.Document.ContentHash
         };
     }

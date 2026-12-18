@@ -65,6 +65,7 @@ public sealed partial class PilotApplication
         // drafting pass a serialized response, hidden identifiers or private action arguments.
         var sources = Items(answer["sources"]).ToArray();
         var points = Items(answer["points"]).ToArray();
+        var fit = new RelaisRemedyFit(question);
         var passages = new List<(int Position, string Text, string Problem)>();
         for (int i = 0; i < Math.Min(8, points.Length > 0 ? points.Length : sources.Length); i++)
         {
@@ -87,6 +88,18 @@ public sealed partial class PilotApplication
                 chat?.Audience == audience && Read(source, "ticketId").Length > 0 &&
                 source?["verifiedSolution"]?.GetValue<bool>() == true && source?["administrativeClosure"]?.GetValue<bool>() != true
                 ? RelaisVectors.Cut(Read(source?["context"], "problem"), 350) : "";
+            // A public follow-up can identify the failure missed by the short
+            // description. It remains separate from the action and its result.
+            if (fit.DiagnosticTerm.Length > 0 && (audience is "tech" or "admin") &&
+                source?["verifiedSolution"]?.GetValue<bool>() == true && source?["administrativeClosure"]?.GetValue<bool>() != true &&
+                !fit.MatchesDiagnostic(problemContext, excerpt, confirmation))
+            {
+                var report = live
+                    ? chat?.Audience == audience ? CheckedDiagnostic(fit, scope, Read(source, "ticketId"), Read(source, "url")) : ""
+                    : run.Observed.DiagnosticReports.GetValueOrDefault((Read(source, "key"), Read(source, "chunkKey"), Read(source, "contentHash")));
+                if (!string.IsNullOrEmpty(report) && fit.MatchesDiagnostic(report))
+                    problemContext = "Suivi public · " + report;
+            }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
         }
@@ -112,7 +125,7 @@ public sealed partial class PilotApplication
         var facts = JsonSerializer.Serialize(new
         {
             question, autreSolutionDemandee = followUp && run.AlternativeRequested,
-            resultat = RelaisVectors.Cut(original, 1800),
+            resultat = run.PreparedIncident ? null : RelaisVectors.Cut(original, 1800),
             modeDeRecherche = live ? "Session en direct, seuls les extraits ci-joints font preuve" : "Cache local uniquement",
             examenExhaustif = false,
             partiel = RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true,
@@ -140,7 +153,9 @@ public sealed partial class PilotApplication
             Appuie chaque procédure sur une résolution documentée, une fiche ou un document. Ajoute le repère fourni entre
             parenthèses après le passage correspondant. Ne reproduis ni identifiant de ticket, ni nom, ni lien.
             Un suivi ou une piste non confirmée permet seulement de poser une question pour distinguer deux cas.
-            Sans solution, indique ce qui reste inconnu et pose une question précise, sans proposer de manipulation.
+            Attribue les interventions passées à leur source. Ne dis jamais que tu es intervenu sur le poste ou le ticket.
+            Sans solution, pose une seule question sur le symptôme manquant, sans proposer de manipulation.
+            Ne demande ni numéro de ticket ni détail déjà fourni. Un même produit ne suffit pas à confirmer la même erreur.
             Pour une liste ou un décompte, restitue la quantité et le périmètre fournis. Pour une salutation, réponds simplement.
             """;
         prompt += "\n" + RelaisHarnessText.DraftInstructions(positions);
@@ -149,7 +164,7 @@ public sealed partial class PilotApplication
         // A slow GLPI lookup or CPU cannot expire an interactive generation.
         // Cancellation and changes of rights remain authoritative.
         // A value seen only in a lead or a symptom is not a verified parameter for a procedure.
-        var known = question + "\n" + original + "\n" + string.Join('\n', ordered.Select(p => p.Text));
+        var known = question + "\n" + (run.PreparedIncident ? "" : original) + "\n" + string.Join('\n', ordered.Select(p => p.Text));
         var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), prompt + "\n" + RelaisLocalModel.Sealed(facts),
             known, new RelaisReviewTools { DraftPositions = positions }, label =>
             {
@@ -158,7 +173,11 @@ public sealed partial class PilotApplication
         Check();
         if (!draft.Answered || draft.Claimed || draft.Refused != 0)
         {
-            await Unavailable(draft.Answered ? "La rédaction annonçait une action non confirmée." : RelaisHarnessAnswer.Failed(draft.Stop));
+            await Unavailable(draft.Refused != 0
+                ? "OpenCode a demandé un accès non autorisé pendant la rédaction. La demande d’accès a été refusée."
+                : draft.Claimed || draft.Stop == RelaisHarnessStop.ActionClaim
+                    ? "Impossible de valider la rédaction. Elle attribuait une intervention non vérifiée à l’assistant."
+                    : RelaisHarnessAnswer.Failed(draft.Stop));
             return;
         }
         var text = draft.Text.Trim();

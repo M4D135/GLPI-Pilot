@@ -40,13 +40,82 @@ public sealed partial class BrowserService
     private static object CreateArgs(string baseUrl, string mode = "inspect", string title = "", string description = "", string snapshot = "") =>
         new { @base = baseUrl, mode, title, description, snapshot };
 
+    // Neither the portal HTML, the URL after a redirect nor the name/value of a custom
+    // field may end up in the error displayed by the bridge and its session journal.
+    private static string CreateProblem(string? reason) => reason switch
+    {
+        "session" => "La session GLPI doit être vérifiée. Reconnectez-vous au portail puis préparez un nouvel aperçu.",
+        "denied" => "GLPI refuse l’accès au formulaire. Vérifiez le droit de créer une demande dans le profil et l’entité en cours.",
+        "loading" => "Le formulaire GLPI n’a pas fini de se charger. Vérifiez la connexion au portail puis réessayez.",
+        "redirect" => "Le portail a redirigé la création vers une autre page. Ouvrez la création de demande dans GLPI.",
+        "missing" => "GLPI n’a pas présenté de formulaire de création reconnu. Vérifiez le modèle et le profil dans le portail.",
+        "destination" => "Le formulaire utilise une autre méthode ou destination d’envoi. Créez la demande directement dans GLPI.",
+        "existing" => "La page présente un ticket existant ou une action de modification. Ouvrez une nouvelle demande vierge dans GLPI.",
+        "ambiguous" => "Plusieurs formulaires ou champs de création sont possibles. Choisissez le formulaire directement dans GLPI.",
+        "csrf" => "La protection du formulaire GLPI est absente ou illisible. Reconnectez-vous au portail puis réessayez.",
+        "button" => "Le bouton d’ajout GLPI est absent ou désactivé. Vérifiez les champs du modèle et le droit de créer une demande.",
+        "editor" => "L’éditeur de description GLPI n’est pas prêt ou n’est pas compatible. Réessayez ou complétez la demande dans le portail.",
+        "fields" => "Le modèle GLPI ne propose pas de titre et de description modifiables compatibles. Complétez la demande dans le portail.",
+        "required.actor" => "Le modèle exige un demandeur ou un intervenant. Sélectionnez-le dans GLPI.",
+        "required.category" => "Le modèle exige une catégorie. Sélectionnez-la dans GLPI.",
+        "required" => "Un champ obligatoire ou invalide du modèle doit être complété directement dans GLPI.",
+        "linked" => "Le formulaire inclut une relation ou un document supplémentaire. Ouvrez un formulaire de nouveau ticket vierge.",
+        "length" => "Le titre ou la description dépasse la longueur admise par ce formulaire GLPI.",
+        _ => "La structure du formulaire GLPI n’a pas pu être vérifiée. Complétez la demande directement dans le portail."
+    };
+
     private static async Task<CreateState> InspectCreateAsync(IPage page, string baseUrl, AppSettings settings, CancellationToken ct)
     {
-        await using var ready = await page.WaitForFunctionAsync(CreateFormScript, CreateArgs(baseUrl),new()
-            { Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 3, 12) * 1000 }).WaitAsync(ct);
-        var state = JsonSerializer.Deserialize<CreateState>(await ready.EvaluateAsync<string>("value=>JSON.stringify(value)").WaitAsync(ct))!;
-        if (!string.IsNullOrEmpty(state.Problem)) throw new InvalidOperationException(state.Problem);
-        return state;
+        try
+        {
+            string json;
+            try
+            {
+                await using var ready = await page.WaitForFunctionAsync(CreateFormScript, CreateArgs(baseUrl),new()
+                    { Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 3, 600) * 1000, PollingInterval = 200 }).WaitAsync(ct);
+                json = await ready.EvaluateAsync<string>("value=>JSON.stringify(value)").WaitAsync(ct);
+            }
+            catch (TimeoutException)
+            {
+                ct.ThrowIfCancellationRequested();
+                // One last read of the same document, without navigation, mutation or submission.
+                json = await page.EvaluateAsync<string>("a=>JSON.stringify(("+CreateFormScript+")(a))",CreateArgs(baseUrl,"diagnose")).WaitAsync(ct);
+            }
+            var state = JsonSerializer.Deserialize<CreateState>(json);
+            if (state is null || state.Problem != "" || string.IsNullOrEmpty(state.Action) || string.IsNullOrEmpty(state.Snapshot)
+                || state.Fields is null || state.Title is null || state.Description is null)
+                throw new InvalidOperationException(CreateProblem(state?.Problem));
+            return state;
+        }
+        catch (Exception ex) when (ex is PlaywrightException or JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidOperationException(CreateProblem(null));
+        }
+    }
+
+    private static async Task OpenCreatePageAsync(IPage page, string baseUrl, AppSettings settings, CancellationToken ct)
+    {
+        try
+        {
+            var response = await page.GotoAsync(baseUrl + "ticket.form.php", new() { WaitUntil = WaitUntilState.DOMContentLoaded,
+                Timeout = Math.Clamp(settings.ListTimeoutSeconds, 5, 600) * 1000 }).WaitAsync(ct);
+            if (response is { Status: >= 400 })
+                throw new InvalidOperationException(response.Status switch
+                {
+                    401 => CreateProblem("session"),
+                    403 => CreateProblem("denied"),
+                    404 => "La page de création est introuvable. Vérifiez l’adresse de l’installation GLPI.",
+                    >= 500 => "Le serveur GLPI ne peut pas fournir le formulaire de création. Réessayez plus tard.",
+                    _ => "GLPI a refusé le chargement du formulaire de création. Vérifiez l’accès au portail."
+                });
+        }
+        catch (TimeoutException) { throw new InvalidOperationException(CreateProblem("loading")); }
+        catch (PlaywrightException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Impossible d’ouvrir la page de création GLPI. Vérifiez l’accès au portail et la connexion.");
+        }
     }
 
     private static async Task GuardCreatePageAsync(IPage page, string installation, CreatePermit permit)
@@ -84,7 +153,7 @@ public sealed partial class BrowserService
         try
         {
             await GuardCreatePageAsync(page,installation,permit);
-            await LiveGotoAsync(page,baseUrl + "ticket.form.php",settings,ct);
+            await OpenCreatePageAsync(page,baseUrl,settings,ct);
             var state = await InspectCreateAsync(page,baseUrl,settings,ct);
             var scope = await LiveScopeAsync(page,new Uri(baseUrl+"ticket.php"),ct,createForm:true);
             return (page,permit,state,scope);
@@ -290,7 +359,7 @@ public sealed partial class BrowserService
             return preview;
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
-        { throw new InvalidOperationException("Aucun formulaire natif de création utilisable. Vérifiez le droit de créer un ticket et les champs obligatoires du modèle GLPI."); }
+        { throw new InvalidOperationException("La session du navigateur GLPI n’a pas pu être vérifiée. Rouvrez le portail puis préparez un nouvel aperçu."); }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }
 

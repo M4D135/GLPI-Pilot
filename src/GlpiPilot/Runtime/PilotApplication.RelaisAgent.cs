@@ -515,7 +515,7 @@ public sealed partial class PilotApplication
                     if (FindRelaisConversation(chat.Id) != chat) throw new RelaisScopeChangedException("Droits modifiés pendant la reprise.");
                     var resumed = chat.Citations.Where(c => NumberRelaisSource(c) > firstNew).ToList();
                     var report = $"Reprise de la recherche · {chat.CompletedReads.Count - before} nouvelle(s) fiche(s) lue(s), {chat.PendingReads.Count} en attente.";
-                    var cited = resumed.Where(c => c.VerifiedSolution && c.TicketId.Length > 0)
+                    var cited = resumed.Where(c => IsRecordedSolution(c) && c.TicketId.Length > 0)
                         .Select(c => new RelaisPiece(c.Text, c, Unranked: true)).ToList();
                     KeepRelaisTurn(chat, chat.ResumeIncident.Length > 0 ? chat.ResumeIncident : original,
                         report, cited, continued: chat.Thread);
