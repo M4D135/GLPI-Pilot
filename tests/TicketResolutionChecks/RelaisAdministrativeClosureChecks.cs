@@ -17,7 +17,15 @@ internal static class RelaisAdministrativeClosureChecks
             "J’ai vidé le cache du navigateur.\nL’accès est rétabli.",
             "Le pilote de l’imprimante a été remplacé. Test d’impression réussi.",
             "Câble réseau remplacé, le poste est de nouveau opérationnel.",
-            "Nous avons redémarré le service. L’utilisatrice peut à nouveau se connecter."
+            "Nous avons redémarré le service. L’utilisatrice peut à nouveau se connecter.",
+            // The failure told first, the abbreviations and the courtesy of real follow-ups.
+            "Le client ne se connectait plus au VPN. Profil recréé, connexion OK.",
+            "Poste lent et erreur au démarrage : MAJ du pilote + reboot, tout fonctionne.",
+            "Reset mdp + déblocage du compte, l’utilisatrice peut se connecter.",
+            "Suppr. du profil puis reinstall du client VPN. Connexion rétablie.",
+            "Barrette mémoire remplacée. Plus aucun plantage depuis.",
+            "Certificat expiré, renouvelé et importé. L’application s’ouvre correctement.",
+            "Bonjour,\nLe copieur n’imprimait plus depuis hier. Rouleaux nettoyés, les pages sortent correctement.\nN’hésitez pas à nous recontacter si besoin.\nCordialement."
         })
             Expect(RelaisHistoryProof.Confirmed(proof) && RelaisHistoryProof.Completed(proof) && RelaisHistoryProof.Restored(proof),
                 "Un suivi contenant un geste technique réalisé et un résultat fonctionnel explicite fournit une preuve.");
@@ -62,7 +70,9 @@ internal static class RelaisAdministrativeClosureChecks
             "Client réinstallé, la connexion fonctionne-t-elle ?", "Client réinstallé, connexion OK mais le problème persiste.",
             "Client réinstallé, connexion OK.\nLe problème est toujours présent.", "Client réinstallé, connexion OK pour le moment.",
             "Réinitialisation du compte effectuée. Cela ne fonctionne pas.", "Compte réinitialisé. L’accès n’est plus rétabli.",
-            "Réinstallation du client, connexion OK. Nouvel échec au second essai."
+            "Réinstallation du client, connexion OK. Nouvel échec au second essai.",
+            "Devis envoyé pour le remplacement du disque, le poste fonctionne.", "RDV pris pour remplacer l’écran, l’affichage fonctionne.",
+            "Reboot du poste conseillé par téléphone. La connexion fonctionne."
         })
             Expect(!RelaisHistoryProof.Confirmed(uncertain) && !RelaisHistoryProof.Completed(uncertain)
                 && !RelaisHistoryProof.Restored(uncertain), "Une réserve dans le suivi empêche aussi de réutiliser ses deux moitiés séparément.");
@@ -72,7 +82,10 @@ internal static class RelaisAdministrativeClosureChecks
             "Pilote mis à jour. Appel OK.", "Client réinstallé. OK.", "J’ai relancé le client. Connexion OK.",
             "Compte réinitialisé. Il est OK pour un appel.", "La connexion est restaurée.",
             "Mise à jour du dossier. L’impression fonctionne de nouveau.", "L’accès est rétabli. Merci.",
-            "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK."
+            "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK.",
+            "Reboot demandé à l’utilisateur, la connexion fonctionne.", "Reset du compteur de relances, le dossier est accessible.",
+            "Documentation du poste remise à l’utilisateur, tout fonctionne.", "MAJ de la fiche du poste. L’accès fonctionne.",
+            "Le poste fonctionne de nouveau. Câble remplacé, l’écran clignote encore.", "Pilote mis à jour, service réinstallé correctement."
         })
             Expect(!RelaisHistoryProof.Confirmed(insufficient), "Une clôture, une consigne ou la validation d’un contact ne documente pas une résolution.");
 
