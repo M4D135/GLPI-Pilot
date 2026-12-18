@@ -152,7 +152,7 @@ public sealed partial class PilotApplication
                 ct.ThrowIfCancellationRequested();
                 if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
                 _relaisHistoryThread.Value = null;
-                historyNotice = (error is KbzaUnreadException ? "Cette conversation repose sur trop de tickets pour être revérifiée entièrement dans GLPI"
+                historyNotice = (error is KbzaUnreadException ? "Les tickets de cette conversation n’ont pas tous pu être revérifiés dans GLPI dans le temps prévu"
                     : "Historique KBZA temporairement indisponible") + " : la question actuelle est poursuivie sans reprise des anciens échanges.";
             }
             if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace())

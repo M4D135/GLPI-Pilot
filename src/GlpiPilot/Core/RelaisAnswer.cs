@@ -20,9 +20,15 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     private static readonly IReadOnlySet<string> NoneFollowed = new HashSet<string>(StringComparer.Ordinal);
     /// <summary>The messages of the conversation that a later one already follows from, as the journal tells them.</summary>
     internal IReadOnlySet<string> Followed { get; init; } = NoneFollowed;
-    /// <summary>The messages to which the next exchange is tied. The journal reaches the others through them, for the rights of today as for
-    /// an erasure. Tied to every message, an exchange would be checked again along each of the ways that lead to it.</summary>
-    internal IEnumerable<RelaisConversationSource> ConversationHeads => ConversationSources.Where(message => !Followed.Contains(message.Key));
+    /// <summary>The messages to which the next exchange is tied: the last answer, while a conversation goes on. The journal reaches the others
+    /// through it, for the rights of today as for an erasure. Tied to every message, an exchange would be checked again along each of the ways
+    /// that lead to it, and they double with every exchange.</summary>
+    internal IEnumerable<RelaisConversationSource> ConversationHeads => ConversationSources.Where(message => !Carries(message.Key));
+    /// <summary>Whether what is tied to the last messages is tied to this one through them.</summary>
+    internal bool Carries(string key) => Followed.Contains(key) || RelaisConversationSource.AnswerTo(key) is { } answer
+        && (Followed.Contains(answer) || ConversationSources.Any(message => message.Key == answer));
+    /// <summary>How many exchanges of the conversation follow each other up to the last one.</summary>
+    internal int Exchanges { get; init; }
     /// <summary>Whether the history kept back a part of what it restored, because it was erased or corrected.</summary>
     internal bool Withheld { get; init; }
     // Only an in-process public answer can attest its exact sources and thread text.
@@ -57,7 +63,7 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
         bool Holds(string role, Func<string, bool> same) => history.ConversationSources.Any(event_ => event_.Role == role && same(event_.Text));
         var erased = history.Withheld && !(Holds("user", text => Flat(RelaisVectors.Cut(text, QuestionCharacters)) == Flat(sent.Question))
             && Holds("assistant", text => Flat(Kept(text)).StartsWith(Flat(sent.Answer), StringComparison.Ordinal)));
-        return erased ? history : sent with { ConversationSources = history.ConversationSources, Followed = history.Followed };
+        return erased ? history : sent with { ConversationSources = history.ConversationSources, Followed = history.Followed, Exchanges = history.Exchanges };
     }
     internal static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 

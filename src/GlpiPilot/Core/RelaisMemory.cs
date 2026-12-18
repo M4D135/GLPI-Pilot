@@ -84,6 +84,8 @@ internal static class RelaisMemoryThresholds
     /// question, and none any more once this time is spent.</summary>
     internal const int ConversationChecks = 24;
     internal static readonly TimeSpan ConversationTime = TimeSpan.FromSeconds(12);
+    /// <summary>How many exchanges may follow each other: the journal goes back through twelve messages at most, and hides what rests on more.</summary>
+    internal const int ConversationExchanges = 13;
     /// <summary>How long a conversation that could not be read again whole is left alone.</summary>
     internal static readonly TimeSpan ConversationPause = TimeSpan.FromMinutes(10);
     /// <summary>Words in a row that make a copy of a text, how much of a sentence may be one, and the row that is one alone.</summary>

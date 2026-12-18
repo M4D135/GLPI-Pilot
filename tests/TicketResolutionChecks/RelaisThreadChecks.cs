@@ -39,6 +39,32 @@ internal static class RelaisThreadChecks
         Require(RelaisThread.Resumed(sent, plain with { Withheld = true }).Root == question, "un échange encore conservé reste celui de la page");
         Require(RelaisThread.Resumed(sent, History(Event("user", question), Event("assistant", "Réponse corrigée")) with { Withheld = true }).Answer == "Réponse corrigée",
             "une réponse effacée n’est pas rappelée");
+        Ties();
         return Task.CompletedTask;
+    }
+
+    // The journal gives a question and its answer the same sources: tied to the last answer, an exchange is tied to all that it follows from.
+    private static void Ties()
+    {
+        static string Key(char exchange, string role) => RelaisConversationSource.Prefix + "glpi:" + new string(exchange, 64) + ":" + role;
+        static RelaisConversationSource Kept(char exchange, string role) =>
+            new(Key(exchange, role), "conversation-fictive", "Scanner", role, DateTimeOffset.UnixEpoch, role == "user" ? "Question" : "Réponse", "1", "00");
+        var window = new RelaisThread("Scanner", "Question", "Réponse", [], [])
+        {
+            Root = "Question", Exchanges = 3, Followed = new HashSet<string>([Key('a', "assistant"), Key('b', "assistant")], StringComparer.Ordinal),
+            ConversationSources = [Kept('b', "user"), Kept('b', "assistant"), Kept('c', "user"), Kept('c', "assistant")]
+        };
+        Require(window.ConversationHeads.Select(message => message.Key).SequenceEqual([Key('c', "assistant")]), "le nouvel échange suit la dernière réponse, et elle seule");
+        Require(window.Carries(Key('a', "user")) && window.Carries(Key('b', "user")) && window.Carries(Key('c', "user")) && !window.Carries(Key('c', "assistant")) &&
+            !window.Carries(Key('d', "user")) && !window.Carries(Key('d', "assistant")), "la dernière réponse porte toute la suite, et rien d’une autre conversation");
+        // A recalled passage that the last answer carries is not tied a second time; one of another conversation is, by its answer.
+        Require(RelaisConversationSource.Ties([Key('a', "user"), Key('a', "assistant"), Key('c', "user"), Key('c', "assistant"), Key('d', "user"), Key('d', "assistant"), Key('e', "user"), "fiche"], window)
+            .SetEquals([Key('c', "assistant"), Key('d', "assistant"), Key('e', "user"), "fiche"]), "chaque message n’est relié qu’une fois");
+        Require(RelaisConversationSource.Ties([Key('d', "user"), Key('d', "assistant")], null).SetEquals([Key('d', "assistant")]), "un passage rappelé hors d’un fil est relié par sa réponse");
+        // A correction adds a question that has no answer: nothing else carries it.
+        Require((window with { ConversationSources = [.. window.ConversationSources, Kept('e', "user")] }).ConversationHeads.Select(message => message.Key)
+            .SequenceEqual([Key('c', "assistant"), Key('e', "user")]), "une correction sans réponse reste reliée");
+        var page = new RelaisThread("scanner tessel", "Question", "Réponse", [], []) { Root = "Question" };
+        Require(RelaisThread.Resumed(page, window) is { Exchanges: 3, Subject: "scanner tessel" }, "le fil de la page garde le nombre d’échanges de l’historique");
     }
 }

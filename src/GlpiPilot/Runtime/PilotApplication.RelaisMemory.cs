@@ -69,7 +69,7 @@ public sealed partial class PilotApplication
         _lastInterrupted = null;
         lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
         _relaisMemory?.Close();
-        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear(); _kbzaUnread.Clear();
+        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear(); _kbzaUnread.Clear(); _kbzaFull.Clear();
     }
 
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)

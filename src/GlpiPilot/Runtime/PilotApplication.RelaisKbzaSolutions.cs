@@ -77,7 +77,8 @@ public sealed partial class PilotApplication
     {
         private readonly System.Diagnostics.Stopwatch _clock = new();
         private int _asked;
-        internal readonly Dictionary<string, RelaisLiveDetail> Read = new(StringComparer.Ordinal);
+        // A recall of the same question may read a ticket meanwhile.
+        internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, RelaisLiveDetail> Read = new(StringComparer.Ordinal);
         internal bool Admits()
         {
             if (_asked == RelaisMemoryThresholds.ConversationChecks || _clock.Elapsed >= RelaisMemoryThresholds.ConversationTime) return false;
@@ -100,7 +101,12 @@ public sealed partial class PilotApplication
     // The conversations that could not be read again whole, and when: their next questions do not wait for it again.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _kbzaUnread = new(StringComparer.Ordinal);
     private sealed class KbzaUnreadException() : InvalidOperationException(
-        "Cette conversation repose sur trop de tickets pour être revérifiée entièrement dans GLPI. Ouvrez une nouvelle conversation pour que la suite soit conservée.");
+        "Les tickets de cette conversation n’ont pas tous pu être revérifiés dans GLPI dans le temps prévu. Ouvrez une nouvelle conversation pour que la suite soit conservée.");
+
+    // The conversations of which the journal would tell no further exchange.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _kbzaFull = new(StringComparer.Ordinal);
+    private sealed class KbzaFullException() : InvalidOperationException("Cette conversation compte déjà " + RelaisMemoryThresholds.ConversationExchanges
+        + " échanges à la suite, le plus que l’historique puisse relire. Ouvrez une nouvelle conversation pour que la suite soit conservée.");
 
     /// <summary>A live conversation in progress keeps its own thread. Its archived messages only serve to tie the new exchange to them, once
     /// it is answered: the question does not wait for what they rest on.</summary>

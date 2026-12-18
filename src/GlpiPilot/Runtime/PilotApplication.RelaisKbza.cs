@@ -347,11 +347,21 @@ public sealed partial class PilotApplication
             row["reference"]?["revision"]?.GetValue<string>() ?? "", row["reference"]?["sha256"]?.GetValue<string>() ?? "")
             { RevisionGraph = row["revisionGraph"]?.GetValue<string>() ?? "", CorrectionNotice = row["correctionNotice"]?.GetValue<string>() ?? "" }).ToList();
         // The journal lists among the sources of a message all those that it follows from, near or far.
-        var followed = messages.SelectMany(row => (row["sources"]?.AsArray() ?? []).OfType<JsonObject>()).Select(source => source["key"]?.GetValue<string>() ?? "")
-            .Where(key => key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var before = messages.SelectMany(row => (row["sources"]?.AsArray() ?? []).OfType<JsonObject>()).Select(source => (Key: source["key"]?.GetValue<string>() ?? "", Source: source))
+            .Where(item => item.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal)).DistinctBy(item => item.Key, StringComparer.Ordinal).ToList();
+        var followed = before.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+        var exchanges = before.Where(item => KbzaConversationOf(item.Source) == id).Select(item => item.Key).Concat(sources.Select(source => source.Key))
+            .Select(RelaisConversationSource.Exchange).Distinct(StringComparer.Ordinal).Count();
         return new(RelaisVectors.Cut(user["title"]?.GetValue<string>() ?? "Conversation conservée", RelaisThread.SubjectCharacters),
             RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], told)
-            { Root = RelaisVectors.Cut(Words(opened), RelaisThread.QuestionCharacters), ConversationSources = sources, Followed = followed, Withheld = (result["withheld"]?.GetValue<int>() ?? 0) > 0 };
+            { Root = RelaisVectors.Cut(Words(opened), RelaisThread.QuestionCharacters), ConversationSources = sources, Followed = followed, Exchanges = exchanges,
+                Withheld = (result["withheld"]?.GetValue<int>() ?? 0) > 0 };
+    }
+
+    private static string KbzaConversationOf(JsonObject source)
+    {
+        try { return (JsonNode.Parse(source["conversation"]?.GetValue<string>() ?? "{}") as JsonObject)?["conversation"]?.GetValue<string>() ?? ""; }
+        catch (JsonException) { return ""; }
     }
 
     // The tickets that an archived answer told: those that its text numbers among its cards, or all those it rests on when it numbers none.
@@ -913,7 +923,8 @@ public sealed partial class PilotApplication
             if (verified["current"]?.GetValue<bool>() != true || revision != Revision)
                 throw new InvalidOperationException("Une source choisie a changé ou n’est plus disponible. Rouvrez le passage avant de poursuivre.");
         }
-        dependencies.AddRange((RelaisThreadOf(args)?.ConversationHeads ?? []).Select(KbzaDependency));
+        var past = RelaisThreadOf(args);
+        dependencies.AddRange((past?.ConversationHeads ?? []).Select(KbzaDependency));
         var ongoing = KbzaOngoing(args, live);
         var previousObserved = _kbzaObserved.Value;
         var previousTurn = _kbzaTicketTurn.Value;
@@ -977,8 +988,19 @@ public sealed partial class PilotApplication
                 try
                 {
                     // Kept without the messages it follows from, this exchange would outlive their erasure and the rights on their tickets.
-                    if (ongoing && await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false) is { } followed)
-                        dependencies.AddRange(followed.ConversationHeads.Select(KbzaDependency));
+                    // The notice of a memory command rests on none, and is tied to none.
+                    if (memoryTurn is null || memoryTurn.IncludesContent)
+                    {
+                        if (ongoing && !_kbzaFull.ContainsKey(conversation) && await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false) is { } followed)
+                        {
+                            past = followed;
+                            dependencies.AddRange(followed.ConversationHeads.Select(KbzaDependency));
+                        }
+                        if (past is { Exchanges: >= RelaisMemoryThresholds.ConversationExchanges }) _kbzaFull[conversation] = true;
+                        if (_kbzaFull.ContainsKey(conversation)) throw new KbzaFullException();
+                        var ties = RelaisConversationSource.Ties(dependencies.Select(source => source.Key), past);
+                        dependencies.RemoveAll(source => !ties.Contains(source.Key));
+                    }
                     // A redacted command notice contains no recalled value.
                     // Do not attach an old live chat's unrelated ticket list to
                     // it, or deserialize a memory card as a search answer.
