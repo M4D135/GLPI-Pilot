@@ -55,7 +55,8 @@ internal static class RelaisDraftReview
             Asked = Words(draft.Question);
             Topic = Asked.Where(w => !Neutral.Contains(w) && !Common.Contains(w)).ToHashSet(StringComparer.Ordinal);
             Known = Words(draft.Known);
-            Told = Words(draft.Known + "\n" + draft.Context);
+            // Where nothing else was found, what was already proposed is part of what the model was given to tell.
+            Told = Words(draft.Known + "\n" + draft.Context + (draft.Mode == RelaisDraftMode.Limits ? "\n" + draft.Proposed : ""));
             Recalled = Words(draft.Known + "\n" + draft.Proposed);
             Sources = draft.Evidence.ToDictionary(e => e.Key, e => Words(e.Value));
             Done = draft.Evidence.ToDictionary(e => e.Key, e => Gestures(e.Value, said: false));
@@ -75,7 +76,7 @@ internal static class RelaisDraftReview
     /// the first one is asked to replace by the documented gesture.</summary>
     internal static Outcome Review(string raw, RelaisDraftRequest draft, bool strict, bool last = false)
     {
-        var plain = RelaisHarnessText.Plain(raw);
+        var plain = Straight(RelaisHarnessText.Plain(raw));
         if (plain.Length < 3) return new("", RelaisHarnessStop.Empty);
         if (plain.Length > 6000) return new("", RelaisHarnessStop.Incomplete);
         var limits = draft.Mode == RelaisDraftMode.Limits;
@@ -266,6 +267,16 @@ internal static class RelaisDraftReview
             unit.Partly = false;
             unit.Issue = RelaisHarnessStop.MissingEvidence;
             return;
+        }
+        // « Avez-vous vérifié si le certificat n'est pas expiré ? » gives a lead that no source documents. What the person saw may be asked.
+        if (limits && unit.Asks && !unit.Recalled && Already.IsMatch(unit.Folded))
+        {
+            var verified = Told(Already.Replace(unit.Folded, " "));
+            if (verified.Length > 0 && verified.Count(w => !given.Told.Contains(w)) * 2 >= verified.Length)
+            {
+                unit.Issue = RelaisHarnessStop.MissingEvidence;
+                return;
+            }
         }
         if (unit.Acts && !unit.Held && own.Count > 0 && !advises
             && Supported(unit, [.. support, .. own.SelectMany(p => given.Failed.GetValueOrDefault(p) ?? [])]).Held) unit.Held = unit.Tried = true;
@@ -461,6 +472,19 @@ internal static class RelaisDraftReview
 
     // The page renders paragraphs, lists and bold words. A title states nothing that a source could support; a rule, a fence or the line
     // under the head of a table is drawing.
+    /// <summary>« (1) …, (2) … » at the start of the lines numbers the steps: no source has a number here. « Le symptôme vient du geste (B) : modifier
+    /// le nom » tells the repair as if it had caused the failure: the sentence begins at the gesture, with its letter.</summary>
+    private static string Straight(string text)
+    {
+        var numbers = Numbering.Matches(text).Select(m => int.Parse(m.Groups["number"].Value, CultureInfo.InvariantCulture)).ToList();
+        if (numbers.Count > 1 && numbers.SequenceEqual(Enumerable.Range(1, numbers.Count))) text = Numbering.Replace(text, "${space}${number}. ");
+        return Blamed.Replace(text, m => m.Groups["lead"].Value + m.Groups["first"].Value.ToUpper(CultureInfo.InvariantCulture) + m.Groups["rest"].Value.TrimEnd()
+            + (m.Groups["letter"].Success ? " " + m.Groups["letter"].Value : ""));
+    }
+    private static readonly Regex Numbering = new(@"^(?<space>[ \t]*)\((?<number>\d{1,2})\)[ \t]+(?=\S)", Options | RegexOptions.Multiline);
+    private static readonly Regex Blamed = new(@"^(?<lead>[ \t]*(?:\d{1,2}\.[ \t]+|[-•][ \t]+)?)(?:Le|La|Ce|Cette|L['’])\s*(?:symptôme|problème|panne|blocage|erreur|incident|souci)\b[^:.;\n]{0,90}?"
+        + @"\b(?:vient|venait|provient|provenait|résulte|découle)\s+(?:du|de\s+ce|d['’]un)\s+geste\s*(?<letter>\([A-H]\))?\s*:\s*(?<first>\w)(?<rest>[^.\n]*)", Options | RegexOptions.Multiline);
+
     private static List<Line> Read(string text, out bool laid)
     {
         var rows = text.ReplaceLineEndings("\n").Split('\n').Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
@@ -599,6 +623,7 @@ internal static class RelaisDraftReview
     private static readonly Regex Unfinished = new(@"\b(?:partiell?es?|incompl[èe]tes?)\b", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Reason = new(@"[\s,;:–—-]+(?:car\b|parce\s+qu(?:e\b|['’])|puisqu(?:e\b|['’])|faute\s+d(?:e\b|['’])|sans\s+acc[èe]s\b|en\s+raison\b)", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Check = new(@"\b(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm)(?:er|ez)\b", Options);
+    private static readonly Regex Already = new(@"\b(?:vous avez|avez vous|a t on)(?: deja| bien| aussi)* (?:verifie|controle)\b", Options);
     // « Que se passe-t-il lorsque vous essayez la connexion ? » advises nothing, « essayez la connexion » does.
     private const string Handling = @"(?:essay|relanc|reinitialis|redemarr|install|desactiv|supprim|modifi|execut|cliqu|chang|telecharg|configur|reinstall|activ|desinstall|envoy|remplac|debranch|branch|rebranch|renomm|recre|reimport|import|vid|purg|nettoy|deplac|copi|ajout|verifi|test|control|inser)";
     private static readonly Regex Advice = new(@"\b" + Handling + @"er\b|(?<!\bvous )\b" + Handling + @"ez\b", Options);
@@ -612,7 +637,7 @@ internal static class RelaisDraftReview
 
     // Neither evidence nor invention: what tells where a fact comes from, and the names every program goes by.
     private static readonly HashSet<string> Neutral = Words(
-        "ticket tickets fiche fiches dossier demande incident précédent précédents cas similaire similaires comparable proche même autre symptôme symptômes problème panne "
+        "rien changé change ticket tickets fiche fiches dossier demande incident précédent précédents cas similaire similaires comparable proche même autre symptôme symptômes problème panne "
         + "solution solutions résolution correction correctif documenté documentée documentées vérifié vérifiée geste gestes action étape étapes procédure résultat constaté observé confirmé confirmée "
         + "suivi suivis tâche tâches technicien utilisateur utilisatrice extrait extraits source sources indique rapporte décrit décrite mentionne selon d’après intervention historique "
         + "possible possibilité piste seconde première deuxième ensuite puis enfin voici ici cette recherche relu relue relues consiste avoir été fait faire correctement convenablement normalement effectué effectuée réalisé réalisée permis permet "

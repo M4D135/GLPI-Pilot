@@ -51,6 +51,10 @@ internal static class RelaisDraftReviewChecks
         ["Solution documentée · Même correctif que le ticket non relu, voir (référence non relue)."],
         problems: ["Le scanner Orion n'envoie plus les numérisations vers le dossier partagé du service."],
         limits: true);
+    private static readonly RelaisDraftRequest Dock = Request("Le second écran reste noir sur la station d'accueil, comment faire ?",
+        ["Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Sync = Request("Le client de synchronisation reste bloqué sur un fichier, que faire ?",
+        ["Solution documentée · Cause : client arrêté. Réinitialisation du client de synchronisation. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Cause : nom de fichier trop long. Renommage d'un fichier dont le nom dépasse la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur."]);
     private static readonly RelaisDraftRequest Greeting = Request("Bonjour",
         []);
     private static readonly RelaisDraftRequest Blocked = Request("Le VPN reste bloqué, que faire ?",
@@ -365,6 +369,19 @@ internal static class RelaisDraftReviewChecks
         ("essai raconté dans une question", Muted, true, false,
             NoSound + " Que se passe-t-il lorsque vous testez le micro dans une autre réunion ?",
             null, ""),
+        // Three drafts of the real model, read on the bench.
+        ("étapes numérotées entre parenthèses", Dock, true, false,
+            "(1) Le problème vient du micrologiciel de la station d'accueil, ancien et non mis à jour (A).  \n(2) Mettez à jour le micrologiciel de la station d'accueil des écrans (A).",
+            "1. Le problème vient du micrologiciel de la station d'accueil, ancien et non mis à jour (A).  \n2. Mettez à jour le micrologiciel de la station d'accueil des écrans (A).", ""),
+        ("repère chiffré inventé", Dock, true, false,
+            "Mettez à jour le micrologiciel de la station d'accueil des écrans (2).",
+            null, RelaisHarnessStop.Invented),
+        ("geste donné pour l’origine du symptôme", Sync, true, false,
+            "Le symptôme vient du geste (B) : modifier le nom d’un fichier dépassant la longueur admise. Le résultat constaté est que la synchronisation fonctionne de nouveau, confirmé par l’utilisateur (A).",
+            "Modifier le nom d’un fichier dépassant la longueur admise (B). Le résultat constaté est que la synchronisation fonctionne de nouveau, confirmé par l’utilisateur (A).", ""),
+        ("piste suggérée par une question", Retry, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas. Est-ce que vous avez vérifié si le certificat VPN n'est pas expiré sur ce portable ?",
+            "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas.", ""),
         ("salut", Greeting, false, false,
             "Bonjour, comment puis-je vous aider ?",
             null, ""),
@@ -401,8 +418,21 @@ internal static class RelaisDraftReviewChecks
             "le symptôme garde le message d’erreur, sans référence interne ni nom de poste · " + answer.Problems[1]);
         Require(!new[] { "DEM-003412", "PC-12345", "88123", "77123", "Ancien texte", "Geste déjà essayé", "examenExhaustif" }.Any(answer.Prompt.Contains) &&
             new[] { "VPN : erreur VX-4471", "Suppression du profil VPN", "(A)", question }.All(answer.Prompt.Contains), "seules les données utiles et relues sont transmises");
+        // The printer of another ticket is not the one of the corridor: named in the title, it came back in a correct answer, refused for it.
+        var printer = RelaisDraftRequest.Create("L’imprimante du couloir apparaît hors ligne, comment la remettre en service ?", "",
+            [(1, "Solution documentée · Redémarrage du spouleur d’impression sur le poste.", "")], [], "", live: true, incident: true, clarify: false, alternative: false, partial: false,
+            titles: new Dictionary<int, string> { [1] = "Imprimante IMP-416 hors ligne" });
+        Require(printer.Prompt.Contains("\"titre\":\"Imprimante hors ligne\"") && !printer.Prompt.Contains("IMP-416") && !printer.Context.Contains("IMP-416"),
+            "le nom d’un autre matériel ne figure pas dans le titre transmis");
+        foreach (var (title, left) in new[] { ("Impossible d’imprimer sur IMP-693", "Impossible d’imprimer"), ("IMP-12 n’imprime plus, état hors connexion", "n’imprime plus, état hors connexion"),
+            ("Windows 11 ne démarre plus", "Windows ne démarre plus"), ("Poste n° 214 en panne", "Poste en panne"), ("Copieur (HP-LJ-400) hors ligne", "Copieur hors ligne"),
+            ("Migration bloquée à 50 %", "Migration bloquée"), ("PC-12345", ""), ("Écran du 2e étage noir", "Écran du 2e étage noir"), ("VPN : erreur VX-4471 à la connexion", "VPN : erreur VX-4471 à la connexion") })
+            Require(RelaisDraftRequest.Titled(title, question) == left, "titre transmis : " + title + " → " + RelaisDraftRequest.Titled(title, question));
         var retry = RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: true, partial: true,
             limits: true, proposed: "Suppression du profil VPN.");
+        foreach (var (asked, kept) in new[] { ("Avez-vous vérifié si le certificat n’est pas expiré ?", false), ("Avez-vous vérifié le profil VPN ?", true), ("Quelle version du client utilisez-vous ?", true) })
+            Require(RelaisDraftReview.Review("Aucune solution vérifiée n’a été trouvée pour l’erreur VX-4471 du VPN. " + asked, retry, strict: true).Text.Contains(asked) == kept,
+                "question d’une limite : " + asked);
         Require(retry is { Mode: RelaisDraftMode.Limits, Positions.Length: 0, Proposed: "Suppression du profil VPN." } && retry.Prompt.Contains("dejaPropose") &&
             retry.Prompt.Contains("partielle") && retry.Prompt.Contains("aucune solution vérifiée"), "la relance rappelle les gestes proposés et la limite de la recherche");
         var unread = RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: true, limits: true,

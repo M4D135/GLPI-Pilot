@@ -53,7 +53,7 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         string Masked(string text) => RelaisHarnessText.WithoutUnread(text, named.Contains);
         var evidence = passages.ToDictionary(p => p.Position, p => Masked(p.Text));
         var problems = passages.ToDictionary(p => p.Position, p => Symptom(Masked(p.Problem), question + "\n" + evidence[p.Position]));
-        var titled = passages.ToDictionary(p => p.Position, p => Masked(titles?.GetValueOrDefault(p.Position) ?? ""));
+        var titled = passages.ToDictionary(p => p.Position, p => Titled(Masked(titles?.GetValueOrDefault(p.Position) ?? ""), question + "\n" + evidence[p.Position]));
         leads = leads.Select(Masked).ToArray();
         proposed = alternative ? RelaisVectors.Cut(proposed, 700) : "";
         // An earlier answer may contain display ordinals [1], [2] unrelated to these cards.
@@ -82,6 +82,24 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     }
 
     private static string? Given(string text) => text.Length > 0 ? text : null;
+
+    /// <summary>A title without the device, the room or the code that neither the person nor the extract names. « Imprimante IMP-416 hors ligne »
+    /// is another printer: a small model repeats its name first, and the whole answer is refused for it.</summary>
+    internal static string Titled(string title, string known)
+    {
+        var left = title;
+        foreach (var value in RelaisHarnessText.Unverified(title, known))
+        {
+            // A number is found with the word that follows it: « Windows 11 ne démarre plus » keeps its negation.
+            var number = Number.Match(value);
+            left = Regex.Replace(left, number.Success ? @"(?:n[°º]\s*)?(?<![^\W_])" + Regex.Escape(number.Value) + @"(?![^\W_])(?:[ \t\u00A0]?%)?"
+                : @"(?:(?<![^\W_])" + Joint + @"\s*)*(?<![^\W_])" + Regex.Escape(value) + @"(?![^\W_])", " ", RegexOptions.CultureInvariant);
+        }
+        return left == title ? title : RelaisVectors.Flat(Dangling.Replace(left, " ")).Trim(' ', ',', ':', ';', '-', '–', '/');
+    }
+    private const string Joint = @"(?:sur|depuis|avec|pour|vers|dans|chez|par|en|au|aux|à|de|du|des|d['’]|le|la|les|l['’]|n[°º])";
+    private static readonly Regex Number = new(@"^\d+(?:[.,:/]\d+)*(?=[\s\u00A0%]|$)", RegexOptions.CultureInvariant);
+    private static readonly Regex Dangling = new(@"[(\[«]\s*[)\]»]|(?<![^\W_])" + Joint + @"\s*(?=$|[,:;)])", RegexOptions.CultureInvariant);
 
     // The internal reference of another ticket or the name of its workstation says nothing of this incident, and the model would quote it.
     private static string Symptom(string problem, string known)
