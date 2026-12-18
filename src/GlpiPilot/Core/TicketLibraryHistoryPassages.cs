@@ -7,7 +7,10 @@ namespace GlpiPilot.Core;
 internal sealed record HistoryPassage(string Key, string Revision, string Hash, string Text, bool Solution);
 internal sealed record HistoryPassageBatch(IReadOnlyList<HistoryPassage> Items, bool More);
 internal sealed record HistoryPassageProgress(int Tickets, int ReadyTickets, int Passages, int ReadyPassages,
-    int Solutions, int ReadySolutions, int Queued, int Skipped);
+    int Solutions, int ReadySolutions, int Queued, int Skipped, int? Reviewed)
+{
+    internal bool Reviewing => Reviewed.HasValue;
+}
 internal sealed record HistoryPassageHit(string Key, string Id, bool Solution, double Score);
 
 public sealed partial class TicketLibraryStore
@@ -105,6 +108,7 @@ public sealed partial class TicketLibraryStore
         using var tx = c.BeginTransaction();
         // Keep only a small working set of duplicated raw input on disk. A
         // backlog of 180 000 documents stays in the primary library until needed.
+        bool review = false;
         if (ScalarLong(c, tx, """
                 SELECT COUNT(*) FROM (SELECT 1 FROM history_bge_parts WHERE run=$r AND vector IS NULL LIMIT $n)
                 """, ("$r", state.Run), ("$n", limit)) < limit)
@@ -128,6 +132,7 @@ public sealed partial class TicketLibraryStore
                 }
                 tx.Release("document");
             }
+            review = ReviewHistoryProofs(c, tx, state, ct);
         }
 
         var items = new List<HistoryPassage>();
@@ -139,7 +144,7 @@ public sealed partial class TicketLibraryStore
             """, ("$r", state.Run), ("$n", limit)))
         using (var rd = select.ExecuteReader())
             while (rd.Read()) items.Add(new(rd.GetString(0), rd.GetString(1), rd.GetString(2), rd.GetString(3), rd.GetBoolean(4)));
-        bool more = items.Count == limit ||
+        bool more = review || items.Count == limit ||
             ScalarLong(c, tx, "SELECT EXISTS(SELECT 1 FROM history_bge_work WHERE run=$r)", ("$r", state.Run)) != 0;
         ct.ThrowIfCancellationRequested();
         tx.Commit();
@@ -190,11 +195,13 @@ public sealed partial class TicketLibraryStore
                 """, ("$r", state.Run));
         using var command = Command(c, null, """
             SELECT COALESCE(tickets,0),COALESCE(complete,0),COALESCE(total,0),COALESCE(ready,0),
-                   COALESCE(solutions,0),COALESCE(done,0),queued,MAX(0,confirmed-queued-COALESCE(tickets,0))
+                   COALESCE(solutions,0),COALESCE(done,0),queued,MAX(0,confirmed-queued-COALESCE(tickets,0)),
+                   (SELECT examined FROM history_bge_review WHERE run=$r)
             FROM history_bge_backlog LEFT JOIN history_bge_counts USING(run) WHERE run=$r
             """, ("$r", state.Run));
         using var rd = command.ExecuteReader();
         return rd.Read() ? new HistoryPassageProgress(rd.GetInt32(0), rd.GetInt32(1), rd.GetInt32(2),
-            rd.GetInt32(3), rd.GetInt32(4), rd.GetInt32(5), rd.GetInt32(6), rd.GetInt32(7)) : new(0, 0, 0, 0, 0, 0, 0, 0);
+            rd.GetInt32(3), rd.GetInt32(4), rd.GetInt32(5), rd.GetInt32(6), rd.GetInt32(7), rd.IsDBNull(8) ? null : rd.GetInt32(8))
+            : new(0, 0, 0, 0, 0, 0, 0, 0, null);
     }, ct);
 }

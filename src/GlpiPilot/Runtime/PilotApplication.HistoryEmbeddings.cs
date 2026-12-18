@@ -130,7 +130,7 @@ public sealed partial class PilotApplication
             _historyBge = receipt;
             if (!_disposed) Publish("library.history.progress", new { });
         }
-        string ContentState() => receipt.Counts is { Tickets: > 0, Queued: 0, Skipped: 0 } progress && progress.Tickets == progress.ReadyTickets
+        string ContentState() => receipt.Counts is { Tickets: > 0, Queued: 0, Skipped: 0, Reviewing: false } progress && progress.Tickets == progress.ReadyTickets
             && progress.Passages == progress.ReadyPassages && progress.Solutions == progress.ReadySolutions ? "ready" : "waiting";
         async Task ReadProgress()
         {

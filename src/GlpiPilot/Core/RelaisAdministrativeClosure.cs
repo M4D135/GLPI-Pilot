@@ -17,10 +17,11 @@ internal static class RelaisAdministrativeClosure
         + @" *[·•] *" + AuthorWord + "(?: " + AuthorWord + @"){0,3} *(?::|[·•]|\r?\n)", RegexOptions.CultureInvariant);
     private static readonly Regex NoReply = new(@"\b(?:sans|aucune?|(?:absence|faute|pas(?: eu| recu)?) de) (?:reponses?|retours?)\b", RegexOptions.CultureInvariant);
     // A standalone label can omit the ticket noun. Match the entire label, never a fragment of a technical observation.
-    private const string Silence = @"(?:sans|faute de|en l absence de) (?:reponse|retour)(?: du demandeur| de votre part)?";
+    private const string Silence = @"(?:sans|faute de|en l absence de) (?:reponse|retour)(?: du demandeur| de l utilisateur| de votre part)?";
     private const string CaseName = @"(?:(?:le|la|ce|cette|votre) )?(?:ticket|dossier|incident|demande)";
+    private const string Disposition = @"(?:sans suite|administrati(?:f|ve)|pour doublon|a la demande (?:du demandeur|de l utilisateur)|" + Silence + ")";
     private static readonly Regex ShortClosure = new(
-        @"\A(?:(?:" + CaseName + @" (?:est |a ete )?)?(?:clos|close|cloturee?|fermee?) " + Silence
+        @"\A(?:bonjour )?(?:(?:" + CaseName + @" (?:est |a ete )?)?(?:clos|close|cloturee?|fermee?|fermeture) " + Disposition
         + @"|" + Silence + @" nous (?:cloturons|fermons) " + CaseName + @")"
         + @"(?: apres (?:une|deux|trois|plusieurs|[1-9]) relances?)?\z", RegexOptions.CultureInvariant);
     private static readonly Regex Signature = new(@"\bdepartement (?:de la )?production informatiques?\b", RegexOptions.CultureInvariant);
@@ -87,9 +88,16 @@ internal static class RelaisAdministrativeClosure
     private static bool WithConsent(string text) => text.Contains("accord", StringComparison.Ordinal) &&
         ShortConsentClosure.IsMatch(Consent.Replace(string.Join(' ', Token.Matches(text).Select(m => m.Value)), "accord"));
 
-    private static bool IsShortClosure(string text) =>
-        (text.Contains("reponse", StringComparison.Ordinal) || text.Contains("retour", StringComparison.Ordinal))
-        && ShortClosure.IsMatch(string.Join(' ', Token.Matches(text).Select(m => m.Value)));
+    private static bool IsShortClosure(string text)
+    {
+        if (!text.Contains("clo", StringComparison.Ordinal) && !text.Contains("ferm", StringComparison.Ordinal)) return false;
+        // A short label often has a separate greeting or signature. Ignore only
+        // entire courtesy lines, never a technical detail appended to the label.
+        var phrases = RelaisHistoryProof.Sentences(text)
+            .Select(line => Signature.Replace(string.Join(' ', Token.Matches(line).Select(m => m.Value)), "departement informatique"))
+            .Where(line => !Salutation.IsMatch(line) && !line.Split(' ').All(Courtesy.Contains));
+        return ShortClosure.IsMatch(string.Join(' ', phrases));
+    }
 
     internal static bool Only(RelaisSolutionRow row) => Only(string.Concat(row.Parts.Select(p => p.Excerpt)));
 

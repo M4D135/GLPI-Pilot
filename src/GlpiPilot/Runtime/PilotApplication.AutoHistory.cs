@@ -83,7 +83,7 @@ public sealed partial class PilotApplication
                 state = bgeState, tickets = counts?.Tickets, readyTickets = counts?.ReadyTickets,
                 passages = counts?.Passages, readyPassages = counts?.ReadyPassages,
                 solutions = counts?.Solutions, readySolutions = counts?.ReadySolutions,
-                queued = counts?.Queued, skipped = counts?.Skipped,
+                queued = counts?.Queued, skipped = counts?.Skipped, reviewed = counts?.Reviewed,
                 reason = RelaisSleeping ? "Les moteurs sont déchargés. Réactivez-les pour reprendre." :
                     bgeState is "disabled" or "retry" ? bge?.Reason : null
             },

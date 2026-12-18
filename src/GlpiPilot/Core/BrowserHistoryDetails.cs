@@ -52,12 +52,40 @@ public sealed partial class BrowserService
         }
     }
 
-    private sealed class HistoryReadProof(HistoryDetailBatch batch, bool checkForm)
+    private sealed class HistoryReadProof(HistoryDetailBatch batch, bool checkForm, string previousForm)
     {
         public HistoryDetailBatch Batch { get; } = batch;
         public string Scope => Batch.Scope;
         public bool CheckForm { get; } = checkForm;
         public bool Confirmed { get; set; }
+        public string PreviousForm { get; } = previousForm;
+        public string Form { get; set; } = "";
+        public bool Reused { get; set; }
+    }
+
+    // Only shortcut a follow-up visit when the form includes the timeline.
+    // GLPI versions exposing it in a separate tab still get the full reader.
+    // Exclude DOM selectors and observation clocks that vary per navigation.
+    private async Task<string> HistoryFormFingerprintAsync(IPage page, TicketDetailResult result, string version, CancellationToken ct)
+    {
+        if (result.Warnings.Count != 0 || !result.Sections.Any(section => section.Kind == "timeline")
+            || result.Sections.Any(section => !section.Data.Complete || section.Data.Warnings.Count > 0)
+            || FormTab(result.Tabs) is not { IsActive: true } home) return "";
+        var tabs = await ReadLibraryTabInventoryAsync(page, result.Ticket, ct);
+        if (tabs.Any(tab => !tab.Ready || tab.Unsupported > 0 || tab.Overflow || tab.UnverifiedPagination)
+            || tabs.Sum(tab => tab.Discovered) != result.Tabs.Count
+            || !result.Tabs.Select(tab => tab.Key).ToHashSet(StringComparer.Ordinal).SetEquals(tabs.SelectMany(tab => tab.Keys)))
+            return "";
+        var located = await ReadLibraryDetailDomAsync(page, result.Ticket, home, ct);
+        if (located.Dom is not { Ready: true, HiddenEvents: false, Pager: false, UnverifiedPagination: false, LinkOverflow: false } dom)
+            return "";
+        return TicketActionService.Hash(TicketLibraryRules.Serialize(new
+        {
+            version, result.Title,
+            tabs = result.Tabs.Select(tab => new { tab.Key, tab.Category, tab.Name }),
+            data = result.Sections.Select(section => new { section.Kind, section.Name, section.Data.Headers, section.Data.Rows }),
+            links = dom.Links.Select(link => new { link.Kind, link.Label, link.Url })
+        }));
     }
 
     // Some lists omit date_mod. A GLPI form may still carry the unambiguous
@@ -83,14 +111,15 @@ public sealed partial class BrowserService
         return parsed.Reliable && parsed.Precision == "seconds" ? stamp : "";
     }
 
-    internal async Task<(TicketLibraryDetailRead Reading, bool Verified)> ReadHistoryDetailAsync(TicketReference ticket,
-        AppSettings settings, HistoryDetailBatch batch, bool allTabs, bool checkForm, CancellationToken ct)
+    internal async Task<(TicketLibraryDetailRead? Reading, bool Verified, string Form)> ReadHistoryDetailAsync(TicketReference ticket,
+        AppSettings settings, HistoryDetailBatch batch, bool allTabs, bool checkForm, string previousForm, CancellationToken ct)
     {
         var coverage = new TicketLibraryCoverage();
-        var proof = new HistoryReadProof(batch, checkForm);
+        var proof = new HistoryReadProof(batch, checkForm, previousForm);
         var detail = await ReadTicketDetailsCoreAsync(ticket, settings, null, null, ct, coverage, allTabs, proof);
+        if (proof.Reused) return (null, false, proof.Form);
         return (new TicketLibraryDetailRead { Detail = detail, Coverage = coverage,
             ReaderSignature = allTabs ? TicketLibraryAcquisition.AllTabsReader : TicketLibraryAcquisition.ReaderSignature },
-            proof.Confirmed);
+            proof.Confirmed, proof.Confirmed ? proof.Form : "");
     }
 }

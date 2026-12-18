@@ -6,10 +6,10 @@ public sealed partial class TicketLibraryStore
 {
     internal Task<(IReadOnlyList<HistoryPassageHit> Items, int Compared)> SearchHistoryPassagesAsync(
         string installation, string scope, byte[] query, int limit, CancellationToken ct,
-        IReadOnlySet<string>? excludedIds = null) => Run(c =>
+        IReadOnlySet<string>? excludedIds = null, int statuses = 0) => Run(c =>
     {
         CheckObservationScope(installation, scope);
-        return Interruptible(c, ct, () => ClosestPassages(c, installation, scope, query, limit, 0, ct, excludedIds));
+        return Interruptible(c, ct, () => ClosestPassages(c, installation, scope, query, limit, statuses, ct, excludedIds));
     }, ct);
 
     // One streaming pass over the current vectors. CROSS JOIN keeps the windows

@@ -191,13 +191,16 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-ref:hover { border-color: var(--accent); }
 .assistant-ref:focus-visible, .assistant-link:focus-visible, .assistant-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .assistant-label { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.assistant-sources { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.assistant-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 10px; align-items: start; }
 .assistant-sources-block > .assistant-link { margin-block: 0 8px; font-size: 13px; }
 .assistant-sources-block > .assistant-more { margin-block: 8px 0; }
 .assistant-report[open] { border-inline-start: 2px solid var(--border); padding-inline-start: 10px; }
 .assistant-source[hidden] { display: none; }
-.assistant-source > details > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
-.assistant-source > details[open] > summary { margin-bottom: 6px; }
+.assistant-source > details > summary, .assistant-similar summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.assistant-source > details[open] > summary, .assistant-similar details[open] > summary { margin-bottom: 6px; }
+.assistant-source > details > :not(summary) + :not(summary), .assistant-similar details > div + div { margin-block-start: 8px; padding-block-start: 8px; border-block-start: 1px solid var(--border); }
+.assistant-source .assistant-meta .badge { white-space: normal; overflow-wrap: anywhere; }
+.assistant-source, .assistant-similar li > div { min-width: 0; overflow-wrap: anywhere; }
 .assistant-source > .assistant-row { margin-top: 3px; }
 .assistant-passage-box, .assistant-source > details { min-width: 0; }
 .assistant-source > small { color: var(--muted); }
@@ -214,7 +217,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-source-title { min-width: 0; font-weight: 650; line-height: 1.4; }
 .assistant-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .assistant-passage-box { display: grid; gap: 4px; justify-items: start; }
-.assistant-passage { margin: 0; white-space: pre-wrap; line-height: 1.55; color: var(--text); font-size: 13px; }
+.assistant-passage { margin: 0; white-space: pre-wrap; line-height: 1.55; color: var(--text); font-size: 13px; max-inline-size: 95ch; }
 .assistant mark { background: color-mix(in srgb, var(--warning) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; box-shadow: inset 0 -1px color-mix(in srgb, var(--warning) 60%, transparent); }
 :root[data-theme=contrast] .assistant mark { background: var(--warning); color: #000; }
 .assistant-source-also { margin: 0; font-size: 12px; color: var(--muted); }
@@ -405,7 +408,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant-empty .assistant-suggestions { display: grid; width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .assistant-empty .assistant-chip { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .assistant-components-used { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-  .assistant-sources { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); align-items: start; }
+  .assistant-similar ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); column-gap: 18px; }
 }
 @container assistant-chat (min-width: 1100px) {
   .assistant-components { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
@@ -415,6 +418,8 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-evidence summary, .assistant-status-fold summary, .assistant-meta summary { cursor: pointer; font-weight: 600; }
 .assistant-evidence-row, .assistant-recall-group { padding: 10px 12px; border-left: 3px solid var(--border); overflow-wrap: anywhere; }
 .assistant-evidence-row p { margin-block: 5px; white-space: pre-wrap; }
+.assistant-evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); column-gap: 10px; align-items: start; }
+.assistant-evidence-grid > [role=status] { grid-column: 1 / -1; color: var(--muted); }
 .assistant-evidence input, .assistant-documents-scope select { max-width: 100%; min-width: 0; }
 .assistant-msg:focus-visible, .assistant-source:focus-visible, .assistant summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .bench-tables > div { max-width: 100%; min-width: 0; overflow-x: auto; }
@@ -446,6 +451,8 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-engine-overview[data-warning=true] { color: var(--text); }
 .assistant-receipt { min-width: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .assistant-receipt > summary { cursor: pointer; font-weight: 650; line-height: 1.55; color: var(--text); }
+.assistant-receipt > summary > span { display: inline-block; max-width: 100%; vertical-align: top; font-variant-numeric: tabular-nums; }
+.assistant-receipt > summary > span + span { padding-inline-start: 9px; margin-inline-start: 9px; border-inline-start: 1px solid var(--border); color: var(--muted); font-weight: 500; }
 .assistant-receipt-grid { margin-block: 8px; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 16rem),1fr)); gap: 10px; }
 .assistant-receipt-grid > section { min-width: 0; border-inline-start: 2px solid var(--border); padding-inline: 10px; }
 .assistant-receipt-grid strong { color: var(--text); }
@@ -475,6 +482,9 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant .assistant-components-used { grid-template-columns: minmax(0,1fr); }
   .assistant .assistant-input { max-height: 22dvh; }
   .assistant .assistant-evidence-row { padding-inline: 5px; }
+  .assistant .assistant-similar li { flex-wrap: wrap; gap: 3px; }
+  .assistant .assistant-similar-date[title] { max-width: 100%; }
+  .assistant .assistant-receipt > summary > span + span { display: block; border: 0; margin-inline-start: 0; padding-inline-start: 1em; }
   .assistant .assistant-hint:not(.is-warning) { display: none; }
   .assistant .assistant-hint.is-warning { display: block; }
   .assistant .assistant-source-head, .assistant .assistant-progress { flex-wrap: wrap; }

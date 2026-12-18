@@ -475,34 +475,18 @@ public sealed partial class PilotApplication
             async Task CollectHistoryAsync()
             {
                 if (!useHistory || RelaisTurnFacts.Exhausted) return;
-                var lexical = !filtered && (focus.HistoryTerms.Length > 1 || focus.Anchored);
-                IReadOnlyList<string> matches = [];
-                if ((canCompare || lexical) && Observation is { StorageFailed: false })
+                if ((canCompare || focus.HistoryTerms.Length > 0) && Observation is { StorageFailed: false })
                 {
                     checkedScopes ??= await RelaisIndexScopesAsync(chat, settings, ct);
-                    var scope = checkedScopes.Value.History;
-                    if (scope.Length > 0 && canCompare)
-                    {
-                        var ids = await RelaisContentIdsAsync(chat, turn.Talk, scope, original, passageQuery, ct);
-                        contentIds.AddRange(ids.Where(Fresh));
-                    }
-                    if (scope.Length > 0 && lexical)
-                    {
-                        try
-                        {
-                            matches = await TicketLibrary.HistoryIncidentLeadsAsync(chat.Installation,
-                                scope, focus.HistoryTerms, chat.CompletedReads.ToHashSet(StringComparer.Ordinal), ct);
-                        }
-                        catch (Exception ex) when (OptionalIndexFailure(ex) || ex is System.Text.Json.JsonException or TimeoutException)
-                        { ct.ThrowIfCancellationRequested(); RelaisTurnFacts.Current?.IndexFailed(); }
-                    }
+                    var ids = await RelaisContentIdsAsync(chat, turn.Talk, checkedScopes.Value.History,
+                        original, passageQuery, focus.HistoryTerms, HistoryStatusMask(filters), canCompare, ct);
+                    contentIds.AddRange(ids.Where(Fresh));
                 }
                 if (filtered) return; // Filtered IDs must first pass CheckIdAsync.
                 // Do not let an old queue of generic titles displace the new
                 // highest-ranked passages, or lose an exact lexical match.
                 var queued = turn.Unread.Where(Fresh).ToArray();
-                var leads = contentIds.Take(1).Union(matches.Where(Fresh).Take(1)).Union(queued.Take(1))
-                    .Union(contentIds.Take(12)).Union(matches.Where(Fresh)).Union(queued);
+                var leads = contentIds.Take(2).Union(queued.Take(1)).Union(contentIds.Take(12)).Union(queued);
                 foreach (var id in leads)
                 {
                     var url = chat.Installation + "/front/ticket.form.php?id=" + id;

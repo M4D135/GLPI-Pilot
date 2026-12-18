@@ -205,11 +205,12 @@ public sealed partial class PilotApplication
         {
             // Ask GLPI first. A missing passage index or an unavailable BGE
             // engine must not delay the first native results.
-            if (consultHistory && !RelaisTurnFacts.Exhausted && Observation is { StorageFailed: false } &&
-                talk.Vectors is not null && talk.Meaning.View.State != "fallback")
+            if (consultHistory && !RelaisTurnFacts.Exhausted && Observation is { StorageFailed: false })
             {
                 var scopes = await RelaisIndexScopesAsync(chat, settings, ct);
-                var ids = await RelaisContentIdsAsync(chat, talk, scopes.History, question, null, ct);
+                var focus = new RelaisTitleFocus(request.Text, []);
+                var ids = await RelaisContentIdsAsync(chat, talk, scopes.History, question, null,
+                    focus.HistoryTerms, HistoryStatusMask(searches), talk.Vectors is not null && talk.Meaning.View.State != "fallback", ct);
                 content.AddRange(ids.Where(id => !chat.CompletedReads.Contains(id)));
             }
             // Keep space for a hit whose only match is in a description or

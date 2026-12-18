@@ -385,6 +385,8 @@ public sealed partial class BrowserService
             normalized = DashboardService.Normalize(info);
         if (Regex.IsMatch(normalized, @"\b(?:(?:ticket |incident )(?:reouvert|rouvert)|reouverture|reouvrir le ticket|rouvrir le ticket|reopened)\b"))
             return "Réouverture signalée";
+        if (kind is "Suivi" or "Tâche" && RelaisHistoryProof.ReportsFailure(text))
+            return "Panne toujours signalée";
         if (Regex.IsMatch(normalized, @"\b(?:(?:probleme|incident|panne|dysfonctionnement|erreur|blocage) (?:est )?(?:(?:toujours|encore|a nouveau|de nouveau) )?(?:present\w*|la|revenu\w*|d actualite|persiste\w*|subsiste\w*|reappar\w*|perdure\w*)|toujours (?:ko|hs|impossible|la meme panne)|(?:ca|cela) (?:ne )?(?:va|marche|fonctionne) (?:toujours )?pas|(?:test|connexion|acces) (?:toujours )?ko)\b"))
             return "Panne toujours signalée";
         if (Regex.IsMatch(normalized, @"\b(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution|(?:probleme|incident) (?:non resolu|persiste|revient)|(?:toujours|encore) (?:en panne|bloque|la meme erreur)|(?:ne )?(?:fonctionne|marche) (?:toujours )?(?:pas|plus)|aucune amelioration|recidive|rechute|non corrige|echec du correctif|not resolved|still fails)\b")

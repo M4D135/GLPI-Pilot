@@ -14,7 +14,7 @@ import { assistantComponents, assistantRequirements, replyComponents, selectedAs
 import { openRelaisDocuments, openRelaisDocument, recordGuideUse, clearGuideUsage } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard, guardResumption, branchMessage } from './relais-conversations.js';
 import { relaisJournal } from './relais-journal.js';
-import { compareEvidence, whyNearby, writtenSource } from './relais-evidence.js';
+import { compareEvidence, isRemedy, whyNearby, writtenSource } from './relais-evidence.js';
 import { turnEstimate, recordTiming, assistantQueue } from './relais-work.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
@@ -261,9 +261,9 @@ function progressCoverage() {
   const node = el('div', { class: 'assistant-progress-coverage', hidden: true, role: 'group', 'aria-label': 'Consultation GLPI en cours' });
   const latest = {};
   function update(event) {
-    if (!Number.isSafeInteger(event.read) && !Number.isSafeInteger(event.contentCompared)) return;
+    if (![event.read, event.contentCompared, event.contentTextCandidates].some(Number.isSafeInteger)) return;
     for (const key of ['read', 'searches', 'closedRead', 'activeRead', 'administrativeClosures', 'historyResolutions', 'reusedDetails',
-      'contentCompared', 'contentCandidates', 'contentSolutions'])
+      'contentCompared', 'contentCandidates', 'contentSolutions', 'contentTextCandidates', 'contentOverlap'])
       if (Number.isSafeInteger(event[key]) && event[key] >= 0) latest[key] = event[key];
     const metric = (key, singular, pluralLabel) => {
       const value = latest[key];
@@ -272,8 +272,12 @@ function progressCoverage() {
     const items = [];
     if (latest.contentCompared > 0) {
       items.push(metric('contentCompared', 'passage de fiche comparé par BGE', 'passages de fiches comparés par BGE'));
-      if (latest.contentCandidates != null) items.push(metric('contentCandidates', 'ticket candidat', 'tickets candidats'));
-      if (latest.contentSolutions > 0) items.push(metric('contentSolutions', 'candidat issu d’une résolution', 'candidats issus de résolutions'));
+      if (latest.contentCandidates != null) items.push(metric('contentCandidates', 'candidat BGE', 'candidats BGE'));
+      if (latest.contentSolutions > 0) items.push(metric('contentSolutions', 'candidat BGE issu d’une résolution', 'candidats BGE issus de résolutions'));
+    }
+    if (latest.contentTextCandidates > 0) {
+      items.push(metric('contentTextCandidates', 'candidat par mots', 'candidats par mots'));
+      if (latest.contentOverlap > 0) items.push(metric('contentOverlap', 'candidat commun aux deux recherches', 'candidats communs aux deux recherches'));
     }
     if (latest.searches != null) items.push(metric('searches', 'recherche GLPI', 'recherches GLPI'));
     if (latest.read != null) items.push(metric('read', 'fiche relue', 'fiches relues'));
@@ -351,8 +355,7 @@ async function run(request, reply) {
     if (!env.user && request.source === 'live' && result.readingsVerified && result.conversationId) {
       const seen = new Set();
       for (const source of result.sources || []) {
-        if (!source.ticketId || seen.has(source.ticketId) || !source.verifiedSolution || source.administrativeClosure ||
-            source.context?.reserve || !source.text || source.document || source.conversation) continue;
+        if (!source.ticketId || seen.has(source.ticketId) || !isRemedy(source) || !source.text || source.document || source.conversation) continue;
         const point = result.points?.find(p => !p.sheet && !p.document && !p.conversation && p.sourceKey === source.key);
         if (result.points?.length && !point) continue;
         seen.add(source.ticketId);
@@ -422,8 +425,7 @@ async function run(request, reply) {
         const sources = result.points.map(point => {
           const s = saved.get(point.sourceKey);
           if (point.document) return { document: point.document };
-          return s?.ticket ? { ...s, ticketId: s.ticket.id, label: '#' + s.ticket.id + ' · ' + s.title,
-            archived: true, verifiedSolution: s.verifiedSolution !== false } : {};
+          return s?.ticket ? { ...s, ticketId: s.ticket.id, label: '#' + s.ticket.id + ' · ' + s.title, archived: true } : {};
         });
         const check = compareEvidence({ sources }, request.text, { cards, refChip, control });
         if (check?.conflict) {
@@ -579,7 +581,9 @@ function reveal(card) {
   card.focus({ preventScroll: true });
 }
 function refChip(number, card) {
-  return el('button', { type: 'button', class: 'assistant-ref', text: String(number), title: 'Voir la source ' + number,
+  const origin = card.querySelector('.assistant-proof-kind')?.textContent;
+  return el('button', { type: 'button', class: 'assistant-ref', text: String(number), title: ['Voir la source ' + number, origin].filter(Boolean).join(' · '),
+    'aria-description': origin,
     'aria-label': 'Source ' + number, onClick: () => reveal(card) });
 }
 function sourcesBlock(cards) {
@@ -726,7 +730,7 @@ function memoryRow(result, answer, request, points = null) {
     // A list, a page or a ticket read for something else is no solution: nothing is told of whether it worked.
     const document = point.document || source?.document;
     const conversation = point.conversation || source?.conversation;
-    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !document && !conversation && (!!point.sheet || !!source && source.verifiedSolution !== false),
+    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !document && !conversation && (!!point.sheet || isRemedy(source)),
       label: conversation ? 'Conversation · ' + conversation.title : document ? 'Document · ' + document.name + ' · ' + document.location : point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
   return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });
@@ -798,8 +802,8 @@ function localReply(result, request, reply) {
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
     : point.sheet ? sheetCard(point.sheet, index + 1, point.quote) : localCard(point, index + 1, sources));
   const parts = [el('p', { class: 'assistant-lead', text: result.message }), recallNotes(result, request)];
-  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.sheet || point.document || point.conversation || sources.get(point.sourceKey)?.administrativeClosure) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
-    const source = sources.get(point.sourceKey), others = point.also?.length || 0;
+  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.sheet || point.document || point.conversation || !isRemedy(sources.get(point.sourceKey))) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
+    const source = sources.get(point.sourceKey), others = isRemedy(source) ? (point.also || []).filter(key => isRemedy(sources.get(key))).length : 0;
     if (point.conversation) return el('li', {}, el('q', { text: point.quote || point.conversation.text }), ' ', refChip(index + 1, cards[index]),
       el('span', { class: 'assistant-point-from', text: 'Conversation · ' + point.conversation.title + ' · ' + formatDate(point.conversation.at) }));
     if (point.document) return el('li', {}, el('q', { text: point.quote || point.document.excerpt }), ' ', refChip(index + 1, cards[index]),
@@ -824,17 +828,30 @@ function localReply(result, request, reply) {
   if (points.length) parts.push(memoryRow(result, result.message, request, points));
   return parts.filter(Boolean);
 }
+function proofKind(source, draftFailed = false) {
+  const event = env.user ? '' : source.context?.event || source.section;
+  const closure = source.administrativeClosure || event === 'Clôture administrative';
+  const valid = isRemedy(source) && !draftFailed && !closure;
+  const label = closure ? 'Clôture administrative · sans résolution'
+    : event === 'Liste' ? 'Ligne de liste · sans détail'
+    : draftFailed ? 'Extrait du ticket · pertinence à vérifier'
+    : !valid ? 'Piste à vérifier'
+    : event === 'Suivi' || event === 'Tâche' ? 'Résolution dans l’historique'
+    : 'Solution documentée';
+  const origin = !closure && event && event !== 'Liste' && !(valid && event === 'Solution') ? event + ' · ' : '';
+  const tag = badge(origin + label, valid ? 'success' : closure || draftFailed ? 'warning' : '');
+  tag.classList.add('assistant-proof-kind');
+  return tag;
+}
 function localCard(point, number, sources) {
   const source = sources.get(point.sourceKey), session = env.state.session || {};
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number + ' · ticket ' + source.ticket.id },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: '#' + source.ticket.id + ' · ' + source.title })),
-    el('p', { class: 'assistant-meta', text: [shortDate(source.solvedAt || source.readAt), 'Fiches conservées', source.section].filter(Boolean).join(' · ') }),
-    source.administrativeClosure ? badge('Clôture administrative · sans résolution') :
-      ['Suivi', 'Tâche'].includes(source.section) ? badge('Résolution dans l’historique', 'success') : null,
+    el('p', { class: 'assistant-meta' }, proofKind(source), el('span', { text: ['Fiche conservée', shortDate(source.solvedAt || source.readAt)].filter(Boolean).join(' · ') })),
     passage(source.excerpt, point.quote));
   const also = (point.also || []).map(key => sources.get(key)).filter(Boolean);
-  if (also.length) card.append(el('p', { class: 'assistant-source-also' }, 'Même solution : ', ...also.flatMap((item, index) => [index ? ', ' : '', ticketLink(item)])));
+  if (also.length) card.append(el('p', { class: 'assistant-source-also' }, isRemedy(source) && also.every(isRemedy) ? 'Même solution · ' : 'Même extrait · ', ...also.flatMap((item, index) => [index ? ', ' : '', ticketLink(item)])));
   card.append(el('div', { class: 'assistant-row' }, control('Lire la fiche', () => openFiche(source.key), { icon: 'ticket' }),
     session.cachedSource || isSimulation(session) ? null : control('Ouvrir dans GLPI', () => env.api.call('library.open', { key: source.key }), { icon: 'arrow' })));
   return card;
@@ -847,8 +864,10 @@ function similarBlock(label, tickets, open, total = 0, question = "") {
     el('h4', { class: 'assistant-label', text: label + (count > tickets.length ? ` · ${tickets.length} sur ${count}` : ` · ${count}`) }),
     el('ul', {}, ...tickets.map(item => el('li', {},
       el('div', {}, control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
-        question ? el('p', { class: 'assistant-meta', text: whyNearby(question, [item.title, ...(item.passages || []).map(p => p.texte)].join(' ')) }) : null,
-        ...(item.passages || []).map(part => el('div', {}, el('span', { class: 'assistant-meta', text: part.section }), passage(part.texte)))),
+        question || item.passages?.length ? el('details', {},
+          el('summary', { text: item.passages?.length ? plural(item.passages.length, 'extrait à vérifier', 'extraits à vérifier') : 'Pourquoi ce ticket ?' }),
+          question ? el('p', { class: 'assistant-meta', text: whyNearby(question, [item.title, ...(item.passages || []).map(p => p.texte)].join(' ')) }) : null,
+          ...(item.passages || []).map(part => el('div', {}, el('span', { class: 'assistant-meta', text: part.section }), passage(part.texte)))) : null),
       item.state || item.date ? el('span', { class: 'assistant-similar-date',
         text: [item.state, shortDate(item.date)].filter(Boolean).join(' · '),
         title: item.observed ? 'Relevé du ' + shortDate(item.observed) : null }) : null))));
@@ -869,21 +888,26 @@ function liveReceipt(answer) {
   const points = answer.points || [];
   const sheets = new Set(points.filter(p => p.sheet).map(p => p.sourceKey || p.sheet.title)).size;
   const cited = new Set(points.filter(p => !p.sheet && !p.document && !p.conversation).map(p => p.sourceKey));
-  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && !s.administrativeClosure && !s.context?.reserve && !s.document && !s.conversation &&
+  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && isRemedy(s) && !s.document && !s.conversation &&
     (!points.length || cited.has(s.key))).map(s => s.ticketId)).size;
   const consulted = x.searches || x.lookups || x.read;
   const compared = Number.isSafeInteger(x.contentCompared) && x.contentCompared > 0;
-  const passages = compared ? plural(x.contentCompared, 'passage de fiche comparé par BGE', 'passages de fiches comparés par BGE') : '';
+  const passages = compared ? plural(x.contentCompared, 'passage comparé par BGE', 'passages comparés par BGE') : '';
+  const textual = Number.isSafeInteger(x.contentTextCandidates) && x.contentTextCandidates > 0;
+  const textMatches = textual ? plural(x.contentTextCandidates, 'candidat par mots', 'candidats par mots') : '';
   const content = [];
   if (Number.isSafeInteger(x.contentCompared) && x.contentCompared >= 0) {
     content.push(passages || 'Aucun passage de fiche comparé par BGE pour cette demande.');
     if (compared && Number.isSafeInteger(x.contentCandidates) && x.contentCandidates >= 0)
-      content.push(plural(x.contentCandidates, 'ticket candidat distinct', 'tickets candidats distincts') +
+      content.push(plural(x.contentCandidates, 'ticket proposé par BGE', 'tickets proposés par BGE') +
         (Number.isSafeInteger(x.contentSolutions) && x.contentSolutions >= 0 && x.contentSolutions <= x.contentCandidates
           ? ', dont ' + formatNumber(x.contentSolutions) + ' à partir de passages de résolution' : ''));
-    if (x.contentCandidates > 0) content.push('Une correspondance oriente la lecture. Seules les interventions vérifiées peuvent étayer une solution.');
   }
-  const activity = !consulted ? (compared || x.titles ? 'Aucune fiche relue en direct' :
+  if (textual) content.push(plural(x.contentTextCandidates, 'ticket proposé par mots', 'tickets proposés par mots') +
+    (Number.isSafeInteger(x.contentOverlap) && x.contentOverlap > 0
+      ? ', dont ' + plural(x.contentOverlap, 'également proposé par BGE', 'également proposés par BGE') : ''));
+  if (x.contentCandidates > 0 || textual) content.push('Ces pistes peuvent se recouper. Le compteur de lecture ne retient que les fiches consultées.');
+  const activity = !consulted ? (compared || textual || x.titles ? 'Aucune fiche relue en direct' :
     answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
     : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
       [x.searches ? plural(x.searches, 'recherche', 'recherches') : '', plural(x.read, 'fiche relue', 'fiches relues') +
@@ -908,9 +932,10 @@ function liveReceipt(answer) {
   if (x.administrativeClosures > 0) coverage.push(plural(x.administrativeClosures, 'clôture administrative écartée', 'clôtures administratives écartées'));
   if (x.unrelatedRemedies > 0) coverage.push(plural(x.unrelatedRemedies, 'résolution écartée faute de lien avec le problème', 'résolutions écartées faute de lien avec le problème'));
   if (x.reusedDetails) coverage.push(plural(x.reusedDetails, 'fiche locale à jour réutilisée', 'fiches locales à jour réutilisées'));
-  const detail = [activity, passages, consulted || compared || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'solution citée', 'solutions citées')) : '',
+  if (x.readCalls > x.read) coverage.push(plural(x.readCalls, 'lecture', 'lectures') + ' sur ' + plural(x.read, 'ticket distinct', 'tickets distincts'));
+  const detail = [activity, passages, textMatches, consulted || compared || textual || solutions || sheets ? (answer.draftIssue ? plural(solutions, 'extrait à vérifier', 'extraits à vérifier') : plural(solutions, 'ticket cité avec résolution', 'tickets cités avec résolution')) : '',
     sheets && !answer.draftIssue ? plural(sheets, 'fiche générale citée', 'fiches générales citées') : '',
-    x.incomplete || answer.searchIncomplete ? 'Recherche partielle' : more ? 'Autres pages disponibles' : ''].filter(Boolean).join(' · ');
+    x.incomplete || answer.searchIncomplete ? 'Recherche partielle' : more ? 'Autres pages disponibles' : ''].filter(Boolean);
   const info = [x.lookups ? plural(x.lookups, 'vérification par numéro', 'vérifications par numéro') : '',
     x.memoryRanked ? plural(x.memoryRanked, 'souvenir classé', 'souvenirs classés') : '',
     x.documentsRanked ? plural(x.documentsRanked, 'extrait de document classé', 'extraits de documents classés') : '',
@@ -934,9 +959,10 @@ function liveReceipt(answer) {
   }
   const section = (title, items) => items.length ? el('section', {}, el('strong', { text: title }),
     el('ul', {}, ...items.map(text => el('li', { text })))) : null;
-  return el('details', { class: 'assistant-receipt' }, el('summary', { text: detail }),
+  return el('details', { class: 'assistant-receipt' }, el('summary', { title: 'Détail de cette recherche', 'aria-label': detail.join(' · ') },
+    ...detail.map(text => el('span', { text }))),
     el('div', { class: 'assistant-receipt-grid' },
-      section('BGE · Contenu des fiches', content), section('Fiches vérifiées', coverage),
+      section('Recherche dans les fiches locales', content), section('Fiches consultées', coverage),
       section('Résultats par filtre GLPI', queries), section('Index et traitement', info)),
     queries.length ? el('p', { text: 'Recherche directe dans les entités autorisées, indépendante du tableau. Les filtres peuvent se recouper. Les lignes reçues sont des pistes. Seules les fiches relues permettent de vérifier une intervention.' }) : null);
 }
@@ -957,7 +983,12 @@ function liveReply(answer, action, request, reply) {
     const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
     const refs = new Map(sources.map((source, index) => [source.key, { number: index + 1, card: cards[index] }]));
     if (answer.talk) parts.push(talkReply(answer.answer || ''));
-    else parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
+    else if (!env.user && answer.modelExplanation && !answer.points?.length && !cited) {
+      // With no points, NumberDraft returns "(source N)" in the original source order.
+      // Never bind a hidden or missing card to the next visible item.
+      const text = (answer.answer || '').replace(/\(source ([1-9]\d?)\)/g, (original, n) => cards[n - 1] ? '[' + n + ']' : original);
+      parts.push(el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, answer.unverified)));
+    } else parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
     if (cited) {
       const ref = refs.get(cited[2]);
       parts.push(el('p', { class: 'assistant-quote' }, el('q', { text: cited[1] }), ref ? ' ' : null, ref ? refChip(ref.number, ref.card) : null));
@@ -988,7 +1019,7 @@ function liveReply(answer, action, request, reply) {
       switchSource('cache'); send(request.text, { display: request.display });
     } });
     parts.push(suggestions(next));
-    if (!answer.ticketDraft && (env.user ? cards.length : sources.some(source => source.verifiedSolution))) parts.push(memoryRow(answer, answer.answer || '', request));
+    if (!answer.ticketDraft && (env.user ? cards.length : sources.some(isRemedy))) parts.push(memoryRow(answer, answer.answer || '', request));
   }
   if (!env.user && answer?.resume) parts.push(suggestions([{ label: 'Continuer après la dernière lecture vérifiée', run: () => {
     if (chat.pending || chat.sending || reply.node !== chat.thread.lastElementChild) return;
@@ -1053,29 +1084,31 @@ function answerText(text, refs) {
 function liveCard(source, number, conversation, observedAt, quote, draftFailed = false) {
   if (source.conversation) return conversationCard(source.conversation, number);
   if (source.document) return documentCard(source.document, number, quote);
+  const context = env.user ? null : source.context;
+  const eventInfo = [context?.date, context?.author].filter(Boolean).join(' · ');
+  const result = isRemedy(source) ? context?.confirmation : null;
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),
-    el('p', { class: 'assistant-meta' }, source.administrativeClosure ? badge('Clôture administrative · sans résolution')
-      : draftFailed ? badge('Extrait du ticket · pertinence à vérifier')
-      : source.verifiedSolution ? badge(['Suivi', 'Tâche'].includes(source.context?.event) ? 'Résolution dans l’historique' : 'Solution documentée', 'success')
-        : source.ticketId ? badge('Piste · résolution à vérifier') : null,
+    el('p', { class: 'assistant-meta' }, source.ticketId || source.administrativeClosure ? proofKind(source, draftFailed)
+      : isRemedy(source) ? badge('Solution documentée', 'success') : null,
+      context?.private ? badge('Passage privé', 'warning') : null,
       el('span', { text: 'GLPI en direct' + (observedAt ? ' · ' + formatDate(observedAt) : '') })),
-    source.context?.reserve ? el('p', { class: 'assistant-note', text: source.context.reserve + '. Issue à vérifier.' }) : null,
-    source.context?.date ? el('small', { text: [source.context.event, source.context.date, source.context.author].filter(Boolean).join(' · ') }) : null,
+    context?.reserve ? el('p', { class: 'assistant-note', text: context.reserve + '. Issue à vérifier.' }) : null,
+    eventInfo ? el('small', { text: eventInfo }) : null,
     passage(source.text || '', quote));
-  if (!env.user && source.ticketId && source.context?.problem && !source.text?.includes(source.context.problem)) {
-    const report = el('details', { class: 'assistant-report', open: draftFailed },
-      el('summary', { text: 'Constat de la fiche' }), passage(source.context.problem, ''));
-    card.querySelector('.assistant-meta').after(report);
-  }
-  if (!env.user && source.verifiedSolution && source.context?.confirmation?.text) {
-    const result = source.context.confirmation;
+  if (result?.text) {
     card.append(el('section', { class: 'assistant-confirmation' },
       el('strong', { text: ['Résultat confirmé dans ce ticket', result.event, result.date].filter(Boolean).join(' · ') }), passage(result.text, '')));
   }
-  if (!env.user && source.context?.attempts?.length) card.append(el('details', {}, el('summary', { text: 'Suivis publics relus' }),
-    ...source.context.attempts.map(text => passage(text, ''))));
+  if (source.ticketId && context?.problem && !source.text?.includes(context.problem)) {
+    card.append(el('details', { class: 'assistant-report', open: draftFailed },
+      el('summary', { text: 'Constat de la fiche' }), passage(context.problem)));
+  }
+  const attempts = [...new Set(context?.attempts || [])].filter(text => text &&
+    ![source.text, context?.problem, result?.text].some(shown => shown?.includes(text)));
+  if (attempts.length) card.append(el('details', {}, el('summary', { text: 'Autres suivis et tâches publics · ' + attempts.length }),
+    ...attempts.map(text => passage(text))));
   // Tickets, objects and searches open in GLPI; a summary of an observation has nothing to open.
   if (!env.user && (source.ticketId || /#\d/.test(source.label) || source.label.startsWith('Recherche GLPI')))
     card.append(el('div', { class: 'assistant-row' },
