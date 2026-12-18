@@ -48,11 +48,22 @@ public sealed partial class PilotApplication
 
     // Take the technician's words from this live conversation only. The model's answer,
     // a restored history and a remembered issue from another topic are never a search query.
+    private static string RetryQuestion(RelaisConversation chat)
+    {
+        // A request to explain the previous answer can replace PreviousQuestion.
+        // Recover only the operator's in-session issue, tied to this exact thread.
+        if (chat.SupportIssue.Length > 0 && chat.Thread is { IsOpen: false, Root.Length: > 0 } thread &&
+            thread.Root == RelaisVectors.Cut(chat.SupportIssue, RelaisThread.QuestionCharacters) &&
+            thread.Question == RelaisVectors.Cut(chat.PreviousQuestion, RelaisThread.QuestionCharacters))
+            return chat.SupportIssue;
+        return chat.PreviousQuestion;
+    }
+
     private static string LiveIncidentForRetry(RelaisConversation chat)
     {
         if (chat.Audience == "user" || chat.Thread is not { IsOpen: false } ||
             chat.SupportIssue.Length == 0 && chat.Scope.Length == 0) return "";
-        var previous = chat.PreviousQuestion;
+        var previous = RetryQuestion(chat);
         if (previous.Length == 0 || LiveRetryFeedback(previous) || SplitRelaisRequest(previous).Action.Length > 0 ||
             RelaisAgentProtocol.NamesStatus(previous) || RelaisConversationEvidence.Requested(previous)) return "";
         return RelaisIncidentSubject(previous, null);
@@ -73,6 +84,7 @@ public sealed partial class PilotApplication
         {
             execution.FollowUpIncident = turn.Request;
             execution.AlternativeRequested = true;
+            execution.PreparedIncident = true;
         }
         RelaisJournal.Understood(turn.Reading, turn.Question);
         if (OpenCodeControlsChat) ReportRelaisComponent("opencode", "working", "Préparation des nouveaux résultats GLPI pour OpenCode.");

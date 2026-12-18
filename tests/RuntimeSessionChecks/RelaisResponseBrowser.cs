@@ -11,6 +11,8 @@ internal sealed class RelaisResponseBrowser
     internal Func<string, RelaisPublicFaqHit, bool> FaqMatches { get; set; } = (_, _) => true;
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
+    internal bool SupportsDescription { get; init; }
+    internal List<(string Field, string Value)> TextSearches { get; } = [];
     internal Func<string, Exception?>? ReadFailure { get; set; }
     internal string Scope { get; set; } = "scope-initial";
     private readonly IBrowserContext _context;
@@ -133,6 +135,8 @@ internal sealed class RelaisResponseBrowser
         else if (script.Contains("table.tab_cadre_fixe td #kbanswer", StringComparison.Ordinal))
             value = Faq.FirstOrDefault(article => article.Url == address) is { } hit ? new[] { hit.Title, hit.Text } : null;
         else if (script.Contains("#c_menu a[href]", StringComparison.Ordinal)) value = true;
+        else if (script.Contains("o.value === '21'", StringComparison.Ordinal) && script.Contains("description|contenu|content", StringComparison.Ordinal))
+            value = SupportsDescription;
         else if (script.StartsWith("arg => JSON.stringify((", StringComparison.Ordinal))
         {
             object payload;
@@ -141,7 +145,11 @@ internal sealed class RelaisResponseBrowser
                 payload = new { Field = argument.GetProperty("field").GetString(), Operator = "equals", Choices = Array.Empty<object>(), Remote = false };
             else if (script.Contains("const fail=Error=>({Error,Total", StringComparison.Ordinal))
             {
-                var id = argument.GetProperty("criteria").EnumerateArray().Where(item => item.GetProperty("field").GetString() == "2")
+                var criteria = argument.GetProperty("criteria").EnumerateArray();
+                foreach (var item in criteria)
+                    if (item.GetProperty("field").GetString() is { } field && field is "1" or "21")
+                        TextSearches.Add((field, item.GetProperty("value").GetString()!));
+                var id = criteria.Where(item => item.GetProperty("field").GetString() == "2")
                     .Select(item => item.GetProperty("value").GetString()).FirstOrDefault();
                 Events.Add("search:" + (id ?? ""));
                 var rows = Tickets.Where(item => id is null || item.Key == id)

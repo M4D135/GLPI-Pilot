@@ -26,7 +26,8 @@ internal static class RelaisFollowUpChecks
         }),
         ("Relais actions: le fil restauré conserve les tickets montrés et la recherche connectée utilise le titre", async () =>
         {
-            await using var f = new SessionFixture();
+            var browser = new RelaisResponseBrowser { SupportsDescription = true };
+            await using var f = new SessionFixture(browser.Service);
             var key = TicketLibraryRules.Key(new("405", RelaisResponseBrowser.TicketUrl("405")));
             var thread = RelaisThread.After(null, "badge", "Quel ticket ?", "Voici le ticket.", []) with { Shown = [key] };
             Require(f.App.RestoreRelaisThreadFixture(thread)?.Shown.SequenceEqual([key]) == true,
@@ -34,6 +35,9 @@ internal static class RelaisFollowUpChecks
             await f.App.SeedRelaisComposedFixtureAsync("405", "Badge refusé", "Le badge a été remplacé.");
             Require((await f.App.IncidentQueriesFixtureAsync(key)).SequenceEqual(["badge", "Lecteur de badges bloqué"]),
                 "Après un refus, la recherche connectée essaie le titre du modèle.");
+            Require(browser.TextSearches.Contains(("1", "badge")) && browser.TextSearches.Contains(("21", "badge")) &&
+                !browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)),
+                "La recherche doit vérifier le titre et la description dans le portail simulé sans ouvrir de fiche après le refus.");
         }),
         ("Relais actions: live follow-ups stay on the one ticket named before, and another subject leaves it", async () =>
         {

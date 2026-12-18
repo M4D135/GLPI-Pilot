@@ -148,7 +148,7 @@ public sealed partial class PilotApplication
         {
             var question = Text(args, "question", 2000).Trim();
             if (!published && chat is not null && LiveRetryFeedback(question) && LiveIncidentForRetry(chat).Length > 0)
-                question = chat.PreviousQuestion;
+                question = RetryQuestion(chat);
             if (question.Length > 0)
             {
                 var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);

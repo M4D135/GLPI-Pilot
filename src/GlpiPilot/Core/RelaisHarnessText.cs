@@ -174,7 +174,7 @@ internal static class RelaisHarnessText
     // Keep an intact question after a short neutral preamble. Never trim an
     // unsupported assertion into a question or silently remove its citation.
     private static readonly Regex NeutralOpening = new(
-        @"^(?:bonjour|merci|je ne peux pas confirmer (?:ce cas|cette piste|cette solution|la cause|une solution)|je manque d[’']informations)[.!…]\s+", Options);
+        @"^(?:bonjour|merci|je ne peux pas confirmer (?:ce cas|cette piste|cette solution|la cause|une solution)|je manque d[’']informations)\s*[.!…]\s+", Options);
 
     internal static bool Clarification(string text)
     {

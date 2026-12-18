@@ -7,6 +7,10 @@ on:
         description: Contrôler la rédaction, le portail fictif et les écrans de l’assistant
         type: boolean
         default: false
+      with_model:
+        description: Inclure le modèle 4B et OpenCode du pack public dans les contrôles ciblés
+        type: boolean
+        default: false
   push:
     branches: [feat/chat-context-index-memory-5.8.0]
 
@@ -14,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}
+  group: chatbot-58-${{ github.ref }}-${{ inputs.targeted }}-${{ inputs.with_model }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [redaction, actions, creation, interface, portail, modele]
+        test: ${{ fromJSON(inputs.with_model && '["redaction","actions","creation","interface","portail","modele"]' || '["redaction","actions","creation","interface","portail"]') }}
     runs-on: windows-2025
     timeout-minutes: 25
     env:

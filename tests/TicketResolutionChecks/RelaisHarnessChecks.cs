@@ -193,6 +193,18 @@ internal static class RelaisHarnessChecks
             "Le client refuse un profil.", tools, bench.Stages.Add, bench.Written.Add, default);
         Require(result is { Answered: true, Retries: 1, Calls: 0 } && result.Text.EndsWith("À quelle étape cela bloque-t-il ?", StringComparison.Ordinal)
             && !result.Text.Contains("(Z)") && tools.Calls == 0, "question de précision rejetée · " + result.Stop);
+        var empty = new RelaisHarnessFakes.Tools { DraftPositions = [], ClarificationOnly = true, RequireEvidence = true };
+        var answer = await bench.Harness.AskAsync("[[redaction-sans-source]] Problème de VPN", "", empty, bench.Stages.Add, null, default);
+        Require(answer is { Answered: true, Retries: 1, Calls: 0, Text: "Quel message voyez-vous à la connexion ?" },
+            "la correction sans preuve ne peut donner qu’une question · " + answer.Stop);
+        foreach (var (scenario, reason) in new[] { ("absente", RelaisHarnessStop.MissingEvidence), ("inventee", RelaisHarnessStop.Invented) })
+        {
+            var technical = new RelaisHarnessFakes.Tools { DraftPositions = [1], RequireEvidence = true };
+            var invalid = await bench.Harness.AskAsync("[[redaction-" + scenario + "]] Connexion impossible.\n(A) Le profil est inconnu.",
+                "Le profil est inconnu.", technical, bench.Stages.Add, null, default);
+            Require(invalid is { Answered: false, Retries: 1, Calls: 0, Text.Length: 0 } && invalid.Stop == reason,
+                "une affirmation sans repère valide reste bloquée · " + invalid.Stop);
+        }
     }
 
     internal static async Task DraftValidationAsync(string root)
