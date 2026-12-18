@@ -94,32 +94,39 @@ jobs:
           if ($LASTEXITCODE) { throw 'Le vrai hôte Windows ne compile pas.' }
       - name: Vérifier les sources, droits, historique, catalogue et harnais
         run: |
+          # Chaque suite tourne, même après un échec : un seul contrôle en défaut ne cache pas les autres.
+          $failed = @()
           foreach ($project in @('ChatbotMasterChecks', 'RelaisGenerationChecks')) {
             dotnet run --project "tests/$project" -c Release -p:PlaywrightPlatform=win 2>&1 | Tee-Object "artifacts/chatbot-58/$project.log"
-            if ($LASTEXITCODE) { throw "Échec de $project." }
+            if ($LASTEXITCODE) { $failed += $project }
           }
           dotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -- --harnais 2>&1 | Tee-Object artifacts/chatbot-58/harness.log
-          if ($LASTEXITCODE) { throw 'Le harnais Windows ne satisfait pas ses contrats.' }
+          if ($LASTEXITCODE) { $failed += 'harnais Windows' }
           dotnet run --no-build --project tests/TicketResolutionChecks -c Release -- --user-harness 2>&1 | Tee-Object artifacts/chatbot-58/user-harness.log
-          if ($LASTEXITCODE) { throw 'Le parcours Utilisateur ne satisfait pas ses contrats OpenCode.' }
+          if ($LASTEXITCODE) { $failed += 'parcours Utilisateur' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-memory-only 2>&1 | Tee-Object artifacts/chatbot-58/memory.log
-          if ($LASTEXITCODE) { throw 'La mémoire existante a régressé.' }
+          if ($LASTEXITCODE) { $failed += 'mémoire existante' }
+          if ($failed) { throw 'En échec : ' + ($failed -join ', ') + '.' }
       - name: Exercer la pagination de 180000 titres et les interfaces réelles
+        if: ${{ !cancelled() }}
         run: |
+          $failed = @()
           $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |
             Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $browser) { throw 'Navigateur Chromium de test absent.' }
           $env:GLPI_TEST_CHROMIUM = $browser
           dotnet run --project tests/TicketSearchIndexChecks -c Release -p:PlaywrightPlatform=win -- --browser 2>&1 | Tee-Object artifacts/chatbot-58/ticket-index.log
-          if ($LASTEXITCODE) { throw "La collecte complète ou la reprise de l’index a échoué." }
+          if ($LASTEXITCODE) { $failed += 'collecte complète ou reprise de l’index' }
           $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
           $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
           $node = Join-Path $driver 'node/win32_x64/node.exe'
           foreach ($test in @('relais-conversations-ui.cjs', 'assistant-kbza-clear-ui.cjs', 'relais-ui.cjs', 'relais-documents-ui.cjs', 'relais-harness-ui.cjs')) {
             & $node "tests/TicketResolutionChecks/$test" 2>&1 | Tee-Object "artifacts/chatbot-58/$test.log"
-            if ($LASTEXITCODE) { throw "Échec interface $test." }
+            if ($LASTEXITCODE) { $failed += $test }
           }
+          if ($failed) { throw 'En échec : ' + ($failed -join ', ') + '.' }
       - name: Vérifier les contrats du pack sans données personnelles
+        if: ${{ !cancelled() }}
         run: |
           python -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py' 2>&1 | Tee-Object artifacts/chatbot-58/pack-contracts.log
           if ($LASTEXITCODE) { throw 'Le contrôle des packs a échoué.' }
