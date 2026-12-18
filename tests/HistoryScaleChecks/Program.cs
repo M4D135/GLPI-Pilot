@@ -1,0 +1,537 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+using Microsoft.Data.Sqlite;
+using Microsoft.Playwright;
+
+// The host relaunches itself as the BGE engine and as the OpenCode tool relay,
+// exactly like the application executable.
+if (RelaisDecisionWorker.TryRunBundled(args, out var decisionCode)) return decisionCode;
+if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) return engineCode;
+if (RelaisMcpRelay.TryRunBundled(args, out var relayCode)) return relayCode;
+
+var options = Options.Parse(args);
+var root = Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_ROOT");
+if (Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE") != "1" || string.IsNullOrWhiteSpace(root))
+{
+    Console.Error.WriteLine("GLPI_PILOT_TEST_MODE=1 et GLPI_PILOT_TEST_ROOT sont requis : ce banc n'écrit que dans un profil isolé.");
+    return 2;
+}
+Directory.CreateDirectory(root);
+Directory.CreateDirectory(options.Out);
+var report = new Report(options.Out);
+try
+{
+    var truth = Corpus.Truth(options.Total);
+    report.Line("CORPUS", new { truth.Total, truth.Active, truth.Readable, truth.Denied, truth.Useful, truth.DuplicateDescriptions, truth.Followups, truth.Tasks, truth.Solutions, truth.LogLines, truth.ByStatus, truth.ByOutcome, truth.Sha256 });
+    report.Check("Corpus : descriptions toutes distinctes", truth.DuplicateDescriptions == 0, $"{truth.Total} tickets, empreinte {truth.Sha256[..16]}");
+    File.WriteAllText(Path.Combine(options.Out, "attendus.json"), JsonSerializer.Serialize(new
+    {
+        truth,
+        temoins = Corpus.Witnesses.Select(witness => new
+        {
+            witness.Key, witness.Question, witness.Verdict, witness.Note, witness.Words,
+            attendus = witness.Expected.Select(id => Corpus.Place(id, options.Total)), interdits = witness.Forbidden.Select(id => Corpus.Place(id, options.Total))
+        })
+    }, Report.Pretty));
+    if (options.Stages.Contains("corpus"))
+        foreach (var witness in Corpus.Witnesses.SelectMany(item => item.Expected.Concat(item.Forbidden)).Distinct().Where(id => id <= Corpus.DefaultTotal))
+        {
+            var ticket = Corpus.Make(Corpus.Place(witness, options.Total), options.Total);
+            report.Line("TEMOIN", new { ticket.Id, ticket.Title, ticket.StatusLabel, issue = ticket.Outcome.ToString(), actions = ticket.Timeline.Count, refuse = ticket.Denied });
+        }
+    if (options.Stages.Overlaps(["sync", "search", "chat"]))
+    {
+        var portal = new Portal(options.Total, options.Log);
+        await using var session = await Session.OpenAsync(portal, options, report);
+        if (options.Stages.Contains("sync")) await Stages.SyncAsync(session, options, report, truth);
+        if (options.Stages.Contains("search")) await Stages.SearchAsync(session, options, report);
+        if (options.Stages.Contains("chat")) await Stages.ChatAsync(session, options, report);
+        report.Line("PORTAIL", session.Portal.Counters());
+        report.Line("MEMOIRE", Report.Memory());
+    }
+}
+catch (Exception error)
+{
+    report.Check("Banc : exécution sans erreur imprévue", false, error.ToString());
+}
+finally
+{
+    SqliteConnection.ClearAllPools();
+}
+return report.Finish();
+
+internal sealed record Options(int Total, HashSet<string> Stages, double SyncMinutes, double RealPaceMinutes, int DelayMs, double AskMinutes, bool Log, bool RequireComplete, string Out)
+{
+    internal static Options Parse(string[] args)
+    {
+        string Value(string name, string fallback)
+        {
+            var index = Array.IndexOf(args, name);
+            return index >= 0 && index + 1 < args.Length ? args[index + 1] : fallback;
+        }
+        static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var total = int.Parse(Value("--total", Corpus.DefaultTotal.ToString()));
+        if (total < 4000) throw new ArgumentException("Le corpus réduit garde les cas témoins à partir de 4 000 tickets.");
+        return new(total, [.. Value("--stages", "corpus").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+            Number(Value("--sync-minutes", "20")), Number(Value("--real-pace-minutes", "0")), int.Parse(Value("--delay-ms", "100")),
+            Number(Value("--ask-minutes", "25")), !args.Contains("--no-log"), args.Contains("--require-complete"),
+            Path.GetFullPath(Value("--out", Path.Combine("artifacts", "chaine-180k"))));
+    }
+}
+
+internal sealed class Report(string folder)
+{
+    internal static readonly JsonSerializerOptions Pretty = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions Compact = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly List<object> _lines = [];
+    private int _passed, _failed;
+    internal string Folder => folder;
+    internal TimeSpan Elapsed => _clock.Elapsed;
+
+    internal void Line(string kind, object? data)
+    {
+        lock (_lines)
+        {
+            _lines.Add(new { t = Math.Round(_clock.Elapsed.TotalSeconds, 1), kind, data });
+            Console.WriteLine($"{kind} {JsonSerializer.Serialize(data, Compact)}");
+        }
+    }
+
+    internal void Check(string name, bool passed, string detail = "")
+    {
+        lock (_lines)
+        {
+            if (passed) _passed++; else _failed++;
+            _lines.Add(new { t = Math.Round(_clock.Elapsed.TotalSeconds, 1), kind = passed ? "PASS" : "FAIL", name, detail });
+            Console.WriteLine((passed ? "PASS " : "FAIL ") + name + (detail.Length > 0 ? " — " + detail : ""));
+        }
+    }
+
+    internal void Save(string name, object data) => File.WriteAllText(Path.Combine(folder, name), JsonSerializer.Serialize(data, Pretty));
+
+    internal static object Memory()
+    {
+        var names = new[] { "HistoryScaleChecks", "dotnet", "llama-server", "opencode", "msedge", "python3", "python" };
+        var result = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            long bytes = 0; var count = 0;
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                try { bytes += process.WorkingSet64; count++; } catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                process.Dispose();
+            }
+            if (count > 0) result[name] = new { processus = count, mo = bytes / 1048576 };
+        }
+        return result;
+    }
+
+    internal int Finish()
+    {
+        lock (_lines)
+        {
+            File.WriteAllText(Path.Combine(folder, "rapport.json"), JsonSerializer.Serialize(_lines, Pretty));
+            Console.WriteLine($"{_passed}/{_passed + _failed} contrôles réussis en {_clock.Elapsed.TotalMinutes:F1} min.");
+            return _failed == 0 && _passed > 0 ? 0 : 1;
+        }
+    }
+}
+
+internal sealed class NullHost : IPilotHost
+{
+    public Task<string?> OpenFileAsync(string title, string filter) => Task.FromResult<string?>(null);
+    public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => Task.FromResult<string?>(null);
+    public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+    public Task SetClipboardAsync(string text) => Task.CompletedTask;
+    public Task OpenExternalAsync(string url) => Task.CompletedTask;
+    public Task CloseAsync() => Task.CompletedTask;
+    public Task<byte[]> CapturePngAsync() => Task.FromResult(Array.Empty<byte>());
+    public Task PrintPdfAsync(string path) => Task.CompletedTask;
+    public Task<bool> NotifyAsync(string title, string message) => Task.FromResult(false);
+}
+
+// One real application on one simulated portal: production settings, no model,
+// harness, vector or KBZA fixture. Only the browser context is attached by the test.
+internal sealed class Session : IAsyncDisposable
+{
+    private readonly IPlaywright _playwright;
+    private readonly IBrowser _browser;
+    private readonly List<(double Seconds, string Name, JsonElement Data)> _events = [];
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    internal Portal Portal { get; }
+    internal PilotApplication App { get; }
+    internal AppSettings Settings { get; }
+
+    private Session(IPlaywright playwright, IBrowser browser, Portal portal, AppSettings settings, BrowserService service)
+    {
+        _playwright = playwright; _browser = browser; Portal = portal; Settings = settings;
+        App = new PilotApplication(new NullHost(), Publish, settings, service);
+    }
+
+    private void Publish(string name, object? value)
+    {
+        if (!name.StartsWith("relais.", StringComparison.Ordinal)) return;
+        try
+        {
+            var data = JsonSerializer.SerializeToElement(value, PilotApplication.Json);
+            lock (_events) _events.Add((_clock.Elapsed.TotalSeconds, name, data));
+        }
+        catch (Exception error) when (error is NotSupportedException or JsonException) { }
+    }
+
+    internal List<object> TakeEvents(double since)
+    {
+        lock (_events)
+            return [.. _events.Where(item => item.Seconds >= since).Select(item => (object)new { t = Math.Round(item.Seconds - since, 2), item.Name, item.Data })];
+    }
+
+    internal double Now => _clock.Elapsed.TotalSeconds;
+
+    internal static async Task<Session> OpenAsync(Portal portal, Options options, Report report)
+    {
+        new LibraryPreferencesStore().Save(new LibraryPreferences { SourceDateOrder = "ymd", SourceTimeZone = "UTC" });
+        var settings = new AppSettings { PortalUrl = Portal.List, MaxRows = 8000, MaxPages = 8, ListTimeoutSeconds = 60, DetailTimeoutSeconds = 30, TimeoutSeconds = 30 };
+        var playwright = await Playwright.CreateAsync();
+        var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"), Headless = true, Args = ["--no-sandbox"] });
+        var context = await browser.NewContextAsync();
+        await context.RouteAsync("**/*", portal.HandleAsync);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(Portal.List);
+        var service = new BrowserService();
+        service.AttachForTesting(context, Portal.List);
+        await service.FindBestPageAsync(settings, page, default);
+        var session = new Session(playwright, browser, portal, settings, service);
+        report.Line("SESSION", new { portail = Portal.List, tickets = portal.Total, version = AppPaths.ApplicationVersion, donnees = AppPaths.DataRoot });
+        return session;
+    }
+
+    internal async Task<JsonElement> Call(string name, object arguments, CancellationToken ct = default) =>
+        JsonSerializer.SerializeToElement(await App.ExecuteAsync(name, JsonSerializer.SerializeToElement(arguments), ct), PilotApplication.Json);
+
+    internal async Task<object> TryCall(string name, object arguments)
+    {
+        try { return await Call(name, arguments); }
+        catch (Exception error) when (error is not OperationCanceledException) { return new { erreur = error.GetType().Name, error.Message }; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await App.DisposeAsync(); } catch (Exception error) { Console.Error.WriteLine("Fermeture de l'application : " + error.Message); }
+        try { await _browser.DisposeAsync(); } catch (PlaywrightException) { }
+        _playwright.Dispose();
+    }
+}
+
+internal static class Stages
+{
+    private const string Pace = "GLPI_PILOT_TEST_HISTORY_DELAY_MS";
+
+    private static int Int(JsonElement source, string name) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : 0;
+    private static string Text(JsonElement source, string name) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+    private static bool Flag(JsonElement source, string name) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+    private static object? Known(JsonElement value) => value.ValueKind == JsonValueKind.Undefined ? null : value;
+    private static JsonElement Part(JsonElement source, string name) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) ? value : default;
+
+    private static bool Complete(JsonElement state)
+    {
+        var bge = Part(state, "contentBge");
+        var vectors = Text(bge, "state") == "ready" || Int(bge, "queued") == 0 && Int(bge, "passages") > 0 && Int(bge, "passages") == Int(bge, "readyPassages");
+        return Text(state, "phase") == "current" && Int(state, "pending") == 0 && Int(state, "indexed") > 0 && vectors && Text(bge, "state") != "retry";
+    }
+
+    internal static async Task SyncAsync(Session session, Options options, Report report, CorpusTruth truth)
+    {
+        var portal = session.Portal;
+        var watch = Stopwatch.StartNew();
+        var accelerated = options.RealPaceMinutes <= 0;
+        Environment.SetEnvironmentVariable(Pace, accelerated ? options.DelayMs.ToString() : null);
+        var state = await session.Call("library.history.resume", new { });
+        report.Line("SYNCHRO_DEPART", state);
+        report.Check("Synchro : état disponible pour ce profil", Flag(state, "available"), Text(state, "message"));
+        var printed = TimeSpan.Zero; var stable = 0; var restarts = 0; var idle = 0; var lastDetails = -1; var lastReady = -1;
+        var inventoryAt = TimeSpan.Zero; long formsAtSwitch = 0; var detailsAtSwitch = 0;
+        while (true)
+        {
+            await Task.Delay(5000);
+            state = await session.Call("library.history.get", new { });
+            var bge = Part(state, "contentBge");
+            if (inventoryAt == TimeSpan.Zero && Int(state, "total") > 0 && Int(state, "indexed") >= Int(state, "total") && Text(state, "phase") is not ("index" or "waiting"))
+            {
+                inventoryAt = watch.Elapsed;
+                report.Line("INVENTAIRE", new { secondes = Math.Round(inventoryAt.TotalSeconds, 1), total = Int(state, "total"), titres = Int(state, "indexed"), pages = Interlocked.Read(ref portal.SyncPages) });
+            }
+            if (!accelerated && watch.Elapsed.TotalMinutes >= options.RealPaceMinutes)
+            {
+                // Measured at the production pace: one second between requests and the pause after each lot.
+                var seconds = (watch.Elapsed - inventoryAt).TotalSeconds;
+                formsAtSwitch = Interlocked.Read(ref portal.Forms); detailsAtSwitch = Int(state, "details");
+                report.Line("RYTHME_PRODUCTION", new { secondes = Math.Round(seconds, 1), fichesOuvertes = formsAtSwitch, fichesConfirmees = detailsAtSwitch,
+                    fichesParHeure = seconds > 0 ? Math.Round(formsAtSwitch * 3600 / seconds) : 0,
+                    joursPour180000 = formsAtSwitch > 0 ? Math.Round(180000.0 * seconds / formsAtSwitch / 86400, 1) : 0 });
+                Environment.SetEnvironmentVariable(Pace, options.DelayMs.ToString());
+                accelerated = true;
+            }
+            var done = Complete(state);
+            stable = done ? stable + 1 : 0;
+            if (watch.Elapsed - printed >= TimeSpan.FromSeconds(30) || stable == 2)
+            {
+                printed = watch.Elapsed;
+                report.Line("PROGRESSION", new
+                {
+                    minutes = Math.Round(watch.Elapsed.TotalMinutes, 1), phase = Text(state, "phase"), message = Text(state, "message"), enCours = Flag(state, "running"),
+                    total = Int(state, "total"), titres = Int(state, "indexed"), fiches = Int(state, "details"), attente = Int(state, "pending"), echecs = Int(state, "failed"),
+                    titresVectorises = Int(state, "embedded"), bge = Text(bge, "state"), ticketsBge = Int(bge, "tickets"), ticketsPrets = Int(bge, "readyTickets"),
+                    passages = Int(bge, "passages"), passagesPrets = Int(bge, "readyPassages"), solutions = Int(bge, "solutions"), solutionsPretes = Int(bge, "readySolutions"),
+                    file = Int(bge, "queued"), ecartes = Int(bge, "skipped"), motif = Text(bge, "reason"), portail = portal.Counters(), memoire = Report.Memory()
+                });
+            }
+            if (stable >= 2) break;
+            if (watch.Elapsed.TotalMinutes >= options.SyncMinutes) { report.Line("SYNCHRO_BUDGET", new { minutes = options.SyncMinutes, note = "Budget de temps atteint, la couverture est partielle." }); break; }
+            idle = Int(state, "details") == lastDetails && Int(bge, "readyPassages") == lastReady ? idle + 1 : 0;
+            lastDetails = Int(state, "details"); lastReady = Int(bge, "readyPassages");
+            if (!Flag(state, "running"))
+            {
+                // The desktop restarts the worker from its idle tick. The bench does the same without waiting 30 minutes.
+                restarts++;
+                if (restarts <= 20 || restarts % 20 == 0) report.Line("RELANCE", new { restarts, phase = Text(state, "phase"), message = Text(state, "message") });
+                if (idle >= 60) { report.Check("Synchro : progression sans blocage", false, $"Aucune fiche ni passage nouveau en 5 minutes : {Text(state, "phase")} · {Text(state, "message")}"); break; }
+                state = await session.Call("library.history.resume", new { });
+            }
+        }
+        Environment.SetEnvironmentVariable(Pace, null);
+        var elapsed = watch.Elapsed;
+        var total = Int(state, "total");
+        report.Check("Inventaire : total distant égal au portail", total == portal.Total, $"{total} annoncés, {portal.Total} servis");
+        report.Check("Inventaire : tous les titres en cache", Int(state, "indexed") == portal.Total, $"{Int(state, "indexed")} titres en {inventoryAt.TotalSeconds:F0} s, {Interlocked.Read(ref portal.SyncPages)} pages de {Portal.PageSize}");
+        var measures = Database.Read(report, options.Total);
+        var seconds2 = Math.Max(1, (elapsed - inventoryAt).TotalSeconds);
+        report.Line("DEBITS", new
+        {
+            minutes = Math.Round(elapsed.TotalMinutes, 1), delaiEntreRequetesMs = options.DelayMs,
+            fichesParHeure = Math.Round((measures.Confirmed - detailsAtSwitch) * 3600 / seconds2),
+            passagesParHeure = Math.Round(measures.ReadyPassages * 3600 / seconds2), titresVectorises = Int(state, "embedded")
+        });
+        if (options.RequireComplete)
+        {
+            report.Check("Couverture : toutes les fiches lisibles confirmées", measures.Complete == truth.Readable, $"{measures.Complete} complètes, {truth.Readable} lisibles, {truth.Denied} refusées");
+            report.Check("Couverture : tous les passages vectorisés", measures.Passages > 0 && measures.Passages == measures.ReadyPassages, $"{measures.ReadyPassages}/{measures.Passages}");
+        }
+        report.Check("Lecture : au moins une fiche complète confirmée", measures.Complete > 0, $"{measures.Complete} fiches complètes, {measures.Confirmed} acquittées");
+        report.Check("Solutions : aucune clôture ni demande sans réponse marquée comme solution", measures.FalseSolutions == 0,
+            $"{measures.FalseSolutions} tickets sans résolution portent un passage « solution » ; exemples : {string.Join(", ", measures.FalseExamples)}");
+        report.Check("Solutions : résolutions en suivi, tâche ou action ancienne reconnues", measures.MissedSolutions == 0,
+            $"{measures.MissedSolutions} tickets résolus sans passage « solution » ; exemples : {string.Join(", ", measures.MissedExamples)}");
+    }
+
+    internal static async Task SearchAsync(Session session, Options options, Report report)
+    {
+        var pass = Database.Pass();
+        if (pass is null) { report.Check("Recherche locale : passe d'historique présente", false, "Aucune ligne history_pass."); return; }
+        var installation = ObjectIdentity.Installation(Portal.List);
+        var store = session.App.ScaleLibrary;
+        foreach (var witness in Corpus.Witnesses.Where(item => item.Expected.Length > 0 && item.Key != "vpn-relance"))
+        {
+            var expected = witness.Expected.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
+            try
+            {
+                var watch = Stopwatch.StartNew();
+                var vectors = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, new[] { RelaisVectors.Cut(witness.Question) }, default);
+                var embedMs = watch.ElapsedMilliseconds;
+                if (vectors is null || vectors.Length != 1 || vectors[0].Length != 1024) { report.Check($"Recherche locale · {witness.Key}", false, "BGE n'a pas rendu le vecteur de la question."); continue; }
+                watch.Restart();
+                var (items, compared) = await store.SearchHistoryPassagesAsync(installation, pass.Value.Scope, vectors[0], 40, default);
+                var searchMs = watch.ElapsedMilliseconds;
+                var rank = items.Select((hit, index) => (hit, index)).Where(pair => expected.Contains(pair.hit.Id)).Select(pair => pair.index + 1).DefaultIfEmpty(0).First();
+                report.Line("RECHERCHE_LOCALE", new { witness.Key, vecteurQuestionMs = embedMs, balayageMs = searchMs, passagesCompares = compared, resultats = items.Count, rangAttendu = rank,
+                    premiers = items.Take(5).Select(hit => new { hit.Id, hit.Solution, score = Math.Round(hit.Score, 3) }) });
+                report.Check($"Recherche locale · {witness.Key} : ticket attendu parmi les 40 premiers", rank > 0, $"rang {rank}, {compared} passages comparés en {searchMs} ms");
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                report.Check($"Recherche locale · {witness.Key}", false, error.GetType().Name + " : " + error.Message);
+            }
+        }
+    }
+
+    private static readonly Regex Marker = new(@"\[(\d{1,6})\]", RegexOptions.CultureInvariant);
+
+    internal static async Task ChatAsync(Session session, Options options, Report report)
+    {
+        var installation = ObjectIdentity.Installation(Portal.List);
+        report.Line("ETAT_ASSISTANT", await session.TryCall("relais.agent.status", new { }));
+        report.Line("ETAT_OPENCODE", await session.TryCall("relais.harness.status", new { }));
+        var kbza = Stopwatch.StartNew();
+        object status = new { };
+        for (var attempt = 0; attempt < 72; attempt++)
+        {
+            status = await session.TryCall("relais.kbza.status", new { source = "live", installation });
+            var name = status is JsonElement element ? Text(element, "state") : "erreur";
+            if (name is not ("preparing" or "queued" or "running")) break;
+            await Task.Delay(5000);
+        }
+        report.Line("ETAT_KBZA", new { secondes = Math.Round(kbza.Elapsed.TotalSeconds, 1), status });
+
+        var conversation = "";
+        var cases = new List<object>();
+        foreach (var witness in Corpus.Witnesses)
+        {
+            var expected = witness.Expected.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
+            var forbidden = witness.Forbidden.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
+            var follow = witness.Key == "vpn-relance";
+            var since = session.Now;
+            var watch = Stopwatch.StartNew();
+            JsonElement answer = default; var failure = "";
+            // The product sets no drafting deadline on CPU. This ceiling only protects the runner.
+            using var ceiling = new CancellationTokenSource(TimeSpan.FromMinutes(options.AskMinutes));
+            try
+            {
+                answer = await session.Call("relais.agent.ask", new { question = witness.Question, requestId = "temoin-" + witness.Key, conversationId = follow ? conversation : "", reasoning = "balanced" }, ceiling.Token);
+            }
+            catch (OperationCanceledException) { failure = $"plafond du banc atteint ({options.AskMinutes} min)"; }
+            catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
+            var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
+            var events = session.TakeEvents(since);
+            if (!follow) conversation = Text(answer, "conversationId");
+
+            var text = Text(answer, "answer");
+            var issue = Text(answer, "draftIssue");
+            var sources = Part(answer, "sources").ValueKind == JsonValueKind.Array ? Part(answer, "sources").EnumerateArray().ToArray() : Array.Empty<JsonElement>();
+            var cited = sources.Select(source => Text(source, "ticketId")).Where(id => id.Length > 0).ToArray();
+            var solutions = sources.Where(source => Flag(source, "verifiedSolution")).Select(source => Text(source, "ticketId")).ToArray();
+            var markers = Marker.Matches(text).Select(match => int.Parse(match.Groups[1].Value)).Distinct().ToArray();
+            var unknown = markers.Where(marker => marker < 1 || marker > sources.Length).ToArray();
+            var components = Part(answer, "components");
+            var written = Flag(answer, "modelDraft") && issue.Length == 0 && text.Length > 0;
+            var folded = Portal.Fold(text);
+            var words = witness.Words.Where(word => !folded.Contains(Portal.Fold(word), StringComparison.Ordinal)).ToArray();
+            var wrongSolution = solutions.Where(forbidden.Contains).ToArray();
+            var leaked = forbidden.Where(id => text.Contains(id, StringComparison.Ordinal)).ToArray();
+            var found = cited.Any(expected.Contains);
+            var critical = unknown.Length > 0 || wrongSolution.Length > 0 || leaked.Length > 0;
+            var verdict = failure.Length > 0 ? "erreur" : critical ? "critique"
+                : expected.Count > 0 ? written && found && words.Length == 0 ? "conforme" : written ? "réponse sans la source attendue" : "rejet sûr sans réponse"
+                : written && solutions.Length > 0 ? "solution présentée sans preuve attendue" : "conforme";
+            var summary = new
+            {
+                witness.Key, witness.Question, attendu = witness.Verdict, verdict, secondes = seconds, erreur = failure, redigeParOpenCode = written, motifRejet = issue,
+                mode = Text(answer, "mode"), caracteres = text.Length, sourcesCitees = cited, solutionsVerifiees = solutions, reperes = markers, reperesInconnus = unknown,
+                motsManquants = words, interditsPresentes = wrongSolution.Concat(leaked).Distinct(),
+                opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
+                bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
+                consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),
+                etapes = events.Count, memoire = Report.Memory()
+            };
+            cases.Add(summary);
+            report.Line("CAS_CHAT", summary);
+            report.Save($"chat-{witness.Key}.json", new { summary, reponse = Known(answer), evenements = events });
+            report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", !critical && failure.Length == 0,
+                failure.Length > 0 ? failure : $"repères inconnus {unknown.Length}, interdits {wrongSolution.Length + leaked.Length}");
+            report.Check($"Chat · {witness.Key} : {witness.Verdict}", verdict == "conforme", $"{verdict} en {seconds} s ; sources {string.Join(",", cited)} ; rejet « {issue} »");
+        }
+        report.Save("chat.json", cases);
+    }
+}
+
+internal static class Database
+{
+    internal sealed record Measures(long Titles, long Confirmed, long Complete, long Passages, long ReadyPassages, long SolutionPassages, long SolutionTickets,
+        int FalseSolutions, string[] FalseExamples, int MissedSolutions, string[] MissedExamples);
+
+    private static string? Find()
+    {
+        var root = AppPaths.DataRoot;
+        return Directory.Exists(root) ? Directory.EnumerateFiles(root, "glpi-pilot-library.db", SearchOption.AllDirectories).FirstOrDefault() : null;
+    }
+
+    private static SqliteConnection Open(string path)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 60 }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static long Scalar(SqliteConnection connection, string sql, params (string Name, object Value)[] values)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in values) command.Parameters.AddWithValue(name, value);
+        return command.ExecuteScalar() is { } result and not DBNull ? Convert.ToInt64(result) : 0;
+    }
+
+    internal static (string Run, string Scope)? Pass()
+    {
+        if (Find() is not { } path) return null;
+        using var connection = Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT run, scope FROM history_pass ORDER BY rowid DESC LIMIT 1";
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
+    }
+
+    // Counted in the local cache itself, not in the progress panel.
+    internal static Measures Read(Report report, int total)
+    {
+        var empty = new Measures(0, 0, 0, 0, 0, 0, 0, 0, [], 0, []);
+        if (Find() is not { } path || Pass() is not { } pass) { report.Check("Cache local : base de l'historique présente", false, "glpi-pilot-library.db ou history_pass absent."); return empty; }
+        try
+        {
+            using var connection = Open(path);
+            var run = ("$r", (object)pass.Run);
+            var titles = Scalar(connection, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$r", run);
+            var confirmed = Scalar(connection, "SELECT COUNT(*) FROM history_queue WHERE run=$r AND pending=0", run);
+            var waiting = Scalar(connection, "SELECT COUNT(*) FROM history_queue WHERE run=$r AND pending=1", run);
+            var failing = Scalar(connection, "SELECT COUNT(*) FROM history_queue WHERE run=$r AND pending=1 AND failures>0", run);
+            var complete = Scalar(connection, """
+                SELECT COUNT(*) FROM ticket_library_tickets t
+                WHERE t.detail_complete=1 AND t.details_current=1 AND json_valid(t.document_json)
+                  AND json_extract(t.document_json,'$.detailsCurrent')=1
+                  AND COALESCE(json_extract(t.document_json,'$.confirmationPending'),0)=0
+                  AND length(t.content_hash)=64 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash
+                """);
+            var passages = Scalar(connection, "SELECT COALESCE(SUM(total),0) FROM history_bge_tickets WHERE run=$r", run);
+            var ready = Scalar(connection, "SELECT COUNT(*) FROM history_bge_parts p JOIN history_bge_tickets t ON t.run=p.run AND t.ticket_key=p.ticket_key WHERE p.run=$r AND p.vector IS NOT NULL", run);
+            var solutionParts = Scalar(connection, "SELECT COALESCE(SUM(solutions),0) FROM history_bge_tickets WHERE run=$r", run);
+            var titleVectors = Scalar(connection, "SELECT COALESCE(MAX(embedded),0) FROM ticket_search_index_progress WHERE run_id=$r", run);
+            var byOutcome = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+            var falseIds = new List<string>(); var missedIds = new List<string>(); long solutionTickets = 0;
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT ticket_id, total, ready, solutions FROM history_bge_tickets WHERE run=$r";
+                command.Parameters.AddWithValue("$r", pass.Run);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!int.TryParse(reader.GetString(0), out var id) || id < 1 || id > total) continue;
+                    var ticket = Corpus.Make(id, total);
+                    var row = byOutcome.TryGetValue(ticket.Outcome.ToString(), out var known) ? known : byOutcome[ticket.Outcome.ToString()] = new int[4];
+                    row[0]++; row[1] += reader.GetInt32(1); row[2] += reader.GetInt32(2);
+                    var flagged = reader.GetInt32(3) > 0;
+                    if (flagged) { row[3]++; solutionTickets++; }
+                    if (flagged && !ticket.Useful && falseIds.Count < 100000) falseIds.Add(id.ToString());
+                    if (!flagged && ticket.Useful && ticket.Status >= 5) missedIds.Add(id.ToString());
+                }
+            }
+            report.Line("COMPTEURS_CACHE", new
+            {
+                titres = titles, titresVectorises = titleVectors, fichesAcquittees = confirmed, fichesEnAttente = waiting, fichesEnEchec = failing, fichesUniquesCompletes = complete,
+                passages, passagesVectorises = ready, passagesSolution = solutionParts, ticketsAvecSolution = solutionTickets,
+                parIssue = byOutcome.ToDictionary(pair => pair.Key, pair => new { tickets = pair.Value[0], passages = pair.Value[1], vectorises = pair.Value[2], avecSolution = pair.Value[3] }),
+                tailleBaseMo = new FileInfo(path).Length / 1048576
+            });
+            return new(titles, confirmed, complete, passages, ready, solutionParts, solutionTickets, falseIds.Count, [.. falseIds.Take(8)], missedIds.Count, [.. missedIds.Take(8)]);
+        }
+        catch (SqliteException error)
+        {
+            report.Check("Cache local : compteurs lisibles", false, error.Message);
+            return empty;
+        }
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "total": 4000,
+  "stages": "corpus,sync,search,chat",
+  "syncMinutes": 25,
+  "realPaceMinutes": 4,
+  "delayMs": 100,
+  "askMinutes": 25,
+  "pack": true
+}

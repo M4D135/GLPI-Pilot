@@ -1,0 +1,135 @@
+# Données entièrement fictives, générées sur le runner. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+name: Chaîne 180k · historique, BGE et chat réels sur faux GLPI
+
+on:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths: ['tests/HistoryScaleChecks/**', '.github/workflows/chaine-180k.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-180k-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chaine:
+    name: Faux GLPI, synchro, BGE, KBZA, OpenCode et modèle local · Windows
+    runs-on: windows-2025
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      GLPI_PILOT_TEST_MODE: '1'
+      BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+      EVIDENCE: artifacts/chaine-180k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, lire le plan, trouver Edge et isoler le profil
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path $env:EVIDENCE -Force | Out-Null
+          $plan = Get-Content -Raw tests/HistoryScaleChecks/plan.json | ConvertFrom-Json
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          $drive = Get-PSDrive -Name (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT", "Runner: $($cpu.Name) · $($cpu.NumberOfLogicalProcessors) processeurs logiques · $ram Gio",
+            "Disque libre: $([math]::Round($drive.Free / 1GB, 1)) Gio", "Plan: $($plan | ConvertTo-Json -Compress)", 'Données fictives uniquement.') | Set-Content "$env:EVIDENCE/context.log"
+          Get-Content "$env:EVIDENCE/context.log"
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium test browser on this runner.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "GLPI_PILOT_TEST_ROOT=$(Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-K')" >> $env:GITHUB_ENV
+          "PLAN_TOTAL=$($plan.total)" >> $env:GITHUB_ENV
+          "PLAN_STAGES=$($plan.stages)" >> $env:GITHUB_ENV
+          "PLAN_SYNC=$($plan.syncMinutes)" >> $env:GITHUB_ENV
+          "PLAN_REAL=$($plan.realPaceMinutes)" >> $env:GITHUB_ENV
+          "PLAN_DELAY=$($plan.delayMs)" >> $env:GITHUB_ENV
+          "PLAN_ASK=$($plan.askMinutes)" >> $env:GITHUB_ENV
+          "PLAN_PACK=$($plan.pack)" >> $env:GITHUB_ENV
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Générer le corpus et ses résultats attendus
+        run: |
+          & "$env:BIN/HistoryScaleChecks.exe" --total 180000 --stages corpus --out "$env:EVIDENCE/corpus" 2>&1 | Tee-Object "$env:EVIDENCE/corpus.log"
+          if ($LASTEXITCODE) { throw 'Le corpus de 180 000 tickets est invalide.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        if: env.PLAN_PACK == 'True'
+        timeout-minutes: 40
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'pack-5920')
+          $zip = Join-Path $work.FullName 'pack.zip'
+          $base = 'https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.20/GLPI-Pilot_5.9.20_Windows-x64.zip'
+          $parts = [ordered]@{
+            '001' = @(2080374784, 'de3661840cdf5560736f25b0550e4820fc37c7a7daf47e7523ba6cf8136adf1d')
+            '002' = @(2080374784, '6fa93ddb4c3548587c1a6a2c1c4747de2482cd6042f03c715b38c3e5f955ae85')
+            '003' = @(1882785165, 'c2d6409a8e5ba0570f5b819323e5302098ed45ba3c7f2269473c652cbe339c18')
+          }
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $target = [IO.File]::Open($zip, [IO.FileMode]::CreateNew)
+          try {
+            foreach ($number in $parts.Keys) {
+              $part = "$zip.$number"
+              curl.exe --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --retry 3 --output $part "$base.$number"
+              if ($LASTEXITCODE) { throw "Partie $number non reçue." }
+              if ((Get-Item -LiteralPath $part).Length -ne $parts[$number][0] -or (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLowerInvariant() -ne $parts[$number][1]) { throw "Partie $number invalide." }
+              $source = [IO.File]::OpenRead($part)
+              try { $source.CopyTo($target, 4MB) } finally { $source.Dispose() }
+              Remove-Item -LiteralPath $part -Force
+            }
+          } finally { $target.Dispose() }
+          if ((Get-Item -LiteralPath $zip).Length -ne 6043534733) { throw 'ZIP 5.9.20 de taille inattendue.' }
+          "Pack reçu et vérifié en $([math]::Round($watch.Elapsed.TotalSeconds)) s." | Tee-Object "$env:EVIDENCE/pack.log"
+          # bsdtar de Windows lit les ZIP volumineux ; le navigateur, l'interface et la documentation du pack ne servent pas ici.
+          $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+          & $tar -xf $zip -C $work.FullName --exclude 'wad/.playwright' --exclude 'wad/.local-browsers' --exclude 'wad/runtime' --exclude 'wad/docs' --exclude 'wad/web' --exclude 'wad/offline/cuda-b13077' wad 'models/qwen3.8-4b-distill-q4_k_m.gguf'
+          if ($LASTEXITCODE) { throw 'Extraction incomplète.' }
+          Remove-Item -LiteralPath $zip -Force
+          $bin = Join-Path $PWD $env:BIN
+          Move-Item -LiteralPath (Join-Path $work.FullName 'wad') -Destination (Join-Path $bin 'wad')
+          $models = New-Item -ItemType Directory -Path (Join-Path $bin 'wad/relais/models') -Force
+          Move-Item -LiteralPath (Join-Path $work.FullName 'models/qwen3.8-4b-distill-q4_k_m.gguf') -Destination $models.FullName
+          "Pile extraite en $([math]::Round($watch.Elapsed.TotalSeconds)) s au total." | Tee-Object "$env:EVIDENCE/pack.log" -Append
+          Get-ChildItem (Join-Path $bin 'wad/relais/bin'), (Join-Path $bin 'wad/components/opencode-2.4.2'), (Join-Path $bin 'wad/knowledge/embeddings'), (Join-Path $bin 'wad/offline/reranker'), $models.FullName |
+            Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200 | Tee-Object "$env:EVIDENCE/pack.log" -Append
+          foreach ($needed in 'wad/components/kbza/glpi_bridge.py', 'wad/components/kbza/runtime.json', 'wad/components/kbza/upstream/upstream.json', 'wad/components/opencode-2.4.2/opencode.exe', 'wad/relais/bin/llama-server.exe') {
+            if (-not (Test-Path (Join-Path $bin $needed))) { throw "Composant absent du pack : $needed" }
+          }
+      - name: Synchroniser, vectoriser, chercher et interroger le chat
+        run: |
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: |
+          $root = $env:GLPI_PILOT_TEST_ROOT
+          if ($root -and (Test-Path $root)) {
+            Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log', '.txt' -and $_.Length -lt 5MB -and $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } |
+              Select-Object -First 40 | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $env:EVIDENCE ("app-" + $_.Name)) -Force }
+            Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } | Sort-Object Length -Descending | Select-Object -First 30 FullName, Length |
+              Format-Table -AutoSize | Out-String -Width 260 | Set-Content "$env:EVIDENCE/profil-fichiers.txt"
+          }
+          $wad = Join-Path $PWD "$env:BIN/wad"
+          if (Test-Path $wad) { Remove-Item -LiteralPath $wad -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/

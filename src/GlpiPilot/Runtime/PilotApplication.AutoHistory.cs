@@ -219,9 +219,22 @@ public sealed partial class PilotApplication
         await WaitForHistorySlotAsync(job, ct);
         await using var lease = await LibraryCollectorLease.AcquireAsync(job.Preferences, job.Checkpoint.Installation,
             job.Preferences.PostgresEnabled ? LibraryConnectionPassword(job.Preferences) : "", ct);
-        using var pacing = LibraryCollectionPacer.Enter(new LibraryCollectionOptions { DelayMilliseconds = 1000 },
+        using var pacing = LibraryCollectionPacer.Enter(HistoryPacing(),
             (requests, _) => job.Requests = requests, lease.VerifyAsync);
         return await read(ct);
+    }
+
+    // One second between GLPI requests and a pause after each lot on a real portal.
+    // A rehearsal against a simulated portal may shorten the delay, only inside the
+    // isolated test profile: a workstation never reads this variable.
+    private static LibraryCollectionOptions HistoryPacing()
+    {
+        var options = new LibraryCollectionOptions { DelayMilliseconds = 1000 };
+        if (AppPaths.TestDataRoot is null || !int.TryParse(Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_HISTORY_DELAY_MS"), out var delay)) return options;
+        options.LargeInventory = true;
+        options.DelayMilliseconds = Math.Clamp(delay, 100, 1000);
+        options.BatchPauseSeconds = 0;
+        return options;
     }
 
     private async Task WaitForHistorySlotAsync(TicketSearchIndexJob job, CancellationToken ct)
