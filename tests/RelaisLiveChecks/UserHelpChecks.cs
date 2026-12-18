@@ -260,12 +260,13 @@ namespace GlpiPilot.Runtime
             try
             {
                 chat.Cited = box.Help.Where(help => help.Read).Select(help => ((RelaisUserTools)box).Piece(help.Source)).ToList();
-                return JsonSerializer.SerializeToElement(KbzaSources(null, new JsonObject(), live: true, conversation), Json);
+                return UserHelpCurrentCaptureFixture(conversation);
             }
             finally { chat.Cited = previous; }
         }
         internal JsonElement UserHelpCurrentCaptureFixture(string conversation) =>
-            JsonSerializer.SerializeToElement(KbzaSources(null, new JsonObject(), live: true, conversation), Json);
+            JsonSerializer.SerializeToElement(KbzaSources(null, new JsonObject(), live: true, conversation,
+                ticketTurn: null, eventHash: RelaisMemoryRules.Fingerprint(conversation + "\nhelp-fixture")), Json);
         internal Task<bool> UserHelpVisibleFixture(JsonElement source, bool publicScope = true) => KbzaSourceVisibleAsync(
             RelaisKbzaScope.Of(ObjectIdentity.Installation(Settings.PortalUrl), publicScope, publicScope ? RelaisMemoryOwner() : ""), source, true, new("", ""), default);
         internal void KeepUserHelpContextFixture(string conversation, RelaisToolbox box)

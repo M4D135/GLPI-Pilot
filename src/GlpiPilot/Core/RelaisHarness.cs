@@ -62,14 +62,19 @@ internal static class RelaisHarnessStop
 {
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
+    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
-    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim;
+    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
+        or UnsupportedValue or Contact or Markup;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
+        UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
+        Contact => "la rédaction contenait une adresse ou un lien à ne pas afficher",
+        Markup => "la rédaction contenait une balise ou un champ entre chevrons",
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
         UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "une référence ne correspondait pas aux extraits vérifiés", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
@@ -651,25 +656,41 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     }
                     var draft = positions is null ? answered : RelaisHarnessText.NumberDraft(answered, positions, true);
                     var invalidCitation = draft is null || RelaisHarnessText.Invented(answered, tools.Knows).Count > 0;
-                    if (invalidCitation || claimed && finalDraft)
+                    // Perform the last display checks while ACP still owns the
+                    // session. Otherwise an unsupported detail costs a full new search.
+                    var issue = claimed && finalDraft ? RelaisHarnessStop.ActionClaim
+                        : invalidCitation ? RelaisHarnessStop.Invented
+                        : finalDraft ? RelaisHarnessText.DraftStop(answered,
+                            RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known).Count) : "";
+                    if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
                         // without another search, a fresh time budget or reusing the rejected prose.
                         var ids = tools.SourceIds;
                         if (correcting || !interactive || claimed && !finalDraft || current.Acp.Refused != refusedBefore || tools.Action is not null ||
                             positions is null && ids.Count == 0)
-                        { stop = claimed && finalDraft ? RelaisHarnessStop.ActionClaim : RelaisHarnessStop.Invented; break; }
+                        { stop = issue; break; }
                         var allowed = positions is not null ? RelaisHarnessText.DraftInstructions(positions)
                             : "Cite seulement les extraits lus avec les repères " + string.Join(" ", ids.Select(id => "[" + id + "]")) + ".";
                         ct.ThrowIfCancellationRequested();
                         correcting = true;
                         Forget();
                         answered = "";
-                        stage(claimed ? "OpenCode reformule la réponse sans annoncer d’action, avec les mêmes extraits."
-                            : "OpenCode corrige une référence avec les extraits déjà lus.");
-                        var correction = claimed
-                            ? "Tu as attribué une intervention non vérifiée à l’assistant. Décris uniquement le cas passé en l’attribuant explicitement au suivi ou à la source. Ne déclare aucune action, aucun changement de statut ni aucun résultat pour la demande actuelle."
-                            : "Une référence n’a pas pu être vérifiée.";
+                        stage(issue switch
+                        {
+                            RelaisHarnessStop.ActionClaim => "OpenCode reformule la réponse sans annoncer d’action, avec les mêmes extraits.",
+                            RelaisHarnessStop.Invented => "OpenCode corrige une référence avec les extraits déjà lus.",
+                            RelaisHarnessStop.UnsupportedValue => "OpenCode revérifie une valeur dans les extraits déjà lus.",
+                            _ => "OpenCode reprend la rédaction avec les mêmes extraits, sans nouvelle recherche."
+                        });
+                        var correction = issue switch
+                        {
+                            RelaisHarnessStop.ActionClaim => "Attribue l’intervention passée au suivi ou à la source. Ne déclare aucune action de ta part.",
+                            RelaisHarnessStop.UnsupportedValue => "Une valeur est absente des sources. Omets les paramètres, chemins, codes et quantités non cités à l’identique. Ne propose aucune commande.",
+                            RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "Retire les liens, adresses, coordonnées, balises et signatures. Utilise du texte simple.",
+                            RelaisHarnessStop.Invented => "Une référence n’a pas pu être vérifiée.",
+                            _ => "Donne une réponse courte en français."
+                        };
                         claimed = false;
                         active = clock.Elapsed;
                         asked = current.Acp.RequestAsync("session/prompt", Prompt(session,

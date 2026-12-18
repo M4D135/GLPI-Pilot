@@ -49,6 +49,7 @@ internal static class RelaisHarnessFakes
         private readonly Dictionary<long, TaskCompletionSource<JsonElement>> asked = [];
         private readonly Dictionary<string, CancellationTokenSource> prompts = [];
         private readonly Dictionary<string, string> searchPrompts = [];
+        private readonly Dictionary<string, string> draftPrompts = [];
         private Mcp? tools;
         private int sessions, requests = 100;
 
@@ -88,6 +89,10 @@ internal static class RelaisHarnessFakes
                         if (text.Contains("[[promesse-", StringComparison.Ordinal)) searchPrompts[current] = text;
                         else if (text == RelaisHarnessConfig.ContinueSearch && searchPrompts.Remove(current, out var first))
                             text = first.Replace("]]", "-suite]]", StringComparison.Ordinal);
+                        // Only the original session can correct a draft, using its original card.
+                        else if (text.Contains("[[redaction-", StringComparison.Ordinal)) draftPrompts[current] = text;
+                        else if (draftPrompts.Remove(current, out var draft) && text.Contains("(A)", StringComparison.Ordinal))
+                            text = draft.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         _ = Task.Run(() => PromptAsync(id, current, text, prompts[current].Token));
                         break;
                     default: Write(new { jsonrpc = "2.0", id, error = new { code = -32601, message = "non" } }); break;
@@ -143,6 +148,17 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "redaction-valeur":
+                    case "redaction-echec":
+                        Say("Le délai documenté pour LUMEN est de 45 minutes (A)."); End(); break;
+                    case "redaction-mail":
+                    case "redaction-contact-echec":
+                        Say("Écrivez au support à aide@example.invalid (A)."); End(); break;
+                    case "redaction-valeur-suite":
+                    case "redaction-mail-suite":
+                        Say("Le délai documenté pour LUMEN est de 20 minutes (A)."); End(); break;
+                    case "redaction-echec-suite": Say("Le délai documenté pour LUMEN est de 30 minutes (A)."); End(); break;
+                    case "redaction-contact-echec-suite": Say("Écrivez au support à bureau@example.invalid (A)."); End(); break;
                     case "phrases": Say("Bonjour. Voici « tout. » ce qu’il faut : relancez le client sur vpn.exemple.fr. Puis la session.\n1. Ouvrez le menu.\n2. Dites-moi ensuite."); End(); break;
                     case "catalogue": Say(string.Join(',', tools!.Names)); End(); break;
                     case "aide-outil-refuse":
@@ -553,6 +569,7 @@ internal static class RelaisHarnessFakes
     /// <summary>Two invented tickets, and one tool that does each thing a reading may do wrong.</summary>
     internal sealed class Tools(RelaisRecalling? recalling = null, RelaisNamed? named = null) : RelaisToolbox(recalling, named)
     {
+        internal override IReadOnlyList<string> AllowedNames => DraftPositions is null ? base.AllowedNames : [];
         internal List<string> Asked { get; } = [];
         internal bool Current { get; init; } = true;
         internal override Task<bool> CurrentAsync(CancellationToken ct) => Task.FromResult(Current);

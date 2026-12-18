@@ -175,6 +175,36 @@ internal static class RelaisHarnessChecks
         await bench.Harness.StopAsync();
         await UntilAsync(() => !Runs(bench.Engines[0]), "moteur resté en marche");
         Require(bench.Folders.Length == 0 && !bench.Harness.Running && !RelaisLocalModel.HandedOver, "rien ne reste après l’arrêt");
+        await DraftValidationAsync(Path.Combine(root, "redaction"));
+    }
+
+    internal static async Task DraftValidationAsync(string root)
+    {
+        using var bench = new Bench(root);
+        const string known = "Le délai documenté pour LUMEN est de 20 minutes.";
+        foreach (var (scenario, stop) in new[]
+        {
+            ("redaction-valeur", ""), ("redaction-mail", ""),
+            ("redaction-echec", RelaisHarnessStop.UnsupportedValue), ("redaction-contact-echec", RelaisHarnessStop.Contact)
+        })
+        {
+            using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
+            var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };
+            var before = bench.Traces.Count;
+            bench.Written.Clear();
+            var result = await bench.Harness.AskAsync("[[" + scenario + "]] Quel délai pour LUMEN ?\n(A) " + known,
+                known, tools, bench.Stages.Add, bench.Written.Add, default);
+            var trace = bench.Traces.Skip(before).ToArray();
+            Require(result is { Retries: 1, Calls: 0, SearchContinued: false } && tools.Calls == 0 && tools.Asked.Count == 0 &&
+                trace.Count(t => t.Phase == "question.retry") == 1 && !trace.Any(t => t.Phase.StartsWith("tool.", StringComparison.Ordinal)),
+                "une seule correction sur les mêmes extraits sans nouvelle lecture pour " + scenario);
+            Require(result.Stop == stop && result.Answered == (stop.Length == 0), "issue de la rédaction pour " + scenario + " · " + result.Stop);
+            if (stop.Length == 0)
+                Require(result.Text == "Le délai documenté pour LUMEN est de 20 minutes (A)." && result.Unverified.Count == 0,
+                    "seule la valeur du passage initial est retenue pour " + scenario);
+            else Require(result.Text.Length == 0, "une deuxième rédaction invalide est refusée pour " + scenario);
+            Require(bench.Written.All(text => text.Length == 0 || text == result.Text), "aucun brouillon rejeté n’est transmis pour " + scenario);
+        }
     }
 
     internal static async Task UserAsync(string root)
