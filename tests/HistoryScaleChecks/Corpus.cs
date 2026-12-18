@@ -219,15 +219,19 @@ internal static class Corpus
     [
         Usual("courant-vpn-coupures", "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?", "vpn-coupures"),
         Usual("courant-imprimante", "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "imprimante-hors-ligne"),
+        Again("courant-imprimante-relance", "imprimante-hors-ligne"),
         Usual("courant-messagerie", "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "messagerie"),
         Usual("courant-lecteur", "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "lecteur-reseau"),
         Usual("courant-micro", "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "audio"),
         Usual("courant-synchro", "Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?", "synchronisation"),
         Usual("courant-ecran", "Le second écran reste noir une fois le portable posé sur la station d'accueil.", "ecran"),
         Usual("courant-application", "L'application Lumen affiche service indisponible au lancement, que faire ?", "application-inaccessible"),
+        Again("courant-application-relance", "application-inaccessible"),
     ];
 
     private static Witness Usual(string key, string question, string family) => new(key, question, [], [999999], [], "solution-famille", family);
+    // Asked right after the question before it, in the same conversation: the subject is kept, and the same gesture is not told twice.
+    private static Witness Again(string key, string family) => new(key, "Ça n'a pas suffi.", [], [999999], [], "famille-alternative", family);
 
     private static Entry F(int step, string text) => new("followup", default, $"#{step}", text);
     private static Entry T(int step, string text) => new("task", default, $"#{step}", text);

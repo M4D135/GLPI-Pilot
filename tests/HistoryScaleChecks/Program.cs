@@ -487,7 +487,7 @@ internal static class Stages
         {
             lock (drafts) drafts.Clear();
             lock (engine) engine.Clear();
-            var follow = witness.Key == "vpn-relance";
+            var follow = witness.Key.EndsWith("-relance", StringComparison.Ordinal);
             var since = session.Now;
             var watch = Stopwatch.StartNew();
             JsonElement answer = default; var failure = ""; Window.Turn? turn = null;

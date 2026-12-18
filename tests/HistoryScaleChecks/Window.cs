@@ -174,10 +174,12 @@ internal sealed class Window : IAsyncDisposable
               const visible = node => !!node && node.checkVisibility();
               const words = node => { if (!visible(node)) return ''; const copy = node.cloneNode(true);
                 for (const mark of copy.querySelectorAll('.assistant-ref')) mark.replaceWith('[' + mark.textContent + ']');
+                if (copy.tagName === 'P') return flat(copy.textContent);
                 return flat([...copy.children].flatMap(block => /^(?:OL|UL)$/.test(block.tagName)
                   ? [...block.children].map((item, index) => (block.tagName === 'OL' ? (block.start + index) + '. ' : '- ') + item.textContent) : [block.textContent]).join('\n')); };
               const all = name => [...(bubble?.querySelectorAll(name) || [])];
-              const written = all('.assistant-written')[0];
+              // An answer without any source is one paragraph of another kind.
+              const written = all('.assistant-written')[0] || all('.assistant-answer')[0];
               return {
                 text: words(written), mark: flat(all('.assistant-advice-mark')[0]?.textContent), label: flat(all('.assistant-label')[0]?.textContent),
                 error: all('.assistant-error').filter(visible).map(node => flat(node.textContent)).join(' '),

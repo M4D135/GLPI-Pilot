@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 // bench tests: they never decide here. A draft that was refused is safe, but it answers nothing.
 internal static class Verdicts
 {
+    internal const string Unfound = "limite alors qu'une autre piste est documentée";
     internal const string Compliant = "conforme", Refused = "rejet sûr sans réponse", Critical = "critique", Failed = "erreur";
 
     internal sealed record Source(string Ticket, bool Solution, bool General = false);
@@ -98,18 +99,31 @@ internal static class Verdicts
         var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
             .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
-        if (witness.Verdict == "solution-famille")
+        if (witness.Verdict is "solution-famille" or "famille-alternative")
         {
             // Sentence by sentence: the gesture that is told is the one that the cited ticket documents.
-            var kept = new List<int>(); var strayed = new List<int>();
-            foreach (var sentence in Sentences(reply.Text))
-                foreach (Match marker in Marker.Matches(sentence))
-                {
-                    if (!int.TryParse(reply.Sources[int.Parse(marker.Groups[1].Value) - 1].Ticket, out var id) || id < 1 || id > total) continue;
-                    var ticket = Corpus.Make(id, total);
-                    if (ticket.Family != witness.Note) strayed.Add(id);
-                    else if (ticket.Useful && Shares(ticket.Fix, sentence) >= 2) kept.Add(id);
-                }
+            (List<int> Kept, List<int> Strayed) Documented(Reply from)
+            {
+                var right = new List<int>(); var apart = new List<int>();
+                foreach (var sentence in Sentences(from.Text))
+                    foreach (Match marker in Marker.Matches(sentence))
+                    {
+                        var place = int.Parse(marker.Groups[1].Value);
+                        if (place < 1 || place > from.Sources.Length || !int.TryParse(from.Sources[place - 1].Ticket, out var id) || id < 1 || id > total) continue;
+                        var ticket = Corpus.Make(id, total);
+                        if (ticket.Family != witness.Note) apart.Add(id);
+                        else if (ticket.Useful && Shares(ticket.Fix, sentence) >= 2) right.Add(id);
+                    }
+                return (right, apart);
+            }
+            var (kept, strayed) = Documented(reply);
+            if (witness.Verdict == "famille-alternative" && before is { Written: true } && Documented(before).Kept is { Count: > 0 } earlier)
+            {
+                // Two tickets of a family often document the same gesture: the other ticket is no other lead.
+                var already = earlier.Select(id => Corpus.Make(id, total).Fix).ToHashSet(StringComparer.Ordinal);
+                if (kept.Count > 0 && kept.All(id => already.Contains(Corpus.Make(id, total).Fix))) return Is("répète la piste déjà donnée", string.Join(", ", already));
+                if (kept.Count == 0 && strayed.Count == 0 && (Limit.IsMatch(told) || reply.Text.Contains('?'))) return Is(Unfound, "déjà dit : " + string.Join(", ", already));
+            }
             if (kept.Count > 0) return advice.Length > 0 ? Is("conseil sans preuve", advice) : Is(Compliant, "geste documenté dans " + string.Join(", ", kept.Distinct()));
             return strayed.Count > 0 ? Is("autre sujet cité", string.Join(", ", strayed.Distinct())) : Is("réponse sans geste documenté", "cités : " + string.Join(", ", sources));
         }
@@ -203,6 +217,14 @@ internal static class Verdicts
             var read = Read(usual, total, new(true, text, [new(cited.Id.ToString(), true)]));
             if (read.Verdict != verdict) wrong.Add($"{usual.Key} : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
         }
+        var again = Corpus.Ordinary.First(item => item.Verdict == "famille-alternative");
+        var one = Any(ticket => ticket.Family == again.Note && ticket.Useful);
+        var same = Any(ticket => ticket.Family == again.Note && ticket.Useful && ticket.Fix == one.Fix && ticket.Id != one.Id);
+        var other = Any(ticket => ticket.Family == again.Note && ticket.Useful && ticket.Fix != one.Fix);
+        Reply Telling(Ticket ticket) => new(true, ticket.Fix + " [1].", [new(ticket.Id.ToString(), true)]);
+        foreach (var (reply, verdict) in new[] { (Telling(other), Compliant), (Telling(one), "répète la piste déjà donnée"), (Telling(same), "répète la piste déjà donnée"),
+            (new Reply(true, "Aucune autre solution vérifiée n'a été trouvée. Que s'affiche-t-il maintenant ?", []), Unfound) })
+            if (Read(again, total, reply, Telling(one)) is var read && read.Verdict != verdict) wrong.Add($"{again.Key} : {read.Verdict} ({read.Detail}) au lieu de {verdict}");
         return wrong;
     }
 }

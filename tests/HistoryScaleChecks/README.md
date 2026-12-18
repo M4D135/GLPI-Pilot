@@ -10,6 +10,8 @@ par OpenCode et le modèle local du pack public.
 - `Program.cs` : étapes `corpus`, `sync`, `search`, `chat`. Aucune doublure de modèle, de vecteurs, de harnais ni de KBZA.
 - `Verdicts.cs` : l'arbitre du chat. Il lit le texte visible, ses repères et le corpus, jamais les contrôles de l'application.
   Une rédaction refusée est sûre, mais elle ne répond à rien : elle compte comme un échec. L'arbitre est lui-même contrôlé à chaque exécution.
+  Après une demande courante, « Ça n'a pas suffi. » doit apporter un autre geste documenté : le même geste tiré d'un autre ticket compte
+  comme une répétition.
 - `Window.cs` et `Screens.cs` : avec `--window`, les questions passent par l'interface livrée, ouverte dans Edge sur le pont de
   l'application. La question est tapée dans la page, la réponse, ses repères et ses fiches sont relus à l'écran, puis capturés.
   C'est alors ce texte affiché que l'arbitre juge. `--cancel-first` arrête une première réponse avec le bouton de la page,
