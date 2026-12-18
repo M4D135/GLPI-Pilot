@@ -137,6 +137,8 @@ public sealed partial class PilotApplication
         using var generation = RelaisGenerationSettings.Use(choice, reasoning);
         // A foreground question cancels and drains the current native index page before it uses GLPI.
         using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
+        // So do the vectors prepared in the background. Resumed between two steps, they start a batch that the next step waits for and loses.
+        using var quiet = QuietRelais();
         object? answer;
         string historyNotice = "";
         var revision = Revision;
