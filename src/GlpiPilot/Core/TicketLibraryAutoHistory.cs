@@ -328,7 +328,7 @@ public sealed partial class TicketLibraryStore
         return true;
     }, ct);
 
-    internal Task ResetHistoryPassAsync(HistorySync s, bool noFilter, CancellationToken ct) => Run(c =>
+    internal Task<bool> ResetHistoryPassAsync(HistorySync s, bool noFilter, CancellationToken ct) => Run(c =>
     {
         // Reload the committed state: an invalid page may have rolled back after preparing rows.
         using var tx = c.BeginTransaction();
