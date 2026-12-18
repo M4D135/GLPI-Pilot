@@ -47,14 +47,16 @@ public sealed partial class PilotApplication
                     && detail.Id == id && detail.Scope == scope && detail.Url == url;
                 // Keep the original display order for valid drafts. Only the failure view
                 // gets a reduced list, limited to tickets reread under this exact scope.
-                var readings = Items(answer["sources"]).Where(s => ReadHere(Read(s, "ticketId"), Read(s, "url"))
-                    && Read(s, "text").Length > 0 && s["administrativeClosure"]?.GetValue<bool>() != true
-                    && !RelaisAdministrativeClosure.Only(Read(s, "text"))).ToArray();
+                // Documents and general help have their own receipts. A GLPI check
+                // must neither discard them nor certify them as ticket evidence.
+                var readings = Items(answer["sources"]).Where(s => Read(s, "ticketId").Length == 0 ||
+                    (ReadHere(Read(s, "ticketId"), Read(s, "url")) && Read(s, "text").Length > 0 &&
+                     s["administrativeClosure"]?.GetValue<bool>() != true && !RelaisAdministrativeClosure.Only(Read(s, "text")))).ToArray();
                 var observations = Items(answer["similar"]).Where(s => ReadHere(Read(s["ticket"], "id"), Read(s["ticket"], "url"))
                     && !Items(s["passages"]).Any(p => RelaisAdministrativeClosure.Only(Read(p, "texte")))).ToArray();
                 answer["sources"] = new JsonArray(readings.Select(s => s.DeepClone()).ToArray());
                 answer["similar"] = new JsonArray(observations.Select(s => s.DeepClone()).ToArray());
-                if (readings.Length + observations.Length > 0)
+                if (observations.Length > 0 || readings.Any(s => Read(s, "ticketId").Length > 0))
                 {
                     await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
                     Check();

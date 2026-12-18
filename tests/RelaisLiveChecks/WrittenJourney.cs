@@ -404,6 +404,7 @@ internal static class WrittenJourney
                 && reply.GetProperty("sources").EnumerateArray().ToArray() is [var documentSource]
                 && documentSource.GetProperty("document").GetProperty("documentId").GetString() == document.Id
                 && documentSource.GetProperty("text").GetString() == reimbursement
+                && !reply.TryGetProperty("readingsVerified", out _)
                 && reply.GetProperty("answer").GetString() == "" && reply.TryGetProperty("draftIssue", out var issue) && !string.IsNullOrWhiteSpace(issue.GetString())
                 && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString() == RelaisAnswer.Quoted),
                 "without an LLM the document remains evidence, drafting is unavailable and no ticket is read", Trace(reply));
