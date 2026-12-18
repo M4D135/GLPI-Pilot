@@ -339,6 +339,49 @@ public sealed partial class TicketLibraryStore
         SaveHistory(c, tx, saved); tx.Commit(); return true;
     }, ct);
 
+    // The tickets listed by the current full pass, in the order of GLPI.
+    internal Task<string[]> HistoryPassIdsAsync(HistorySync s, CancellationToken ct) => Run(c =>
+    {
+        using var cmd = Command(c, null, """
+            SELECT i.ticket_id FROM history_queue q JOIN ticket_search_index_rows i ON i.run_id=q.run AND i.ticket_key=q.ticket_key
+            WHERE q.run=$r AND q.seen=$p ORDER BY CAST(i.ticket_id AS INTEGER)
+            """, ("$r", s.Run), ("$p", s.Cursor?.RunId ?? ""));
+        using var rd = cmd.ExecuteReader();
+        var ids = new List<string>();
+        while (rd.Read()) ids.Add(rd.GetString(0));
+        ct.ThrowIfCancellationRequested();
+        return ids.ToArray();
+    }, ct);
+
+    // Resume a full pass after the last page that GLPI still returns unchanged. The titles read
+    // further on leave the pass, not the cache: they are listed again, and a ticket that GLPI no
+    // longer returns is withdrawn when the pass ends.
+    internal Task<bool> RewindHistoryAsync(HistorySync s, TicketSearchIndexPage last, CancellationToken ct) => Run(c =>
+    {
+        var cursor = s.Cursor ?? throw new InvalidOperationException();
+        var next = Math.Min(cursor.NextStart, last.Start + cursor.PageSize);
+        var kept = last with { Rows = last.Rows.Take(Math.Max(0, next - last.Start)).ToArray() };
+        var edge = kept.Rows.LastOrDefault()?.Ticket.Id ?? "";
+        if (s.Since != null || last.Scope != s.Scope || last.PageSize != cursor.PageSize || kept.Rows.Count == 0
+            || kept.Rows.Count != next - last.Start || last.Total < next || last.Total > CaptureTicketLimit
+            || !long.TryParse(edge, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)) return false;
+        using var tx = c.BeginTransaction();
+        if (!SameHistoryCheckpoint(StoredHistory(c, tx, s), s)) return false;
+        if (next < cursor.NextStart)
+            Execute(c, tx, """
+                UPDATE history_queue SET seen='' WHERE run=$r AND seen=$p AND ticket_key IN
+                    (SELECT ticket_key FROM ticket_search_index_rows WHERE run_id=$r AND CAST(ticket_id AS INTEGER)>$last)
+                """, ("$r", s.Run), ("$p", cursor.RunId), ("$last", limit));
+        var pending = s with { Total = last.Total, FirstTotal = Math.Min(s.FirstTotal ?? last.Total, last.Total) };
+        pending.Cursor = cursor with { Indexed = next, NextStart = next, LastStart = last.Start, Pages = last.Start / cursor.PageSize + 1,
+            LastPageHash = kept.Hash, LastTicketId = edge, Expected = last.Total,
+            FirstPageHash = last.Start == 0 ? kept.Hash : cursor.FirstPageHash,
+            FirstPageRows = last.Start == 0 ? kept.Rows.Count : cursor.FirstPageRows, UpdatedAt = DateTimeOffset.UtcNow };
+        SaveHistoryTitles(c, tx, pending); ct.ThrowIfCancellationRequested(); tx.Commit();
+        s.Cursor = pending.Cursor; s.Total = pending.Total; s.FirstTotal = pending.FirstTotal;
+        return true;
+    }, ct);
+
     internal Task<IReadOnlyList<TicketLibrarySeed>> HistoryBatchAsync(string run, CancellationToken ct)
         => Run<IReadOnlyList<TicketLibrarySeed>>(c =>
     {

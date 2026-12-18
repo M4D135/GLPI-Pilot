@@ -20,6 +20,8 @@ public sealed partial class PilotApplication
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var work = Task.CompletedTask;
         var changed = 1;
+        // One page that GLPI cannot return must not hold back the tickets already listed.
+        (DateTimeOffset Until, string Reason)? held = null;
         bool TakeChange() => Interlocked.Exchange(ref changed, 0) != 0;
         void StartIfNeeded()
         {
@@ -45,17 +47,24 @@ public sealed partial class PilotApplication
             {
                 ct.ThrowIfCancellationRequested();
                 StartIfNeeded();
-                if (state.Due)
+                if (state.Due && !(held?.Until > DateTimeOffset.UtcNow))
                 {
-                    await ScanHistoryAsync(job, state, Changed, ct);
+                    held = null;
+                    try { await ScanHistoryAsync(job, state, Changed, ct); }
+                    catch (Exception error) when (!ct.IsCancellationRequested && HistoryListFailure(error))
+                    {
+                        state = await KeepHistoryListAsync(job, state, error, ct);
+                        held = (DateTimeOffset.UtcNow.AddMinutes(5), HistoryFailure(error));
+                    }
                     stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
                     Changed();
-                    if (state.Due) continue;
+                    if (state.Due && held is null) continue;
                 }
                 var batch = await store.HistoryBatchAsync(state.Run, ct);
                 if (batch.Count > 0)
                 {
-                    HistoryProgress(job, "details", $"Lecture des historiques et solutions par lots de {batch.Count} fiches.", stats);
+                    HistoryProgress(job, "details", $"Lecture des historiques et solutions par lots de {batch.Count} fiches."
+                        + (held is { } list ? $" {list.Reason} La liste reprend vers {list.Until.ToLocalTime():HH:mm}." : ""), stats);
                     var confirmed = await HistoryReadAsync(job, step =>
                         SyncHistoryDetailsAsync(store, job.Settings, batch, state, step), ct);
                     stats = await store.RecordHistoryBatchAsync(state, batch, confirmed, ct);
@@ -65,7 +74,7 @@ public sealed partial class PilotApplication
 
                 if (stats.RetryAt <= DateTimeOffset.UtcNow)
                     stats = await store.RecordHistoryBatchAsync(state, [], [], ct);
-                var wake = state.NextAt;
+                var wake = held is { } paused && state.Due ? paused.Until : state.NextAt;
                 if (stats.RetryAt is { } retry && (wake is null || retry < wake)) wake = retry;
                 if (wake <= DateTimeOffset.UtcNow) continue;
                 if (!work.IsCompleted)
@@ -87,6 +96,11 @@ public sealed partial class PilotApplication
                     if (wake is null || bgeRetry < wake) wake = bgeRetry;
                     note += " Recherche par mots disponible. Nouvelle tentative BGE automatique.";
                 }
+                if (held is { } failed && state.Due)
+                {
+                    HistoryProgress(job, "attention", failed.Reason + " Reprise automatique." + note, stats, wake);
+                    return;
+                }
                 HistoryProgress(job, stats.Pending > 0 ? "retry" : "current", (stats.Pending > 0
                     ? "Certaines fiches restent à vérifier. Prochaine tentative automatique."
                     : "Fiches de la liste vérifiée enregistrées. Suivi des changements en arrière-plan.") + note, stats, wake);
@@ -101,6 +115,23 @@ public sealed partial class PilotApplication
             if (_historyBge is { State: "running" } previous)
                 _historyBge = previous with { State = "waiting" };
         }
+    }
+
+    // The account, the shared lease and the local cache concern every read: those failures still end the pass.
+    private static bool HistoryListFailure(Exception error) => error is not (TicketSyncScopeException or LibraryCollectorLeaseException
+        or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or OutOfMemoryException);
+
+    // Forms are read on only if GLPI still answers for the same account and entities. Otherwise the first failure is the one to report.
+    private async Task<HistorySync> KeepHistoryListAsync(TicketSearchIndexJob job, HistorySync state, Exception error, CancellationToken ct)
+    {
+        if (error is TicketSyncDriftException or TicketSyncFilterException
+            && !await job.Store.ResetHistoryPassAsync(state, error is TicketSyncFilterException, ct)) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        string scope;
+        try { scope = await HistoryScopeAsync(job, ct); }
+        catch (Exception later) when (!ct.IsCancellationRequested && HistoryListFailure(later))
+        { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error); throw; }
+        if (scope != state.Scope) throw new TicketSyncScopeException("Le périmètre a changé pendant la lecture de la liste.");
+        return await job.Store.OpenHistoryAsync(state.Source, state.Installation, state.Scope, ct);
     }
 
     private async Task RunHistoryBgeAsync(TicketSearchIndexJob job, HistorySync state, Func<bool> takeChange,
