@@ -8,10 +8,10 @@ using GlpiPilot.Core;
 // tell a difference from chance. It never replaces the questions asked through the whole chain.
 internal static class Drafts
 {
-    // Attendus: the extracts of which at least one gesture has to be told. Proche: one of them reports this very incident. Precision: only the
-    // product is known, and the model has to ask one question.
+    // Attendus: the extracts of which at least one gesture has to be told. Proche: one of them reports this very incident, Memes: which ones when
+    // the others are only close to it. Precision: only the product is known, and the model has to ask one question.
     internal sealed record Source(string Extrait, string Titre = "", string Symptome = "");
-    internal sealed record Case(string Cle, string Question, Source[] Sources, int[] Attendus, string Raison = "", string Propose = "", bool Relance = false, bool Limites = false, bool Proche = true, bool Precision = false);
+    internal sealed record Case(string Cle, string Question, Source[] Sources, int[] Attendus, string Raison = "", string Propose = "", bool Relance = false, bool Limites = false, bool Proche = true, bool Precision = false, int[]? Memes = null);
 
     private sealed class NoTools() : RelaisToolbox(null)
     {
@@ -24,7 +24,7 @@ internal static class Drafts
     private static RelaisDraftRequest Request(Case item) => RelaisDraftRequest.Create(item.Question, RelaisHarnessText.DraftAudience("tech"),
         [.. item.Sources.Select((source, i) => (i + 1, source.Extrait, source.Symptome))], [], "", live: true, incident: true, clarify: item.Precision, alternative: item.Relance,
         partial: item.Raison.Length > 0, limits: item.Limites, proposed: item.Propose, titles: item.Sources.Select((source, i) => (i + 1, source.Titre)).ToDictionary(p => p.Item1, p => p.Titre),
-        reason: item.Raison) with { Matched = item.Proche };
+        reason: item.Raison) with { Matched = item.Proche, Same = item.Memes ?? [] };
 
     internal static async Task RunAsync(Options options, Report report)
     {
@@ -65,7 +65,7 @@ internal static class Drafts
                     && RelaisHarnessText.NumberDraft(text, request.Positions, true) is not null;
                 var told = shown ? RelaisDraftReview.ToldPositions(text, request) : [];
                 var row = new Row(item.Cle, round, Math.Round(result.TotalMs / 1000, 1), Tokens(RelaisHarnessEnginePhase.Prompt), Tokens(RelaisHarnessEnginePhase.Cached), Tokens(RelaisHarnessEnginePhase.Generate),
-                    shown, result.Stop, text, [.. told.Order()], item.Precision ? RelaisHarnessText.Clarification(text) : item.Limites ? text.Contains('?') && told.Count == 0 : item.Attendus.Length == 0 || item.Attendus.Any(told.Contains), Clipped(text),
+                    shown, result.Stop, text, [.. told.Order()], item.Precision ? RelaisHarnessText.Clarification(text) : item.Limites ? text.Contains('?') && told.Count == 0 : item.Attendus.Length == 0 || item.Attendus.Any(told.Contains), Clipped(text), request.Mode == RelaisDraftMode.Answer && AsIfNow(text),
                     [.. written.Select(d => new Attempt(d.Issue, d.Text))]);
                 rows.Add(row);
                 report.Line("TIRAGE", row);
@@ -82,7 +82,7 @@ internal static class Drafts
     }
 
     private sealed record Attempt(string Refus, string Texte);
-    private sealed record Row(string Cle, int Tirage, double Secondes, int JetonsLus, int JetonsRepris, int JetonsEcrits, bool Montree, string Arret, string Texte, int[] Dits, bool Attendu, bool Telegraphique, Attempt[] Brouillons);
+    private sealed record Row(string Cle, int Tirage, double Secondes, int JetonsLus, int JetonsRepris, int JetonsEcrits, bool Montree, string Arret, string Texte, int[] Dits, bool Attendu, bool Telegraphique, bool AuPresent, Attempt[] Brouillons);
 
     private static object Sum(string key, IReadOnlyList<Row> rows)
     {
@@ -90,7 +90,7 @@ internal static class Drafts
         return new
         {
             cas = key, tirages = rows.Count, acceptesDuPremierCoup = rows.Count(row => row.Montree && row.Brouillons.Length == 1), refusFinaux = rows.Count(row => !row.Montree),
-            attendusDits = rows.Count(row => row.Attendu), telegraphiques = rows.Count(row => row.Telegraphique),
+            attendusDits = rows.Count(row => row.Attendu), telegraphiques = rows.Count(row => row.Telegraphique), resultatsAuPresent = rows.Count(row => row.AuPresent),
             rejets = rows.SelectMany(row => row.Brouillons).Where(d => d.Refus.Length > 0).GroupBy(d => d.Refus).ToDictionary(g => g.Key, g => g.Count()),
             secondes = Mean(row => row.Secondes), jetonsLus = Mean(row => row.JetonsLus), jetonsEcrits = Mean(row => row.JetonsEcrits),
             mots = Mean(row => row.Texte.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length)
@@ -100,6 +100,12 @@ internal static class Drafts
     // « Mise à jour du pilote de la carte réseau (A) » copies the title of a ticket: nobody is told to do anything.
     private static bool Clipped(string text) => RelaisHarnessText.DraftMarker.Replace(text, "").Split(['\n', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(line => Regex.Replace(line, @"^(?:\d+\s*[.)]|[-•*])\s*", "")).Where(line => line.Length > 0).Any(line => Noun.IsMatch(line) && !Verb.IsMatch(line));
+
+    // « L'application est accessible, confirmé par l'utilisateur »: the result of an earlier ticket, told as if this failure were over.
+    private static bool AsIfNow(string text) => Regex.Split(RelaisHarnessText.DraftMarker.Replace(text, ""), @"(?<=[.!?])\s+|\n").Select(sentence => DashboardService.Normalize(sentence))
+        .Any(sentence => Obtained.IsMatch(sentence) && !Earlier.IsMatch(sentence));
+    private static readonly Regex Obtained = new(@"\b(?:est|sont|fonctionn\w+|s ouvre\w*|sort\w*|remont\w+|entend\w*|reste\w*)\b.*\b(?:confirme\w*|verifie\w*|retabli\w*|accessibles?|de nouveau|normalement|stable)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Earlier = new(@"^(?:verifi|assur|control)\w*\b|\b(?:dans (?:ce|le|un) (?:cas|ticket|precedent|extrait)|cas documente|a (?:ete|permis|retabli|confirme)|ont (?:ete|permis)|etait|etaient)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Noun = new(@"^(?:La\s+|Le\s+|L['’])?(?:Mise|Remise|Arrêt|Ajout|Retrait|Renvoi|Réimport|\p{L}+(?:tion|sion|ment|age|ure|ement))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Verb = new(@"\b(?:est|sont|était|étaient|a|ont|avait|consiste|décrit|indique|permet|doit|doivent|peut|peuvent|résout|rétablit|fonctionne|corrige|vient|reste|suffit|\p{L}{2,}ez)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 }

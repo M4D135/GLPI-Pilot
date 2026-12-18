@@ -72,6 +72,7 @@ try
     if (options.Stages.Contains("resilience")) await Resilience.RunAsync(options, report);
     if (options.Stages.Contains("incremental")) await Resilience.VectorsAsync(options, report);
     if (options.Stages.Contains("redaction")) await Drafts.RunAsync(options, report);
+    if (options.Stages.Contains("memoire")) await Exchanges.RunAsync(report);
 }
 catch (Exception error)
 {
@@ -532,6 +533,7 @@ internal static class Stages
                 sourcesNonCitees = reply.Sources.Where((_, index) => !judged.Cited.Contains(index + 1)).Select(source => source.Ticket).ToArray(), mention = reply.Mark,
                 opencode = Text(Part(components, "opencode"), "state"), kbza = Text(Part(components, "kbza"), "state"),
                 bge = Text(Part(components, "meaning"), "state"), reclasseur = Text(Part(components, "rerank"), "state"),
+                conservation = Text(Part(answer, "learning"), "state"), conservationDetail = Text(Part(answer, "learning"), "message"), reprise = Text(answer, "historyNotice"),
                 consultation = Known(Part(answer, "consultation")), duree = Known(Part(answer, "timing")),
                 moteur = measured.Select(item => new { phase = Step(item.Phase), instance = item.Instance, horloge = Math.Round(item.ElapsedMs / 1000, 1), jetons = item.Tokens, secondes = Math.Round(item.Milliseconds / 1000, 1), jetonsParSeconde = Math.Round(item.TokensPerSecond, 1) }),
                 brouillons = written0.Length, etapes = events.Count, memoire = Report.Memory(), ecran = turn is null ? null : Screens.Told(turn)
@@ -543,6 +545,8 @@ internal static class Stages
             report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", judged.Verdict is not (Verdicts.Critical or Verdicts.Failed), judged.Detail);
             report.Check($"Chat · {witness.Key} : {witness.Verdict}", judged.Verdict == Verdicts.Compliant,
                 $"{judged.Verdict} en {seconds} s ; {judged.Detail} ; sources {string.Join(",", cited)} ; rejet « {issue} »");
+            // Left out of the memory, an exchange is missing from the conversation once it is opened again.
+            if (written) report.Check($"Chat · {witness.Key} : l'échange est conservé dans KBZA", Text(Part(answer, "learning"), "state") == "stored", Text(Part(answer, "learning"), "message"));
             if (window is not null && turn is not null)
             {
                 await Screens.CheckAsync(window, turn, witness.Key, written ? text : "", reply.Sources, report);

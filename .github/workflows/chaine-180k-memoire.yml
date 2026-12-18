@@ -1,0 +1,99 @@
+# Données entièrement fictives. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+# Le vrai moteur KBZA du pack public, sans modèle ni portail : la durée de ses relectures quand une conversation s'allonge, puis sa suite de
+# contrôles existante. La même suite est jouée sur main, pour distinguer un échec ancien d'une régression.
+name: Chaîne 180k · mémoire KBZA et conversations longues
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths:
+      - 'tests/HistoryScaleChecks/Exchanges.cs'
+      - 'src/GlpiPilot/Core/RelaisKbza.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.RelaisKbzaSolutions.cs'
+      - 'tests/RuntimeSessionChecks/Kbza*.cs'
+      - '.github/workflows/chaine-180k-memoire.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-180k-memoire-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  memoire:
+    name: Mémoire KBZA réelle, sans modèle
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+      EVIDENCE: artifacts/chaine-180k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Placer main à côté, pour comparaison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          path: reference-main
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte et compiler l'hôte de test
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path $env:EVIDENCE -Force | Out-Null
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT", "Runner: $($cpu.Name) · $($cpu.NumberOfLogicalProcessors) processeurs logiques · $ram Gio",
+            'Données fictives uniquement.') | Set-Content "$env:EVIDENCE/context.log"
+          Get-Content "$env:EVIDENCE/context.log"
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        timeout-minutes: 40
+        run: |
+          ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+          "GLPI_KBZA_PACK=$(Join-Path $PWD "$env:BIN/wad/components/kbza")" >> $env:GITHUB_ENV
+      - name: Conserver quatorze échanges d'une même conversation
+        env:
+          GLPI_PILOT_TEST_MODE: '1'
+        run: |
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-M'
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages memoire --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Une mesure ne satisfait pas ses contrôles. Voir chaine.log et rapport.json.' }
+      - name: Suite KBZA existante, sur la branche
+        if: ${{ !cancelled() && env.GLPI_KBZA_PACK != '' }}
+        run: |
+          dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- --kbza-only 2>&1 | Tee-Object "$env:EVIDENCE/suite-branche.log"
+          if ($LASTEXITCODE) { throw 'La suite KBZA échoue sur la branche. Voir suite-branche.log.' }
+      - name: La même suite, sur main
+        if: ${{ !cancelled() && env.GLPI_KBZA_PACK != '' }}
+        continue-on-error: true
+        run: |
+          dotnet run --project reference-main/tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- --kbza-only 2>&1 | Tee-Object "$env:EVIDENCE/suite-main.log"
+          if ($LASTEXITCODE) { throw 'La suite KBZA échoue aussi sur main. Voir suite-main.log.' }
+      - name: Retirer les poids
+        if: always()
+        run: |
+          $wad = Join-Path $PWD "$env:BIN/wad"
+          if (Test-Path $wad) { Remove-Item -LiteralPath $wad -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-memoire-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/
