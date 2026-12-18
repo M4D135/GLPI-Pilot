@@ -31,6 +31,18 @@ internal static class RelaisDraftReviewChecks
         [],
         limits: true,
         proposed: "Supprimez le profil VPN « Accès-Nomade », réimportez le fichier de configuration, puis redémarrez le service Agent Nomade.");
+    // What the bench really read after « Ça n'a pas suffi »: two causes were told, one gesture.
+    private const string Causes = "La première cause probable est que le service Agent Nomade doit être redémarré après la suppression et la réimportation du profil VPN « Accès-Nomade ». (A) La seconde cause à vérifier est que l'horloge du poste peut être en retard de neuf minutes, ce qui bloque la connexion. (B)";
+    private static readonly RelaisDraftRequest Told = Request("Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?",
+        [],
+        limits: true,
+        proposed: Causes.Replace(" (A)", "").Replace(" (B)", ""));
+    private static readonly RelaisDraftRequest Untold = Request("Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?",
+        [],
+        limits: true);
+    private static readonly RelaisDraftRequest Blank = Request("Orchis affiche une page blanche après l'authentification, comment corriger ?",
+        ["Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice.", "Résolution dans l’historique · Suivi · Recréation du profil local de l'application. L'application est accessible, confirmé par l'utilisateur."],
+        problems: ["Orchis affiche une page blanche après l'authentification sur le poste du service comptable.", "L'application affiche une page blanche après l'authentification."]);
     private static readonly RelaisDraftRequest Forbidden = Request("Le service Alto reste bloqué pendant la synchronisation, que faire ?",
         ["Solution documentée · Ne pas redémarrer le service Alto pendant la synchronisation. Attendre 20 minutes puis relancer l'export."]);
     private static readonly RelaisDraftRequest Tried = Request("Le poste Vega ne voit plus le réseau, que faire ?",
@@ -204,6 +216,21 @@ internal static class RelaisDraftReviewChecks
         ("relance : geste répété", Retry, true, false,
             "Aucune autre solution vérifiée n’a été trouvée pour cette connexion VPN. Redémarrez le service Agent Nomade. Que s’affiche-t-il maintenant ?",
             "Aucune autre solution vérifiée n’a été trouvée pour cette connexion VPN. Que s’affiche-t-il maintenant ?", ""),
+        ("relance : rappel sans « déjà »", Told, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471. Le service Agent Nomade a dû être redémarré après la suppression et la réimportation du profil « Accès-Nomade », et l'horloge du poste peut être en retard de neuf minutes, ce qui bloque la connexion.\n\nLequel de ces deux éléments a été vérifié ou testé, et qu'affiche-t-on exactement dans le message d'erreur après cette tentative ?",
+            null, ""),
+        ("relance : question sur des gestes écartés", Untold, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471. Le service Agent Nomade a dû être redémarré après la suppression du profil « Accès-Nomade ».\n\nLequel de ces deux éléments a été vérifié ou testé ?",
+            "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471.", ""),
+        ("résultat sans son geste", Blank, true, false,
+            "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)\n2. L’application est accessible, confirmé par l’utilisateur. (B)",
+            "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)", ""),
+        ("résultat avec son geste", Blank, true, false,
+            "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)\n2. Sinon, recréez le profil local de l’application. L’application est accessible, confirmé par l’utilisateur. (B)",
+            null, ""),
+        ("cause sans geste", Vpn, true, false,
+            Causes,
+            null, ""),
         ("autre incident : limite et question", Neighbour, true, false,
             "Aucune solution vérifiée ne décrit une indisponibilité de Navia pour tout le service. Le message apparaît-il aussi depuis un autre site ?",
             null, ""),
@@ -262,7 +289,11 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisHarnessText.WithoutUnread("Voir le ticket #42, puis [43].", id => id == "42") == "Voir le ticket #42, puis (référence non relue)." &&
             RelaisHarnessText.WithoutUnread("Ouvrir le dossier 2024 du partage.", _ => false) == "Ouvrir le dossier 2024 du partage.",
             "un ticket non relu perd son numéro, un nom de dossier le garde");
-        Require(RelaisHarnessText.CitedPositions("Suppression du profil (A), puis contrôle (source C).").SetEquals([1, 3]), "fiches réellement citées par le texte");
+        Require(RelaisDraftReview.ToldPositions(Causes, Vpn).SetEquals([1]), "une cause citée sans son geste n’a rien proposé");
+        Require(RelaisDraftReview.ToldPositions("Un suivi décrit la suppression du profil VPN « Accès-Nomade » (A). Une tâche décrit la resynchronisation de l’heure du poste (B).", Vpn).SetEquals([1, 2])
+            && RelaisDraftReview.ToldPositions("Procédure documentée (A) :\n1. Supprimez le profil VPN.\n2. Redémarrez le service Agent Nomade.", Vpn).SetEquals([1])
+            && RelaisDraftReview.ToldPositions("Le dossier du scanner Orion renvoie à un autre ticket (A).", Pointing).SetEquals([1])
+            && RelaisDraftReview.ToldPositions("L’application est accessible, confirmé par l’utilisateur. (B)", Blank).Count == 0, "gestes réellement proposés par le texte");
         Require(RelaisDraftReview.DescribesGesture("Suppression du profil puis redémarrage du service.") && !RelaisDraftReview.DescribesGesture("Même correctif que le ticket #42."),
             "un renvoi vers un autre ticket ne décrit aucun geste");
         Require(RelaisHarnessClaims.Personal("J’ai supprimé le profil (A).") && RelaisHarnessClaims.Personal("1. Ensuite, nous avons modifié le ticket (A).") &&

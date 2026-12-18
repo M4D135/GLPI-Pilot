@@ -81,27 +81,29 @@ internal static class RelaisDraftReview
         var units = lines.SelectMany(l => l.Units).ToList();
         if (units.Count == 0) return new("", RelaisHarnessStop.Empty);
         var given = new Given(draft);
-        foreach (var unit in units) Cite(unit, draft.Positions);
-        foreach (var block in lines.GroupBy(l => l.Block))
-        {
-            // « Procédure documentée (A) : » speaks for the steps that follow it, and the letter at the end of a paragraph for its sentences.
-            var shared = block.SelectMany(l => l.Units).SelectMany(u => u.Own).ToHashSet();
-            foreach (var unit in block.SelectMany(l => l.Units)) unit.Marks = unit.Own.Count > 0 ? unit.Own : shared;
-        }
+        Mark(lines, draft.Positions);
         foreach (var unit in units) Examine(unit, given, strict, limits, last);
 
-        // A sentence which begins by « Cela… » says nothing once the one before it is gone.
+        // A sentence which begins by « Cela… » says nothing once the one before it is gone, « lequel de ces gestes… » neither, even in the
+        // next paragraph.
+        var previous = default(Unit);
         foreach (var line in lines)
-            for (var i = 1; i < line.Units.Count; i++)
+            for (var i = 0; i < line.Units.Count; i++)
             {
-                var (before, after) = (line.Units[i - 1], line.Units[i]);
-                if (!before.Wrong || after.Wrong || !Leaning.IsMatch(after.Folded) && !(before.Acts && Following.IsMatch(after.Folded))) continue;
+                var (before, after) = (previous, line.Units[i]);
+                previous = after;
+                if (before is not { Wrong: true } || after.Wrong || !Leaning.IsMatch(after.Folded) && !(i > 0 && before.Acts && Following.IsMatch(after.Folded))) continue;
                 if (after.Acts && after.Partly) return new("", before.Issue);
                 after.Issue = before.Issue;
             }
         var first = units.FirstOrDefault(u => u.Wrong)?.Issue ?? "";
         if (units.FirstOrDefault(u => u.Wrong && !Removable(u)) is { } firm) return new("", firm.Issue);
         foreach (var unit in units) unit.Dropped = unit.Wrong;
+        // « L'application est accessible (B) » is the result of a gesture that nothing tells: after the gesture of (A), it would prove another one.
+        var acting = units.Where(u => !u.Dropped && u.Acts && u.Held).ToList();
+        if (acting.Count > 0)
+            foreach (var unit in units.Where(u => !u.Dropped && !u.Acts && u.Own.Count > 0 && !u.Limit && !u.Asks && !u.Announces && Result.IsMatch(u.Folded)))
+                unit.Dropped = unit.Own.All(p => given.Done.TryGetValue(p, out var done) && done.Any(g => !g.Refused)) && !acting.Any(u => u.Marks.Overlaps(unit.Own));
         Orphans(lines);
         var kept = units.Where(u => !u.Dropped).ToList();
         var dropped = units.Count - kept.Count;
@@ -133,6 +135,36 @@ internal static class RelaisDraftReview
     private static bool Removable(Unit unit) => !(unit.Acts && unit.Partly)
         && !(!unit.Acts && unit.Own.Count > 0 && unit.Issue == RelaisHarnessStop.UnsupportedValue && Condition.IsMatch(unit.Folded));
 
+    /// <summary>The extracts whose gesture a text tells. A cause or a result alone proposes nothing: after « ça n'a pas suffi », that gesture
+    /// is still to be told. An extract in which no gesture is recognised counts as soon as it is cited.</summary>
+    internal static HashSet<int> ToldPositions(string text, RelaisDraftRequest draft)
+    {
+        var lines = Read(RelaisHarnessText.Plain(text), out _);
+        Mark(lines, draft.Positions);
+        var told = new HashSet<int>();
+        foreach (var unit in lines.SelectMany(l => l.Units))
+        {
+            var said = Gestures(unit.Bare, said: true).Where(g => !g.Refused).Select(g => g.Family).ToHashSet();
+            foreach (var position in unit.Marks.Where(draft.Evidence.ContainsKey))
+            {
+                var done = Gestures(draft.Evidence[position], said: false).Where(g => !g.Refused).ToList();
+                if (done.Count == 0 || done.Any(g => said.Contains(g.Family))) told.Add(position);
+            }
+        }
+        return told;
+    }
+
+    private static void Mark(List<Line> lines, IReadOnlyCollection<int> positions)
+    {
+        foreach (var unit in lines.SelectMany(l => l.Units)) Cite(unit, positions);
+        foreach (var block in lines.GroupBy(l => l.Block))
+        {
+            // « Procédure documentée (A) : » speaks for the steps that follow it, and the letter at the end of a paragraph for its sentences.
+            var shared = block.SelectMany(l => l.Units).SelectMany(u => u.Own).ToHashSet();
+            foreach (var unit in block.SelectMany(l => l.Units)) unit.Marks = unit.Own.Count > 0 ? unit.Own : shared;
+        }
+    }
+
     // A letter after « Une solution existe » tells nothing of the source.
     private static bool Tells(Unit unit, Given given) => unit.Own.Count > 0 && (unit.Acts && unit.Held && !unit.Tried && !unit.Recalled
         || Told(unit.Bare).Count(w => !given.Asked.Contains(w) && unit.Own.Any(p => given.Sources.TryGetValue(p, out var words) && words.Contains(w))) >= 2);
@@ -158,8 +190,8 @@ internal static class RelaisDraftReview
         unit.Asks = unit.Bare.TrimEnd('*', ' ', '»').EndsWith('?') || Request.IsMatch(unit.Folded);
         var advises = Advice.IsMatch(unit.Folded);
         (unit.Acts, unit.Partly, unit.Held) = Supported(unit, support);
-        // What was already proposed is reminded or asked about, never advised again.
-        if (unit.Acts && !unit.Held && given.Proposed.Count > 0 && (unit.Asks || Reminder.IsMatch(unit.Folded))
+        // What was already proposed is reminded or asked about, never advised again. Once nothing else was found, telling it is a reminder.
+        if (unit.Acts && !unit.Held && given.Proposed.Count > 0 && (unit.Asks || Reminder.IsMatch(unit.Folded) || limits && !advises)
             && Supported(unit, [.. support, .. given.Proposed]).Held) unit.Held = unit.Partly = unit.Recalled = true;
 
         // A value belongs to the extract that is cited with it.
@@ -358,8 +390,9 @@ internal static class RelaisDraftReview
         return Told(Check.Replace(folded, " "));
     }
 
-    private static readonly Regex Leaning = new(@"^(?:cela|ceci|ca|c est|il s agit|elle|celui ci|celle ci|ces? dernier\w*|cette (?:derniere|operation|action|manipulation|etape|procedure|intervention|solution|resolution)|ce (?:geste|changement|redemarrage|correctif))\b", Options);
+    private static readonly Regex Leaning = new(@"^(?:cela|ceci|ca|c est|il s agit|elle|celui ci|celle ci|ces? dernier\w*|cette (?:derniere|operation|action|manipulation|etape|procedure|intervention|solution|resolution)|ce (?:geste|changement|redemarrage|correctif)|(?:l un|l une|lequel|laquelle|lesquels|lesquelles|aucune?|chacune?) de ces|ces (?:deux|trois|gestes?|actions?|manipulations?|operations?|etapes?|elements?|pistes?|solutions?))\b", Options);
     private static readonly Regex Following = new(@"^(?:apres quoi|ensuite|puis|enfin)\b", Options);
+    private static readonly Regex Result = new(@"\b(?:retabli\w*|accessibles?|fonctionn\w*|resolu\w*|confirm\w*|operationnel\w*|de nouveau|normal\w*|reussi\w*|disponibles?)\b", Options);
     private static readonly Regex Condition = new(@"\b(?:attention|sauf|uniquement|seulement|ne|n|pas|jamais|sans|avant|condition|si|tant que|interdit\w*|obligatoire\w*)\b", Options);
     private static readonly Regex Request = new(@"\b(?:veuillez|merci de|pouvez vous|pourriez vous)\s+(?:me\s+|nous\s+)?(?:precis|indiqu|fourn|decri|communiqu|transmet|confirm|donn|dire)\w*|^(?:precisez|indiquez|decrivez|dites moi)\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);

@@ -35,8 +35,8 @@ public sealed partial class PilotApplication
                 chat is not null && (!ReferenceEquals(chat, FindRelaisConversation(chat.Id)) || chat.Scope != scope))
                 throw new RelaisScopeChangedException("L’identité ou les droits ont changé pendant la rédaction.");
         }
-        // « Ça n’a pas suffi » answers what was told, not all that was read. A solution left out of the text, or lost with a draft that was
-        // refused, was never proposed: the next turn may still find it. Null when the text tells all that it cites.
+        // « Ça n’a pas suffi » answers what was told, not all that was read. A solution left out of the text, cited for its cause alone, or lost
+        // with a draft that was refused, was never proposed: the next turn may still find it. Null when the text tells all that it cites.
         void Remember(string told, HashSet<string>? tickets)
         {
             if (chat is null || chat.Audience == "user" || chat.PreviousAnswer != original || chat.Thread is not { } thread) return;
@@ -225,7 +225,7 @@ public sealed partial class PilotApplication
         if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
         Check();
         if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }
-        Remember(request.Mode == RelaisDraftMode.Answer ? lettered : "", RelaisHarnessText.CitedPositions(lettered)
+        Remember(request.Mode == RelaisDraftMode.Answer ? lettered : "", RelaisDraftReview.ToldPositions(lettered, request)
             .Select(position => Read(SourceAt(position), "ticketId")).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal));
         answer["modelDraft"] = true;
         answer["modelExplanation"] = true;

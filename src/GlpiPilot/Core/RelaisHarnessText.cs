@@ -208,10 +208,6 @@ internal static class RelaisHarnessText
         _ => "la réponse doit tenir en quelques phrases."
     }) + " Écris directement la réponse destinée à la personne, sans parler de cette remarque.";
 
-    /// <summary>The cards that a draft cites, by their position.</summary>
-    internal static HashSet<int> CitedPositions(string text) => DraftMarker.Matches(text)
-        .SelectMany(m => m.Groups["ref"].Captures).Select(c => c.Value[0] - 'A' + 1).ToHashSet();
-
     /// <summary>A text without the numbers of the tickets nobody read here: « même correctif que le ticket #42 » names no source.</summary>
     internal static string WithoutUnread(string text, Func<string, bool> known)
     {
