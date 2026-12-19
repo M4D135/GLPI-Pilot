@@ -118,6 +118,9 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Terse = Request("Le raccourci Pivoine n'ouvre plus rien, que faire ?",
         ["Résolution dans l’historique · Suivi · Raccourci pointant sur l'ancien srv. Suppr. du raccourci bureau + recréé avec la nouvelle adresse, MAJ des favoris. Test ok avec l'utilisateur."]);
     private static readonly RelaisDraftRequest Muted = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
+    private static readonly RelaisDraftRequest Readdressed = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?",
+        ["Solution documentée · Cause : adresse réseau modifiée. Recréation du port d'impression avec la nouvelle adresse de l'imprimante. Test d'impression réussi, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi, confirmé par l'utilisateur."],
+        problems: ["L'imprimante apparaît hors ligne sur tous les postes du bureau. Urgence modérée, une échéance tombe en fin de semaine.", "L'imprimante apparaît hors ligne sur tous les postes du bureau. Seul ce poste est touché."]);
     private static readonly RelaisDraftRequest Reprinted = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", [], limits: true,
         proposed: "Veuillez recréer le port d'impression avec la nouvelle adresse de l'imprimante.\nDans le cas documenté, le test d'impression est réussi, confirmé par l'utilisateur.", partial: false);
     private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
@@ -933,6 +936,10 @@ internal static class RelaisDraftReviewChecks
         ("interprétation ajoutée au geste", Voice, true, false,
             "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A). Cela signifie que l'accès au micro fonctionne en réunion.",
             "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A).", ""),
+        // The chat wrote this after « Ça n'a pas suffi »: no extract makes this diagnosis, and the next documented gesture was the cable.
+        ("diagnostic ajouté avant le geste", Readdressed, true, false,
+            "L'imprimante apparaît hors ligne sur tous les postes, ce qui indique un problème de configuration réseau plutôt que de câble physique.\nRecréez le port d'impression avec la nouvelle adresse de l'imprimante (A).",
+            "Recréez le port d'impression avec la nouvelle adresse de l'imprimante (A).", ""),
         ("condition tirée du symptôme du ticket cité", Mailbox, true, false,
             "Lorsque les messages restent bloqués dans la boîte d’envoi et que seul ce poste est touché, il faut recréer le profil de messagerie (A).\nSi le client redemande le mot de passe en boucle ou si plusieurs collègues du même bureau sont concernés, la cause est une boîte aux lettres pleine et il faut supprimer les messages archivés de plus de deux ans (B).",
             null, ""),

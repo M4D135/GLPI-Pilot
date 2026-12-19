@@ -1289,7 +1289,7 @@ internal static partial class RelaisDraftReview
     }
 
     private static readonly Regex Undone = new(@"\b(?:cela|ceci|ca|ce|cette|resultat)\b.*\b(?:rien ne|n (?:a|ont) (?:pas|rien)|persist\w*|toujours (?:bloque|present|en panne|en erreur)\w*|sans (?:effet|succes)|echou\w*)\b", Options);
-    private static readonly Regex Supposing = new(@"\b(?:cela|ceci|ca|ce qui) (?:signifie|veut dire|suggere|laisse penser|prouve|implique)\b", Options);
+    private static readonly Regex Supposing = new(@"\b(?:cela|ceci|ca|ce qui) (?:signifie|veut dire|suggere|laisse penser|prouve|implique|indique|montre|revele)\b", Options);
     private static readonly Regex Leaning = new(@"^(?:cela|ceci|ca|c est|il s agit|elle|celui ci|celle ci|ces? dernier\w*|cette (?:derniere|operation|action|manipulation|etape|procedure|intervention|solution|resolution)|ce (?:geste|changement|redemarrage|correctif)|(?:l un|l une|lequel|laquelle|lesquels|lesquelles|aucune?|chacune?) de ces|ces (?:deux|trois|gestes?|actions?|manipulations?|operations?|etapes?|elements?|pistes?|solutions?))\b", Options);
     private static readonly Regex Following = new(@"^(?:apres quoi|ensuite|puis|enfin)\b", Options);
     private static readonly Regex Resuming = new(@"^(?:et\s+)?(?:si\s+(?:cela|ça|ce\s+\w+|cette\s+\w+|le\s+(?:problème|symptôme|blocage)|la\s+panne|l['’](?:erreur|incident))\b[^,.;:!?]{0,60},\s+|sinon,?\s+)(?=\p{L})", Options | RegexOptions.IgnoreCase);
