@@ -237,7 +237,7 @@ internal static partial class RelaisDraftReview
         foreach (var unit in lines.SelectMany(l => l.Units))
         {
             var said = Gestures(unit.Bare, said: true).Where(g => !g.Refused).Select(g => g.Family).ToHashSet();
-            var folded = DashboardService.Normalize(unit.Bare);
+            var folded = Settled(DashboardService.Normalize(unit.Bare), draft.Evidence.Values);
             // « Vérifiez que l'accès au micro est activé (A) » tells the repair « accès au micro activé »: once it was not enough, it is no other lead.
             if (said.Count == 0 && Ensured.Match(folded) is { Success: true } ensured) said.UnionWith(Kinds(ensured));
             // « Réduisez la MTU à 1350 (A) »: a step whose verb is in no family tells the extract that it cites.
@@ -250,6 +250,16 @@ internal static partial class RelaisDraftReview
         }
         return told;
     }
+
+    // « Vérifiez que l'option n'est pas cochée », when an extract says « option décochée », looks for what the repair leaves, as « n'est pas désactivé »
+    // does for « réactivé ». When the extract says the other way round, the sentence keeps its words, and is refused.
+    private static string Settled(string folded, IEnumerable<string> extracts) => !Check.IsMatch(folded) ? folded : Unset.Replace(folded, m =>
+    {
+        var state = (m.Groups["un"].Success ? "" : m.Groups["what"].Value is "activ" or "install" ? "des" : "de") + m.Groups["what"].Value;
+        return extracts.Any(extract => States(extract, "(?:re)?" + state + @"\w*")) ? m.Groups["is"].Value + " " + state + m.Groups["end"].Value : m.Value;
+    });
+    private static readonly Regex Unset = new(@"\bn (?<is>est|sont|soit|soient|reste|restent) (?:pas|plus) (?:(?:bien|deja) )?(?<un>des(?=activ|install)|de(?=coch|bloqu|connect|verrouill|branch))?"
+        + @"(?<what>activ|install|coch|bloqu|connect|verrouill|branch)(?<end>e|ee|es|ees)\b", Options);
 
     private static void Mark(List<Line> lines, IReadOnlyCollection<int> positions)
     {
@@ -335,6 +345,7 @@ internal static partial class RelaisDraftReview
     {
         var draft = given.Draft;
         if (!limits && !unit.Cell && !unit.Wrong) Unload(unit, given);
+        unit.Folded = Settled(unit.Folded, draft.Evidence.Values);
         var own = unit.Own.Where(given.Sources.ContainsKey).ToList();
         var marks = unit.Marks.Where(given.Sources.ContainsKey).ToList();
         // « Dans le cas documenté, vérifiez que le dossier existe »: a general sheet tells no case, what it asks for stands without that claim. What
@@ -717,14 +728,19 @@ internal static partial class RelaisDraftReview
         var cited = kept.SelectMany(u => u.Own).ToHashSet();
         if (cited.Count == 0) return 0;
         var count = 0;
-        foreach (var unit in kept.Where(u => (u.Acts && u.Held || Stepped(u, given) > 0) && !u.Recalled && !u.Limit && !u.Asks && u.Marks.Count == 0).ToList())
+        foreach (var unit in kept.Where(u => (u.Acts ? u.Held : Source(u) > 0) && !u.Recalled && !u.Limit && !u.Asks && u.Marks.Count == 0 && u.Own.Count == 0).ToList())
         {
-            var position = !unit.Acts ? Stepped(unit, given) : Holder(unit, given, cited.Contains) is > 0 and var near ? near : Holder(unit, given, _ => true);
+            var position = !unit.Acts ? Source(unit) : Holder(unit, given, cited.Contains) is > 0 and var near ? near : Holder(unit, given, _ => true);
             if (position == 0) continue;
             Letter(unit, position);
             count++;
         }
         return count;
+
+        // « Vérifiez que le micro est bien activé. Dans le cas documenté, l'accès au micro a été réactivé (A). »: the repair, told as a check.
+        int Source(Unit unit) => Stepped(unit, given) is > 0 and var step ? step
+            : Check.IsMatch(unit.Folded) && Viewed(unit, given) is > 0 and var seen && cited.Contains(seen) && given.Done.TryGetValue(seen, out var done)
+                && done.Any(g => !g.Refused && Families[g.Family].Held.IsMatch(unit.Folded)) ? seen : 0;
     }
 
     // The only extract that holds most of what a sentence looks at, or 0. Two extracts that hold the very same words of it are one source, as for a gesture.

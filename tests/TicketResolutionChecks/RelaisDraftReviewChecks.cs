@@ -746,6 +746,18 @@ internal static class RelaisDraftReviewChecks
         ("inverse du geste sans lettre", Voice, true, false,
             "Vérifiez que le paramètre de confidentialité de votre micro n'est pas activé.\n\nDans le cas documenté, l'accès au micro a été refusé et tout a fonctionné normalement une fois ce paramètre désactivé.",
             null, RelaisHarnessStop.MissingEvidence),
+        ("option pas cochée, c’est l’option décochée", Offline, true, false,
+            "Veuillez vérifier dans les options Outlook que l'option « Travailler hors connexion » n'est pas cochée dans l'onglet Envoi/Réception.\n\nDans le cas documenté, la réception reprend et l'utilisateur le confirme.",
+            "Veuillez vérifier dans les options Outlook que l'option « Travailler hors connexion » n'est pas cochée dans l'onglet Envoi/Réception (A).\nDans le cas documenté, la réception reprend et l'utilisateur le confirme.", ""),
+        ("option cochée, l’inverse de l’option décochée", Offline, true, true,
+            "Vérifiez que l'option « Travailler hors connexion » n'est pas décochée dans l'onglet Envoi/Réception (A).\nDans le cas documenté, la réception reprend.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("réparation dite en contrôle, puis racontée", Microphone, true, false,
+            "Vérifiez que le micro est bien activé dans les paramètres de confidentialité.\n\nDans le cas documenté, le problème a été résolu en réactivant l'accès au micro, confirmé par l'utilisateur. (A)",
+            "Vérifiez que le micro est bien activé dans les paramètres de confidentialité (A).\nDans le cas documenté, le problème a été résolu en réactivant l'accès au micro, confirmé par l'utilisateur. (A)", ""),
+        ("réparation dite en contrôle, aucune lettre", Microphone, true, false,
+            "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité.\n\nDans le cas documenté, le problème est résolu en activant l'accès au micro.",
+            "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A).\nDans le cas documenté, le problème est résolu en activant l'accès au micro (A).", ""),
         ("ce que la réparation a laissé, sans lettre", Voice, true, false,
             "Activez l'accès au micro dans les paramètres de confidentialité. Vérifiez que le micro n'est pas coupé.",
             "Activez l'accès au micro dans les paramètres de confidentialité (A).", ""),
@@ -1025,6 +1037,7 @@ internal static class RelaisDraftReviewChecks
             && RelaisDraftReview.ToldPositions("Contactez le service informatique si les coupures continuent (B).", Packets).Count == 0, "gestes réellement proposés par le texte");
         Require(RelaisDraftReview.ToldPositions("Vérifiez d’abord que l’heure du poste est bien synchronisée avec le contrôleur de domaine (B).", Vpn).SetEquals([2])
             && RelaisDraftReview.ToldPositions("Vérifiez que le profil VPN n’est pas supprimé du portable (A).", Vpn).Count == 0
+            && RelaisDraftReview.ToldPositions("Vérifiez que l’option « Travailler hors connexion » n’est pas cochée (A).", Offline).SetEquals([1])
             && RelaisDraftReview.ToldPositions("Vérifiez que la connexion est stable (B).", Vpn).Count == 0, "vérifier l’état que le geste rétablit, c’est proposer ce geste");
         Require(RelaisDraftReview.DescribesGesture("Suppression du profil puis redémarrage du service.") && !RelaisDraftReview.DescribesGesture("Même correctif que le ticket #42."),
             "un renvoi vers un autre ticket ne décrit aucun geste");
