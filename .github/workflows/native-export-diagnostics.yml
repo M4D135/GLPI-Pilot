@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   # Même porte que windows.yml (« Packs publics possibles pour cette version ? ») : à partir de la 5.8, build.ps1
-  # exige le pack de connaissances (noyau KBZA), dont la redistribution publique n'est pas accordée. Cette CI
+  # exige le pack de connaissances (noyau KBZA), dont les sources privées ne sont pas dans ce dépôt. Cette CI
   # publique ne peut donc pas construire le vrai pack ; le diagnostic appartient à la qualification privée.
   public-packs:
     name: Packs publics possibles pour cette version ?
@@ -52,7 +52,7 @@ jobs:
           if [[ "$public" == false ]]; then
             {
               echo "## Diagnostic PDF natif $version : qualification privée"
-              echo "Le vrai pack embarque le noyau KBZA, dont la redistribution publique n’est pas accordée."
+              echo "Le vrai pack embarque le noyau KBZA, dont les sources privées ne sont pas dans ce dépôt."
               echo "Cette CI publique ne construit pas le pack ; le diagnostic du pack réel et du PDF natif est passé."
             } >> "$GITHUB_STEP_SUMMARY"
           fi

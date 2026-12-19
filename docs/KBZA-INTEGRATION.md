@@ -16,7 +16,9 @@ Le pont et l’hôte limitent chaque ligne à 2 Mio en UTF-8, saut de ligne comp
 
 Les sources privées restent hors de l’index Git public GLPI. `prepare.py` ne copie que cet inventaire, le pont GLPI et la notice de licence ; il ne parcourt pas une bibliothèque de souvenirs et ne découvre aucun transcript. Les fichiers personnels, dont `MEMORY.md`, configurations, journaux, notes, conversations, dépôts de savoir, vault et espaces de pairs, ne sont pas inclus. Aucun poids de modèle de conversation n’est nécessaire au composant.
 
-La notice amont dit **Private alpha for evaluation** et n’accorde **aucun droit de redistribution publique**. L’accès au dépôt ne vaut pas licence de publication. Une décision explicite de l’ayant droit reste un verrou de diffusion ; elle est indépendante des essais techniques et des licences Python, Git et Cygwin. Le code du pont, les inventaires d’empreintes et les tests synthétiques peuvent être examinés sans distribuer le noyau privé.
+**Diffusion publique autorisée.** Le titulaire des droits sur KBZA autorise la diffusion publique des packs GLPI Pilot qui contiennent ce noyau : décision du 17 décembre 2026, confirmée le 19 décembre 2026. Elle couvre les packs 5.9 déjà publiés. Ce n’est pas une licence libre : les autres droits restent réservés et les sources du noyau restent hors de ce dépôt.
+
+La notice `NOTICE-KBZA.txt` jointe aux packs est antérieure à cette décision. Elle dit encore **Private alpha for evaluation** et n’accorde aucun droit de redistribution publique ; elle est à remplacer à la prochaine mise à niveau du composant. L’accès au dépôt privé ne vaut pas licence de publication. L’autorisation de diffusion est indépendante des essais techniques et des licences Python, Git et Cygwin. Le code du pont, les inventaires d’empreintes et les tests synthétiques peuvent être examinés sans distribuer le noyau privé.
 
 ## Les trois réglages de conversation
 

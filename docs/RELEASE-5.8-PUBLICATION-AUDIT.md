@@ -1,5 +1,7 @@
 # Publication 5.8 : inventaire, barrières et migration depuis 5.7
 
+> **Mise à jour du 19 décembre 2026.** Cet audit décrit l’état du 9 décembre et n’a pas été réécrit. Depuis, la diffusion publique des packs qui contiennent KBZA a été autorisée (décision du 17 décembre 2026, voir [Intégration KBZA](KBZA-INTEGRATION.md)) et des packs 5.9 sont publics.
+
 Audit du 9 décembre 2026. **Aucune publication ni transmission du composant KBZA privé vers le dépôt public n’a été effectuée.** Le mode `PrivateKnowledgeEvaluation` du constructeur reste réservé à la qualification privée. Le contrat courant du noyau n’accorde pas sa redistribution publique : un pack complet peut donc être qualifié en privé tout en restant impubliable publiquement.
 
 ## Corrections raccordées

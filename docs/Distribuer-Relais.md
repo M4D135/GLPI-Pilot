@@ -18,7 +18,7 @@ Les deux commandes `model` sont uniquement une préparation optionnelle hors con
 
 `build.ps1 -AllowOnlineRestore` récupère les trois dépendances natives épinglées. `-RelaisInputsDirectory` permet de fournir un cache hors connexion contenant `llama-b13077-bin-win-cpu-x64.zip`, `llama-b13077-bin-win-vulkan-x64.zip` et `openvino-windows.whl`. Les empreintes de l’inventaire natif se trouvent dans `build-tools/relais/runtime.sha256`. Depuis 5.8, la construction exige aussi `-KnowledgePackDirectory`, `-KnowledgeRuntimeManifestSha256` et `-KnowledgeQualification` : un moteur seul ne constitue plus un pack complet. Le rapport doit provenir de la qualification Windows des sources et du runtime exacts.
 
-Le noyau KBZA actuellement épinglé est privé et sa notice n’accorde pas de licence de publication. `-PrivateKnowledgeEvaluation` autorise la construction pour évaluation privée ; il ne dispense d’aucun contrôle Windows et n’autorise pas la redistribution publique. Aucun noyau privé, journal réel ou souvenir personnel ne doit être ajouté au dépôt ou aux artefacts publics. Voir [Intégration KBZA](KBZA-INTEGRATION.md) et le [protocole de qualification](CHATBOT-QUALIFICATION.md).
+Les sources du noyau KBZA restent privées, mais la diffusion publique des packs qui le contiennent est autorisée depuis le 17 décembre 2026. `-PrivateKnowledgeEvaluation` construit un pack pour évaluation privée ; il ne dispense d’aucun contrôle Windows. N’ajoutez jamais les sources du noyau à ce dépôt, ni un journal réel ou un souvenir personnel au dépôt, aux packs ou aux artefacts publics. Voir [Intégration KBZA](KBZA-INTEGRATION.md) et le [protocole de qualification](CHATBOT-QUALIFICATION.md).
 
 <a id="assistant-approfondi-composant-facultatif"></a>
 
@@ -34,4 +34,4 @@ OpenCode travaille dans le dossier privé de l’application et s’arrête avec
 
 Le workflow `chatbot-58-models.yml` exécute le 9B, OpenCode et BGE réels sous Windows sur des données synthétiques. Le noyau KBZA et le pack complet ont leur qualification privée séparée. Le workflow manuel `assistant-approfondi-diagnostic.yml` reste disponible pour son diagnostic réseau ; son exécution n’est pas remplacée par un test simulé.
 
-La publication publique exige des ZIP et rapports effectivement qualifiés, leurs empreintes inspectées et une autorisation de redistribution du noyau privé. Le candidat ne remplit pas cette dernière condition. Une construction privée réussie ne publie donc rien automatiquement et ne remplace pas l’exécutable déjà installé sur un poste.
+La publication publique exige des ZIP et rapports effectivement qualifiés, leurs empreintes inspectées et une autorisation de redistribution du noyau privé. Cette autorisation est donnée depuis le 17 décembre 2026 (voir [Intégration KBZA](KBZA-INTEGRATION.md)). Une construction privée réussie ne publie rien automatiquement et ne remplace pas l’exécutable déjà installé sur un poste.
