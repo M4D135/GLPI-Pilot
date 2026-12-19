@@ -1434,7 +1434,7 @@ internal static class RelaisAnswerChecks
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
-        static byte[]? Far(string text) => new byte[96];
+        static byte[]? Far(string text) => Near("Zorglub démonte la badgeuse du hall", 0.01);
 
         // The question: three tickets that document a solution, one sheet, and the answer drawn from those the model chose.
         var model = new Model { Reading = Read("recherche", "vpn", "VPN refusé (certificat, client)"), Answer = "Utiles : 3, 1\nRenouvelez le certificat depuis la console [3]. Sinon réinstallez le client VPN [1], puis attendez 15 minutes [7]." };
