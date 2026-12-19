@@ -69,7 +69,7 @@ internal static class Drafts
                     && RelaisHarnessText.NumberDraft(text, request.Positions, true) is not null;
                 var told = shown ? RelaisDraftReview.ToldPositions(text, request) : [];
                 var row = new Row(item.Cle, round, Math.Round(result.TotalMs / 1000, 1), Tokens(RelaisHarnessEnginePhase.Prompt), Tokens(RelaisHarnessEnginePhase.Cached), Tokens(RelaisHarnessEnginePhase.Generate),
-                    shown, result.Stop, text, [.. told.Order()], item.Precision ? RelaisHarnessText.Clarification(text) : item.Limites ? text.Contains('?') && told.Count == 0 : (item.Attendus.Length == 0 || item.Attendus.Any(told.Contains)) && (item.Mots ?? []).All(word => DashboardService.Normalize(text).Contains(word, StringComparison.Ordinal)), Clipped(text), request.Mode == RelaisDraftMode.Answer && AsIfNow(text),
+                    shown, result.Stop, text, [.. told.Order()], item.Precision ? RelaisHarnessText.Clarification(text) : item.Limites ? text.Contains('?') && told.Count == 0 : (item.Attendus.Length == 0 || item.Attendus.Any(told.Contains)) && (item.Mots ?? []).All(word => word.Split('|').Any(other => DashboardService.Normalize(text).Contains(other, StringComparison.Ordinal))), Clipped(text), request.Mode == RelaisDraftMode.Answer && AsIfNow(text),
                     [.. written.Select(d => new Attempt(d.Issue, d.Text))]);
                 rows.Add(row);
                 report.Line("TIRAGE", row);

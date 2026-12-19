@@ -33,7 +33,8 @@ par OpenCode et le modèle local du pack public.
   modèle du pack. Elle sert à comparer deux versions des consignes sur assez de tirages (acceptés du premier coup, refus, geste dit,
   jetons lus), ou deux réglages du modèle : `--profile 0.3/0.9/0` donne une température, un top-p et une pénalité de présence.
   Elle ne cherche rien : les questions posées à toute la chaîne restent la référence. `mots` liste ce que la réponse doit contenir quand
-  la manœuvre attendue (ouvrir un port, libérer de la place, décocher une option…) n'a pas de famille de verbes dans le contrôle.
+  la manœuvre attendue (ouvrir un port, libérer de la place, décocher une option…) n'a pas de famille de verbes dans le contrôle ;
+  « a|b » accepte l'un ou l'autre.
 - `Exchanges.cs` : étape `memoire`. Les échanges d'une même conversation sont conservés par le vrai moteur KBZA du pack, sans modèle ni
   portail, jusqu'à la limite de son journal, pour lire le temps de chaque relecture à mesure que la conversation s'allonge.
   Des rappels sont ensuite posés pendant que KBZA prépare l'échange précédent : chacun doit obtenir sa réponse. Les vecteurs de cette

@@ -4,7 +4,7 @@
   "syncMinutes": 8,
   "realPaceMinutes": 0,
   "delayMs": 100,
-  "askMinutes": 25,
+  "askMinutes": 30,
   "pack": true,
   "groupes": [
     {
