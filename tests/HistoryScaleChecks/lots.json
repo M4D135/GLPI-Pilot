@@ -6,16 +6,16 @@
   "syncMinutes": 290,
   "delayMs": 80,
   "processeurs": 12,
-  "complet": false,
+  "complet": true,
   "balayage": false,
   "index": true,
-  "indexMinutes": 60,
+  "indexMinutes": 150,
   "askMinutes": 25,
   "groupes": [
     {
       "nom": "contenus et recherche",
       "cle": "recherche",
-      "etapes": "sync,contenus,search",
+      "etapes": "sync,contenus,search,redemarrage",
       "cas": "",
       "options": ""
     },
