@@ -568,7 +568,8 @@ internal static partial class RelaisDraftReview
         var told = found.Select(f => f.Position).Where(p => p > 0).ToHashSet();
         found = found.Select(f => f.Position > 0 ? f : (Unit: f.Unit, Position: Repeated(f.Unit, given, told))).ToList();
         if (found.Any(f => f.Position == 0)) return 0;
-        foreach (var (unit, position) in found) Letter(unit, position);
+        // The help that is offered for a gesture needs no letter: that gesture has it.
+        foreach (var (unit, position) in found.Where(f => !(f.Unit.Asks && told.Contains(f.Position) && Help.IsMatch(f.Unit.Folded)))) Letter(unit, position);
         return found.Count;
     }
 
@@ -603,12 +604,14 @@ internal static partial class RelaisDraftReview
     }
 
     // « Dans le cas documenté, la coupure est résolue après cette mise à jour du pilote »: the gesture that was just told, with what it gave. Besides
-    // that result, one word may be new: « … fonctionne après ce redémarrage, mais le problème revient chaque matin » is told by nothing.
+    // that result, one word may be new: « … fonctionne après ce redémarrage, mais le problème revient chaque matin » is told by nothing. « Voulez-vous
+    // que je vous guide pour cette mise à jour ? » offers help with it, and names nothing else.
     private static int Repeated(Unit unit, Given given, HashSet<int> told)
     {
-        if (!Precedent.IsMatch(unit.Folded)) return 0;
-        var words = Told(unit.Folded).Where(w => !given.Asked.Contains(w) && !Result.IsMatch(w)).ToList();
-        var same = told.Where(p => Supported(unit, given.Done[p]).Held && words.Count(w => !given.Sources[p].Contains(w)) <= 1
+        var help = unit.Asks && Help.IsMatch(unit.Folded);
+        if (!help && !Precedent.IsMatch(unit.Folded)) return 0;
+        var words = Told(help ? Help.Replace(unit.Folded, " ") : unit.Folded).Where(w => !given.Asked.Contains(w) && !Result.IsMatch(w)).ToList();
+        var same = told.Where(p => Supported(unit, given.Done[p]).Held && words.Count(w => !given.Sources[p].Contains(w)) <= (help ? 0 : 1)
             && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[p]).Count == 0).ToList();
         return same.Count == 1 ? same[0] : 0;
     }
@@ -883,6 +886,7 @@ internal static partial class RelaisDraftReview
     private static readonly Regex OfSearch = new(@"\b(?:recherch\w*|fiches?|precedents?|relu\w*|consult\w*|dossiers?|historique)\b", Options);
     private static readonly Regex Purpose = new(@"^(?:afin\s+d(?:e\s|['’])|pour\s)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Opening = new(@"^(?:lorsqu(?:e\b|['’])|quand\b|si\b|s['’]il|comme\b|puisqu(?:e\b|['’])|d[èe]s\s+qu(?:e\b|['’])|dans\s+le\s+cas\b|en\s+cas\b)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Help = new(@"^(?:voulez|souhaitez|desirez) vous (?:que (?:je|nous) vous |etre |de l )?(?:guid|aid|accompagn|expliqu|detaill)\w*(?: (?:pas a pas|etape par etape|a|pour|dans|sur))*\b", Options);
     private static readonly Regex Precedent = new(@"\b(?:cas|incidents?|pannes?|tickets?) (?:\w+ )?(?:documente|resolu|repare|traite)\w*\b", Options);
     private static readonly Regex Claiming = new(@"^(?:dans|selon|pour|d['’]apr[èe]s)\s+(?:les?|la|une?|ce|cette)\s+(?:cas|incidents?|pannes?|tickets?)\s+(?:\w+\s+)?(?:document[ée]|r[ée]solu|r[ée]par[ée]|trait[ée])\w*\s*(?:\([A-Z]\)\s*)?,?\s*(?=\p{L})", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Bidden = new(@"^(?:(?:ensuite|puis|enfin|aussi|egalement|d abord) )*(?:\w{3,}ez|il (?:faut|convient))\b", Options);
@@ -986,6 +990,9 @@ internal static partial class RelaisDraftReview
     // « Le câble doit être rebranché » tells what to do as much as « rebranchez le câble ».
     private static readonly Regex Due = new(@"\b(?:doit|doivent|devra|devront|devrait|devraient) (?:(?:ensuite|donc|aussi|egalement|alors|d abord|bien|simplement|manuellement|correctement|completement) )*"
         + @"etre (?:(?:ensuite|donc|aussi|egalement|alors|d abord|bien|simplement|manuellement|correctement|completement) )*(?:(?<verb>\w{3,}?)ee?s?|(?<update>mis(?:e|es)?)(?= a (?:\w+ )?jour))\b", Options);
+    // « Supprimez l'ancien raccourci et remplacez-le par la nouvelle adresse » is one gesture: the replacement.
+    private static readonly Regex Swapped = new(
+        @"\b(?:supprim|retir|enlev|effac)(?<end>er|ez) (?<what>(?:(?!et )\w+ ){1,12})et (?:(?:de )?(?:le|la|les) remplac(?:er|ez)|remplacez (?:le|la|les)) (?=par )", Options);
     private static readonly Regex Ongoing = new(@"^(?:de|d|ni|ou|et|pas|plus|jamais)\b", Options);
     private static readonly Regex Forbidding = new(@"\b(?:faut|doit|doivent|devez|convient|recommande) (?:pas|plus|jamais)\b|\bne (?:pas|plus|jamais) \w+er $", Options);
     private static readonly Regex Refusing = new(
@@ -1007,7 +1014,7 @@ internal static partial class RelaisDraftReview
         {
             read += 10000;
             var clauses = Clause.Split(sentence).Select(part => DashboardService.Normalize(part)).Where(part => part.Length > 0)
-                .Select(part => said ? Due.Replace(part, Order) : part).ToList();
+                .Select(part => said ? Swapped.Replace(Due.Replace(part, Order), "remplac${end} ${what}") : part).ToList();
             var folded = string.Join(' ', clauses);
             var starts = new List<int>();
             foreach (var clause in clauses) starts.Add(starts.Count == 0 ? 0 : starts[^1] + clauses[starts.Count - 1].Length + 1);
