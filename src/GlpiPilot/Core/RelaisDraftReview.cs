@@ -344,7 +344,11 @@ internal static partial class RelaisDraftReview
     private static void Examine(Unit unit, Given given, bool strict, bool limits, bool last)
     {
         var draft = given.Draft;
-        if (!limits && !unit.Cell && !unit.Wrong) Unload(unit, given);
+        if (!limits && !unit.Cell && !unit.Wrong)
+        {
+            Unload(unit, given);
+            Disown(unit, given);
+        }
         unit.Folded = Settled(unit.Folded, draft.Evidence.Values);
         var own = unit.Own.Where(given.Sources.ContainsKey).ToList();
         var marks = unit.Marks.Where(given.Sources.ContainsKey).ToList();
@@ -378,6 +382,20 @@ internal static partial class RelaisDraftReview
         // What was already proposed is reminded or asked about, never advised again. Once nothing else was found, telling it is a reminder.
         if (unit.Acts && !unit.Held && given.Proposed.Count > 0 && (unit.Asks || Reminder.IsMatch(unit.Folded) || limits && !advises)
             && Supported(unit, [.. support, .. given.Proposed]).Held) unit.Held = unit.Partly = unit.Recalled = true;
+
+        // « Si cela ne suffit pas, synchronisez l'heure »: the person has just said that it did not. What was already tried is told, not advised again.
+        if (limits && unit.Acts && !unit.Asks && Retried.IsMatch(unit.Folded))
+        {
+            (unit.Acts, unit.Partly, unit.Held, unit.Issue) = (false, false, false, RelaisHarnessStop.MissingEvidence);
+            return;
+        }
+        // « Vérifiez que l'application est bien enregistrée dans le profil local (A) »: the words are those of the extract, which looks for no such thing.
+        if (!limits && !unit.Asks && given.Sources.Count > 0 && Existing.Match(unit.Folded) is { Success: true } existing && !given.Asked.Any(w => w.StartsWith(existing.Groups["what"].Value, StringComparison.Ordinal))
+            && !(marks.Count > 0 ? marks : given.Sources.Keys.ToList()).Any(p => States(draft.Evidence[p], existing.Groups["what"].Value + @"\w*|ajout\w*|inscri(?:te?s?|re)|inscription(?= d)|enregistr\w*|creations?|cree\w*|(?:re)?install\w*")))
+        {
+            unit.Issue = RelaisHarnessStop.MissingEvidence;
+            return;
+        }
 
         // A value belongs to the extract that is cited with it.
         var held = own.Count > 0 ? draft.Question + "\n" + string.Join('\n', own.Select(p => draft.Evidence[p])) : draft.Known + "\n" + draft.Proposed;
@@ -529,6 +547,9 @@ internal static partial class RelaisDraftReview
         }
         bool Foreign(string[] words)
         {
+            // « Pour rétablir l'accès à l'application, recréez le profil local sur le poste concerné »: what the person wants back, and the name of the
+            // machine, add nothing to the gesture that the extract holds.
+            if (unit.Acts && unit.Held) words = words.Where(w => pool.Contains(w) || more.Contains(w) || !Wished.Contains(w) && !Machine.Contains(w)).ToArray();
             var covered = words.Count(w => pool.Contains(w) || more.Contains(w));
             // « Renommez le profil local sur l'ordinateur concerné » only adds the name of the machine.
             if (unit.Held && covered >= 2 && words.All(w => pool.Contains(w) || more.Contains(w) || Machine.Contains(w))) return false;
@@ -563,6 +584,21 @@ internal static partial class RelaisDraftReview
         (unit.Text, unit.Bare, unit.Folded, unit.Shortened) = (rest.Text, rest.Bare, rest.Folded, true);
         return true;
     }
+
+    // « Dans les paramètres de confidentialité de votre navigateur (A) »: the extract names the settings, nothing names a browser. The person would
+    // look for them in the wrong place.
+    private static void Disown(Unit unit, Given given)
+    {
+        var text = Lent.Replace(unit.Text, m => m.Groups["owner"].Value.Any(char.IsUpper) || Told(m.Groups["kind"].Value).Any(given.Told.Contains) || Told(m.Groups["place"].Value) is not { Length: > 0 } place || !place.All(given.Told.Contains)
+            ? m.Value : m.Groups["lead"].Value);
+        if (text == unit.Text) return;
+        unit.Text = text;
+        unit.Bare = Bold.Replace(RelaisHarnessText.DraftMarker.Replace(text, " "), "").Trim();
+        unit.Folded = DashboardService.Normalize(unit.Bare);
+        unit.Shortened = true;
+    }
+    private static readonly Regex Lent = new(@"(?<lead>\b(?:[Dd]ans|[Dd]epuis|[Vv]ia)[ \t]+(?:les|le|la|vos|votre)[ \t]+(?<place>\w+(?:[ \t]+(?:(?:de|du|des)[ \t]+)?\w+){0,2}?))[ \t]+(?:(?:de|du|des)[ \t]+(?:(?:votre|vos|la|le|les)[ \t]+)?|de[ \t]+l['’][ \t]*)"
+        + @"(?<owner>(?<kind>navigateur|application|plateforme|logiciel|outil|programme|t[ée]l[ée]phone|casque|site|portail)s?\b(?:[ \t]+(?!(?:et|puis|avant|apr[èe]s|pour|afin|si|en|car)\b)[^\s.,;:!?()\[\]]+){0,9})", Options);
 
     private static void Begin(Unit unit, int at)
     {
@@ -951,7 +987,12 @@ internal static partial class RelaisDraftReview
 
     // « Supprimez les fichiers du dossier de file d'attente (A) », when (A) stopped the spooler before and started it again after: a procedure without
     // one of its steps is written once more. After « ça n'a pas suffi », nothing would tell the missing one: that ticket has been told.
-    private static bool Halved(List<Unit> kept, Given given)
+    // « Redémarrez le service. Dans le cas documenté, le profil a été supprimé, réimporté, puis le service redémarré »: the person does what the
+    // sentences ask for, so every step has to be asked for, not only told about someone else.
+    private static bool Halved(List<Unit> kept, Given given) => Forgetful(kept, given)
+        || kept.Where(u => !Precedent.IsMatch(u.Folded)).ToList() is var asking && asking.Any(u => u.Acts && u.Held) && Forgetful(asking, given);
+
+    private static bool Forgetful(List<Unit> kept, Given given)
     {
         var telling = kept.Where(u => !u.Limit && !u.Asks && !u.Recalled && !u.Tried).ToList();
         var cited = telling.SelectMany(u => u.Own).Where(given.Done.ContainsKey).ToHashSet();
@@ -1017,6 +1058,7 @@ internal static partial class RelaisDraftReview
         text = Misspelt.Replace(text, "${verb}ez");
         text = Worded.Replace(text, "(${ref})");
         text = Loose.Replace(text, "${lead}(${ref})");
+        text = Credited.Replace(text, "");
         text = Dangling.Replace(text, " ");
         text = Alone.Replace(text, "\nSources : (${ref})");
         return Blamed.Replace(text, m => m.Groups["lead"].Value + m.Groups["first"].Value.ToUpper(CultureInfo.InvariantCulture) + m.Groups["rest"].Value.TrimEnd()
@@ -1027,6 +1069,10 @@ internal static partial class RelaisDraftReview
     // « (extrait A) », « dans l’extrait A »: the letter of a source, said in words.
     private static readonly Regex Worded = new(@"[(\[][ \t]*(?:(?i:voir|cf\.?|selon)[ \t]+)?(?:[Ll]['’][ \t]*)?(?i:extraits?|documents?|fiches?)[ \t]*:?[ \t]+(?<ref>[A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*)[ \t]*[)\]]", Options);
     private static readonly Regex Loose = new(@"(?<![(\[])(?<lead>\b(?i:extraits?|sources?|rep[èe]res?)[ \t]+)(?<ref>[A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*)(?=[\s.,;:!?)]|$)", Options);
+    // « Saisissez l’identifiant sans le domaine, comme indiqué dans le guide de connexion (A) »: the letter names the source, that guide is nowhere.
+    private static readonly Regex Credited = new(@"(?<=[\w»”""'’)])[ \t]*,?[ \t]+(?:comme[ \t]+(?:(?:le|la)[ \t]+|l['’][ \t]*)?(?:indiqu|mentionn|d[ée]cri|pr[ée]cis|document|recommand|conseill|pr[ée]v|prescri|sugg[ée]r|montr|expliqu)\w*(?:[ \t]+(?:dans|par|sur|selon))?"
+        + @"|conform[ée]ment[ \t]+(?:à|au|aux)|selon|(?:en[ \t]+)?suivant|d['’]apr[èe]s)[ \t]+(?:(?:le|la|les|un|une|ce|cette|ces)[ \t]+|l['’][ \t]*)?(?:deux[ \t]+)?"
+        + @"(?:extraits?|fiches?|tickets?|documents?|documentation|solutions?|r[ée]solutions?|historiques?|histoire|proc[ée]dures?|sources?|guides?|manuels?|notices?|suivis?|t[âa]ches?|paragraphes?|consignes?|instructions?)\b[^.,;:!?()\[\]\n]{0,90}?(?=[ \t]*(?:[.,;:!?()\[\]\n]|$))", Options);
     private static readonly Regex Numbering = new(@"^(?<space>[ \t]*)\((?<number>\d{1,2})\)[ \t]+(?=\S)", Options | RegexOptions.Multiline);
     private static readonly Regex Dangling = new(@"[ \t]*,[ \t]*(?=\([A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*\)[ \t]*[.;]?[ \t]*$)", Options | RegexOptions.Multiline);
     private static readonly Regex Alone = new(@"(?<=\S)\s*\n[ \t]*(?:(?:[Ss]ources?|[Ee]xtraits?|[Rr]ep[èe]res?)[ \t]*:?[ \t]*)?[(\[]?(?<ref>[A-H](?:[ \t]*(?:[,;/]|et)[ \t]*[A-H])*)[)\]]?[ \t]*\.?\s*\z", Options);
@@ -1222,6 +1268,8 @@ internal static partial class RelaisDraftReview
     // The state that a repair leaves behind: « que le câble est branché », « si l'heure du poste est synchronisée ». Not « que le profil n'est pas … ».
     private static readonly Regex Ensured = new(@"\b(?:verifi|control|assur)(?:er|ez)(?: vous)?(?: (?:bien|aussi|egalement|d abord|simplement))* (?:que?|si?) "
         + @"(?:(?!\b(?:n|ne)\b)\w+ )*?(?:est|sont|soit|soient) (?:(?:bien|correctement|toujours|deja) )*(?<what>\w+)", Options);
+    private static readonly Regex Existing = new(@"\b(?:verifi|control|assur)(?:er|ez)\b(?: \w+){0,4}? (?:que?|si?) (?:(?!\b(?:n|ne)\b)\w+ )*?(?:est|sont|soit|soient) (?:(?:bien|toujours|deja|correctement|encore) )*(?<what>present|enregistr|referenc|repertori|list|inscrit|declar|reconnu|detect)(?:e|es|s|ee|ees)?\b", Options);
+    private static readonly Regex Retried = new(@"^(?:et )?si (?:(?:cela|ca|ceci) (?:ne|n) \w+ (?:pas|rien|toujours pas)|(?:le probleme|la panne|l erreur|le blocage) (?:persiste|continue|revient|demeure))\b", Options);
     private static readonly Regex Already = new(@"\b(?:vous avez|avez vous|a t on)(?: deja| bien| aussi)* (?:verifie|controle)\b", Options);
     // « Que se passe-t-il lorsque vous essayez la connexion ? » advises nothing, « essayez la connexion » does.
     private const string Handling = @"(?:essay|relanc|reinitialis|redemarr|install|desactiv|supprim|modifi|execut|cliqu|chang|telecharg|configur|reinstall|activ|desinstall|envoy|remplac|debranch|branch|rebranch|renomm|recre|reimport|import|vid|purg|nettoy|deplac|copi|ajout|verifi|test|control|inser)";
@@ -1251,6 +1299,7 @@ internal static partial class RelaisDraftReview
         + "marche marcher marchait voir montre cherche corriger tout toute tous");
     // What only qualifies the object of a gesture, the machine of the person, and the kind of thing a name stands for: « le service IIS ».
     private static readonly HashSet<string> Machine = Words("poste ordinateur pc portable machine appareil équipement matériel concerné concernée concernés concernées");
+    private static readonly HashSet<string> Wished = Words("rétablir résoudre corriger régler réparer restaurer retrouver récupérer débloquer dépanner accéder accès fonctionnement utiliser utilisé utilisée utilisation problème incident panne");
     private static readonly HashSet<string> Qualifying = Words(
         "existant existante actuel actuelle ancien ancienne nouveau nouvelle neuf neuve concerné concernée concernés concernées complet complète entier entière correct correcte "
         + "défectueux défectueuse endommagé endommagée corrompu corrompue bloqué bloquée bloqués bloquées lancé lancée lancés lancées manuellement proprement totalement entièrement complètement "
