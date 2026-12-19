@@ -61,7 +61,7 @@ module.exports = async ({page,reset,ok}) => {
     const agent = {modelId:model.id,selectedId:model.id,selectedModel:model,models:current};
     const components = assistantComponents();
     document.querySelector('#root').append(components.node);
-    components.update({agent});
+    components.update({agent:{...agent,ranking:{installed:true},meaning:{installed:true}},harness:{available:true,installed:true,enabled:true,engineInstalled:true,modelReady:true},kbza:{available:true}});
     const tile = components.node.querySelector('[data-component="model"]');
     const legacy = {text:tile.innerText,tone:tile.dataset.tone,selected:selectedAssistantModel(agent)?.id};
     components.update({agent:{...agent,selectedModel:{...model,installed:false},models:[model,...current]}});

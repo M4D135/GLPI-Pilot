@@ -153,6 +153,17 @@ internal static partial class Program
             await modal.GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).First.ClickAsync();
             await modal.WaitForAsync(new() { State = WaitForSelectorState.Detached });
         }
+        // Depuis 5.9.8, une reprise est précisée par un contrôle de profil/entités puis
+        // par une confirmation explicite. Le déclencheur reste actif pendant l'appel pont.
+        ILocator ResumeConfirmation() => Modal("Reprendre les erreurs de cette collecte ?");
+        async Task ConfirmResume(ILocator trigger)
+        {
+            await trigger.ClickAsync();
+            var confirmation = ResumeConfirmation();
+            await confirmation.WaitForAsync();
+            await confirmation.GetByRole(AriaRole.Button, new() { Name = "Reprendre", Exact = true }).ClickAsync();
+            await confirmation.WaitForAsync(new() { State = WaitForSelectorState.Detached });
+        }
         async Task Capture(string name)
         {
             var index = Array.IndexOf(args, "--screenshots");
@@ -291,7 +302,7 @@ internal static partial class Program
         portal.TicketIds.Clear(); portal.TicketIds.AddRange(["41", "45", "46"]);
         portal.PauseIndexNumber = portal.AllIndexRequests + 2;
         portal.DetailRequests.Clear();
-        await CaptureSummary().GetByRole(AriaRole.Button, new() { Name = "Reprendre les 26 ticket(s) à relire", Exact = true }).ClickAsync();
+        await ConfirmResume(CaptureSummary().GetByRole(AriaRole.Button, new() { Name = "Reprendre les 26 ticket(s) à relire", Exact = true }));
         await portal.WaitForIndexAsync(portal.PauseIndexNumber);
         await Button("Annuler le traitement").ClickAsync();
         await WaitCaptureFinished();
@@ -310,7 +321,7 @@ internal static partial class Program
 
         portal.PauseIndexNumber = 0; portal.DetailRequests.Clear();
         var retryButton = CaptureSummary().GetByRole(AriaRole.Button).Filter(new() { HasText = "ticket(s) à relire" });
-        await retryButton.ClickAsync();
+        await ConfirmResume(retryButton);
         await WaitForPageAsync(page, "document.querySelector('.library-progress')?.hidden===false");
         await WaitCaptureFinished();
         var resumed = (await store.LatestCaptureAsync())!;

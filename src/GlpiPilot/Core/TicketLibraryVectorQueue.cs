@@ -78,7 +78,8 @@ public sealed partial class TicketLibraryStore
                    ELSE 0 END
                AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
         ), solutions AS MATERIALIZED (
-            SELECT t.ticket_key,MAX(COALESCE(json_extract(c.citation_json,'$.isPublicSolution'),0)) AS published
+            SELECT t.ticket_key,MAX(CASE WHEN json_extract(c.citation_json,'$.isSolution')=1
+                 THEN COALESCE(json_extract(c.citation_json,'$.isPublicSolution'),0) ELSE 0 END) AS published
               FROM valid t CROSS JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
              WHERE t.status_code IN (5,6) AND CASE WHEN json_valid(c.citation_json) THEN
                  json_extract(c.citation_json,'$.isSolution')=1 OR json_extract(c.citation_json,'$.resolutionOrigin') IN ('Suivi','Tâche')

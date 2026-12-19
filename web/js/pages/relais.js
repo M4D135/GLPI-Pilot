@@ -792,7 +792,7 @@ function writtenReply(result, text, request, cardOf, open) {
   // Nothing was found, and the application says so itself.
   const unknown = result.mode === 'advice' && !result.mark;
   return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
-    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock(result.named ? result.similar.length > 1 ? 'Tickets demandés' : 'Ticket demandé' : 'Tickets proches, non retenus', result.similar, open, 0, request.text) : null,
+    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock(result.named ? result.similar.length > 1 ? 'Tickets demandés' : 'Ticket demandé' : 'Tickets proches, non retenus', result.similar, open, 0, result.named ? '' : request.text) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
     suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, points), !result.consultation ? recallNotes(result, request) : null].filter(Boolean);
 }

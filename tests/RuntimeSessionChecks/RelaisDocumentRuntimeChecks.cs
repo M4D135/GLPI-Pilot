@@ -24,8 +24,7 @@ internal static class RelaisDocumentRuntimeChecks
             Require(texts.All(text => text.Contains("Atlas", StringComparison.Ordinal)) && texts.All(text => !text.StartsWith("Extrait :", StringComparison.Ordinal)), "BGE received derived notes instead of the original passages");
             return Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 70, 30, 1 }).ToArray());
         });
-        var start = await f.Call("relais.documents.import", new { path = Path.Combine(f.Root, "not-selected.txt") });
-        Require(start.GetProperty("started").GetBoolean(), "import did not start");
+        await CommitImportAsync(f, new { path = Path.Combine(f.Root, "not-selected.txt") });
         await f.App.WaitDocumentFixtureAsync();
         var status = await f.Call("relais.documents.status"); var item = status.GetProperty("documents").EnumerateArray().Single();
         Require(item.GetProperty("name").GetString() == "procedure.md" && analyzed > 1, "only the native picker source is accepted, and every batch is analyzed");
@@ -58,7 +57,7 @@ internal static class RelaisDocumentRuntimeChecks
             }
             return Answer(prompt);
         }, Vectors);
-        await f.Call("relais.documents.import"); await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await CommitImportAsync(f); await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using (f.App.QuietDocumentFixture())
         {
             using (f.App.QuietDocumentFixture()) await interrupted.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -80,7 +79,7 @@ internal static class RelaisDocumentRuntimeChecks
             if (++vectorCalls == 2) { waiting.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); }
             return await Vectors(texts, ct);
         });
-        await f.Call("relais.documents.import"); await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await CommitImportAsync(f); await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await f.Call("relais.documents.cancel");
         var cancelled = await f.Call("relais.documents.status"); var item = cancelled.GetProperty("documents")[0];
         Require(cancelled.GetProperty("job").GetProperty("state").GetString() == "cancelled" && item.GetProperty("indexed").GetInt32() == 8, "the completed embedding batch was lost");
@@ -97,7 +96,7 @@ internal static class RelaisDocumentRuntimeChecks
         await using var f = new SessionFixture(loadResult: false);
         f.Host.OpenPath = await FixtureTextAsync(f, "echec.txt");
         f.App.ConfigureDocumentFixture((_, _) => Task.FromResult("Texte non structuré"), Vectors);
-        await f.Call("relais.documents.import"); await f.App.WaitDocumentFixtureAsync();
+        await CommitImportAsync(f); await f.App.WaitDocumentFixtureAsync();
         var item = (await f.Call("relais.documents.status")).GetProperty("documents")[0];
         Require(item.GetProperty("analysisState").GetString() == "failed" && item.GetProperty("indexState").GetString() == "ready", "analysis failure hid usable indexed originals");
         Require(await f.App.DocumentSearchFixtureAsync("Atlas") > 0, "original passages disappeared after invalid LLM output");
@@ -113,6 +112,15 @@ internal static class RelaisDocumentRuntimeChecks
         foreach (var operation in new[] { "status", "import", "process", "read", "enable", "remove", "cancel" })
             await RefusedAsync(() => f.Call("relais.documents." + operation), "user profile reached documents " + operation);
         Require(!Directory.Exists(Path.Combine(f.Root, "Documents")), "forbidden operations touched the document store");
+    }
+
+    // L’import ne fait qu’exposer le lot ; seul le commit confirmé lance la préparation.
+    private static async Task CommitImportAsync(SessionFixture f, object? args = null)
+    {
+        var selection = await f.Call("relais.documents.import", args);
+        Require(selection.GetProperty("eligible").GetInt32() > 0, "les fichiers choisis ont tous été refusés par les quotas");
+        var started = await f.Call("relais.documents.commit", new { selection = selection.GetProperty("selection").GetString(), confirmed = true });
+        Require(started.GetProperty("started").GetBoolean(), "import did not start");
     }
 
     private static async Task<string> FixtureTextAsync(SessionFixture f, string name)

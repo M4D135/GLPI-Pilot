@@ -648,10 +648,10 @@ async Task LimitsAndDuplicates()
     try { await Index(limited); throw new Exception("Le plafond de lignes aurait produit un index tronqué."); }
     catch (GlpiLibraryIndexException error) when (error.Category == "index-limit") { }
     await using var ambiguous = await Setup(new() { AmbiguousOffset = true });
-    var partial = await Index(ambiguous);
-    Require(!partial.Complete && partial.PagesRead == 1 && partial.Tickets.Count == 2 &&
-        !ambiguous.Requests.Any(url => TicketReferenceResolver.ParseQuery(new Uri(url)).Count(pair => pair.Key == "start") > 1),
-        "Une page suivante ambiguë a été demandée ou déclarée complète.");
+    // An address that gives the same parameter twice is refused before any navigation.
+    try { await Index(ambiguous); throw new Exception("Une page suivante ambiguë a été acceptée."); }
+    catch (GlpiLibraryIndexException error) when (error.Category == "index-page") { }
+    Require(!ambiguous.Requests.Any(url => url.Split("start=").Length > 2), "Une page suivante ambiguë a été demandée.");
     await using var duplicate = await Setup(new() { Duplicate = true }); var second = await Index(duplicate);
     Require(!second.Complete && second.Tickets.Count == 2, "Doublon d’identité déclaré complet.");
 }

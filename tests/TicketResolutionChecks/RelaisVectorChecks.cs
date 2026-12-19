@@ -104,7 +104,7 @@ internal static class RelaisVectorChecks
         }
         store = new TicketLibraryStore(store.DatabasePath);
         var wanted = await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default);
-        Require(wanted.Count == RelaisAssistantChecks.Library.Length && wanted.All(w => !w.Current && !w.Published), "Chaque ticket résolu à solution attend son vecteur.");
+        Require(wanted.Count == RelaisAssistantChecks.Library.Count(t => !RelaisAdministrativeClosure.Only(t.Solution)) && wanted.All(w => !w.Current && !w.Published), "Chaque ticket résolu à solution attend son vecteur.");
 
         var index = await IndexedAsync(store);
         Require(index.Ready == index.Total && index.Total == wanted.Count, $"Avancement inattendu : {index.Ready} / {index.Total}.");
@@ -335,7 +335,7 @@ internal static class RelaisVectorChecks
             Require(!index.Working && calls == 2, "La lecture ne reprend pas pendant une question.");
         }
         await Settled(index);
-        Require(!index.Paused && index.Ready == index.Total && index.Total == RelaisAssistantChecks.Library.Length && told > 3, $"La lecture doit reprendre et finir : {index.Ready} / {index.Total}.");
+        Require(!index.Paused && index.Ready == index.Total && index.Total == RelaisAssistantChecks.Library.Count(t => !RelaisAdministrativeClosure.Only(t.Solution)) && told > 3, $"La lecture doit reprendre et finir : {index.Ready} / {index.Total}.");
         // Nothing is made twice.
         var after = calls;
         index.Wake();
@@ -351,7 +351,7 @@ internal static class RelaisVectorChecks
         var without = new RelaisVectorIndex(() => other, (_, _) => Task.FromResult<byte[][]?>(null));
         without.Wake();
         await Settled(without);
-        Require(without.Observed && without.Problem == "unavailable" && without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Length, "Sans poids, aucun vecteur et une indisponibilité explicite.");
+        Require(without.Observed && without.Problem == "unavailable" && without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Count(t => !RelaisAdministrativeClosure.Only(t.Solution)), "Sans poids, aucun vecteur et une indisponibilité explicite.");
         Require((await RelaisSearch.RankAsync(other, installation, "vpn coupé en télétravail", Embed("vpn"), false, default)).Keys.Count > 0, "Sans vecteurs, le plein texte seul.");
         // A failing engine stops this reading only.
         var fails = true;

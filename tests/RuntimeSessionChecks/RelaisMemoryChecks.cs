@@ -378,9 +378,11 @@ internal static class RelaisMemoryRuntimeChecks
     private static async Task<string> KeyAsync(SessionFixture f, string id) => (await f.Call("library.reference", new { id, url = "http://session-glpi.test/glpi/front/ticket.form.php?id=" + id })).GetProperty("key").GetString()!;
     private static string Steps(JsonElement answer) => string.Join('\n', answer.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("label").GetString()));
     private static string[] Keys(JsonElement answer) => answer.GetProperty("sources").EnumerateArray().Select(source => source.GetProperty("key").GetString()!).Distinct().ToArray();
-    // The time an answer took is the only thing that changes from one to the next.
+    // The time an answer took, and the state the private engine reports for that request, change from one call to the next and say nothing of the answer.
     private static bool Same(JsonElement a, JsonElement b) => Timeless(a) == Timeless(b);
-    private static string Timeless(JsonElement answer) => System.Text.RegularExpressions.Regex.Replace(answer.GetRawText(), @"\d+,\d s\.", "x s.");
+    private static string Timeless(JsonElement answer) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace(answer.GetRawText(), @"\d+,\d s\.", "x s."),
+        @"""kbza""\s*:\s*\{[^{}]*\}", @"""kbza"":{}");
 }
 
 namespace GlpiPilot.Runtime

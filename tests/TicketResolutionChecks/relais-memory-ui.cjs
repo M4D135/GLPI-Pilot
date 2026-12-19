@@ -28,7 +28,7 @@ module.exports = async function checkMemory(browser) {
     const item = (id, kind, text, more = {}) => ({ id, kind, label: { consigne: 'Consigne', correction: 'Correction', vocabulaire: 'Vocabulaire' }[kind] || (more.works ? 'Solution qui a marché' : 'Solution qui n’a pas marché'),
       text, term: '', meaning: '', works: false, date: at, uses: 0, usedAt: null, source: '', author: 'camille', site: 'https://portail.exemple.test', published: false, ticket: '', versions: [], ...more });
     H.item = item;
-    const source = (key, id, title) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at, chunkKey: key + '-1', contentHash: 'h', excerpt: 'Galet remplacé.', group: 0 });
+    const source = (key, id, title) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at, chunkKey: key + '-1', contentHash: 'h', excerpt: 'Galet remplacé.', verifiedSolution: true, administrativeClosure: false, group: 0 });
     const written = { mode: 'written', mark: '', message: 'Remplacez le galet [1].', sources: [source('k7', '7', 'Imprimante bloquée'), source('k9', '9', 'Bourrage papier')],
       points: [{ sourceKey: 'k7', quote: 'Galet remplacé.', also: [] }, { sourceKey: 'k9', quote: 'Galet remplacé.', also: [] }], similar: [], suggestions: [], steps: [{ label: 'Lecture de 2 tickets.' }], stopReason: '', unverified: [],
       thread: { subject: 'imprimante', question: 'Imprimante bloquée', answer: 'Remplacez le galet.', cited: ['k7', 'k9'], said: ['k7', 'k9'], root: 'Imprimante bloquée' }, memory: [] };
@@ -105,10 +105,12 @@ module.exports = async function checkMemory(browser) {
   let asked = await last('library.relais.ask');
   assert.equal(asked.memory, true);
   assert.match(asked.conversationId, /^[\w-]{36}$/);
+  // What was kept is folded under the answer, with its count.
+  assert.equal(await reply.getByRole('complementary', { name: 'Mémoire' }).count(), 0);
+  await reply.getByText('Rappels de mémoire · 2', { exact: true }).click();
   const notes = reply.getByRole('complementary', { name: 'Mémoire' });
-  assert.deepEqual((await notes.locator('p').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), ['Consigne retenue le 2 mars 2026 : Purger <b>depuis</b> Vega. Voir la mémoire',
-    'Retour noté le 2 mars 2026 : Une solution notée « n’a pas marché » pour cette question est écartée. Voir la mémoire']);
-  assert.equal(await reply.locator('.assistant-bubble > :first-child').getAttribute('aria-label'), 'Mémoire', 'What was kept comes before the answer');
+  assert.deepEqual((await notes.locator('p').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), ['Consigne retenue le 2 mars 2026 · Purger <b>depuis</b> Vega. Voir la mémoire Écarter pour cette question',
+    'Retour noté le 2 mars 2026 · Une solution notée « n’a pas marché » pour cette question est écartée. Voir la mémoire']);
   await notes.getByRole('button', { name: 'Voir la mémoire' }).first().click();
   assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { name: 'settings', params: { section: 'assistant', setting: 'assistant-memory' } });
   const row = reply.getByRole('group', { name: 'Mémoire', exact: true });
@@ -256,7 +258,8 @@ module.exports = async function checkMemory(browser) {
   reply = await ask('Le câble');
   assert.equal((await last('relais.agent.ask')).memory, true);
   assert.equal((await last('library.relais.action.prepare')).memory, true);
-  await reply.getByRole('complementary', { name: 'Mémoire' }).getByText('Correction retenue le 2 mars 2026 :').waitFor();
+  await reply.getByText(/^Rappels de mémoire · /).click();
+  await reply.getByRole('complementary', { name: 'Mémoire' }).getByText('Correction retenue le 2 mars 2026 ·').waitFor();
   await reply.getByRole('button', { name: 'Ça a marché' }).click();
   await reply.getByText('Noté : Ticket #42 a marché pour cette question.').waitFor();
   assert.deepEqual(await last('relais.memory.feedback'), { source: 'live', conversationId: 'conv', installation: 'https://portail.exemple.test/', key: 'S1', chunkKey: '', works: true, question: 'Le câble', confirmed: true });

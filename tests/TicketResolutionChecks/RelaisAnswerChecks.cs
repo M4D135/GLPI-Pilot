@@ -5,7 +5,14 @@ using Fixture = RelaisAssistantChecks.Fixture;
 // when it fails. The invented library is the one of the other checks.
 internal static class RelaisAnswerChecks
 {
-    private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+    // The long scenario says everything it found wrong in one run, not only the first thing.
+    private static List<string>? _missed;
+    private static void Require(bool condition, string message)
+    {
+        if (condition) return;
+        if (_missed is null) throw new Exception(message);
+        _missed.Add(message);
+    }
 
     // A model that says what it is told to, letter by letter, and keeps what it was asked.
     private sealed class Model
@@ -1405,6 +1412,15 @@ internal static class RelaisAnswerChecks
 
     internal static async Task RunAsync(string root)
     {
+        var missed = _missed = [];
+        try { await ScenarioAsync(root); }
+        catch (Exception error) when (missed.Count > 0) { missed.Add("Arrêt : " + error); }
+        finally { _missed = null; }
+        if (missed.Count > 0) throw new Exception(string.Join("\n  · ", missed));
+    }
+
+    private static async Task ScenarioAsync(string root)
+    {
         await ConfirmedSolutionsAsync(root);
         await ConfirmedClosureAsync(root);
         await C4PublicThreadAsync(root);
@@ -1434,7 +1450,7 @@ internal static class RelaisAnswerChecks
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
-        static byte[]? Far(string text) => new byte[96];
+        static byte[]? Far(string text) => Near("Zorglub démonte la badgeuse du hall", 0.01);
 
         // The question: three tickets that document a solution, one sheet, and the answer drawn from those the model chose.
         var model = new Model { Reading = Read("recherche", "vpn", "VPN refusé (certificat, client)"), Answer = "Utiles : 3, 1\nRenouvelez le certificat depuis la console [3]. Sinon réinstallez le client VPN [1], puis attendez 15 minutes [7]." };
@@ -1574,9 +1590,14 @@ internal static class RelaisAnswerChecks
         {
             model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
+            // The tickets that lead the searches are read too, so there may be several readings, but never two of the same ticket.
+            const string jamTitle = "Bourrage papier sur l’imprimante de l’accueil";
+            var again = model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text).ToList();
             Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.UnknownAnywhere)
                 && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
-                && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer));
+                && again.Count(text => text.Contains(jamTitle, StringComparison.Ordinal)) == 1 && again.Distinct().Count() == again.Count, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
+                    + " · semblables " + string.Join(",", answer.Similar.Select(s => s.Ticket.Id)) + "/" + answer.SimilarCount
+                    + " · relectures " + string.Join(" || ", again));
         }
         using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
         {

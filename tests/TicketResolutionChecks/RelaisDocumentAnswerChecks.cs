@@ -212,9 +212,10 @@ internal static class RelaisDocumentAnswerChecks
             return Task.FromResult<float[]?>(null);
         }
         var single = await counted.SearchAsync("bouton jaune", null, default, rank: NoScores);
-        Require(calls == 0 && single.SequenceEqual(lexical), "Le passage unique reste identique sans appel au reclasseur.");
+        Require(calls == 1 && single.SequenceEqual(lexical), "Le passage unique reste identique quand le reclasseur ne rend aucun score.");
         Require(reads.SequenceEqual([passage.Id]), $"Lectures du passage unique : {reads.Count}.");
         reads.Clear();
+        calls = 0;
         var fallback = await counted.SearchAsync(reranked, null, default, limit: 1, rank: NoScores);
         Require(calls == 1 && fallback.SequenceEqual(ordinary.Take(1)), "Sans scores, le premier passage de la recherche reste le seul retenu.");
         Require(reads.SequenceEqual(ordinary.Select(match => match.Source.PassageId)), $"Lectures du lot sans scores : {reads.Count}.");

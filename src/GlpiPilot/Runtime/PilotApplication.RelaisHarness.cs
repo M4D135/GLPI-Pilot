@@ -452,7 +452,10 @@ public sealed partial class PilotApplication
         if (turn.Chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), turn.Chat.Scope, ct);
         if (await WriteRelaisAsync(turn, found, advise: false, ct, searched: true) is { } verified) return verified;
         ct.ThrowIfCancellationRequested();
-        var answer = turn.SearchIncomplete
+        // « Fiches relues » is said only when some were.
+        var answer = turn.SearchIncomplete && found.Count == 0
+            ? "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. La recherche reste partielle. " + RelaisMissingDetail(turn.Question)
+            : turn.SearchIncomplete
             ? "Je n’ai pas pu vérifier de solution dans les fiches relues. La recherche reste partielle. " + RelaisMissingDetail(turn.Question)
             : "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. " + RelaisMissingDetail(turn.Question);
         return AnsweredRelais(turn, [], answer, subject, (_, _) => "");

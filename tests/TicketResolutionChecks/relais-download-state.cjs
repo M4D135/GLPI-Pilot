@@ -32,6 +32,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   async function readPanel(file) {
     const panel = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/pages', file), 'utf8'), { context });
     await panel.link(async name => {
+      if (name === '../ticket-history.js') return new vm.SyntheticModule(['historyBgeFigures'], function () { this.setExport('historyBgeFigures', () => ''); }, { context });
       assert.equal(name, '../ui.js', 'Unexpected component import: ' + name);
       return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
     });
@@ -51,7 +52,9 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
     './relais-chat-context.js': { relaisChatContextCard: () => ({ node: el('section', {}), load() {} }) },
-    '../assistant-preferences.js': preferences.namespace };
+    '../assistant-preferences.js': preferences.namespace,
+    '../ticket-history.js': { watchTicketHistory: () => () => {}, historyBgePanel: () => ({ element: el('section', {}), update() {} }) },
+    './assistant-power.js': { assistantPower: () => ({ control: el('button', {}), update() {} }) } };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
   const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
   await module.link(async name => {
@@ -79,14 +82,14 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     }
   };
   const controller = new AbortController();
-  const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {} });
+  const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {}, state: { session: {} } });
   const card = el('div', {}, ...panel.cards), all = () => nodes(card);
   const findButton = label => all().find(node => node.tag === 'button' && node['aria-label'] === label);
   const inUse = () => all().filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length;
   const report = (stage, id, message = '') => {
     const model = id === 'sens' ? state.meaning : id === state.ranking.id ? state.ranking : state.models.find(item => item.id === id);
     state.install = { state: stage, modelId: id, received: stage === 'installed' ? model.downloadBytes : 0, total: model.downloadBytes, message };
-    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens' && id !== state.ranking.id) state.modelId = id; }
+    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id === state.ranking.id) model.removable = true; if (id !== 'sens' && id !== state.ranking.id) state.modelId = id; }
     void listeners.get('relais.agent.install.progress')(structuredClone(state.install));
   };
   const loaded = panel.load(); await settle();
@@ -127,7 +130,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   state.models[0].installed = false; state.models[0].issue = 'Fichier incomplet.';
   state.install = { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 };
   const nextController = new AbortController();
-  const nextPanel = module.namespace.createAssistantSettings({ api, signal: nextController.signal, navigate() {} });
+  const nextPanel = module.namespace.createAssistantSettings({ api, signal: nextController.signal, navigate() {}, state: { session: {} } });
   const nextLoaded = nextPanel.load(); await settle();
   report('failed', '2b', 'Échec avant la première réponse.');
   pending.pop()(); await settle(); pending.shift()(); await nextLoaded; await settle();
@@ -139,16 +142,14 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
 
   hold = false; state.install = null; state.meaning.installed = false;
   const rankController = new AbortController();
-  const rankPanel = module.namespace.createAssistantSettings({ api, signal: rankController.signal, navigate() {} });
+  const rankPanel = module.namespace.createAssistantSettings({ api, signal: rankController.signal, navigate() {}, state: { session: {} } });
   await rankPanel.load(); await settle();
   const rankCard = rankPanel.cards.find(node => node.dataset.setting === 'assistant-ranking');
   const rankNodes = () => nodes(rankCard);
   const rankButton = label => rankNodes().find(node => node.tag === 'button' && node['aria-label'] === label);
-  const rerank = rankNodes().find(node => node.tag === 'input' && node.type === 'checkbox');
-  assert.equal(rerank.checked, false, 'Conversation ranking must remain off on a new profile.');
-  assert.ok(rankCard.textContent.includes('Le gain de qualité n’est pas encore mesuré'));
-  rerank.checked = true; rerank.listeners.get('change')();
-  assert.equal(preferences.namespace.readPreference('rerank'), 'on', 'The checkbox must persist like the other assistant settings.');
+  // Since 5.9.8 the ranker is asked at every question: its card offers no switch.
+  assert.ok(!rankNodes().some(node => node.tag === 'input' && node.type === 'checkbox'), 'Conversation ranking has no switch: it is asked at every question.');
+  assert.ok(rankCard.textContent.includes('Le reclassement est demandé à chaque question.'));
   await rankButton('Télécharger Reclasseur (0,6 Go)').action();
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify({ op: 'relais.agent.install', args: { modelId: state.ranking.id } }),
     'Ranker installation must not chain BGE or select a chat model.');
@@ -169,17 +170,18 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   rankController.abort(); rankPanel.dispose();
   state.ranking.removable = true;
   const reopenedController = new AbortController();
-  const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {} });
+  const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {}, state: { session: {} } });
   await reopened.load(); await settle();
   const reopenedRank = reopened.cards.find(node => node.dataset.setting === 'assistant-ranking');
-  assert.equal(nodes(reopenedRank).find(node => node.tag === 'input' && node.type === 'checkbox').checked, true);
+  assert.ok(!nodes(reopenedRank).some(node => node.tag === 'input' && node.type === 'checkbox'), 'Conversation ranking has no switch: it is asked at every question.');
+  assert.ok(reopenedRank.textContent.includes('Le reclassement est demandé à chaque question.'));
   const removePartial = nodes(reopenedRank).find(node => node['aria-label'] === 'Retirer Reclasseur');
   assert.ok(removePartial, 'Interrupted ranker weights must remain removable after reopening settings.');
   await removePartial.action();
   assert.equal(state.ranking.removable, false);
   reopenedController.abort(); reopened.dispose();
-  preferences.namespace.savePreference('rerank', 'invalid');
-  assert.equal(preferences.namespace.readPreference('rerank'), 'off', 'An unknown saved preference must fail closed.');
+  preferences.namespace.savePreference('source', 'invalid');
+  assert.equal(preferences.namespace.readPreference('source'), 'auto', 'An unknown saved preference must fall back to the documented default.');
 
   const currentModels = [
     { id: 'qwen3.8-4b-distill', name: 'Qwen3.8-4B distillé', installed: false, recommended: true },
@@ -195,7 +197,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     const checkPanel = module.namespace.createAssistantSettings({
       api: { on: () => () => {}, call: async operation => operation === 'relais.agent.status' ? snapshot
         : operation === 'library.relais.status' ? { installations: [] } : {} },
-      signal: checkController.signal, navigate() {}
+      signal: checkController.signal, navigate() {}, state: { session: {} }
     });
     await checkPanel.load(); await settle();
     const local = checkPanel.cards.find(node => node.dataset.setting === 'assistant-model');

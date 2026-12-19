@@ -131,7 +131,7 @@ internal static class RelaisModelChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         var options = RelaisModelCatalog.List(pack);
-        if (options.Count != 3 || options.Any(row => row.Installed || !row.EngineInstalled)
+        if (options.Count != RelaisModelCatalog.ChatIds.Length || options.Any(row => row.Installed || !row.EngineInstalled)
             || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DistilledId) throw new Exception("État du catalogue vide incorrect.");
         var mini = RelaisModelCatalog.Get(RelaisModelCatalog.DistilledId);
         var phantom = Path.Combine(directory, mini.FileName);
@@ -396,11 +396,11 @@ internal static class RelaisModelChecks
             (16 * gib, 10 * gib, "ok", "tight", "too-large", RelaisModelCatalog.MediumId),
             (16 * gib, 6 * gib, "ok", "tight", "too-large", RelaisModelCatalog.DistilledId),
             (23 * gib, 4 * gib, "ok", "ok", "too-large", RelaisModelCatalog.MediumId),
-            (30 * gib - 1, 20 * gib, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (30 * gib - 1, 20 * gib, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Iq3Id),
             (30 * gib, 175 * gib / 10, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Id),
-            (30 * gib, 175 * gib / 10 - 1, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (30 * gib, 175 * gib / 10 - 1, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Iq3Id),
             (32 * gib, 20 * gib, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Id),
-            (32 * gib, 16 * gib, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (32 * gib, 16 * gib, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Iq3Id),
             (64 * gib, 50 * gib, "ok", "ok", "ok", RelaisModelCatalog.Qwen4Id),
             (0L, 0L, "unknown", "unknown", "unknown", RelaisModelCatalog.DistilledId)
         })

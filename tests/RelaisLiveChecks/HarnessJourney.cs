@@ -129,8 +129,15 @@ internal static class HarnessJourney
             app.ScriptRelaisHarnessFixture(Launch);
             // What the decision model reads is said here, the same everywhere: only the Windows pack carries it.
             app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
-            static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
-            void Pass(string label) => Console.WriteLine("PASS OpenCode answer · " + label);
+            // The journey goes on after a miss, so that one run says everything that is wrong. It fails at its end.
+            var missed = new List<string>(); var told = 0;
+            void Ensure(bool condition, string label, string detail)
+            {
+                if (condition) return;
+                missed.Add(label);
+                Console.WriteLine("FAIL OpenCode answer · " + label + " · " + detail);
+            }
+            void Pass(string label) { if (missed.Count == told) Console.WriteLine("PASS OpenCode answer · " + label); told = missed.Count; }
             var chatModels = new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id };
             Ensure(RelaisModelCatalog.ChatIds.SequenceEqual(chatModels)
                 && chatModels.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id))),
@@ -164,7 +171,7 @@ internal static class HarnessJourney
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 try { while (!await Task.Run(condition).WaitAsync(limit.Token)) await Task.Delay(50, limit.Token); }
-                catch (OperationCanceledException) when (limit.IsCancellationRequested) { throw new InvalidDataException(label); }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested) { Ensure(false, label, "15 s · moteur PID " + Pid() + " · " + string.Join(" | ", labels)); }
             }
             Task<JsonElement> Question(string operation, string question, object args, CancellationToken ct = default)
             {
@@ -204,12 +211,12 @@ internal static class HarnessJourney
             // not merely emit a progress label or send the question through the model again.
             reply = await Ask("Mon VPN coupe en télétravail, problème de connexion");
             Ensure(State(reply) == "fallback" && Component(reply).GetProperty("calls").GetInt32() == 0
-                && Steps(reply).Contains("Recherche GLPI · titre vpn") && read.Contains("42") && asked.Count == 0
+                && Steps(reply).Contains("Recherche GLPI · titre VPN, tous statuts") && read.Contains("42") && asked.Count == 0
                 && reply.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "42")
                 && ContainsText(reply, vpnSolution), "live evidence after a tool-free answer", Trace(reply));
             reply = await Ask("Impossible de démarrer le scanner");
-            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner")
-                && read.Count == 0 && Text(reply).Contains("sans trouver de solution vérifiable", StringComparison.Ordinal),
+            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner, tous statuts")
+                && read.Count == 0 && Text(reply).Contains("sans trouver de solution vérifiable. La recherche reste partielle.", StringComparison.Ordinal),
                 "no verified fix on the live portal", Trace(reply));
             reply = await Ask("Dans nos conversations, quel problème de connexion VPN avais-je décrit ?");
             Ensure(!Steps(reply).Any(s => s.StartsWith("Recherche GLPI", StringComparison.Ordinal)) && read.Count == 0,
@@ -230,9 +237,10 @@ internal static class HarnessJourney
             Ensure(Text(reply) == RelaisChatPolicy.Unknown && read.Contains("42") && Steps(reply).Contains("Je lis le ticket 42") && reply.GetProperty("similar").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "42"
                 && reply.GetProperty("sources").GetArrayLength() == 0 && Component(reply).GetProperty("calls").GetInt32() == 2,
                 "read again and shown, but an uncited model sentence is withheld", Trace(reply));
+            // BGE prepares every question, even a greeting. It has no weights here: that is said, and nothing of the previous question stays.
             reply = await Ask("bonjour");
             Ensure(reply.TryGetProperty("talk", out _) && labels.All(l => l != RelaisHarness.Thinking)
-                && State(reply) == "skipped" && State(reply, "meaning") == "skipped" && components.All(c => State(c) != "used"), "courtesy alone resets the previous component evidence", Trace(reply));
+                && State(reply) == "skipped" && State(reply, "meaning") == "fallback" && Component(reply, "meaning").GetProperty("tickets").GetInt32() == 0 && components.All(c => State(c) != "used"), "courtesy alone resets the previous component evidence", Trace(reply));
             Pass("cherché et lu dans GLPI, cité, étapes visibles, source ouverte");
 
             // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named. A count goes to the
@@ -293,11 +301,11 @@ internal static class HarnessJourney
             Ensure(read.Count(id => id == "42") > 1 && Text(reply) == vpnQuoted, "an action the person asked for is opened for its preview", Trace(reply));
             Pass("une action n’est préparée que si la personne l’a demandée, sur ce ticket, avec cette valeur");
 
-            // What fails goes the usual way, and it is said.
-            foreach (var (scenario, reason, mode) in new[] { ("invente", "n’a pas été lu", "deep"), ("vide", "aucune réponse", "balanced"), ("meurt", "s’est arrêté", "fast"), ("tronque", "moteur local a échoué", "balanced") })
+            // What fails goes the usual way, and it is said. When nothing was written, GLPI is read directly, without asking the model again.
+            foreach (var (scenario, reason, mode) in new[] { ("invente", "une référence ne correspondait pas aux extraits vérifiés", "deep"), ("vide", "aucune réponse", "balanced"), ("meurt", "s’est arrêté", "fast"), ("tronque", "moteur local a échoué", "balanced") })
             {
                 reply = await Ask("[[" + scenario + "]] mon VPN coupe", reasoning: mode);
-                Ensure(Text(reply) == sourcesOnly && VpnCard(reply) && asked.SequenceEqual(["understand", "write"]) && Steps(reply).Any(s => s.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && s.Contains(reason, StringComparison.Ordinal))
+                Ensure(Text(reply) == sourcesOnly && VpnCard(reply) && asked.SequenceEqual(scenario == "vide" ? Array.Empty<string>() : ["understand", "write"]) && Steps(reply).Any(s => s.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && s.Contains(reason, StringComparison.Ordinal))
                     && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "harness-failed") && reply.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()).Distinct().Single() == "42"
                     && State(reply) == "fallback" && State(components[^1]) == "fallback", scenario, Trace(reply));
             }
@@ -321,7 +329,7 @@ internal static class HarnessJourney
             // The usual path takes the engine back. It is started and read again once its answer is there, without waiting for the next question.
             reply = await Ask("[[outil]] mon VPN coupe");
             int lent = Pid(); takes = true;
-            reply = await Ask("[[vide]] mon VPN coupe");
+            reply = await Ask("[[invente]] mon VPN coupe");
             takes = false;
             Ensure(Text(reply) == sourcesOnly && VpnCard(reply), "the usual path keeps the verified source and withholds its scripted paraphrase", Trace(reply));
             await UntilAsync(() => Task.FromResult(Pid() != lent && RelaisLocalModel.HandedOver), "read again ahead of the next question");
@@ -444,6 +452,7 @@ internal static class HarnessJourney
             Ensure(starts > 0 && pids.Length > 0 && pids.All(Ended) && Folders().Length == 0, "nothing is left", "processus " + string.Join(",", pids)
                 + " · encore actifs : " + string.Join(",", pids.Where(pid => !Ended(pid))) + " · dossiers restants : " + string.Join(",", Folders().Select(folder => Path.GetFileName(folder))));
             Pass("arrêt par la personne, état, fermeture sans processus ni dossier restant");
+            if (missed.Count > 0) throw new InvalidDataException("Parcours OpenCode : " + string.Join(" ; ", missed));
         }
         finally
         {

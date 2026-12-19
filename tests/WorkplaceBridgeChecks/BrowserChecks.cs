@@ -234,7 +234,7 @@ public static class WorkBrowserChecks
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Consulter les observations", Exact = true }).ClickAsync();
         await ui.Page.GetByText("Filtres de chronologie", new() { Exact = true }).ClickAsync(); await ui.Page.GetByLabel("Type d’événement", new() { Exact = true }).FillAsync("Suivi"); await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Appliquer les filtres", Exact = true }).ClickAsync();
         await ui.Page.WaitForFunctionAsync("()=>document.querySelector('.work-section-content')?.textContent.includes('Observation non datée')");
-        Check(!await ui.Page.Locator(".work-section-content").InnerTextAsync().ContinueWith(t => t.Result.Contains("Préparer")));
+        Check(!await ui.Page.Locator(".work-section-content").InnerTextAsync().ContinueWith(t => t.Result.Replace("Préparer un rappel local", "", StringComparison.Ordinal).Contains("Préparer")));
         await ui.Navigate("tickets", new { ticketKey = await ui.Fixture.Key() });
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Consulter les observations", Exact = true }).ClickAsync();
         Check(await ui.Page.GetByLabel("Type d’événement", new() { Exact = true }).InputValueAsync() == "Suivi"); await ui.NoErrors();

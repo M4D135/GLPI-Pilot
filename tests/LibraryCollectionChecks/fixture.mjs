@@ -22,6 +22,7 @@ export async function fixture(patch = {}) {
     set open(value) { const changed = this._open !== !!value; this._open = !!value; if (changed) queued.push(() => this.emit('toggle')); }
     get open() { return this._open; }
     append(...children) { for (const child of children) { if (child instanceof Element) child.parentNode = this; this.children.push(child instanceof Element ? child : String(child)); } }
+    insertBefore(child, before) { const node = child instanceof Element ? child : String(child); if (child instanceof Element) child.parentNode = this; const index = this.children.indexOf(before); if (index < 0) this.children.push(node); else this.children.splice(index, 0, node); return child; }
     replaceChildren(...children) { this.children = []; this._text = ''; this.append(...children); }
     setAttribute(name, value) { this.attributes[name] = String(value); }
     removeAttribute(name) { delete this.attributes[name]; }
@@ -68,6 +69,7 @@ export async function fixture(patch = {}) {
       if (operation === 'library.collection.events') return { runId: args.runId, total: data.events.length, offset: args.offset, limit: args.limit,
         persisted: data.persisted, items: structuredClone(data.events.slice(args.offset, args.offset + args.limit)) };
       if (operation === 'library.collection.scope') return structuredClone(data.scopeModel || {});
+      if (operation === 'library.collection.resumePreview') return { known: false };
       if (operation === 'library.collection.preview') return { ...(structuredClone(data.scopeModel || {})), preflight: structuredClone(data.previewPreflight || data.preflight), scope: structuredClone(args.scope), previewToken: 'preview-token', coverage: structuredClone(data.previewCoverage || { selected: 10, complete: 6, missing: 2, partial: 1, changed: 1, unconfirmed: 0, toRead: 4 }) };
       if (operation === 'library.capture.entries') return { total: data.retryEntries?.length || 0, items: structuredClone((data.retryEntries || []).slice(args.offset, args.offset + args.limit)) };
       throw new Error(`Unexpected operation: ${operation}`);
@@ -82,7 +84,7 @@ export async function fixture(patch = {}) {
     openLibraryTicket: ({ api }, key) => api.call('library.ticket', { key }),
     // The title-index component has its own real-browser suite; keep these existing detail-collection fixtures focused.
     createTicketSearchIndex: () => ({ element: el('div'), dispose() {} }),
-    document: { visibilityState: 'visible' }, structuredClone, URL,
+    document: { visibilityState: 'visible', createDocumentFragment: () => new Element('#fragment') }, structuredClone, URL,
     setInterval: callback => { const id = ++timerId; timers.set(id, callback); return id; }, clearInterval: id => timers.delete(id)
   });
   vm.runInContext(production + '\nglobalThis.render = renderLibraryCollection; globalThis.coveragePolicy = collectionCoverage;', context);

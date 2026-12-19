@@ -1022,7 +1022,7 @@ internal static class RelaisAnswer
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
         var scopedQuestion = reading.Scoped(message, asked.Thread);
         var ids = publicOnly ? [] : RelaisAttribution.ReferencedIds(scopedQuestion);
-        var stateOnly = ids.Count > 0 && RelaisNamedTickets.AsksState(message);
+        var stateOnly = ids.Count > 0 && RelaisNamedTickets.AsksState(message) && !RelaisAdministrativeClosure.RequestsProcedure(message);
         // A state request reads the named tickets directly, outside the usual limit on ranked solutions.
         var direct = stateOnly || ids.Count > RelaisNamedTickets.Listed
             ? ids.Take(RelaisNamedTickets.Listed).Select(id => ObjectIdentity.Key(installation, "Ticket", id)).ToList() : [];

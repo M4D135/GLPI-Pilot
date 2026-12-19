@@ -782,7 +782,7 @@ internal static class RelaisLlamaChecks
                 {
                     using var reading = new RelaisGenerationSettings.TicketReading(think);
                     var recordRequest = Seen(await reader.WriteAsync(RelaisPrompts.TicketRecord(2, false), "Passages du dossier", default));
-                    Require((recordRequest.Thought > 0) == think, "Le moteur ne réfléchit au dossier que sur demande.");
+                    Require((recordRequest.Thought > 0) == think, $"Le moteur ne réfléchit au dossier que sur demande : think={think}, Thought={recordRequest.Thought}, Close={recordRequest.Close}, prompt={recordRequest.Prompt.Length}.");
                 }
             }
             finally { RelaisGenerationSettings.TicketTrial = null; }
