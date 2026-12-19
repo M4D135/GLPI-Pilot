@@ -10,7 +10,9 @@ internal static partial class Program
     private static string _root = "";
     private const string DisplayDifference = "DOM_SYNTHETIQUE <b>123</b>\nDeuxième ligne";
     private const string CsvDifference = "CSV_SYNTHETIQUE _123_\nDeuxième ligne\u0092";
-    private static void Require(bool value, string label) { if (!value) throw new Exception("FAIL: " + label); Console.WriteLine("PASS: " + label); _passed++; }
+    // A suite goes on after a miss, so that one run says everything that is wrong. The process then exits in error.
+    private static int _missed;
+    private static void Require(bool value, string label) { if (!value) { _missed++; Environment.ExitCode = 1; Console.WriteLine("FAIL: " + label); return; } Console.WriteLine("PASS: " + label); _passed++; }
     // Premier rendu : les modules ES et l'appel C# initial se chargent tous. Sur un poste charge, le delai
     // par defaut de la page (12 a 15 s) est depasse sans que l'application soit casse ; les interactions
     // suivantes gardent ce delai court, pour qu'un vrai blocage continue d'echouer vite.
@@ -29,140 +31,140 @@ internal static partial class Program
             if (args.Contains("--relais-history-only"))
             {
                 await CheckRelaisHistoryInterfaceAsync();
-                Console.WriteLine($"{_passed}/{_passed} conversation history WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} conversation history WebView checks passed.");
                 return;
             }
             if (args.Contains("--workspace-grid-only"))
             {
                 await CheckWorkspaceGridInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} workspace grid WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} workspace grid WebView checks passed.");
                 return;
             }
             if (args.Contains("--workspace-refresh-only"))
             {
                 await CheckWorkspaceRefreshInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} workspace refresh WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} workspace refresh WebView checks passed.");
                 return;
             }
             if (args.Contains("--data-source-workflow-only"))
             {
                 await CheckDataSourceWorkflowInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} data source workflow WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} data source workflow WebView checks passed.");
                 return;
             }
             if (args.Contains("--location-correction-only"))
             {
                 await CheckLocationCorrectionInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} location correction WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} location correction WebView checks passed.");
                 return;
             }
             if (args.Contains("--weather-selection-only"))
             {
                 await CheckWeatherSelectionInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} weather selection WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} weather selection WebView checks passed.");
                 return;
             }
             if (args.Contains("--reference-saved-observation-only"))
             {
                 await CheckReferenceSavedObservationInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} saved observation reference WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} saved observation reference WebView checks passed.");
                 return;
             }
             if (args.Contains("--deployment-only"))
             {
                 await CheckDeploymentInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} deployment configuration WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} deployment configuration WebView checks passed.");
                 return;
             }
             if (args.Contains("--presentation-only"))
             {
                 await CheckPresentationInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} presentation WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} presentation WebView checks passed.");
                 return;
             }
             if (args.Contains("--administration-only"))
             {
                 await CheckAdministrationInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} administration WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} administration WebView checks passed.");
                 return;
             }
             if (args.Contains("--source-cache-only"))
             {
                 await CheckSourceCacheInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} source cache WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} source cache WebView checks passed.");
                 return;
             }
             if (args.Contains("--shared-updates-only"))
             {
                 await CheckSharedUpdatesInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} shared updates WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} shared updates WebView checks passed.");
                 return;
             }
             if (args.Contains("--identity-only"))
             {
                 await CheckIdentityInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} personal identity WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} personal identity WebView checks passed.");
                 return;
             }
             if (args.Contains("--calendar-only"))
             {
                 await CheckCalendarInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} intervention calendar WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} intervention calendar WebView checks passed.");
                 return;
             }
             if (args.Contains("--business-preview-only"))
             {
                 await CheckBusinessPreviewAsync(args);
                 await CheckWeatherScopeInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} native pilot views WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} native pilot views WebView checks passed.");
                 return;
             }
             if (args.Contains("--offline-import-only"))
             {
                 await CheckLocalFileTestInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} offline file import WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} offline file import WebView checks passed.");
                 return;
             }
             if (args.Contains("--resolution-only"))
             {
                 await CheckResolutionInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} ticket resolution WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} ticket resolution WebView checks passed.");
                 return;
             }
             if (args.Contains("--library-workflows-only"))
             {
                 await RunLibraryWorkflowsAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} library workflows WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} library workflows WebView checks passed.");
                 return;
             }
             if (args.Contains("--palette-only"))
             {
                 await CheckCommandPaletteInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} command palette WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} command palette WebView checks passed.");
                 return;
             }
             if (args.Contains("--shared-operations-only"))
             {
                 await CheckSharedOperationsInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} shared operations WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} shared operations WebView checks passed.");
                 return;
             }
             if (args.Contains("--navigation-only"))
             {
                 await CheckNavigationInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} navigation WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} navigation WebView checks passed.");
                 return;
             }
             if (args.Contains("--motion-only"))
             {
                 await CheckMotionInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} continuous motion WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} continuous motion WebView checks passed.");
                 return;
             }
             if (args.Contains("--library-only"))
             {
                 await CheckLibraryInterfaceAsync(args);
-                Console.WriteLine($"{_passed}/{_passed} ticket library WebView checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} ticket library WebView checks passed.");
                 return;
             }
             await CheckBridgeAsync();
@@ -173,7 +175,7 @@ internal static partial class Program
                 await CheckInterfaceAsync(args);
                 await CheckLocalFileTestInterfaceAsync(args);
             }
-            Console.WriteLine($"{_passed}/{_passed} WebView integration checks passed.");
+            Console.WriteLine($"{_passed}/{_passed + _missed} WebView integration checks passed.");
         }
         finally { Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", null); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", null); try { Directory.Delete(_root, true); } catch (IOException) { } }
     }

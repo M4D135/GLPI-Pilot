@@ -236,8 +236,9 @@ internal static partial class Program
         await ClickNavigationAsync(page, "home"); await WaitForNavigationTargetAsync(page, "home"); await Idle();
         await Button("Collecter depuis GLPI").ClickAsync(); await WaitForNavigationTargetAsync(page, "data");
         await page.Locator(".data-workspace[data-ready=true]").WaitForAsync();
+        // The full history has its own section, under the filtered search it does not replace.
         Require(await page.Locator(".workspace-live-source").GetByRole(AriaRole.Heading, new() { Name = "GLPI en direct", Exact = true }).IsVisibleAsync()
-            && await Button("Actualiser tout l’historique").EvaluateAsync<bool>("node=>node.classList.contains('primary')&&node.getBoundingClientRect().bottom<innerHeight-35")
+            && await page.GetByRole(AriaRole.Region, new() { Name = "Historique complet GLPI", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Actualiser tout l’historique", Exact = true }).EvaluateAsync<bool>("node=>node.classList.contains('primary')")
             && await Button("Exporter la recherche affichée").EvaluateAsync<bool>("node=>!node.classList.contains('primary')")
             && await Button("Importer CSV / Excel").EvaluateAsync<bool>("node=>!node.classList.contains('primary')")
             && await Button("Se connecter").CountAsync() == 0
