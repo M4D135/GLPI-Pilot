@@ -87,15 +87,15 @@ internal static class RelaisAssistantChecks
         var (store, installation) = await LibraryAsync(root);
         var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", default);
         Console.WriteLine("TRACE problème de vpn : " + Describe(answer));
-        Require(answer.Mode == "sources" && answer.Points.Count == 2, "Deux solutions documentées attendues : " + Describe(answer));
-        Require(answer.Sources.Select(Id).Order().SequenceEqual(["5101", "5102", "5103"]), "Seuls les tickets à solution réelle sont cités : " + Describe(answer));
+        Require(answer.Mode == "sources" && answer.Points.Count == 3, "Trois solutions documentées attendues : " + Describe(answer));
+        Require(answer.Sources.Select(Id).Order().SequenceEqual(["5101", "5102", "5103", "5106"]), "Seuls les tickets à solution réelle sont cités : " + Describe(answer));
         Require(answer.Sources.All(s => !s.Excerpt.Contains("résolu", StringComparison.OrdinalIgnoreCase) && s.Excerpt != "Résolu."), "Une clôture générique est citée.");
         var reinstall = answer.Points.Single(p => answer.Sources.Single(s => s.Key == p.SourceKey).Excerpt == Reinstall);
         Require(reinstall.Also.Count == 1 && answer.Points.Any(p => answer.Sources.Single(s => s.Key == p.SourceKey).Excerpt == Certificate),
             "Les deux tickets de même solution forment un seul point, la seconde solution un autre.");
         // The freshest of equally relevant solutions comes first.
         Require(Id(answer.Sources[0]) == "5103", "La solution la plus récente passe devant à pertinence égale : " + Describe(answer));
-        Require(answer.SimilarCount == 3 && answer.Similar.Select(s => s.Ticket.Id).Order().SequenceEqual(["5104", "5105", "5106"]),
+        Require(answer.SimilarCount == 2 && answer.Similar.Select(s => s.Ticket.Id).Order().SequenceEqual(["5104", "5105"]),
             "Les tickets VPN sans solution documentée sont listés comme semblables : " + Describe(answer));
         Require(answer.Steps.Count >= 4 && answer.StopReason.Length > 0 && answer.Examined >= 6, "Les étapes de la recherche sont rendues.");
         RequireExact(answer);
@@ -110,7 +110,7 @@ internal static class RelaisAssistantChecks
         Require(slow.Mode == "undocumented" && slow.Sources.Count == 0 && slow.Points.Count == 0
             && slow.Message == "Aucune solution documentée : 1 ticket en parle sans expliquer la résolution."
             && slow.Similar.Single().Ticket.Id == "5104", "Clôture seule : aucune solution documentée attendue : " + Describe(slow));
-        Require(slow.Suggestions.Any(s => s.Broad && s.Question == "VPN" && s.Label.Contains("3 tickets", StringComparison.Ordinal)),
+        Require(slow.Suggestions.Any(s => s.Broad && s.Question == "VPN" && s.Label.Contains("4 tickets", StringComparison.Ordinal)),
             "Une recherche plus large est proposée : " + Describe(slow));
         var token = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "jeton VPN", "", default);
         Require(token.Mode == "undocumented" && token.Similar.Single().Ticket.Id == "5106", "Une solution sans action n’est pas citée : " + Describe(token));
@@ -131,7 +131,7 @@ internal static class RelaisAssistantChecks
             && vague.Suggestions.Any(s => s.Broad && s.Question == "connexion impossible"), "Les sujets viennent des catégories : " + Describe(vague));
         var vpn = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN", "connexion impossible", default);
         Console.WriteLine("TRACE VPN après connexion impossible : " + Describe(vpn));
-        Require(vpn.Mode == "sources" && vpn.Sources.All(s => VpnTickets.Contains(Id(s))) && vpn.Sources.Count == 3
+        Require(vpn.Mode == "sources" && vpn.Sources.All(s => VpnTickets.Contains(Id(s))) && vpn.Sources.Count == 4
             && Id(vpn.Sources[0]) is "5101" or "5103", "Le sujet choisi ne cite que le VPN : " + Describe(vpn));
         // A follow-up without a subject of its own keeps the previous one: the Wi-Fi access point restarted is left out.
         var restart = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "redémarrer", "problème de vpn", default);
