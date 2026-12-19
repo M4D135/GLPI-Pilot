@@ -27,11 +27,11 @@ internal static class RelaisSameIncidentChecks
             string asked = ""; string[] read = [];
             Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> Scores(params float[] scores) => (question, reports, _) =>
             { asked = question; read = [.. reports]; return Task.FromResult<float[]?>(scores); };
-            Require((await PilotApplication.ReportedAlikeFixture(Offline, Scores(-6.2f, 1.4f), Jam, Told)).SequenceEqual(["512"]),
+            Require((await PilotApplication.ReportedAlikeFixture(Offline, Scores(-5.4f, -2f), Jam, Told)).SequenceEqual(["512"]),
                 "La même panne dite autrement reste proposée, le bourrage non.");
             Require(asked == Offline && read.Length == 2 && read[0].StartsWith("Bourrage", StringComparison.Ordinal) && !read.Any(report => report.Contains("galet", StringComparison.Ordinal)),
                 "Le reclasseur compare la demande d’origine à ce que le ticket signale, pas à son remède.");
-            Require((await PilotApplication.ReportedAlikeFixture(Offline, Scores(-6.2f, -4f), Jam, Told)).Length == 0, "Plus rien à proposer : la réponse dira sa limite.");
+            Require((await PilotApplication.ReportedAlikeFixture(Offline, Scores(-5.4f, -3.6f), Jam, Told)).Length == 0, "Plus rien à proposer : la réponse dira sa limite.");
             read = [];
             Require((await PilotApplication.ReportedAlikeFixture(Offline, Scores(), Cable, Jam)).SequenceEqual(["35"]) && read.Length == 0,
                 "La même panne dite avec les mêmes mots n’a pas besoin du reclasseur.");

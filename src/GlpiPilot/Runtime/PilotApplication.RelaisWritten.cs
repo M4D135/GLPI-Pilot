@@ -290,7 +290,9 @@ public sealed partial class PilotApplication
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return pieces; }
         if (scores is null || scores.Length != doubtful.Count) return pieces;
-        var apart = doubtful.Where((_, i) => !(scores[i] >= RelaisThresholds.DescribedScore)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        // The same breakdown told in other words often scores below 0: on the fictional tickets, -3 keeps 33 of its 96 reports instead of 13, and 3 of
+        // the 1,248 reports of other breakdowns instead of 2.
+        var apart = doubtful.Where((_, i) => !(scores[i] >= RelaisThresholds.MeantScore)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
         return pieces.Where(p => !apart.Contains(p.Key)).ToList();
     }
 
