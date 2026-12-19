@@ -1,8 +1,32 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Core;
 
 internal sealed record RelaisVectorJob(string Key, string Installation, long Position, string Hash);
+
+/// <summary>SQLite keeps no queue: a write that finds the base taken only tries again every 150 ms, and gives up after ten seconds. A loop that
+/// commits and starts again at once keeps every other writer out for as long as it lasts. It leaves them this gap after each two seconds of work.</summary>
+internal sealed class LibraryWriterTurn
+{
+    internal static readonly TimeSpan Work = TimeSpan.FromSeconds(2), Gap = TimeSpan.FromMilliseconds(250);
+    private long _start = Stopwatch.GetTimestamp();
+
+    internal void Leave(CancellationToken ct)
+    {
+        if (Stopwatch.GetElapsedTime(_start) < Work) return;
+        ct.WaitHandle.WaitOne(Gap);
+        ct.ThrowIfCancellationRequested();
+        _start = Stopwatch.GetTimestamp();
+    }
+
+    internal async Task LeaveAsync(CancellationToken ct)
+    {
+        if (Stopwatch.GetElapsedTime(_start) < Work) return;
+        await Task.Delay(Gap, ct).ConfigureAwait(false);
+        _start = Stopwatch.GetTimestamp();
+    }
+}
 
 public sealed partial class TicketLibraryStore
 {
@@ -102,6 +126,8 @@ public sealed partial class TicketLibraryStore
         // Freeze the high-water mark: a continuous stream of new changes must
         // leave time for actual inference. The next wake sees the remaining keys.
         long until = ScalarLong(c, null, "SELECT COALESCE(MAX(rowid),0) FROM relais_vector_dirty");
+        // After a private pack the list holds up to 180,000 forms, several minutes of small transactions.
+        var turn = new LibraryWriterTurn();
         while (until != 0)
         {
             ct.ThrowIfCancellationRequested();
@@ -115,6 +141,7 @@ public sealed partial class TicketLibraryStore
             ct.ThrowIfCancellationRequested();
             tx.Commit();
             if (end == until) break;
+            turn.Leave(ct);
         }
         using var totals = Command(c, null, """
             SELECT COALESCE(SUM(ready),0),COUNT(*) FROM relais_vector_plan WHERE audience=0

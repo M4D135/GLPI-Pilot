@@ -155,7 +155,9 @@ public sealed partial class PilotApplication
             {
                 if (!await RestoreHistoryPackAsync(job, state, ct)) return;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException)
+            // A local base that is busy or full says nothing against the pack: its import goes on later from the last committed lot.
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException
+                or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: not (5 or 6 or 13) })
             {
                 ct.ThrowIfCancellationRequested();
                 state = await store.OpenHistoryAsync(source, job.Checkpoint.Installation, scope, ct);
@@ -191,7 +193,9 @@ public sealed partial class PilotApplication
                 catch (Exception) { /* The previous checkpoint remains authoritative. */ }
             }
             if (ex is TicketSyncScopeException) { _history = null; _historyBge = null; }
-            HistoryProgress(job, "attention", HistoryFailure(ex) + " Reprise automatique.", wake: DateTimeOffset.UtcNow.AddMinutes(5));
+            // Another local writer had the base: GLPI did not fail, and nothing has to wait five minutes.
+            var occupied = ex is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 };
+            HistoryProgress(job, "attention", HistoryFailure(ex) + " Reprise automatique.", wake: DateTimeOffset.UtcNow.AddSeconds(occupied ? 20 : 300));
         }
         finally
         {
@@ -206,6 +210,8 @@ public sealed partial class PilotApplication
         TicketSyncFilterException => "Filtre de modification indisponible. La liste sera comparée aux versions locales.",
         TicketSyncDriftException => "La pagination a changé. Nouvelle vérification de la liste sans effacer les fiches.",
         LibraryCollectorLeaseException => "Un autre poste utilise la collecte partagée.",
+        Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 } => "Le cache local est occupé.",
+        Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 13 } => "Le disque du cache local est plein. Libérez de l’espace.",
         IOException or Microsoft.Data.Sqlite.SqliteException => "Vérifiez le cache local, l’espace disque et le pack.",
         _ => "Vérifiez la session GLPI, la connexion et les droits de lecture."
     };
