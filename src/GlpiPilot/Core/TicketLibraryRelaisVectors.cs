@@ -71,14 +71,22 @@ public sealed partial class TicketLibraryStore
     }, ct);
 
     /// <summary>The solved tickets whose vector is current, the closest to the question first.</summary>
-    internal Task<List<(string Key, double Closeness)>> RelaisClosestAsync(string installation, string model, byte[] question, CancellationToken ct, bool publicOnly = false) => Run(c =>
+    internal async Task<List<(string Key, double Closeness)>> RelaisClosestAsync(string installation, string model, byte[] question, CancellationToken ct, bool publicOnly = false)
     {
-        using var command = Command(c, null, """
-            SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source
-            WHERE v.model=$model AND v.published=$published AND v.content_hash=t.content_hash AND t.installation=$installation
-              AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
-              AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
-            """, ("$model", model), ("$published", publicOnly ? 1 : 0), ("$installation", installation));
+        var closest = await ClosestSolvedAsync(installation, model, question, ct, publicOnly).ConfigureAwait(false);
+        if (!publicOnly) await MergeOfflinePassagesAsync(installation, model, question, (1 << 5) | (1 << 6), RelaisThresholds.Depth, closest, ct).ConfigureAwait(false);
+        return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
+    }
+
+    // The kept vectors lead and the state index follows: the work is that of the vectors there are, never that of the tickets there are.
+    internal const string RelaisClosestSolvedSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v CROSS JOIN " + StateSql + " ON t.ticket_key=v.source " +
+        "WHERE v.model=$model AND v.published=$published AND v.content_hash=t.content_hash AND t.installation=$installation " +
+        "AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 " +
+        "AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)";
+
+    private Task<List<(string Key, double Closeness)>> ClosestSolvedAsync(string installation, string model, byte[] question, CancellationToken ct, bool publicOnly) => Run(c =>
+    {
+        using var command = Command(c, null, RelaisClosestSolvedSql, ("$model", model), ("$published", publicOnly ? 1 : 0), ("$installation", installation));
         return Interruptible(c, ct, () =>
         {
             var closest = new List<(string Key, double Closeness)>();
@@ -91,25 +99,21 @@ public sealed partial class TicketLibraryStore
                 var score = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(question, bytes);
                 closest.Add((reader.GetString(0), score));
             }
-            reader.Close();
-            if (!publicOnly) MergeOfflinePassages(c, installation, model, question, (1 << 5) | (1 << 6),
-                RelaisThresholds.Depth, closest, ct);
-            return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
+            return closest;
         });
     }, ct);
 
     // What a ticket describes, solved or not, has a row of its own: the search for a solution never reads it.
     private const int DescriptionAudience = 2;
-    private const string Described = "t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash " +
-        "AND length(json_extract(t.document_json,'$.confirmationId'))=32";
-    internal const string RelaisClosestDescriptionsSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source " +
+    private const string Described = "t.details_current=1 AND t.detail_complete=1 AND " + ConfirmedSql;
+    internal const string RelaisClosestDescriptionsSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v CROSS JOIN " + StateSql + " ON t.ticket_key=v.source " +
         "WHERE v.model=$model AND v.published=$audience AND v.content_hash=t.content_hash AND t.installation=$installation AND " + Described +
         " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)";
 
     /// <summary>Every confirmed ticket whose description has no current vector, the most recent first.</summary>
     internal Task<List<string>> RelaisDescriptionsWantedAsync(string model, CancellationToken ct) => Run(c =>
     {
-        using var command = Command(c, null, "SELECT t.ticket_key FROM ticket_library_tickets t WHERE " + Described +
+        using var command = Command(c, null, "SELECT t.ticket_key FROM " + StateSql + " WHERE " + Described +
             " AND NOT EXISTS (SELECT 1 FROM ticket_library_relais_vectors v WHERE v.source=t.ticket_key AND v.published=$audience AND v.content_hash=t.content_hash AND v.model=$model)" +
             " ORDER BY t.rowid DESC", ("$audience", DescriptionAudience), ("$model", model));
         return Interruptible(c, ct, () =>
@@ -136,13 +140,21 @@ public sealed partial class TicketLibraryStore
     }, ct);
 
     /// <summary>The tickets of these states, or of any, whose description is the closest to the request, the closest first.</summary>
-    internal Task<List<string>> RelaisClosestDescriptionsAsync(string installation, string model, byte[] request, IReadOnlyList<int> statuses, int limit, CancellationToken ct) => Run(c =>
+    internal async Task<List<string>> RelaisClosestDescriptionsAsync(string installation, string model, byte[] request, IReadOnlyList<int> statuses, int limit, CancellationToken ct)
+    {
+        if (limit <= 0) return [];
+        var wanted = statuses.Aggregate(0, (mask, code) => mask | 1 << code);
+        var closest = await ClosestDescribedAsync(installation, model, request, wanted, limit, ct).ConfigureAwait(false);
+        await MergeOfflinePassagesAsync(installation, model, request, wanted, limit, closest, ct).ConfigureAwait(false);
+        return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();
+    }
+
+    private Task<List<(string Key, double Closeness)>> ClosestDescribedAsync(string installation, string model, byte[] request, int statuses, int limit, CancellationToken ct) => Run(c =>
     {
         using var command = Command(c, null, RelaisClosestDescriptionsSql,
-            ("$model", model), ("$audience", DescriptionAudience), ("$installation", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)));
+            ("$model", model), ("$audience", DescriptionAudience), ("$installation", installation), ("$statuses", statuses));
         return Interruptible(c, ct, () =>
         {
-            if (limit <= 0) return new List<string>();
             var comparison = request.Length == 1024 ? new RelaisVectors.IndexQuery(request) : null;
             // Only the top descriptions can survive the merge with passage hits.
             // Keep the original ordinal tie breaker even at the cut.
@@ -162,11 +174,7 @@ public sealed partial class TicketLibraryStore
                 nearest.Add((reader.GetString(0), score));
                 if (nearest.Count > limit) nearest.Remove(nearest.Max);
             }
-            reader.Close();
-            var closest = nearest.ToList();
-            MergeOfflinePassages(c, installation, model, request, statuses.Aggregate(0, (mask, code) => mask | 1 << code),
-                limit, closest, ct);
-            return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();
+            return nearest.ToList();
         });
     }, ct);
 

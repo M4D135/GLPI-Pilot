@@ -47,6 +47,10 @@ public sealed partial class TicketLibraryStore
           central_revision INTEGER NOT NULL DEFAULT 0, detail_complete INTEGER NOT NULL, details_current INTEGER NOT NULL, has_content INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS ticket_library_installation ON ticket_library_tickets(installation,status_code,ticket_key);
         CREATE INDEX IF NOT EXISTS ticket_library_content ON ticket_library_tickets(has_content);
+        CREATE INDEX IF NOT EXISTS ticket_library_tickets_state ON ticket_library_tickets(
+          ticket_key,installation,status_code,details_current,detail_complete,content_hash,
+          CASE WHEN json_valid(document_json) THEN json_extract(document_json,'$.confirmedContentHash')=content_hash
+            AND length(json_extract(document_json,'$.confirmationId'))=32 ELSE 0 END);
         CREATE TABLE IF NOT EXISTS ticket_library_history (
           history_id INTEGER PRIMARY KEY, ticket_key TEXT NOT NULL, document_json TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ticket_library_conflicts (
@@ -69,6 +73,13 @@ public sealed partial class TicketLibraryStore
         CREATE TRIGGER IF NOT EXISTS ticket_library_chunks_ad AFTER DELETE ON ticket_library_chunks BEGIN
           INSERT INTO ticket_library_fts(ticket_library_fts,rowid,body) VALUES('delete',old.chunk_id,old.body); END;
         """;
+
+    // In a row, the state of a ticket comes after its whole document. Over a large library, each question that only asked which tickets are
+    // solved, complete or confirmed read several gigabytes again. The index ticket_library_tickets_state holds that state alone, and
+    // answers for the confirmation as long as a query words it exactly as the index does.
+    internal const string StateSql = "ticket_library_tickets t INDEXED BY ticket_library_tickets_state";
+    internal const string ConfirmedSql = "CASE WHEN json_valid(t.document_json) THEN json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash " +
+        "AND length(json_extract(t.document_json,'$.confirmationId'))=32 ELSE 0 END";
 
     public Task InitializeAsync(CancellationToken ct = default) => Run(connection => true, ct);
 
@@ -258,13 +269,13 @@ public sealed partial class TicketLibraryStore
         {
             var result = new TicketLibrarySearchResult { Offset = q.Offset, Limit = q.Limit };
             if (!string.IsNullOrWhiteSpace(q.Text) && match.Length == 0) return result;
-            var where = " WHERE ($installation='' OR t.installation=$installation) AND ($resolved=0 OR (t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32))";
+            var where = " WHERE ($installation='' OR t.installation=$installation) AND ($resolved=0 OR (t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND " + ConfirmedSql + "))";
             // Keys contain the validated canonical installation and decimal ticket ID.
             // Keep the source/resolution filters outside this alternative and rank before LIMIT.
             const string exact = "($exactId<>'' AND t.ticket_key LIKE '%:ticket:' || $exactId)";
             if (match.Length > 0) where += " AND (t.ticket_key IN (SELECT c.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match) OR " + exact + ")";
             (string, object?)[] parameters = [("$installation", q.Installation ?? ""), ("$resolved", q.ResolvedOnly ? 1 : 0), ("$match", match), ("$allTerms", allTerms), ("$related", related), ("$exactId", exactId), ("$offset", q.Offset), ("$limit", q.Limit)];
-            result.Total = ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_tickets t" + where, parameters);
+            result.Total = ScalarLong(c, null, "SELECT COUNT(*) FROM " + StateSql + where, parameters);
             var keys = new List<string>();
             const string joinedIndex = " FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH ";
             var ranked = match.Length == 0 ? "" : "WITH hits AS MATERIALIZED (SELECT c.ticket_key,bm25(ticket_library_fts) AS score" + joinedIndex + "$match) ";
@@ -280,7 +291,7 @@ public sealed partial class TicketLibraryStore
                 order = "CASE WHEN " + exact + " THEN 0 ELSE 1 END," + coverage
                     + "(SELECT MIN(h.score) FROM hits h WHERE h.ticket_key=t.ticket_key)," + order;
             }
-            using (var command = Command(c, null, ranked + "SELECT t.ticket_key FROM ticket_library_tickets t" + where + " ORDER BY " + order + " LIMIT $limit OFFSET $offset", parameters))
+            using (var command = Command(c, null, ranked + "SELECT t.ticket_key FROM " + (match.Length > 0 ? StateSql : "ticket_library_tickets t") + where + " ORDER BY " + order + " LIMIT $limit OFFSET $offset", parameters))
             using (var reader = command.ExecuteReader()) while (reader.Read()) keys.Add(reader.GetString(0));
             foreach (var key in keys)
             {
@@ -385,14 +396,42 @@ public sealed partial class TicketLibraryStore
         return new(Read(c, tx, candidate.Key)!, merge.Outcome, conflictCreated);
     }
 
-    internal Task<T> Run<T>(Func<SqliteConnection, T> operation, CancellationToken ct) => Task.Run(() =>
+    internal Task<T> Run<T>(Func<SqliteConnection, T> operation, CancellationToken ct, [System.Runtime.CompilerServices.CallerMemberName] string caller = "") => Task.Run(() =>
     {
         ct.ThrowIfCancellationRequested(); EnsureInitialized(ct); ct.ThrowIfCancellationRequested();
         ValidateDatabasePath(DatabasePath);
         using var c = new SqliteConnection(ConnectionString); c.Open();
         Execute(c, null, "PRAGMA foreign_keys=ON;");
-        return operation(c);
+        if (Watched is not { } watched) return operation(c);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return operation(c); }
+        finally
+        {
+            SQLitePCL.raw.sqlite3_db_status(c.Handle, SQLitePCL.raw.SQLITE_DBSTATUS_CACHE_MISS, out var pages, out _, 0);
+            watched(caller, System.Diagnostics.Stopwatch.GetElapsedTime(started), pages);
+        }
     }, ct);
+
+    /// <summary>Only a check sets it: each operation on a library, how long it took and how many pages of the file it read.</summary>
+    internal static Action<string, TimeSpan, int>? Watched { get; set; }
+
+    // One reader waits for the disk at every page: over a million passages, most of the first search of the day went there. The ranges are
+    // read side by side, each on its own connection, and put together by the caller. A small library keeps its single reader.
+    private async Task<T[]> InSharesAsync<T>(long first, long last, long share, Func<SqliteConnection, long, long, T> read, CancellationToken ct,
+        [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+    {
+        var readers = (int)Math.Clamp((last - first + 1) / share, 1, 4);
+        var size = Math.Max(1, (last - first + readers) / readers);
+        Task<T> ShareAsync(int i) => Run(c => Interruptible(c, ct, () => read(c, first + i * size, i == readers - 1 ? last : first + (i + 1) * size - 1)), ct, caller);
+        var shares = Enumerable.Range(0, readers).Select(ShareAsync).ToArray();
+        // A writer that waits for the first readers keeps a late one out. Once they are done it has its turn, and that share is read then.
+        try { await Task.WhenAll(shares).ConfigureAwait(false); }
+        catch (SqliteException error) when (error.SqliteErrorCode == 5) { }
+        var results = new T[readers];
+        for (var i = 0; i < readers; i++)
+            results[i] = shares[i].Exception?.InnerException is SqliteException { SqliteErrorCode: 5 } ? await ShareAsync(i).ConfigureAwait(false) : await shares[i].ConfigureAwait(false);
+        return results;
+    }
 
     private void EnsureInitialized(CancellationToken ct)
     {

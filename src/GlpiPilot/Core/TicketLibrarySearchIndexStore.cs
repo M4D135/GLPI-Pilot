@@ -336,16 +336,29 @@ public sealed partial class TicketLibraryStore
         if (query.Length != 1024 || query.Any(value => !float.IsFinite(value))) throw new InvalidDataException("Recherche BGE de l’index invalide.");
         return SearchTicketIndexMeaningAsync(runId, expectedScope, RelaisVectors.Pack(query), limit, ct);
     }
-    public Task<(IReadOnlyList<TicketSearchIndexHit> Items, int Compared)> SearchTicketIndexMeaningAsync(string runId, string expectedScope, byte[] query,
-        int limit = 30, CancellationToken ct = default) => Run<(IReadOnlyList<TicketSearchIndexHit>, int)>(c =>
+    public async Task<(IReadOnlyList<TicketSearchIndexHit> Items, int Compared)> SearchTicketIndexMeaningAsync(string runId, string expectedScope, byte[] query,
+        int limit = 30, CancellationToken ct = default)
     {
         if (query.Length != 1024 || query.All(value => value == 0) || limit is < 1 or > 100) throw new InvalidDataException("Recherche BGE de l’index invalide.");
-        var state = ReadSearchIndex(c, null, runId);
-        if (state.Scope.Length == 0 || state.Scope != expectedScope) throw new InvalidOperationException("L’index BGE appartient à un autre périmètre GLPI.");
+        var last = await Run(c =>
+        {
+            var state = ReadSearchIndex(c, null, runId);
+            if (state.Scope.Length == 0 || state.Scope != expectedScope) throw new InvalidOperationException("L’index BGE appartient à un autre périmètre GLPI.");
+            return ScalarLong(c, null, "SELECT COALESCE(MAX(ordinal),-1) FROM ticket_search_index_rows WHERE run_id=$run", ("$run", runId));
+        }, ct).ConfigureAwait(false);
+        var shares = await InSharesAsync(0, last, 16384, (c, from, to) => ClosestTitles(c, runId, expectedScope, query, limit, from, to, ct), ct).ConfigureAwait(false);
+        return (shares.SelectMany(share => share.Items).OrderByDescending(item => item.Score).ThenBy(item => item.Key, StringComparer.Ordinal).Take(limit).ToArray(),
+            shares.Sum(share => share.Compared));
+    }
+
+    private static (IReadOnlyList<TicketSearchIndexHit> Items, int Compared) ClosestTitles(SqliteConnection c, string runId, string scope, byte[] query,
+        int limit, long from, long to, CancellationToken ct)
+    {
         using var command = Command(c, null, """
-            SELECT r.ticket_key,r.seed_json,r.text_hash,v.vector FROM ticket_search_index_rows r JOIN ticket_search_index_vectors v
-            ON v.scope=$scope AND v.ticket_key=r.ticket_key AND v.text_hash=r.text_hash AND v.model=$model WHERE r.run_id=$run
-            """, ("$scope", state.Scope), ("$model", RelaisVectors.Model), ("$run", runId));
+            SELECT r.ticket_key,r.seed_json,r.text_hash,v.vector FROM ticket_search_index_rows r CROSS JOIN ticket_search_index_vectors v
+            ON v.scope=$scope AND v.ticket_key=r.ticket_key AND v.text_hash=r.text_hash AND v.model=$model
+            WHERE r.run_id=$run AND r.ordinal BETWEEN $from AND $to
+            """, ("$scope", scope), ("$model", RelaisVectors.Model), ("$run", runId), ("$from", from), ("$to", to));
         var comparison = new RelaisVectors.IndexQuery(query);
         using var reader = command.ExecuteReader(); var nearest = new PriorityQueue<TicketSearchIndexHit, double>(); var compared = 0;
         while (reader.Read())
@@ -356,8 +369,8 @@ public sealed partial class TicketLibraryStore
             if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum) continue;
             nearest.Enqueue(SearchIndexHit(reader) with { Score = score }, score); if (nearest.Count > limit) nearest.Dequeue();
         }
-        return (nearest.UnorderedItems.Select(item => item.Element).OrderByDescending(item => item.Score).ThenBy(item => item.Key, StringComparer.Ordinal).ToArray(), compared);
-    }, ct);
+        return (nearest.UnorderedItems.Select(item => item.Element).ToArray(), compared);
+    }
 
     public Task<TicketSearchIndexSchedule> ReadSearchIndexScheduleAsync(string sourceKey, CancellationToken ct = default) => Run(c =>
     {

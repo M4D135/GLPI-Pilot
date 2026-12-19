@@ -130,7 +130,7 @@ public sealed partial class TicketLibraryStore
 {
     internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
-    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures, long Until)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
     // The (installation, status_code, ticket_key) index answers this without loading any
@@ -151,8 +151,8 @@ public sealed partial class TicketLibraryStore
         using var command = Command(c, null, """
             WITH hits AS MATERIALIZED (
               SELECT c.ticket_key, f.rank AS score
-              FROM ticket_library_fts f JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
-              JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key
+              FROM ticket_library_fts f CROSS JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
+              CROSS JOIN ticket_library_tickets t INDEXED BY ticket_library_tickets_state ON t.ticket_key=c.ticket_key
               WHERE ticket_library_fts MATCH $query AND t.installation=$installation
                 AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                 AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
@@ -220,21 +220,48 @@ public sealed partial class TicketLibraryStore
         return tickets;
     }, ct);
 
-    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change.</summary>
+    /// <summary>Closing habits learnt from the solutions of the installation. Learnt again only when its tickets change. A habit comes back on one
+    /// ticket in two hundred: over a large library an even sample shows it, and serves for an hour whatever the synchronization adds meanwhile.
+    /// Reading every solution took two minutes, at the first question and again after each ticket received.</summary>
     internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
     {
         var stamp = RelaisStamp(c, installation);
         RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
-            if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
-        var closures = Interruptible(c, ct, () => RelaisClosures.Learn(ReadSolutionTexts(c, installation, ct), ct));
+            if (_relaisClosures.TryGetValue(installation, out var known) && (known.Stamp == stamp || Environment.TickCount64 < known.Until)) return known.Closures;
+        var (closures, sampled) = Interruptible(c, ct, () =>
+        {
+            using var tx = c.BeginTransaction(deferred: true);
+            var sample = ClosureSample(c, tx, installation, ct);
+            var learnt = RelaisClosures.Learn(ReadSolutionTexts(c, tx, installation, ct, sample), ct);
+            tx.Commit();
+            return (learnt, sample is not null);
+        });
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
-            _relaisClosures[installation] = (stamp, closures);
+            _relaisClosures[installation] = (stamp, closures, sampled ? Environment.TickCount64 + 3_600_000 : 0);
         }
         return closures;
     }, ct);
+
+    // Runs of neighbours, evenly spread from the oldest solved ticket to the newest: neighbours lie together on the disk, and a habit of
+    // some years only is met too. Null reads them all.
+    internal const int ClosureTickets = 4000, ClosureRun = 250;
+
+    private static string? ClosureSample(SqliteConnection c, SqliteTransaction tx, string installation, CancellationToken ct)
+    {
+        var solved = new List<long>();
+        using (var command = Command(c, tx, "SELECT t.rowid FROM " + StateSql + " WHERE t.installation=$installation AND t.status_code IN (5,6) " +
+            "AND t.details_current=1 AND t.detail_complete=1", ("$installation", installation)))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) { ct.ThrowIfCancellationRequested(); solved.Add(reader.GetInt64(0)); }
+        if (solved.Count <= ClosureTickets) return null;
+        solved.Sort();
+        const int runs = ClosureTickets / ClosureRun;
+        return "[" + string.Join(',', Enumerable.Range(0, runs)
+            .SelectMany(run => solved.GetRange((int)((long)(solved.Count - ClosureRun) * run / (runs - 1)), ClosureRun))) + "]";
+    }
 
     /// <summary>Words repeated across the installation's tickets, and their categories. Learnt again only when its tickets change.</summary>
     internal Task<RelaisVocabulary> RelaisVocabularyAsync(string installation, CancellationToken ct) => Run(c =>
@@ -243,12 +270,14 @@ public sealed partial class TicketLibraryStore
         lock (_relaisClosureGate)
             if (_relaisVocabulary.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Vocabulary;
         using var command = Command(c, null, """
-            WITH recent AS (
-              SELECT ticket_key, title, COALESCE(json_extract(seed_json,'$.category'),'') AS category FROM ticket_library_tickets
+            WITH recent AS MATERIALIZED (
+              SELECT rowid AS position FROM ticket_library_tickets INDEXED BY ticket_library_tickets_state
               WHERE installation=$installation AND status_code IN (5,6) AND details_current=1 AND detail_complete=1
               ORDER BY rowid DESC LIMIT $sample
             )
-            SELECT r.ticket_key, r.title, r.category, c.body FROM recent r JOIN ticket_library_chunks c ON c.ticket_key=r.ticket_key ORDER BY c.chunk_id
+            SELECT t.ticket_key, t.title, COALESCE(json_extract(t.seed_json,'$.category'),'') AS category, c.body
+            FROM recent r CROSS JOIN ticket_library_tickets t ON t.rowid=r.position
+            CROSS JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key ORDER BY c.chunk_id
             """, ("$installation", installation), ("$sample", RelaisVocabulary.Sample));
         var vocabulary = Interruptible(c, ct, () =>
         {
@@ -298,18 +327,19 @@ public sealed partial class TicketLibraryStore
 
     // The first fragment of every solution row of the installation's solved tickets, with the ticket title.
     internal static List<(string Ticket, string Title, string Text)> RelaisSolutionTexts(SqliteConnection c, string installation, CancellationToken ct)
-        => Interruptible(c, ct, () => ReadSolutionTexts(c, installation, ct).ToList());
+        => Interruptible(c, ct, () => ReadSolutionTexts(c, null, installation, ct).ToList());
 
+    // A sample was just read from the state index, in the same snapshot: asking each of its tickets again would read their whole documents.
     private static IEnumerable<(string Ticket, string Title, string Text)> ReadSolutionTexts(
-        SqliteConnection c, string installation, CancellationToken ct)
+        SqliteConnection c, SqliteTransaction? tx, string installation, CancellationToken ct, string? sample = null)
     {
-        using var command = Command(c, null, """
-            SELECT t.ticket_key,t.title,c.body,json_extract(c.citation_json,'$.section'),json_extract(c.citation_json,'$.sectionKey'),json_extract(c.citation_json,'$.row')
-            FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
-            WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
-              AND CASE WHEN json_valid(c.citation_json) THEN json_extract(c.citation_json,'$.isSolution')=1 ELSE 0 END
-            ORDER BY c.chunk_id
-            """, ("$installation", installation));
+        using var command = Command(c, tx, "SELECT t.ticket_key,t.title,c.body,json_extract(c.citation_json,'$.section'),json_extract(c.citation_json,'$.sectionKey'),json_extract(c.citation_json,'$.row') " +
+            (sample is null ? "FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key " +
+                "WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 "
+            : "FROM json_each($sample) w CROSS JOIN ticket_library_tickets t ON t.rowid=w.value CROSS JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key " +
+                "WHERE t.installation=$installation ") +
+            "AND CASE WHEN json_valid(c.citation_json) THEN json_extract(c.citation_json,'$.isSolution')=1 ELSE 0 END ORDER BY c.chunk_id",
+            ("$installation", installation), ("$sample", sample));
         var seen = new HashSet<(string Ticket, object Section, object Tab, object Row)>();
         using var reader = command.ExecuteReader();
         while (reader.Read())

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Core;
 
@@ -96,46 +97,91 @@ internal static class RelaisIncidentDescriptions
 
 public sealed partial class TicketLibraryStore
 {
+    private const string Confirmed = "t.installation=$site AND t.details_current=1 AND t.detail_complete=1 AND " + ConfirmedSql;
+
+    // Open tickets are a few hundred among all those solved. Their passages are listed first: a common word is then looked for there, instead of
+    // reading the text of every ticket that ever held it.
+    private const string OpenPassages = "WITH open AS MATERIALIZED (SELECT c.chunk_id AS chunk,t.ticket_key FROM " + StateSql +
+        " CROSS JOIN ticket_library_chunks c INDEXED BY ticket_library_chunk_key ON c.ticket_key=t.ticket_key WHERE " + Confirmed +
+        " AND ($statuses & (1 << t.status_code)) != 0)";
+    private const string InOpenPassages = " FROM ticket_library_fts CROSS JOIN open o ON o.chunk=ticket_library_fts.rowid WHERE ticket_library_fts MATCH ";
+
+    private static bool OnlyOpen(IReadOnlyList<int> statuses) => statuses.Count > 0 && statuses.All(code => code is >= 1 and <= 4);
+
     internal Task<List<string>> IncidentCandidateKeysAsync(string installation, IReadOnlyList<string> patterns,
         IReadOnlyList<int> statuses, CancellationToken ct) => Run(connection =>
     {
+        if (patterns.Count == 0) return new List<string>();
+        var open = OnlyOpen(statuses);
         var parameters = new List<(string, object?)> { ("$site", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)) };
         var sets = new List<string>();
         // Each family contributes at most one hit per document, regardless of how often the word is repeated.
         for (var i = 0; i < patterns.Count; i++)
         {
             var name = "$term" + i;
-            sets.Add("SELECT DISTINCT c.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH " + name);
+            sets.Add((open ? "SELECT DISTINCT o.ticket_key" + InOpenPassages
+                : "SELECT DISTINCT c.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH ") + name);
             parameters.Add((name, patterns[i]));
         }
-        var sql = "WITH hits AS (" + string.Join(" UNION ALL ", sets) + ") " +
-            "SELECT h.ticket_key FROM hits h JOIN ticket_library_tickets t ON t.ticket_key=h.ticket_key " +
-            "WHERE t.installation=$site AND t.details_current=1 AND t.detail_complete=1 " +
-            "AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32 " +
-            "AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0) GROUP BY h.ticket_key ORDER BY COUNT(*) DESC,h.ticket_key LIMIT 100";
+        var hits = "hits AS (" + string.Join(" UNION ALL ", sets) + ") ";
+        var sql = open ? OpenPassages + "," + hits + "SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY COUNT(*) DESC,ticket_key LIMIT 100"
+            : "WITH " + hits + "SELECT h.ticket_key FROM hits h CROSS JOIN " + StateSql + " ON t.ticket_key=h.ticket_key WHERE " + Confirmed +
+            " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0) GROUP BY h.ticket_key ORDER BY COUNT(*) DESC,h.ticket_key LIMIT 100";
         using var cmd = Command(connection, null, sql, parameters.ToArray());
-        using var reader = cmd.ExecuteReader();
+        return Interruptible(connection, ct, () => Keys(cmd, ct));
+    }, ct);
+
+    /// <summary>The tickets of these states that best hold the very words of the request, in the order of the search of the library.</summary>
+    internal async Task<List<string>> IncidentLiteralKeysAsync(string installation, string text, IReadOnlyList<int> statuses, int limit, CancellationToken ct)
+    {
+        if (!OnlyOpen(statuses) || TicketLibrarySearch.NumericIdentifier(text).Length > 0)
+            return (await SearchAsync(new() { Installation = installation, Text = text, Limit = limit }, ct).ConfigureAwait(false)).Rows.Select(row => row.Key).ToList();
+        var tokens = TicketLibrarySearch.MatchTokens(text);
+        if (tokens.Length == 0) return [];
+        var literals = tokens.Select(TicketLibrarySearch.QuoteTerm).ToArray();
+        var all = literals.Length > 1 ? string.Join(" AND ", literals) : "";
+        var related = TicketLibraryResolutionService.RelatedPassageQuery(tokens);
+        var sql = OpenPassages + ",scored AS MATERIALIZED (SELECT o.ticket_key,bm25(ticket_library_fts) AS score" + InOpenPassages + "$match)" +
+            ",best AS MATERIALIZED (SELECT ticket_key,MIN(score) AS score FROM scored GROUP BY ticket_key)" +
+            (all.Length > 0 ? ",whole AS MATERIALIZED (SELECT DISTINCT o.ticket_key" + InOpenPassages + "$all)" : "") +
+            (related.Length > 0 ? ",kin AS MATERIALIZED (SELECT DISTINCT o.ticket_key" + InOpenPassages + "$related)" : "") +
+            " SELECT b.ticket_key FROM best b CROSS JOIN ticket_library_tickets t ON t.ticket_key=b.ticket_key ORDER BY " +
+            (all.Length > 0 ? "b.ticket_key IN (SELECT ticket_key FROM whole) DESC," : "") +
+            (related.Length > 0 ? "b.ticket_key IN (SELECT ticket_key FROM kin) DESC," : "") +
+            "b.score,t.title COLLATE NOCASE,b.ticket_key LIMIT $limit";
+        return await Run(connection =>
+        {
+            using var cmd = Command(connection, null, sql, ("$site", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)),
+                ("$match", string.Join(" OR ", literals)), ("$all", all), ("$related", related), ("$limit", limit));
+            return Interruptible(connection, ct, () => Keys(cmd, ct));
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static List<string> Keys(SqliteCommand command, CancellationToken ct)
+    {
+        using var reader = command.ExecuteReader();
         var keys = new List<string>();
         while (reader.Read()) { ct.ThrowIfCancellationRequested(); keys.Add(reader.GetString(0)); }
         return keys;
-    }, ct);
+    }
 
-    /// <summary>How many confirmed tickets of the installation contain each pattern, and how many confirmed tickets it holds.</summary>
-    internal Task<(int Total, List<int> Counts)> IncidentTermCountsAsync(string installation, IReadOnlyList<string> patterns, CancellationToken ct) => Run(connection =>
+    /// <summary>How many confirmed tickets of the installation contain each pattern, and how many confirmed tickets it holds. Whoever only asks
+    /// whether a word is rare says from how many tickets on it is common: the count stops just after.</summary>
+    internal Task<(int Total, List<int> Counts)> IncidentTermCountsAsync(string installation, IReadOnlyList<string> patterns, CancellationToken ct,
+        Func<int, int>? common = null) => Run(connection => Interruptible(connection, ct, () =>
     {
-        const string confirmed = "t.installation=$site AND t.details_current=1 AND t.detail_complete=1 " +
-            "AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32";
-        using var all = Command(connection, null, "SELECT COUNT(*) FROM ticket_library_tickets t WHERE " + confirmed, ("$site", installation));
+        using var all = Command(connection, null, "SELECT COUNT(*) FROM " + StateSql + " WHERE " + Confirmed, ("$site", installation));
         var total = Convert.ToInt32(all.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        var enough = common is null ? -1 : common(total) + 1;
         var counts = new List<int>();
         foreach (var pattern in patterns)
         {
             ct.ThrowIfCancellationRequested();
-            using var cmd = Command(connection, null, "SELECT COUNT(DISTINCT c.ticket_key) FROM ticket_library_fts " +
-                "JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key " +
-                "WHERE ticket_library_fts MATCH $term AND " + confirmed, ("$site", installation), ("$term", pattern));
+            using var cmd = Command(connection, null, "SELECT COUNT(*) FROM (SELECT DISTINCT c.ticket_key FROM ticket_library_fts " +
+                "CROSS JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid CROSS JOIN " + StateSql + " ON t.ticket_key=c.ticket_key " +
+                "WHERE ticket_library_fts MATCH $term AND " + Confirmed + " LIMIT $enough)", ("$site", installation), ("$term", pattern), ("$enough", enough));
             counts.Add(Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
         }
         return (total, counts);
-    }, ct);
+    }), ct);
 }
