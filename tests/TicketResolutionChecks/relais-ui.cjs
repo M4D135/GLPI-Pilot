@@ -94,6 +94,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       assert.equal((await last('relais.agent.ask')).audience, 'user');
       assert.equal(await restricted.locator('.assistant-leads, .assistant-source, .assistant-receipt').count(), 0);
       assert.doesNotMatch(await restricted.textContent(), /Observation confidentielle|Sujet nominatif|Ticket #49/);
+      // Without a draft, the User still sees the published FAQ articles found, and nothing else the reply may carry.
+      const faq = await ask('FAQ sans rédaction', page.getByLabel('Décrire le problème', { exact: true }));
+      assert.deepEqual(await faq.locator('.assistant-source-title').allTextContents(), ['FAQ GLPI · Imprimante USB inactive']);
+      assert.match(await faq.textContent(), /Articles de la FAQ trouvés[\s\S]*Rebranchez le câble USB\./);
+      assert.doesNotMatch(await faq.textContent(), /Solution réservée|Article non vérifié|Document interne/);
+      assert.equal(await faq.getByRole('button', { name: 'Relancer la recherche et la rédaction' }).count(), 1);
       assert.deepEqual(errors, []);
       console.log('PASS Assistant · observations vérifiées après échec de synthèse, droits, confidentialité et brouillon GLPI.');
       return;
@@ -1087,6 +1093,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Lecture native de la liste' });
           if (args.question === 'attente') return H.hold(signal);
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
+          if (args.question === 'FAQ sans rédaction') return { conversationId: 'faq', draftIssue: 'Le moteur de rédaction est absent.', sources: [
+            { key: 'S1', label: 'FAQ GLPI · Imprimante USB inactive', text: 'Rebranchez le câble USB.', ticketId: '', url: '', verifiedSolution: true },
+            { key: 'S2', label: 'Ticket #45', text: 'Solution réservée', ticketId: '45', url: 'https://glpi.test/45', verifiedSolution: true },
+            { key: 'S3', label: 'FAQ GLPI · Brouillon', text: 'Article non vérifié', ticketId: '', url: '', verifiedSolution: false },
+            { key: 'S4', label: 'Document interne', text: 'Document interne', ticketId: '', url: '', verifiedSolution: true }] };
           if (args.question === 'Observations seules' || args.question === 'Synthèse refusée' || args.question === 'Périmètre non vérifié' || args.question.startsWith('Problème de VPN')) {
             const excerpt = (key, ticketId, event, extra = {}) => ({ key, ticketId, label: 'Sujet nominatif ' + ticketId,
               verifiedSolution: true, text: 'Intervention ' + ticketId + ' · contact@exemple.test',

@@ -233,7 +233,7 @@ public sealed partial class PilotApplication
         private static readonly Regex AccessRequest = new(
             @"\b(?:(?:demand\w*|donn\w*|accord\w*|attribu\w*|ajout\w*|cre\w*|ouvrir|ouverture|activ\w*|besoin|obtenir|fournir|mise en place)\b.{0,42}\b(?:droits?|acces|comptes?|habilitations?|autorisations?|permissions?)|(?:nouveaux?|nouvel|nouvelle|premier) (?:arrivants?|utilisateurs?|comptes?|acces|habilitation)|habiliter|habilitation)\b", RegexOptions.CultureInvariant);
         private static readonly Regex Failure = new(
-            @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
+            @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|bourrages?|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
         private static readonly Regex SignIn = new(
             @"\b(?:(?:re)?connexions?|(?:re)?connect(?:e(?:r|s|z|nt|es?)?|ion|ait|ant)?|authentifi\w*|login|ouverture de session|identifiants?|mot de passe|acces (?:\w+ )?(?:impossible|refuse\w*|bloque\w*)|plus (?:d )?acces|acceder)\b", RegexOptions.CultureInvariant);
         private static readonly Regex Drops = new(

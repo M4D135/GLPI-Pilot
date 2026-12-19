@@ -370,14 +370,22 @@ async function run(request, reply) {
     const unavailable = !liveTech || leads.length ? '' : result.consultation?.read > 0
       ? 'Les fiches ont été consultées, mais aucun extrait vérifiable ne peut être affiché dans cette session. Précisez le symptôme ou le message d’erreur pour cibler la prochaine recherche.'
       : 'Aucun extrait de ticket vérifiable pour cette demande. Vous pouvez préciser le symptôme ou relancer la recherche.';
+    // The user's screen shows nothing but published, host-verified FAQ articles: no ticket, no document, no lead.
+    const faq = env.user && request.source === 'live' && !signal.aborted &&
+      chat.pending?.requestId === requestId && chat.pending.scope === questionScope(env.state.session)
+      ? (result.sources || []).filter(source => source.verifiedSolution === true && !source.ticketId && !source.url
+          && source.label?.startsWith('FAQ GLPI · ')).slice(0, 4) : [];
+    const published = faq.length ? sourcesBlock(faq.map((source, index) =>
+      liveCard(source, index + 1, result.conversationId, result.observedAt, ''))) : null;
     reply.bubble.replaceChildren(...componentNodes(),
-      el('strong', { text: leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
+      el('strong', { text: published ? 'Articles de la FAQ trouvés' : leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
       el('p', { class: 'assistant-error', text: result.draftIssue }),
-      ...failedNote(unavailable),
+      ...failedNote(published ? 'L’assistant n’a pas pu rédiger de réponse. Ces articles publiés peuvent aider.' : unavailable),
       suggestions([{ label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
         ...(liveTech && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
-      ...(receipt ? [receipt] : []),
-      ...(excerpts ? [excerpts] : []));
+      ...(published ? [] : receipt ? [receipt] : []),
+      ...(published ? [] : excerpts ? [excerpts] : []),
+      ...(published ? [published] : []));
     return true;
   }
   function modelLabel(result) {

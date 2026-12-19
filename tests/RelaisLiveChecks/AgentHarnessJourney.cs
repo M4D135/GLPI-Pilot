@@ -105,11 +105,13 @@ internal static class AgentHarnessJourney
         var fastSources = fast.GetProperty("sources").EnumerateArray().ToArray();
         Ensure(fast.GetProperty("stopReason").GetString() == "done" && fast.GetProperty("toolsUsed").GetInt32() == 1 && fast.GetProperty("toolBudget").GetInt32() == 1,
             "Unexpected fast stop: " + fast.GetRawText());
-        Ensure(prompts.Select(p => p.Kind).SequenceEqual(["plan","answer"]),"Fast mode asked the model more than once per step.");
-        // The refused quote falls back to the plain list of the first four sources, as before.
-        Ensure(fast.GetProperty("answer").GetString() == string.Join("\n",fastSources.Take(4).Select(s => s.GetProperty("label").GetString() + " — " + s.GetProperty("text").GetString())),
-            "Fast mode no longer falls back to the source list: " + fast.GetProperty("answer").GetString());
-        Pass("Fast agent: one planned search, no read, no answer retry and the same source-list fallback");
+        Ensure(prompts.Select(p => p.Kind).SequenceEqual(["plan"]),"Fast mode asked the model more than once per step.");
+        // A requested list is its whole page, each row with its citation: the model is not asked to pick one of them.
+        var page = fast.GetProperty("answer").GetString()!.Split('\n');
+        Ensure(fastSources.Length > 2 && page.Length == fastSources.Length
+            && fastSources.Zip(page).All(p => p.Second.EndsWith(" [" + p.First.GetProperty("key").GetString() + "]",StringComparison.Ordinal)),
+            "Fast mode no longer shows the whole page of a requested list: " + fast.GetRawText());
+        Pass("Fast agent: one planned search, no read, no answer generation and the whole page of the list");
 
         // What the model reads of a message decides what is done with it.
         async Task<JsonElement> Say(string question,string? conversationId,string reading,string answer = "")

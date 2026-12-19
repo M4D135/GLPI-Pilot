@@ -71,9 +71,8 @@ internal static class AgentJourney
                 var result = await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="2",conversationId });
                 var citations = result.GetProperty("sources").EnumerateArray().ToArray();
                 var sent = calls.Skip(before).Select(url => Uri.UnescapeDataString(url)).ToArray();
-                // A verified answer keeps the only source it quotes (RelaisChatPolicy.StrictEvidence); otherwise the first rows are listed.
-                var quotes = citations is [var only] && result.GetProperty("answer").GetString()!.EndsWith(" [" + only.GetProperty("key").GetString() + "]",StringComparison.Ordinal);
-                Ensure(steps.Contains("plan") && steps.Contains("search") && (quotes || citations.Length >= 2) && result.GetProperty("hasMore").GetBoolean(),
+                // A requested list is answered by its whole page, so every row the search returned is cited.
+                Ensure(steps.Contains("plan") && steps.Contains("search") && citations.Length >= 2 && result.GetProperty("hasMore").GetBoolean(),
                     "The model did not use the live search tool: " + string.Join(",",steps) + " / " + result.GetRawText());
                 Ensure(sent.Any(url => url.Contains("Imprimante",StringComparison.OrdinalIgnoreCase) && url.Contains("=6") && url.Contains("[field]=12")), "The model omitted the requested status or title: " + string.Join(" | ",sent));
                 Ensure(result.GetProperty("answer").GetString()!.Length>0,"No grounded response.");
