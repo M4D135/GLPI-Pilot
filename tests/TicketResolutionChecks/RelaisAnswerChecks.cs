@@ -5,7 +5,14 @@ using Fixture = RelaisAssistantChecks.Fixture;
 // when it fails. The invented library is the one of the other checks.
 internal static class RelaisAnswerChecks
 {
-    private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
+    // The long scenario says everything it found wrong in one run, not only the first thing.
+    private static List<string>? _missed;
+    private static void Require(bool condition, string message)
+    {
+        if (condition) return;
+        if (_missed is null) throw new Exception(message);
+        _missed.Add(message);
+    }
 
     // A model that says what it is told to, letter by letter, and keeps what it was asked.
     private sealed class Model
@@ -1405,6 +1412,15 @@ internal static class RelaisAnswerChecks
 
     internal static async Task RunAsync(string root)
     {
+        var missed = _missed = [];
+        try { await ScenarioAsync(root); }
+        catch (Exception error) when (missed.Count > 0) { missed.Add("Arrêt : " + error); }
+        finally { _missed = null; }
+        if (missed.Count > 0) throw new Exception(string.Join("\n  · ", missed));
+    }
+
+    private static async Task ScenarioAsync(string root)
+    {
         await ConfirmedSolutionsAsync(root);
         await ConfirmedClosureAsync(root);
         await C4PublicThreadAsync(root);
@@ -1576,7 +1592,9 @@ internal static class RelaisAnswerChecks
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
             Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.UnknownAnywhere)
                 && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
-                && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer));
+                && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
+                    + " · semblables " + string.Join(",", answer.Similar.Select(s => s.Ticket.Id)) + "/" + answer.SimilarCount
+                    + " · relectures " + string.Join(" || ", model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text)));
         }
         using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
         {
