@@ -44,7 +44,7 @@ internal sealed class RelaisRankRun
             scores = await rank(RelaisVectors.Cut(question, RelaisSearch.RankedQuestion),
                 pool.Select(item => RelaisVectors.Cut(item.passage, RelaisSearch.RankedCharacters)).ToArray(), ct).ConfigureAwait(false);
         }
-        catch (Exception error) when (!ct.IsCancellationRequested && error is TimeoutException or System.IO.IOException or System.IO.InvalidDataException)
+        catch (Exception error) when (!ct.IsCancellationRequested && error is TimeoutException or InvalidOperationException or System.IO.IOException or System.IO.InvalidDataException)
         {
             return candidates;
         }

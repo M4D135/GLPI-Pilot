@@ -217,7 +217,9 @@ internal static class RelaisPrompts
         Passages 1 « Le voyant clignote. » et 4 « Le voyant reste fixe. » Comment le voyant a-t-il évolué ? → 1,4
         """;
     private const string RecordSolution = Record + "\nRépondez « solution » uniquement si la question demande comment le problème a été réglé. Exemple « Quelle était la marche à suivre pour le résoudre ? » → solution";
-    internal static bool IsRecord(string instructions) => instructions is Record or RecordSolution;
+    // A writing holds its instructions with the same line endings everywhere: they are recognised whatever the source was checked out with.
+    private static readonly string[] Records = [Record.ReplaceLineEndings("\n"), RecordSolution.ReplaceLineEndings("\n")];
+    internal static bool IsRecord(string instructions) => Array.IndexOf(Records, instructions.ReplaceLineEndings("\n")) >= 0;
     internal static RelaisWriting TicketRecord(int count, bool solution) => new(solution ? RecordSolution : Record,
         "root ::= \"aucun\" " + (solution ? "| \"solution\" " : "") + "| n (\",\" \" \"? n){0,3}\nn ::= "
         + string.Join(" | ", Enumerable.Range(1, count).Select(i => "\"" + i.ToString(CultureInfo.InvariantCulture) + "\"")) + "\n", 24);
