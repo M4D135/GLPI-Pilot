@@ -186,6 +186,8 @@ const web = path.resolve(__dirname, '../../web');
     if (process.env.GLPI_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-documents-conversation.png'), fullPage: true });
     // Document indexing changes BGE availability even when all ticket vectors are ready.
     const bge = page.locator('.assistant-components [data-component=meaning]');
+    // The page folds its engines in a narrow window, which this one has just been.
+    if (!await bge.isVisible()) await page.locator('.assistant-status-fold > summary').click();
     await page.evaluate(() => {
       H.emit('relais.vectors.progress', { installed: true, ready: 4, total: 4, state: 'ready', working: false });
       Object.assign(H.status.documents[0], { indexed: 1, indexState: 'partial' }); H.emit('relais.documents.progress', H.status.job);
