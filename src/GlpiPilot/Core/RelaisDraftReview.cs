@@ -255,6 +255,21 @@ internal static partial class RelaisDraftReview
         var draft = given.Draft;
         var own = unit.Own.Where(given.Sources.ContainsKey).ToList();
         var marks = unit.Marks.Where(given.Sources.ContainsKey).ToList();
+        // « Dans le cas documenté, vérifiez que le dossier existe »: a general sheet tells no case, what it asks for stands without that claim. What
+        // is left of « Dans le cas documenté, l'envoi fonctionne de nouveau » is an outcome that nobody saw.
+        if (draft.Advised && Precedent.IsMatch(unit.Folded))
+        {
+            if (Claiming.Match(unit.Text) is { Success: true } claim)
+            {
+                Begin(unit, claim.Length);
+                if (!RelaisHarnessText.DraftMarker.IsMatch(unit.Text)) foreach (var position in own) Letter(unit, position);
+            }
+            if (!Check.IsMatch(unit.Folded) && !Bidden.IsMatch(unit.Folded))
+            {
+                unit.Issue = RelaisHarnessStop.MissingEvidence;
+                return;
+            }
+        }
         if (own.Count == 0) Shorten(unit, given);
         // « La recherche est partielle » after a search that went to its end is a limit of its own.
         if (own.Count == 0 && !unit.Wrong && !draft.Partial && AboutSearch.IsMatch(unit.Folded) && Unfinished.IsMatch(unit.Text))
@@ -573,7 +588,9 @@ internal static partial class RelaisDraftReview
         var ranked = given.Sources.Select(s => (Position: s.Key, Shared: said.Where(s.Value.Contains).ToHashSet(StringComparer.Ordinal)))
             .OrderByDescending(s => s.Shared.Count).ThenBy(s => s.Position).ToList();
         var shared = ranked[0].Shared;
-        return shared.Count >= 2 && shared.Count * 5 >= said.Length * 3 && ranked.Skip(1).All(s => (shared.Count - s.Shared.Count) * 4 >= said.Length || s.Shared.SetEquals(shared))
+        // A sheet is made of checks: as for a gesture, « le dossier partagé » of the question takes nothing from one that it holds.
+        var weighed = given.Draft.Advised && shared.Any(w => !given.Asked.Contains(w)) ? said.Count(w => shared.Contains(w) || !given.Asked.Contains(w) && !Qualifying.Contains(w)) : said.Length;
+        return shared.Count >= 2 && shared.Count * 5 >= weighed * 3 && ranked.Skip(1).All(s => (shared.Count - s.Shared.Count) * 4 >= weighed || s.Shared.SetEquals(shared))
             && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[ranked[0].Position]).Count == 0 ? ranked[0].Position : 0;
     }
 
@@ -842,6 +859,9 @@ internal static partial class RelaisDraftReview
     private static readonly Regex OfSearch = new(@"\b(?:recherch\w*|fiches?|precedents?|relu\w*|consult\w*|dossiers?|historique)\b", Options);
     private static readonly Regex Purpose = new(@"^(?:afin\s+d(?:e\s|['’])|pour\s)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Opening = new(@"^(?:lorsqu(?:e\b|['’])|quand\b|si\b|s['’]il|comme\b|puisqu(?:e\b|['’])|d[èe]s\s+qu(?:e\b|['’])|dans\s+le\s+cas\b|en\s+cas\b)[^,.;:!?]+,\s+(?=\p{L})", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Precedent = new(@"\b(?:cas|incidents?|pannes?|tickets?) (?:\w+ )?(?:documente|resolu|repare|traite)\w*\b", Options);
+    private static readonly Regex Claiming = new(@"^(?:dans|selon|pour|d['’]apr[èe]s)\s+(?:les?|la|une?|ce|cette)\s+(?:cas|incidents?|pannes?|tickets?)\s+(?:\w+\s+)?(?:document[ée]|r[ée]solu|r[ée]par[ée]|trait[ée])\w*\s*(?:\([A-Z]\)\s*)?,?\s*(?=\p{L})", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Bidden = new(@"^(?:(?:ensuite|puis|enfin|aussi|egalement|d abord) )*(?:\w{3,}ez|il (?:faut|convient))\b", Options);
     // « Ouvrez une nouvelle session », « il faut recréer le profil »: something to do, whatever its verb, unless it is only looked at.
     private static readonly Regex Step = new(@"^(?:(?:ensuite|puis|enfin|sinon|d abord|il faut|vous devez|vous pouvez) )*(?!(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm|not)(?:ez|er)\b)[a-z]{3,}(?:ez|er|ir|re)\b", Options);
     private static readonly Regex Referral = new(@"\b(?:contact|appel|rappel|demand|adress|signal|transmett|joign|prevenez|precis|indiqu|decriv)(?:er|ez|re)?\b", Options);

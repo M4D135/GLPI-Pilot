@@ -150,7 +150,7 @@ internal static class RelaisHarnessText
     internal static List<string> Invented(string text, Func<string, bool> known) => References(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
 
     // A small model follows what it reads, not the conditions it should test: each case has its own instructions, and only those.
-    internal static string FinalInstructions(IReadOnlyCollection<int> positions, bool clarify, bool limits = false, bool alternative = false) => clarify
+    internal static string FinalInstructions(IReadOnlyCollection<int> positions, bool clarify, bool limits = false, bool alternative = false, bool general = false) => clarify
         ? """
             Votre seule tâche est de poser une question en français à la personne en difficulté.
             Demandez le message d’erreur exact ou, s’il est déjà donné, l’étape du blocage. Mentionnez le produit concerné.
@@ -163,6 +163,8 @@ internal static class RelaisHarnessText
                 + (positions.Count == 0 ? "" : " Un extrait peut montrer que ce problème a déjà été signalé : dis-le en une phrase avec son repère.")
                 + (alternative ? "\nLes gestesDejaProposes n’ont pas suffi. Rappelle-les sans les conseiller de nouveau, puis demande lequel a été essayé et ce qui s’affiche maintenant." : "")
             : positions.Count == 0 ? "Tâche : résultat."
+            // Told to give « le résultat du cas documenté », a small model makes one up from a sheet that tells no case.
+            : general ? "Tâche : conseils généraux. Aucune panne semblable n’a été retrouvée, l’extrait est une fiche d’aide. Écris en français, en phrases complètes à l’impératif, ce qu’elle demande de vérifier ou de faire, dans l’ordre. N’ajoute rien d’autre, surtout aucun résultat."
             : "Tâche : répondre. Écris le geste documenté en phrases complètes, puis le résultat : « Dans le cas documenté, … »."
                 + (alternative ? "\nUn premier geste n’a pas suffi. Les extraits en donnent un autre : écris uniquement celui-là." : ""))
             + "\n" + DraftInstructions(positions);

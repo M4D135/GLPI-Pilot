@@ -32,6 +32,11 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     /// <summary>How an extract begins when it tells a repair that was verified.</summary>
     internal const string FromSolution = "Solution documentée", FromHistory = "Résolution dans l’historique";
     internal static bool Documented(string extract) => extract.StartsWith(FromSolution, StringComparison.Ordinal) || extract.StartsWith(FromHistory, StringComparison.Ordinal);
+    /// <summary>How an extract begins when it is general advice: it says what to look at, it tells no repair that somebody saw.</summary>
+    internal const string FromSheet = "Fiche générale", FromDocument = "Document";
+    /// <summary>Whether nothing but general advice was found.</summary>
+    internal bool Advised => Evidence.Count > 0 && Evidence.Values.All(General);
+    private static bool General(string extract) => extract.StartsWith(FromSheet + " ·", StringComparison.Ordinal) || extract.StartsWith(FromDocument + " ·", StringComparison.Ordinal);
 
     /// <summary>Whether the search was stopped before its end. A text that says so when it was not is wrong.</summary>
     internal bool Partial { get; init; } = true;
@@ -73,7 +78,7 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
             pistesNonConfirmees = leads.Length == 0 ? null : leads
         }, Json);
         // What never changes comes first: the engine keeps what it already read of it.
-        var prompt = audience + "\n" + RelaisHarnessText.FinalInstructions(positions, false, limits, proposed.Length > 0) + "\n" + RelaisLocalModel.Sealed(facts);
+        var prompt = audience + "\n" + RelaisHarnessText.FinalInstructions(positions, false, limits, proposed.Length > 0, evidence.Count > 0 && evidence.Values.All(General)) + "\n" + RelaisLocalModel.Sealed(facts);
         // A value seen only in a lead or a symptom is not a verified parameter for a procedure.
         var known = question + "\n" + narrative + "\n" + string.Join('\n', passages.Select(p => evidence[p.Position]));
         return new(prompt, known, positions)

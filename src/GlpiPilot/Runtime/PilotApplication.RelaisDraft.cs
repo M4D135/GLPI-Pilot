@@ -144,7 +144,7 @@ public sealed partial class PilotApplication
             if (excerpt is null) continue;
             var origin = Read(source?["context"], "event");
             if (origin.Length == 0) origin = Read(source, "section");
-            var kind = point?["sheet"] is not null ? "Fiche générale" : point?["document"] is not null ? "Document"
+            var kind = point?["sheet"] is not null ? RelaisDraftRequest.FromSheet : point?["document"] is not null ? RelaisDraftRequest.FromDocument
                 : point?["conversation"] is not null ? "Conversation, non probante"
                 : source?["administrativeClosure"]?.GetValue<bool>() == true ? "Clôture administrative sans résolution technique"
                 : origin is "Suivi" or "Tâche" && source?["verifiedSolution"]?.GetValue<bool>() != false

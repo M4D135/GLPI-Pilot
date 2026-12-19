@@ -544,6 +544,16 @@ internal static class RelaisDraftReviewChecks
         ("vérifications d’une fiche générale sans repère", Sheet, true, false,
             "Vérifiez l'adresse choisie pour la numérisation ainsi que les indésirables bloqués. Vérifiez également que le dossier partagé existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur.",
             "Vérifiez l'adresse choisie pour la numérisation ainsi que les indésirables bloqués (A). Vérifiez également que le dossier partagé existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur (A).", ""),
+        // The page says « aucune solution confirmée dans les tickets » above this text: no case was documented, and nobody saw the outcome.
+        ("résultat d’un cas qui n’existe pas", Sheet, true, false,
+            "Vérifiez l'adresse choisie et les indésirables sur le scanner Orion (A). Vérifiez également que le dossier de destination existe et n'est pas plein (A).\nDans le cas documenté, cela permet de corriger le problème d'envoi vers le dossier partagé.",
+            "Vérifiez l'adresse choisie et les indésirables sur le scanner Orion (A). Vérifiez également que le dossier de destination existe et n'est pas plein (A).", ""),
+        ("vérification annoncée comme un cas", Sheet, true, false,
+            "Vérifiez l'adresse choisie et les indésirables sur le scanner Orion (A).\nDans le cas documenté (A), vérifiez également que le dossier existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur.",
+            "Vérifiez l'adresse choisie et les indésirables sur le scanner Orion (A).\nVérifiez également que le dossier existe et n'est pas plein, car un mot de passe changé peut aussi bloquer le copieur (A).", ""),
+        ("vérifications dites avec les mots de la question", Sheet, true, false,
+            "Vérifiez l'adresse choisie pour l'envoi des numérisations du scanner Orion vers le dossier partagé.\nDans le cas documenté, le scanner Orion envoie les numérisations vers un dossier partagé qui n'existe plus.",
+            "Vérifiez l'adresse choisie pour l'envoi des numérisations du scanner Orion vers le dossier partagé (A).", ""),
         ("vérifications étrangères à la fiche", Sheet, true, false,
             "Vérifiez l'alimentation électrique du bâtiment et le fusible du tableau général.",
             null, RelaisHarnessStop.MissingEvidence),
@@ -691,6 +701,13 @@ internal static class RelaisDraftReviewChecks
         Require(unread is { Partial: true, Context: "GLPI n’a renvoyé aucune lecture" } && unread.Prompt.Contains("partielle : GLPI n’a renvoyé aucune lecture") &&
             !RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: false, limits: true).Partial,
             "la raison d’une recherche partielle est transmise avec la question");
+        // A general sheet tells no case: the model is not asked for the outcome of one, unless a ticket documents it beside the sheet.
+        const string sheet = RelaisDraftRequest.FromSheet + " · Vérifiez la connexion à internet, puis relancez le client VPN.";
+        var advised = RelaisDraftRequest.Create(question, "", [(1, sheet, "")], [], "", live: true, incident: true, clarify: false, alternative: false, partial: true);
+        var beside = RelaisDraftRequest.Create(question, "", [(1, sheet, ""), (2, "Solution documentée · Correction de l’horloge du poste.", "")], [], "", live: true, incident: true, clarify: false,
+            alternative: false, partial: true);
+        Require(advised is { Advised: true, Mode: RelaisDraftMode.Answer } && advised.Prompt.Contains("Tâche : conseils généraux.") && !advised.Prompt.Contains("cas documenté")
+            && !beside.Advised && beside.Prompt.Contains("Tâche : répondre.") && beside.Prompt.Contains("Dans le cas documenté"), "une fiche générale n’est pas présentée comme une panne réparée");
         var other = RelaisDraftRequest.Create(question, "", [(1, "Solution documentée · Correction de l’horloge du poste.", "")], [], "", live: true, incident: true, clarify: false, alternative: true,
             partial: false, proposed: "Suppression du profil VPN.");
         Require(other is { Mode: RelaisDraftMode.Answer, Proposed: "Suppression du profil VPN." } && !other.Prompt.Contains("gestesDejaProposes") &&
