@@ -121,7 +121,9 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await page.getByRole('button',{name:'Ouvrir « Espace technique »'}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Importer le pack LLM…'}).count(),0);
     assert.equal(await page.locator('details.assistant-trace').count(),0);
-    const componentReport=page.locator('.assistant-msg.is-assistant').last().getByRole('region',{name:'Moteurs de cette réponse'});
+    const lastReply=page.locator('.assistant-msg.is-assistant').last();
+    await lastReply.locator('details').filter({has:page.locator('.assistant-components-used')}).locator('summary').first().click();
+    const componentReport=lastReply.getByRole('region',{name:'Moteurs de cette réponse'});
     assert.equal(await componentReport.isVisible(),true,'The user sees the components actually used for this reply.');
     assert.equal(await componentReport.locator('[data-component=opencode]').getAttribute('data-state'),'used');
     assert.equal(await componentReport.locator('[data-component=meaning]').getAttribute('data-state'),'fallback');
@@ -175,7 +177,7 @@ module.exports = async function checkProfiles(browser) {
     await field.fill('Demande fictive');await field.press('Enter');
     await chat.locator('.assistant-answer',{hasText:'Aucune solution vérifiée.'}).waitFor();
     assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,'tech');
-    assert.equal(await chat.locator('.assistant-model-link .assistant-component-state').innerText(),'Modèle fictif');
+    assert.equal(await chat.locator('.assistant-model-link .assistant-component-state').textContent(),'Modèle fictif');
     // Another page and back: the conversation is where it was.
     await navigation.locator('.nav-item[data-page=home]').click();
     await page.waitForFunction(()=>!document.querySelector('section.assistant'));
@@ -223,6 +225,7 @@ module.exports = async function checkProfiles(browser) {
     console.log(JSON.stringify({fixture:'navigation-180k',titles:volume.length, resumedPages:resumed,
       duplicates, navigation:stats(navigationMs), lookup:stats(readMs)}));
     // The model named in the header leads to its setting.
+    if(!await chat.locator('.assistant-model-link').isVisible())await chat.locator('.assistant-status-fold > summary').click();
     await chat.locator('.assistant-model-link').click();
     const pane=page.locator('[data-settings-pane=assistant]');
     await pane.waitFor();
