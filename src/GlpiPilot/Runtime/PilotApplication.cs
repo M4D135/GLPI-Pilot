@@ -309,12 +309,12 @@ public sealed partial class PilotApplication : IAsyncDisposable
             _localMappings.Set(data, mapping);
             if (locations is not null && IsLocalResult(locations.Source) && _localMappings.Get(locations.Source) is null) _localMappings.Set(locations.Source, mapping);
         }
-        // The kept copy of the source and its next collection are the same place. A file and an opened snapshot are others.
-        (bool File, bool Snapshot) Place() => (IsFileSource, IsHistorical && !IsCachedSource);
+        // The kept copy of the source and its next collection are the same place. A file and an opened snapshot are others, and so is the next one.
+        (bool File, object? Snapshot) Place() => (IsFileSource, IsHistorical && !IsCachedSource ? HistoricalDocument : null);
         var place = Place();
         Result = data; Locations = locations; HistoricalDocument = historical;
         _resultContext = nextContext;
-        if (place == Place()) RefreshRevision(); else Revision++;
+        if (place == Place() && (sameObservation || !IsFileSource)) RefreshRevision(); else Revision++;
         InvalidatePreparedActions();
         Publish("session.changed", SessionState());
     }

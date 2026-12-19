@@ -36,6 +36,9 @@ internal static class RelaisRevisionChecks
             Require(f.App.HoldsRelaisConversationFixture(chat), "Une nouvelle conversation s’ouvre sur la source revenue.");
             var data = SessionFixture.Data();
             f.App.LoadSessionFixture(data, new() { Data = data, Dashboard = SessionFixture.MappingA() });
+            var archived = f.App.AccessRevision;
+            f.App.LoadSessionFixture(data, new() { Data = data, Dashboard = SessionFixture.MappingA() });
+            Require(f.App.AccessRevision > archived, "Un deuxième relevé archivé n’est pas le premier.");
             f.App.LoadSessionFixture(SessionFixture.Data());
             Require(!f.App.HoldsRelaisConversationFixture(chat), "Un relevé archivé ouvert entre-temps ferme la conversation.");
             chat = f.App.KeepRelaisConversationFixture(TimeSpan.Zero);
