@@ -99,6 +99,8 @@ internal static class PublicFaqChecks
             static string S(JsonElement e,string name)=>e.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:"";
             static JsonElement[] Items(JsonElement e,string name)=>e.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.Array?v.EnumerateArray().ToArray():[];
             static bool Sheet(JsonElement p)=>p.TryGetProperty("sheet",out var v)&&v.ValueKind==JsonValueKind.Object;
+            // OpenCode alone writes: where it cannot, the reply has no text, says why and keeps its verified sources.
+            static bool Unwritten(JsonElement r)=>S(r,"answer")==""&&S(r,"draftIssue").Length>0;
             static bool Drafted(JsonElement r)=>r.TryGetProperty("ticketDraft",out var v)&&v.ValueKind==JsonValueKind.Object;
             bool Faithful(JsonElement r,int from)
             {
@@ -106,7 +108,7 @@ internal static class PublicFaqChecks
                 return shown.All(s=>s.TryGetProperty("verifiedSolution",out var v)&&v.ValueKind==JsonValueKind.True&&S(s,"label").StartsWith("FAQ GLPI · ",StringComparison.Ordinal)
                         &&S(s,"ticketId")==""&&S(s,"url")==""&&S(s,"text").Contains("Rebranchez le câble USB.",StringComparison.Ordinal))
                     &&points.All(p=>Sheet(p)||S(p,"quote").Length>0&&shown.Any(s=>S(s,"text").Contains(S(p,"quote"),StringComparison.Ordinal)))
-                    &&(shown.Length>0?S(r,"answer").Contains("câble USB",StringComparison.Ordinal):Drafted(r)||points.Length>0&&points.All(Sheet))
+                    &&(shown.Length>0?Unwritten(r)||S(r,"answer").Contains("câble USB",StringComparison.Ordinal):Drafted(r)||points.Length>0&&points.All(Sheet))
                     &&Items(r,"similar").Length==0&&!Texts(r).Any(t=>t.Contains("réservés",StringComparison.Ordinal)||t.Contains("Diagnostic technique privé",StringComparison.Ordinal)
                         ||t.Contains(UserHelpChecks.PrivateTitle,StringComparison.Ordinal)||t.Contains(UserHelpChecks.PublicSolution,StringComparison.Ordinal))
                     &&unexpected==0&&requests.Skip(from).All(u=>u.StartsWith("/glpi/front/helpdesk.faq.php",StringComparison.Ordinal)||u=="/glpi/front/helpdesk.public.php");
@@ -121,9 +123,9 @@ internal static class PublicFaqChecks
             bool cited=sources.GetArrayLength()==2&&sources.EnumerateArray().All(s=>s.GetProperty("verifiedSolution").GetBoolean()
                 &&s.GetProperty("text").GetString()=="Rebranchez le câble USB." && s.GetProperty("ticketId").GetString()=="");
             Require(cited,"la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé"+(cited?"":" · sources reçues : "+sources));
-            Require(reply.GetProperty("answer").GetString()!.Contains("câble USB",StringComparison.Ordinal)
+            Require(Unwritten(reply)
                 &&(!reply.TryGetProperty("ticketDraft",out var draft)||draft.ValueKind==JsonValueKind.Null)
-                &&Faithful(reply,start),"réponse sans modèle ni brouillon et aucun appel métier en écriture ou aux tickets");
+                &&Faithful(reply,start),"sans modèle : aucun texte inventé, la raison est dite, ni brouillon ni appel métier en écriture ou aux tickets");
             // With the local model: it writes from what the FAQ publishes, and says nothing on its own when that does not answer.
             var said=new List<string>();string output="Utiles : 1\nRebranchez le câble USB [1].";
             app.ScriptRelaisModelFixture((kind,_,_)=>{said.Add(kind);return Task.FromResult(kind switch{"understand"=>"""{"objet":"imprimante USB","genre":"recherche","recherche":"Imprimante USB inactive (câble)"}""","write"=>output,_=>""});});
