@@ -445,7 +445,9 @@ public sealed partial class TicketLibraryStore
                     throw new InvalidDataException("Version du schéma de bibliothèque non prise en charge. La base est conservée.");
             using (var tx = c.BeginTransaction())
             {
-                Execute(c, tx, SchemaSql); Execute(c, tx, CaptureSchemaSql); Execute(c, tx, SearchIndexSchemaSql); Execute(c, tx, HistorySchemaSql); Execute(c, tx, HistoryDetailsSchemaSql);
+                // On a cache of an earlier version, the index of states reads every form once. Closing the application does not wait for it.
+                Interruptible(c, ct, () => { Execute(c, tx, SchemaSql); return true; });
+                Execute(c, tx, CaptureSchemaSql); Execute(c, tx, SearchIndexSchemaSql); Execute(c, tx, HistorySchemaSql); Execute(c, tx, HistoryDetailsSchemaSql);
                 InitializeHistoryPassages(c, tx);
                 Execute(c, tx, RelaisObservationSchemaSql);
                 Execute(c, tx, RelaisGenerationSchemaSql);
