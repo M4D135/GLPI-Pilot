@@ -383,7 +383,9 @@ internal static class Stages
                 restarts++;
                 if (restarts <= 20 || restarts % 20 == 0) report.Line("RELANCE", new { restarts, phase = Text(state, "phase"), message = Text(state, "message") });
                 if (idle >= 60) { report.Check("Synchro : progression sans blocage", false, $"Aucune fiche ni passage nouveau en 5 minutes : {Text(state, "phase")} · {Text(state, "message")}"); break; }
-                state = await session.Call("library.history.resume", new { });
+                // What the person would see when « Reprendre » fails. The rest of the stage is still worth measuring.
+                try { state = await session.Call("library.history.resume", new { }); }
+                catch (SqliteException error) { report.Check("Synchro : la reprise demandée est enregistrée", false, error.Message); }
             }
         }
         Environment.SetEnvironmentVariable(Pace, null);

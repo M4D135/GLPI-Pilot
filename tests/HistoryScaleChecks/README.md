@@ -17,7 +17,7 @@ par OpenCode et le modèle local du pack public.
   C'est alors ce texte affiché que l'arbitre juge. `--cancel-first` arrête une première réponse avec le bouton de la page,
   `--save-between` enregistre un réglage au milieu d'une conversation, `--collect-on-opening` laisse la collecte d'ouverture se lancer.
 - `Resilience.cs` : étapes `resilience` (arrêt brutal, reprise, total variable, ticket restauré, page en panne, coupure du réseau,
-  mise à jour des seuls changements), `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI) et `horsligne`
+  mise à jour des seuls changements, autres écritures pendant la préparation d'un grand cache), `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI) et `horsligne`
   (demandes courantes et relances posées sans GLPI, sur l'index de la session en cours, jusqu'à celui des 180 000 tickets).
   Les contrôles lisent les requêtes reçues par le faux GLPI et les lignes du cache.
 - `Lots.cs` : étapes `lot`, `fusion`, `contenus` et `balayage`. Un lot est l'application complète sur 5 000 tickets du même corpus,

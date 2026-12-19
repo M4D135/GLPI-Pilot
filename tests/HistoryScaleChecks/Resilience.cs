@@ -147,8 +147,54 @@ internal static class Resilience
         await ReopenedAsync(portal, trace, options, report, closed);
         await ShiftedAsync(portal, trace, options, report);
         await BrokenPageAsync(options, report);
+        await CrowdedAsync(report);
         report.Line("PORTAIL_REPRISE", portal.Counters());
         Environment.SetEnvironmentVariable(Stages.Pace, null);
+    }
+
+    // A private pack brings up to 180,000 forms at once, and the list of what the search by meaning has to read is then rebuilt lot after lot.
+    // Meanwhile the synchronisation and the person go on writing: SQLite keeps no queue, and each of these writes gives up after ten seconds.
+    private static async Task CrowdedAsync(Report report)
+    {
+        const string Check = "Grand cache : pendant sa préparation, les autres écritures passent";
+        var folder = Directory.CreateDirectory(Path.Combine(AppPaths.TestDataRoot!, "Affluence")).FullName;
+        try
+        {
+            var path = Path.Combine(folder, "affluence.db");
+            File.Copy(Database.Find()!, path, true);
+            var store = new TicketLibraryStore(path);
+            var forms = await store.Run(c => TicketLibraryStore.Execute(c, null, """
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<120000), one AS MATERIALIZED (
+                    SELECT * FROM ticket_library_tickets WHERE details_current=1 AND detail_complete=1 ORDER BY length(document_json) LIMIT 1)
+                INSERT INTO ticket_library_tickets(ticket_key,installation,title,status_code,document_json,seed_json,content_hash,local_revision,
+                    central_revision,detail_complete,details_current,has_content)
+                SELECT one.ticket_key||'-'||n.i,one.installation,one.title,one.status_code,one.document_json,one.seed_json,one.content_hash,one.local_revision,
+                    one.central_revision,one.detail_complete,one.details_current,one.has_content FROM n,one
+                """), default);
+            var watch = Stopwatch.StartNew();
+            var refresh = store.RefreshVectorQueueAsync(default);
+            var waits = new List<double>();
+            var refused = 0;
+            while (!refresh.IsCompleted)
+            {
+                var one = Stopwatch.StartNew();
+                try
+                {
+                    await store.HistoryEnabledAsync("affluence", default, true);
+                    waits.Add(one.Elapsed.TotalSeconds);
+                }
+                catch (SqliteException) { refused++; }
+                await Task.Delay(100);
+            }
+            await refresh;
+            var seconds = watch.Elapsed.TotalSeconds;
+            waits.Sort();
+            report.Line("AFFLUENCE", new { fiches = forms, secondes = Math.Round(seconds, 1), ecritures = waits.Count, refusees = refused,
+                attenteMediane = Math.Round(waits.Count > 0 ? waits[waits.Count / 2] : 0, 2), attenteMax = Math.Round(waits.Count > 0 ? waits[waits.Count - 1] : 0, 2) });
+            if (seconds < 12) report.Skip(Check, $"La préparation de {forms} fiches n'a duré que {seconds:F0} s : trop peu pour en gêner une autre.");
+            else report.Check(Check, refused == 0 && waits.Count > 0 && waits[waits.Count - 1] < 5, $"{forms} fiches préparées en {seconds:F0} s, {waits.Count} écritures passées, {refused} refusées");
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
     }
 
     // A new process continues the inventory, then the application is closed in the middle of a lot of forms.
@@ -480,15 +526,15 @@ internal static class Resilience
         session.Portal.Offline = true;
         try
         {
-            var before = new List<Verdicts.Reply>(); var asked = new List<string>(); var conversation = ""; JsonElement thread = default;
+            var before = new List<Verdicts.Reply>(); var asked = new List<string>(); var conversation = ""; var opening = ""; JsonElement thread = default;
             foreach (var witness in keys.Select(key => Corpus.Witnesses.Concat(Corpus.Ordinary).First(item => item.Key == key)))
             {
                 var follow = witness.Key.EndsWith("-relance", StringComparison.Ordinal);
-                if (!follow) { before.Clear(); asked.Clear(); (conversation, thread) = ("hors-ligne-" + witness.Key, default); }
+                if (!follow) { before.Clear(); asked.Clear(); (conversation, thread, opening) = ("hors-ligne-" + witness.Key, default, witness.Question); }
                 // What the page sends with a question: the last two that were answered, and the exchange of the last answer.
                 var told = await AskOfflineAsync(session, trace, options, report, "hors-ligne-" + witness.Key, conversation, witness.Question, string.Join('\n', asked.TakeLast(2)), thread);
                 var judged = Verdicts.Read(witness, options.Total, told.Reply, [.. before]);
-                var excused = judged.Verdict != Verdicts.Compliant && forms is not null && Verdicts.Beyond(witness, options.Total, told.Reply, before, forms);
+                var excused = judged.Verdict != Verdicts.Compliant && forms is not null && Verdicts.Beyond(witness, options.Total, told.Reply, before, forms, opening);
                 before.Add(told.Reply);
                 if (told.Reply.Written)
                 {

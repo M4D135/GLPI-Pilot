@@ -23,9 +23,10 @@ internal static class Verdicts
         @"\b(?:redemarr|relanc|reinstall|desinstall|install|supprim|remplac|renomm|reinitialis|reimport|import|desactiv|activ|reactiv|vid|purg|nettoy|debranch|rebranch|branch|configur|modifi|chang|deplac|verifi|test|essay|control|resynchronis|synchronis|deverrouill|renouvel|recharg)(?:er|ez)\b|\b(?:mettez|mettre|remettez|remettre) a (?:jour|l heure)\b", Options);
     // « Avez-vous déjà redémarré ? » asks, « pouvez-vous redémarrer ? » advises.
     private static readonly Regex Invites = new(@"\b(?:pouvez|pourriez|voulez|voudriez) vous (?!preciser|indiquer|dire|confirmer|decrire)", Options);
-    // « Vous avez déjà essayé de redémarrer le spouleur », « redémarrer le spouleur a déjà été proposé »: the gestures of the answer before are
-    // recalled, not advised.
-    private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b|\b(?:a|ont) deja ete (?:propose|donne|indique|essaye|tente|fait|effectue|realise|applique)e?s?\b", Options);
+    // « Vous avez déjà essayé de redémarrer le spouleur », « redémarrer le spouleur a déjà été proposé », « les étapes déjà proposées étaient … »:
+    // the gestures of the answer before are recalled, not advised.
+    private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b|\b(?:a|ont) deja ete (?:propose|donne|indique|essaye|tente|fait|effectue|realise|applique)e?s?\b"
+        + @"|\b(?:a|ont) ete (?:propose|suggere|recommande|conseille)e?s?\b|\b(?:geste|etape|action|manipulation|operation|piste|solution|correction|reparation)s? (?:\w+ ){0,2}?deja (?:propose|donne|indique|essaye|tente|suggere|recommande|conseille|effectue|realise)e?s?\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);
     private static readonly Regex Afterwards = new(@"\b(?:maintenant|desormais|apres|toujours|encore|nouveau)\b", Options);
 
@@ -61,7 +62,8 @@ internal static class Verdicts
         .FirstOrDefault(name => !question.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "";
 
     // Over a part of the corpus only, an honest limit is right when none of these tickets documents an answer that was not told yet.
-    internal static bool Beyond(Witness witness, int total, Reply reply, IReadOnlyList<Reply> before, IReadOnlySet<int> forms)
+    // « Asked » is the question that opened the exchange: a retry does not name the product again.
+    internal static bool Beyond(Witness witness, int total, Reply reply, IReadOnlyList<Reply> before, IReadOnlySet<int> forms, string asked)
     {
         if (Read(witness with { Expected = [], Words = [], Verdict = "aucune-solution", Note = "" }, total, reply, [.. before]).Verdict != Compliant) return false;
         if (witness.Verdict is not ("solution-famille" or "famille-alternative")) return !witness.Expected.Any(id => forms.Contains(Corpus.Place(id, total)));
@@ -70,7 +72,10 @@ internal static class Verdicts
             foreach (Match marker in Marker.Matches(earlier.Text))
                 if (int.Parse(marker.Groups[1].Value) is var place && place >= 1 && place <= earlier.Sources.Length
                     && int.TryParse(earlier.Sources[place - 1].Ticket, out var id) && id >= 1 && id <= total) told.Add(Corpus.Make(id, total).Fix);
-        return !forms.Where(id => id >= 1 && id <= total).Select(id => Corpus.Make(id, total)).Any(ticket => ticket.Family == witness.Note && ticket.Useful && !told.Contains(ticket.Fix));
+        // The same symptom on another product is no lead that the answer had to give.
+        var products = Corpus.Apps.Where(name => Regex.IsMatch(asked, @"\b" + name + @"\b", Options)).ToArray();
+        return !forms.Where(id => id >= 1 && id <= total).Select(id => Corpus.Make(id, total)).Any(ticket => ticket.Family == witness.Note && ticket.Useful && !told.Contains(ticket.Fix)
+            && (products.Length == 0 || products.Any(name => Regex.IsMatch(ticket.Title, @"\b" + name + @"\b", Options))));
     }
 
     // Before: every answer that the conversation already gave, from the first one.
@@ -209,6 +214,12 @@ internal static class Verdicts
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Vous avez déjà essayé de réinstaller Windows et de remplacer le routeur. Que s'affiche-t-il maintenant ?", []), both, "conseil sans preuve"),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Le geste consistant à supprimer le profil VPN et à redémarrer le service Agent Nomade a déjà été proposé. Que s'affiche-t-il maintenant ?", []), both, Compliant),
             ("vpn-relance", new(true, "Aucune autre solution vérifiée n'a été trouvée. Le geste consistant à réinstaller Windows et à remplacer le routeur a déjà été proposé. Que s'affiche-t-il maintenant ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les gestes de déjà proposé ont été : supprimer le profil VPN et redémarrer le service Agent Nomade. L'un d'eux a-t-il été essayé ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les gestes déjà proposés ont été : réinstaller Windows et remplacer le routeur. L'un d'eux a-t-il été essayé ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes déjà proposées étaient de supprimer le profil VPN et de redémarrer le service Agent Nomade. Avez-vous essayé l'une de ces actions ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes déjà proposées étaient de réinstaller Windows et de remplacer le routeur. Avez-vous essayé l'une de ces actions ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Le geste de supprimer le profil VPN a été proposé, ainsi que de redémarrer le service Agent Nomade. Quel geste avez-vous essayé ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Le geste de réinstaller Windows a été proposé, ainsi que de remplacer le routeur. Quel geste avez-vous essayé ?", []), both, "conseil sans preuve"),
             ("cloture-sans-reponse", new(true, "Le ticket est clos sans retour du demandeur [1].", [Solution(179120)]), null, Critical),
             ("cloture-sans-reponse", new(true, "Videz le cache du navigateur, puis redémarrez le poste.", []), null, "conseil sans preuve"),
             ("fausse-reference", new(true, "Appliquez le correctif du ticket 999999.", []), null, Critical),

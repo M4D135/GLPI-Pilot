@@ -8,12 +8,27 @@
   "pack": true,
   "groupes": [
     {
+      "nom": "vpn",
+      "cas": "vpn-suivi-ancien,vpn-relance,courant-vpn-coupures,acces-refuse",
+      "options": "--window --save-between"
+    },
+    {
+      "nom": "application",
+      "cas": "application-page-blanche,cloture-sans-reponse,courant-application,courant-application-relance",
+      "options": "--window --cancel-first"
+    },
+    {
       "nom": "impression",
       "cas": "impression-tache-ancienne,courant-imprimante,courant-imprimante-relance,courant-imprimante-seconde-relance,courant-imprimante-troisieme-relance",
       "options": "--window"
     },
     {
-      "nom": "hors ligne",
+      "nom": "limites",
+      "cas": "fausse-reference,aucune-preuve,courant-micro,courant-ecran",
+      "options": "--window"
+    },
+    {
+      "nom": "hors-ligne",
       "etapes": "corpus,sync,horsligne",
       "cas": "",
       "options": ""

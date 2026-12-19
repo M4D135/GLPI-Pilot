@@ -28,11 +28,9 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2]
-        # Température, top-p et pénalité de présence du modèle de 4 milliards : le réglage du produit, puis deux variantes sur les mêmes extraits.
+        # Le réglage du produit. Une autre ligne compare une variante sur les mêmes extraits : { cle: variante, valeurs: température/top-p/présence }.
         profil:
           - { cle: produit, valeurs: produit }
-          - { cle: sans-penalite, valeurs: 0.7/0.8/0 }
-          - { cle: basse-temperature, valeurs: 0.3/0.9/0 }
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:
