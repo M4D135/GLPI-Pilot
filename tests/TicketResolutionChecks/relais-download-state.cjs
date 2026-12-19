@@ -147,11 +147,9 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   const rankCard = rankPanel.cards.find(node => node.dataset.setting === 'assistant-ranking');
   const rankNodes = () => nodes(rankCard);
   const rankButton = label => rankNodes().find(node => node.tag === 'button' && node['aria-label'] === label);
-  const rerank = rankNodes().find(node => node.tag === 'input' && node.type === 'checkbox');
-  assert.equal(rerank.checked, false, 'Conversation ranking must remain off on a new profile.');
-  assert.ok(rankCard.textContent.includes('Le gain de qualité n’est pas encore mesuré'));
-  rerank.checked = true; rerank.listeners.get('change')();
-  assert.equal(preferences.namespace.readPreference('rerank'), 'on', 'The checkbox must persist like the other assistant settings.');
+  // Since 5.9.8 the ranker is asked at every question: its card offers no switch.
+  assert.ok(!rankNodes().some(node => node.tag === 'input' && node.type === 'checkbox'), 'Conversation ranking has no switch: it is asked at every question.');
+  assert.ok(rankCard.textContent.includes('Le reclassement est demandé à chaque question.'));
   await rankButton('Télécharger Reclasseur (0,6 Go)').action();
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify({ op: 'relais.agent.install', args: { modelId: state.ranking.id } }),
     'Ranker installation must not chain BGE or select a chat model.');
