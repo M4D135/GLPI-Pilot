@@ -221,7 +221,8 @@ public sealed partial class PilotApplication
             var specific = (_codes.Count == 0 || codes > 0) && (_products.Count == 0 || products > 0) &&
                 (codes + products + details > 0 || _details.Count == 0 && devices > 0);
             var complete = specific && _fit.MatchesDiagnostic(text) && (_details.Count == 0 || details > 0 || Diagnostic.Length > 0)
-                && (_devices.Count == 0 || devices > 0 || codes + products > 0);
+                // « Kyocera : bourrage papier » names the device by its make: two distinctive words stand for the generic « imprimante ».
+                && (_devices.Count == 0 || devices > 0 || codes + products > 0 || details >= 2);
             return new(codes, products, details, devices, specific, complete);
         }
     }

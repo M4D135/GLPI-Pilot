@@ -104,10 +104,10 @@ internal static class SupportFallbackChecks
             }
             // Since 5.8, a question asked without a ready model is answered by quoting verified tickets
             // (AnswerRelaisTicketQuotesAsync). Since 5.9.20 a title ends the search only when it names a failure in general words:
-            // « bourrage papier » is one, so the search stops on the word that finds the ticket.
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "the distinctive title terms find the closed ticket within two searches");
-            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 2, "the failure named in the title stops the search before the remaining words");
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "without a sheet, only the matching ticket title is shown", sheets: false);
+            // « bourrage papier » is one, and the make stands for the word « imprimante », absent from this title: one search is enough.
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 1, "the first distinctive title term finds the closed ticket and ends the search");
+            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 1, "the failure named in the title stops the search before the remaining words");
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 1, "without a sheet, only the matching ticket title is shown", sheets: false);
             // A title visible in the list can change before the detail is read.
             renamed = true;
             var changed = await Call("relais.agent.ask", new { question = "Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });
