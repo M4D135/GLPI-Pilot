@@ -980,9 +980,9 @@ internal static class RelaisDraftReviewChecks
             && RelaisDraftReview.Proposes("Dans le cas documenté, passer le portail en mode compatibilité permet de l’afficher (A).")
             && !RelaisDraftReview.Proposes("Contactez le service informatique (A)."), "ce que la réponse a proposé, même avec un verbe sans famille");
         // « Vérifiez… Vérifiez… » without end is stopped while it is written. A long answer that keeps telling what the extracts hold is not.
-        const string told = "Supprimez le profil VPN « Accès-Nomade », puis redémarrez le service Agent Nomade (A).\n";
-        var round = told + string.Concat(Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? "Vérifiez que l’imprimante du couloir est bien branchée au réseau.\n" : "Vérifiez que le copieur du hall est bien allumé.\n"));
-        Require(RelaisDraftReview.Astray(round, Vpn) && !RelaisDraftReview.Astray(told, Vpn) && !RelaisDraftReview.Astray(round[..400], Vpn) && RelaisDraftReview.Review(round, Vpn, strict: true).Text == told.Trim(),
+        const string begun = "Supprimez le profil VPN « Accès-Nomade », puis redémarrez le service Agent Nomade (A).\n";
+        var round = begun + string.Concat(Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? "Vérifiez que l’imprimante du couloir est bien branchée au réseau.\n" : "Vérifiez que le copieur du hall est bien allumé.\n"));
+        Require(RelaisDraftReview.Astray(round, Vpn) && !RelaisDraftReview.Astray(begun, Vpn) && !RelaisDraftReview.Astray(round[..400], Vpn) && RelaisDraftReview.Review(round, Vpn, strict: true).Text == begun.Trim(),
             "un brouillon qui tourne en rond");
         foreach (var (written, whole) in new[] { ("Une phrase. Puis re", "Une phrase."), ("Une phrase.\n3. Vér", "Une phrase."), ("Installez la version 10. Puis", "Installez la version 10."), ("Rien de fini", ""),
             ("Supprimez le profil (A). Ensuite", "Supprimez le profil (A)."), ("Tout est dit. (A) Et", "Tout est dit. (A)") })
