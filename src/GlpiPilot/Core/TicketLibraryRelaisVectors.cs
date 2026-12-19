@@ -29,7 +29,8 @@ public sealed partial class TicketLibraryStore
     {
         using var command = Command(c, null, """
             WITH solved AS MATERIALIZED (
-              SELECT t.ticket_key,t.installation,t.content_hash,t.rowid AS position,MAX(COALESCE(json_extract(c.citation_json,'$.isPublicSolution'),0)) AS published
+              SELECT t.ticket_key,t.installation,t.content_hash,t.rowid AS position,
+                 MAX(CASE WHEN json_extract(c.citation_json,'$.isSolution')=1 THEN COALESCE(json_extract(c.citation_json,'$.isPublicSolution'),0) ELSE 0 END) AS published
               FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
               WHERE t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                 AND (json_extract(c.citation_json,'$.isSolution')=1 OR json_extract(c.citation_json,'$.resolutionOrigin') IN ('Suivi','Tâche'))
