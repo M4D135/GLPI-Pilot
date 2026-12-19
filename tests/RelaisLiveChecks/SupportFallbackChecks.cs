@@ -101,11 +101,11 @@ internal static class SupportFallbackChecks
                 Console.WriteLine("PASS Support fallback · " + label);
             }
             // Since 5.8, a question asked without a ready model is answered by quoting verified tickets
-            // (AnswerRelaisTicketQuotesAsync): its title search always tries the two most distinctive words,
-            // then stops as soon as it holds a ticket.
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "the two most distinctive title terms find the closed ticket");
-            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 2, "a second short title search after an empty first one, never a third");
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "without a sheet, only the matching ticket title is shown", sheets: false);
+            // (AnswerRelaisTicketQuotesAsync). Since 5.9.20 a title ends the search only when it names a failure in general words:
+            // « bourrage papier » does not, so the four words of the bound (RelaisTitleSearches) are tried, each one alone.
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 4, "the distinctive title terms find the closed ticket within four searches");
+            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 4, "short title searches go on after an empty first one, never a fifth");
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 4, "without a sheet, only the matching ticket title is shown", sheets: false);
             // A title visible in the list can change before the detail is read.
             renamed = true;
             var changed = await Call("relais.agent.ask", new { question = "Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });

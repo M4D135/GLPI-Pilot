@@ -19,6 +19,9 @@ internal static class AgentJourney
             },settings,browser);
             async Task<JsonElement> Call(string name,object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(input)),PilotApplication.Json);
             static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
+            // Since 5.9.9 OpenCode alone writes: without it the reply has no text and says why.
+            static bool Unwritten(JsonElement reply) => reply.GetProperty("answer").GetString() == ""
+                && reply.TryGetProperty("draftIssue",out var issue) && issue.ValueKind == JsonValueKind.String && issue.GetString()!.Length > 0;
             var status = await Call("relais.agent.status",new {});
             Ensure(status.GetProperty("available").GetBoolean(), "Live assistant must work before collecting tickets.");
             // The real model is the one whose weights the qualification placed in the pack: the mini of the catalogue unless it names another.
@@ -41,9 +44,8 @@ internal static class AgentJourney
             }
             else
             {
-                Ensure(RelaisMessage.Replies("greeting","live").Contains(hello.GetProperty("answer").GetString()),
-                    "Without a model, « salut » must get the reply of the application: " + hello.GetRawText());
-                Console.WriteLine("PASS « salut » sans modèle : réponse prévue par l’application, sans ticket ni requête GLPI");
+                Ensure(Unwritten(hello),"Without a model, « salut » must say why nothing is written: " + hello.GetRawText());
+                Console.WriteLine("PASS « salut » sans modèle : aucun texte inventé, la raison est dite, sans ticket ni requête GLPI");
             }
             // Courtesy around a request is removed before the search: the ticket is read as asked.
             steps.Clear();
@@ -168,12 +170,12 @@ internal static class AgentJourney
             var quiet = calls.Count;
             var hi = await Call("relais.agent.ask",new {audience="user",question="bonjour",reasoning="fast",modelId});
             Ensure(hi.GetProperty("talk").GetString() == RelaisMessage.Greeting && hi.GetProperty("sources").GetArrayLength() == 0
-                && RelaisMessage.Replies("greeting","user").Contains(hi.GetProperty("answer").GetString()),"An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
+                && (useModel ? RelaisMessage.Replies("greeting","user").Contains(hi.GetProperty("answer").GetString()) : Unwritten(hi)),"An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
             if (!useModel)
             {
                 var explained = await Call("relais.agent.ask",new {audience="user",question="Explique-moi la réponse",conversationId=miss.GetProperty("conversationId").GetString()});
                 Ensure(explained.GetProperty("talk").GetString() == RelaisMessage.Explain
-                    && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user"),"An end user's question about the answer: " + explained.GetRawText());
+                    && Unwritten(explained),"An end user's question about the answer: " + explained.GetRawText());
             }
             Ensure(calls.Count == quiet,"A conversation turn of an end user read GLPI.");
             Console.WriteLine("PASS Profil Utilisateur : politesse et question sur la réponse sans GLPI");

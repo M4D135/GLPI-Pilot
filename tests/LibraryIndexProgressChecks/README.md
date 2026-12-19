@@ -8,4 +8,4 @@ Cette suite ne dépend pas de Playwright et ne lance aucun navigateur. Une horlo
 
 La politique de sélection vérifie l’origine et le chemin exacts de l’installation, le GET documentaire natif, les actions de lecture de `ajax/search.php`, l’itemtype `Ticket` et le champ en cours de préparation : Statut `12` ou identifiant natif observé. Les autres profils de requêtes, le polling, les actions de préférences, les paramètres ambigus et les installations voisines sont exclus.
 
-Résumé attendu : `9/9 contrôles purs de progression de l’index réussis.` Les événements Playwright, les pages GLPI et les délais réels de réponse sont exercés séparément par `TicketLibraryAcquisitionChecks`, sur Windows CI uniquement.
+Résumé attendu : `11/11 contrôles purs de progression de l’index réussis.` Les événements Playwright, les pages GLPI et les délais réels de réponse sont exercés séparément par `TicketLibraryAcquisitionChecks`, sur Windows CI uniquement.

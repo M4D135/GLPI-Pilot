@@ -10,6 +10,9 @@ internal static class AgentHarnessJourney
     private static readonly List<string> Failures = new();
     private static int Reported;
 
+    // Since 5.9, « Quels tickets parlent de… » is answered by the search of incidents: a title and a status are still the agent's.
+    private const string Listed = "Recherche les tickets clos dont le titre contient Imprimante.";
+
     internal static async Task RunAsync(Microsoft.Playwright.IBrowserContext context,string source,AppSettings settings,List<string> calls)
     {
         var root = Path.Combine(Path.GetTempPath(),"GLPI-Pilot-Checks-Harness-" + Guid.NewGuid().ToString("N"));
@@ -66,7 +69,7 @@ internal static class AgentHarnessJourney
             // A list of tickets asked of GLPI: the model reads no message, the agent answers.
             steps.Clear(); prompts.Clear(); texts.Clear(); var before = calls.Count;
             var result = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask",JsonSerializer.SerializeToElement(new {
-                question = "Quels tickets clos parlent de l’imprimante ?", reasoning, modelId = RelaisModelCatalog.ExpertId, requestId = reasoning })),PilotApplication.Json);
+                question = Listed, reasoning, modelId = RelaisModelCatalog.ExpertId, requestId = reasoning })),PilotApplication.Json);
             Ensure(texts.Count == 0,"A list of tickets must be left to the agent: " + string.Join(",",texts.Select(t => t.Kind)));
             return (result,calls.Skip(before).Select(Request).ToArray());
         }
@@ -153,7 +156,7 @@ internal static class AgentHarnessJourney
         var searched = calls.Skip(counted).Select(Request).ToArray();
         // The model rewords the ticket: its sentence is refused, and the verified passage of the ticket read is shown.
         Ensure(Field(about,"mode") == "written" && Field(about,"answer") == verified && Cites(about,"1"),"The follow-up must show the ticket read: " + about.GetRawText());
-        Ensure(Text(0).StartsWith("Fil :\nSujet : Quels tickets clos parlent de l’imprimante ?\nQuestion : Quels tickets clos parlent de l’imprimante ?\nRéponse : ",StringComparison.Ordinal)
+        Ensure(Text(0).StartsWith("Fil :\nSujet : " + Listed + "\nQuestion : " + Listed + "\nRéponse : ",StringComparison.Ordinal)
             && Text(0).Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
             && Text(1).StartsWith("Cas résolus",StringComparison.Ordinal) && Text(1).Contains("[1] Ticket #1",StringComparison.Ordinal) && Text(1).Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
             && Text(1).EndsWith("Message : C’est quoi un diagnostic vérifié ?\n(Le message précise la situation ou demande un détail.)",StringComparison.Ordinal)
