@@ -477,31 +477,40 @@ internal static class Stages
             foreach (var id in touched) portal.Touch(id, $"Redémarrage du service Quartzil{id} sur le poste. La connexion est rétablie, confirmé par l'utilisateur.");
             var added = portal.Append("Borne Obsidia1 : écran figé", "La borne Obsidia1 du hall reste figée sur l'accueil.");
             int[] expectedIds = [.. touched, added];
-            var known = Database.Passages(0, touched).Select(part => (part.Ticket, part.Hash)).ToHashSet();
+            var held = Database.Passages(touched);
+            var known = held.Select(part => (part.Ticket, part.Hash)).ToHashSet();
             opened.Clear();
             watch.Restart();
             await session.Call("library.history.resume", new { });
-            (int Ticket, string Hash, bool Ready)[] made = [], computed = [];
+            (int Ticket, string Hash, bool Ready, long Row)[] current = [], computed = [];
             do
             {
                 await Task.Delay(2000);
                 state = await session.Call("library.history.get", new { });
                 if (!Complete(state, refusals)) continue;
-                made = Database.Passages(after.Last, []);
-                computed = [.. made.Where(part => !known.Contains((part.Ticket, part.Hash)))];
+                current = Database.Passages(expectedIds);
+                computed = [.. current.Where(part => !known.Contains((part.Ticket, part.Hash)))];
             }
-            while (watch.Elapsed < TimeSpan.FromMinutes(20) && !(made.All(part => part.Ready) && expectedIds.All(id => computed.Any(part => part.Ticket == id))));
+            while (watch.Elapsed < TimeSpan.FromMinutes(20) && !(current.All(part => part.Ready) && expectedIds.All(id => computed.Any(part => part.Ticket == id))));
             var updated = watch.Elapsed.TotalSeconds;
             await session.Call("library.history.pause", new { });
+            // What the rest of the index holds, and in which rows, must not have moved. Read once everything is paused.
+            var total = Database.Parts();
+            current = Database.Passages(expectedIds);
+            static (long Count, long Rows) Besides((long Count, long Last, long Rows) all, (int Ticket, string Hash, bool Ready, long Row)[] own) =>
+                (all.Count - own.LongCount(part => part.Ready), all.Rows - own.Where(part => part.Ready).Sum(part => part.Row));
+            var others = Besides(after, held);
+            var others2 = Besides(total, current);
             var read = opened.Distinct().Order().ToArray();
             vectors = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, new[] { RelaisVectors.Cut($"Le service Quartzil{touched[^1]} ne répond plus, comment le relancer ?") }, default);
             (items, compared) = await session.App.ScaleLibrary.SearchHistoryPassagesAsync(ObjectIdentity.Installation(Portal.List), scope, vectors![0], 40, default);
             rank = items.Select((hit, position) => (hit, position)).Where(pair => pair.hit.Id == touched[^1].ToString()).Select(pair => pair.position + 1).DefaultIfEmpty(0).First();
-            report.Line("MISE_A_JOUR_ECHELLE", new { secondes = Math.Round(updated, 1), modifies = touched, ajoute = added, fichesOuvertes = read, passagesCalcules = computed.Length, passages = Database.Parts().Count, rangAjout = rank,
+            report.Line("MISE_A_JOUR_ECHELLE", new { secondes = Math.Round(updated, 1), modifies = touched, ajoute = added, fichesOuvertes = read, passagesCalcules = computed.Length, passages = total.Count, autresPassages = others2.Count, rangAjout = rank,
                 passagesCompares = compared, memoire = Report.Memory() });
             report.Check("Mise à jour de l'index complet : seules les fiches modifiées ou créées sont ouvertes", read.SequenceEqual(expectedIds.Order()), $"ouvertes : {string.Join(", ", read.Take(12))} ; attendues : {string.Join(", ", expectedIds)}");
-            report.Check("Mise à jour de l'index complet : seuls leurs passages nouveaux sont vectorisés", computed.Length > 0 && made.All(part => part.Ready && expectedIds.Contains(part.Ticket)),
-                $"{computed.Length} passages calculés, {made.Length} écrits, en {updated:F0} s");
+            report.Check("Mise à jour de l'index complet : seuls leurs passages nouveaux sont vectorisés",
+                current.All(part => part.Ready) && expectedIds.All(id => computed.Any(part => part.Ticket == id)) && others2 == others,
+                $"{computed.Length} passages calculés sur les {current.Length} de ces trois tickets, en {updated:F0} s ; {others2.Count} passages d'autres tickets, {others.Count} avant, mêmes lignes : {others2.Rows == others.Rows}");
             report.Check("Mise à jour de l'index complet : la recherche par le sens retrouve le suivi ajouté", rank is > 0 and <= 3, $"ticket {touched[^1]} au rang {rank}, {compared} passages comparés");
         }
         finally { portal.Observed = previous; Environment.SetEnvironmentVariable(Pace, null); }
@@ -698,19 +707,18 @@ internal static class Database
         return reader.Read() ? (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)) : default;
     }
 
-    // The passages written after a given row, and those of a few tickets: what an incremental update did to a full index.
-    internal static (int Ticket, string Hash, bool Ready)[] Passages(long after, int[] tickets)
+    // The passages of a few tickets and their rows: what an incremental update did to a full index.
+    internal static (int Ticket, string Hash, bool Ready, long Row)[] Passages(int[] tickets)
     {
         if (Find() is not { } path) return [];
         using var connection = Open(path);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT t.ticket_id,p.hash,p.vector IS NOT NULL FROM history_bge_parts p JOIN history_bge_tickets t ON t.run=p.run AND t.ticket_key=p.ticket_key WHERE "
-            + (tickets.Length == 0 ? "p.rowid>$after" : $"t.ticket_id IN ({string.Join(',', tickets.Select(id => $"'{id}'"))})");
-        command.Parameters.AddWithValue("$after", after);
+        command.CommandText = "SELECT t.ticket_id,p.hash,p.vector IS NOT NULL,p.rowid FROM history_bge_tickets t CROSS JOIN history_bge_parts p ON p.run=t.run AND p.ticket_key=t.ticket_key"
+            + $" WHERE t.ticket_id IN ({string.Join(',', tickets.Select(id => $"'{id}'"))})";
         using var reader = command.ExecuteReader();
-        var parts = new List<(int, string, bool)>();
+        var parts = new List<(int, string, bool, long)>();
         while (reader.Read())
-            if (int.TryParse(reader.GetString(0), out var ticket)) parts.Add((ticket, reader.GetString(1), reader.GetBoolean(2)));
+            if (int.TryParse(reader.GetString(0), out var ticket)) parts.Add((ticket, reader.GetString(1), reader.GetBoolean(2), reader.GetInt64(3)));
         return [.. parts];
     }
 
