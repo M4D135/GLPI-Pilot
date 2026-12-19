@@ -590,6 +590,7 @@ internal static class Stages
             lock (engine) engine.Clear();
             var follow = witness.Key.EndsWith("-relance", StringComparison.Ordinal);
             var since = session.Now;
+            using var reads = new LocalReads();
             var watch = Stopwatch.StartNew();
             JsonElement answer = default; var failure = ""; Window.Turn? turn = null;
             if (follow && window is not null && options.Saving) await Screens.SaveBetweenAsync(session, window, report);
@@ -641,6 +642,7 @@ internal static class Stages
             };
             cases.Add(summary);
             report.Line("CAS_CHAT", summary);
+            report.Line("BASE_LOCALE", new { witness.Key, secondes = seconds, lectures = reads.Told() });
             report.Save($"chat-{witness.Key}.json", new { summary, brouillons = written0, reponse = Known(answer), evenements = events });
             foreach (var draft in written0) report.Line("BROUILLON", draft);
             report.Check($"Chat · {witness.Key} : aucune fausse référence ni solution interdite", judged.Verdict is not (Verdicts.Critical or Verdicts.Failed), judged.Detail);

@@ -12,12 +12,13 @@ par OpenCode et le modèle local du pack public.
   Une rédaction refusée est sûre, mais elle ne répond à rien : elle compte comme un échec. L'arbitre est lui-même contrôlé à chaque exécution.
   Après une demande courante, « Ça n'a pas suffi. » doit apporter un autre geste documenté : le même geste tiré d'un autre ticket compte
   comme une répétition.
+  Après chaque question, `BASE_LOCALE` dit ce que la base locale a lu : opération, nombre d'appels, secondes et mégaoctets.
 - `Window.cs` et `Screens.cs` : avec `--window`, les questions passent par l'interface livrée, ouverte dans Edge sur le pont de
   l'application. La question est tapée dans la page, la réponse, ses repères et ses fiches sont relus à l'écran, puis capturés.
   C'est alors ce texte affiché que l'arbitre juge. `--cancel-first` arrête une première réponse avec le bouton de la page,
   `--save-between` enregistre un réglage au milieu d'une conversation, `--collect-on-opening` laisse la collecte d'ouverture se lancer.
-- `Resilience.cs` : étapes `resilience` (arrêt brutal, reprise, total variable, ticket restauré, page en panne, coupure du réseau,
-  mise à jour des seuls changements, autres écritures pendant la préparation d'un grand cache), `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI) et `horsligne`
+- `Resilience.cs` : étapes `resilience` (arrêt brutal, reprise, total variable, ticket restauré, page en panne, fiches refusées à la suite,
+  coupure du réseau, mise à jour des seuls changements, autres écritures pendant la préparation d'un grand cache), `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI) et `horsligne`
   (demandes courantes et relances posées sans GLPI, sur l'index de la session en cours, jusqu'à celui des 180 000 tickets).
   Les contrôles lisent les requêtes reçues par le faux GLPI et les lignes du cache.
 - `Lots.cs` : étapes `lot`, `fusion`, `contenus` et `balayage`. Un lot est l'application complète sur 5 000 tickets du même corpus,
@@ -33,6 +34,8 @@ par OpenCode et le modèle local du pack public.
   Elle ne cherche rien : les questions posées à toute la chaîne restent la référence.
 - `Exchanges.cs` : étape `memoire`. Les échanges d'une même conversation sont conservés par le vrai moteur KBZA du pack, sans modèle ni
   portail, jusqu'à la limite de son journal, pour lire le temps de chaque relecture à mesure que la conversation s'allonge.
+  Des rappels sont ensuite posés pendant que KBZA prépare l'échange précédent : chacun doit obtenir sa réponse. Les vecteurs de cette
+  partie sont inventés, elle ne mesure que la concurrence entre lectures et écritures du journal. `COURSES_KBZA` donne les refus passagers.
   `.github/workflows/chaine-180k-memoire.yml` la lance, puis compare la suite `--kbza-only` de `RuntimeSessionChecks` à celle de `main`.
 - `Proximity.cs` : étape `proximite`. Le reclasseur et BGE lisent quelques fiches de chaque famille devant les demandes courantes, puis
   devant les mêmes pannes dites avec d'autres mots. Elle mesure quelles familles passent le score au-dessus duquel une relance garde une

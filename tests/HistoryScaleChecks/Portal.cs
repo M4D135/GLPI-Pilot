@@ -39,6 +39,8 @@ internal sealed class Portal
     internal Action<string, int>? Observed { get; set; }
     // A server failure that lasts until the scenario ends it.
     internal Func<Uri, bool>? Broken { get; set; }
+    // Forms that GLPI lists and refuses to open, on top of the ones of the corpus.
+    internal Func<int, bool>? Closed { get; set; }
     // Time a real server takes to build one page of 1,000 rows.
     internal int ListDelayMs { get; set; }
     internal object Counters() => new
@@ -162,7 +164,7 @@ internal sealed class Portal
         {
             var query = HttpUtility.ParseQueryString(uri.Query);
             var ticket = int.TryParse(query["id"], NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? Get(id) : null;
-            if (ticket is null || ticket.Denied)
+            if (ticket is null || ticket.Denied || Closed?.Invoke(id) == true)
             {
                 Interlocked.Increment(ref Refused);
                 Observed?.Invoke("refus", id);

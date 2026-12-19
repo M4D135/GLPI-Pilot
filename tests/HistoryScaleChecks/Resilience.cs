@@ -147,6 +147,7 @@ internal static class Resilience
         await ReopenedAsync(portal, trace, options, report, closed);
         await ShiftedAsync(portal, trace, options, report);
         await BrokenPageAsync(options, report);
+        await RefusedInRowAsync(options, report);
         await CrowdedAsync(report);
         report.Line("PORTAIL_REPRISE", portal.Counters());
         Environment.SetEnvironmentVariable(Stages.Pace, null);
@@ -405,6 +406,29 @@ internal static class Resilience
         finally { Environment.SetEnvironmentVariable(Root, previous); }
     }
 
+    // After a private pack only the forms that its author could not open are left to read: GLPI refuses them one after the other.
+    private static async Task RefusedInRowAsync(Options options, Report report)
+    {
+        var previous = Environment.GetEnvironmentVariable(Root);
+        var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-Refus");
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable(Root, root);
+        try
+        {
+            var portal = new Portal(Total, options.Log) { Closed = id => id % 5 != 0 };
+            var trace = new Trace(portal);
+            await using var session = await Session.OpenAsync(portal, options, report);
+            var watch = Stopwatch.StartNew();
+            await session.Call("library.history.resume", new { });
+            await UntilAsync(session, _ => trace.Since(0, "refus").Length >= 40 && trace.Since(0, "fiche").Length >= 8, 120);
+            int refused = trace.Since(0, "refus").Length, forms = trace.Since(0, "fiche").Length;
+            report.Line("REFUS_A_LA_SUITE", new { secondes = Math.Round(watch.Elapsed.TotalSeconds, 1), refus = refused, fichesOuvertes = forms });
+            report.Check("Fiches refusées à la suite : les fiches autorisées n'attendent pas derrière elles", refused >= 40 && forms >= 8,
+                $"{refused} refus et {forms} fiches ouvertes en {watch.Elapsed.TotalSeconds:F0} s");
+        }
+        finally { Environment.SetEnvironmentVariable(Root, previous); }
+    }
+
     private static Dictionary<(int Ticket, string Hash), (long Row, bool Ready, bool Solution)> Parts()
     {
         var parts = new Dictionary<(int, string), (long, bool, bool)>();
@@ -557,6 +581,8 @@ internal static class Resilience
         var drafts = new List<object>();
         RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { refus = issue, consigne = prompt, texte = text }); };
         var quiet = trace.Mark();
+        var since = session.Now;
+        using var reads = new LocalReads();
         var watch = Stopwatch.StartNew();
         JsonElement answer = default; var failure = "";
         using (var ceiling = new CancellationTokenSource(TimeSpan.FromMinutes(options.AskMinutes)))
@@ -578,7 +604,8 @@ internal static class Resilience
         string[] cited = [.. Regex.Matches(message, @"\[(\d{1,2})\]").Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct()
             .Where(number => number >= 1 && number <= reply.Sources.Length).Select(number => reply.Sources[number - 1].Ticket)];
         object[] written; lock (drafts) written = [.. drafts];
-        report.Save($"chat-{key}.json", new { question = asked, brouillons = written, reponse = answer.ValueKind == JsonValueKind.Undefined ? (object?)null : answer, erreur = failure });
+        report.Save($"chat-{key}.json", new { question = asked, brouillons = written, reponse = answer.ValueKind == JsonValueKind.Undefined ? (object?)null : answer, erreur = failure, evenements = session.TakeEvents(since) });
+        report.Line("BASE_LOCALE", new { key, secondes = seconds, lectures = reads.Told() });
         report.Line("CHAT_HORS_LIGNE", new { cas = key, secondes = seconds, question = asked, mode = Stages.Text(answer, "mode"), redigeParOpenCode = reply.Written, motifRejet = issue, erreur = failure,
             message = message.Length <= 900 ? message : message[..900] + "…", cites = cited, brouillons = written.Length, requetesTentees = requests, memoire = Report.Memory() });
         return (reply, cited, Stages.Part(answer, "thread"), requests);
