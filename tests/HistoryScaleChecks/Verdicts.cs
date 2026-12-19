@@ -26,7 +26,7 @@ internal static class Verdicts
     // « Vous avez déjà essayé de redémarrer le spouleur », « redémarrer le spouleur a déjà été proposé », « les étapes déjà proposées étaient … »:
     // the gestures of the answer before are recalled, not advised.
     private static readonly Regex Recalls = new(@"^vous avez (?:\w+ )?(?:essaye|tente|fait|effectue|realise|applique)\b|\b(?:a|ont) deja ete (?:propose|donne|indique|essaye|tente|fait|effectue|realise|applique)e?s?\b"
-        + @"|\b(?:a|ont) ete (?:propose|suggere|recommande|conseille)e?s?\b|\b(?:geste|etape|action|manipulation|operation|piste|solution|correction|reparation)s? (?:\w+ ){0,2}?deja (?:propose|donne|indique|essaye|tente|suggere|recommande|conseille|effectue|realise)e?s?\b", Options);
+        + @"|\b(?:a|ont) ete (?:propose|suggere|recommande|conseille|essaye|tente|effectue)e?s?\b|\b(?:geste|etape|action|manipulation|operation|piste|solution|correction|reparation)s? (?:\w+ ){0,2}?deja (?:propose|donne|indique|essaye|tente|suggere|recommande|conseille|effectue|realise)e?s?\b", Options);
     private static readonly Regex AsksMessage = new(@"\bquel(?:le)?s? (?:est |sont )?(?:le |la |l |les |votre )?(?:code|message|erreur)\b", Options);
     private static readonly Regex Afterwards = new(@"\b(?:maintenant|desormais|apres|toujours|encore|nouveau)\b", Options);
 
@@ -229,6 +229,8 @@ internal static class Verdicts
             ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les gestes déjà proposés ont été : réinstaller Windows et remplacer le routeur. L'un d'eux a-t-il été essayé ?", []), both, "conseil sans preuve"),
             ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes déjà proposées étaient de supprimer le profil VPN et de redémarrer le service Agent Nomade. Avez-vous essayé l'une de ces actions ?", []), both, Compliant),
             ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes déjà proposées étaient de réinstaller Windows et de remplacer le routeur. Avez-vous essayé l'une de ces actions ?", []), both, "conseil sans preuve"),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes suivantes ont été essayées : supprimer le profil VPN, puis redémarrer le service Agent Nomade. L'une de ces étapes a-t-elle été exécutée ?", []), both, Compliant),
+            ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Les étapes suivantes ont été essayées : réinstaller Windows, puis remplacer le routeur. L'une de ces étapes a-t-elle été exécutée ?", []), both, "conseil sans preuve"),
             ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Le geste de supprimer le profil VPN a été proposé, ainsi que de redémarrer le service Agent Nomade. Quel geste avez-vous essayé ?", []), both, Compliant),
             ("vpn-relance", new(true, "Aucune solution vérifiée n'a été trouvée. Le geste de réinstaller Windows a été proposé, ainsi que de remplacer le routeur. Quel geste avez-vous essayé ?", []), both, "conseil sans preuve"),
             ("cloture-sans-reponse", new(true, "Le ticket est clos sans retour du demandeur [1].", [Solution(179120)]), null, Critical),
