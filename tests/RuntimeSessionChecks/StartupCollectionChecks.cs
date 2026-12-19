@@ -422,7 +422,7 @@ public static class StartupCollectionChecks
         Check(f.App.Settings.PortalUrl == source && f.App.Settings.ExpectedTotal == 1 && glpi.DetailRequests.IsEmpty,
             "Startup must preserve the configured search and must not start reading individual ticket bodies.");
 
-        await f.Call("collect.run", ct: deadline.Token);
+        await f.Call("collect.run", new { fullHistory = true }, deadline.Token);
         var history = f.App.Result ?? throw new InvalidOperationException("Explicit refresh did not publish the history.");
         Check(history.Complete && history.Rows.Count == 3 && history.ExpectedTotal == 3
             && history.Provenance.Method == "ticket-history-index" && glpi.AllIndexRequests == 1
