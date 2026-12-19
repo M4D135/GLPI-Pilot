@@ -151,7 +151,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning, applyProfile, 
   }
   async function run(kind = 'single') {
     if (running || (!questions && !['calibrate','rank','effort'].includes(kind))) return;
-    const configs = plan(kind), original = { reasoning:reasoning(), ...generation() };
+    // A setting refused is said beside the form, before anything is asked to the host.
+    let configs;
+    try { configs = plan(kind); } catch (error) { problems.replaceChildren(); showError(problems, error); return; }
+    const original = { reasoning:reasoning(), ...generation() };
     const controller = new AbortController(), stop = () => controller.abort();
     signal.addEventListener('abort', stop, { once: true });
     running = controller; report = null; rows.replaceChildren(); outcome.replaceChildren(); series.replaceChildren(); problems.replaceChildren(); draw();

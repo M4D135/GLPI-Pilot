@@ -61,12 +61,14 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const transferStatus = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const stopTransfer = button('Interrompre la copie', () => call('relais.agent.transfer.cancel'));
   stopTransfer.hidden = true;
+  // A button is already disabled while its own handler runs: the copy under way has a state of its own.
+  let transferring = false;
   async function transfer(operation, args = {}, modelId = '', onProgress = null) {
-    if (onProgress && (importPack.disabled || install)) throw new Error('Terminez le transfert en cours avant de créer le MasterPack.');
-    if (importPack.disabled) return;
+    if (onProgress && (transferring || install)) throw new Error('Terminez le transfert en cours avant de créer le MasterPack.');
+    if (transferring) return;
     if (install) { notice('Terminez ou interrompez le téléchargement en cours.'); return; }
     transferStatus.textContent = 'Sélection et vérification des fichiers…';
-    importPack.disabled = master.disabled = true;
+    transferring = importPack.disabled = master.disabled = true;
     const off = api.on('relais.agent.transfer.progress', event => {
       if (signal.aborted) return;
       onProgress?.(event.bytes);
@@ -85,7 +87,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     } finally {
       off?.();
       stopTransfer.hidden = true;
-      importPack.disabled = master.disabled = false;
+      transferring = importPack.disabled = master.disabled = false;
     }
   }
   const master = button('Créer un MasterPack…', async () => {
