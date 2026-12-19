@@ -206,7 +206,7 @@ internal static partial class RelaisModelCatalog
             if ((id == Qwen4Id && memory.Total < LargeMemory) || (id == MediumId && memory.Total < MediumMemory)) continue;
             long need = MemoryNeeds[id];
             var fit = Fit(need, memory.Total);
-            if (fit is "ok" or "tight" && memory.Available >= need + Gibibyte) return id;
+            if (fit == "ok" || (fit == "tight" && memory.Available >= need + Gibibyte)) return id;
         }
         // Unknown hardware keeps a default suggestion; known shortages must not bypass the tight-model margin.
         return memory.Total <= 0 ? DistilledId : string.Empty;
