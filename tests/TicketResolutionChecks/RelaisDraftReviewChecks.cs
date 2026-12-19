@@ -464,6 +464,21 @@ internal static class RelaisDraftReviewChecks
         ("inverse du geste à côté du bon", Packets, true, true,
             "Mettez à jour le pilote de la carte réseau (A). Vérifiez aussi que la MTU de l'interface VPN n'est pas fixée à 1350 (B).",
             "Mettez à jour le pilote de la carte réseau (A).", ""),
+        ("valeur réglée sans lettre", Packets, true, false,
+            "Pour corriger les coupures de votre connexion VPN, mettez la MTU de l'interface VPN à 1350. Dans le cas documenté, la connexion VPN est rétablie de façon stable.",
+            "Pour corriger les coupures de votre connexion VPN, mettez la MTU de l'interface VPN à 1350 (B). Dans le cas documenté, la connexion VPN est rétablie de façon stable.", ""),
+        ("valeur passée sans lettre", Packets, true, false,
+            "Passez la MTU de l'interface VPN à 1350. Dans le cas documenté, la connexion VPN est rétablie de façon stable.",
+            "Passez la MTU de l'interface VPN à 1350 (B). Dans le cas documenté, la connexion VPN est rétablie de façon stable.", ""),
+        ("valeur réglée inventée", Packets, true, false,
+            "Mettez la MTU de l'interface VPN à 1200 (B).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("réglage inventé", Packets, true, false,
+            "Mettez le débit du port Ethernet à 1350 (B).",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("contrôle tiré de deux fiches identiques", Voice, true, false,
+            "Vérifiez que l'accès au micro est bien activé dans les paramètres de confidentialité. Dans le cas documenté, tout fonctionne normalement en réunion, confirmé par l'utilisateur.",
+            "Vérifiez que l'accès au micro est bien activé dans les paramètres de confidentialité (A). Dans le cas documenté, tout fonctionne normalement en réunion, confirmé par l'utilisateur.", ""),
         ("remède donné pour ce qui a cassé", Sync, true, false,
             "La modification de nom de fichier dépassant la longueur admise a empêché la remontée des fichiers modifiés hors ligne. Le changement effectué dans l’historique (A) a rétabli la synchronisation, confirmé par l’utilisateur.",
             null, RelaisHarnessStop.MisplacedCause),
@@ -669,7 +684,7 @@ internal static class RelaisDraftReviewChecks
         foreach (var (asked, kept) in new[] { ("Avez-vous vérifié si le certificat n’est pas expiré ?", false), ("Avez-vous vérifié le profil VPN ?", true), ("Quelle version du client utilisez-vous ?", true) })
             Require(RelaisDraftReview.Review("Aucune solution vérifiée n’a été trouvée pour l’erreur VX-4471 du VPN. " + asked, retry, strict: true).Text.Contains(asked) == kept,
                 "question d’une limite : " + asked);
-        Require(retry is { Mode: RelaisDraftMode.Limits, Positions.Length: 0, Proposed: "Suppression du profil VPN." } && retry.Prompt.Contains("dejaPropose") &&
+        Require(retry is { Mode: RelaisDraftMode.Limits, Positions.Length: 0, Proposed: "Suppression du profil VPN." } && retry.Prompt.Contains("gestesDejaProposes") &&
             retry.Prompt.Contains("partielle") && retry.Prompt.Contains("aucune solution vérifiée"), "la relance rappelle les gestes proposés et la limite de la recherche");
         var unread = RelaisDraftRequest.Create(question, "", [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: true, limits: true,
             reason: "GLPI n’a renvoyé aucune lecture");
@@ -678,7 +693,7 @@ internal static class RelaisDraftReviewChecks
             "la raison d’une recherche partielle est transmise avec la question");
         var other = RelaisDraftRequest.Create(question, "", [(1, "Solution documentée · Correction de l’horloge du poste.", "")], [], "", live: true, incident: true, clarify: false, alternative: true,
             partial: false, proposed: "Suppression du profil VPN.");
-        Require(other is { Mode: RelaisDraftMode.Answer, Proposed: "Suppression du profil VPN." } && !other.Prompt.Contains("dejaPropose") &&
+        Require(other is { Mode: RelaisDraftMode.Answer, Proposed: "Suppression du profil VPN." } && !other.Prompt.Contains("gestesDejaProposes") &&
             !other.Prompt.Contains("Suppression du profil VPN"), "un geste déjà proposé n’est pas remis sous les yeux du modèle quand une autre solution existe");
         Require(RelaisHarnessText.WithoutUnread("Voir le ticket #42, puis [43].", id => id == "42") == "Voir le ticket #42, puis (référence non relue)." &&
             RelaisHarnessText.WithoutUnread("Ouvrir le dossier 2024 du partage.", _ => false) == "Ouvrir le dossier 2024 du partage.",
@@ -697,6 +712,9 @@ internal static class RelaisDraftReviewChecks
             && RelaisDraftReview.ToldPositions("L’application est accessible, confirmé par l’utilisateur. (B)", Blank).Count == 0
             && RelaisDraftReview.ToldPositions("Réduisez la MTU de l’interface VPN à 1350 (B).", Packets).SetEquals([2])
             && RelaisDraftReview.ToldPositions("Contactez le service informatique si les coupures continuent (B).", Packets).Count == 0, "gestes réellement proposés par le texte");
+        Require(RelaisDraftReview.ToldPositions("Vérifiez d’abord que l’heure du poste est bien synchronisée avec le contrôleur de domaine (B).", Vpn).SetEquals([2])
+            && RelaisDraftReview.ToldPositions("Vérifiez que le profil VPN n’est pas supprimé du portable (A).", Vpn).Count == 0
+            && RelaisDraftReview.ToldPositions("Vérifiez que la connexion est stable (B).", Vpn).Count == 0, "vérifier l’état que le geste rétablit, c’est proposer ce geste");
         Require(RelaisDraftReview.DescribesGesture("Suppression du profil puis redémarrage du service.") && !RelaisDraftReview.DescribesGesture("Même correctif que le ticket #42."),
             "un renvoi vers un autre ticket ne décrit aucun geste");
         Require(RelaisHarnessClaims.Personal("J’ai supprimé le profil (A).") && RelaisHarnessClaims.Personal("1. Ensuite, nous avons modifié le ticket (A).") &&

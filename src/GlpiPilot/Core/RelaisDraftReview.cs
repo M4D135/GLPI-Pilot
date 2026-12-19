@@ -205,8 +205,11 @@ internal static partial class RelaisDraftReview
         foreach (var unit in lines.SelectMany(l => l.Units))
         {
             var said = Gestures(unit.Bare, said: true).Where(g => !g.Refused).Select(g => g.Family).ToHashSet();
+            var folded = DashboardService.Normalize(unit.Bare);
+            // « Vérifiez que l'accès au micro est activé (A) » tells the repair « accès au micro activé »: once it was not enough, it is no other lead.
+            if (said.Count == 0 && Ensured.Match(folded) is { Success: true } ensured) said.UnionWith(Kinds(ensured));
             // « Réduisez la MTU à 1350 (A) »: a step whose verb is in no family tells the extract that it cites.
-            var step = said.Count == 0 && DashboardService.Normalize(unit.Bare) is var folded && Step.IsMatch(folded) && !Referral.IsMatch(folded);
+            var step = said.Count == 0 && Step.IsMatch(folded) && !Referral.IsMatch(folded);
             foreach (var position in unit.Marks.Where(draft.Evidence.ContainsKey))
             {
                 var done = Gestures(draft.Evidence[position], said: false).Where(g => !g.Refused).ToList();
@@ -563,12 +566,14 @@ internal static partial class RelaisDraftReview
         return count;
     }
 
-    // The only extract that holds most of what a sentence looks at, or 0.
+    // The only extract that holds most of what a sentence looks at, or 0. Two extracts that hold the very same words of it are one source, as for a gesture.
     private static int Viewed(Unit unit, Given given)
     {
         var said = Told(Check.Replace(unit.Folded, " "));
-        var ranked = given.Sources.Select(s => (Position: s.Key, Shared: said.Count(s.Value.Contains))).OrderByDescending(s => s.Shared).ToList();
-        return ranked[0].Shared >= 2 && ranked[0].Shared * 5 >= said.Length * 3 && (ranked.Count == 1 || (ranked[0].Shared - ranked[1].Shared) * 4 >= said.Length)
+        var ranked = given.Sources.Select(s => (Position: s.Key, Shared: said.Where(s.Value.Contains).ToHashSet(StringComparer.Ordinal)))
+            .OrderByDescending(s => s.Shared.Count).ThenBy(s => s.Position).ToList();
+        var shared = ranked[0].Shared;
+        return shared.Count >= 2 && shared.Count * 5 >= said.Length * 3 && ranked.Skip(1).All(s => (shared.Count - s.Shared.Count) * 4 >= said.Length || s.Shared.SetEquals(shared))
             && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[ranked[0].Position]).Count == 0 ? ranked[0].Position : 0;
     }
 
@@ -603,7 +608,7 @@ internal static partial class RelaisDraftReview
         {
             var done = given.Done[position].Where(g => !g.Refused).Select(g => g.Family).ToHashSet();
             return done.Count > 0 && RelaisDraftRequest.Documented(given.Draft.Evidence[position]) && !kept.Any(u => !u.Asks && !u.Recalled && !u.Tried
-                && (u.Marks.Contains(position) && Step.IsMatch(u.Folded) || (u.Marks.Count == 0 || u.Marks.Contains(position)) && done.Any(i => Families[i].Held.IsMatch(u.Folded))));
+                && ((u.Marks.Contains(position) || u.Own.Contains(position)) && Step.IsMatch(u.Folded) || (u.Marks.Count == 0 || u.Marks.Contains(position)) && done.Any(i => Families[i].Held.IsMatch(u.Folded))));
         });
     }
 
@@ -850,6 +855,9 @@ internal static partial class RelaisDraftReview
         + @"(?:verifi|control|examin|consult|relis|relir|lis|lir|regard|voir|voyez|report|refer)\w* (?:vous )?(?:(?:a|au|aux|dans|sur) )?(?:(?:le|la|l|les|ce|cet|cette|ces) )?"
         + @"(?:titres?|extraits?|fiches?|tickets?|historiques?|sources?)\b", Options);
     private static readonly Regex Check = new(@"\b(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm)(?:er|ez)\b", Options);
+    // The state that a repair leaves behind: « que le câble est branché », « si l'heure du poste est synchronisée ». Not « que le profil n'est pas … ».
+    private static readonly Regex Ensured = new(@"\b(?:verifi|control|assur)(?:er|ez)(?: vous)?(?: (?:bien|aussi|egalement|d abord|simplement))* (?:que?|si?) "
+        + @"(?:(?!\b(?:n|ne)\b)\w+ )*?(?:est|sont|soit|soient) (?:(?:bien|correctement|toujours|deja) )*(?<what>\w+)", Options);
     private static readonly Regex Already = new(@"\b(?:vous avez|avez vous|a t on)(?: deja| bien| aussi)* (?:verifie|controle)\b", Options);
     // « Que se passe-t-il lorsque vous essayez la connexion ? » advises nothing, « essayez la connexion » does.
     private const string Handling = @"(?:essay|relanc|reinitialis|redemarr|install|desactiv|supprim|modifi|execut|cliqu|chang|telecharg|configur|reinstall|activ|desinstall|envoy|remplac|debranch|branch|rebranch|renomm|recre|reimport|import|vid|purg|nettoy|deplac|copi|ajout|verifi|test|control|inser)";
@@ -900,7 +908,7 @@ internal static partial class RelaisDraftReview
         Family(@"ajout\w*|attribu(?:er|ez|tion|ant)|octro\w*|affect(?:er|ez|ation)", @"(?:r?ajout|attribu|octro|affect|accord|integr|inscri)\w*|(?:droits?|acces|licences?) donne\w*|donn(?:e|er) (?:les? |l |la |une? )?(?:droits?|acces|licences?)|mis(?:e|es)? dans"),
         Family(@"desactiv\w*", @"(?:desactiv|decoch)\w*"),
         Family(@"(?:re)?activ(?:er|ez|ation|ant)", @"(?:re)?activ(?:er|ez|e|ee|es|ees|ation)|coch(?:er|ez|e|ee|es|ees)|mis(?:e|es)? en service"),
-        Family(@"(?:re)?configur(?:er|ez|ant)|reconfigur\w*|parametr(?:er|ez|age)|regl(?:er|ez|age)|modifi(?:er|ez|ant|cation|cations)|ajust(?:er|ez|ement)|corrig(?:er|ez)", @"(?:re)?configur\w*|parametr\w*|regl\w*|modifi\w*|ajust\w*|corrig\w*|correction\w*|chang\w*|remplac\w*|(?:defini|bascul|redui|augment|choisi|selectionn|decoch)\w*|reduction|(?:forc|fix|coch)(?:er|ez|e|ee|es|ees)|passee? (?:en|sur)|passage (?:en|sur)"),
+        Family(@"(?:re)?configur(?:er|ez|ant)|reconfigur\w*|parametr(?:er|ez|age)|regl(?:er|ez|age)|modifi(?:er|ez|ant|cation|cations)|ajust(?:er|ez|ement)|corrig(?:er|ez)|(?:fixe[rz]|passe[rz]|porte[rz]|mett(?:ez|re)(?! a (?:\w+ )?jour))(?= (?:\w+ ){1,7}?a \d)", @"(?:re)?configur\w*|parametr\w*|regl\w*|modifi\w*|ajust\w*|corrig\w*|correction\w*|chang\w*|remplac\w*|(?:defini|bascul|redui|augment|choisi|selectionn|decoch)\w*|reduction|(?:forc|fix|coch)(?:er|ez|e|ee|es|ees)|passee? (?:en|sur)|passage (?:en|sur)"),
         Family(@"(?:mise|mises|mettre|mettez) a (?:\w+ )?jour|actualis(?:er|ez|ation)", @"(?:mise?|mises|mettre|mettez) a (?:\w+ )?jour|actualis\w*|(?:nouvelle|derniere) version|montee de version|mis(?:e|es)? a niveau|patch\w*|upgrad\w*"),
         Family(@"(?:re)?synchronis(?:er|ez|ation|ant)", @"(?:re)?synchronis\w*|remis(?:e|es)? a l heure|recal(?:er|ez|e|ee|age)"),
         Family(@"(?:re|de)?branch(?:er|ez|ement|ant)", @"(?:re|de)?branch\w*|recabl\w*|cabl(?:er|ez|ee|ees|age|ages)|(?:enfich|reinser|reconnect)\w*"),

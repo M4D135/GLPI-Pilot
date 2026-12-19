@@ -63,7 +63,8 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         var facts = JsonSerializer.Serialize(new
         {
             // A small model copies the gesture it is told not to advise. It only reads it when nothing else was found and it has to recall it.
-            question, resultat = narrative, dejaPropose = limits ? Given(proposed) : null,
+            // It copies this name too: « les gestes déjà proposés » reads well.
+            question, resultat = narrative, gestesDejaProposes = limits ? Given(proposed) : null,
             // Left without the reason, a small model makes one up.
             recherche = partial ? reason.Length > 0 ? "partielle : " + reason : "partielle" : limits ? "terminée" : null,
             perimetre = live ? null : "Cache local de ce poste, sans lecture de GLPI",
