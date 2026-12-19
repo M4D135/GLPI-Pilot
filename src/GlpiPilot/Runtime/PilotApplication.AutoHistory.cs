@@ -115,7 +115,8 @@ public sealed partial class PilotApplication
     private async Task StartHistoryIfDueAsync(bool force, CancellationToken ct)
     {
         if (!HistoryLive() || TicketSearchIndexWorking || EditorOpen || AutomaticRestorationPending() || !_networkAvailable()) return;
-        lock (_collectionGate) if (_collectionCancellation != null) return;
+        // A collection paused by the sleep of the computer resumes first: no other reading of GLPI starts before the wake resumes it.
+        lock (_collectionGate) if (_collectionCancellation != null || _sleepPause is { RunId.Length: > 0 }) return;
         var source = TicketSearchIndexSourceKey();
         if (!force && _history is { } status && status.Source == source && status.Wake > DateTimeOffset.UtcNow) return;
         var store = TicketLibrary;
