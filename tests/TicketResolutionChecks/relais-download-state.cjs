@@ -82,7 +82,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     }
   };
   const controller = new AbortController();
-  const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {} });
+  const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {}, state: { session: {} } });
   const card = el('div', {}, ...panel.cards), all = () => nodes(card);
   const findButton = label => all().find(node => node.tag === 'button' && node['aria-label'] === label);
   const inUse = () => all().filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length;
@@ -130,7 +130,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   state.models[0].installed = false; state.models[0].issue = 'Fichier incomplet.';
   state.install = { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 };
   const nextController = new AbortController();
-  const nextPanel = module.namespace.createAssistantSettings({ api, signal: nextController.signal, navigate() {} });
+  const nextPanel = module.namespace.createAssistantSettings({ api, signal: nextController.signal, navigate() {}, state: { session: {} } });
   const nextLoaded = nextPanel.load(); await settle();
   report('failed', '2b', 'Échec avant la première réponse.');
   pending.pop()(); await settle(); pending.shift()(); await nextLoaded; await settle();
@@ -142,7 +142,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
 
   hold = false; state.install = null; state.meaning.installed = false;
   const rankController = new AbortController();
-  const rankPanel = module.namespace.createAssistantSettings({ api, signal: rankController.signal, navigate() {} });
+  const rankPanel = module.namespace.createAssistantSettings({ api, signal: rankController.signal, navigate() {}, state: { session: {} } });
   await rankPanel.load(); await settle();
   const rankCard = rankPanel.cards.find(node => node.dataset.setting === 'assistant-ranking');
   const rankNodes = () => nodes(rankCard);
@@ -172,7 +172,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   rankController.abort(); rankPanel.dispose();
   state.ranking.removable = true;
   const reopenedController = new AbortController();
-  const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {} });
+  const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {}, state: { session: {} } });
   await reopened.load(); await settle();
   const reopenedRank = reopened.cards.find(node => node.dataset.setting === 'assistant-ranking');
   assert.equal(nodes(reopenedRank).find(node => node.tag === 'input' && node.type === 'checkbox').checked, true);
@@ -198,7 +198,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     const checkPanel = module.namespace.createAssistantSettings({
       api: { on: () => () => {}, call: async operation => operation === 'relais.agent.status' ? snapshot
         : operation === 'library.relais.status' ? { installations: [] } : {} },
-      signal: checkController.signal, navigate() {}
+      signal: checkController.signal, navigate() {}, state: { session: {} }
     });
     await checkPanel.load(); await settle();
     const local = checkPanel.cards.find(node => node.dataset.setting === 'assistant-model');
