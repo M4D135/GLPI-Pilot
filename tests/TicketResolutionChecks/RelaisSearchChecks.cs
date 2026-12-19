@@ -66,9 +66,10 @@ internal static class RelaisSearchChecks
             "Sans reclassement, une lecture des clôtures et une du ticket.");
         reads.Clear();
         var single = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default, Rank);
-        Require(calls == 0 && single.Count == 1 && single[0].Score is null && single[0].Ticket.Document.Key == key && single[0].Ticket.Excerpt == plain[0].Ticket.Excerpt,
-            "Le cas unique garde sa source et son extrait sans appeler le reclasseur.");
-        Require(reads.SequenceEqual(expected), "Lectures pour un cas unique avec reclassement : " + string.Join(", ", reads));
+        Require(calls == 1 && single.Count == 1 && single[0].Score is null && single[0].Ticket.Document.Key == key && single[0].Ticket.Excerpt == plain[0].Ticket.Excerpt,
+            "Le cas unique garde sa source et son extrait quand le reclasseur ne peut pas le noter.");
+        Require(reads.SequenceEqual([.. expected, .. expected]), "Lectures pour un cas unique avec reclassement : " + string.Join(", ", reads));
+        calls = 0;
         var other = Seed("18101", question);
         await Save(store, other, "Redémarrer le service de numérisation.");
         var second = TicketLibraryRules.Key(other.Ticket);

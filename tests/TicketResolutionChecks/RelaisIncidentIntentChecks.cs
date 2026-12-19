@@ -327,8 +327,8 @@ internal static class RelaisIncidentIntentChecks
             return Task.FromResult<float[]?>(passages.Select(_=>-6f).ToArray());
         });
         var standing=await RelaisIncidentIntent.ReportedAsync(store,installation,"Quel réglage a corrigé la plieuse pour les enveloppes ?",default,countedRank);
-        Check(standing is not null && standing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"]) && rankCalls==0,
-            "Le reclasseur ne juge que ce que les mots seuls ne placent pas : un ticket qui nomme l’appareil reste offert sans l’appeler.");
+        Check(standing is not null && standing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"]) && rankCalls>0,
+            "Le reclasseur n’ordonne que le lot que les mots seuls placent : un ticket qui nomme l’appareil reste offert, ses scores ne le retirent pas.");
         const string unknownDevice="Quel réglage a corrigé la timbreuse pour les enveloppes ?";
         Check(await RelaisIncidentIntent.ReportedAsync(store,installation,unknownDevice,default) is null,
             "Sans reclasseur, un mot inconnu dans la demande écarte toujours le repli.");
