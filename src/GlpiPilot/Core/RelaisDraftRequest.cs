@@ -72,7 +72,7 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
             question, resultat = narrative, gestesDejaProposes = limits ? Given(proposed) : null,
             // Left without the reason, a small model makes one up.
             recherche = partial ? reason.Length > 0 ? "partielle : " + reason : "partielle" : limits ? "terminée" : null,
-            perimetre = live ? null : "Cache local de ce poste, sans lecture de GLPI",
+            perimetre = live ? null : "Fiches déjà enregistrées, sans lecture de GLPI",
             sources = passages.Count == 0 ? null : passages.Select(p => new { repere = $"({(char)('A' + p.Position - 1)})",
                 titre = Given(titled[p.Position]), extrait = evidence[p.Position], symptomeNonProbant = Given(problems[p.Position]) }).ToArray(),
             pistesNonConfirmees = leads.Length == 0 ? null : leads
