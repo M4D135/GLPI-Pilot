@@ -23,7 +23,10 @@ internal static class AgentHarnessJourney
         var steps = new List<string>();
         var app = new PilotApplication(new AgentJourney.NoDialogs(),(name,data) =>
         {
-            if (name == "relais.agent.progress") steps.Add(JsonSerializer.SerializeToElement(data,PilotApplication.Json).GetProperty("tool").GetString()!);
+            if (name != "relais.agent.progress") return;
+            var progress = JsonSerializer.SerializeToElement(data,PilotApplication.Json);
+            // The counters of the consultation, published after each read, are no step.
+            if (!progress.TryGetProperty("searches",out _)) steps.Add(progress.GetProperty("tool").GetString()!);
         },settings,browser);
         try { await CheckAsync(app,calls,steps); }
         finally
@@ -80,7 +83,7 @@ internal static class AgentHarnessJourney
         const string restore = "ticket.php?reset=reset&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=notold&is_deleted=0";
         // The native ID probe and the verified lookup both ask for all statuses, even when the displayed tab is active-only.
         const string byId = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1&criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=all&criteria[1][link]=AND";
-        Ensure(glpi.SequenceEqual([search,restore,byId,byId,restore,"ticket.form.php?id=1","ticket.php"]),"Unexpected GLPI requests: " + string.Join(" | ",glpi));
+        Ensure(glpi.SequenceEqual([search,restore,byId,byId,restore,"ticket.form.php?id=1&forcetab=Ticket$main","ticket.php"]),"Unexpected GLPI requests: " + string.Join(" | ",glpi));
         var cited = balanced.GetProperty("sources").EnumerateArray().First(s => s.GetProperty("text").GetString()!.Contains("Diagnostic visible",StringComparison.Ordinal));
         Ensure(cited.GetProperty("ticketId").GetString() == "1","The read ticket is not the first search hit.");
         // Since 5.8 (RelaisChatPolicy.StrictEvidence), the sentence written by the model is not shown: the whole passage read is quoted.
@@ -145,7 +148,7 @@ internal static class AgentHarnessJourney
         Ensure(Field(joke,"answer") == RelaisChatPolicy.Unknown && Text(0) == RelaisPrompts.UnderstandText(null,"t’es nul"),
             "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + Text(0));
         var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe");
-        Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
+        Ensure(vague.GetProperty("answer").GetString() == "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?","A message naming nothing must be asked for more: " + vague.GetRawText());
         Pass("« salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
 
         // A question about the answer of the agent: the ticket it read is the first piece, beside what GLPI holds about it.
@@ -166,14 +169,14 @@ internal static class AgentHarnessJourney
         // Courtesy after the answer leaves the exchange as it was.
         await Talk("merci",balancedId,"",RelaisMessage.Greeting);
         await Talk("tant pis",balancedId,courtesy,RelaisMessage.Greeting,"understand");
-        // It did not help: the other tickets GLPI holds are read, without a confirmed resolution. The model finds none useful, and the
-        // application says that it has nothing else, without asking the agent and without general advice.
+        // It did not help: GLPI holds no other ticket about it, and the agent, asked once, finds nothing either. The application says
+        // that it has nothing else, without general advice.
         finishes = true;
         var after = await Say("Et si ça ne marche pas ?",balancedId,"""{"objet":"rien","genre":"suite","echec":"oui","recherche":"Imprimante, diagnostic"}""","Utiles : aucun");
         Ensure(Text(0).StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : " + verified + "\n\n",StringComparison.Ordinal),
             "The exchange must keep the question about the answer and leave courtesy out: " + Text(0));
         Ensure(Field(after,"mode") == "advice" && Field(after,"mark") == "" && Field(after,"answer") == RelaisPrompts.UnknownAgain
-            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand"
+            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Select(p => p.Kind).SequenceEqual(["plan"]) && Kinds() == "understand"
             && !texts.Any(t => t.Kind == "general"), "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
         Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord, sa reformulation est refusée ; après un échec, l’application dit qu’elle n’a rien d’autre, sans conseil général");
 
