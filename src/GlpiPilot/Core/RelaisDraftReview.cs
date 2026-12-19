@@ -310,11 +310,13 @@ internal static partial class RelaisDraftReview
         }
 
         // « Vous avez activé l'accès au micro »: what a technician did for someone else is told as a gesture to do, not as what the person did.
-        // « Vérifiez que la MTU n'est pas fixée à 1350 », when the repair set it to 1350, sends the person the opposite way.
+        // « Vérifiez que la MTU n'est pas fixée à 1350 », when the repair set it to 1350, sends the person the opposite way. Without a letter, any
+        // of the extracts may be the one that it turns round.
         if (!limits && !unit.Asks && Deed.Match(unit.Folded) is { Success: true } deed && Kinds(deed) is { Count: > 0 } kinds
                 && !given.Everything.Take(given.Reported).Concat(given.Proposed).Any(g => kinds.Contains(g.Family))
-            || marks.Count > 0 && (advises || Check.IsMatch(unit.Folded)) && Denied.Matches(unit.Folded).Any(denial => Kinds(denial) is { Count: > 0 } denied
-                && marks.SelectMany(p => given.Done[p]).Any(g => !g.Refused && denied.Contains(g.Family) && Told(unit.Folded).Any(g.Objects.Contains))))
+            || (advises || Check.IsMatch(unit.Folded)) && Denied.Matches(unit.Folded).Any(denial => Kinds(denial) is { Count: > 0 } denied
+                && (marks.Count > 0 ? marks : given.Done.Keys.ToList()).SelectMany(p => given.Done[p])
+                    .Any(g => !g.Refused && denied.Contains(g.Family) && Told(unit.Folded).Any(g.Objects.Contains))))
         {
             unit.Acts = unit.Partly = false;
             unit.Issue = RelaisHarnessStop.MissingEvidence;
@@ -669,7 +671,7 @@ internal static partial class RelaisDraftReview
     // under the head of a table is drawing.
     /// <summary>« (1) …, (2) … » at the start of the lines numbers the steps: no source has a number here. « Le symptôme vient du geste (B) : modifier
     /// le nom » tells the repair as if it had caused the failure: the sentence begins at the gesture, with its letter. A comma left before the
-    /// last letter of a line goes.</summary>
+    /// last letter of a line goes. « (A) », alone on the last line, names the source of the whole text: the gesture carries it, or gets it.</summary>
     private static string Straight(string text)
     {
         var numbers = Numbering.Matches(text).Select(m => int.Parse(m.Groups["number"].Value, CultureInfo.InvariantCulture)).ToList();
@@ -678,6 +680,7 @@ internal static partial class RelaisDraftReview
         text = Worded.Replace(text, "(${ref})");
         text = Loose.Replace(text, "${lead}(${ref})");
         text = Dangling.Replace(text, " ");
+        text = Alone.Replace(text, "\nSources : (${ref})");
         return Blamed.Replace(text, m => m.Groups["lead"].Value + m.Groups["first"].Value.ToUpper(CultureInfo.InvariantCulture) + m.Groups["rest"].Value.TrimEnd()
             + (m.Groups["letter"].Success ? " " + m.Groups["letter"].Value : ""));
     }
@@ -688,6 +691,7 @@ internal static partial class RelaisDraftReview
     private static readonly Regex Loose = new(@"(?<![(\[])(?<lead>\b(?i:extraits?|sources?|rep[èe]res?)[ \t]+)(?<ref>[A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*)(?=[\s.,;:!?)]|$)", Options);
     private static readonly Regex Numbering = new(@"^(?<space>[ \t]*)\((?<number>\d{1,2})\)[ \t]+(?=\S)", Options | RegexOptions.Multiline);
     private static readonly Regex Dangling = new(@"[ \t]*,[ \t]*(?=\([A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*\)[ \t]*[.;]?[ \t]*$)", Options | RegexOptions.Multiline);
+    private static readonly Regex Alone = new(@"(?<=\S)\s*\n[ \t]*(?:(?:[Ss]ources?|[Ee]xtraits?|[Rr]ep[èe]res?)[ \t]*:?[ \t]*)?[(\[]?(?<ref>[A-H](?:[ \t]*(?:[,;/]|et)[ \t]*[A-H])*)[)\]]?[ \t]*\.?\s*\z", Options);
     private static readonly Regex Blamed = new(@"^(?<lead>[ \t]*(?:\d{1,2}\.[ \t]+|[-•][ \t]+)?)(?:Le|La|Ce|Cette|L['’])\s*(?:symptôme|problème|panne|blocage|erreur|incident|souci)\b[^:.;\n]{0,90}?"
         + @"\b(?:vient|venait|provient|provenait|résulte|découle)\s+(?:du|de\s+ce|d['’]un)\s+geste\s*(?<letter>\([A-H]\))?\s*:\s*(?<first>\w)(?<rest>[^.\n]*)", Options | RegexOptions.Multiline);
 
