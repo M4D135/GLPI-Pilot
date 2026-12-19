@@ -41,7 +41,8 @@ par OpenCode et le modèle local du pack public.
   `preparer-runner.ps1` et `relever-journaux.ps1` isolent le profil de test, puis relèvent les journaux et retirent les poids.
 
 Reprendre des lots incomplets : mettre le numéro de l'exécution précédente dans `reprise` de `lots.json`. Un lot complet est repris
-tel quel ; un lot partiel est importé par l'application, qui ne lit que les fiches manquantes.
+tel quel ; un lot partiel est importé par l'application, qui ne lit que les fiches manquantes. Avec une liste `lots` vide, la fusion
+prend directement les lots de cette exécution ; `complet` à `false` accepte qu'il en manque, pour une répétition à l'échelle.
 
 Ce banc tourne sur GitHub Actions (Windows x64). `GLPI_PILOT_TEST_HISTORY_DELAY_MS` n'abaisse le délai entre deux
 requêtes GLPI que dans un profil de test isolé ; un poste réel garde une seconde et la pause par lot.

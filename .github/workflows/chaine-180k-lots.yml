@@ -2,6 +2,7 @@
 name: Chaîne 180k · lots, fusion et index complet
 
 # Des dizaines d'heures de runner : seul un changement de lots.json la lance. « reprise » est l'exécution dont les lots sont poursuivis.
+# Sans aucun lot à construire, la fusion prend directement ceux de cette exécution.
 on:
   workflow_dispatch:
   push:
@@ -12,9 +13,7 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: chaine-180k-lots-${{ github.ref }}
-  cancel-in-progress: false
+# Aucune exécution n'en arrête ni n'en attend une autre : celle qui reprend des lots finis part pendant que les derniers se terminent.
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -176,7 +175,7 @@ jobs:
   fusion:
     name: Fusion et couverture des lots
     needs: [plan, lot]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.lot.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.lot.result != 'skipped' || fromJSON(needs.plan.outputs.reglages).reprise != '') }}
     runs-on: windows-2025
     timeout-minutes: 120
     defaults:
@@ -196,11 +195,13 @@ jobs:
         run: |
           dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
           if ($LASTEXITCODE) { throw 'Échec de compilation.' }
-      - name: Recevoir les lots de cette exécution
+      - name: Recevoir les lots de cette exécution, ou de celle qui est reprise
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.plan.outputs.lots == '[]' && fromJSON(needs.plan.outputs.reglages).reprise || github.run_id }}
         run: |
-          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -p 'lot-*' --dir lots
+          "Lots de l'exécution $env:SOURCE" | Tee-Object "$env:EVIDENCE/source.txt"
+          gh run download $env:SOURCE -R $env:GITHUB_REPOSITORY -p 'lot-*' --dir lots
           if ($LASTEXITCODE) { throw 'Lots non reçus.' }
           Get-ChildItem lots -Recurse -File | Select-Object @{ n = 'Fichier'; e = { $_.FullName.Substring($PWD.Path.Length + 1) } }, Length | Format-Table -AutoSize | Out-String -Width 160 | Tee-Object "$env:EVIDENCE/lots.txt"
       - name: Assembler les lots et vérifier leur couverture
@@ -275,7 +276,8 @@ jobs:
       - name: Importer, relire l'inventaire, chercher et répondre
         run: |
           $options = @("$env:OPTIONS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
-          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --stages $env:ETAPES --cases "$env:CAS" --sync-minutes $env:MINUTES --delay-ms $env:DELAI --ask-minutes $env:QUESTION --from-pack --require-complete --out $env:EVIDENCE @options 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ('${{ fromJSON(needs.plan.outputs.reglages).complet }}' -eq 'true') { $options += '--require-complete' }
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:TOTAL --stages $env:ETAPES --cases "$env:CAS" --sync-minutes $env:MINUTES --delay-ms $env:DELAI --ask-minutes $env:QUESTION --from-pack --out $env:EVIDENCE @options 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
       - name: Relever les journaux de l'application et retirer les poids
         if: always()
