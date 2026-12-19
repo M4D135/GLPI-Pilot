@@ -63,17 +63,20 @@ internal static class RelaisHarnessStop
     internal const string Dependency = "dependency";
     internal const string ActionClaim = "action-claim";
     internal const string MissingEvidence = "missing-evidence", UnexpectedRead = "unexpected-read", ExpectedQuestion = "expected-question";
-    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup";
+    internal const string UnsupportedValue = "unsupported-value", Contact = "contact", Markup = "markup", MissingLimit = "missing-limit", MisplacedCause = "misplaced-cause", UntoldGesture = "untold-gesture";
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
         UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
     internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed or ActionClaim
-        or UnsupportedValue or Contact or Markup or MissingEvidence or UnexpectedRead or ExpectedQuestion;
+        or UnsupportedValue or Contact or Markup or MissingEvidence or MissingLimit or MisplacedCause or UntoldGesture or UnexpectedRead or ExpectedQuestion;
     internal static string Told(string stop) => stop switch
     {
         Dependency => "KBZA, BGE, le reclasseur et OpenCode doivent être disponibles ensemble",
         ActionClaim => "la rédaction attribuait à l’assistant une intervention non vérifiée",
         MissingEvidence => "la réponse ne précisait pas quel passage justifiait sa conclusion",
+        MissingLimit => "la réponse ne disait pas clairement qu’aucune solution vérifiée n’a été trouvée",
+        MisplacedCause => "la rédaction donnait pour cause de la panne le geste qui l’a réparée",
+        UntoldGesture => "la rédaction citait un ticket sans donner le geste qui l’a réparé",
         UnexpectedRead => "le modèle a demandé une nouvelle lecture pendant la correction",
         ExpectedQuestion => "il manquait une précision sur le symptôme et le modèle n’a pas formulé de question exploitable",
         UnsupportedValue => "une valeur technique ou chiffrée ne figure pas dans les passages vérifiés",
@@ -139,7 +142,19 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     internal bool Running => component is { Child.Alive: true } || engine is { Alive: true };
     /// <summary>The next question goes on from what was read. A generation of the usual path takes the engine back and leaves the component.</summary>
     internal bool Warm => component is { Child.Alive: true } && engine is { Alive: true };
+    /// <summary>Whether this model has already read the instructions that go with these tools. Another question is coming: what runs then
+    /// stays on for as long as after an answer.</summary>
+    internal bool Keep(IReadOnlyList<string> names, string? weights = null)
+    {
+        if (component is not { Read: true } current || engine is not { Alive: true } running || weights is not null && running.Weights != weights ||
+            !running.SameSettings(running.Weights) || !current.Serves(string.Join(',', names), running.Port)) return false;
+        Volatile.Write(ref lastUse, Environment.TickCount64);
+        return true;
+    }
     internal Action<RelaisHarnessTrace>? Trace { get; init; }
+    /// <summary>The checks over invented tickets read a draft with the reason of its refusal ("" when kept). The application never
+    /// sets it: neither its journal nor its messages hold a rejected draft.</summary>
+    internal static Action<string, string, string>? DraftChecked { get; set; }
 
     private void Report(string phase, Stopwatch clock, int calls = 0, string tool = "", string stop = "", int characters = 0)
     {
@@ -164,6 +179,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         internal bool Serves(string tools, int enginePort) => child.Alive && !acp.Closed.IsCompleted && names == tools && port == enginePort && policy == (RelaisChatPolicy.Current?.Fingerprint ?? "");
         /// <summary>The updates of the session being followed, in the order they came.</summary>
         internal Action<string, JsonElement>? Updated { get; set; }
+        /// <summary>The model has written a first word from these instructions: it keeps what it read of them.</summary>
+        internal bool Read { get; set; }
         public void Dispose()
         {
             hub.Dispose();
@@ -244,6 +261,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 stop = RelaisHarnessStop.Component;
                 stage(Thinking);
                 var result = await TurnAsync(current, prompt, known, tools, stage, written, started, limits.ForQuestion(reasoning), clock, ct).ConfigureAwait(false);
+                current.Read |= result.Answered || result.FirstWordMs > 0;
                 result = Note(result);
                 Report("question.stop", clock, result.Calls, stop: result.Stop, characters: result.Text.Length);
                 return result with { TotalMs = clock.Elapsed.TotalMilliseconds };
@@ -336,6 +354,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     if (RelaisAcpClient.Text(result, "stopReason") != "end_turn") { Report("warm.failed", clock, stop: RelaisHarnessStop.Refused); return; }
                 }
                 if (first.Task.IsCompletedSuccessfully) awaitingFirstQwen4Prompt = false;
+                current.Read = true;
                 Report(first.Task.IsCompleted ? "warm.first" : "warm.complete", clock);
             }
             finally { if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent(); }
@@ -452,8 +471,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         bool writing = false, sentence = false, continued = false, correcting = false;
         int whole = 0, wordsForCalls = -1;
         double firstWord = 0;
-        string stop = "", answered = "";
-        bool claimed = false;
+        string stop = "", answered = "", spare = "";
+        bool claimed = false, astray = false, shortened = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
         var interactive = RelaisTurnFacts.WaitForModel;
@@ -476,11 +495,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
         awaitingFirstQwen4Prompt = false;
         bool warmingReported = false;
+        // What the final text was given, when it is read sentence by sentence, and the message that was really sent.
+        var expected = tools is { DraftPositions: not null, AllowedNames.Count: 0, Draft.Mode: not RelaisDraftMode.Question } ? tools.Draft : null;
+        var sent = prompt;
         Report("question.prompt", elapsed);
         var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
 
-        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } (writing, sentence, whole, wordsForCalls) = (false, false, 0, -1); }
+        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } (writing, sentence, whole, wordsForCalls, astray) = (false, false, 0, -1, false); }
         static int ToolProgress(JsonElement update) => RelaisAcpClient.Text(update, "status") switch { "in_progress" => 1, "completed" or "failed" => 2, _ => 0 };
         // Only whole sentences are shown, as they will stay: what only the application may say is never seen, even for a moment.
         void Show(string piece)
@@ -573,6 +595,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     text.Append(piece);
                     if (text.Length > limits.Answer) stop = RelaisHarnessStop.Incomplete;
                     else Show(piece);
+                    // « Vérifiez… Vérifiez… » without end: the model is stopped, and what it already wrote is read as its answer.
+                    if (!astray && stop.Length == 0 && expected is not null && text.Length >= 500 && piece.AsSpan().IndexOfAny(".!?…\n") >= 0 && RelaisDraftReview.Astray(text.ToString(), expected))
+                    {
+                        astray = true;
+                        Report("answer.astray", elapsed, Math.Max(served, calls.Count), characters: text.Length);
+                        await current.Acp.NotifyAsync("session/cancel", new { sessionId = session }, ct).ConfigureAwait(false);
+                    }
                     break;
                 case "tool_call":
                     var announced = RelaisAcpClient.Text(update, "toolCallId");
@@ -647,12 +676,16 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (asked.IsCompleted)
                 {
                     if (events.Reader.TryPeek(out _)) continue;
-                    if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
+                    var ending = asked.IsCompletedSuccessfully ? RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") : "";
                     var raw = text.ToString();
+                    // A draft that was stopped, or that reached the longest length, is read up to its last whole sentence rather than lost.
+                    shortened = expected is not null && (astray && ending == "cancelled" || ending == "max_tokens") && RelaisDraftReview.Whole(raw).Length > 0;
+                    if (shortened) raw = RelaisDraftReview.Whole(raw);
+                    else if (ending != "end_turn") break;
                     (answered, claimed) = RelaisHarnessText.Clean(raw, tools.Tickets);
                     var positions = tools.DraftPositions;
                     var finalDraft = positions is not null && tools.AllowedNames.Count == 0 && tools.Action is null;
-                    if (claimed && finalDraft && current.Acp.Refused == refusedBefore &&
+                    if (claimed && finalDraft && expected is null && current.Acp.Refused == refusedBefore &&
                         RelaisHarnessText.IndependentDraft(raw, answered, positions!))
                     {
                         claimed = false;
@@ -673,6 +706,18 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         else if ((correcting || tools.RequireEvidence) && draft == answered && !RelaisHarnessText.Clarification(answered))
                             issue = RelaisHarnessStop.MissingEvidence;
                     }
+                    if (finalDraft && expected is not null)
+                    {
+                        // A sentence that nothing supports is left out when the others stand without it. The rest is written again.
+                        var review = RelaisDraftReview.Review(raw, expected, tools.RequireEvidence || correcting && expected.Positions.Length > 0, correcting);
+                        (answered, claimed, issue) = (review.Text, review.Issue == RelaisHarnessStop.ActionClaim, review.Issue);
+                        if (issue.Length == 0 && review.Dropped > 0) stage("OpenCode a rédigé la réponse. Les phrases sans appui dans les extraits ont été écartées.");
+                        if (review.Spare.Length > 0) spare = review.Spare;
+                    }
+                    if (DraftChecked is { } observed) observed(issue, sent, raw);
+                    // The first text was right and only lacked the gesture: it stands when it is not written again, or when the second one is refused.
+                    if (issue.Length > 0 && spare.Length > 0 && (correcting || !interactive || current.Acp.Refused != refusedBefore || tools.Action is not null))
+                        (answered, claimed, issue) = (spare, false, "");
                     if (issue.Length > 0)
                     {
                         // Keep the original ACP session and its exact evidence. One correction only,
@@ -692,6 +737,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                             RelaisHarnessStop.ActionClaim => "OpenCode reformule la réponse sans annoncer d’action, avec les mêmes extraits.",
                             RelaisHarnessStop.Invented => "OpenCode corrige une référence avec les extraits déjà lus.",
                             RelaisHarnessStop.UnsupportedValue => "OpenCode revérifie une valeur dans les extraits déjà lus.",
+                            RelaisHarnessStop.UntoldGesture => "OpenCode complète la réponse avec le geste de réparation, sans nouvelle recherche.",
                             _ => "OpenCode reprend la rédaction avec les mêmes extraits, sans nouvelle recherche."
                         });
                         var correction = issue switch
@@ -705,6 +751,15 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                         };
                         claimed = false;
                         active = clock.Elapsed;
+                        if (expected is not null)
+                        {
+                            // The same message in a new session: the engine already read it, and the rejected text is not there to be commented on.
+                            session = await SessionAsync(current, ct).ConfigureAwait(false);
+                            sent = prompt + "\n" + RelaisHarnessText.Correction(issue, expected);
+                            asked = current.Acp.RequestAsync("session/prompt", Prompt(session, sent), CancellationToken.None);
+                            Report("question.retry", elapsed, Math.Max(served, calls.Count));
+                            continue;
+                        }
                         var retry = tools.ClarificationOnly ? RelaisHarnessText.FinalInstructions([], true)
                             + "\nRéécris uniquement cette question. Commence directement par le mot Quel ou À. Termine par ?"
                             : correction + " Réécris la réponse complète et concise sans appel d’outil. "
@@ -753,6 +808,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             try
             {
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
+                // What was read of a text cut short is the answer. A second one that says nothing does not take the first one away either.
+                if (shortened) ended = "end_turn";
+                if (ended is "max_tokens" or "max_turn_requests" && spare.Length > 0) (answered, ended) = (spare, "end_turn");
                 int cited = RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count;
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
                     : continued && !RelaisHarnessAnswer.HasSearchResult(answered, cited, tools) ? RelaisHarnessStop.UnfinishedSearch
@@ -770,7 +828,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (stop is RelaisHarnessStop.Component or RelaisHarnessStop.Tools or RelaisHarnessStop.Refused) StopComponent();
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
-        var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
+        // The review already compared each value with the extract that its sentence cites.
+        var unverified = stop.Length == 0 && expected is null ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
         return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries + (correcting ? 1 : 0), current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
     }
 

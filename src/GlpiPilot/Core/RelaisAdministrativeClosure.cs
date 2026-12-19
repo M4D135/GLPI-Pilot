@@ -69,11 +69,37 @@ internal static class RelaisAdministrativeClosure
         ayant complementaire complementaires eu informations information invite invitons hesitez je perdure persiste
         permettons pouvez procedons recu renseignements vouloir
         allons aussi clore desormais egalement fermeture j ai present presente procede confirmation
+        annule annulee annulation autre autres cliente delai demandeuse doublon doublons inactivite lors responsable utilisateur utilisatrice
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
     private static readonly Regex Closed = new(
         @"\b(?:(?:ticket|dossier|incident|demande) (?:a (?:donc )?ete |est |sera )?(?:donc |desormais )?(?:clos|close|cloture[er]?|ferme[er]?|resolue?)"
         + @"|(?:clos|clore|clotur(?:e|er|ons)|ferm(?:e|er|ons|eture)) (?:donc )?(?:de )?(?:(?:ce|cette|votre|notre|le|la|du) )?(?:presente? )?(?:ticket|dossier|demande|incident))\b",
         RegexOptions.CultureInvariant);
+
+    // GLPI often writes a closure without naming the ticket: "Clôture automatique : …", "Fermeture.", "Doublon d'une autre
+    // demande". Another object, as in "fermeture du client", is a symptom. These phrases only make a clause administrative:
+    // every other word must still belong to the closed vocabulary, so a documented action keeps the whole solution eligible.
+    private const string Noun = @"(?:ticket|dossier|demande|incident)s?";
+    private const string Closing = @"(?:clos|close|cloturee?|fermee?|annulee?|fermeture|annulation)";
+    private static readonly Regex MannerOfClosure = new(@"\b(" + Closing + @"|cloturons|fermons)"
+        + @"(?: (?:automatique(?:ment)?|administrati(?:f|ve|vement)|definitive(?:ment)?|d office|en masse|par (?:defaut|lot|le systeme)))+\b", RegexOptions.CultureInvariant);
+    private static readonly Regex BareClosure = new(@"\A(?:" + Closing + "(?: (?:du|de la|de ce|de cette|de votre) " + Noun + ")?"
+        + @"(?= (?:sans|faute|pour|suite|apres|en l absence|absence|aucune?|doublon|depuis|aujourdhui)\b|\z)"
+        + "|" + CaseName + @" (?:est |a ete )?(?:annulee?|(?:un |en )?doublon)\b|(?:un |en )?doublon\b)", RegexOptions.CultureInvariant);
+    // Reasons whose words are ambiguous one by one. "Deux relances du service" or "30 jours" alone may be technical facts.
+    private static readonly Regex Reason = new(@"\b(?:"
+        + @"(?:(?:apres|malgre) )?(?:\d{1,3}|une?|deux|trois|quatre|cinq|six|dix|plusieurs|nos) relances?(?= (?:sans|aupres|de l utilisat|du demandeur|de la demandeuse|nous|le|la|ce|votre)\b|\z)"
+        + @"|relances? (?:restees? )?sans (?:reponse|retour|suite)"
+        + @"|(?:depuis|apres|sous)(?: plus de)? (?:\d{1,3}|une?|deux|trois|quatre|cinq|six|dix|quinze|vingt|trente) (?:jours?|semaines?|mois)(?: (?:ouvres?|calendaires?))?"
+        + @"(?= (?:d inactivite|sans (?:reponse|retour)|nous)\b|\z)"
+        + @"|(?:deja )?(?:traitee?|suivie?|signalee?) (?:dans|sur|via|avec) (?:le|la|l|un|une)(?: autre)? " + Noun
+        + @"|(?:revue|tri|nettoyage|purge|archivage)(?: (?:periodique|mensuel(?:le)?|annuel(?:le)?|hebdomadaire|trimestriel(?:le)?|semestriel(?:le)?))? (?:des|de|du)"
+        + "(?: (?:anciens|anciennes|vieux|vieilles))? " + Noun + "(?: (?:anciens?|anciennes?|obsoletes?|inacti(?:fs?|ves?)|en attente))?"
+        + "|ne s est (?:pas|plus|jamais) manifestee?|ne (?:repond|donne) (?:pas|plus)(?: suite)?|n a (?:pas|plus|jamais) (?:repondu|donne suite)|injoignable"
+        + @"|sans (?:action|traitement|objet|diagnostic))\b", RegexOptions.CultureInvariant);
+    // "Résolu." or "OK" as the entire text: a state without a method.
+    private static readonly Regex BareResult = new(
+        @"\A(?:c est |tout est )?(?:resolue?|reglee?|terminee?|traitee?|fait|ok|ras|rien a signaler|sans objet|sans suite)\z", RegexOptions.CultureInvariant);
 
     internal static bool RequestsProcedure(string question)
     {
@@ -97,8 +123,20 @@ internal static class RelaisAdministrativeClosure
     internal static bool States(string text)
     {
         var normalized = Normalize(text);
-        return Closed.IsMatch(normalized) || IsShortClosure(normalized) || WithConsent(normalized);
+        return Closed.IsMatch(normalized) || IsShortClosure(normalized) || WithConsent(normalized) || Phrases(normalized).Any(p => BareClosure.IsMatch(p));
     }
+
+    /// <summary>A step that only closes the ticket. A short "OK" stays a step of a procedure.</summary>
+    internal static bool ClosingStep(string step) => Only(step) && !WithoutMethod(Phrases(Normalize(step)));
+
+    private static List<string> Phrases(string normalized) =>
+        Regex.Replace(normalized, @"\baujourd['’]hui\b", "aujourdhui", RegexOptions.CultureInvariant)
+            .Split(['.', '!', '?', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(clause => MannerOfClosure.Replace(Signature.Replace(string.Join(' ', Token.Matches(clause).Select(m => m.Value)), "departement informatique"), "$1"))
+            .ToList();
+
+    private static bool WithoutMethod(List<string> phrases) => BareResult.IsMatch(string.Join(' ',
+        phrases.Where(line => line.Length > 0 && !Salutation.IsMatch(line) && !line.Split(' ').All(Courtesy.Contains))));
 
     private static bool WithConsent(string text) => text.Contains("accord", StringComparison.Ordinal) &&
         ShortConsentClosure.IsMatch(Consent.Replace(string.Join(' ', Token.Matches(text).Select(m => m.Value)), "accord"));
@@ -138,13 +176,15 @@ internal static class RelaisAdministrativeClosure
     {
         var normalized = Normalize(text);
         if (IsShortClosure(normalized)) return true;
+        var phrases = Phrases(normalized);
         // A result without a method must not be used as a remedy, but it does not
         // prove a ticket was closed either. Keep States() specific to closure.
-        if (!Closed.IsMatch(normalized) && !WithConsent(normalized) && !Outcome.IsMatch(normalized)) return false;
-        normalized = Regex.Replace(normalized, @"\baujourd['’]hui\b", "aujourdhui", RegexOptions.CultureInvariant);
-        foreach (var clause in normalized.Split(['.', '!', '?', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (WithoutMethod(phrases)) return true;
+        if (!Closed.IsMatch(normalized) && !WithConsent(normalized) && !Outcome.IsMatch(normalized)
+            && !phrases.Any(p => BareClosure.IsMatch(p) || Closed.IsMatch(p))) return false;
+        foreach (var clause in phrases)
         {
-            var phrase = Signature.Replace(string.Join(' ', Token.Matches(clause).Select(m => m.Value)), "departement informatique");
+            var phrase = clause;
             if (Salutation.IsMatch(phrase)) continue;
             var contact = Contact.IsMatch(phrase);
             if (contact) phrase = Contact.Replace(phrase, "intervention");
@@ -153,8 +193,10 @@ internal static class RelaisAdministrativeClosure
             var consent = Consent.IsMatch(phrase);
             if (consent) phrase = Consent.Replace(phrase, "accord");
             var reopening = Reopen.IsMatch(phrase);
-            var administrative = contact || outcome || consent || Closed.IsMatch(phrase) || ShortConsentClosure.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
+            var reason = BareClosure.IsMatch(phrase) || Reason.IsMatch(phrase);
+            var administrative = contact || outcome || consent || reason || Closed.IsMatch(phrase) || ShortConsentClosure.IsMatch(phrase) || reopening || NoReply.IsMatch(phrase)
                 || phrase is "si le probleme perdure" or "si le probleme persiste" or "si votre probleme perdure" or "si votre probleme persiste";
+            if (reason) phrase = Reason.Replace(phrase, "demande");
             var words = (reopening ? Reopen.Replace(phrase, "demande") : phrase).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (!words.All(administrative ? Administrative.Contains : Courtesy.Contains)) return false;
         }

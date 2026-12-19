@@ -1,0 +1,120 @@
+# Données entièrement fictives, générées sur le runner. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+name: Chaîne 180k · historique, BGE et chat réels sur faux GLPI
+
+# Une exécution dure plus de dix minutes : seul un changement du plan la relance.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths: ['tests/HistoryScaleChecks/plan.json', '.github/workflows/chaine-180k.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-180k-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Lire le plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      groupes: ${{ steps.plan.outputs.groupes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: echo "groupes=$(jq -c '.groupes' tests/HistoryScaleChecks/plan.json)" >> "$GITHUB_OUTPUT"
+  chaine:
+    name: Chaîne réelle · ${{ matrix.groupe.nom }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        groupe: ${{ fromJSON(needs.plan.outputs.groupes) }}
+    runs-on: windows-2025
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      GLPI_PILOT_TEST_MODE: '1'
+      BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+      EVIDENCE: artifacts/chaine-180k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, lire le plan, trouver Edge et isoler le profil
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path $env:EVIDENCE -Force | Out-Null
+          $plan = Get-Content -Raw tests/HistoryScaleChecks/plan.json | ConvertFrom-Json
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          $drive = Get-PSDrive -Name (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT", "Runner: $($cpu.Name) · $($cpu.NumberOfLogicalProcessors) processeurs logiques · $ram Gio",
+            "Disque libre: $([math]::Round($drive.Free / 1GB, 1)) Gio", "Plan: $($plan | ConvertTo-Json -Compress)", 'Données fictives uniquement.') | Set-Content "$env:EVIDENCE/context.log"
+          Get-Content "$env:EVIDENCE/context.log"
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium test browser on this runner.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "GLPI_PILOT_TEST_ROOT=$(Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-K')" >> $env:GITHUB_ENV
+          "PLAN_TOTAL=$($plan.total)" >> $env:GITHUB_ENV
+          $etapes = '${{ matrix.groupe.etapes }}'
+          "PLAN_STAGES=$(if ($etapes) { $etapes } else { $plan.stages })" >> $env:GITHUB_ENV
+          "PLAN_SYNC=$($plan.syncMinutes)" >> $env:GITHUB_ENV
+          "PLAN_REAL=$($plan.realPaceMinutes)" >> $env:GITHUB_ENV
+          "PLAN_DELAY=$($plan.delayMs)" >> $env:GITHUB_ENV
+          "PLAN_ASK=$($plan.askMinutes)" >> $env:GITHUB_ENV
+          "PLAN_PACK=$($plan.pack)" >> $env:GITHUB_ENV
+          "PLAN_CASES=${{ matrix.groupe.cas }}" >> $env:GITHUB_ENV
+          "PLAN_OPTIONS=${{ matrix.groupe.options }}" >> $env:GITHUB_ENV
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Générer le corpus et ses résultats attendus
+        run: |
+          & "$env:BIN/HistoryScaleChecks.exe" --total 180000 --stages corpus --out "$env:EVIDENCE/corpus" 2>&1 | Tee-Object "$env:EVIDENCE/corpus.log"
+          if ($LASTEXITCODE) { throw 'Le corpus de 180 000 tickets est invalide.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        if: env.PLAN_PACK == 'True'
+        timeout-minutes: 40
+        run: |
+          ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Synchroniser, vectoriser, chercher et interroger le chat
+        run: |
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          $options = @("$env:PLAN_OPTIONS".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
+          & "$env:BIN/HistoryScaleChecks.exe" --total $env:PLAN_TOTAL --stages $env:PLAN_STAGES --sync-minutes $env:PLAN_SYNC --real-pace-minutes $env:PLAN_REAL --delay-ms $env:PLAN_DELAY --ask-minutes $env:PLAN_ASK --cases "$env:PLAN_CASES" --out $env:EVIDENCE @options 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'La chaîne ne satisfait pas tous les contrôles. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: |
+          $root = $env:GLPI_PILOT_TEST_ROOT
+          if ($root -and (Test-Path $root)) {
+            Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log', '.txt' -and $_.Length -lt 5MB -and $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } |
+              Select-Object -First 40 | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $env:EVIDENCE ("app-" + $_.Name)) -Force }
+            Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } | Sort-Object Length -Descending | Select-Object -First 30 FullName, Length |
+              Format-Table -AutoSize | Out-String -Width 260 | Set-Content "$env:EVIDENCE/profil-fichiers.txt"
+          }
+          $wad = Join-Path $PWD "$env:BIN/wad"
+          if (Test-Path $wad) { Remove-Item -LiteralPath $wad -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-${{ matrix.groupe.nom }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/

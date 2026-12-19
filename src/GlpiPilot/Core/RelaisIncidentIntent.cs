@@ -366,8 +366,9 @@ internal static class RelaisIncidentIntent
         var distinct = terms.GroupBy(t => RelaisIncidentDescriptions.Key(t.Key), StringComparer.Ordinal)
             .Select(g => (Key: g.Key, g.First().Text, Pattern: RelaisIncidentDescriptions.Match(g.First()))).Where(x => x.Pattern.Length > 0).ToList();
         if (distinct.Count == 0) return new([], null, "");
-        var (total, counts) = await store.IncidentTermCountsAsync(installation, distinct.Select(x => x.Pattern).ToList(), ct).ConfigureAwait(false);
-        var limit = Math.Max(15, total * 3 / 100);
+        static int Limit(int tickets) => Math.Max(15, tickets * 3 / 100);
+        var (total, counts) = await store.IncidentTermCountsAsync(installation, distinct.Select(x => x.Pattern).ToList(), ct, Limit).ConfigureAwait(false);
+        var limit = Limit(total);
         var rare = distinct.Select((x, i) => (x.Key, x.Text, Count: counts[i])).Where(x => x.Count <= limit).ToList();
         var named = rare.Where(x => TicketLibraryResolutionService.RelaisNormalize(x.Text) is var word
             && !Symptom.Contains(word) && !Vague.Contains(word) && !Modifier.Contains(word)).ToList();
@@ -822,8 +823,8 @@ internal static class RelaisIncidentIntent
         var candidates = await store.IncidentCandidateKeysAsync(installation, patterns, request.StatusCodes, ct).ConfigureAwait(false);
         // Family matches broaden recall. Among equally well supported descriptions, keep the full-text
         // rank of the user's own words instead of letting the ticket identifier decide.
-        var literal = await store.SearchAsync(new() { Installation = installation, Text = string.Join(" ", terms.Select(t => t.Text)), Limit = 10 }, ct).ConfigureAwait(false);
-        var literalRanks = literal.Rows.Select((row, index) => (row.Key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
+        var literal = await store.IncidentLiteralKeysAsync(installation, string.Join(" ", terms.Select(t => t.Text)), request.StatusCodes, 10, ct).ConfigureAwait(false);
+        var literalRanks = literal.Select((key, index) => (Key: key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
         var matches = new List<(int Coverage, int Subjects, int InPassage, bool Lexical, bool Touched, bool Named, string Description, RelaisTicketMention Mention)>();
         foreach (var key in candidates.Union(literalRanks.Keys, StringComparer.Ordinal))
         {

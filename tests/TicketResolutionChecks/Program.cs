@@ -127,8 +127,11 @@ try
     if (args is ["--redaction"])
     {
         await Check("Texte et contrôles de rédaction", RelaisHarnessChecks.Texts);
+        await Check("Relecture phrase par phrase : gestes, valeurs, limites et relance", RelaisDraftReviewChecks.Run);
+        await Check("Nouvelle rédaction à partir du même message, dans une session neuve", () => RelaisHarnessChecks.ReviewedDraftAsync(Path.Combine(root, "relecture")));
         await Check("Correction dans la même session ACP", () => RelaisHarnessChecks.DraftValidationAsync(Path.Combine(root, "redaction")));
         await Check("Clarification après référence invalide", () => RelaisHarnessChecks.ClarificationAsync(Path.Combine(root, "clarification")));
+        await Check("Fiches conservées : la description d’une panne compte autant que son titre", () => RelaisThreadChecks.ReportedAsync(Path.Combine(root, "description")));
         Console.WriteLine($"{passed}/{total} contrôles de rédaction réussis."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
     if (args is ["--harnais-metrics-only"])
@@ -149,6 +152,10 @@ try
     if (args is ["--documents-only"]) { Console.WriteLine($"{passed}/{total} document checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return; }
     await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.ConfigurationAsync(Path.Combine(root, "harnais-configuration")));
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
+    await Check("Assistant approfondi · rédaction relue phrase par phrase : gestes, valeurs, limites et relance", RelaisDraftReviewChecks.Run);
+    await Check("Assistant · fil de la page et historique KBZA : relance, effacement et reprise", RelaisThreadChecks.Run);
+    await Check("Assistant · fiches conservées : la description d’une panne compte autant que son titre", () => RelaisThreadChecks.ReportedAsync(Path.Combine(root, "description")));
+    await Check("Assistant approfondi · rédaction refaite à partir du même message, dans une session neuve", () => RelaisHarnessChecks.ReviewedDraftAsync(Path.Combine(root, "harnais-relecture")));
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);
     await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);
     await Check("Assistant approfondi · outils : protocole, bornes, appel interrompu", RelaisMcpChecks.ProtocolAsync);
@@ -217,6 +224,7 @@ try
     await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
+    await Check("Grande bibliothèque · une question ne relit pas toutes les fiches et répond comme avant : mots, clôtures, vecteurs, passages et titres", () => RelaisScaleChecks.RunAsync(Path.Combine(root, "grande-bibliotheque")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
     await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));

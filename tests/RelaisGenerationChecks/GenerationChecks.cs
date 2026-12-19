@@ -26,11 +26,11 @@ internal static class GenerationChecks
             var on = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("high"));
             Require(off is { Thinking: "off", Temperature: .7, TopP: .8, TopK: 20, ThoughtTokens: 0 }, "Current off profiles must keep their provisional text defaults.");
             if (id == RelaisModelCatalog.DistilledId)
-                Require(on == off, "The direct distilled 4B must keep thinking off even when a higher mode is requested.");
+                Require(on.Thinking == "off" && on == off with { PresencePenalty = 0 }, "The direct distilled 4B must keep thinking off even when a higher mode is requested, without the published presence penalty.");
             else
                 Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
                     && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
-            Require(on.PresencePenalty == (model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+            Require(on.PresencePenalty == (model.Style == RelaisPromptStyle.Qwen4 || id == RelaisModelCatalog.DistilledId ? 0 : 1.5), "Neither Qwen4 thinking nor the measured distilled 4B may inherit Qwen3.5's presence penalty.");
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
@@ -38,14 +38,15 @@ internal static class GenerationChecks
                     Require(automatic == off, "Qwen4 must answer at once at every search depth.");
                 else
                     Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
-                        && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
+                        && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search) with { PresencePenalty = id == RelaisModelCatalog.DistilledId ? 0 : 1.5 },
                         "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
             }
             foreach (var thinking in RelaisGenerationSettings.Modes)
             {
                 var described = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking));
                 var measured = id == RelaisModelCatalog.Qwen4Id && thinking is ("auto" or "off");
-                Require(described.DefaultStatus == (measured ? "measured-private" : "official-provisional"), "Only the profile that was measured may be presented as such: " + id + " " + thinking);
+                Require(described.DefaultStatus == (measured ? "measured-private" : id == RelaisModelCatalog.DistilledId ? "measured" : "official-provisional"),
+                    "Only the profile that was measured may be presented as such: " + id + " " + thinking);
                 Require(described.Tickets == (model.Style != RelaisPromptStyle.Qwen4 || thinking == "off" ? "none" : thinking is "high" or "xhigh" ? "all" : "doubt"),
                     "The tickets thought over must be told for each level: " + id + " " + thinking + " " + described.Tickets);
             }

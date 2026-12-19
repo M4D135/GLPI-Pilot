@@ -103,6 +103,30 @@ internal static class RelaisHarnessClaims
         return (kept.ToString().Trim(), claimed);
     }
 
+    /// <summary>Whether a sentence that cites its source still speaks in the name of the assistant. « Le profil a été supprimé » then tells
+    /// the ticket; « j’ai supprimé le profil » never does.</summary>
+    internal static bool Personal(string sentence)
+    {
+        var plain = Quoted.Replace(Marker.Replace(sentence, ""), quote => new string('·', quote.Length)).Replace('’', '\'').Replace('\u00A0', ' ').Replace('\n', ' ');
+        var cuts = new List<(int At, int Next)>();
+        foreach (Match cut in Cut.Matches(plain)) cuts.Add((cut.Index, cut.Index + cut.Length));
+        cuts.Add((plain.Length, plain.Length));
+        int from = 0;
+        bool said = false;
+        foreach (var (at, next) in cuts)
+        {
+            var clause = plain[from..at].Trim();
+            from = next;
+            if (!said && !Opening.IsMatch(clause))
+            {
+                if (First.Match(clause) is { Success: true } first && !Attributed.IsMatch(clause[..first.Index]) && !Noticed.IsMatch(clause)) return true;
+                if (Together.IsMatch(clause) && Thing.IsMatch(clause) && !Dated.IsMatch(clause)) return true;
+            }
+            said |= Attributed.IsMatch(clause);
+        }
+        return false;
+    }
+
     // What is left of a sentence that claims something, and null when it claims nothing.
     private static string? Sentence(string sentence, IReadOnlyCollection<RelaisToolTicket> tickets)
     {

@@ -59,7 +59,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private ExtractionResult? _result;
     private SnapshotDocument? _historicalDocument;
     private CityEnrichmentResult? _locations;
-    private long _revision;
+    private long _revision, _accessRevision;
     private Task? _disposeTask;
     private volatile bool _disposed;
     private volatile bool _isBusy;
@@ -72,7 +72,10 @@ public sealed partial class PilotApplication : IAsyncDisposable
     public SnapshotStore Snapshots => _simulation?.Snapshots ?? _snapshots;
     public BackgroundWorkScheduler Jobs { get; } = new();
     public IPilotHost Host { get; }
-    public long Revision { get => _simulation?.Revision ?? _revision; private set => _revision = value; }
+    public long Revision { get => _simulation?.Revision ?? _revision; private set => _revision = _accessRevision = value; }
+    /// <summary>The revision of the last change of source, kind of data or profile. A table collected again and a saved setting move
+    /// Revision alone: the assistant keeps the conversation it holds.</summary>
+    public long AccessRevision => _simulation?.AccessRevision ?? _accessRevision;
     public bool IsHistorical => HistoricalDocument is not null;
     public bool IsTestMode => IsSimulationInstance || _simulation is not null;
     public bool IsBusy => _isBusy;
@@ -306,10 +309,19 @@ public sealed partial class PilotApplication : IAsyncDisposable
             _localMappings.Set(data, mapping);
             if (locations is not null && IsLocalResult(locations.Source) && _localMappings.Get(locations.Source) is null) _localMappings.Set(locations.Source, mapping);
         }
+        // The kept copy of the source and its next collection are the same place. A file and an opened snapshot are others, and so is the next one.
+        (bool File, object? Snapshot) Place() => (IsFileSource, IsHistorical && !IsCachedSource ? HistoricalDocument : null);
+        var place = Place();
         Result = data; Locations = locations; HistoricalDocument = historical;
         _resultContext = nextContext;
-        Revision++; InvalidatePreparedActions();
+        if (place == Place() && (sameObservation || !IsFileSource)) RefreshRevision(); else Revision++;
+        InvalidatePreparedActions();
         Publish("session.changed", SessionState());
+    }
+    private void RefreshRevision()
+    {
+        var access = _accessRevision;
+        Revision++; _accessRevision = access;
     }
     private void SaveSettings()
     {
@@ -355,7 +367,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
                     }
                 }
             }
-            Revision++; InvalidatePreparedActions(); SettingsContextChanged();
+            if (sourceChanged) Revision++; else RefreshRevision();
+            InvalidatePreparedActions(); SettingsContextChanged();
             Publish("session.changed", SessionState());
         }
         Publish("settings.changed", new { settings = Settings, revision = Revision });
@@ -392,9 +405,9 @@ public sealed partial class PilotApplication : IAsyncDisposable
         var safe = AppPaths.SafeLog(message); _logs.Enqueue(safe); while (_logs.Count > 500) _logs.TryDequeue(out _);
         AppPaths.AppendLog(safe); Publish("operation.log", new { at = DateTimeOffset.Now, message = safe });
     }
-    private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, administration = false, status = "Assistance informatique" } : _simulation is { } simulation ? simulation.SessionState() : new
+    private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, accessRevision = AccessRevision, administration = false, status = "Assistance informatique" } : _simulation is { } simulation ? simulation.SessionState() : new
     {
-        profile = OperatorView(), revision = Revision, loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
+        profile = OperatorView(), revision = Revision, accessRevision = AccessRevision, loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
         rows = Result?.Rows.Count ?? 0, columns = Result?.Headers.Count ?? 0, complete = Result?.Complete ?? false,
         date = Result?.ExtractedAt, historical = IsHistorical, demo = Result?.Provenance.SourceKind == "demo", demoSimulation = IsSimulationInstance && _simulationLiveData?.Provenance.SourceKind == "demo",
         testMode = IsTestMode, testFileName = _localFileTest?.FileName ?? "", testCanRestore = _localFileTest?.Previous is not null,

@@ -140,14 +140,18 @@ internal static class RuntimePolicyChecks
                     && status.GetProperty("active").GetProperty("context").GetString() == configuration.Technical.Context,
                     "profile transition lost or merged the two contexts");
             });
-            await MasterCheck.Run("cache chat remains usable without models, tickets or documents for courtesy and explicit insufficiency", async () =>
+            // OpenCode alone writes an answer. Without a model the chat has no ready-made text to give: it says why, and invents nothing.
+            await MasterCheck.Run("cache chat without models, tickets or documents says why it does not answer and invents no source", async () =>
             {
                 var greeting = await Call("library.relais.ask", new { question = "bonjour", installation = "", memory = false, learn = false, useModel = false, sheets = false, documents = false });
                 var unknown = await Call("library.relais.ask", new { question = "Quel port utilise le serveur ORBITEPRIVE ?", installation = "", memory = false, learn = false, useModel = false, sheets = false, documents = false });
-                MasterCheck.Require(greeting.GetProperty("message").GetString() is { Length: > 0 }
-                    && unknown.GetProperty("message").GetString() is { Length: > 0 } message && !message.Contains("8443", StringComparison.Ordinal)
-                    && unknown.GetProperty("sources").GetArrayLength() == 0 && unknown.GetProperty("chat").GetProperty("audience").GetString() == "technical",
-                    "no-model chat requires an installed model or invented a technical source");
+                foreach (var reply in new[] { greeting, unknown })
+                    MasterCheck.Require(reply.GetProperty("message").GetString() == ""
+                        && reply.TryGetProperty("draftIssue", out var issue) && issue.GetString() is { Length: > 0 }
+                        && !reply.GetRawText().Contains("8443", StringComparison.Ordinal)
+                        && reply.GetProperty("sources").GetArrayLength() == 0 && reply.GetProperty("chat").GetProperty("audience").GetString() == "technical",
+                        "no-model chat wrote a ready-made answer, hid why it has none or invented a source: "
+                            + reply.GetRawText()[..Math.Min(600, reply.GetRawText().Length)]);
             });
         }
         finally

@@ -17,7 +17,20 @@ internal static class RelaisAdministrativeClosureChecks
             "J’ai vidé le cache du navigateur.\nL’accès est rétabli.",
             "Le pilote de l’imprimante a été remplacé. Test d’impression réussi.",
             "Câble réseau remplacé, le poste est de nouveau opérationnel.",
-            "Nous avons redémarré le service. L’utilisatrice peut à nouveau se connecter."
+            "Nous avons redémarré le service. L’utilisatrice peut à nouveau se connecter.",
+            // The failure told first, the abbreviations and the courtesy of real follow-ups.
+            "Le client ne se connectait plus au VPN. Profil recréé, connexion OK.",
+            "Poste lent et erreur au démarrage : MAJ du pilote + reboot, tout fonctionne.",
+            "Reset mdp + déblocage du compte, l’utilisatrice peut se connecter.",
+            "Suppr. du profil puis reinstall du client VPN. Connexion rétablie.",
+            "Barrette mémoire remplacée. Plus aucun plantage depuis.",
+            "Certificat expiré, renouvelé et importé. L’application s’ouvre correctement.",
+            "Cache vidé, problème résolu.",
+            "Câble remplacé, tout fonctionne. Je reste à votre disposition.",
+            "Compte débloqué, l’utilisateur a pu se connecter.",
+            "Extension supprimée. Le message d’erreur n’apparaît plus.",
+            "Suppression des travaux bloqués dans la file. Impression OK.",
+            "Bonjour,\nLe copieur n’imprimait plus depuis hier. Rouleaux nettoyés, les pages sortent correctement.\nN’hésitez pas à nous recontacter si besoin.\nCordialement."
         })
             Expect(RelaisHistoryProof.Confirmed(proof) && RelaisHistoryProof.Completed(proof) && RelaisHistoryProof.Restored(proof),
                 "Un suivi contenant un geste technique réalisé et un résultat fonctionnel explicite fournit une preuve.");
@@ -62,7 +75,9 @@ internal static class RelaisAdministrativeClosureChecks
             "Client réinstallé, la connexion fonctionne-t-elle ?", "Client réinstallé, connexion OK mais le problème persiste.",
             "Client réinstallé, connexion OK.\nLe problème est toujours présent.", "Client réinstallé, connexion OK pour le moment.",
             "Réinitialisation du compte effectuée. Cela ne fonctionne pas.", "Compte réinitialisé. L’accès n’est plus rétabli.",
-            "Réinstallation du client, connexion OK. Nouvel échec au second essai."
+            "Réinstallation du client, connexion OK. Nouvel échec au second essai.",
+            "Devis envoyé pour le remplacement du disque, le poste fonctionne.", "RDV pris pour remplacer l’écran, l’affichage fonctionne.",
+            "Reboot du poste conseillé par téléphone. La connexion fonctionne."
         })
             Expect(!RelaisHistoryProof.Confirmed(uncertain) && !RelaisHistoryProof.Completed(uncertain)
                 && !RelaisHistoryProof.Restored(uncertain), "Une réserve dans le suivi empêche aussi de réutiliser ses deux moitiés séparément.");
@@ -72,7 +87,18 @@ internal static class RelaisAdministrativeClosureChecks
             "Pilote mis à jour. Appel OK.", "Client réinstallé. OK.", "J’ai relancé le client. Connexion OK.",
             "Compte réinitialisé. Il est OK pour un appel.", "La connexion est restaurée.",
             "Mise à jour du dossier. L’impression fonctionne de nouveau.", "L’accès est rétabli. Merci.",
-            "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK."
+            "Compte réinitialisé. Clôturé sans retour du demandeur.", "Réinstaller le client. Connexion OK.",
+            "Reboot demandé à l’utilisateur, la connexion fonctionne.", "Reset du compteur de relances, le dossier est accessible.",
+            "Documentation du poste remise à l’utilisateur, tout fonctionne.", "MAJ de la fiche du poste. L’accès fonctionne.",
+            "Le poste fonctionne de nouveau. Câble remplacé, l’écran clignote encore.", "Pilote mis à jour, service réinstallé correctement.",
+            // The gesture is named and nobody made it, or what follows is about something else than the failure.
+            "Réinstallation reportée. La connexion fonctionne.", "Remplacement du poste refusé par l’utilisateur. Tout fonctionne.",
+            "Disque remplacé. Poste bien récupéré par l’utilisateur.", "Toner remplacé. Une autre cartouche est disponible.",
+            "Cache vidé, service redémarré correctement.", "Poste remplacé. L’ancien poste est opérationnel.",
+            "Câble remplacé. Le blocage ne dépend plus de nous.", "Carte réseau remplacée. Plus de coupures que la veille.",
+            "Cache vidé. L’erreur bloque toujours l’application qui ne répond plus.", "Profil recréé. L’application fonctionne au ralenti.",
+            "Pilote réinstallé. Problème résolu pour un seul utilisateur.", "Câble remplacé. L’utilisateur confirme la réception du matériel.",
+            "Le second écran reste noir après raccordement. L’écran intégré est opérationnel.", "Câble remplacé. Le second écran reste noir. L’écran intégré fonctionne."
         })
             Expect(!RelaisHistoryProof.Confirmed(insufficient), "Une clôture, une consigne ou la validation d’un contact ne documente pas une résolution.");
 
@@ -125,6 +151,29 @@ internal static class RelaisAdministrativeClosureChecks
             Expect(!RelaisAdministrativeClosure.Only(action + "\n" + label) && !RelaisAdministrativeClosure.Only(label + ". " + action),
                 "La formule courte ne masque pas une intervention placée avant ou après.");
         }
+        // The ticket is not always named, and the reason is often an automatic rule, a review or another request.
+        foreach (var label in new[]
+        {
+            "Clôture automatique : aucune réponse de l'utilisateur après trois relances.", "Sans retour du demandeur. Clôture.", "Fermeture administrative.",
+            "Ticket clos administrativement lors de la revue mensuelle des demandes anciennes.", "Fermeture : doublon d'une autre demande.", "Clôture pour inactivité.",
+            "Ticket fermé à la demande du responsable, sans intervention.", "Ticket clôturé automatiquement après 30 jours d'inactivité.", "Doublon du ticket 4521.",
+            "Clôture automatique du ticket après 15 jours sans réponse.", "Demande clôturée : l'utilisateur ne s'est pas manifesté.", "Demande annulée par le demandeur.",
+            "Doublon, déjà traité dans le ticket #4521.", "Demandeur injoignable, ticket clos.", "Relances sans réponse, nous clôturons la demande.",
+            "Ticket fermé en masse lors du nettoyage annuel des tickets anciens."
+        })
+            Expect(RelaisAdministrativeClosure.Only(label) && RelaisAdministrativeClosure.States(label) && !RelaisAdministrativeClosure.Only(label + " " + action)
+                && !RelaisAdministrativeClosure.Only(action + "\n" + label), "Une clôture automatique, périodique ou en doublon ne décrit aucune solution : " + label);
+        foreach (var state in new[] { "Résolu.", "Réglé", "OK", "RAS", "Bonjour,\nRésolu.\nCordialement", "Sans objet." })
+            Expect(RelaisAdministrativeClosure.Only(state) && !RelaisAdministrativeClosure.States(state) && !RelaisAdministrativeClosure.ClosingStep(state),
+                "Un état sans méthode n’est ni une solution ni une clôture : " + state);
+        foreach (var technical in new[]
+        {
+            "Ticket clos après deux relances du service.", "Ticket clos après relance du spouleur.", "Fermeture automatique du client.", "Doublon d'adresse IP sur le réseau.",
+            "Compte en doublon supprimé, ticket clos.", "Ticket clos suite à la purge de la file.", "Nettoyage du cache, ticket fermé.", "Session fermée après 30 jours.",
+            "Délai porté à 30 jours, ticket clos.", "Demande annulée dans la file d'impression.", "Utilisateur ajouté au groupe VPN, ticket clos.", "Fermeture sans enregistrement du fichier.",
+            "Déjà traité par la mise à jour 4.2.", "Redémarrage.", "Vu avec le réseau : port activé."
+        })
+            Expect(!RelaisAdministrativeClosure.Only(technical), "Un geste, une cause ou une valeur écrit avec la clôture reste une solution lisible : " + technical);
         Expect(!RelaisAdministrativeClosure.Only("Clôturé sans réponse du serveur.")
             && !RelaisAdministrativeClosure.Only("Le client est fermé faute de retour.")
             && !RelaisAdministrativeClosure.Only("Clos en l’absence de réponse du capteur.")

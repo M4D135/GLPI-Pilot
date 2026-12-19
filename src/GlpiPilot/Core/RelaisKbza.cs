@@ -22,6 +22,12 @@ internal sealed record RelaisKbzaScope(string Id, string Installation, bool Publ
     }
 }
 
+/// <summary>The fixed code with which the journal declines an operation. It holds neither a path nor a word of the journal: a log can keep it.</summary>
+internal sealed class RelaisKbzaRefusal(string code, string message) : InvalidOperationException(message)
+{
+    internal string Code { get; } = code;
+}
+
 /// <summary>The actual KBZA program is a pinned private component, called on demand over bounded pipes. No knowledge repository,
 /// home directory, user configuration or chat model is silently imported.</summary>
 internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? testPython = null)
@@ -42,6 +48,54 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         || _prepared is { } runtime && File.Exists(runtime.Python) && File.Exists(runtime.Cygpath);
     internal bool Installed => File.Exists(Path.Combine(Root, "glpi_bridge.py")) && File.Exists(Path.Combine(Root, "upstream", "upstream.json"))
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
+
+    private const int Attempts = 3;
+    private const string Interrupted = "process_interrupted";
+    // The file was held by another operation at that instant, or the process ended before it said anything.
+    private static readonly HashSet<string> Held = new(StringComparer.Ordinal)
+    {
+        "journal_busy", "journal_storage_unavailable", "journal_database_error", "unexpected_journal_storage_entry", "glpi_space_busy", Interrupted
+    };
+    // What a reading rests on was written before it ended: the journal gives nothing rather than two states at once.
+    private static readonly HashSet<string> Moved = new(StringComparer.Ordinal)
+    {
+        "conversation_engine_settings_changed", "conversation_revision_graph_changed", "conversation_lineage_graph_changed",
+        "conversation_decision_graph_changed", "conversation_context_scope_changed", "learning_state_changed_during_context",
+        "native_conversation_search_stale", "conversation_lexical_search_stale"
+    };
+
+    /// <summary>The words of the last exchange are prepared in the background while the next question is already asked, and the journal may then
+    /// decline what it would give a moment later. A reading changes nothing, and an exchange kept twice under its own turn is still one
+    /// exchange: both are asked again, twice at most. Rights, sources and everything that the journal declines for good are declined at once.</summary>
+    internal static async Task<JsonObject> AgainAsync(string action, Func<Task<JsonObject>> operation, Action<string> declined, CancellationToken ct, TimeSpan? pause = null)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return await operation().ConfigureAwait(false); }
+            catch (Exception error) when (attempt < Attempts && Repeats(action, Reason(error)))
+            {
+                ct.ThrowIfCancellationRequested();
+                declined(Reason(error));
+                await Task.Delay((pause ?? TimeSpan.FromMilliseconds(300)) * attempt, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>What a log may keep of a failure: the code of the journal, else the kind of the error. A message may quote a conversation.</summary>
+    internal static string Reason(Exception error) => error switch
+    {
+        RelaisKbzaRefusal refusal => refusal.Code,
+        EndOfStreamException => Interrupted,
+        _ => error.GetType().Name
+    };
+
+    private static bool Repeats(string action, string reason) => action switch
+    {
+        "glpi-capture" => Held.Contains(reason),
+        "glpi-recall" or "glpi-status" or "glpi-conversations" or "glpi-conversation-read" or "glpi-conversation-search" or "glpi-conversation-window"
+            or "glpi-conversation-current" => Held.Contains(reason) || Moved.Contains(reason),
+        _ => false
+    };
 
     internal async Task<JsonObject> CallAsync(RelaisKbzaScope scope, string action, object arguments, bool embeddings,
         Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null, bool rerank = false,
@@ -92,7 +146,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
                     if (!body.GetProperty("ok").GetBoolean())
                     {
                         var code = body.TryGetProperty("error", out var error) ? error.GetString() ?? "indisponible" : "indisponible";
-                        throw new InvalidOperationException(KnownError(code));
+                        throw new RelaisKbzaRefusal(Safe(code), KnownError(code));
                     }
                     var result = JsonNode.Parse(body.GetProperty("result").GetRawText()) as JsonObject
                         ?? throw new InvalidDataException("Réponse KBZA illisible.");
@@ -286,6 +340,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or TimeoutException) { }
     }
 
+    private static string Safe(string code) => System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Za-z0-9_]{1,100}$") ? code : "erreur";
+
     private static string KnownError(string code) => code switch
     {
         "private_storage_posix_guard_required" => "Le runtime KBZA installé ne garantit pas encore la protection de la mémoire sur ce système.",
@@ -301,6 +357,6 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         "upstream_source_changed" or "upstream_version_mismatch" or "upstream_manifest_changed" => "Le noyau KBZA ne correspond plus au composant vérifié. Réparez le pack.",
         "bounded_search_platform_unqualified" => "La recherche KBZA avec borne de mémoire stricte n’est pas encore qualifiée sur ce runtime. Le journal et le rappel local restent distincts de cette fonction.",
         "external_capability_not_configured" => "Cette fonction KBZA demande un composant externe qui n’est pas configuré dans ce pack.",
-        _ => "KBZA n’a pas confirmé cette opération (" + (System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Za-z0-9_]{1,100}$") ? code : "erreur") + ")."
+        _ => "KBZA n’a pas confirmé cette opération (" + Safe(code) + ")."
     };
 }

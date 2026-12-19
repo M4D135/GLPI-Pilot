@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -141,9 +143,12 @@ public sealed partial class PilotApplication
 
     private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "",
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Help = null);
-    private static KbzaSource KbzaDependency(RelaisConversationSource source) => new(source.Key, "", "", JsonSerializer.Serialize(new {
-        conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
-        revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph }));
+    private static KbzaSource KbzaDependency(RelaisConversationSource source) => KbzaReference(source.ConversationId,
+        source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
+        source.Revision, source.Hash, source.RevisionGraph) with { Key = source.Key };
+    // Written one way only: a message both recalled and continued is one dependency, and the journal checks it once.
+    private static KbzaSource KbzaReference(string conversation, string id, string revision, string sha256, string graph) =>
+        new(RelaisConversationSource.Prefix + id, "", "", JsonSerializer.Serialize(new { conversation, id, revision, sha256, graph }));
 
     private void ResetKbzaPreparationLocked()
     {
@@ -318,23 +323,59 @@ public sealed partial class PilotApplication
         var id = Text(args, "historyConversationId", 128);
         if (id.Length == 0 || !RecallRequested(args) || !Flag(args, "history", true) ||
             SessionLocked || !KbzaReadyForUse()) return null;
+        if (_kbzaUnread.TryGetValue(id, out var given) && DateTimeOffset.UtcNow - given < RelaisMemoryThresholds.ConversationPause) throw new KbzaUnreadException();
         var scope = RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner());
         var result = await KbzaCallAsync(scope, "glpi-conversation-window", new { conversation = id }, live,
             new(Text(args, "conversationId", 64), Text(args, "requestId", 80)), ct).ConfigureAwait(false);
+        // The last exchanges rest on the most tickets: without them, an older one would pass for the one that is continued.
+        if (result["unverified"]?.GetValue<bool>() == true) { _kbzaUnread[id] = DateTimeOffset.UtcNow; throw new KbzaUnreadException(); }
         var messages = (result["matches"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
-        var user = messages.LastOrDefault(row => row["role"]?.GetValue<string>() == "user");
+        static bool By(JsonObject row, string role) => row["role"]?.GetValue<string>() == role;
+        static string Words(JsonObject? row) => row?["excerpt"]?.GetValue<string>() ?? "";
+        var user = messages.LastOrDefault(row => By(row, "user"));
         if (user is null) return null;
-        var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => row["role"]?.GetValue<string>() == "assistant");
-        var question = user["excerpt"]?.GetValue<string>() ?? "";
-        var answer = assistant?["excerpt"]?.GetValue<string>() ?? "";
+        var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => By(row, "assistant"));
+        var (question, answer) = (Words(user), Words(assistant));
+        // A conversation reopened over the kept tickets: « ça n’a pas suffi » is about the breakdown reported before it, and the tickets which
+        // answered it are not proposed again. A live conversation only takes the words of its own session.
+        var opened = live ? user : messages.LastOrDefault(row => By(row, "user") && !LiveRetryFeedback(Words(row)) && RelaisMessage.Alone(Words(row)) is null) ?? user;
+        List<string> told = live ? [] : messages.Skip(messages.IndexOf(opened) + 1).Where(row => By(row, "assistant")).SelectMany(KbzaToldTickets)
+            .Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys).ToList();
         var sources = messages.Select(row => new RelaisConversationSource(RelaisConversationSource.Prefix + (row["message"]?.GetValue<string>() ?? ""),
             row["conversation"]?.GetValue<string>() ?? id, row["title"]?.GetValue<string>() ?? "Conversation conservée", row["role"]?.GetValue<string>() ?? "user",
             DateTimeOffset.TryParse(row["at"]?.GetValue<string>(), out var at) ? at : DateTimeOffset.UnixEpoch, row["excerpt"]?.GetValue<string>() ?? "",
             row["reference"]?["revision"]?.GetValue<string>() ?? "", row["reference"]?["sha256"]?.GetValue<string>() ?? "")
             { RevisionGraph = row["revisionGraph"]?.GetValue<string>() ?? "", CorrectionNotice = row["correctionNotice"]?.GetValue<string>() ?? "" }).ToList();
+        // The journal lists among the sources of a message all those that it follows from, near or far.
+        var before = messages.SelectMany(row => (row["sources"]?.AsArray() ?? []).OfType<JsonObject>()).Select(source => (Key: source["key"]?.GetValue<string>() ?? "", Source: source))
+            .Where(item => item.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal)).DistinctBy(item => item.Key, StringComparer.Ordinal).ToList();
+        var followed = before.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+        var exchanges = before.Where(item => KbzaConversationOf(item.Source) == id).Select(item => item.Key).Concat(sources.Select(source => source.Key))
+            .Select(RelaisConversationSource.Exchange).Distinct(StringComparer.Ordinal).Count();
         return new(RelaisVectors.Cut(user["title"]?.GetValue<string>() ?? "Conversation conservée", RelaisThread.SubjectCharacters),
-            RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], [])
-            { Root = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), ConversationSources = sources };
+            RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], told)
+            { Root = RelaisVectors.Cut(Words(opened), RelaisThread.QuestionCharacters), ConversationSources = sources, Followed = followed, Exchanges = exchanges,
+                Withheld = (result["withheld"]?.GetValue<int>() ?? 0) > 0 };
+    }
+
+    private static string KbzaConversationOf(JsonObject source)
+    {
+        try { return (JsonNode.Parse(source["conversation"]?.GetValue<string>() ?? "{}") as JsonObject)?["conversation"]?.GetValue<string>() ?? ""; }
+        catch (JsonException) { return ""; }
+    }
+
+    // The tickets that an archived answer told: those that its text numbers among its cards, or all those it rests on when it numbers none.
+    private static IEnumerable<string> KbzaToldTickets(JsonObject row)
+    {
+        var keys = (row["sources"]?.AsArray() ?? []).OfType<JsonObject>().Select(source => source["ticket"]?.GetValue<string>() ?? "")
+            .Where(key => key.Length > 0 && RelaisAnswer.IsTicket(key)).Distinct(StringComparer.Ordinal).ToList();
+        var text = row["excerpt"]?.GetValue<string>() ?? "";
+        var cards = Regex.Matches(text, @"^Ticket #(?<id>\d{1,12}) · ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        if (cards.Count == 0 || cards.Count != keys.Count) return keys;
+        var numbers = Regex.Matches(text[..cards[0].Index], @"\[(?<n>\d{1,2})\]", RegexOptions.CultureInvariant).Select(m => m.Groups["n"].Value).ToHashSet(StringComparer.Ordinal);
+        var told = cards.Where((_, i) => numbers.Contains((i + 1).ToString(CultureInfo.InvariantCulture)))
+            .SelectMany(card => keys.Where(key => key.EndsWith(":ticket:" + card.Groups["id"].Value, StringComparison.OrdinalIgnoreCase))).ToList();
+        return told.Count > 0 ? told : keys;
     }
 
     private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false,
@@ -388,7 +429,11 @@ public sealed partial class PilotApplication
                 Current();
             }
         }
-        var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
+        // What follows from one given conversation is asked for several times in a call, and several messages rest on the same tickets. A recall
+        // goes through unrelated conversations: it keeps its few checks, and looks its solutions up again each time the journal asks.
+        KbzaLookup? lookup = action is "glpi-capture" or "glpi-conversation-window" or "glpi-conversation-read" or "glpi-conversation-current"
+            ? new(_kbzaTickets.Value ?? new()) : null;
+        Task<JsonObject> Ask() => Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
         {
             Current();
             if (name == "rerank") return await KbzaRankAsync(payload, ranking, background, Current, step).ConfigureAwait(false);
@@ -428,8 +473,8 @@ public sealed partial class PilotApplication
                 // A single window may repeat the same receipt on the question, the reply and their descendants. Only this callback
                 // shares exact validated receipts; a later callback, search or turn must re-read publication and passage again.
                 var helpSeen = new Dictionary<string, bool>(StringComparer.Ordinal);
+                var solved = lookup ?? new(null);
                 var visible = new List<string>();
-                var checkedTickets = new Dictionary<string, RelaisLiveDetail?>(StringComparer.Ordinal);
                 foreach (var candidate in candidates.EnumerateArray())
                 {
                     var yes = true;
@@ -440,14 +485,14 @@ public sealed partial class PilotApplication
                     {
                         if (Text(source, "key", 3000).StartsWith(KbzaSolutionKey, StringComparison.Ordinal))
                         {
-                            var match = await VerifyKbzaSolutionAsync(scope, source, live, sight, checkedTickets, step).ConfigureAwait(false);
+                            var match = await VerifyKbzaSolutionAsync(scope, source, live, sight, solved, step).ConfigureAwait(false);
                             if (match is null) { yes = false; break; }
                             // Every inherited receipt must be current, but a descendant
                             // cannot silently acquire its ancestor's solution as its own.
                             if (eventId == "glpi:" + match.EventHash + ":user" || eventId == "glpi:" + match.EventHash + ":assistant")
                                 matches.Add(match);
                         }
-                        else if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step, helpSeen).ConfigureAwait(false))
+                        else if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step, helpSeen, lookup).ConfigureAwait(false))
                         { yes = false; break; }
                     }
                     if (!yes) continue;
@@ -465,8 +510,25 @@ public sealed partial class PilotApplication
             }
             // External paths from an archived message never become file reads.
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
-        }, ct, deadline, rerank: ranking, waitForModel: !background && RelaisTurnFacts.WaitForModel).ConfigureAwait(false);
+        }, ct, deadline, rerank: ranking, waitForModel: !background && RelaisTurnFacts.WaitForModel);
+        JsonObject result;
+        try
+        {
+            result = await RelaisKbza.AgainAsync(action, Ask, reason =>
+            {
+                // Asked again under the same identity and the same rights only, and without what the declined call had gathered.
+                Current();
+                solutions?.Clear();
+                Log("KBZA · " + action + " · journal en cours d’écriture (" + reason + "), nouvelle lecture.");
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log("KBZA · " + action + " · non confirmé (" + RelaisKbza.Reason(error) + ").");
+            throw;
+        }
         Current();
+        if (lookup is { Incomplete: true }) result["unverified"] = true;
         if (action == "glpi-conversation-read" && !scope.Public && result["messages"] is JsonArray messages)
         {
             var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -631,7 +693,7 @@ public sealed partial class PilotApplication
     }
 
     private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct,
-        Dictionary<string, bool>? helpSeen = null)
+        Dictionary<string, bool>? helpSeen = null, KbzaLookup? lookup = null)
     {
         var ticket = Text(source, "ticket", 3000);
         var document = Text(source, "document", 3000);
@@ -673,7 +735,11 @@ public sealed partial class PilotApplication
         // The user chat does not gain access to ticket details through history.
         if (scope.Public) return false;
         var item = new RelaisMemoryItem { Installation = scope.Installation, Ticket = ticket };
-        return live ? await SeesRelaisTicketAsync(item, sight, ct).ConfigureAwait(false) : await SeesKeptTicketAsync(item, ct).ConfigureAwait(false);
+        if (!live) return await SeesKeptTicketAsync(item, ct).ConfigureAwait(false);
+        if (lookup is null) return await SeesRelaisTicketAsync(item, sight, ct).ConfigureAwait(false);
+        if (!lookup.Seen.TryGetValue(ticket, out var seen))
+            lookup.Seen[ticket] = seen = await SeesRelaisTicketAsync(item, sight, ct, lookup).ConfigureAwait(false);
+        return seen;
     }
 
     private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
@@ -818,7 +884,10 @@ public sealed partial class PilotApplication
             foreach (var member in members)
                 foreach (var reference in member.Row["references"]?.AsArray() ?? [])
                     if (reference is JsonObject dependency)
-                        _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
+                    {
+                        string Field(string name) => dependency[name]?.GetValue<string>() ?? "";
+                        _kbzaObserved.Value?.Add(KbzaReference(Field("conversation"), Field("id"), Field("revision"), Field("sha256"), Field("graph")));
+                    }
             notes.Add(first with
             {
                 Id = first.Thread.Length == 0 ? first.Id : "kbza:" + RelaisMemoryRules.Fingerprint(first.Thread),
@@ -870,7 +939,9 @@ public sealed partial class PilotApplication
             if (verified["current"]?.GetValue<bool>() != true || revision != Revision)
                 throw new InvalidOperationException("Une source choisie a changé ou n’est plus disponible. Rouvrez le passage avant de poursuivre.");
         }
-        dependencies.AddRange((RelaisThreadOf(args)?.ConversationSources ?? []).Select(KbzaDependency));
+        var past = RelaisThreadOf(args);
+        dependencies.AddRange((past?.ConversationHeads ?? []).Select(KbzaDependency));
+        var ongoing = KbzaOngoing(args, live);
         var previousObserved = _kbzaObserved.Value;
         var previousTurn = _kbzaTicketTurn.Value;
         var ticketTurn = live && Observation is { CanRead: true } run && RecallRequested(args) &&
@@ -932,6 +1003,20 @@ public sealed partial class PilotApplication
                 if (turn.Length == 0) turn = Guid.NewGuid().ToString("N");
                 try
                 {
+                    // Kept without the messages it follows from, this exchange would outlive their erasure and the rights on their tickets.
+                    // The notice of a memory command rests on none, and is tied to none.
+                    if (memoryTurn is null || memoryTurn.IncludesContent)
+                    {
+                        if (ongoing && !_kbzaFull.ContainsKey(conversation) && await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false) is { } followed)
+                        {
+                            past = followed;
+                            dependencies.AddRange(followed.ConversationHeads.Select(KbzaDependency));
+                        }
+                        if (past is { Exchanges: >= RelaisMemoryThresholds.ConversationExchanges }) _kbzaFull[conversation] = true;
+                        if (_kbzaFull.ContainsKey(conversation)) throw new KbzaFullException();
+                        var ties = RelaisConversationSource.Ties(dependencies.Select(source => source.Key), past);
+                        dependencies.RemoveAll(source => !ties.Contains(source.Key));
+                    }
                     // A redacted command notice contains no recalled value.
                     // Do not attach an old live chat's unrelated ticket list to
                     // it, or deserialize a memory card as a search answer.
@@ -945,15 +1030,17 @@ public sealed partial class PilotApplication
                     var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
                         model = memoryTurn is null && Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
                     answer["historyConversationId"] = conversation;
+                    // Messages that the journal already held under this turn are kept as well.
+                    var events = (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0) + (receipt["receipt"]?["duplicates"]?.GetValue<int>() ?? 0);
                     report = new { state = "stored", message = memoryTurn?.Notice ?? (learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
                         : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages."),
-                        conversation, events = receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0,
+                        conversation, events,
                         proposals = receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0,
                         projection = receipt["projection"]?["state"]?.GetValue<string>() ?? "pending" };
                     QueueKbzaProjection(scope, live);
                     var recallDetail = recall is { State: "used" or "fallback" } ? recall.Detail + " " : "";
                     ReportRelaisComponent("kbza", recall?.State == "fallback" ? "fallback" : "used",
-                        recallDetail + "Échange conservé : " + (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0)
+                        recallDetail + "Échange conservé : " + events
                         + " événements et " + (receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0) + " propositions citées.");
                 }
                 catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)

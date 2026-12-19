@@ -198,6 +198,15 @@ internal static class RelaisHarnessChecks
             !RelaisHarnessText.Clarification("Pourriez-vous installer le nouveau client ?") &&
             RelaisHarnessText.Clarification("Lors de la connexion au VPN, quel message apparaît ?") &&
             RelaisHarnessText.Clarification("Bonjour ! Quel message voyez-vous ?"), "question autonome et sans manipulation");
+        // When the message appears is part of the question. What the person is asked to do is not.
+        foreach (var (asked, accepted) in new[]
+        {
+            ("Quel message d'erreur exact apparaît lorsque vous essayez de vous connecter au VPN ?", true), ("Quel message d’erreur exact affiche le portail quand vous tentez de l’ouvrir ?", true),
+            ("Lorsque vous cliquez sur l’icône, quel message s’affiche ?", true), ("Pouvez-vous essayer de vous reconnecter ?", false), ("Que se passe-t-il si vous essayez un autre navigateur ?", false),
+            ("Que se passe-t-il quand vous essayez de redémarrer le poste ?", false), ("Que se passe-t-il quand vous désactivez le filtrage ?", false),
+            ("Quel message apparaît lorsque vous essayez de vous connecter avec vos identifiants ?", false)
+        })
+            Require(RelaisHarnessText.Clarification(asked) == accepted, "question de précision : " + asked);
         using var bench = new Bench(root);
         using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
         var tools = new RelaisHarnessFakes.Tools { DraftPositions = [1] };
@@ -246,6 +255,61 @@ internal static class RelaisHarnessChecks
             else Require(result.Text.Length == 0, "une deuxième rédaction invalide est refusée pour " + scenario);
             Require(bench.Written.All(text => text.Length == 0 || text == result.Text), "aucun brouillon rejeté n’est transmis pour " + scenario);
         }
+    }
+
+    // The final text is read sentence by sentence. What has to be written again is asked from the same message, in a new session: the refused
+    // text is not there to be commented on.
+    internal static async Task ReviewedDraftAsync(string root)
+    {
+        using var bench = new Bench(root);
+        static RelaisDraftRequest Documented(string scenario) => RelaisDraftRequest.Create("LUMEN refuse la connexion avec l’erreur LX-4471, que faire ? [[" + scenario + "]]",
+            RelaisHarnessText.DraftAudience("tech"),
+            [(1, "Résolution dans l’historique · Suivi · Suppression du profil LUMEN, puis redémarrage du service Passerelle. Connexion rétablie.", "")], [], "",
+            live: true, incident: true, clarify: false, alternative: false, partial: false);
+        static RelaisDraftRequest Unknown(string scenario) => RelaisDraftRequest.Create("Le lecteur de badge Zéphyr clignote en violet, que faire ? [[" + scenario + "]]",
+            RelaisHarnessText.DraftAudience("tech"), [], [], "", live: true, incident: true, clarify: false, alternative: false, partial: false, limits: true);
+        async Task Is(RelaisDraftRequest request, string text, int retries, string stop = "")
+        {
+            using var turn = new RelaisTurnFacts("balanced") { Interactive = true };
+            bench.Written.Clear();
+            var before = bench.Traces.Count;
+            var tools = new RelaisHarnessFakes.Tools { DraftPositions = request.Positions, RequireEvidence = true, Draft = request };
+            var result = await bench.Harness.AskAsync(request.Prompt, request.Known, tools, bench.Stages.Add, bench.Written.Add, default);
+            Require(result.Text == text && result.Stop == stop && result.Answered == (stop.Length == 0) && result.Retries == retries &&
+                result.Unverified.Count == 0 && tools.Calls == 0, $"rédaction relue · {result.Stop} · {result.Retries} · {result.Text}");
+            Require(bench.Traces.Skip(before).Count(t => t.Phase == "question.retry") == retries && bench.Written.All(w => w.Length == 0 || w == text),
+                "une seule nouvelle rédaction, aucun texte refusé transmis");
+        }
+        await Is(Documented("redaction-relue"), "Un suivi décrit la suppression du profil LUMEN, puis le redémarrage du service Passerelle (A).", 0);
+        await Is(Documented("redaction-refaite"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
+        await Is(Unknown("redaction-limite"), "Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?", 1);
+        await Is(Documented("redaction-hors-sujet"), "", 1, RelaisHarnessStop.MissingEvidence);
+        // What is only looked at is written again with the gesture. When it is not, the first text, which was right, stands.
+        await Is(Documented("redaction-sans-geste"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
+        await Is(Documented("redaction-verification"), "Vérifiez d’abord le profil LUMEN et le service Passerelle (A).", 1);
+        // A list that goes round in circles is stopped, and a text that reaches the longest length is kept up to its last whole sentence.
+        var cancelled = bench.Cancelled;
+        await Is(Documented("redaction-tourne"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 0);
+        Require(bench.Cancelled == cancelled + 1, $"le modèle est arrêté une fois : {bench.Cancelled - cancelled}");
+        await Is(Documented("redaction-coupee"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 0);
+
+        // Read ahead without any tool, the instructions are those of this writing: the question that follows starts nothing.
+        using var ahead = new Bench(Path.Combine(root, "avance"), Fast with { Cancel = RelaisHarnessLimits.Default.Cancel });
+        Require(!ahead.Harness.Keep([]), "rien n’est lu avant le démarrage");
+        await ahead.Harness.WarmAsync([], default);
+        Require(ahead.Harness.Keep([]) && !ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([], "autre.gguf"), "les consignes de la rédaction sont lues d’avance, pour ce modèle");
+        var (folder, request) = (ahead.Folders.Single(), Documented("redaction-relue"));
+        using (new RelaisTurnFacts("balanced") { Interactive = true })
+        {
+            var draft = await ahead.Harness.AskAsync(request.Prompt, request.Known,
+                new RelaisHarnessFakes.Tools { DraftPositions = request.Positions, RequireEvidence = true, Draft = request }, ahead.Stages.Add, null, default);
+            Require(draft.Answered && ahead.Engines.Length == 1 && ahead.Folders.Single() == folder && !ahead.Stages.Contains(RelaisHarness.Preparing),
+                "la rédaction reprend ce qui a été préparé : " + draft);
+        }
+        var told = ahead.Traces.Count;
+        await ahead.Harness.WarmAsync(RelaisToolbox.Names, default);
+        Require(ahead.Harness.Keep(RelaisToolbox.Names) && !ahead.Harness.Keep([]) && ahead.Engines.Length == 1, $"le même moteur lit ensuite les consignes avec outils · {ahead.Engines.Length} moteur(s) · "
+            + string.Join(", ", ahead.Traces.Skip(told).Select(t => $"{t.Phase} {t.ElapsedMs:0} ms {t.Stop}".TrimEnd())));
     }
 
     internal static async Task UserAsync(string root)

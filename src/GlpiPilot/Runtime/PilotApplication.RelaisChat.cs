@@ -137,26 +137,31 @@ public sealed partial class PilotApplication
         using var generation = RelaisGenerationSettings.Use(choice, reasoning);
         // A foreground question cancels and drains the current native index page before it uses GLPI.
         using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
+        // So do the vectors prepared in the background. Resumed between two steps, they start a batch that the next step waits for and loses.
+        using var quiet = QuietRelais();
         object? answer;
         string historyNotice = "";
         var revision = Revision;
         var memorySpace = RelaisMemorySpace();
         var previousThread = _relaisHistoryThread.Value;
+        var previousTickets = _kbzaTickets.Value;
+        _kbzaTickets.Value = new();
         try
         {
-            try { _relaisHistoryThread.Value = await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
+            try { _relaisHistoryThread.Value = KbzaOngoing(args, live) ? null : await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
             {
                 ct.ThrowIfCancellationRequested();
                 if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
                 _relaisHistoryThread.Value = null;
-                historyNotice = "Historique KBZA temporairement indisponible : la question actuelle est poursuivie sans reprise des anciens échanges.";
+                historyNotice = (error is KbzaUnreadException ? "Les tickets de cette conversation n’ont pas tous pu être revérifiés dans GLPI dans le temps prévu"
+                    : "Historique KBZA temporairement indisponible") + " : la question actuelle est poursuivie sans reprise des anciens échanges.";
             }
             if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace())
                 throw new InvalidOperationException("L’identité ou les droits ont changé pendant la reprise de la conversation.");
             answer = await AskWithMemoryAsync(args, live, ask, ct).ConfigureAwait(false);
         }
-        finally { _relaisHistoryThread.Value = previousThread; }
+        finally { _relaisHistoryThread.Value = previousThread; _kbzaTickets.Value = previousTickets; }
         if (JsonSerializer.SerializeToNode(answer, RelaisJson) is not JsonObject node) return answer;
         if (live && !RelaisPublic && !ConversationOnly)
             node["consultation"] = JsonSerializer.SerializeToNode(facts.Summary(), RelaisJson);

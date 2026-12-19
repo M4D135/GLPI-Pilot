@@ -241,16 +241,22 @@ public sealed partial class PilotApplication
 
     private readonly SemaphoreSlim _relaisWarmGate = new(1, 1);
 
-    /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
-    private void WarmRelaisHarness(string modelId)
+    /// <summary>Starts it ahead of a supported question, or while the application looks for what the model will read. No error: the question
+    /// itself says what fails. A technician is answered without any tool, from what the application found: those instructions are the ones
+    /// that are read ahead, unless the question is about to be given to the model with its tools.</summary>
+    private void WarmRelaisHarness(string modelId, bool tools = false, CancellationToken ct = default)
     {
         if (RelaisSleeping || RelaisDocumentsPreparing || OpenCodeControlsChat &&
             (!KbzaReadyForUse() || !RelaisMeaningInstalled || RelaisRankingIssue() is not null ||
              _relaisExecution.Value is not null && RelaisModelBarrier() is not null)) return;
-        var background = RelaisBackgroundToken;
-        var names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : RelaisToolbox.Names;
+        IReadOnlyList<string> names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : tools || !OpenCodeControlsChat ? RelaisToolbox.Names : [];
+        lock (_relaisHarnessGate) if (_relaisHarness?.Keep(names, RelaisTestHarness is null ? RelaisHarnessWeights(modelId) : null) == true) return;
+        // A question that is stopped stops what it had started to prepare.
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(RelaisBackgroundToken, ct);
+        var background = linked.Token;
         _ = Task.Run(async () =>
         {
+            using var ended = linked;
             try
             {
                 if (!await _relaisWarmGate.WaitAsync(0, background).ConfigureAwait(false)) return;
@@ -317,6 +323,9 @@ public sealed partial class PilotApplication
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
             turn.Stage("Recherche des précédents et vérification des solutions dans GLPI");
+            // The model loads and reads its instructions while GLPI answers.
+            WarmRelaisHarness(modelId, tools: turn.User || _relaisExecution.Value is not { AlternativeRequested: false } || turn.Question.Length > 300 ||
+                RelaisSecondRequest.IsMatch(DashboardService.Normalize(turn.Question)), ct);
             var first = await tools.RunAsync(RelaisTools.Search,
                 JsonSerializer.SerializeToElement(new { question = RelaisVectors.Cut(turn.Question, 300) }), _ => { }, ct);
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
@@ -325,13 +334,12 @@ public sealed partial class PilotApplication
             if (!first.Failed && tools.Initial is { } searched && tools.FailedReadings == 0 &&
                 tools.Action is null && chat.Scope.Length > 0 && !turn.User && RelaisTurnFacts.WaitForModel &&
                 _relaisExecution.Value is { AlternativeRequested: false } run && RelaisModelBarrier() is null &&
-                turn.Question.Length <= 300 && !Regex.IsMatch(DashboardService.Normalize(turn.Question),
-                    @"\b(?:compar\w*|liste\w*|compt\w*|export\w*|document\w*|fichiers?|internet|web|tickets?|ensuite|puis|autre\w*|encore|envoie\w*|cree\w*|ouvr\w*|modifi\w*)\b"))
+                turn.Question.Length <= 300 && !RelaisSecondRequest.IsMatch(DashboardService.Normalize(turn.Question)))
             {
                 var focus = new RelaisTitleFocus(turn.Question, []);
-                var readings = tools.CurrentReadings();
+                var readings = SameIncidentFirst(focus, tools.CurrentReadings());
                 var matching = readings.Any(p => IsRecordedSolution(p.Source) && p.Source.TicketId.Length > 0 &&
-                    (focus.Diagnostic.Length > 0 || focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text)));
+                    (focus.Diagnostic.Length > 0 || SameIncident(focus, p)));
                 // Only shorten a negative turn after *both* native filters actually
                 // returned, and after the full readings. Leave open questions to the tools.
                 var checkedSymptom = focus.Diagnostic.Length > 0 && !searched.SearchIncomplete &&
@@ -344,14 +352,19 @@ public sealed partial class PilotApplication
                 var productOnly = focus.Anchored && !focus.HasSymptom && run.Observed.Checked.Count > 0 &&
                     run.Observed.FirstPages.Count > 0 && Regex.IsMatch(DashboardService.Normalize(turn.Question),
                         @"^(?:(?:un |une |j ai un |on a un )?(?:probleme|incident|souci|panne|bug)(?: avec| sur| de)? )?(?:l )?(?:application|logiciel|appli|portail|outil|progiciel) [a-z0-9]+$");
-                if (matching || checkedSymptom || productOnly)
+                // The titles, the descriptions and the kept history were searched, then the closest tickets were read. More turns of the
+                // model over the same tools cost minutes on a laptop processor, and end with the same limit to state.
+                var nothingFound = !matching && !productOnly && (focus.Anchored || focus.HasSymptom) &&
+                    (run.Observed.Checked.Count > 0 || run.Observed.FirstPages.Count > 0 || !searched.SearchIncomplete);
+                if (matching || checkedSymptom || productOnly || nothingFound)
                 {
                     turn.Stage("Vérification des extraits avant rédaction par OpenCode");
                     turn.Trace("harness", productOnly
                         ? "Application retrouvée. OpenCode va préciser le symptôme avec vous."
                         : matching
                         ? "Préparation de la synthèse à partir des résolutions et du symptôme signalé."
-                        : "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
+                        : checkedSymptom ? "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur."
+                        : "Recherche et relecture terminées. Aucune résolution du même incident dans les fiches relues.");
                     ReportRelaisComponent("opencode", "working", "Préparation de la synthèse à partir des lectures GLPI.", tools.Calls);
                     var evidence = await QuoteRelaisReadingsAsync(searched, readings, ct);
                     run.PreparedIncident = true;

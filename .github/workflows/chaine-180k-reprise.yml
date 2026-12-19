@@ -1,0 +1,96 @@
+# Données entièrement fictives, générées sur le runner. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+name: Chaîne 180k · reprise, total variable, hors ligne et mises à jour
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths:
+      - 'tests/HistoryScaleChecks/**'
+      - 'src/GlpiPilot/Core/TicketLibrary*.cs'
+      - 'src/GlpiPilot/Core/BrowserTicketSync.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.History*.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs'
+      - '.github/workflows/chaine-180k-reprise.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-180k-reprise-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reprise:
+    name: ${{ matrix.etape.nom }}
+    strategy:
+      fail-fast: false
+      matrix:
+        etape:
+          - { nom: 'Reprise et total variable', cle: reprise, stages: resilience, pile: false }
+          - { nom: 'Vecteurs, redémarrage et hors ligne', cle: vecteurs, stages: 'proximite,incremental', pile: true }
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      GLPI_PILOT_TEST_MODE: '1'
+      BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+      EVIDENCE: artifacts/chaine-180k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, trouver Edge et isoler le profil
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path $env:EVIDENCE -Force | Out-Null
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT", "Runner: $($cpu.Name) · $($cpu.NumberOfLogicalProcessors) processeurs logiques · $ram Gio",
+            'Données fictives uniquement.') | Set-Content "$env:EVIDENCE/context.log"
+          Get-Content "$env:EVIDENCE/context.log"
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium test browser on this runner.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "GLPI_PILOT_TEST_ROOT=$(Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-K')" >> $env:GITHUB_ENV
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        if: matrix.etape.pile
+        timeout-minutes: 40
+        run: ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: ${{ matrix.etape.nom }}
+        run: |
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages ${{ matrix.etape.stages }} --sync-minutes 25 --delay-ms 100 --ask-minutes 25 --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Un scénario ne satisfait pas tous ses contrôles. Voir chaine.log et rapport.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: |
+          foreach ($root in $env:GLPI_PILOT_TEST_ROOT, (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Panne')) {
+            if ($root -and (Test-Path $root)) {
+              Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log', '.txt' -and $_.Length -lt 5MB -and $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } |
+                Select-Object -First 40 | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $env:EVIDENCE ("app-" + (Split-Path -Leaf $root) + '-' + $_.Name)) -Force }
+            }
+          }
+          $wad = Join-Path $PWD "$env:BIN/wad"
+          if (Test-Path $wad) { Remove-Item -LiteralPath $wad -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-${{ matrix.etape.cle }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/

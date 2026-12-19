@@ -103,6 +103,7 @@ public sealed partial class PilotApplication
             await job.Store.RememberHistoryPackageAsync(state, digest, true, ct);
         }
         var update = DateTimeOffset.MinValue;
+        var turn = new LibraryWriterTurn();
         while (!state.ImportComplete)
         {
             ct.ThrowIfCancellationRequested();
@@ -124,6 +125,7 @@ public sealed partial class PilotApplication
                 HistoryProgress(job, "index", $"Reprise du pack privé · {state.Imported:N0} / {info.Titles:N0} titres.",
                     await job.Store.RecordHistoryBatchAsync(state, [], [], ct));
             }
+            await turn.LeaveAsync(ct);
         }
         WakeRelaisIndex();
         return true;

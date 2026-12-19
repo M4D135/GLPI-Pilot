@@ -71,11 +71,53 @@ public sealed partial class PilotApplication
             Help = eventHash + "|" + KbzaSolutionHash(turn.Profile, turn.Audience, detail, evidence) };
     }
 
+    /// <summary>The tickets that the exchanges of one conversation rest on, as GLPI shows them to the question being answered: what is recalled,
+    /// opened again or kept for this question reads each of them once. The next question reads them again.</summary>
+    private sealed class KbzaTickets
+    {
+        private readonly System.Diagnostics.Stopwatch _clock = new();
+        private int _asked;
+        // A recall of the same question may read a ticket meanwhile.
+        internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, RelaisLiveDetail> Read = new(StringComparer.Ordinal);
+        internal bool Admits()
+        {
+            if (_asked == RelaisMemoryThresholds.ConversationChecks || _clock.Elapsed >= RelaisMemoryThresholds.ConversationTime) return false;
+            _asked++;
+            return true;
+        }
+        internal IDisposable Reading() { _clock.Start(); return new RelaisAfter(_clock.Stop); }
+    }
+    /// <summary>What one call to the journal looked up: several messages rest on the same tickets, and each is read and counted once.</summary>
+    private sealed class KbzaLookup(KbzaTickets? conversation)
+    {
+        internal readonly KbzaTickets? Conversation = conversation;
+        internal readonly Dictionary<string, RelaisLiveDetail?> Details = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, bool> Seen = new(StringComparer.Ordinal);
+        internal bool SameRights;
+        /// <summary>Whether a ticket was left unread: what rests on it is not told, and nothing is tied to the rest as if it were whole.</summary>
+        internal bool Incomplete;
+    }
+    private readonly AsyncLocal<KbzaTickets?> _kbzaTickets = new();
+    // The conversations that could not be read again whole, and when: their next questions do not wait for it again.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _kbzaUnread = new(StringComparer.Ordinal);
+    private sealed class KbzaUnreadException() : InvalidOperationException(
+        "Les tickets de cette conversation n’ont pas tous pu être revérifiés dans GLPI dans le temps prévu. Ouvrez une nouvelle conversation pour que la suite soit conservée.");
+
+    // The conversations of which the journal would tell no further exchange.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _kbzaFull = new(StringComparer.Ordinal);
+    private sealed class KbzaFullException() : InvalidOperationException("Cette conversation compte déjà " + RelaisMemoryThresholds.ConversationExchanges
+        + " échanges à la suite, le plus que l’historique puisse relire. Ouvrez une nouvelle conversation pour que la suite soit conservée.");
+
+    /// <summary>A live conversation in progress keeps its own thread. Its archived messages only serve to tie the new exchange to them, once
+    /// it is answered: the question does not wait for what they rest on.</summary>
+    private bool KbzaOngoing(JsonElement args, bool live) => live && !RelaisPublic && !ConversationOnly &&
+        Text(args, "conversationId", 64) is { Length: > 0 } id && FindRelaisConversation(id) is not null;
+
     private sealed record KbzaSolutionMatch(RelaisLiveDetail Detail, string Passage, string EventHash);
     private sealed class KbzaSolutionMatches : Dictionary<string, List<KbzaSolutionMatch>> { }
 
     private async Task<KbzaSolutionMatch?> VerifyKbzaSolutionAsync(RelaisKbzaScope scope, JsonElement source, bool live,
-        RelaisSight sight, Dictionary<string, RelaisLiveDetail?> checkedTickets, CancellationToken ct)
+        RelaisSight sight, KbzaLookup lookup, CancellationToken ct)
     {
         if (!live || scope.Public || ConversationOnly || SessionLocked || KbzaSimulation ||
             Text(source, "document", 3000).Length > 0 || Text(source, "conversation", 3000).Length > 0 ||
@@ -85,20 +127,31 @@ public sealed partial class PilotApplication
         var id = ticket[(ticket.LastIndexOf(':') + 1)..];
         if (id.Length is < 1 or > 20 || !id.All(char.IsAsciiDigit) || id[0] == '0' ||
             ticket != RelaisTicketKey(id, Settings.PortalUrl)) return null;
-        if (!checkedTickets.TryGetValue(ticket, out var detail))
+        if (!lookup.Details.TryGetValue(ticket, out var detail))
         {
-            if (sight.Checks >= RelaisMemoryThresholds.Checks) { sight.Skipped++; return null; }
-            sight.Checks++;
-            checkedTickets[ticket] = null;
+            lookup.Details[ticket] = null;
             var expected = sight.Scope.Length > 0 ? sight.Scope : FindRelaisConversation(sight.Conversation)?.Scope ?? "";
             try
             {
-                detail = await ReadRememberedRelaisAsync(id, expected, ct).ConfigureAwait(false);
-                if (detail.Scope.Length == 0 || detail.Id != id || RelaisTicketKey(id, detail.Url) != ticket) return null;
-                if (expected.Length > 0 && expected != detail.Scope)
-                    throw new RelaisScopeChangedException("Les droits ont changé pendant la vérification d’une solution.");
+                if (lookup.Conversation?.Read.GetValueOrDefault(ticket) is { } earlier && (expected.Length == 0 || expected == earlier.Scope))
+                {
+                    // Read for this same question. What the session may see is asked for again, once for the whole call.
+                    if (!lookup.SameRights) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), earlier.Scope, ct).ConfigureAwait(false);
+                    lookup.SameRights = true;
+                    detail = earlier;
+                }
+                else
+                {
+                    if (!AdmitsRelaisCheck(sight, lookup)) return null;
+                    using (lookup.Conversation?.Reading())
+                        detail = await ReadRememberedRelaisAsync(id, expected, ct).ConfigureAwait(false);
+                    if (detail.Scope.Length == 0 || detail.Id != id || RelaisTicketKey(id, detail.Url) != ticket) return null;
+                    if (expected.Length > 0 && expected != detail.Scope)
+                        throw new RelaisScopeChangedException("Les droits ont changé pendant la vérification d’une solution.");
+                    if ((lookup.Conversation ?? _kbzaTickets.Value) is { } question) question.Read[ticket] = detail;
+                }
                 sight.Scope = detail.Scope;
-                checkedTickets[ticket] = detail;
+                lookup.Details[ticket] = detail;
             }
             catch (RelaisScopeChangedException) { sight.ScopeChanged = true; throw; }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)

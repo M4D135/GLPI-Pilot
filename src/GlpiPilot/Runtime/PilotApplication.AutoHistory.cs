@@ -155,7 +155,9 @@ public sealed partial class PilotApplication
             {
                 if (!await RestoreHistoryPackAsync(job, state, ct)) return;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException)
+            // A local base that is busy or full says nothing against the pack: its import goes on later from the last committed lot.
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException
+                or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: not (5 or 6 or 13) })
             {
                 ct.ThrowIfCancellationRequested();
                 state = await store.OpenHistoryAsync(source, job.Checkpoint.Installation, scope, ct);
@@ -191,16 +193,9 @@ public sealed partial class PilotApplication
                 catch (Exception) { /* The previous checkpoint remains authoritative. */ }
             }
             if (ex is TicketSyncScopeException) { _history = null; _historyBge = null; }
-            var reason = ex switch
-            {
-                TicketSyncScopeException => "Compte ou entités modifiés. Le périmètre sera vérifié de nouveau.",
-                TicketSyncFilterException => "Filtre de modification indisponible. La liste sera comparée aux versions locales.",
-                TicketSyncDriftException => "La pagination a changé. Nouvelle vérification de la liste sans effacer les fiches.",
-                LibraryCollectorLeaseException => "Un autre poste utilise la collecte partagée.",
-                IOException or Microsoft.Data.Sqlite.SqliteException => "Vérifiez le cache local, l’espace disque et le pack.",
-                _ => "Vérifiez la session GLPI, la connexion et les droits de lecture."
-            };
-            HistoryProgress(job, "attention", reason + " Reprise automatique.", wake: DateTimeOffset.UtcNow.AddMinutes(5));
+            // Another local writer had the base: GLPI did not fail, and nothing has to wait five minutes.
+            var occupied = ex is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 };
+            HistoryProgress(job, "attention", HistoryFailure(ex) + " Reprise automatique.", wake: DateTimeOffset.UtcNow.AddSeconds(occupied ? 20 : 300));
         }
         finally
         {
@@ -208,6 +203,18 @@ public sealed partial class PilotApplication
             if (!_disposed) Publish("library.history.progress", new { });
         }
     }
+
+    private static string HistoryFailure(Exception error) => error switch
+    {
+        TicketSyncScopeException => "Compte ou entités modifiés. Le périmètre sera vérifié de nouveau.",
+        TicketSyncFilterException => "Filtre de modification indisponible. La liste sera comparée aux versions locales.",
+        TicketSyncDriftException => "La pagination a changé. Nouvelle vérification de la liste sans effacer les fiches.",
+        LibraryCollectorLeaseException => "Un autre poste utilise la collecte partagée.",
+        Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 } => "Le cache local est occupé.",
+        Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 13 } => "Le disque du cache local est plein. Libérez de l’espace.",
+        IOException or Microsoft.Data.Sqlite.SqliteException => "Vérifiez le cache local, l’espace disque et le pack.",
+        _ => "Vérifiez la session GLPI, la connexion et les droits de lecture."
+    };
 
     // Bound a shared collector lease to one GLPI page or detail batch. Never hold it
     // while waiting for chat, reading the private distribution or embedding locally.
@@ -219,9 +226,22 @@ public sealed partial class PilotApplication
         await WaitForHistorySlotAsync(job, ct);
         await using var lease = await LibraryCollectorLease.AcquireAsync(job.Preferences, job.Checkpoint.Installation,
             job.Preferences.PostgresEnabled ? LibraryConnectionPassword(job.Preferences) : "", ct);
-        using var pacing = LibraryCollectionPacer.Enter(new LibraryCollectionOptions { DelayMilliseconds = 1000 },
+        using var pacing = LibraryCollectionPacer.Enter(HistoryPacing(),
             (requests, _) => job.Requests = requests, lease.VerifyAsync);
         return await read(ct);
+    }
+
+    // One second between GLPI requests and a pause after each lot on a real portal.
+    // A rehearsal against a simulated portal may shorten the delay, only inside the
+    // isolated test profile: a workstation never reads this variable.
+    private static LibraryCollectionOptions HistoryPacing()
+    {
+        var options = new LibraryCollectionOptions { DelayMilliseconds = 1000 };
+        if (AppPaths.TestDataRoot is null || !int.TryParse(Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_HISTORY_DELAY_MS"), out var delay)) return options;
+        options.LargeInventory = true;
+        options.DelayMilliseconds = Math.Clamp(delay, 100, 1000);
+        options.BatchPauseSeconds = 0;
+        return options;
     }
 
     private async Task WaitForHistorySlotAsync(TicketSearchIndexJob job, CancellationToken ct)
@@ -235,6 +255,7 @@ public sealed partial class PilotApplication
     private async Task ScanHistoryAsync(TicketSearchIndexJob job, HistorySync state, Action changed, CancellationToken ct)
     {
         state.StartPass(DateTimeOffset.UtcNow);
+        var moved = 0;
         while (state.Cursor is { } cursor)
         {
             var delta = state.Since.HasValue;
@@ -242,9 +263,18 @@ public sealed partial class PilotApplication
             var stats = await job.Store.RecordHistoryBatchAsync(state, [], [], ct);
             var action = delta ? "Modifications GLPI" : "Tous les statuts GLPI";
             HistoryProgress(job, delta ? "delta" : "index", verify ? action + " · vérification des limites de la liste."
-                : $"{action} · page {cursor.Pages + 1:N0} · {cursor.NextStart:N0} lignes lues.", stats);
-            if (verify)
+                : $"{action} · page {cursor.Pages + 1:N0} · {cursor.NextStart:N0} lignes lues." + (delta ? "" : " Les fiches suivent."), stats);
+            try
             {
+                if (!verify)
+                {
+                    var page = await Read(false);
+                    foreach (var seed in page.Rows) NormalizeLibraryDate(seed, job.Preferences);
+                    await job.Store.AppendHistoryAsync(state, page, ct);
+                    moved = 0;
+                    changed();
+                    continue;
+                }
                 // The native verifier checked the committed prefix of both boundaries.
                 // New IDs can keep arriving indefinitely. Freeze this verified prefix
                 // and pick up additions immediately in an overlapping modification pass.
@@ -254,13 +284,37 @@ public sealed partial class PilotApplication
                 if (!delta) RememberTicketTotal(cursor with { Expected = observed, TotalObservedAt = DateTimeOffset.UtcNow });
                 break;
             }
-            var page = await Read(false);
-            foreach (var seed in page.Rows) NormalizeLibraryDate(seed, job.Preferences);
-            await job.Store.AppendHistoryAsync(state, page, ct);
-            changed();
+            catch (TicketSyncDriftException) when (!delta && cursor.Pages > 0 && moved < 3)
+            {
+                moved++;
+                if (!await RealignHistoryAsync(job, state, ct)) throw;
+            }
             Task<TicketSearchIndexPage> Read(bool verifyOnly) => HistoryReadAsync(job, step =>
                 Browser.ReadTicketSyncPageAsync(job.Settings, cursor, state.Since, verifyOnly, step, job.Preferences.SourceDateOrder), ct);
         }
+    }
+
+    // A ticket deleted or restored in GLPI moves every later row, and the total with it. Look for the last page still
+    // identical to the titles already read, most often the very last one, instead of listing 180,000 tickets again.
+    private async Task<bool> RealignHistoryAsync(TicketSearchIndexJob job, HistorySync state, CancellationToken ct)
+    {
+        if (state.Cursor is not { PageSize: > 0 } cursor) return false;
+        var ids = await job.Store.HistoryPassIdsAsync(state, ct);
+        if (ids.Length != cursor.NextStart) return false;
+        TicketSearchIndexPage? last = null;
+        int low = -1, high = (ids.Length + cursor.PageSize - 1) / cursor.PageSize;
+        for (var probe = high - 1; low + 1 < high; probe = (low + high) / 2)
+        {
+            var known = ids.Skip(probe * cursor.PageSize).Take(cursor.PageSize).ToArray();
+            var start = cursor with { Pages = 0, NextStart = probe * cursor.PageSize, LastStart = probe * cursor.PageSize, Expected = null, LastTicketId = "" };
+            TicketSearchIndexPage? page = null;
+            try { page = await HistoryReadAsync(job, step => Browser.ReadTicketSyncPageAsync(job.Settings, start, null, false, step, job.Preferences.SourceDateOrder), ct); }
+            catch (TicketSyncDriftException) { /* The list now ends before this page. */ }
+            if (page is not null && page.PageSize != cursor.PageSize) return false;
+            if (page is not null && page.Rows.Take(known.Length).Select(row => row.Ticket.Id).SequenceEqual(known)) { low = probe; last = page; }
+            else high = probe;
+        }
+        return last is not null && await job.Store.RewindHistoryAsync(state, last, ct);
     }
 
     private async Task SeedHistoryFromManualAsync(AppSettings settings, string scope, IReadOnlyList<TicketLibrarySeed> rows,

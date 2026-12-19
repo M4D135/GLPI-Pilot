@@ -195,6 +195,26 @@ try
         }
         var outside = Stopwatch.StartNew(); await LibraryCollectionPacer.BeforeNavigationAsync(default); Require(outside.ElapsedMilliseconds < 500);
     });
+    await Check("A refused ticket is an answer of GLPI, only a portal that fails slows the next reads", async () =>
+    {
+        var waits = new List<double>();
+        using var scope = LibraryCollectionPacer.Enter(new() { LargeInventory = true, DelayMilliseconds = 100, BatchPauseSeconds = 0 },
+            (_, delay) => { if (delay > TimeSpan.Zero) waits.Add(delay.TotalSeconds); });
+        async Task Read(Exception answer)
+        {
+            try
+            {
+                await LibraryCollectionPacer.ReadDetailAsync<int>(async () => { await LibraryCollectionPacer.BeforeNavigationAsync(default); throw answer; });
+            }
+            catch (Exception error) when (ReferenceEquals(error, answer)) { return; }
+            throw new InvalidOperationException("The synthetic answer was swallowed.");
+        }
+        // The first lot after a private pack: only tickets that this account may not open.
+        for (var i = 0; i < 8; i++) await Read(new TicketReadDeniedException());
+        Require(waits.All(wait => wait <= .1));
+        await Read(new InvalidDataException("Synthetic failure")); await Read(new InvalidDataException("Synthetic failure"));
+        Require(waits[^1] >= 1);
+    });
     await Check("A lost shared lease prevents the next navigation", async () =>
     {
         var requests = 0;

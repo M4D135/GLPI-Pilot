@@ -1,0 +1,97 @@
+# Données entièrement fictives. Aucune publication, aucun GLPI réel, aucun poids téléversé.
+# La seule étape de rédaction, avec le vrai OpenCode et le vrai modèle : les mêmes extraits sont rédigés plusieurs fois, pour comparer deux
+# versions des consignes. Elle complète les questions posées à toute la chaîne, sans les remplacer.
+name: Chaîne 180k · rédaction répétée sur extraits fictifs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['agent/claude-5921-**']
+    paths:
+      - 'tests/HistoryScaleChecks/redaction.json'
+      - 'src/GlpiPilot/Core/RelaisHarnessConfig.cs'
+      - 'src/GlpiPilot/Core/RelaisHarnessText.cs'
+      - 'src/GlpiPilot/Core/RelaisDraftRequest.cs'
+      - 'src/GlpiPilot/Core/RelaisDraftReview.cs'
+      - '.github/workflows/chaine-180k-redaction.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-180k-redaction-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redaction:
+    name: Rédaction répétée · ${{ matrix.profil.cle }} · part ${{ matrix.part }} sur 4
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+        # Le réglage du produit. Une autre ligne compare une variante sur les mêmes extraits : { cle: variante, valeurs: température/top-p/présence }.
+        profil:
+          - { cle: produit, valeurs: produit }
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      GLPI_PILOT_TEST_MODE: '1'
+      BIN: tests/HistoryScaleChecks/bin/Release/net10.0
+      EVIDENCE: artifacts/chaine-180k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Consigner le contexte, trouver Edge et isoler le profil
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path $env:EVIDENCE -Force | Out-Null
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT", "Runner: $($cpu.Name) · $($cpu.NumberOfLogicalProcessors) processeurs logiques · $ram Gio",
+            'Données fictives uniquement.') | Set-Content "$env:EVIDENCE/context.log"
+          Get-Content "$env:EVIDENCE/context.log"
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium test browser on this runner.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "GLPI_PILOT_TEST_ROOT=$(Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-K')" >> $env:GITHUB_ENV
+      - name: Compiler l'hôte de test
+        run: |
+          dotnet build tests/HistoryScaleChecks/HistoryScaleChecks.csproj -c Release -p:NuGetAudit=false 2>&1 | Tee-Object "$env:EVIDENCE/build.log"
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Télécharger, vérifier et extraire la pile du pack public 5.9.20
+        timeout-minutes: 40
+        run: ./tests/HistoryScaleChecks/preparer-pile.ps1 -Bin $env:BIN -Evidence $env:EVIDENCE
+      - name: Rédiger chaque cas plusieurs fois
+        run: |
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages redaction --part ${{ matrix.part }} --parts 4 --repeat 8 --profile "${{ matrix.profil.valeurs }}" --ask-minutes 75 --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          if ($LASTEXITCODE) { throw 'Un tirage ne satisfait pas tous ses contrôles. Voir chaine.log et redaction.json.' }
+      - name: Relever les journaux de l'application et retirer les poids
+        if: always()
+        run: |
+          foreach ($root in $env:GLPI_PILOT_TEST_ROOT, (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Panne')) {
+            if ($root -and (Test-Path $root)) {
+              Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.log', '.txt' -and $_.Length -lt 5MB -and $_.FullName -notmatch 'kbza-runtime|\\Browser\\' } |
+                Select-Object -First 40 | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $env:EVIDENCE ("app-" + (Split-Path -Leaf $root) + '-' + $_.Name)) -Force }
+            }
+          }
+          $wad = Join-Path $PWD "$env:BIN/wad"
+          if (Test-Path $wad) { Remove-Item -LiteralPath $wad -Recurse -Force -ErrorAction SilentlyContinue }
+      - name: Conserver les preuves
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chaine-180k-redaction-${{ matrix.profil.cle }}-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chaine-180k/

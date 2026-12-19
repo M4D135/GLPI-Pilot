@@ -27,6 +27,9 @@ public static class TicketLibrarySearch
 
     internal static string QuoteTerm(string term) => "\"" + term.Replace("\"", "\"\"") + "\"";
 
+    // A row of a form or of the log of changes is shorter than this. A description, a note or a comment is longer.
+    private const int SharedRowCharacters = 200;
+
     internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document) => Chunks(document, true);
 
     internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document, bool includeMetadata)
@@ -42,8 +45,13 @@ public static class TicketLibrarySearch
             Current = document.DetailsCurrent, ContentHash = document.ContentHash
         };
         foreach (var part in Parts(document.Seed.Ticket.Id + "\n" + document.Seed.Title + "\n" + document.Seed.Category)) yield return Citation("Index GLPI", "index", -1, part);
+        // GLPI shows dozens of short rows per ticket outside its chronology: the fields of the form, the links, the log of changes.
+        // One vector each repeated the title for every row, multiplied the work of the processor and buried the discussion.
+        // Neighbours of one table share a passage. A long row, such as the description, keeps its own.
+        var shared = new StringBuilder();
         foreach (var section in document.Detail?.Sections ?? [])
         {
+            var firstRow = 0;
             for (var rowIndex = 0; rowIndex < section.Data.Rows.Count; rowIndex++)
             {
                 var row = section.Data.Rows[rowIndex];
@@ -59,6 +67,18 @@ public static class TicketLibrarySearch
                 // full-text index's fragment boundaries. Keep the same evidence rules.
                 if (!includeMetadata)
                 {
+                    if (section.Kind != "timeline" && text.Length <= SharedRowCharacters)
+                    {
+                        if (string.IsNullOrWhiteSpace(text)) continue;
+                        if (shared.Length > 0 && shared.Length + 1 + text.Length > TicketLibraryStore.PassageCharacters)
+                        {
+                            yield return Citation(section.Name, section.TabKey, firstRow, shared.ToString());
+                            shared.Clear();
+                        }
+                        if (shared.Length == 0) firstRow = rowIndex; else shared.Append('\n');
+                        shared.Append(text);
+                        continue;
+                    }
                     var entry = Citation(section.Name, section.TabKey, rowIndex, text, isSolution, publicSolution, administrative);
                     history.Classify(entry);
                     if (section.Kind == "timeline" && row.Length > 3 && !string.IsNullOrWhiteSpace(row[3]))
@@ -76,6 +96,9 @@ public static class TicketLibrarySearch
                     yield return citation;
                 }
             }
+            if (shared.Length == 0) continue;
+            yield return Citation(section.Name, section.TabKey, firstRow, shared.ToString());
+            shared.Clear();
         }
         if (includeMetadata)
             foreach (var citation in TicketLibraryKnowledge.SupplementalChunks(document)) yield return citation;

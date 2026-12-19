@@ -146,7 +146,7 @@ internal static class RelaisHarnessConfig
         var review = instructions == ReviewInstructions;
         instructions = RelaisChatPolicy.Instructions(instructions);
         if (review) instructions += "\nPour cette rédaction sans outils, le format demandé prime sur le style configuré. "
-            + "Une question de clarification ne requiert ni diagnostic ni citation. N’ajoute jamais de référence absente des données.";
+            + "Une question de clarification ne requiert ni diagnostic ni citation. N’ajoute jamais de référence absente des données.\n\n" + RelaisHarnessText.DraftRules;
         object[] permissions = [new { action = "*", resource = "*", effect = "deny" }, new { action = "relais_*", resource = "*", effect = "allow" }];
         var agents = new Dictionary<string, object>
         {

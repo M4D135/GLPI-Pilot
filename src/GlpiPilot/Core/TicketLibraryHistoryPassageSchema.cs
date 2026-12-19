@@ -7,7 +7,7 @@ public sealed partial class TicketLibraryStore
     // Keep the text/vector contract independent of evidence classification.
     // A changed proof rule alone must not flush the cache or break MasterPacks.
     private const string PassageModel = RelaisVectors.Model + "/history/1";
-    private const string PassagePolicy = PassageModel + "/proof/3";
+    private const string PassagePolicy = PassageModel + "/proof/5";
 
     private static void InitializeHistoryPassages(SqliteConnection c, SqliteTransaction tx)
     {
@@ -15,7 +15,8 @@ public sealed partial class TicketLibraryStore
         using var version = Command(c, tx, "SELECT model FROM history_bge_version WHERE singleton=1");
         var stored = version.ExecuteScalar() as string;
         if (stored == PassagePolicy) return;
-        if (stored == PassageModel || stored == PassageModel + "/proof/2")
+        if (stored == PassageModel || stored == PassageModel + "/proof/2" || stored == PassageModel + "/proof/3"
+            || stored == PassageModel + "/proof/4")
         {
             Execute(c, tx, """
                 INSERT OR REPLACE INTO history_bge_review(run,after_key,last_key)

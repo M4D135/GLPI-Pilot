@@ -28,6 +28,8 @@ public sealed partial class PilotApplication
         // Bound to the current execution only. Never infer a topic from another saved conversation.
         internal string FollowUpIncident { get; set; } = "";
         internal bool AlternativeRequested { get; set; }
+        // What a conversation over the kept tickets proposed before « ça n’a pas suffi ». A live one keeps it itself.
+        internal string Proposed { get; set; } = "";
         internal bool PreparedIncident { get; set; }
         internal bool NeedsSymptom { get; set; }
         internal bool QuestionEmbedded { get; set; }

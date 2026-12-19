@@ -15,8 +15,11 @@ internal sealed record HistoryPassageHit(string Key, string Id, bool Solution, d
 
 public sealed partial class TicketLibraryStore
 {
+    internal const int PassageCharacters = 720;
+
     // One window never mixes two interventions. A long description, task or
     // resolution keeps its tail. A short overlap preserves phrases at boundaries.
+    // Only the short rows of one table, never of the chronology, share a window.
     private static IEnumerable<HistoryPassage> HistoryPassages(TicketLibraryDocument document, CancellationToken ct)
     {
         var title = RelaisVectors.Cut(RelaisVectors.Flat(document.Seed.Title), 100);
@@ -33,7 +36,7 @@ public sealed partial class TicketLibraryStore
             for (var start = 0; start < body.Length;)
             {
                 ct.ThrowIfCancellationRequested();
-                int end = Math.Min(start + 720, body.Length);
+                int end = Math.Min(start + PassageCharacters, body.Length);
                 if (end < body.Length && char.IsHighSurrogate(body[end - 1])) end--;
                 var text = prefix + body[start..end];
                 var hash = TicketActionService.Hash(PassageModel + "\n" + text);

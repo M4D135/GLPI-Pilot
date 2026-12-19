@@ -147,17 +147,29 @@ L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixe
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les cinq modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
+La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les cinq modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production, et sauf le Mini à température recommandée, marqué **`measured`**. Le premier statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
 
 | Modèle actuel et mode | Température | Top-p | Top-k | Présence | Origine du choix |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Mini, réflexion toujours désactivée | 0,7 | 0,8 | 20 | 1,5 | Référence non réfléchie de l’architecture Qwen3.5-4B ; choix provisoire, sans recommandation spécifique Empero vérifiée. |
+| Mini, réflexion toujours désactivée | 0,7 | 0,8 | 20 | 0 | Référence non réfléchie de l’architecture Qwen3.5-4B, sans sa pénalité de présence : voir la mesure ci-dessous. |
 | Moyen, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence non réfléchie de Qwen3.5-9B conservée en l’absence de consigne spécifique. |
 | Moyen, avec réflexion | 0,6 | 0,95 | 20 | 1,5 | Température, top-p et top-k publiés par Empero, d’après le cahier ; présence héritée de Qwen3.5-9B. |
 | Gros Qwen4, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence Qwen4 déjà appliquée. |
 | Gros Qwen4, avec réflexion | 1,0 | 0,95 | 20 | 0 | Référence Qwen4 déjà appliquée. |
 
 Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les cinq modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
+
+### Pénalité de présence du Mini
+
+La pénalité de présence porte sur les 64 derniers jetons, donc d’abord sur l’extrait que le modèle vient de lire et qu’il doit répéter. Le [run Windows du 19 décembre 2026](https://github.com/M4D135/GLPI-Pilot/actions/runs/50417092489) a rédigé 31 cas fictifs quatre fois par réglage, avec OpenCode, le moteur et le modèle du pack public 5.9.20 :
+
+| Température / top-p / présence | Premier brouillon accepté | Réponse refusée | Geste attendu dit | Résultat du cas documenté annoncé comme acquis | Mots absents des sources, par réponse | Jetons écrits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0,7 / 0,8 / 1,5 (ancien défaut) | 115 sur 124 | 1 | 117 | 6 | 2,5 | 58 |
+| **0,7 / 0,8 / 0 (défaut retenu)** | 113 sur 124 | 0 | 118 | 0 | 1,2 | 51 |
+| 0,3 / 0,9 / 0 | 118 sur 124 | 2 | 116 | 0 | 1,0 | 45 |
+
+Le nombre de brouillons acceptés ne départage pas les trois réglages. L’écart porte sur la fidélité à l’extrait : sans la pénalité, le modèle ajoute moitié moins de mots à lui et n’annonce plus comme acquis un résultat qui appartient au cas documenté. Seule la pénalité change, la température publiée reste. Le compte des mots absents des sources a été défini après lecture des textes : c’est un indice, pas un score. Les textes longs, comme l’analyse d’un document ou une conversation libre, n’ont pas été mesurés sans cette pénalité.
 
 ### Mesures historiques conservées
 

@@ -119,7 +119,7 @@ public sealed partial class PilotApplication
         try { await simulation.DisposeAsync().ConfigureAwait(false); }
         finally
         {
-            _simulation = null; _revision = nextRevision; _testImportDraft = null; InvalidatePreparedActions();
+            _simulation = null; Revision = nextRevision; _testImportDraft = null; InvalidatePreparedActions();
             ReleaseSimulationRelaisPause();
         }
         Publish("settings.changed", new { settings = Settings, revision = Revision });

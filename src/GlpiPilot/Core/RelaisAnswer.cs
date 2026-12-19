@@ -17,6 +17,20 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     // Server-restored provenance only. It is not accepted from or serialized to
     // the browser's conversation thread.
     internal IReadOnlyList<RelaisConversationSource> ConversationSources { get; init; } = [];
+    private static readonly IReadOnlySet<string> NoneFollowed = new HashSet<string>(StringComparer.Ordinal);
+    /// <summary>The messages of the conversation that a later one already follows from, as the journal tells them.</summary>
+    internal IReadOnlySet<string> Followed { get; init; } = NoneFollowed;
+    /// <summary>The messages to which the next exchange is tied: the last answer, while a conversation goes on. The journal reaches the others
+    /// through it, for the rights of today as for an erasure. Tied to every message, an exchange would be checked again along each of the ways
+    /// that lead to it, and they double with every exchange.</summary>
+    internal IEnumerable<RelaisConversationSource> ConversationHeads => ConversationSources.Where(message => !Carries(message.Key));
+    /// <summary>Whether what is tied to the last messages is tied to this one through them.</summary>
+    internal bool Carries(string key) => Followed.Contains(key) || RelaisConversationSource.AnswerTo(key) is { } answer
+        && (Followed.Contains(answer) || ConversationSources.Any(message => message.Key == answer));
+    /// <summary>How many exchanges of the conversation follow each other up to the last one.</summary>
+    internal int Exchanges { get; init; }
+    /// <summary>Whether the history kept back a part of what it restored, because it was erased or corrected.</summary>
+    internal bool Withheld { get; init; }
     // Only an in-process public answer can attest its exact sources and thread text.
     internal Provenance? PublicSources { get; init; }
     internal sealed record Provenance(string Installation, RelaisThread Value, IReadOnlyList<RelaisSolutionSource> Tickets, IReadOnlyList<RelaisSheet> Sheets);
@@ -39,7 +53,19 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
             (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList())
         { Root = continued is { IsOpen: false, Root.Length: > 0 } ? continued.Root : RelaisVectors.Cut(question, QuestionCharacters) };
     }
-    private static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
+    /// <summary>The exchange that the page sends back while the history holds the same conversation. Only the page knows the breakdown it began
+    /// with and the tickets it was answered with: without them « ça n’a pas suffi » is a search for « suffi ». The history knows what was
+    /// erased, and the page does not bring it back.</summary>
+    internal static RelaisThread Resumed(RelaisThread? sent, RelaisThread history)
+    {
+        if (sent is not { Question.Length: > 0 }) return history;
+        static string Flat(string text) => DashboardService.Normalize(text);
+        bool Holds(string role, Func<string, bool> same) => history.ConversationSources.Any(event_ => event_.Role == role && same(event_.Text));
+        var erased = history.Withheld && !(Holds("user", text => Flat(RelaisVectors.Cut(text, QuestionCharacters)) == Flat(sent.Question))
+            && Holds("assistant", text => Flat(Kept(text)).StartsWith(Flat(sent.Answer), StringComparison.Ordinal)));
+        return erased ? history : sent with { ConversationSources = history.ConversationSources, Followed = history.Followed, Exchanges = history.Exchanges };
+    }
+    internal static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 
     /// <summary>A message that named nothing was asked for more.</summary>
     internal bool IsOpen => Subject == RelaisPrompts.VagueSubject;
@@ -465,7 +491,7 @@ internal static class RelaisAnswerText
             start = cut.Index + cut.Length;
         }
         if (!Add(text.Length)) return steps;
-        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.Only(step));
+        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.ClosingStep(step));
         if (last >= 0) steps.RemoveRange(last + 1, steps.Count - last - 1);
         return steps;
 
@@ -569,8 +595,10 @@ internal static class RelaisAnswerText
             foreach (Match match in form.Matches(new string(left)))
             {
                 var value = match.Value.TrimEnd('.', ',', ';', ':', '!', '?', '»', '"', '”', '\'', '’', ')', ' ');
-                if (value.Length == 0 || Ordinal.IsMatch(value)) continue;
+                if (value.Length == 0) continue;
                 Array.Fill(left, ' ', match.Index, match.Length);
+                // « 2e étage » is no value, and its digit must not be read alone by the next form.
+                if (Ordinal.IsMatch(value)) continue;
                 // A number is looked for without the word that follows it.
                 var precise = form == Precise[^1] ? Regex.Match(value, @"^[\d.,:/]*\d").Value : value;
                 if (!held.Any(h => Holds(h, Fold(precise)))) found.Add((match.Index, value));
@@ -1280,6 +1308,8 @@ internal static class RelaisAnswer
 
     /// <summary>The step that says why an answer is made of quotations.</summary>
     internal const string Quoted = "Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas.";
+    /// <summary>The same passages, when OpenCode writes the answer from them.</summary>
+    internal const string Gathered = "Passages vérifiés réunis pour la rédaction.";
     private sealed record Piece(string Text, RelaisCase? Case = null, RelaisSheet? Sheet = null, RelaisDocumentSource? Document = null);
 
     // A single solved incident recognised by the same reader can supply its own solution, without another model call.

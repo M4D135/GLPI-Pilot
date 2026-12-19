@@ -1,0 +1,51 @@
+{
+  "total": 180000,
+  "taille": 5000,
+  "lots": [],
+  "reprise": "50366678352",
+  "syncMinutes": 290,
+  "delayMs": 80,
+  "processeurs": 12,
+  "complet": true,
+  "balayage": false,
+  "index": true,
+  "indexMinutes": 45,
+  "askMinutes": 30,
+  "groupes": [
+    {
+      "nom": "contenus et recherche",
+      "cle": "recherche",
+      "etapes": "sync,contenus,search,redemarrage",
+      "cas": "",
+      "options": ""
+    },
+    {
+      "nom": "vpn et application",
+      "cle": "vpn-application",
+      "etapes": "sync,search,chat",
+      "cas": "vpn-suivi-ancien,vpn-relance,application-page-blanche,cloture-sans-reponse,courant-vpn-coupures,courant-application,courant-application-relance",
+      "options": "--window --save-between"
+    },
+    {
+      "nom": "impression et limites",
+      "cle": "impression-limites",
+      "etapes": "sync,search,chat",
+      "cas": "impression-tache-ancienne,fausse-reference,acces-refuse,aucune-preuve,courant-imprimante,courant-imprimante-relance,courant-imprimante-seconde-relance,courant-imprimante-troisieme-relance",
+      "options": "--window --cancel-first"
+    },
+    {
+      "nom": "demandes courantes",
+      "cle": "courant",
+      "etapes": "sync,search,chat",
+      "cas": "courant-messagerie,courant-lecteur,courant-micro,courant-synchro,courant-ecran",
+      "options": "--window"
+    },
+    {
+      "nom": "hors ligne",
+      "cle": "hors-ligne",
+      "etapes": "sync,horsligne",
+      "cas": "",
+      "options": ""
+    }
+  ]
+}

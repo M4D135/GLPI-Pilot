@@ -28,6 +28,9 @@ public sealed partial class PilotApplication
         // conversation and given to the local engine only.
         public RelaisThread? Thread { get; set; }
         public List<RelaisPiece> Cited { get; set; } = [];
+        // What had been told before the last answer, and the gestures told since the incident was described: « ça n’a pas suffi » answers them.
+        public IReadOnlyList<string> SaidBefore { get; set; } = [];
+        public string Proposed { get; set; } = "";
         public string SupportIssue { get; set; } = "";
         public string SelectedTicket { get; set; } = "";
         public RelaisLiveQuery? Query { get; set; }
@@ -84,12 +87,15 @@ public sealed partial class PilotApplication
     private bool RelaisOnline => !SessionLocked && !IsTestMode && !IsFileSource && !IsCachedSource && !IsHistorical
         && (!ConversationOnly || Browser.HasRelaisSupportSession(Settings))
         && RelaisLibraryContext() is { Available: true } context && context.Installation == ObjectIdentity.Installation(Settings.PortalUrl);
+    // A technician tries the repair before coming back with « ça n'a pas suffi ». The post of a user may be shared.
+    private static TimeSpan RelaisConversationLife(string audience) => audience == "user" ? TimeSpan.FromMinutes(20) : TimeSpan.FromHours(8);
     private RelaisConversation? FindRelaisConversation(string id)
     {
         return RelaisOnline && _relaisChats.TryGetValue(id, out var chat) && chat.Installation == ObjectIdentity.Installation(Settings.PortalUrl)
             && chat.Audience == OperatorView().Active && (chat.Audience != "user" || chat.SupportIdentity == Browser.RequireRelaisSupportIdentity(Settings))
-            && chat.Profile == Settings.ActiveSourceId && chat.Revision == Revision &&
-            (ReferenceEquals(_relaisTiming.Value?.ActiveChat, chat) || chat.LastUse > DateTimeOffset.UtcNow.AddMinutes(-20)) ? chat : null;
+            // A table collected again leaves the conversation as it is: its rights are read again in GLPI at every question.
+            && chat.Profile == Settings.ActiveSourceId && chat.Revision >= AccessRevision &&
+            (ReferenceEquals(_relaisTiming.Value?.ActiveChat, chat) || chat.LastUse > DateTimeOffset.UtcNow - RelaisConversationLife(chat.Audience)) ? chat : null;
     }
     private string RelaisSingleTicket(string conversationId) => FindRelaisConversation(conversationId)?.SelectedTicket ?? "";
     private string RelaisConversationScope(string conversationId) => FindRelaisConversation(conversationId)?.Scope ?? "";
@@ -556,6 +562,7 @@ public sealed partial class PilotApplication
                         Thread = chat.Thread, Quotes = true, Documents = null, Sheets = [], Conversations = null
                     };
                     var incident = RetryQuestion(chat);
+                    if (modelReady) WarmRelaisHarness(componentModel, ct: ct);
                     return await RetryRelaisIncidentAsync(new(chat, retryTalk, incident, incident, false, steps, Trace, Stage)
                         { Unread = unread }, subject, ct);
                 }
@@ -623,7 +630,9 @@ public sealed partial class PilotApplication
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
             var shortcut = audience == "user" ? null : resume ? new RelaisAgentMove("next") : statusList ?? DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
-            var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
+            var reported = audience != "user" && !resume && statusList is null && requestedAction.Length == 0 &&
+                !RelaisAgentProtocol.NamesStatus(question) && ReportsRelaisIncident(question, chat.Thread);
+            var listing = audience != "user" && !reported && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var inventory = audience != "user" && Regex.IsMatch(DashboardService.Normalize(question),
                 @"^(?:(?:donne|montre|affiche)(?:[- ]moi)? (?:la )?liste des?|liste (?:les|des)) (?:imprimantes|ordinateurs|moniteurs|peripheriques|telephones|logiciels|equipements)(?: de (?:mon|notre) (?:entite|parc))?[ ?.! ]*$", RegexOptions.CultureInvariant);
             var listed = statusList is not null || inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
@@ -631,7 +640,7 @@ public sealed partial class PilotApplication
             // chooses each typed move. The host checks it again against the question,
             // the active profile and GLPI, exactly as with a manual operation.
             var nativePlan = OpenCodeControlsChat && modelReady && audience != "user" && shortcut is null &&
-                (listed || requestedAction.Length > 0 || hint.Intent is "objects" or "modules" ||
+                (listed || requestedAction.Length > 0 || !reported && hint.Intent is "objects" or "modules" ||
                  Regex.IsMatch(DashboardService.Normalize(question),
                     @"\b(?:parc informatique|inventaire|ordinateurs|imprimantes|moniteurs|peripheriques|logiciels|modules glpi|tableau de bord|tickets du groupe|tickets attribues|tickets de priorite)\b",
                     RegexOptions.CultureInvariant) && RelaisIncidentSubject(question, chat.Thread).Length == 0);

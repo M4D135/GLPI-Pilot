@@ -99,6 +99,11 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal bool Reads { get; init; } = true;
     /// <summary>The person asked to search a message that the reading took for conversation: it is searched as a question.</summary>
     internal bool Search { get; init; }
+    /// <summary>What a ticket reports counts as much as its title: « Impossible d'imprimer » is also the printer that its description says is
+    /// offline. Only for a caller that gives the writer this description beside the extract, and keeps the tickets of the same breakdown.</summary>
+    internal bool Reported { get; init; }
+    /// <summary>The tickets whose solution this conversation already proposed, when it was not enough.</summary>
+    internal IReadOnlyList<string> Tried { get; init; } = [];
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The reranker of this request: the question, the passages in the order of the search, and one score per passage. Null
@@ -125,7 +130,7 @@ public sealed partial class TicketLibraryStore
 {
     internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
-    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures, long Until)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
     // The (installation, status_code, ticket_key) index answers this without loading any
@@ -146,8 +151,8 @@ public sealed partial class TicketLibraryStore
         using var command = Command(c, null, """
             WITH hits AS MATERIALIZED (
               SELECT c.ticket_key, f.rank AS score
-              FROM ticket_library_fts f JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
-              JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key
+              FROM ticket_library_fts f CROSS JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
+              CROSS JOIN ticket_library_tickets t INDEXED BY ticket_library_tickets_state ON t.ticket_key=c.ticket_key
               WHERE ticket_library_fts MATCH $query AND t.installation=$installation
                 AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                 AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
@@ -215,21 +220,48 @@ public sealed partial class TicketLibraryStore
         return tickets;
     }, ct);
 
-    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change.</summary>
+    /// <summary>Closing habits learnt from the solutions of the installation. Learnt again only when its tickets change. A habit comes back on one
+    /// ticket in two hundred: over a large library an even sample shows it, and serves for an hour whatever the synchronization adds meanwhile.
+    /// Reading every solution took two minutes, at the first question and again after each ticket received.</summary>
     internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
     {
         var stamp = RelaisStamp(c, installation);
         RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
-            if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
-        var closures = Interruptible(c, ct, () => RelaisClosures.Learn(ReadSolutionTexts(c, installation, ct), ct));
+            if (_relaisClosures.TryGetValue(installation, out var known) && (known.Stamp == stamp || Environment.TickCount64 < known.Until)) return known.Closures;
+        var (closures, sampled) = Interruptible(c, ct, () =>
+        {
+            using var tx = c.BeginTransaction(deferred: true);
+            var sample = ClosureSample(c, tx, installation, ct);
+            var learnt = RelaisClosures.Learn(ReadSolutionTexts(c, tx, installation, ct, sample), ct);
+            tx.Commit();
+            return (learnt, sample is not null);
+        });
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
-            _relaisClosures[installation] = (stamp, closures);
+            _relaisClosures[installation] = (stamp, closures, sampled ? Environment.TickCount64 + 3_600_000 : 0);
         }
         return closures;
     }, ct);
+
+    // Runs of neighbours, evenly spread from the oldest solved ticket to the newest: neighbours lie together on the disk, and a habit of
+    // some years only is met too. Null reads them all.
+    internal const int ClosureTickets = 4000, ClosureRun = 250;
+
+    private static string? ClosureSample(SqliteConnection c, SqliteTransaction tx, string installation, CancellationToken ct)
+    {
+        var solved = new List<long>();
+        using (var command = Command(c, tx, "SELECT t.rowid FROM " + StateSql + " WHERE t.installation=$installation AND t.status_code IN (5,6) " +
+            "AND t.details_current=1 AND t.detail_complete=1", ("$installation", installation)))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read()) { ct.ThrowIfCancellationRequested(); solved.Add(reader.GetInt64(0)); }
+        if (solved.Count <= ClosureTickets) return null;
+        solved.Sort();
+        const int runs = ClosureTickets / ClosureRun;
+        return "[" + string.Join(',', Enumerable.Range(0, runs)
+            .SelectMany(run => solved.GetRange((int)((long)(solved.Count - ClosureRun) * run / (runs - 1)), ClosureRun))) + "]";
+    }
 
     /// <summary>Words repeated across the installation's tickets, and their categories. Learnt again only when its tickets change.</summary>
     internal Task<RelaisVocabulary> RelaisVocabularyAsync(string installation, CancellationToken ct) => Run(c =>
@@ -238,12 +270,14 @@ public sealed partial class TicketLibraryStore
         lock (_relaisClosureGate)
             if (_relaisVocabulary.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Vocabulary;
         using var command = Command(c, null, """
-            WITH recent AS (
-              SELECT ticket_key, title, COALESCE(json_extract(seed_json,'$.category'),'') AS category FROM ticket_library_tickets
+            WITH recent AS MATERIALIZED (
+              SELECT rowid AS position FROM ticket_library_tickets INDEXED BY ticket_library_tickets_state
               WHERE installation=$installation AND status_code IN (5,6) AND details_current=1 AND detail_complete=1
               ORDER BY rowid DESC LIMIT $sample
             )
-            SELECT r.ticket_key, r.title, r.category, c.body FROM recent r JOIN ticket_library_chunks c ON c.ticket_key=r.ticket_key ORDER BY c.chunk_id
+            SELECT t.ticket_key, t.title, COALESCE(json_extract(t.seed_json,'$.category'),'') AS category, c.body
+            FROM recent r CROSS JOIN ticket_library_tickets t ON t.rowid=r.position
+            CROSS JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key ORDER BY c.chunk_id
             """, ("$installation", installation), ("$sample", RelaisVocabulary.Sample));
         var vocabulary = Interruptible(c, ct, () =>
         {
@@ -293,18 +327,19 @@ public sealed partial class TicketLibraryStore
 
     // The first fragment of every solution row of the installation's solved tickets, with the ticket title.
     internal static List<(string Ticket, string Title, string Text)> RelaisSolutionTexts(SqliteConnection c, string installation, CancellationToken ct)
-        => Interruptible(c, ct, () => ReadSolutionTexts(c, installation, ct).ToList());
+        => Interruptible(c, ct, () => ReadSolutionTexts(c, null, installation, ct).ToList());
 
+    // A sample was just read from the state index, in the same snapshot: asking each of its tickets again would read their whole documents.
     private static IEnumerable<(string Ticket, string Title, string Text)> ReadSolutionTexts(
-        SqliteConnection c, string installation, CancellationToken ct)
+        SqliteConnection c, SqliteTransaction? tx, string installation, CancellationToken ct, string? sample = null)
     {
-        using var command = Command(c, null, """
-            SELECT t.ticket_key,t.title,c.body,json_extract(c.citation_json,'$.section'),json_extract(c.citation_json,'$.sectionKey'),json_extract(c.citation_json,'$.row')
-            FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key
-            WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
-              AND CASE WHEN json_valid(c.citation_json) THEN json_extract(c.citation_json,'$.isSolution')=1 ELSE 0 END
-            ORDER BY c.chunk_id
-            """, ("$installation", installation));
+        using var command = Command(c, tx, "SELECT t.ticket_key,t.title,c.body,json_extract(c.citation_json,'$.section'),json_extract(c.citation_json,'$.sectionKey'),json_extract(c.citation_json,'$.row') " +
+            (sample is null ? "FROM ticket_library_tickets t JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key " +
+                "WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 "
+            : "FROM json_each($sample) w CROSS JOIN ticket_library_tickets t ON t.rowid=w.value CROSS JOIN ticket_library_chunks c ON c.ticket_key=t.ticket_key " +
+                "WHERE t.installation=$installation ") +
+            "AND CASE WHEN json_valid(c.citation_json) THEN json_extract(c.citation_json,'$.isSolution')=1 ELSE 0 END ORDER BY c.chunk_id",
+            ("$installation", installation), ("$sample", sample));
         var seen = new HashSet<(string Ticket, object Section, object Tab, object Row)>();
         using var reader = command.ExecuteReader();
         while (reader.Read())
@@ -538,13 +573,29 @@ public static class TicketLibraryRelaisAssistant
         var found = new List<RelaisTicketView>();
         // What did not work is left out with every ticket that records the same.
         var left = new HashSet<string>(StringComparer.Ordinal);
-        if (talk.Recall is { Failed.Count: > 0 } lived)
-            foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
-                left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
+        var told = new List<string>();
+        static string Remedy(RelaisSolutionRow solution) => string.Join('\n', solution.Parts.Select(part => part.Excerpt));
+        var rejected = (talk.Recall?.Failed ?? Enumerable.Empty<string>()).Concat(talk.Tried).Where(RelaisAnswer.IsTicket).Distinct(StringComparer.Ordinal).ToList();
+        if (rejected.Count > 0)
+            foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, rejected, ct).ConfigureAwait(false))
+                foreach (var solution in RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented))
+                {
+                    left.Add(RelaisClosures.Key(solution.Words));
+                    told.Add(Remedy(solution));
+                }
+        // « Redémarrage du spouleur sur le poste » records the same as « Spouleur d'impression relancé ».
+        var remedies = told.Count == 0 ? null : new RelaisDraftReview.Remedies(question + "\n" + previous, told);
+        var repeated = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool Repeats(RelaisSolutionRow solution)
+        {
+            if (remedies is null || !solution.Documented) return false;
+            if (!repeated.TryGetValue(solution.Citation.ChunkKey, out var held)) repeated[solution.Citation.ChunkKey] = held = remedies.Holds(Remedy(solution));
+            return held;
+        }
         var history = !publicOnly && !RelaisAdministrativeClosure.RequestsProcedure(question)
             ? RelaisAttribution.ReferencedIds(question) : [];
         bool Stays(RelaisSolutionRow solution) => (solution.Documented || solution.Citation.IsAdministrativeClosure)
-            && !left.Contains(RelaisClosures.Key(solution.Words));
+            && !left.Contains(RelaisClosures.Key(solution.Words)) && !Repeats(solution);
         var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)
@@ -561,16 +612,16 @@ public static class TicketLibraryRelaisAssistant
                 var before = (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt);
                 (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt) = (score, coverage, null, null, "");
                 // The subject read in the title needs no passage to show it; otherwise the passage cited must name it.
-                var titled = !publicOnly && way.Gate.Any(t => view.Title.Contains(t.Key));
+                var titled = !publicOnly && way.Gate.Any(t => (talk.Reported ? view.Problem : view.Title).Contains(t.Key));
                 // The best documented solution whose cited passage names the question, rather than the best one alone.
                 foreach (var solution in view.Solutions.Where(Stays).OrderByDescending(s => s.Citation.IsSolution).ThenByDescending(s => Quality(s, way.Primary)))
                 {
                     (view.Cited, view.Excerpt) = Window(solution, way.Looked, titled ? null : way.Subjects);
                     view.Best = solution;
-                    if (Visible(view, way.Named, way.Gate, publicOnly)) break;
+                    if (Visible(view, way.Named, way.Gate, publicOnly, talk.Reported)) break;
                     (view.Best, view.Cited, view.Excerpt) = (null, null, "");
                 }
-                if (Visible(view, way.Named, way.Gate, publicOnly)) shown[view] = way;
+                if (Visible(view, way.Named, way.Gate, publicOnly, talk.Reported)) shown[view] = way;
                 else (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt) = before;
             }
             if (shown.ContainsKey(view)) found.Add(view);
@@ -579,8 +630,10 @@ public static class TicketLibraryRelaisAssistant
         if (unseen > 0) steps.Add(new($"{Count(unseen, "ticket écarté", "tickets écartés")} : ni le titre ni le passage cité ne nomment {asked}."));
         if (found.Count == 0) return Nothing(asked, steps, read.Count) with { Sheet = sheet };
         // A ticket matching fewer of the requested terms answers another question. A long question tolerates one missing term.
-        var most = found.GroupBy(v => shown[v]).ToDictionary(group => group.Key, group => group.Max(v => v.Coverage));
-        var tier = found.Where(v => v.Coverage >= (most[shown[v]] >= 3 ? most[shown[v]] - 1 : most[shown[v]])).ToList();
+        // One that documents nothing, however close its words, does not hide the solutions that the caller will compare by what they report.
+        var bar = talk.Reported && found.Any(v => v.Best is not null) ? found.Where(v => v.Best is not null).ToList() : found;
+        var most = bar.GroupBy(v => shown[v]).ToDictionary(group => group.Key, group => group.Max(v => v.Coverage));
+        var tier = found.Where(v => most.TryGetValue(shown[v], out var named) && v.Coverage >= (named >= 3 ? named - 1 : named)).ToList();
         var documented = tier.Where(v => v.Best is not null).OrderBy(v => vector is null ? 0 : keys.IndexOf(v.Document.Key)).ThenByDescending(v => v.Score)
             .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.RankingDate).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.RankingDate)
@@ -605,7 +658,7 @@ public static class TicketLibraryRelaisAssistant
         // and a score cannot turn an undocumented ticket into an answer.
         if (documented.Count > 0)
             documented = (await RelaisRankRun.OrderAsync(talk.Rank, question, documented.ToArray(),
-                ticket => publicOnly ? ticket.Excerpt : ticket.Document.Seed.Title + "\n" + ticket.Excerpt, ct).ConfigureAwait(false)).ToList();
+                ticket => publicOnly ? ticket.Excerpt : RelaisSearch.Ranked(ticket, talk.Reported), ct).ConfigureAwait(false)).ToList();
         else if (!publicOnly)
             undocumented = (await RelaisRankRun.OrderAsync(talk.Rank, question, undocumented.ToArray(),
                 ticket => ticket.Document.Seed.Title, ct).ConfigureAwait(false)).ToList();
@@ -639,8 +692,7 @@ public static class TicketLibraryRelaisAssistant
         var points = groups.Select((_, index) => sources.Where(s => s.Group == index).ToList())
             .Select(group => new RelaisLocalPoint(group[0].Key, Passage(group[0].Excerpt, askedKeys), group.Skip(1).Select(s => s.Key).ToList())).ToList();
         steps.Add(new($"{Count(groups.Count, "solution distincte retenue", "solutions distinctes retenues")}, citée{(groups.Count > 1 ? "s" : "")} mot pour mot."));
-        var result = new RelaisLocalAnswer("sources", (groups.Count == 1 ? "Une solution documentée" : groups.Count + " solutions documentées")
-            + $", tirée{(groups.Count > 1 ? "s" : "")} de {Count(sources.Count, "ticket résolu", "tickets résolus")}.", sources)
+        var result = new RelaisLocalAnswer("sources", Lead(groups.Count, sources.Count), sources)
         {
             Points = points, Similar = publicOnly ? [] : undocumented.Take(SimilarShown).Select(Mention).ToList(), SimilarCount = publicOnly ? 0 : undocumented.Count,
             Suggestions = topics.Count >= 2 ? topics.Take(3).Select(t => new RelaisSuggestion("Préciser : " + t.Label, t.Label)).ToList() : [],
@@ -651,6 +703,41 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Write is null) steps.Add(new("Sans modèle local : les solutions sont citées telles quelles."));
         steps.Add(new("Citations revérifiées dans la bibliothèque juste avant la réponse."));
         return result with { Steps = steps };
+    }
+
+    private static string Lead(int solutions, int tickets) => (solutions == 1 ? "Une solution documentée" : solutions + " solutions documentées")
+        + $", tirée{(solutions > 1 ? "s" : "")} de {Count(tickets, "ticket résolu", "tickets résolus")}.";
+
+    /// <summary>The same answer drawn from some of its tickets only, in the order given. A solution that none of them records goes, and the one that
+    /// is quoted comes from the first ticket kept.</summary>
+    internal static RelaisLocalAnswer Only(RelaisLocalAnswer answer, string question, IReadOnlyList<string> keys)
+    {
+        var order = keys.Distinct(StringComparer.Ordinal).Select((key, index) => (Key: key, Index: index)).ToDictionary(pair => pair.Key, pair => pair.Index, StringComparer.Ordinal);
+        var groups = answer.Sources.Where(source => order.ContainsKey(source.Key)).GroupBy(source => source.Group)
+            .Select(group => group.OrderBy(source => order[source.Key]).ToList()).OrderBy(group => order[group[0].Key]).ToList();
+        var sources = groups.SelectMany((group, index) => group.Select(source => source with { Group = index })).ToList();
+        if (sources.Select(source => source.Key).SequenceEqual(answer.Sources.Select(source => source.Key), StringComparer.Ordinal)) return answer;
+        var words = TicketLibraryResolutionService.RelaisContentWords(question).ToHashSet(StringComparer.Ordinal);
+        var cited = answer.Sources.Select(source => source.Key).ToHashSet(StringComparer.Ordinal);
+        var points = groups.Select(group =>
+        {
+            var also = group.Skip(1).Select(source => source.Key).ToList();
+            return answer.Points.FirstOrDefault(point => point.SourceKey == group[0].Key) is { } quoted ? quoted with { Also = also }
+                : new RelaisLocalPoint(group[0].Key, Passage(group[0].Excerpt, words), also);
+        }).Concat(answer.Points.Where(point => !cited.Contains(point.SourceKey))).ToList();
+        var left = answer.Sources.Select(source => source.Group).Distinct().Count() - groups.Count;
+        IReadOnlyList<RelaisLocalStep> steps = left == 0 ? answer.Steps
+            : [.. answer.Steps, new($"{Count(left, "solution écartée : elle répare", "solutions écartées : elles réparent")} une autre panne.")];
+        var message = groups.Count > 0 ? Lead(groups.Count, sources.Count)
+            : points.Count > 0 ? "Voici les passages originaux des documents locaux qui correspondent à votre demande."
+            : "Aucune autre solution documentée pour cette panne dans les fiches conservées.";
+        return answer with
+        {
+            Mode = points.Count == 0 ? "undocumented" : answer.Mode, Message = message, Sources = sources, Points = points, Steps = steps,
+            Suggestions = points.Count == 0 ? [] : answer.Suggestions, StopReason = points.Count == 0 ? "Aucune autre solution documentée." : answer.StopReason,
+            Thread = answer.Thread is null ? null : RelaisThread.After(null, "", question,
+                string.Join('\n', points.Select((point, i) => $"{i + 1}. « {point.Quote} »").Prepend(message)), points.Select(point => point.SourceKey))
+        };
     }
 
     /// <summary>One way to ask: its terms, the subject the tickets must be about, and what a shown ticket must name.</summary>
@@ -761,10 +848,10 @@ public static class TicketLibraryRelaisAssistant
     // What the operator sees of a ticket: its title, and the passage cited from its solution. A ticket is shown only when that
     // text names the question: one of its subjects when it names any, and at least half of its precise terms. For an audience
     // limited to published solutions, the title is never shown, so only the passage counts.
-    private static bool Visible(RelaisTicketView view, TicketLibraryResolutionService.RelaisTerm[] named, TicketLibraryResolutionService.RelaisTerm[] gate, bool publicOnly)
+    private static bool Visible(RelaisTicketView view, TicketLibraryResolutionService.RelaisTerm[] named, TicketLibraryResolutionService.RelaisTerm[] gate, bool publicOnly, bool reported)
     {
         var shown = new HashSet<string>(TicketLibraryResolutionService.RelaisContentWords(view.Excerpt), StringComparer.Ordinal);
-        if (!publicOnly) shown.UnionWith(view.Title);
+        if (!publicOnly) shown.UnionWith(reported ? view.Problem : view.Title);
         if (gate.Length > 0 && !gate.Any(t => shown.Contains(t.Key))) return false;
         return named.Count(t => shown.Contains(t.Key)) >= Math.Max(1, (named.Length + 1) / 2);
     }
