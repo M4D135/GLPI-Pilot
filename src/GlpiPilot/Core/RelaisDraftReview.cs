@@ -380,6 +380,7 @@ internal static partial class RelaisDraftReview
         {
             Unload(unit, given);
             Disown(unit, given);
+            Relocate(unit, given);
         }
         if (limits && !unit.Cell && !unit.Wrong) Unexplain(unit);
         unit.Folded = Settled(unit.Folded, draft.Evidence.Values);
@@ -448,6 +449,12 @@ internal static partial class RelaisDraftReview
         // « Le paramètre « Écoute » »: between quotation marks, it is the name of something that the person would look for.
         if (Label.Matches(unit.Bare).Select(label => Told(label.Groups["name"].Value))
             .Any(name => name.Count(w => !given.Told.Contains(w) && !given.Recalled.Contains(w)) is > 0 and var made && made * 2 >= name.Length))
+        {
+            unit.Issue = RelaisHarnessStop.UnsupportedValue;
+            return;
+        }
+        // « Quelle est la version de Logitech ? », « la variable NAVIA_SERVICE »: a question names only what the person or the extracts named.
+        if (unit.Asks && Proper.Matches(unit.Bare).Any(name => !Spoken(draft.Known + "\n" + draft.Context + "\n" + draft.Proposed, name.Value)))
         {
             unit.Issue = RelaisHarnessStop.UnsupportedValue;
             return;
@@ -634,6 +641,22 @@ internal static partial class RelaisDraftReview
         unit.Folded = DashboardService.Normalize(unit.Bare);
         unit.Shortened = true;
     }
+    // « Choisissez le casque comme périphérique d'entrée dans les paramètres de confidentialité (B) », when only (A) speaks of these settings: the
+    // place comes from another extract, and the gesture of (B) is told without it.
+    private static void Relocate(Unit unit, Given given)
+    {
+        var own = unit.Own.Where(given.Sources.ContainsKey).ToList();
+        if (own.Count == 0) return;
+        var text = Placed.Replace(unit.Text, m => Told(m.Groups["place"].Value) is { Length: > 0 } place
+            && !place.All(w => given.Asked.Contains(w) || own.Any(p => given.Sources[p].Contains(w)))
+            && given.Sources.Any(source => !own.Contains(source.Key) && place.All(source.Value.Contains)) ? "" : m.Value);
+        if (text == unit.Text) return;
+        unit.Text = text;
+        unit.Bare = Bold.Replace(RelaisHarnessText.DraftMarker.Replace(text, " "), "").Trim();
+        unit.Folded = DashboardService.Normalize(unit.Bare);
+        unit.Shortened = true;
+    }
+    private static readonly Regex Placed = new(@",?[ \t]+(?:dans|via|depuis)[ \t]+(?:les|le|la|l['’])[ \t]*(?<place>(?:param[eè]tres?|r[eé]glages?|options?|menu|onglet|panneau|console|section|fen[eê]tre)(?:[ \t]+(?:de|du|des|d['’])[ \t]*\w+(?:-\w+)*){0,2})(?=[ \t]*(?:\([A-Z]\)|[.,;:!?]|$))", Options);
     private static readonly Regex Lent = new(@"(?<lead>\b(?:[Dd]ans|[Dd]epuis|[Vv]ia)[ \t]+(?:les|le|la|vos|votre)[ \t]+(?<place>\w+(?:[ \t]+(?:(?:de|du|des)[ \t]+)?\w+){0,2}?))[ \t]+(?:(?:de|du|des)[ \t]+(?:(?:votre|vos|la|le|les)[ \t]+)?|de[ \t]+l['’][ \t]*)"
         + @"(?<owner>(?<kind>navigateur|application|plateforme|logiciel|outil|programme|t[ée]l[ée]phone|casque|site|portail)s?\b(?:[ \t]+(?!(?:et|puis|avant|apr[èe]s|pour|afin|si|en|car)\b)[^\s.,;:!?()\[\]]+){0,9})", Options);
 
@@ -861,7 +884,7 @@ internal static partial class RelaisDraftReview
     private static readonly Regex Kind = new(@"\b(?<kind>navigateur|logiciel|application|portail|site|outil|plateforme)\s+(?<name>[A-ZÉÈÊÀÂÎÔÛÇ]\w*)", Options);
 
     // « Ouverture du port » tells « ouvrez »: the same beginning, or one of the nouns that change it. « Sans effet » and « ne pas » tell the contrary.
-    private static bool Reported(string verb, string extract)
+    private static bool Reported(string verb, string extract, bool irregular = true)
     {
         var stem = Conjugated.Replace(verb, "");
         // « Démarrez le service » is told by « redémarrage du service », « redéfinissez » by « définition ».
@@ -869,7 +892,7 @@ internal static partial class RelaisDraftReview
         // « Raccourci du bureau » does not tell to shorten anything.
         // « Coupures du VPN » is what failed.
         var head = root.StartsWith("raccourc", StringComparison.Ordinal) ? "raccourciss" : root == "coup" ? "coupe" : root[..Math.Min(root.Length, Math.Max(5, (root.Length * 3 + 4) / 5))];
-        return States(extract, "(?:re)?" + Regex.Escape(head) + @"\w*" + string.Concat(Irregular.Where(i => stem.StartsWith(i.Verb, StringComparison.Ordinal)).Select(i => "|" + i.Nouns))
+        return States(extract, "(?:re)?" + Regex.Escape(head) + @"\w*" + string.Concat(Irregular.Where(i => irregular && stem.StartsWith(i.Verb, StringComparison.Ordinal)).Select(i => "|" + i.Nouns))
             + string.Concat(DashboardService.Normalize(extract).Split(' ').Where(word => Mistyped(stem, word)).Distinct().Select(word => "|" + word)));
     }
 
@@ -921,7 +944,16 @@ internal static partial class RelaisDraftReview
         Reopening.Match(rest) is { Success: true } again && (again.Groups["same"].Success || Told(target).Intersect(Told(rest[again.Index..])).Any());
 
     private static bool Odd((string Verb, string Target, bool Excused) step, HashSet<string> near, IEnumerable<string> extracts) =>
-        !step.Excused && (!Leading.IsMatch(step.Verb) || Strange(step.Target, near)) && !extracts.Any(extract => Reported(step.Verb, extract));
+        !step.Excused && (!Leading.IsMatch(step.Verb) || Strange(step.Target, near)) && !extracts.Any(extract => Reported(step.Verb, extract) && OnTarget(step, extract));
+
+    // « Éteignez le copieur » is told by « arrêt du spouleur » only if the copier is what stops: a verb that only the noun of another verb tells is
+    // applied to what the extract names.
+    private static bool OnTarget((string Verb, string Target, bool Excused) step, string extract)
+    {
+        if (Reported(step.Verb, extract, irregular: false)) return true;
+        var target = Told(step.Target);
+        return target.Length == 0 || target.Intersect(Told(extract), StringComparer.Ordinal).Any();
+    }
 
     // « Il faut ouvrir le port puis éjecter le toner »: « ouvrez le port puis éjectez le toner ». What it is for, and why, says nothing more to do.
     private static string Bid(string folded) => Powered.Replace(Moded.Replace(Chained.Replace(Urging.Replace(Aimed.Split(folded)[0], "${verb}ez"), "${link}${verb}ez"), "basculez "), "rallumez ");
@@ -1117,6 +1149,8 @@ internal static partial class RelaisDraftReview
         var numbers = Numbering.Matches(text).Select(m => int.Parse(m.Groups["number"].Value, CultureInfo.InvariantCulture)).ToList();
         if ((numbers.Count > 1 || text.StartsWith('(')) && numbers.SequenceEqual(Enumerable.Range(1, numbers.Count))) text = Numbering.Replace(text, "${space}${number}. ");
         text = Misspelt.Replace(text, "${verb}ez");
+        text = Nominal.Replace(text, "${verb}ez");
+        text = Amused.Replace(text, "${r}ecré");
         text = Worded.Replace(text, "(${ref})");
         text = Loose.Replace(text, "${lead}(${ref})");
         text = Credited.Replace(text, "");
@@ -1127,6 +1161,10 @@ internal static partial class RelaisDraftReview
     }
     // « Renommagez », « redémarragez »: an ending that the small models make up from the noun.
     private static readonly Regex Misspelt = new(@"\b(?<verb>[Rr]ed[ée]marr|[Rr]enomm|[Nn]ettoy|[Dd][ée]verrouill|[Dd][ée]branch|[Rr]ebranch|[Pp]aram[ée]tr|[Vv]id)agez\b", Options);
+    // « Récréez le port »: to recreate is not to amuse.
+    private static readonly Regex Amused = new(@"\b(?<r>[Rr])écré(?=(?:e|ee|es|ees|ez|er|ation|ations)\b)", Options);
+    // « Renommage le dossier »: the noun of the extract opens the sentence where the verb should be.
+    private static readonly Regex Nominal = new(@"(?m)(?:^|(?<=[.!?] ))(?<verb>[Rr]enomm|[Rr]ed[ée]marr|[Nn]ettoy|[Rr]ebranch|[Dd][ée]branch|[Rr]emplac|[Cc]hang|[Rr][ée]install|[Ii]nstall|[Dd][ée]sinstall|[Rr]ecr[ée]|[Cc]r[ée]|[Ll]ib[ée]r|[Aa]ctiv|[Dd][ée]sactiv|[Rr][ée]initialis|[Mm]odifi|[Vv][ée]rifi|[Rr][ée]import|[Rr]esynchronis|[Ss]ynchronis|(?:[Rr]e)?[Cc]onfigur)(?:age|ement|ation|cation)(?= (?:le|la|les|un|une|votre|vos|ce|cet|cette|ces) )", Options);
     // « (extrait A) », « dans l’extrait A »: the letter of a source, said in words.
     private static readonly Regex Worded = new(@"[(\[][ \t]*(?:(?i:voir|cf\.?|selon)[ \t]+)?(?:[Ll]['’][ \t]*)?(?i:extraits?|documents?|fiches?)[ \t]*:?[ \t]+(?<ref>[A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*)[ \t]*[)\]]", Options);
     private static readonly Regex Loose = new(@"(?<![(\[])(?<lead>\b(?i:extraits?|sources?|rep[èe]res?)[ \t]+)(?<ref>[A-H](?:[ \t]*(?:,|et)[ \t]*[A-H])*)(?=[\s.,;:!?)]|$)", Options);
@@ -1290,6 +1328,10 @@ internal static partial class RelaisDraftReview
 
     private static readonly Regex Undone = new(@"\b(?:cela|ceci|ca|ce|cette|resultat)\b.*\b(?:rien ne|n (?:a|ont) (?:pas|rien)|persist\w*|toujours (?:bloque|present|en panne|en erreur)\w*|sans (?:effet|succes)|echou\w*)\b", Options);
     private static readonly Regex Supposing = new(@"\b(?:cela|ceci|ca|ce qui) (?:signifie|veut dire|suggere|laisse penser|prouve|implique|indique|montre|revele)\b", Options);
+    // A name inside a sentence, or an identifier: what everybody's computer has is no invention.
+    private static readonly Regex Proper = new(@"(?<=[a-zà-öø-ÿ0-9,;] )(?!(?:Windows|Microsoft|Office|Outlook|Teams|Excel|Word|PowerPoint|OneDrive|SharePoint|Edge|Chrome|Firefox|Internet|Bluetooth|Wi|Ethernet|Android)\b)[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}\b|\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b", Options);
+    private static bool Spoken(string text, string name) =>
+        (" " + DashboardService.Normalize(text) + " ").Contains(" " + DashboardService.Normalize(name) + " ", StringComparison.Ordinal);
     private static readonly Regex Leaning = new(@"^(?:cela|ceci|ca|c est|il s agit|elle|celui ci|celle ci|ces? dernier\w*|cette (?:derniere|operation|action|manipulation|etape|procedure|intervention|solution|resolution)|ce (?:geste|changement|redemarrage|correctif)|(?:l un|l une|lequel|laquelle|lesquels|lesquelles|aucune?|chacune?) de ces|ces (?:deux|trois|gestes?|actions?|manipulations?|operations?|etapes?|elements?|pistes?|solutions?))\b", Options);
     private static readonly Regex Following = new(@"^(?:apres quoi|ensuite|puis|enfin)\b", Options);
     private static readonly Regex Resuming = new(@"^(?:et\s+)?(?:si\s+(?:cela|ça|ce\s+\w+|cette\s+\w+|le\s+(?:problème|symptôme|blocage)|la\s+panne|l['’](?:erreur|incident))\b[^,.;:!?]{0,60},\s+|sinon,?\s+)(?=\p{L})", Options | RegexOptions.IgnoreCase);
@@ -1385,7 +1427,7 @@ internal static partial class RelaisDraftReview
         Family(@"desinstall\w*", @"desinstall\w*|supprim\w*|suppression\w*|retir\w*|enlev\w*|vir(?:e|ee|es|ees|er)"),
         Family(@"(?:redemarr|relanc|reboot)\w*", @"(?:redemarr|relanc|reboot|rallum)\w*|nouveau demarrage|arret\w* (?:puis|et) (?:re)?(?:demarr|lanc)\w*"),
         Family(@"(?:supprim|effac|purg|nettoy)\w*|suppression\w*|vid(?:er|ez|age|ange|ant)", @"(?:supprim|effac|purg|nettoy|retir|enlev|desinstall)\w*|suppression\w*|vid(?:er|ez|e|ee|es|ees|age|ange)|menage|vir(?:e|ee|es|ees|er)|flush\w*|clear"),
-        Family(@"(?:remplac|substitu)\w*|chang(?:er|ez|ement|ements|ant)", @"(?:remplac|substitu|modifi|echang|permut)\w*|swap\w*|chang(?:er|ez|e|ee|es|ees|ement|ements)|neuves?|neufs?(?! (?:secondes?|minutes?|heures?|jours?|semaines?|mois|ans|annees?|fois|postes?|personnes?|utilisateurs?|tickets?|essais?|tentatives?|cents?|mille)\b)"),
+        Family(@"(?:remplac|substitu)\w*|chang(?:er|ez|ement|ements|ant)|redefin(?:ir|issez|ez)(?! le nom)", @"(?:remplac|substitu|modifi|echang|permut)\w*|swap\w*|chang(?:er|ez|e|ee|es|ees|ement|ements)|neuves?|neufs?(?! (?:secondes?|minutes?|heures?|jours?|semaines?|mois|ans|annees?|fois|postes?|personnes?|utilisateurs?|tickets?|essais?|tentatives?|cents?|mille)\b)"),
         // « Renoomez », « rénomemez »: the small models miss this verb more than any other, and so do the technicians.
         Family(@"ren+o+m\w+|donn(?:er|ez) un (?:autre|nouveau) nom|redefini(?:r|ssez) le nom", @"ren+o+m\w+|(?:nouveau|autre) nom|chang\w* (?:de |le |du )?nom"),
         Family(@"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|ation)(?! (?:une|l|cette) autorisation\b)", @"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|e|ee|es|ees|ation)|reimport\w*|remplac\w*|renomm\w*|refai\w*|refection|nouve(?:au|lle) (?:profil|compte|raccourci|session|regle|port|dossier|fichier|file|boite|connexion)"),

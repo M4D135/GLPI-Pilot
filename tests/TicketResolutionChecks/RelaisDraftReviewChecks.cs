@@ -121,6 +121,10 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Readdressed = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?",
         ["Solution documentée · Cause : adresse réseau modifiée. Recréation du port d'impression avec la nouvelle adresse de l'imprimante. Test d'impression réussi, confirmé par l'utilisateur.", "Résolution dans l’historique · Tâche · Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi, confirmé par l'utilisateur."],
         problems: ["L'imprimante apparaît hors ligne sur tous les postes du bureau. Urgence modérée, une échéance tombe en fin de semaine.", "L'imprimante apparaît hors ligne sur tous les postes du bureau. Seul ce poste est touché."]);
+    private static readonly RelaisDraftRequest Unavailable = Request("Navia renvoie service indisponible pour tout le service, quelle est la solution ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
+    private static readonly RelaisDraftRequest Headset = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?",
+        ["Résolution dans l’historique · Suivi · Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "Solution documentée · Cause : mauvais périphérique par défaut. Configuration modifiée : casque choisi comme périphérique d'entrée et de sortie. Tout fonctionne normalement en réunion, confirmé par l'utilisateur."],
+        problems: ["Les correspondants n'entendent pas l'utilisateur en réunion. Le travail du service est bloqué.", "Les correspondants n'entendent pas l'utilisateur en réunion. Le travail du service est bloqué."]);
     private static readonly RelaisDraftRequest Reprinted = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", [], limits: true,
         proposed: "Veuillez recréer le port d'impression avec la nouvelle adresse de l'imprimante.\nDans le cas documenté, le test d'impression est réussi, confirmé par l'utilisateur.", partial: false);
     private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
@@ -940,6 +944,37 @@ internal static class RelaisDraftReviewChecks
         ("diagnostic ajouté avant le geste", Readdressed, true, false,
             "L'imprimante apparaît hors ligne sur tous les postes, ce qui indique un problème de configuration réseau plutôt que de câble physique.\nRecréez le port d'impression avec la nouvelle adresse de l'imprimante (A).",
             "Recréez le port d'impression avec la nouvelle adresse de l'imprimante (A).", ""),
+        // The chat asked « Quelle est la version de Logitech utilisée sur la tablette ? »: nobody named Logitech. The limit is told without that question.
+        ("question qui nomme une marque que personne n’a nommée", Tablet, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour que la tablette Nyx recharge sur son socle. Quelle est la version de Logitech utilisée sur la tablette ?",
+            "Aucune solution vérifiée n'a été trouvée pour que la tablette Nyx recharge sur son socle.", ""),
+        ("question qui nomme une variable que personne n’a nommée", Unavailable, true, false,
+            "Aucune solution vérifiée n’a été trouvée pour Navia.\nQuelle est la valeur de la variable NAVIA_SERVICE dans le fichier de configuration ?",
+            "Aucune solution vérifiée n’a été trouvée pour Navia.", ""),
+        ("question qui nomme ce que la personne a nommé", Tablet, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour la tablette Nyx. Quel est le modèle exact de la tablette Nyx, et sous quelle version de Windows ?",
+            null, ""),
+        // « Dans les paramètres de confidentialité » comes from (A), the headset from (B): the person would look for the device in the wrong settings.
+        ("réglage d’un extrait prêté au geste d’un autre", Headset, true, false,
+            "Vérifiez que le casque est bien choisi comme périphérique d'entrée et de sortie dans les paramètres de confidentialité (B).",
+            "Vérifiez que le casque est bien choisi comme périphérique d'entrée et de sortie (B).", ""),
+        // « Arrêt du spouleur » does not tell to switch the copier off.
+        ("verbe d’un extrait appliqué à un autre appareil", Spooled, true, false,
+            "Éteignez le copieur Tessel du 2e étage, supprimez les fichiers de la file d'attente, puis redémarrez le spouleur (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("extinction de l’appareil que l’extrait éteint", Beamer, true, false,
+            "Éteignez complètement le vidéoprojecteur pendant deux minutes, puis remettez-le sous tension (A).",
+            null, ""),
+        ("accent ajouté au verbe", Readdressed, true, false,
+            "Récréez le port d'impression avec la nouvelle adresse de l'imprimante (A).",
+            "Recréez le port d'impression avec la nouvelle adresse de l'imprimante (A).", ""),
+        ("nom de l’extrait à la place du verbe", Renamed, true, false,
+            "Renommage le dossier de profil local « OrchisData » puis ouvrez une nouvelle session (A).",
+            "Renommez le dossier de profil local « OrchisData » puis ouvrez une nouvelle session (A).", ""),
+        // Offline, after « ça n'a pas suffi »: the gesture of (A) told with another verb, and without its letter.
+        ("raccourci redéfini sans repère", Shortcut, true, false,
+            "Redéfinir le raccourci de l'application Lumen vers la nouvelle adresse du service. Dans le cas documenté, l'application est accessible, confirmé par l'utilisateur.",
+            "Redéfinir le raccourci de l'application Lumen vers la nouvelle adresse du service (A). Dans le cas documenté, l'application est accessible, confirmé par l'utilisateur.", ""),
         ("condition tirée du symptôme du ticket cité", Mailbox, true, false,
             "Lorsque les messages restent bloqués dans la boîte d’envoi et que seul ce poste est touché, il faut recréer le profil de messagerie (A).\nSi le client redemande le mot de passe en boucle ou si plusieurs collègues du même bureau sont concernés, la cause est une boîte aux lettres pleine et il faut supprimer les messages archivés de plus de deux ans (B).",
             null, ""),
