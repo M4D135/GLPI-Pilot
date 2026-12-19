@@ -9,7 +9,7 @@
   "complet": true,
   "balayage": false,
   "index": true,
-  "indexMinutes": 150,
+  "indexMinutes": 60,
   "askMinutes": 25,
   "groupes": [
     {
