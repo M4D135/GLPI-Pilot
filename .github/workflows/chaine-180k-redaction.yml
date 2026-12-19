@@ -12,6 +12,7 @@ on:
       - 'src/GlpiPilot/Core/RelaisHarnessConfig.cs'
       - 'src/GlpiPilot/Core/RelaisHarnessText.cs'
       - 'src/GlpiPilot/Core/RelaisDraftRequest.cs'
+      - 'src/GlpiPilot/Core/RelaisDraftReview.cs'
       - '.github/workflows/chaine-180k-redaction.yml'
 
 permissions:
@@ -23,11 +24,11 @@ concurrency:
 
 jobs:
   redaction:
-    name: Rédaction répétée · ${{ matrix.profil.cle }} · part ${{ matrix.part }} sur 2
+    name: Rédaction répétée · ${{ matrix.profil.cle }} · part ${{ matrix.part }} sur 4
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3, 4]
         # Le réglage du produit. Une autre ligne compare une variante sur les mêmes extraits : { cle: variante, valeurs: température/top-p/présence }.
         profil:
           - { cle: produit, valeurs: produit }
@@ -75,7 +76,7 @@ jobs:
       - name: Rédiger chaque cas plusieurs fois
         run: |
           New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
-          & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages redaction --part ${{ matrix.part }} --parts 2 --repeat 4 --profile "${{ matrix.profil.valeurs }}" --ask-minutes 75 --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
+          & "$env:BIN/HistoryScaleChecks.exe" --total 4000 --stages redaction --part ${{ matrix.part }} --parts 4 --repeat 8 --profile "${{ matrix.profil.valeurs }}" --ask-minutes 75 --out $env:EVIDENCE 2>&1 | Tee-Object "$env:EVIDENCE/chaine.log"
           if ($LASTEXITCODE) { throw 'Un tirage ne satisfait pas tous ses contrôles. Voir chaine.log et redaction.json.' }
       - name: Relever les journaux de l'application et retirer les poids
         if: always()
