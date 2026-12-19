@@ -141,6 +141,10 @@ internal static class RelaisJournalRuntimeChecks
             await Refuse(() => f.Call("relais.journal.stop"), "Déverrouillez");
             f.App.SessionLocked = false;
             Require((await Ask(f, Jam)).GetProperty("journal").GetInt32() == 1, "The recording goes on.");
+            // L’écriture suit la réponse en file : laisser la file se fermer avant d’ôter le dossier, sinon le journal est encore ouvert.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var run = (RelaisJournalRun)typeof(PilotApplication).GetField("_relaisJournal", flags)!.GetValue(f.App)!;
+            await run.DrainAsync();
             var folder = Directory.EnumerateDirectories(Path.Combine(f.Root, "Relais", "journaux")).Single();
             Directory.Delete(folder, recursive: true);
             var answered = await Ask(f, Listing);
