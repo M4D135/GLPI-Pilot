@@ -7,8 +7,10 @@ internal static partial class Program
     private static int _passed;
     private static string _root = "";
     private static readonly DateTimeOffset Clock = new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+    // A suite goes on after a miss, so that one run says everything that is wrong. The process then exits in error.
+    private static int _missed;
     private static void Check(bool condition, string label)
-    { if (!condition) throw new Exception("FAIL: " + label); Console.WriteLine("PASS: " + label); _passed++; }
+    { if (!condition) { _missed++; Environment.ExitCode = 1; Console.WriteLine("FAIL: " + label); return; } Console.WriteLine("PASS: " + label); _passed++; }
     private static async Task Reject<T>(Func<Task> action, string label) where T : Exception
     { try { await action(); } catch (T) { Check(true, label); return; } throw new Exception("FAIL: " + label + " (expected " + typeof(T).Name + ")"); }
     private static async Task<JsonElement> Call(PilotApplication app, string operation, object? args = null, CancellationToken ct = default)
@@ -59,40 +61,40 @@ internal static partial class Program
             {
                 await CheckNativeAvailabilityRuntime();
                 if (args.Contains("--web")) await CheckWeb(args);
-                Console.WriteLine($"{_passed}/{_passed} native availability checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} native availability checks passed."); return;
             }
             if (args.Contains("--supervision-only"))
             {
                 await CheckSupervisionCompatibility();
-                Console.WriteLine($"{_passed}/{_passed} supervision compatibility checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} supervision compatibility checks passed."); return;
             }
             if (args.Contains("--map-journey-only"))
             {
                 await CheckMapWorkspaceRuntime();
-                Console.WriteLine($"{_passed}/{_passed} map to search journey checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} map to search journey checks passed."); return;
             }
             if (args.Contains("--presentation-only"))
             {
                 await CheckPresentationRuntime();
-                Console.WriteLine($"{_passed}/{_passed} presentation composition checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} presentation composition checks passed."); return;
             }
             if (args.Contains("--weather-selection-only"))
             {
                 await CheckSelectionWeatherRuntime();
-                Console.WriteLine($"{_passed}/{_passed} selection weather checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} selection weather checks passed."); return;
             }
             if (args.Contains("--meeting-only"))
             {
                 await CheckMeetingExports();
                 await CheckMeetingWidgetKinds();
                 if (args.Contains("--web")) await CheckMeetingHtmlPrint();
-                Console.WriteLine($"{_passed}/{_passed} meeting export checks passed.");
+                Console.WriteLine($"{_passed}/{_passed + _missed} meeting export checks passed.");
                 return;
             }
             if (args.Contains("--unavailable-filters-only"))
             {
                 await CheckUnavailableWidgetFilters();
-                Console.WriteLine($"{_passed}/{_passed} unavailable widget filter checks passed."); return;
+                Console.WriteLine($"{_passed}/{_passed + _missed} unavailable widget filter checks passed."); return;
             }
             await CheckRuntime(); await CheckLayoutImports(); await CheckWeatherSourceReliability(); await CheckWeatherScopeRuntime(); await CheckSelectionWeatherRuntime(); CheckScopedHistory();
             await CheckStockViewsRuntime();
@@ -106,7 +108,7 @@ internal static partial class Program
             await CheckMeetingWidgetKinds();
             await CheckPresentationRuntime();
             if (args.Contains("--web")) { await CheckWeb(args); await CheckStockViewsWeb(args); await CheckMeetingHtmlPrint(); }
-            Console.WriteLine($"{_passed}/{_passed} analytics bridge and scoped-history checks passed.");
+            Console.WriteLine($"{_passed}/{_passed + _missed} analytics bridge and scoped-history checks passed.");
         }
         finally { Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", null); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", null); try { Directory.Delete(_root, true); } catch (IOException) { } }
     }

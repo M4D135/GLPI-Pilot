@@ -46,12 +46,14 @@ internal static class RelaisWritingChecks
             var clock = Stopwatch.StartNew();
             await model.WarmAsync(RelaisPrompts.Understand, default);
             Line("tête lue d’avance", clock.Elapsed.TotalMilliseconds);
-            int head = measures[^1].PromptTokens;
+            // The measure counts the whole rendered request: the head, then the few tokens that close the turn, which are never kept.
+            int warmed = measures[^1].PromptTokens, head = 0;
             foreach (var message in new[] { "mon écran est noir", "salut", "jarrive pu a me connecté", "ça marche pas" })
             {
                 var read = await Write("comprendre « " + message + " »", RelaisPrompts.Understand, RelaisPrompts.UnderstandText(null, message));
                 Require(Understood(read, message, null), "Genre inattendu : " + read);
-                Require(measures[^1].ReusedTokens == head && head > 200, $"La tête constante doit être reprise à sa longueur exacte : {measures[^1].ReusedTokens} sur {head}.");
+                if (head == 0) head = measures[^1].ReusedTokens;
+                Require(measures[^1].ReusedTokens == head && head > 200 && warmed - head is > 0 and <= 16, $"La tête constante doit être reprise à sa longueur exacte : {measures[^1].ReusedTokens} sur {head}, demande de {warmed}.");
             }
             // A message that continues is read under another grammar, after the same head.
             var thread = RelaisThread.After(null, "Imprimante, traits noirs (tambour)", "traits noirs", "Nettoyez le tambour [1].", ["k1"]);

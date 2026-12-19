@@ -264,11 +264,13 @@ internal static partial class Program
         receivedWithDifferences.Warnings.Add("Deux contrôles C1 conservés dans le fichier natif synthétique.");
         app.LoadFixture(receivedWithDifferences); await Open("dashboard");
         var controlsInitiallyQuiet = !(await page.Locator("body").InnerTextAsync()).Contains(receivedWithDifferences.Warnings[0])
-            && await page.Locator(".analytics-reception-issue:visible").CountAsync() == 0;
+            // Widgets that this source cannot feed are announced at once; what the controls noticed is not.
+            && (await page.Locator(".analytics-reception-issue:visible > span").AllInnerTextsAsync()).All(text => System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^\d+ analyse\(s\) suspendue\(s\) pour ce relevé\.$"));
         await Button("Détails des contrôles").ClickAsync();
         Check(controlsInitiallyQuiet && await page.GetByRole(AriaRole.Dialog).GetByText("1 / 6 à vérifier", new() { Exact = true }).CountAsync() == 1
             && await page.GetByRole(AriaRole.Dialog).GetByText("3 / 3 rapprochés", new() { Exact = true }).CountAsync() == 1 && !app.Result!.Complete,
-            "Dashboard presentation differences stay in an explicit detail dialog while receipt and sample evidence remain intact without certifying the snapshot.");
+            "Dashboard presentation differences stay in an explicit detail dialog while receipt and sample evidence remain intact without certifying the snapshot."
+                + (controlsInitiallyQuiet ? "" : " · shown at once: " + string.Join(" | ", await page.Locator(".analytics-reception-issue").AllInnerTextsAsync())));
         Check(await page.GetByRole(AriaRole.Dialog).GetByText("Deux contrôles C1 conservés dans le fichier natif synthétique.", new() { Exact = true }).CountAsync() == 1,
             "The control dialog preserves a source warning once instead of repeating it across the dashboard.");
         await CloseDialogs();

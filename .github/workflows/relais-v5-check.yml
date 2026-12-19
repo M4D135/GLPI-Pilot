@@ -110,6 +110,7 @@ jobs:
           # the matching CPU plugin from the same SHA-verified wheel in isolation.
           $cache = Join-Path $env:RUNNER_TEMP 'relais-v5-inputs'
           $native = Join-Path $cache 'openvino-test'
+          Write-Host "Processeur : $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)"
           python -m zipfile -e (Join-Path $cache 'openvino-windows.whl') "$native"
           if ($LASTEXITCODE) { throw 'Échec de préparation du plugin CPU OpenVINO.' }
           dotnet run --no-build -c Release --project tests/RelaisDecisionChecks -- "$env:RELAIS_OUTPUT" --native (Join-Path $native 'openvino/libs/openvino_c.dll')

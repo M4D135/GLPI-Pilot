@@ -271,11 +271,14 @@ jobs:
         # seuls les deux scénarios de dix colonnes disposent de 90 s, avec annulation interne à 80 s.
         # Cette enveloppe couvre leur somme ; builds, fiches et DOM gardent leurs limites séparées.
         timeout-minutes: 40
+        # Une étape rouge n'empêche pas les suivantes de donner leur verdict ; le job reste rouge.
+        if: "!cancelled()"
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage BrowserChecks
 
       - name: Vérifier la lecture des fiches pour la bibliothèque sur des pages synthétiques
-        # Compilation (120 s), exécution des 71 contrôles (600 s) et conservation des journaux.
+        # Compilation (120 s), exécution des contrôles (600 s) et conservation des journaux.
         timeout-minutes: 15
+        if: "!cancelled()"
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage LibraryAcquisitionChecks
 
       - name: Conserver les journaux des contrôles, même en cas d’échec

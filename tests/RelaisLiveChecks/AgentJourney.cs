@@ -19,12 +19,18 @@ internal static class AgentJourney
             },settings,browser);
             async Task<JsonElement> Call(string name,object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(input)),PilotApplication.Json);
             static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
+            // Since 5.9.9 OpenCode alone writes: without it the reply has no text and says why.
+            static bool Unwritten(JsonElement reply) => reply.GetProperty("answer").GetString() == ""
+                && reply.TryGetProperty("draftIssue",out var issue) && issue.ValueKind == JsonValueKind.String && issue.GetString()!.Length > 0;
             var status = await Call("relais.agent.status",new {});
             Ensure(status.GetProperty("available").GetBoolean(), "Live assistant must work before collecting tickets.");
             // The real model is the one whose weights the qualification placed in the pack: the mini of the catalogue unless it names another.
             var qualified = Environment.GetEnvironmentVariable("RELAIS_MODEL") is { Length: > 0 } named
                 && RelaisModelCatalog.ChatIds.Concat([RelaisModelCatalog.FastId]).Contains(named, StringComparer.Ordinal) ? named : RelaisModelCatalog.DistilledId;
             var modelId = useModel ? qualified : RelaisModelCatalog.ExpertId;
+            // Since 5.9.9 the live chat writes through OpenCode alone, qualified with its own real engine by chatbot-58-models.yml. Here the
+            // planner and the writer of the local engine are put behind the same chat, so that the real weights still drive the portal.
+            if (useModel) app.ScriptRelaisModelFixture(Real(new RelaisLocalModel(RelaisModelCatalog.PackDirectory,modelId)));
             // « salut » reads nothing in GLPI: the local model replies when it is installed, the application otherwise.
             var greetingCalls = calls.Count; steps.Clear();
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -41,9 +47,8 @@ internal static class AgentJourney
             }
             else
             {
-                Ensure(RelaisMessage.Replies("greeting","live").Contains(hello.GetProperty("answer").GetString()),
-                    "Without a model, « salut » must get the reply of the application: " + hello.GetRawText());
-                Console.WriteLine("PASS « salut » sans modèle : réponse prévue par l’application, sans ticket ni requête GLPI");
+                Ensure(Unwritten(hello),"Without a model, « salut » must say why nothing is written: " + hello.GetRawText());
+                Console.WriteLine("PASS « salut » sans modèle : aucun texte inventé, la raison est dite, sans ticket ni requête GLPI");
             }
             // Courtesy around a request is removed before the search: the ticket is read as asked.
             steps.Clear();
@@ -66,7 +71,10 @@ internal static class AgentJourney
                 var result = await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="2",conversationId });
                 var citations = result.GetProperty("sources").EnumerateArray().ToArray();
                 var sent = calls.Skip(before).Select(url => Uri.UnescapeDataString(url)).ToArray();
-                Ensure(steps.Contains("plan") && steps.Contains("search") && citations.Length >= 2 && result.GetProperty("hasMore").GetBoolean(),"The model did not use the live search tool.");
+                // A verified answer keeps the only source it quotes (RelaisChatPolicy.StrictEvidence); otherwise the first rows are listed.
+                var quotes = citations is [var only] && result.GetProperty("answer").GetString()!.EndsWith(" [" + only.GetProperty("key").GetString() + "]",StringComparison.Ordinal);
+                Ensure(steps.Contains("plan") && steps.Contains("search") && (quotes || citations.Length >= 2) && result.GetProperty("hasMore").GetBoolean(),
+                    "The model did not use the live search tool: " + string.Join(",",steps) + " / " + result.GetRawText());
                 Ensure(sent.Any(url => url.Contains("Imprimante",StringComparison.OrdinalIgnoreCase) && url.Contains("=6") && url.Contains("[field]=12")), "The model omitted the requested status or title: " + string.Join(" | ",sent));
                 Ensure(result.GetProperty("answer").GetString()!.Length>0,"No grounded response.");
                 var next = await Call("relais.agent.ask",new {question="La suite", modelId,reasoning="fast",requestId="3",conversationId});
@@ -168,12 +176,12 @@ internal static class AgentJourney
             var quiet = calls.Count;
             var hi = await Call("relais.agent.ask",new {audience="user",question="bonjour",reasoning="fast",modelId});
             Ensure(hi.GetProperty("talk").GetString() == RelaisMessage.Greeting && hi.GetProperty("sources").GetArrayLength() == 0
-                && RelaisMessage.Replies("greeting","user").Contains(hi.GetProperty("answer").GetString()),"An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
+                && (useModel ? RelaisMessage.Replies("greeting","user").Contains(hi.GetProperty("answer").GetString()) : Unwritten(hi)),"An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
             if (!useModel)
             {
                 var explained = await Call("relais.agent.ask",new {audience="user",question="Explique-moi la réponse",conversationId=miss.GetProperty("conversationId").GetString()});
                 Ensure(explained.GetProperty("talk").GetString() == RelaisMessage.Explain
-                    && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user"),"An end user's question about the answer: " + explained.GetRawText());
+                    && Unwritten(explained),"An end user's question about the answer: " + explained.GetRawText());
             }
             Ensure(calls.Count == quiet,"A conversation turn of an end user read GLPI.");
             Console.WriteLine("PASS Profil Utilisateur : politesse et question sur la réponse sans GLPI");
@@ -185,6 +193,24 @@ internal static class AgentJourney
             Directory.Delete(root,true);
         }
     }
+
+    private static Func<string,string,CancellationToken,Task<string>> Real(RelaisLocalModel model) => (kind,text,ct) =>
+    {
+        if (kind is "plan" or "answer")
+        {
+            using var request = JsonDocument.Parse(text);
+            var head = RelaisLocalModel.StableHead(request.RootElement.GetProperty("instructions").GetString()!);
+            return kind == "plan" ? model.GeneratePlanAsync(text,RelaisAgentProtocol.PlanSchema,ct,"fast","",head)
+                : model.GenerateSynthesisAsync(text,RelaisAgentProtocol.AnswerSchema,ct,"fast","",head);
+        }
+        var writing = kind switch
+        {
+            "understand" => text.StartsWith("Fil :",StringComparison.Ordinal) ? RelaisPrompts.UnderstandThread : RelaisPrompts.Understand,
+            "talk" => RelaisPrompts.Talk, "general" => RelaisPrompts.General, "same" => RelaisPrompts.SameProblem,
+            _ => RelaisPrompts.Answer(Math.Max(1,System.Text.RegularExpressions.Regex.Matches(text,@"(?m)^\[\d+\] ").Count),true)
+        };
+        return model.WriteAsync(writing,text,ct,null);
+    };
 
     internal sealed class NoDialogs : IPilotHost
     {

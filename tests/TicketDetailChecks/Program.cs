@@ -718,7 +718,7 @@ async Task AssistedRejectsUnsafeAndStale()
         var candidate = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, CancellationToken.None)).Single();
         var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidate.Adapter, "Test sécurisé", "Test sécurisé"), session.Settings, CancellationToken.None);
         await session.Service.TicketPage!.Locator("#privacy").UncheckAsync();
-        await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, CancellationToken.None), "changé depuis l’aperçu");
+        await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, CancellationToken.None), "Changements depuis l’aperçu — is_private");
         Require(!session.Requests.Any(request => request.Method == "POST"), "Formulaire modifié après aperçu soumis.");
         await session.Service.TicketPage.Locator("#privacy").CheckAsync();
         preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidate.Adapter, "Valeur prévue", "Valeur prévue"), session.Settings, CancellationToken.None);

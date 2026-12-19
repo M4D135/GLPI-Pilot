@@ -452,7 +452,7 @@ try {
                 @{ Project = 'TicketLibraryKnowledgeChecks'; Log = 'ticket-library-knowledge-checks.log'; Summary = '9/9 ticket library knowledge checks passed.' },
                 @{ Project = 'RelaisExportChecks'; Log = 'relais-export-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 Relais export checks passed\.\r?$' },
                 @{ Project = 'LibraryCollectionJournalChecks'; Log = 'library-collection-journal-checks.log'; Summary = '11/11 vérifications du journal de collecte réussies.' },
-                @{ Project = 'LibraryIndexProgressChecks'; Log = 'library-index-progress-checks.log'; Summary = "9/9 contrôles purs de progression de l’index réussis." },
+                @{ Project = 'LibraryIndexProgressChecks'; Log = 'library-index-progress-checks.log'; Summary = ''; Pattern = "(?m)^([1-9]\d*)/\1 contrôles purs de progression de l’index réussis\.\r?$" },
                 @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 360 },
                 @{ Project = 'SharedWorkspaceChecks'; Log = 'shared-workspace-checks.log'; Summary = ''; Pattern = '(?m)^25/25 shared workspace checks passed\.\r?$' },
                 @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^52/52 contrôles calendrier réussis\.\r?$' },
@@ -460,14 +460,20 @@ try {
                 @{ Project = 'SharedFolderChecks'; Log = 'shared-folder-checks.log'; Summary = ''; Pattern = '(?m)^22/22 shared folder checks passed\.\r?$' },
                 @{ Project = 'SharedBusinessChecks'; Log = 'shared-business-checks.log'; Summary = ''; Pattern = '(?m)^23/23 shared business checks passed\.\r?$' }
             )
+            # Every suite runs even after another one fails, so that one run reports all of them; the stage still fails at the end.
+            $failedSuites = [Collections.Generic.List[string]]::new()
             foreach ($suite in $suites) {
                 $project = 'tests/' + $suite.Project + '/' + $suite.Project + '.csproj'
                 $pattern = if ($suite.ContainsKey('Pattern')) { $suite.Pattern } else { '' }
                 # The checks of the deep assistant start many fake processes, which Windows starts slowly: that suite has its own deadline.
                 $timeout = if ($suite.ContainsKey('TimeoutSeconds')) { $suite.TimeoutSeconds } else { 180 }
-                Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', $project, '-c', 'Release', '-p:PlaywrightPlatform=win') `
-                    -LogName $suite.Log -TimeoutSeconds $timeout -ExpectedSummary $suite.Summary -ExpectedPattern $pattern
+                try {
+                    Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', $project, '-c', 'Release', '-p:PlaywrightPlatform=win') `
+                        -LogName $suite.Log -TimeoutSeconds $timeout -ExpectedSummary $suite.Summary -ExpectedPattern $pattern
+                }
+                catch { $failedSuites.Add("$($suite.Project): $($_.Exception.Message)"); Write-Host "FAIL suite $($suite.Project): $($_.Exception.Message)" }
             }
+            if ($failedSuites.Count) { throw "$($failedSuites.Count) suites failed: $($failedSuites -join ' | ')" }
         }
         'BrowserChecks' {
             Set-TestBrowser
@@ -540,14 +546,14 @@ try {
             # Own stage: acquisition and infrastructure-latency regressions share the same native browser.
             Set-TestBrowser
             # Les cas lents attendent réellement leurs réponses, dont une navigation de plus de vingt secondes.
-            # Le budget du banc couvre les 71 cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
+            # Le budget du banc couvre tous les cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
             $suite = 'tests/TicketLibraryAcquisitionChecks'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('build', "$suite/TicketLibraryAcquisitionChecks.csproj", '-c', 'Release', '-p:PlaywrightPlatform=win') `
                 -LogName 'ticket-library-acquisition-build.log' -TimeoutSeconds 120
             $assembly = Join-Path $repository "$suite/bin/Release/net10.0/TicketLibraryAcquisitionChecks.dll"
             if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) { throw 'Missing compiled ticket library acquisition checks.' }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @($assembly) `
-                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedSummary "71/71 contrôles d’acquisition de bibliothèque réussis."
+                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedPattern "(?m)^([1-9]\d*)/\1 contrôles d’acquisition de bibliothèque réussis\.\r?$"
         }
         'WebViewChecks' {
             Set-TestBrowser

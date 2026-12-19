@@ -90,6 +90,8 @@ internal static class WrittenJourney
                 if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
+            // The small decision model, present only in a full build, must not change the path of the questions from one job to another.
+            app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             // What the model says: how it reads the message, then what it writes. The agent, when it is called, finds nothing.
             var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", planned = """{"tool":"finish"}""", advised = "Connu : oui\nVérifiez le câble, puis redémarrez.", same = ""; Action? writing = null;
             app.ScriptRelaisModelFixture((kind, text, _) =>

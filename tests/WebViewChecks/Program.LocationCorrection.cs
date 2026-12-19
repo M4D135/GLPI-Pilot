@@ -123,7 +123,10 @@ internal static partial class Program
             await Editor.GetByRole(AriaRole.Button, new() { Name = "Rechercher", Exact = true }).ClickAsync(); await Idle();
             await Editor.Locator("[data-correction-site]").Filter(new() { HasText = name }).ClickAsync();
         }
-        public async Task Save(string label) { await Editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync(); await Editor.WaitForAsync(new() { State = WaitForSelectorState.Detached }); await Idle(); }
+        public async Task Save(string label) { await Editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync();
+            // The effects on the tours are shown before anything is written.
+            await Page.GetByRole(AriaRole.Dialog, new() { Name = "Effets sur la tournée des tickets actifs", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Appliquer cette correction", Exact = true }).ClickAsync();
+            await Editor.WaitForAsync(new() { State = WaitForSelectorState.Detached }); await Idle(); }
         public async Task Capture(string[] args, string name)
         { var index = Array.IndexOf(args, "--screenshots"); if (index < 0 || index + 1 >= args.Length) return; Directory.CreateDirectory(args[index + 1]); await Page.ScreenshotAsync(new() { Path = Path.Combine(args[index + 1], name + ".png"), FullPage = true }); }
     }

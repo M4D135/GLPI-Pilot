@@ -85,9 +85,11 @@ internal static class SupportFallbackChecks
                     && match.GetProperty("passages").EnumerateArray().ToArray() is [var passage] && passage.GetProperty("section").GetString() == "Titre du ticket"
                     && passage.GetProperty("texte").GetString() == tickets.Single(t => t.Id == expected).Title;
                 var points = reply.GetProperty("points").EnumerateArray().ToArray();
-                var guidance = sheets ? points is [var point] && point.GetProperty("sheet").GetProperty("title").GetString() == "Bourrage papier"
-                    && reply.GetProperty("answer").GetString()!.StartsWith("La fiche générale « Bourrage papier » dit", StringComparison.Ordinal)
-                    : points.Length == 0 && reply.GetProperty("answer").GetString() == RelaisPrompts.Near;
+                // Since 5.9.9 OpenCode alone writes: without it the reply has no text, says why and keeps what was verified.
+                var unwritten = reply.GetProperty("answer").GetString() == "" && reply.TryGetProperty("draftIssue", out var issue)
+                    && issue.ValueKind == JsonValueKind.String && issue.GetString()!.Length > 0;
+                var guidance = unwritten && (sheets ? points is [var point] && point.GetProperty("sheet").GetProperty("title").GetString() == "Bourrage papier"
+                    : points.Length == 0);
                 if (cited.Length != 0 || !titleOnly || !guidance
                     || titleSearches.Count != searches || details.Distinct().Count() > 2
                     || titleSearches.Any(value => value.Contains(' ')) || details.Contains("73"))
@@ -95,17 +97,17 @@ internal static class SupportFallbackChecks
                     // Every question is asked before the check fails, so that one run reports each of them.
                     failures.Add(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "], pistes [" + string.Join(",", leads.Select(m => m.GetProperty("ticket").GetProperty("id").GetString())) + "]"
                         // The assistant's own steps tell whether a search came back empty or another phase searched again.
-                        + " · étapes [" + (reply.TryGetProperty("steps", out var steps) ? string.Join(" | ", steps.EnumerateArray().Select(step => step.GetRawText())) : "") + "]");
+                        + " · étapes [" + (reply.TryGetProperty("steps", out var steps) ? string.Join(" | ", steps.EnumerateArray().Select(step => step.GetRawText())) : "") + "] · réponse " + reply.GetRawText());
                     return;
                 }
                 Console.WriteLine("PASS Support fallback · " + label);
             }
             // Since 5.8, a question asked without a ready model is answered by quoting verified tickets
-            // (AnswerRelaisTicketQuotesAsync): its title search always tries the two most distinctive words,
-            // then stops as soon as it holds a ticket.
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "the two most distinctive title terms find the closed ticket");
-            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 2, "a second short title search after an empty first one, never a third");
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "without a sheet, only the matching ticket title is shown", sheets: false);
+            // (AnswerRelaisTicketQuotesAsync). Since 5.9.20 a title ends the search only when it names a failure in general words:
+            // « bourrage papier » does not, so the four words of the bound (RelaisTitleSearches) are tried, each one alone.
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 4, "the distinctive title terms find the closed ticket within four searches");
+            await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 4, "short title searches go on after an empty first one, never a fifth");
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 4, "without a sheet, only the matching ticket title is shown", sheets: false);
             // A title visible in the list can change before the detail is read.
             renamed = true;
             var changed = await Call("relais.agent.ask", new { question = "Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });
