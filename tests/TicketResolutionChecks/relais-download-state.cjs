@@ -32,6 +32,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   async function readPanel(file) {
     const panel = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/pages', file), 'utf8'), { context });
     await panel.link(async name => {
+      if (name === '../ticket-history.js') return new vm.SyntheticModule(['historyBgeFigures'], function () { this.setExport('historyBgeFigures', () => ''); }, { context });
       assert.equal(name, '../ui.js', 'Unexpected component import: ' + name);
       return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
     });
