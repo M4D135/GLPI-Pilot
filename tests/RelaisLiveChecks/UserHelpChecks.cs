@@ -37,10 +37,19 @@ internal static class UserHelpChecks
         + "<div class=h_item><div class='h_content ITILContent'><div class=rich_text_container>Diagnostic technique privé 42.</div></div></div>"
         + "<div class=h_item data-visibility='" + (published ? "public" : "private") + "'><div class='h_content ITILSolution'><div class=rich_text_container>"
         + H(PublicSolution) + "</div></div></div></div></div>";
+    /// <summary>What was wrong, said as it goes: the caller fails at the end of the journey.</summary>
+    internal static readonly List<string> Missed = [];
     internal static async Task RunAsync(PilotApplication app, Func<string, object, Task<JsonElement>> call, Action<string> mode, Action<string> who,
         string scratch, Func<int> requests, bool withHarness)
     {
-        static void Require(bool value, string message) { if (!value) throw new InvalidDataException(message); Console.WriteLine("PASS User help · " + message); }
+        string seen = "";
+        var asking = call;
+        call = async (name, input) => { var told = await asking(name, input); if (name == "relais.agent.ask") seen = told.GetRawText(); return told; };
+        void Require(bool value, string message)
+        {
+            if (value) { Console.WriteLine("PASS User help · " + message); return; }
+            Missed.Add(message); Console.WriteLine("FAIL User help · " + message + " · dernière réponse " + seen);
+        }
         Task<JsonElement> Ask(string question = "Mon imprimante USB ne fonctionne plus", bool useModel = true) => call("relais.agent.ask", new { question, useModel, sheets = false, requestId = "user-help" });
         var reply = await Ask(useModel: false);
         var chat = reply.GetProperty("conversationId").GetString()!;
