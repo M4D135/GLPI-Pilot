@@ -433,7 +433,7 @@ public sealed partial class PilotApplication
         // goes through unrelated conversations: it keeps its few checks, and looks its solutions up again each time the journal asks.
         KbzaLookup? lookup = action is "glpi-capture" or "glpi-conversation-window" or "glpi-conversation-read" or "glpi-conversation-current"
             ? new(_kbzaTickets.Value ?? new()) : null;
-        var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
+        Task<JsonObject> Ask() => Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
         {
             Current();
             if (name == "rerank") return await KbzaRankAsync(payload, ranking, background, Current, step).ConfigureAwait(false);
@@ -510,7 +510,23 @@ public sealed partial class PilotApplication
             }
             // External paths from an archived message never become file reads.
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
-        }, ct, deadline, rerank: ranking, waitForModel: !background && RelaisTurnFacts.WaitForModel).ConfigureAwait(false);
+        }, ct, deadline, rerank: ranking, waitForModel: !background && RelaisTurnFacts.WaitForModel);
+        JsonObject result;
+        try
+        {
+            result = await RelaisKbza.AgainAsync(action, Ask, reason =>
+            {
+                // Asked again under the same identity and the same rights only, and without what the declined call had gathered.
+                Current();
+                solutions?.Clear();
+                Log("KBZA · " + action + " · journal en cours d’écriture (" + reason + "), nouvelle lecture.");
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log("KBZA · " + action + " · non confirmé (" + RelaisKbza.Reason(error) + ").");
+            throw;
+        }
         Current();
         if (lookup is { Incomplete: true }) result["unverified"] = true;
         if (action == "glpi-conversation-read" && !scope.Public && result["messages"] is JsonArray messages)
@@ -1014,15 +1030,17 @@ public sealed partial class PilotApplication
                     var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
                         model = memoryTurn is null && Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
                     answer["historyConversationId"] = conversation;
+                    // Messages that the journal already held under this turn are kept as well.
+                    var events = (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0) + (receipt["receipt"]?["duplicates"]?.GetValue<int>() ?? 0);
                     report = new { state = "stored", message = memoryTurn?.Notice ?? (learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
                         : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages."),
-                        conversation, events = receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0,
+                        conversation, events,
                         proposals = receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0,
                         projection = receipt["projection"]?["state"]?.GetValue<string>() ?? "pending" };
                     QueueKbzaProjection(scope, live);
                     var recallDetail = recall is { State: "used" or "fallback" } ? recall.Detail + " " : "";
                     ReportRelaisComponent("kbza", recall?.State == "fallback" ? "fallback" : "used",
-                        recallDetail + "Échange conservé : " + (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0)
+                        recallDetail + "Échange conservé : " + events
                         + " événements et " + (receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0) + " propositions citées.");
                 }
                 catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)

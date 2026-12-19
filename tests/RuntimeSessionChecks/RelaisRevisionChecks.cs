@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
@@ -53,6 +54,36 @@ internal static class RelaisRevisionChecks
                 "Une conversation abandonnée finit par se fermer.");
             Require(PilotApplication.RelaisConversationLifeFixture("user") == TimeSpan.FromMinutes(20),
                 "Le poste d’un utilisateur peut être partagé : sa conversation se ferme après 20 minutes.");
+        }),
+        ("Relais actions: un rappel que le journal KBZA refuse pendant une écriture est demandé de nouveau", async () =>
+        {
+            var asked = 0; var told = new List<string>();
+            Task<JsonObject> Ask(string action, int refusals, Func<Exception> error, CancellationToken ct = default)
+            {
+                asked = 0; told.Clear();
+                return RelaisKbza.AgainAsync(action, () => ++asked <= refusals ? Task.FromException<JsonObject>(error()) : Task.FromResult(new JsonObject { ["lecture"] = asked }),
+                    told.Add, ct, TimeSpan.Zero);
+            }
+            static Func<Exception> Refusal(string code) => () => new RelaisKbzaRefusal(code, "Un texte de la conversation.");
+            async Task<bool> DeclinedAsync(string action, int refusals, Func<Exception> error)
+            {
+                try { await Ask(action, refusals, error); return false; }
+                catch (Exception failure) when (failure is RelaisKbzaRefusal or TimeoutException) { return true; }
+            }
+            foreach (var code in new[] { "journal_busy", "journal_storage_unavailable", "conversation_revision_graph_changed", "learning_state_changed_during_context" })
+                Require((await Ask("glpi-recall", 2, Refusal(code)))["lecture"]!.GetValue<int>() == 3 && told.SequenceEqual([code, code]), "Le rappel refusé par « " + code + " » doit être relu.");
+            Require((await Ask("glpi-conversation-window", 1, () => new EndOfStreamException("Un texte de la conversation.")))["lecture"]!.GetValue<int>() == 2,
+                "Un processus arrêté sans réponse n’a rien dit : la lecture est refaite.");
+            Require(await DeclinedAsync("glpi-recall", 3, Refusal("journal_busy")) && asked == 3, "Trois lectures au plus : le refus est ensuite rendu tel quel.");
+            Require(await DeclinedAsync("glpi-recall", 1, Refusal("host_callback_unconfirmed")) && asked == 1, "Un droit ou une source que l’application n’a pas confirmés ne sont pas redemandés.");
+            Require(await DeclinedAsync("glpi-recall", 1, () => new TimeoutException()) && asked == 1, "Un délai dépassé n’en ouvre pas un deuxième.");
+            Require((await Ask("glpi-capture", 1, Refusal("journal_busy")))["lecture"]!.GetValue<int>() == 2, "Un échange garde son identité : le conserver de nouveau ne le double pas.");
+            Require(await DeclinedAsync("glpi-capture", 1, Refusal("conversation_capture_source_changed")) && asked == 1, "Un échange dont la source a changé n’est pas conservé.");
+            Require(await DeclinedAsync("forget-apply", 1, Refusal("journal_busy")) && asked == 1, "Un effacement n’est jamais rejoué.");
+            using var stopped = new CancellationTokenSource(); stopped.Cancel();
+            try { await Ask("glpi-recall", 1, Refusal("journal_busy"), stopped.Token); throw new InvalidOperationException("« Arrêter » doit arrêter la nouvelle lecture."); }
+            catch (OperationCanceledException) { Require(asked == 1 && told.Count == 0, "« Arrêter » arrête aussi la nouvelle lecture."); }
+            Require(RelaisKbza.Reason(new InvalidDataException("Un texte de la conversation.")) == nameof(InvalidDataException), "Le journal de l’application ne garde aucun texte de la conversation.");
         })
     ];
 
