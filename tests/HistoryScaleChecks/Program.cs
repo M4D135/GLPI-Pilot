@@ -338,7 +338,7 @@ internal static class Stages
         var state = await session.Call("library.history.resume", new { });
         report.Line("SYNCHRO_DEPART", state);
         report.Check("Synchro : état disponible pour ce profil", Flag(state, "available"), Text(state, "message"));
-        var printed = TimeSpan.Zero; var stable = 0; var restarts = 0; var idle = 0; var lastDetails = -1; var lastReady = -1;
+        var printed = TimeSpan.Zero; var stable = 0; var restarts = 0; var idle = 0; (int, int, int, int, long) last = default;
         var inventoryAt = TimeSpan.Zero; var importedAt = TimeSpan.Zero; long formsAtSwitch = 0; var detailsAtSwitch = 0;
         while (true)
         {
@@ -378,14 +378,16 @@ internal static class Stages
             }
             if (stable >= 2) break;
             if (watch.Elapsed.TotalMinutes >= options.SyncMinutes) { report.Line("SYNCHRO_BUDGET", new { minutes = options.SyncMinutes, note = "Budget de temps atteint, la couverture est partielle." }); break; }
-            idle = Int(state, "details") == lastDetails && Int(bge, "readyPassages") == lastReady ? idle + 1 : 0;
-            lastDetails = Int(state, "details"); lastReady = Int(bge, "readyPassages");
+            // After a pack, the titles that GLPI lists and the tickets that it refuses are progress too: no form nor passage is left to add.
+            var reached = (Int(state, "indexed"), Int(state, "details"), Int(state, "failed"), Int(bge, "readyPassages"), Interlocked.Read(ref portal.SyncPages) + Interlocked.Read(ref portal.Refused));
+            idle = reached == last ? idle + 1 : 0;
+            last = reached;
             if (!Flag(state, "running"))
             {
                 // The desktop restarts the worker from its idle tick. The bench does the same without waiting 30 minutes.
                 restarts++;
                 if (restarts <= 20 || restarts % 20 == 0) report.Line("RELANCE", new { restarts, phase = Text(state, "phase"), message = Text(state, "message") });
-                if (idle >= 60) { report.Check("Synchro : progression sans blocage", false, $"Aucune fiche ni passage nouveau en 5 minutes : {Text(state, "phase")} · {Text(state, "message")}"); break; }
+                if (idle >= 60) { report.Check("Synchro : progression sans blocage", false, $"Aucun titre, fiche ni passage nouveau en 5 minutes : {Text(state, "phase")} · {Text(state, "message")}"); break; }
                 // What the person would see when « Reprendre » fails. The rest of the stage is still worth measuring.
                 try { state = await session.Call("library.history.resume", new { }); }
                 catch (SqliteException error) { report.Check("Synchro : la reprise demandée est enregistrée", false, error.Message); }
@@ -429,6 +431,8 @@ internal static class Stages
     // The application is closed, then opened again on the index that it already holds, as every morning. GLPI has not changed meanwhile.
     internal static async Task ReopenAsync(Portal portal, Options options, Report report, Database.Measures before)
     {
+        var (upgraded, size) = await Database.UpgradeAsync();
+        report.Line("PREMIERE_OUVERTURE", new { secondes = Math.Round(upgraded, 1), baseMo = size / 1048576, memoire = Report.Memory() });
         var parts = Database.Parts();
         var seen = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         var previous = portal.Observed;
@@ -678,6 +682,23 @@ internal static class Database
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 60 }.ToString());
         connection.Open();
         return connection;
+    }
+
+    // The cache of an earlier version has no index of the states of its tickets: the first opening makes it, once. It is taken away here, then
+    // the application's own store opens the same file.
+    internal static async Task<(double Seconds, long Bytes)> UpgradeAsync()
+    {
+        var path = Find()!;
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 60 }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP INDEX ticket_library_tickets_state";
+            command.ExecuteNonQuery();
+        }
+        var watch = Stopwatch.StartNew();
+        await new TicketLibraryStore(path).InitializeAsync();
+        return (watch.Elapsed.TotalSeconds, new FileInfo(path).Length);
     }
 
     internal static long Scalar(SqliteConnection connection, string sql, params (string Name, object Value)[] values)

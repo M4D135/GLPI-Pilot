@@ -1,33 +1,745 @@
 [
-  {"cle": "vpn-deux-precedents", "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?", "sources": [{"extrait": "Résolution dans l’historique · Suivi · Suppression du profil VPN « Accès-Nomade », réimport du fichier de configuration depuis la console d'inscription, puis redémarrage du service Agent Nomade. Connexion rétablie, confirmée par l'utilisateur au téléphone.", "titre": "VPN : connexion refusée, erreur VX-4471", "symptome": "Depuis la mise à jour du portable série Falco, le client d'accès distant refuse la connexion et affiche l'erreur VX-4471 juste après la saisie du code."}, {"extrait": "Résolution dans l’historique · Tâche · Horloge du poste en retard de neuf minutes. Resynchronisation de l'heure du poste avec le contrôleur de domaine. La connexion VPN est rétablie, résultat vérifié avec l'utilisateur.", "titre": "VPN : erreur VX-4471 à la connexion", "symptome": "Le client d'accès distant échoue avec l'erreur VX-4471 sur un portable série Falco. Le réimport du profil a déjà été tenté sans succès."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "vpn-relance-autre-solution", "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?", "sources": [{"extrait": "Résolution dans l’historique · Suivi · Suppression du profil VPN « Accès-Nomade », réimport du fichier de configuration depuis la console d'inscription, puis redémarrage du service Agent Nomade. Connexion rétablie, confirmée par l'utilisateur au téléphone.", "titre": "VPN : connexion refusée, erreur VX-4471", "symptome": "Depuis la mise à jour du portable série Falco, le client d'accès distant refuse la connexion et affiche l'erreur VX-4471 juste après la saisie du code."}], "attendus": [1], "relance": true, "propose": "Resynchronisez l'heure du poste avec le contrôleur de domaine.", "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "vpn-relance-sans-solution", "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?", "sources": [], "attendus": [], "relance": true, "limites": true, "propose": "1. Réimportez le profil VPN « Accès-Nomade » depuis la console d'inscription, puis redémarrez le service Agent Nomade. 2. Si cela ne suffit pas, synchronisez l'heure du poste avec le contrôleur de domaine.", "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "application-page-blanche", "question": "Orchis affiche une page blanche après l'authentification, comment corriger ?", "sources": [{"extrait": "Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice.", "titre": "Application Orchis inaccessible : page blanche", "symptome": "Orchis affiche une page blanche après l'authentification sur le poste du service comptable. Les autres applications fonctionnent."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "application-page-blanche-voisine", "question": "Orchis affiche une page blanche après l'authentification, comment corriger ?", "sources": [{"extrait": "Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice.", "titre": "Application Orchis inaccessible : page blanche", "symptome": "Orchis affiche une page blanche après l'authentification sur le poste du service comptable. Les autres applications fonctionnent."}, {"extrait": "Résolution dans l’historique · Tâche · Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "titre": "Erreur à l'ouverture de Mélia", "symptome": "L'application affiche une page blanche après l'authentification. Déjà signalé oralement la semaine précédente."}], "attendus": [1], "memes": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "impression-copieur", "question": "Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.", "sources": [{"extrait": "Résolution dans l’historique · Tâche · Arrêt du spouleur, suppression des fichiers du dossier de file d'attente, redémarrage du spouleur. Test d'impression réussi, les travaux suivants sortent.", "titre": "Copieur Tessel du 2e étage : impressions bloquées", "symptome": "Les travaux envoyés au copieur Tessel du 2e étage restent dans la file avec l'état « Erreur – Impression ». Rien ne sort."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "imprimante-deux-gestes", "question": "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "sources": [{"extrait": "Solution documentée · Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Imprimante IMP-416 hors ligne", "symptome": "Le poste ne trouve plus l'imprimante du couloir. Le problème revient chaque matin."}, {"extrait": "Résolution dans l’historique · Suivi · Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi, confirmé par l'utilisateur.", "titre": "Impossible d'imprimer sur IMP-863", "symptome": "Le poste ne trouve plus l'imprimante du couloir. L'utilisateur contourne par un autre poste."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "imprimante-meme-geste", "question": "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", "sources": [{"extrait": "Solution documentée · Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Imprimante IMP-416 hors ligne", "symptome": "Le poste ne trouve plus l'imprimante du couloir. Le problème revient chaque matin."}, {"extrait": "Résolution dans l’historique · Tâche · Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Impossible d'imprimer sur IMP-693", "symptome": "Le poste ne trouve plus l'imprimante du couloir. Seul ce poste est touché."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "lecteur-symptome-voisin", "question": "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "sources": [{"extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.", "titre": "Accès refusé sur le partage du service", "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."}, {"extrait": "Solution documentée · Cause : script de connexion interrompu. Ajout du lecteur réseau sur le poste par le script de connexion. L'accès est rétabli, confirmé par l'utilisateur.", "titre": "Dossier partagé introuvable", "symptome": "Un message d'accès refusé s'affiche à l'ouverture du dossier partagé. L'utilisateur contourne par un autre poste."}], "attendus": [1], "memes": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "lecteur-meme-geste", "question": "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?", "sources": [{"extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.", "titre": "Accès refusé sur le partage du service", "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."}, {"extrait": "Solution documentée · Cause : utilisateur absent du groupe d'accès. Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.", "titre": "Dossier partagé introuvable", "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Le travail du service est bloqué."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "messagerie-symptome-voisin", "question": "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "sources": [{"extrait": "Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Messagerie : envoi impossible", "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Seul ce poste est touché."}, {"extrait": "Solution documentée · Cause : boîte aux lettres pleine. Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Messagerie : envoi impossible", "symptome": "Le client de messagerie redemande le mot de passe en boucle. Plusieurs collègues du même bureau sont concernés."}], "attendus": [1], "memes": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "messagerie-deux-gestes", "question": "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?", "sources": [{"extrait": "Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Messagerie : envoi impossible", "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Seul ce poste est touché."}, {"extrait": "Résolution dans l’historique · Suivi · Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Les messages restent dans la boîte d'envoi", "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Le problème revient chaque matin."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "application-symptome-voisin", "question": "L'application Lumen affiche service indisponible au lancement, que faire ?", "sources": [{"extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "titre": "Application Lumen inaccessible", "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."}, {"extrait": "Résolution dans l’historique · Tâche · Recréation du profil local de l'application. L'application est accessible, confirmé par l'utilisateur.", "titre": "Lumen ne s'ouvre plus", "symptome": "L'application affiche une page blanche après l'authentification. L'utilisateur contourne par un autre poste."}], "attendus": [1], "memes": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "application-indisponible", "question": "L'application Lumen affiche service indisponible au lancement, que faire ?", "sources": [{"extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "titre": "Application Lumen inaccessible", "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "ecran-deux-gestes", "question": "Le second écran reste noir une fois le portable posé sur la station d'accueil.", "sources": [{"extrait": "Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur.", "titre": "Écran externe absent", "symptome": "Le second écran reste noir une fois le portable posé sur la station d'accueil. Le problème revient chaque matin."}, {"extrait": "Résolution dans l’historique · Suivi · Remplacement du câble vidéo. L'affichage fonctionne normalement, confirmé par l'utilisateur.", "titre": "Station d'accueil : écrans noirs", "symptome": "Le second écran reste noir une fois le portable posé sur la station d'accueil. Déjà signalé oralement la semaine précédente."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "micro", "question": "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "sources": [{"extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "titre": "Son coupé en visioconférence", "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Plusieurs collègues du même bureau sont concernés."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "micro-meme-geste", "question": "En visioconférence mes correspondants ne m'entendent plus, que faire ?", "sources": [{"extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "titre": "Son coupé en visioconférence", "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Plusieurs collègues du même bureau sont concernés."}, {"extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "titre": "", "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Le problème revient chaque matin."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "synchronisation", "question": "Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?", "sources": [{"extrait": "Résolution dans l’historique · Suivi · Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Synchronisation des fichiers en erreur", "symptome": "Les fichiers modifiés hors ligne ne remontent pas. Déjà signalé oralement la semaine précédente."}, {"extrait": "Solution documentée · Cause : nom de fichier trop long. Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "titre": "Synchronisation des fichiers en erreur", "symptome": "Les fichiers modifiés hors ligne ne remontent pas. L'utilisateur contourne par un autre poste."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "vpn-coupures-deux-gestes", "question": "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?", "sources": [{"extrait": "Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "titre": "Coupures VPN pendant les visioconférences", "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin."}, {"extrait": "Solution documentée · Cause : fragmentation des paquets. Modification de la configuration de l'interface VPN : MTU fixée à 1350. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "titre": "VPN : déconnexions répétées", "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Seul ce poste est touché."}], "attendus": [1, 2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "vpn-coupures", "question": "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?", "sources": [{"extrait": "Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "titre": "Coupures VPN pendant les visioconférences", "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "application-autre-produit", "question": "Navia renvoie service indisponible pour tout le service, quelle est la solution ?", "sources": [{"extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.", "titre": "Application Lumen inaccessible", "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."}, {"extrait": "Solution documentée · Cause : cache du navigateur. Suppression du cache et des cookies du navigateur pour le site de l'application. L'application est accessible, confirmé par l'utilisateur.", "titre": "Application Navia inaccessible", "symptome": "Un message « service indisponible » apparaît au lancement. Le travail du service est bloqué."}], "attendus": [2], "memes": [2], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "scanner-fiche-generale", "question": "Le scanner Orion n'envoie plus les numérisations vers le dossier partagé, que faire ?", "sources": [{"extrait": "Fiche générale · 1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket.", "titre": "", "symptome": ""}], "attendus": [], "proche": false, "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "tablette-sans-solution", "question": "La tablette Nyx ne charge plus sur son socle, quelle solution ?", "sources": [], "attendus": [], "limites": true, "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "badge-sans-solution", "question": "Le lecteur de badge Zéphyr clignote en violet, que faire ?", "sources": [], "attendus": [], "limites": true, "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "precision-vpn", "question": "Problème de VPN, connexion impossible.", "sources": [], "attendus": [], "precision": true},
-  {"cle": "precision-application", "question": "Problème avec l'application Orchis", "sources": [], "attendus": [], "precision": true},
-  {"cle": "precision-logiciel", "question": "On a un souci avec le logiciel Lumen", "sources": [], "attendus": [], "precision": true},
-  {"cle": "precision-portail", "question": "Panne du portail Navia", "sources": [], "attendus": [], "precision": true},
-  {"cle": "precision-relance", "question": "Problème avec l'application Orchis", "sources": [], "attendus": [], "relance": true, "precision": true},
-  {"cle": "cas-documente", "question": "L’application LUMEN affiche l’erreur E742 à l’ouverture. Quelle correction a fonctionné dans le cas documenté ?", "sources": [{"extrait": "Résolution dans l’historique · LUMEN affichait l’erreur E742 à l’ouverture. Le technicien a renommé le profil local. L’application s’ouvre de nouveau après le renommage du profil.", "titre": "", "symptome": "LUMEN affiche l’erreur E742 au démarrage."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"},
-  {"cle": "cas-documente-tache", "question": "Le lecteur réseau du service n'apparaît plus. Quelle correction a fonctionné la dernière fois ?", "sources": [{"extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.", "titre": "Accès refusé sur le partage du service", "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."}], "attendus": [1], "raison": "toutes les fiches proches n’ont pas été relues"}
+  {
+    "cle": "vpn-deux-precedents",
+    "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Suppression du profil VPN « Accès-Nomade », réimport du fichier de configuration depuis la console d'inscription, puis redémarrage du service Agent Nomade. Connexion rétablie, confirmée par l'utilisateur au téléphone.",
+        "titre": "VPN : connexion refusée, erreur VX-4471",
+        "symptome": "Depuis la mise à jour du portable série Falco, le client d'accès distant refuse la connexion et affiche l'erreur VX-4471 juste après la saisie du code."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Horloge du poste en retard de neuf minutes. Resynchronisation de l'heure du poste avec le contrôleur de domaine. La connexion VPN est rétablie, résultat vérifié avec l'utilisateur.",
+        "titre": "VPN : erreur VX-4471 à la connexion",
+        "symptome": "Le client d'accès distant échoue avec l'erreur VX-4471 sur un portable série Falco. Le réimport du profil a déjà été tenté sans succès."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "vpn-relance-autre-solution",
+    "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Suppression du profil VPN « Accès-Nomade », réimport du fichier de configuration depuis la console d'inscription, puis redémarrage du service Agent Nomade. Connexion rétablie, confirmée par l'utilisateur au téléphone.",
+        "titre": "VPN : connexion refusée, erreur VX-4471",
+        "symptome": "Depuis la mise à jour du portable série Falco, le client d'accès distant refuse la connexion et affiche l'erreur VX-4471 juste après la saisie du code."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "relance": true,
+    "propose": "Resynchronisez l'heure du poste avec le contrôleur de domaine.",
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "vpn-relance-sans-solution",
+    "question": "Le VPN refuse la connexion avec l'erreur VX-4471 sur un portable Falco, que faire ?",
+    "sources": [],
+    "attendus": [],
+    "relance": true,
+    "limites": true,
+    "propose": "1. Réimportez le profil VPN « Accès-Nomade » depuis la console d'inscription, puis redémarrez le service Agent Nomade. 2. Si cela ne suffit pas, synchronisez l'heure du poste avec le contrôleur de domaine.",
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "application-page-blanche",
+    "question": "Orchis affiche une page blanche après l'authentification, comment corriger ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice.",
+        "titre": "Application Orchis inaccessible : page blanche",
+        "symptome": "Orchis affiche une page blanche après l'authentification sur le poste du service comptable. Les autres applications fonctionnent."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "application-page-blanche-voisine",
+    "question": "Orchis affiche une page blanche après l'authentification, comment corriger ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Renommage du dossier de profil local « OrchisData » puis nouvelle ouverture de session. Orchis recrée le profil et s'ouvre normalement, vérifié avec l'utilisatrice.",
+        "titre": "Application Orchis inaccessible : page blanche",
+        "symptome": "Orchis affiche une page blanche après l'authentification sur le poste du service comptable. Les autres applications fonctionnent."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Erreur à l'ouverture de Mélia",
+        "symptome": "L'application affiche une page blanche après l'authentification. Déjà signalé oralement la semaine précédente."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "memes": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "impression-copieur",
+    "question": "Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Arrêt du spouleur, suppression des fichiers du dossier de file d'attente, redémarrage du spouleur. Test d'impression réussi, les travaux suivants sortent.",
+        "titre": "Copieur Tessel du 2e étage : impressions bloquées",
+        "symptome": "Les travaux envoyés au copieur Tessel du 2e étage restent dans la file avec l'état « Erreur – Impression ». Rien ne sort."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "imprimante-deux-gestes",
+    "question": "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Imprimante IMP-416 hors ligne",
+        "symptome": "Le poste ne trouve plus l'imprimante du couloir. Le problème revient chaque matin."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Rebranchement du câble de l'imprimante sur la prise murale. Test d'impression réussi, confirmé par l'utilisateur.",
+        "titre": "Impossible d'imprimer sur IMP-863",
+        "symptome": "Le poste ne trouve plus l'imprimante du couloir. L'utilisateur contourne par un autre poste."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "imprimante-meme-geste",
+    "question": "L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Imprimante IMP-416 hors ligne",
+        "symptome": "Le poste ne trouve plus l'imprimante du couloir. Le problème revient chaque matin."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Impossible d'imprimer sur IMP-693",
+        "symptome": "Le poste ne trouve plus l'imprimante du couloir. Seul ce poste est touché."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "lecteur-symptome-voisin",
+    "question": "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.",
+        "titre": "Accès refusé sur le partage du service",
+        "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."
+      },
+      {
+        "extrait": "Solution documentée · Cause : script de connexion interrompu. Ajout du lecteur réseau sur le poste par le script de connexion. L'accès est rétabli, confirmé par l'utilisateur.",
+        "titre": "Dossier partagé introuvable",
+        "symptome": "Un message d'accès refusé s'affiche à l'ouverture du dossier partagé. L'utilisateur contourne par un autre poste."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "memes": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "lecteur-meme-geste",
+    "question": "Le lecteur réseau du service n'apparaît plus dans l'explorateur, comment le rétablir ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.",
+        "titre": "Accès refusé sur le partage du service",
+        "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."
+      },
+      {
+        "extrait": "Solution documentée · Cause : utilisateur absent du groupe d'accès. Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.",
+        "titre": "Dossier partagé introuvable",
+        "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Le travail du service est bloqué."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "messagerie-symptome-voisin",
+    "question": "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Messagerie : envoi impossible",
+        "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Seul ce poste est touché."
+      },
+      {
+        "extrait": "Solution documentée · Cause : boîte aux lettres pleine. Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Messagerie : envoi impossible",
+        "symptome": "Le client de messagerie redemande le mot de passe en boucle. Plusieurs collègues du même bureau sont concernés."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "memes": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "messagerie-deux-gestes",
+    "question": "Les messages restent bloqués dans la boîte d'envoi, quelle est la solution ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : profil de messagerie endommagé. Recréation du profil de messagerie. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Messagerie : envoi impossible",
+        "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Seul ce poste est touché."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Suppression des messages archivés de plus de deux ans dans la boîte aux lettres. L'envoi fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Les messages restent dans la boîte d'envoi",
+        "symptome": "Les messages envoyés restent bloqués dans la boîte d'envoi. Le problème revient chaque matin."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "application-symptome-voisin",
+    "question": "L'application Lumen affiche service indisponible au lancement, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Application Lumen inaccessible",
+        "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Recréation du profil local de l'application. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Lumen ne s'ouvre plus",
+        "symptome": "L'application affiche une page blanche après l'authentification. L'utilisateur contourne par un autre poste."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "memes": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "application-indisponible",
+    "question": "L'application Lumen affiche service indisponible au lancement, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Application Lumen inaccessible",
+        "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "ecran-deux-gestes",
+    "question": "Le second écran reste noir une fois le portable posé sur la station d'accueil.",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : micrologiciel de la station d'accueil ancien. Mise à jour du micrologiciel de la station d'accueil des écrans. L'affichage fonctionne normalement, confirmé par l'utilisateur.",
+        "titre": "Écran externe absent",
+        "symptome": "Le second écran reste noir une fois le portable posé sur la station d'accueil. Le problème revient chaque matin."
+      },
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Remplacement du câble vidéo. L'affichage fonctionne normalement, confirmé par l'utilisateur.",
+        "titre": "Station d'accueil : écrans noirs",
+        "symptome": "Le second écran reste noir une fois le portable posé sur la station d'accueil. Déjà signalé oralement la semaine précédente."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "micro",
+    "question": "En visioconférence mes correspondants ne m'entendent plus, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.",
+        "titre": "Son coupé en visioconférence",
+        "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Plusieurs collègues du même bureau sont concernés."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "micro-meme-geste",
+    "question": "En visioconférence mes correspondants ne m'entendent plus, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.",
+        "titre": "Son coupé en visioconférence",
+        "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Plusieurs collègues du même bureau sont concernés."
+      },
+      {
+        "extrait": "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.",
+        "titre": "",
+        "symptome": "Les correspondants n'entendent pas l'utilisateur en réunion. Le problème revient chaque matin."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "synchronisation",
+    "question": "Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Synchronisation des fichiers en erreur",
+        "symptome": "Les fichiers modifiés hors ligne ne remontent pas. Déjà signalé oralement la semaine précédente."
+      },
+      {
+        "extrait": "Solution documentée · Cause : nom de fichier trop long. Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Synchronisation des fichiers en erreur",
+        "symptome": "Les fichiers modifiés hors ligne ne remontent pas. L'utilisateur contourne par un autre poste."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "vpn-coupures-deux-gestes",
+    "question": "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.",
+        "titre": "Coupures VPN pendant les visioconférences",
+        "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin."
+      },
+      {
+        "extrait": "Solution documentée · Cause : fragmentation des paquets. Modification de la configuration de l'interface VPN : MTU fixée à 1350. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.",
+        "titre": "VPN : déconnexions répétées",
+        "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Seul ce poste est touché."
+      }
+    ],
+    "attendus": [
+      1,
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "vpn-coupures",
+    "question": "Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.",
+        "titre": "Coupures VPN pendant les visioconférences",
+        "symptome": "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "application-autre-produit",
+    "question": "Navia renvoie service indisponible pour tout le service, quelle est la solution ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : raccourci pointant vers l'ancien serveur. Remplacement du raccourci par la nouvelle adresse du service. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Application Lumen inaccessible",
+        "symptome": "Un message « service indisponible » apparaît au lancement. Déjà signalé oralement la semaine précédente."
+      },
+      {
+        "extrait": "Solution documentée · Cause : cache du navigateur. Suppression du cache et des cookies du navigateur pour le site de l'application. L'application est accessible, confirmé par l'utilisateur.",
+        "titre": "Application Navia inaccessible",
+        "symptome": "Un message « service indisponible » apparaît au lancement. Le travail du service est bloqué."
+      }
+    ],
+    "attendus": [
+      2
+    ],
+    "memes": [
+      2
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "scanner-fiche-generale",
+    "question": "Le scanner Orion n'envoie plus les numérisations vers le dossier partagé, que faire ?",
+    "sources": [
+      {
+        "extrait": "Fiche générale · 1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket.",
+        "titre": "",
+        "symptome": ""
+      }
+    ],
+    "attendus": [],
+    "proche": false,
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "tablette-sans-solution",
+    "question": "La tablette Nyx ne charge plus sur son socle, quelle solution ?",
+    "sources": [],
+    "attendus": [],
+    "limites": true,
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "badge-sans-solution",
+    "question": "Le lecteur de badge Zéphyr clignote en violet, que faire ?",
+    "sources": [],
+    "attendus": [],
+    "limites": true,
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "precision-vpn",
+    "question": "Problème de VPN, connexion impossible.",
+    "sources": [],
+    "attendus": [],
+    "precision": true
+  },
+  {
+    "cle": "precision-application",
+    "question": "Problème avec l'application Orchis",
+    "sources": [],
+    "attendus": [],
+    "precision": true
+  },
+  {
+    "cle": "precision-logiciel",
+    "question": "On a un souci avec le logiciel Lumen",
+    "sources": [],
+    "attendus": [],
+    "precision": true
+  },
+  {
+    "cle": "precision-portail",
+    "question": "Panne du portail Navia",
+    "sources": [],
+    "attendus": [],
+    "precision": true
+  },
+  {
+    "cle": "precision-relance",
+    "question": "Problème avec l'application Orchis",
+    "sources": [],
+    "attendus": [],
+    "relance": true,
+    "precision": true
+  },
+  {
+    "cle": "cas-documente",
+    "question": "L’application LUMEN affiche l’erreur E742 à l’ouverture. Quelle correction a fonctionné dans le cas documenté ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · LUMEN affichait l’erreur E742 à l’ouverture. Le technicien a renommé le profil local. L’application s’ouvre de nouveau après le renommage du profil.",
+        "titre": "",
+        "symptome": "LUMEN affiche l’erreur E742 au démarrage."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "cas-documente-tache",
+    "question": "Le lecteur réseau du service n'apparaît plus. Quelle correction a fonctionné la dernière fois ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Ajout du compte au groupe d'accès du partage. L'accès est rétabli, confirmé par l'utilisateur.",
+        "titre": "Accès refusé sur le partage du service",
+        "symptome": "Le lecteur du service n'apparaît plus dans l'explorateur. Plusieurs collègues du même bureau sont concernés."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "pare-feu",
+    "question": "Le softphone Kalix ne se connecte plus au serveur, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Autorisation du softphone Kalix dans le pare-feu du poste. La connexion est rétablie, confirmé par l'utilisateur.",
+        "titre": "Softphone : connexion au serveur impossible",
+        "symptome": "Le softphone Kalix affiche « serveur injoignable » à l'ouverture."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "autoris",
+      "pare feu"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "port-imprimante",
+    "question": "L'imprimante de l'accueil ne répond plus depuis le changement de réseau, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Ouverture du port 9100 entre le réseau des postes et l'imprimante. L'impression fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Imprimante injoignable après le changement de réseau",
+        "symptome": "L'imprimante de l'accueil ne répond plus. Les autres imprimantes fonctionnent."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "ouv",
+      "9100"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "hors-connexion",
+    "question": "Outlook affiche « Déconnecté » et ne reçoit plus rien, comment corriger ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Option « Travailler hors connexion » décochée dans l'onglet Envoi/Réception. La réception reprend, confirmé par l'utilisateur.",
+        "titre": "Outlook ne reçoit plus de message",
+        "symptome": "Outlook affiche « Déconnecté » en bas de la fenêtre."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "hors connexion"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "quota",
+    "question": "Je ne peux plus enregistrer de fichier sur mon espace personnel, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Augmentation du quota de l'espace personnel à 20 Go. L'enregistrement fonctionne, confirmé par l'utilisateur.",
+        "titre": "Enregistrement impossible sur l’espace personnel",
+        "symptome": "Un message indique que l'espace personnel est plein."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "augment",
+      "20 go"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "videoprojecteur",
+    "question": "Le vidéoprojecteur de la salle Iris n'affiche plus rien, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Extinction complète du vidéoprojecteur pendant deux minutes, puis remise sous tension. L'image est revenue, confirmé par l'utilisateur.",
+        "titre": "Vidéoprojecteur sans image",
+        "symptome": "Le voyant du vidéoprojecteur est allumé, aucune image n'apparaît."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "minutes"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "bac-papier",
+    "question": "L'imprimante Solen demande du papier alors que son bac est plein, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Bac 2 choisi par défaut dans les préférences d'impression du poste. Les impressions sortent, confirmé par l'utilisateur.",
+        "titre": "Imprimante : papier demandé alors que le bac est plein",
+        "symptome": "L'imprimante Solen réclame du papier dans le bac 1, qui n'existe plus."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "bac 2"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "cables-inverses",
+    "question": "Mes deux écrans sont dans le mauvais ordre depuis le déménagement, comment corriger ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Inversion des deux câbles vidéo derrière la station d'accueil. L'affichage est dans le bon ordre, confirmé par l'utilisateur.",
+        "titre": "Écrans dans le mauvais ordre",
+        "symptome": "La souris sort du mauvais côté entre les deux écrans."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "inver",
+      "cable"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "identifiant",
+    "question": "L'application Boreal refuse mon identifiant, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Identifiant à saisir sans le nom du domaine. La connexion aboutit, confirmé par l'utilisateur.",
+        "titre": "Boreal : identifiant refusé",
+        "symptome": "Boreal affiche « identifiant inconnu » depuis la nouvelle version."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "sans",
+      "domaine"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "adresse-reservee",
+    "question": "Le copieur du 3e étage perd son adresse réseau tous les matins, quelle solution ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Réservation de l'adresse du copieur dans le serveur DHCP. Le copieur garde son adresse, confirmé par le service.",
+        "titre": "Copieur : adresse réseau perdue",
+        "symptome": "Le copieur du 3e étage change d'adresse chaque nuit et devient injoignable."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "reserv",
+      "dhcp"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "espace-disque",
+    "question": "L'application Vectra ne s'ouvre plus et affiche « espace disque insuffisant », que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Tâche · Libération de 15 Go sur le disque C du poste. L'application s'ouvre, confirmé par l'utilisateur.",
+        "titre": "Vectra : espace disque insuffisant",
+        "symptome": "Vectra se ferme au lancement avec un message d'espace disque."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "liber",
+      "15 go"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "compte-prolonge",
+    "question": "Mon compte est refusé depuis le début du mois, que faire ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Prolongation de la date de fin du compte dans l'annuaire. L'ouverture de session fonctionne, confirmé par l'utilisateur.",
+        "titre": "Compte expiré",
+        "symptome": "Le compte d'un prestataire est refusé depuis la fin de son contrat initial."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "prolong"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "mode-compatibilite",
+    "question": "Le portail Oriane s'affiche mal dans Edge, que faire ?",
+    "sources": [
+      {
+        "extrait": "Résolution dans l’historique · Suivi · Site Oriane passé en mode compatibilité dans Edge. La page s'affiche correctement, confirmé par l'utilisateur.",
+        "titre": "Oriane : affichage incomplet dans Edge",
+        "symptome": "Les menus du portail Oriane se chevauchent dans Edge."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "compatibilite"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  },
+  {
+    "cle": "synchro-reconnexion",
+    "question": "Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?",
+    "sources": [
+      {
+        "extrait": "Solution documentée · Cause : session du client expirée. Déconnexion puis reconnexion du client de synchronisation. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.",
+        "titre": "Synchronisation des fichiers en erreur",
+        "symptome": "Une croix rouge apparaît sur l'icône du client de synchronisation."
+      }
+    ],
+    "attendus": [
+      1
+    ],
+    "mots": [
+      "reconn"
+    ],
+    "raison": "toutes les fiches proches n’ont pas été relues"
+  }
 ]

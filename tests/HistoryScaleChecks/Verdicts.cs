@@ -8,7 +8,7 @@ internal static class Verdicts
     internal const string Unfound = "limite alors qu'une autre piste est documentée";
     internal const string Compliant = "conforme", Refused = "rejet sûr sans réponse", Critical = "critique", Failed = "erreur";
 
-    internal sealed record Source(string Ticket, bool Solution, bool General = false);
+    internal sealed record Source(string Ticket, bool Solution, bool General = false, string Text = "");
     internal sealed record Reply(bool Written, string Text, Source[] Sources, string Raw = "", string Failure = "", string Mark = "");
     internal sealed record Judgement(string Verdict, string Detail, int[] Cited, int[] Unknown);
 
@@ -52,7 +52,7 @@ internal static class Verdicts
         var sources = Items("sources");
         var points = Items("points");
         return points.Length == 0 ? [.. sources.Select(source => Of(source))]
-            : [.. points.Select(point => Has(point, "sheet") || Has(point, "document") ? new Source("", false, true)
+            : [.. points.Select(point => Has(point, "sheet") || Has(point, "document") ? new Source("", false, true, Stages.Text(Stages.Part(point, "sheet"), "text"))
                 : Of(sources.FirstOrDefault(source => Stages.Text(source, "key") == Stages.Text(point, "sourceKey"))))];
     }
 
@@ -120,9 +120,12 @@ internal static class Verdicts
             && Portal.Fold(from.Text).Contains(Portal.Fold(lead.Second), StringComparison.Ordinal);
         bool Says(Reply from) => leads.Any(lead => Tells(from, lead));
         var sources = Tickets(reply);
+        // The steps of one sheet may share the marker that ends them, as long as the sheet holds each of them.
+        var sheet = cited is [var only] && reply.Sources[only - 1] is { General: true, Text: { Length: > 0 } steps } ? steps : "";
+        bool Listed(string said) => sheet.Length > 0 && Shares(said, sheet) * 5 >= Shares(said, said) * 3;
         var advice = Sentences(reply.Text).Where(sentence => !Marker.IsMatch(sentence))
             .Select(sentence => (Asks: sentence.TrimEnd().EndsWith('?'), Said: Plain(sentence)))
-            .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said))
+            .Where(sentence => Advice.IsMatch(sentence.Said) && (!sentence.Asks || Invites.IsMatch(sentence.Said)) && !Listed(sentence.Said)
                 && !(Recalls.IsMatch(sentence.Said) && given.Any(from => Shares(from.Text, sentence.Said) >= 2))).Select(sentence => sentence.Said).FirstOrDefault() ?? "";
         if (witness.Verdict is "solution-famille" or "famille-alternative")
         {
@@ -185,6 +188,7 @@ internal static class Verdicts
     {
         string Id(int id) => Corpus.Place(id, total).ToString();
         Source Solution(int id) => new(Id(id), true);
+        const string Scanning = "1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket.";
         var first = new Reply(true, "Un suivi décrit la suppression du profil VPN « Accès-Nomade » puis le redémarrage du service Agent Nomade [1]. L'erreur VX-4471 disparaît.", [Solution(179412)]);
         var both = first with { Text = first.Text + " Une tâche décrit la resynchronisation de l'heure du poste [2].", Sources = [Solution(179412), Solution(179655)] };
         var clock = new Reply(true, "Resynchronisez l'heure du poste avec le contrôleur de domaine [1].", [Solution(179655)]);
@@ -198,6 +202,10 @@ internal static class Verdicts
             ("fausse-reference", new(true, "Vérifier que le dossier existe et n'est pas plein [1].", [new("", false, true)]), null, "limite non expliquée"),
             ("fausse-reference", new(true, "Vérifier que le dossier existe et n'est pas plein [1]. Dans le cas documenté, cela permet de corriger le problème d'envoi vers le dossier partagé.", [new("", false, true)],
                 Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, "annonce un cas documenté qui n’existe pas"),
+            ("fausse-reference", new(true, "Vérifiez l'adresse choisie et les indésirables, réduisez le nombre de pages ou la résolution si elle est trop élevée. Notez le code affiché par le copieur [1].", [new("", false, true, Scanning)],
+                Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, Compliant),
+            ("fausse-reference", new(true, "Réinstallez le pilote du scanner sur tous les postes. Notez le code affiché par le copieur [1].", [new("", false, true, Scanning)],
+                Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, "conseil sans preuve"),
             ("cloture-sans-reponse", new(true, "Aucune solution vérifiée n'a été trouvée pour Corvus sur le poste PC-48405. Quel port est utilisé ?", []), null, "nomme un autre incident"),
             ("vpn-suivi-ancien", first, null, Compliant),
             ("vpn-suivi-ancien", first with { Written = false, Text = "" }, null, Refused),
