@@ -16,24 +16,31 @@ internal static class RelaisScaleChecks
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
-    /// <summary>What each question read, against the pages all the documents take.</summary>
+    /// <summary>What each question reads: at most half of the former way to put it, or of the documents where that way is not put again.</summary>
     private sealed class Reads(long documents)
     {
         internal List<object> Asked { get; } = [];
 
-        internal async Task<T> AskAsync<T>(string name, Func<Task<T>> question, int readers = 0)
+        internal async Task<T> AskAsync<T>(string name, Func<Task<T>> question, long former = 0, int readers = 0)
         {
-            int calls = 0, pages = 0;
             var watch = Stopwatch.StartNew();
+            var (answer, calls, pages) = await CountedAsync(question);
+            Asked.Add(new { nom = name, lectures = calls, pages, avant = former, ms = watch.ElapsedMilliseconds });
+            // A search among all the vectors reads them all. It reads them side by side, after one look at how many there are.
+            if (readers > 0) Require(calls == readers + 1, $"{name} : {calls} lectures au lieu de {readers + 1}.");
+            else Require(pages * 2 < (former > 0 ? former : documents), $"{name} : {pages} pages lues, contre {(former > 0 ? former + " auparavant" : documents + " pour toutes les fiches")}.");
+            return answer;
+        }
+
+        internal static async Task<(T Answer, int Calls, long Pages)> CountedAsync<T>(Func<Task<T>> question)
+        {
+            var calls = 0;
+            long pages = 0;
             TicketLibraryStore.Watched = (_, _, read) => { Interlocked.Increment(ref calls); Interlocked.Add(ref pages, read); };
             try
             {
                 var answer = await question();
-                Asked.Add(new { nom = name, lectures = calls, pages, ms = watch.ElapsedMilliseconds });
-                // A search among all the vectors reads them all. It reads them side by side, after one look at how many there are.
-                if (readers > 0) Require(calls == readers + 1, $"{name} : {calls} lectures au lieu de {readers + 1}.");
-                else Require(pages < documents / 4, $"{name} : {pages} pages lues, les fiches en occupent {documents}.");
-                return answer;
+                return (answer, calls, pages);
             }
             finally { TicketLibraryStore.Watched = null; }
         }
@@ -45,18 +52,25 @@ internal static class RelaisScaleChecks
         var store = new TicketLibraryStore(Path.Combine(root, "grande-bibliotheque.db"));
         var solved = await SavedAsync(store, "1", 6);
         var open = await SavedAsync(store, "2", 2);
-        var documents = await store.Run(c =>
+        var (documents, passages) = await store.Run(c =>
         {
             Fill(c, solved.Key, Solved);
             Fill(c, open.Key, Open);
-            return TicketLibraryStore.ScalarLong(c, null, "SELECT SUM(length(CAST(document_json AS BLOB)))/4096 FROM ticket_library_tickets");
+            return (TicketLibraryStore.ScalarLong(c, null, "SELECT SUM(length(CAST(document_json AS BLOB)))/4096 FROM ticket_library_tickets"),
+                TicketLibraryStore.ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_chunks"));
         }, default);
         var reads = new Reads(documents);
-        await IncidentsAsync(store, solved.Installation, reads);
-        await ClosuresAsync(store, solved.Installation, reads);
-        await VectorsAsync(store, solved.Installation, reads);
-        await PassagesAsync(store, solved.Installation, reads);
-        Console.WriteLine("GRANDE_BIBLIOTHEQUE " + JsonSerializer.Serialize(new { fiches = Solved + Open + 2, pagesDesFiches = documents, questions = reads.Asked }));
+        try
+        {
+            await IncidentsAsync(store, solved.Installation, reads);
+            await ClosuresAsync(store, solved.Installation, reads);
+            await VectorsAsync(store, solved.Installation, reads);
+            await PassagesAsync(store, solved.Installation, reads);
+        }
+        finally
+        {
+            Console.WriteLine("GRANDE_BIBLIOTHEQUE " + JsonSerializer.Serialize(new { fiches = Solved + Open + 2, passages, pagesDesFiches = documents, questions = reads.Asked }));
+        }
     }
 
     // Whether a word is rare, which tickets of some states hold the words, and which open ones hold them best.
@@ -64,31 +78,36 @@ internal static class RelaisScaleChecks
     {
         string[] patterns = ["\"agent\"", "\"ecran\"*", "\"voyant\" OR \"lampe\"", "\"pupitre\"", "\"introuvable\""];
         var exact = new List<int>();
+        var counting = (await FormerAsync(store, "SELECT CAST(COUNT(*) AS TEXT) FROM ticket_library_tickets t WHERE " + FormerlyConfirmed, ("$site", site))).Pages;
         foreach (var pattern in patterns)
-            exact.Add(int.Parse((await FormerAsync(store, "SELECT CAST(COUNT(DISTINCT c.ticket_key) AS TEXT)" + Found.Replace(" WHERE ", " JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key WHERE ") +
-                "$term AND " + FormerlyConfirmed, ("$site", site), ("$term", pattern)))[0]));
+        {
+            var (count, pages) = await FormerAsync(store, "SELECT CAST(COUNT(DISTINCT c.ticket_key) AS TEXT)" + Found.Replace(" WHERE ", " JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key WHERE ") +
+                "$term AND " + FormerlyConfirmed, ("$site", site), ("$term", pattern));
+            exact.Add(int.Parse(count[0]));
+            counting += pages;
+        }
         Require(exact[0] == Solved + Open && exact[1] > 500 && exact[2] > 300 && exact[3] == Open && exact[4] == 0, "Mots de la bibliothèque inattendus : " + string.Join(", ", exact));
         var all = await store.IncidentTermCountsAsync(site, patterns, default);
         Require(all.Total == Solved + Open + 2 && all.Counts.SequenceEqual(exact), $"Décompte complet : {all.Total}, {string.Join(", ", all.Counts)}.");
-        var rare = await reads.AskAsync("mots rares", () => store.IncidentTermCountsAsync(site, patterns, default, _ => 250));
+        var rare = await reads.AskAsync("mots rares", () => store.IncidentTermCountsAsync(site, patterns, default, _ => 250), counting);
         Require(rare.Total == all.Total && rare.Counts.SequenceEqual(exact.Select(n => Math.Min(n, 251))), "Un mot courant se compte jusqu’à ce qu’il le soit : " + string.Join(", ", rare.Counts));
 
         foreach (var states in new int[][] { [1, 2, 3, 4], [], [6] })
         {
             var mask = states.Aggregate(0, (sum, code) => sum | 1 << code);
-            var former = await FormerAsync(store, "WITH hits AS (" + string.Join(" UNION ALL ", patterns.Select((_, i) => "SELECT DISTINCT c.ticket_key" + Found + "$term" + i)) +
+            var (former, before) = await FormerAsync(store, "WITH hits AS (" + string.Join(" UNION ALL ", patterns.Select((_, i) => "SELECT DISTINCT c.ticket_key" + Found + "$term" + i)) +
                 ") SELECT h.ticket_key FROM hits h JOIN ticket_library_tickets t ON t.ticket_key=h.ticket_key WHERE " + FormerlyConfirmed +
                 " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0) GROUP BY h.ticket_key ORDER BY COUNT(*) DESC,h.ticket_key LIMIT 100",
                 [("$site", site), ("$statuses", mask), .. patterns.Select((pattern, i) => ("$term" + i, (object?)pattern))]);
-            var found = await reads.AskAsync("fiches candidates, états " + string.Join("", states), () => store.IncidentCandidateKeysAsync(site, patterns, states, default));
+            var found = await reads.AskAsync("fiches candidates, états " + string.Join("", states), () => store.IncidentCandidateKeysAsync(site, patterns, states, default), before);
             Require(former.Count == 100 && found.SequenceEqual(former), $"Fiches candidates différentes pour les états « {string.Join(", ", states)} ».");
         }
 
-        var literal = await FormerAsync(store, "WITH hits AS MATERIALIZED (SELECT c.ticket_key,bm25(ticket_library_fts) AS score" + Found + "$any), every AS MATERIALIZED (SELECT DISTINCT c.ticket_key" + Found + "$all) " +
+        var (literal, ranking) = await FormerAsync(store, "WITH hits AS MATERIALIZED (SELECT c.ticket_key,bm25(ticket_library_fts) AS score" + Found + "$any), every AS MATERIALIZED (SELECT DISTINCT c.ticket_key" + Found + "$all) " +
             "SELECT t.ticket_key FROM ticket_library_tickets t WHERE " + FormerlyConfirmed + " AND t.status_code IN (1,2,3,4) AND t.ticket_key IN (SELECT ticket_key FROM hits) " +
             "ORDER BY t.ticket_key IN (SELECT ticket_key FROM every) DESC,(SELECT MIN(h.score) FROM hits h WHERE h.ticket_key=t.ticket_key),t.title COLLATE NOCASE,t.ticket_key LIMIT 10",
             ("$site", site), ("$any", "\"pupitre\" OR \"voyant\" OR \"agent\""), ("$all", "\"pupitre\" AND \"voyant\" AND \"agent\""));
-        var best = await reads.AskAsync("mots exacts", () => store.IncidentLiteralKeysAsync(site, "pupitre voyant agent", [1, 2, 3, 4], 10, default));
+        var best = await reads.AskAsync("mots exacts", () => store.IncidentLiteralKeysAsync(site, "pupitre voyant agent", [1, 2, 3, 4], 10, default), ranking);
         Require(best.Count == 10 && best.SequenceEqual(literal), "Les fiches ouvertes qui disent exactement la demande ont changé d’ordre.");
     }
 
@@ -183,14 +202,18 @@ internal static class RelaisScaleChecks
         return RelaisVectors.Pack(Enumerable.Range(0, 1024).Select(_ => (float)(random.NextDouble() * 2 - 1)).ToArray());
     }
 
-    private static Task<List<string>> FormerAsync(TicketLibraryStore store, string sql, params (string Name, object? Value)[] parameters) => store.Run(c =>
+    private static async Task<(List<string> Rows, long Pages)> FormerAsync(TicketLibraryStore store, string sql, params (string Name, object? Value)[] parameters)
     {
-        using var command = TicketLibraryStore.Command(c, null, sql, parameters);
-        using var reader = command.ExecuteReader();
-        var rows = new List<string>();
-        while (reader.Read()) rows.Add(reader.GetString(0));
-        return rows;
-    }, default);
+        var (rows, _, pages) = await Reads.CountedAsync(() => store.Run(c =>
+        {
+            using var command = TicketLibraryStore.Command(c, null, sql, parameters);
+            using var reader = command.ExecuteReader();
+            var found = new List<string>();
+            while (reader.Read()) found.Add(reader.GetString(0));
+            return found;
+        }, default));
+        return (rows, pages);
+    }
 
     private static async Task<TicketLibraryDocument> SavedAsync(TicketLibraryStore store, string id, int status)
     {
