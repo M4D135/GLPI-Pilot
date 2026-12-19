@@ -52,7 +52,9 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
     './relais-chat-context.js': { relaisChatContextCard: () => ({ node: el('section', {}), load() {} }) },
-    '../assistant-preferences.js': preferences.namespace };
+    '../assistant-preferences.js': preferences.namespace,
+    '../ticket-history.js': { watchTicketHistory: () => () => {}, historyBgePanel: () => ({ element: el('section', {}), update() {} }) },
+    './assistant-power.js': { assistantPower: () => ({ control: el('button', {}), update() {} }) } };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
   const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
   await module.link(async name => {
