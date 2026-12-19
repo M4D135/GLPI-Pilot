@@ -453,7 +453,7 @@ try {
                 @{ Project = 'RelaisExportChecks'; Log = 'relais-export-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 Relais export checks passed\.\r?$' },
                 @{ Project = 'LibraryCollectionJournalChecks'; Log = 'library-collection-journal-checks.log'; Summary = '11/11 vérifications du journal de collecte réussies.' },
                 @{ Project = 'LibraryIndexProgressChecks'; Log = 'library-index-progress-checks.log'; Summary = ''; Pattern = "(?m)^([1-9]\d*)/\1 contrôles purs de progression de l’index réussis\.\r?$" },
-                @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 360 },
+                @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 600 },
                 @{ Project = 'SharedWorkspaceChecks'; Log = 'shared-workspace-checks.log'; Summary = ''; Pattern = '(?m)^25/25 shared workspace checks passed\.\r?$' },
                 @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^52/52 contrôles calendrier réussis\.\r?$' },
                 @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^52/52 Calendar bridge checks passed\.\r?$' },

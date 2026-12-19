@@ -835,8 +835,11 @@ public sealed partial class PilotApplication
                 answer = $"{counted.Total:N0} tickets correspondent à la recherche GLPI « {DescribeRelaisQuery(chat.Query!)} » [{(sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) ?? sources[0]).Key}].";
             // The page and its action to fetch the next one are already verified. A synthesis of a single
             // quotation would throw away the list, especially in strict-evidence mode.
+            // A requested list is answered by its whole page, which keeps every citation of the search.
+            var listedPage = listed && audience != "user" && !searchedSolutions && !steps.Any(s => s.Tool == "read")
+                && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is not null;
             if (answer is null && audience != "user" && requestedAction.Length == 0 && !searchedSolutions
-                && (statusList is not null || shortcut?.Tool == "next" || listed && stop == RelaisStop.Time)
+                && (statusList is not null || shortcut?.Tool == "next" || listedPage)
                 && !steps.Any(s => s.Tool == "read")
                 && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is { } summary)
                 answer = RelaisAgentProtocol.TicketPage(summary, sources.SkipWhile(s => s.Key != summary.Key).Skip(1));
@@ -859,7 +862,8 @@ public sealed partial class PilotApplication
                     answer = string.Join("\n", evidence.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text, 300) + " [" + s.Key + "]"));
                 }
                 finally { if (_relaisProbe is { } checkedAnswer) { checkedAnswer.SynthesisVerified = answer is not null && !final.IsCancellationRequested; checkedAnswer.AnswerRetries = harness.AnswerRetries; } }
-                if (RelaisChatPolicy.StrictEvidence && answer is not null && evidence.FirstOrDefault(s =>
+                // A requested list keeps every citation of its page; only a synthesis is reduced to the quoted source.
+                if (RelaisChatPolicy.StrictEvidence && !listedPage && answer is not null && evidence.FirstOrDefault(s =>
                     answer.EndsWith(" [" + s.Key + "]", StringComparison.Ordinal)) is { } supporting) sources = [supporting];
                 if (turn is null && searchedSolutions && answer is null)
                 {
@@ -867,6 +871,9 @@ public sealed partial class PilotApplication
                     ticketDraft ??= DraftFromRequest(request,"");
                 }
             }
+            // A refused synthesis on a requested list still answers with the page the search found.
+            if (answer is null && listedPage && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is { } listedSummary)
+                answer = RelaisAgentProtocol.TicketPage(listedSummary, sources.SkipWhile(s => s.Key != listedSummary.Key).Skip(1));
             answer ??= sources.Count > 0 ? string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180))) :
                 "Précisez le ticket, le module ou le filtre à vérifier dans GLPI.";
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);

@@ -221,7 +221,8 @@ public sealed partial class PilotApplication
             var specific = (_codes.Count == 0 || codes > 0) && (_products.Count == 0 || products > 0) &&
                 (codes + products + details > 0 || _details.Count == 0 && devices > 0);
             var complete = specific && _fit.MatchesDiagnostic(text) && (_details.Count == 0 || details > 0 || Diagnostic.Length > 0)
-                && (_devices.Count == 0 || devices > 0 || codes + products > 0);
+                // « Kyocera : bourrage papier » names the device by its make: two distinctive words stand for the generic « imprimante ».
+                && (_devices.Count == 0 || devices > 0 || codes + products > 0 || details >= 2);
             return new(codes, products, details, devices, specific, complete);
         }
     }
@@ -233,7 +234,7 @@ public sealed partial class PilotApplication
         private static readonly Regex AccessRequest = new(
             @"\b(?:(?:demand\w*|donn\w*|accord\w*|attribu\w*|ajout\w*|cre\w*|ouvrir|ouverture|activ\w*|besoin|obtenir|fournir|mise en place)\b.{0,42}\b(?:droits?|acces|comptes?|habilitations?|autorisations?|permissions?)|(?:nouveaux?|nouvel|nouvelle|premier) (?:arrivants?|utilisateurs?|comptes?|acces|habilitation)|habiliter|habilitation)\b", RegexOptions.CultureInvariant);
         private static readonly Regex Failure = new(
-            @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
+            @"\b(?:pannes?|incidents?|problemes?|soucis?|dysfonctionn\w*|erreurs?|echecs?|echou\w*|bourrages?|impossible|indisponible|inaccessible|refuse\w*|bloqu\w*|intermittent\w*|coupure\w*|deconne\w*|perte|expire\w*|plus (?:d )?acces|(?:fonctionne|marche|arrive|parvient|peut|peux|connecte|ouvre|repond) (?:plus|pas|jamais))\b", RegexOptions.CultureInvariant);
         private static readonly Regex SignIn = new(
             @"\b(?:(?:re)?connexions?|(?:re)?connect(?:e(?:r|s|z|nt|es?)?|ion|ait|ant)?|authentifi\w*|login|ouverture de session|identifiants?|mot de passe|acces (?:\w+ )?(?:impossible|refuse\w*|bloque\w*)|plus (?:d )?acces|acceder)\b", RegexOptions.CultureInvariant);
         private static readonly Regex Drops = new(

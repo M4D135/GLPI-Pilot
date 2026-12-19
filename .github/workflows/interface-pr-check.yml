@@ -102,6 +102,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Échec des états de téléchargement des modèles.' }
           & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs 2>&1 | Tee-Object 'artifacts/model-downloads/assistant-ui.log'
           if ($LASTEXITCODE -ne 0) { throw 'Échec des écrans de téléchargement des modèles.' }
+          & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs --draft-only 2>&1 | Tee-Object 'artifacts/model-downloads/draft-ui.log'
+          if ($LASTEXITCODE -ne 0) { throw 'Échec des écrans affichés quand la rédaction est indisponible.' }
       - name: Vérifier la pagination GLPI et les refus de changement de périmètre
         run: |
           $ErrorActionPreference = 'Stop'
