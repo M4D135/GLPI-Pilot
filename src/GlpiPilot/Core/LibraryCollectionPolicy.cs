@@ -84,14 +84,17 @@ public sealed class LibraryCollectionPacer : IDisposable
         var pacer = Current.Value;
         if (pacer is null) return await read().ConfigureAwait(false);
         var started = pacer._clock.Elapsed;
+        bool Slow() => (pacer._clock.Elapsed - (pacer._lastStart > started ? pacer._lastStart : started)).TotalSeconds >= 5;
         try
         {
             var detail = await read().ConfigureAwait(false);
-            var latency = pacer._clock.Elapsed - (pacer._lastStart > started ? pacer._lastStart : started);
-            pacer.Adjust(latency.TotalSeconds >= 5, false);
+            pacer.Adjust(Slow(), false);
             return detail;
         }
         catch (OperationCanceledException) { throw; }
+        // « Lecture refusée » is the answer of GLPI for this account and this ticket, not a portal that struggles. A private pack leaves
+        // hundreds of them in a row: each one doubling the pause held the new tickets behind them for hours.
+        catch (TicketReadDeniedException) { pacer.Adjust(Slow(), false); throw; }
         catch { pacer.Adjust(true, true); throw; }
     }
 
