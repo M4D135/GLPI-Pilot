@@ -28,6 +28,8 @@ internal static class UiChecks
         await page.GotoAsync("https://index-ui.invalid/");
         await page.GetByRole(AriaRole.Heading, new() { Name = "Index de recherche du chatbot" }).WaitForAsync();
         if (await page.GetByLabel("Statuts à récupérer", new() { Exact = true }).InputValueAsync() != "all") throw new Exception("UI did not default to all statuses");
+        // The custom scope is folded: indexing every title is the main action.
+        await page.GetByText("Indexer un périmètre personnalisé", new() { Exact = true }).ClickAsync();
         await page.GetByLabel("Le titre contient", new() { Exact = true }).FillAsync("Imprimante");
         await page.GetByRole(AriaRole.Button, new() { Name = "Indexer les titres", Exact = true }).ClickAsync();
         await page.GetByText("1 000 / 180 000 titres", new() { Exact = false }).WaitForAsync();
