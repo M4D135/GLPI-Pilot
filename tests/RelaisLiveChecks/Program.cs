@@ -33,9 +33,14 @@ if (!args.Contains("--only-agent"))
     await RunJourney("SupportLoginChecks", () => SupportLoginChecks.RunAsync(browser));
     await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true, withModel: args.Contains("--with-model")));
     await RunJourney("TicketCreateChecks", () => TicketCreateChecks.RunAsync(browser));
-    await RunJourney("SupportFallbackChecks", () => SupportFallbackChecks.RunAsync(browser));
-    await RunJourney("WrittenJourney", () => WrittenJourney.RunAsync(browser));
-    await RunJourney("HarnessJourney", () => HarnessJourney.RunAsync(browser));
+    // These three script the engines and expect no weights beside them: the step without a model runs them. Real weights in the pack
+    // would rank their invented tickets by meaning, and a resident engine would be handed over to their fake component.
+    if (!args.Contains("--with-model"))
+    {
+        await RunJourney("SupportFallbackChecks", () => SupportFallbackChecks.RunAsync(browser));
+        await RunJourney("WrittenJourney", () => WrittenJourney.RunAsync(browser));
+        await RunJourney("HarnessJourney", () => HarnessJourney.RunAsync(browser));
+    }
 }
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
