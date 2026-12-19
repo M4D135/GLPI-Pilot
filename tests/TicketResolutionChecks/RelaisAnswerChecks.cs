@@ -1590,11 +1590,14 @@ internal static class RelaisAnswerChecks
         {
             model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
+            // The tickets that lead the searches are read too, so there may be several readings, but never two of the same ticket.
+            const string jamTitle = "Bourrage papier sur l’imprimante de l’accueil";
+            var again = model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text).ToList();
             Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.UnknownAnywhere)
                 && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
-                && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
+                && again.Count(text => text.Contains(jamTitle, StringComparison.Ordinal)) == 1 && again.Distinct().Count() == again.Count, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
                     + " · semblables " + string.Join(",", answer.Similar.Select(s => s.Ticket.Id)) + "/" + answer.SimilarCount
-                    + " · relectures " + string.Join(" || ", model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text)));
+                    + " · relectures " + string.Join(" || ", again));
         }
         using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
         {
