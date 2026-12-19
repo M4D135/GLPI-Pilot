@@ -28,6 +28,9 @@ internal static class AgentJourney
             var qualified = Environment.GetEnvironmentVariable("RELAIS_MODEL") is { Length: > 0 } named
                 && RelaisModelCatalog.ChatIds.Concat([RelaisModelCatalog.FastId]).Contains(named, StringComparer.Ordinal) ? named : RelaisModelCatalog.DistilledId;
             var modelId = useModel ? qualified : RelaisModelCatalog.ExpertId;
+            // Since 5.9.9 the live chat writes through OpenCode alone, qualified with its own real engine by chatbot-58-models.yml. Here the
+            // planner and the writer of the local engine are put behind the same chat, so that the real weights still drive the portal.
+            if (useModel) app.ScriptRelaisModelFixture(Real(new RelaisLocalModel(RelaisModelCatalog.PackDirectory,modelId)));
             // « salut » reads nothing in GLPI: the local model replies when it is installed, the application otherwise.
             var greetingCalls = calls.Count; steps.Clear();
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -187,6 +190,24 @@ internal static class AgentJourney
             Directory.Delete(root,true);
         }
     }
+
+    private static Func<string,string,CancellationToken,Task<string>> Real(RelaisLocalModel model) => (kind,text,ct) =>
+    {
+        if (kind is "plan" or "answer")
+        {
+            using var request = JsonDocument.Parse(text);
+            var head = RelaisLocalModel.StableHead(request.RootElement.GetProperty("instructions").GetString()!);
+            return kind == "plan" ? model.GeneratePlanAsync(text,RelaisAgentProtocol.PlanSchema,ct,"fast","",head)
+                : model.GenerateSynthesisAsync(text,RelaisAgentProtocol.AnswerSchema,ct,"fast","",head);
+        }
+        var writing = kind switch
+        {
+            "understand" => text.StartsWith("Fil :",StringComparison.Ordinal) ? RelaisPrompts.UnderstandThread : RelaisPrompts.Understand,
+            "talk" => RelaisPrompts.Talk, "general" => RelaisPrompts.General, "same" => RelaisPrompts.SameProblem,
+            _ => RelaisPrompts.Answer(Math.Max(1,System.Text.RegularExpressions.Regex.Matches(text,@"(?m)^\[\d+\] ").Count),true)
+        };
+        return model.WriteAsync(writing,text,ct,null);
+    };
 
     internal sealed class NoDialogs : IPilotHost
     {

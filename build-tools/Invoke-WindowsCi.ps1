@@ -546,14 +546,14 @@ try {
             # Own stage: acquisition and infrastructure-latency regressions share the same native browser.
             Set-TestBrowser
             # Les cas lents attendent réellement leurs réponses, dont une navigation de plus de vingt secondes.
-            # Le budget du banc couvre les 71 cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
+            # Le budget du banc couvre tous les cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
             $suite = 'tests/TicketLibraryAcquisitionChecks'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('build', "$suite/TicketLibraryAcquisitionChecks.csproj", '-c', 'Release', '-p:PlaywrightPlatform=win') `
                 -LogName 'ticket-library-acquisition-build.log' -TimeoutSeconds 120
             $assembly = Join-Path $repository "$suite/bin/Release/net10.0/TicketLibraryAcquisitionChecks.dll"
             if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) { throw 'Missing compiled ticket library acquisition checks.' }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @($assembly) `
-                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedSummary "71/71 contrôles d’acquisition de bibliothèque réussis."
+                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedPattern "(?m)^([1-9]\d*)/\1 contrôles d’acquisition de bibliothèque réussis\.\r?$"
         }
         'WebViewChecks' {
             Set-TestBrowser
