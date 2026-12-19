@@ -382,7 +382,7 @@ internal static class RelaisMemoryRuntimeChecks
     private static bool Same(JsonElement a, JsonElement b) => Timeless(a) == Timeless(b);
     private static string Timeless(JsonElement answer) => System.Text.RegularExpressions.Regex.Replace(
         System.Text.RegularExpressions.Regex.Replace(answer.GetRawText(), @"\d+,\d s\.", "x s."),
-        @"""kbza""\s*\{[^{}]*\}", @"""kbza"":{}");
+        @"""kbza""\s*:\s*\{[^{}]*\}", @"""kbza"":{}");
 }
 
 namespace GlpiPilot.Runtime

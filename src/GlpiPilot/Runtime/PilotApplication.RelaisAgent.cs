@@ -82,7 +82,7 @@ public sealed partial class PilotApplication
     private static readonly JsonSerializerOptions RelaisJson = new(Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private bool RelaisOnline => !SessionLocked && !IsTestMode && !IsFileSource && !IsCachedSource && !IsHistorical
-        && (!ConversationOnly || Browser.HasRelaisSupportSession(Settings))
+        && (!ConversationOnly || RelaisTestIdentity is not null || Browser.HasRelaisSupportSession(Settings))
         && RelaisLibraryContext() is { Available: true } context && context.Installation == ObjectIdentity.Installation(Settings.PortalUrl);
     private RelaisConversation? FindRelaisConversation(string id)
     {
