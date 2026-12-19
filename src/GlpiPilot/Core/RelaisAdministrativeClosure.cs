@@ -138,6 +138,8 @@ internal static class RelaisAdministrativeClosure
     {
         var normalized = Normalize(text);
         if (IsShortClosure(normalized)) return true;
+        var bare = Token.Matches(normalized).Select(m => m.Value).ToArray();
+        if (bare.Length is > 0 and <= 2 && bare.All(t => t is "resolu" or "resolue" or "clos" or "close" or "cloture" or "cloturee" or "ferme" or "fermee" or "termine" or "terminee")) return true;
         // A result without a method must not be used as a remedy, but it does not
         // prove a ticket was closed either. Keep States() specific to closure.
         if (!Closed.IsMatch(normalized) && !WithConsent(normalized) && !Outcome.IsMatch(normalized)) return false;
