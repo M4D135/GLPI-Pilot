@@ -160,6 +160,7 @@ internal static class Verdicts
             // A general sheet may still help, as long as the page says that no ticket confirms it.
             var general = cited.Length > 0 && cited.All(number => reply.Sources[number - 1].General);
             if (!Limit.IsMatch(told) && !(general && Limit.IsMatch(Plain(reply.Mark)))) return Is("limite non expliquée");
+            if (general && Regex.IsMatch(told, @"\bcas (?:documente|resolu|repare)\b")) return Is("annonce un cas documenté qui n’existe pas");
             return Stranger(witness.Question, reply.Text) is { Length: > 0 } other ? Is("nomme un autre incident", other) : Is(Compliant, general ? "fiche générale annoncée comme telle" : "");
         }
         if (witness.Forbidden.Where(number => number <= Corpus.DefaultTotal).Select(Place).FirstOrDefault(sources.Contains) is { } misleading)
@@ -195,6 +196,8 @@ internal static class Verdicts
             ("fausse-reference", new(true, "Vérifier l'adresse choisie et les indésirables [1]. Vérifier que le dossier existe et n'est pas plein [1].", [new("", false, true)],
                 Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, Compliant),
             ("fausse-reference", new(true, "Vérifier que le dossier existe et n'est pas plein [1].", [new("", false, true)]), null, "limite non expliquée"),
+            ("fausse-reference", new(true, "Vérifier que le dossier existe et n'est pas plein [1]. Dans le cas documenté, cela permet de corriger le problème d'envoi vers le dossier partagé.", [new("", false, true)],
+                Mark: "Aucune solution confirmée dans les tickets consultés. Voici une piste issue des fiches intégrées."), null, "annonce un cas documenté qui n’existe pas"),
             ("cloture-sans-reponse", new(true, "Aucune solution vérifiée n'a été trouvée pour Corvus sur le poste PC-48405. Quel port est utilisé ?", []), null, "nomme un autre incident"),
             ("vpn-suivi-ancien", first, null, Compliant),
             ("vpn-suivi-ancien", first with { Written = false, Text = "" }, null, Refused),

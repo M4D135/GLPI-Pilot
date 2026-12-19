@@ -23,7 +23,9 @@ par OpenCode et le modèle local du pack public.
 - `Lots.cs` : étapes `lot`, `fusion`, `contenus` et `balayage`. Un lot est l'application complète sur 5 000 tickets du même corpus,
   exportée par son propre pack privé. `fusion` assemble les packs ligne à ligne et vérifie les 180 000 identifiants, un par un.
   L'application importe ensuite le résultat, relit tout l'inventaire et refuse tout vecteur qui ne correspond pas au texte de sa fiche.
-  `contenus` compare chaque fiche en cache au corpus, mot pour mot. `balayage` est une simulation, annoncée comme telle :
+  `contenus` compare chaque fiche en cache au corpus, mot pour mot. `redemarrage` ferme puis rouvre l'application sur cet index :
+  la recherche doit répondre, et rien ne doit être relu ni vectorisé de nouveau. Deux fiches changent ensuite et un ticket est créé :
+  seules ces trois fiches sont ouvertes, seuls leurs passages nouveaux sont vectorisés. `balayage` est une simulation, annoncée comme telle :
   les 180 000 titres sont inventoriés, mais les vecteurs sont aléatoires. Elle ne mesure que la durée d'une recherche à l'échelle.
 - `Drafts.cs` : étape `redaction`. Les extraits fictifs de `redaction.json` sont rédigés plusieurs fois par le vrai OpenCode et le vrai
   modèle du pack. Elle sert à comparer deux versions des consignes sur assez de tirages (acceptés du premier coup, refus, geste dit,

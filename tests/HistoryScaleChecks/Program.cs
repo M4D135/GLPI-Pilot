@@ -48,6 +48,7 @@ try
         }
     if (options.Stages.Contains("corpus")) Lots.Rows(report);
     if (options.Stages.Contains("fusion")) Lots.Merge(options, report);
+    (Portal Portal, Database.Measures Measures)? closed = null;
     if (options.Stages.Overlaps(["sync", "balayage", "search", "chat", "horsligne"]))
     {
         var portal = new Portal(options.Total, options.Log, options.First, options.Last);
@@ -68,7 +69,9 @@ try
         if (options.Stages.Contains("horsligne")) await Resilience.OfflineAsync(session, options, report);
         report.Line("PORTAIL", session.Portal.Counters());
         report.Line("MEMOIRE", Report.Memory());
+        if (measures is not null) closed = (portal, measures);
     }
+    if (options.Stages.Contains("redemarrage") && closed is { } index) await Stages.ReopenAsync(index.Portal, options, report, index.Measures);
     // These two stages open and close the application several times on smaller portals of their own.
     if (options.Stages.Contains("resilience")) await Resilience.RunAsync(options, report);
     if (options.Stages.Contains("proximite")) await Proximity.RunAsync(options, report);
@@ -423,6 +426,87 @@ internal static class Stages
         return measures;
     }
 
+    // The application is closed, then opened again on the index that it already holds, as every morning. GLPI has not changed meanwhile.
+    internal static async Task ReopenAsync(Portal portal, Options options, Report report, Database.Measures before)
+    {
+        var parts = Database.Parts();
+        var seen = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var previous = portal.Observed;
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        portal.Observed = (kind, value) => { seen.AddOrUpdate(kind, 1, (_, count) => count + 1); if (kind == "fiche") opened.Enqueue(value); previous?.Invoke(kind, value); };
+        int Seen(string kind) => seen.GetValueOrDefault(kind);
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            await using var session = await Session.OpenAsync(portal, options, report);
+            Environment.SetEnvironmentVariable(Pace, options.DelayMs.ToString());
+            await session.Call("library.history.get", new { });
+            var started = watch.Elapsed.TotalSeconds;
+            var witness = Corpus.Witnesses.First(item => item.Expected.Length > 0);
+            var expected = witness.Expected.Select(id => Corpus.Place(id, options.Total).ToString()).ToHashSet();
+            var scope = Database.Pass()!.Value.Scope;
+            watch.Restart();
+            var vectors = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, new[] { RelaisVectors.Cut(witness.Question) }, default);
+            var embedded = watch.Elapsed.TotalSeconds;
+            watch.Restart();
+            var (items, compared) = await session.App.ScaleLibrary.SearchHistoryPassagesAsync(ObjectIdentity.Installation(Portal.List), scope, vectors![0], 40, default);
+            var scanned = watch.Elapsed.TotalSeconds;
+            var rank = items.Select((hit, position) => (hit, position)).Where(pair => expected.Contains(pair.hit.Id)).Select(pair => pair.position + 1).DefaultIfEmpty(0).First();
+            watch.Restart();
+            var state = await session.Call("library.history.resume", new { });
+            var refusals = portal.Refusals();
+            while (!Complete(state, refusals) && watch.Elapsed < TimeSpan.FromMinutes(20))
+            {
+                await Task.Delay(2000);
+                state = await session.Call("library.history.get", new { });
+            }
+            var checkedIn = watch.Elapsed.TotalSeconds;
+            await session.Call("library.history.pause", new { });
+            var after = Database.Parts();
+            report.Line("REDEMARRAGE_ECHELLE", new { ouvertureS = Math.Round(started, 1), vecteurQuestionS = Math.Round(embedded, 1), balayageS = Math.Round(scanned, 1), passagesCompares = compared, rangAttendu = rank,
+                controleGlpiS = Math.Round(checkedIn, 1), phase = Text(state, "phase"), message = Text(state, "message"), demandes = seen, passages = after.Count, memoire = Report.Memory() });
+            report.Check("Redémarrage sur l'index complet : la recherche par le sens répond avant tout contrôle auprès de GLPI", rank > 0 && compared == before.ReadyPassages,
+                $"{witness.Key} au rang {rank}, {compared} passages comparés en {scanned:F1} s, {started:F1} s après l'ouverture");
+            report.Check("Redémarrage sur l'index complet : ni inventaire relancé, ni fiche rouverte", Complete(state, refusals) && Seen("inventaire") == 0 && Seen("fiche") == 0,
+                $"{Seen("inventaire")} pages d'inventaire, {Seen("modifications")} pages de modifications, {Seen("fiche")} fiches, {Seen("refus")} refus en {checkedIn:F0} s ; {Text(state, "phase")}");
+            report.Check("Redémarrage sur l'index complet : aucun passage vectorisé de nouveau", after == parts, $"{after.Count} passages vectorisés, {parts.Count} avant la fermeture");
+
+            // Two forms change, one at each end of the list, and one ticket is created on the server: the full index takes these three and nothing else.
+            bool Closed(int id) => Corpus.Make(id, options.Total) is { Status: >= 5, Useful: false, Denied: false };
+            int[] touched = [Enumerable.Range(1, options.Total).First(Closed), Enumerable.Range(0, options.Total).Select(back => options.Total - back).First(Closed)];
+            foreach (var id in touched) portal.Touch(id, $"Redémarrage du service Quartzil{id} sur le poste. La connexion est rétablie, confirmé par l'utilisateur.");
+            var added = portal.Append("Borne Obsidia1 : écran figé", "La borne Obsidia1 du hall reste figée sur l'accueil.");
+            int[] expectedIds = [.. touched, added];
+            var known = Database.Passages(0, touched).Select(part => (part.Ticket, part.Hash)).ToHashSet();
+            opened.Clear();
+            watch.Restart();
+            await session.Call("library.history.resume", new { });
+            (int Ticket, string Hash, bool Ready)[] made = [], computed = [];
+            do
+            {
+                await Task.Delay(2000);
+                state = await session.Call("library.history.get", new { });
+                if (!Complete(state, refusals)) continue;
+                made = Database.Passages(after.Last, []);
+                computed = [.. made.Where(part => !known.Contains((part.Ticket, part.Hash)))];
+            }
+            while (watch.Elapsed < TimeSpan.FromMinutes(20) && !(made.All(part => part.Ready) && expectedIds.All(id => computed.Any(part => part.Ticket == id))));
+            var updated = watch.Elapsed.TotalSeconds;
+            await session.Call("library.history.pause", new { });
+            var read = opened.Distinct().Order().ToArray();
+            vectors = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, new[] { RelaisVectors.Cut($"Le service Quartzil{touched[^1]} ne répond plus, comment le relancer ?") }, default);
+            (items, compared) = await session.App.ScaleLibrary.SearchHistoryPassagesAsync(ObjectIdentity.Installation(Portal.List), scope, vectors![0], 40, default);
+            rank = items.Select((hit, position) => (hit, position)).Where(pair => pair.hit.Id == touched[^1].ToString()).Select(pair => pair.position + 1).DefaultIfEmpty(0).First();
+            report.Line("MISE_A_JOUR_ECHELLE", new { secondes = Math.Round(updated, 1), modifies = touched, ajoute = added, fichesOuvertes = read, passagesCalcules = computed.Length, passages = Database.Parts().Count, rangAjout = rank,
+                passagesCompares = compared, memoire = Report.Memory() });
+            report.Check("Mise à jour de l'index complet : seules les fiches modifiées ou créées sont ouvertes", read.SequenceEqual(expectedIds.Order()), $"ouvertes : {string.Join(", ", read.Take(12))} ; attendues : {string.Join(", ", expectedIds)}");
+            report.Check("Mise à jour de l'index complet : seuls leurs passages nouveaux sont vectorisés", computed.Length > 0 && made.All(part => part.Ready && expectedIds.Contains(part.Ticket)),
+                $"{computed.Length} passages calculés, {made.Length} écrits, en {updated:F0} s");
+            report.Check("Mise à jour de l'index complet : la recherche par le sens retrouve le suivi ajouté", rank is > 0 and <= 3, $"ticket {touched[^1]} au rang {rank}, {compared} passages comparés");
+        }
+        finally { portal.Observed = previous; Environment.SetEnvironmentVariable(Pace, null); }
+    }
+
     internal static async Task SearchAsync(Session session, Options options, Report report)
     {
         var pass = Database.Pass();
@@ -601,6 +685,33 @@ internal static class Database
         command.CommandText = "SELECT run, scope FROM history_pass ORDER BY rowid DESC LIMIT 1";
         using var reader = command.ExecuteReader();
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
+    }
+
+    // Every vector of the passages, and the rows that hold them: a passage that is made again takes another row.
+    internal static (long Count, long Last, long Rows) Parts()
+    {
+        if (Find() is not { } path) return default;
+        using var connection = Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*),COALESCE(MAX(rowid),0),COALESCE(SUM(rowid),0) FROM history_bge_parts WHERE vector IS NOT NULL";
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)) : default;
+    }
+
+    // The passages written after a given row, and those of a few tickets: what an incremental update did to a full index.
+    internal static (int Ticket, string Hash, bool Ready)[] Passages(long after, int[] tickets)
+    {
+        if (Find() is not { } path) return [];
+        using var connection = Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT t.ticket_id,p.hash,p.vector IS NOT NULL FROM history_bge_parts p JOIN history_bge_tickets t ON t.run=p.run AND t.ticket_key=p.ticket_key WHERE "
+            + (tickets.Length == 0 ? "p.rowid>$after" : $"t.ticket_id IN ({string.Join(',', tickets.Select(id => $"'{id}'"))})");
+        command.Parameters.AddWithValue("$after", after);
+        using var reader = command.ExecuteReader();
+        var parts = new List<(int, string, bool)>();
+        while (reader.Read())
+            if (int.TryParse(reader.GetString(0), out var ticket)) parts.Add((ticket, reader.GetString(1), reader.GetBoolean(2)));
+        return [.. parts];
     }
 
     // The tickets whose whole form this cache holds: all that the application can know without GLPI.
