@@ -60,11 +60,11 @@ jobs:
           sparse-checkout: src/GlpiPilot/GlpiPilot.csproj
           sparse-checkout-cone-mode: false
 
-      # Depuis la 5.8, build.ps1 exige le noyau KBZA, dont la redistribution publique n'est pas accordée
+      # Depuis la 5.8, build.ps1 exige le noyau KBZA, dont les sources privées ne sont pas dans ce dépôt
       # (docs/RELEASE-5.8-PUBLICATION-AUDIT.md) : les packs sont construits et qualifiés dans le dépôt privé de
       # qualification, et cette CI publique exécute tous les contrôles sans construire ni joindre de pack. Sans pack
       # joint, publish-verified-release.yml refuse de publier depuis ce run. Le raccordement public décrit dans l'audit
-      # remplacera cette porte quand un composant redistribuable existera.
+      # remplacera cette porte quand cette CI aura accès au composant.
       - id: packs
         name: Packs publics possibles pour cette version ?
         run: |
@@ -79,7 +79,7 @@ jobs:
           if [[ "$public" == false ]]; then
             {
               echo "## Packs $version : qualification privée"
-              echo "Les packs embarquent le noyau KBZA, dont la redistribution publique n’est pas accordée."
+              echo "Les packs embarquent le noyau KBZA, dont les sources privées ne sont pas dans ce dépôt."
               echo "Cette CI publique exécute les contrôles sans construire ni joindre de pack ; aucune publication n’est possible depuis ce run."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
