@@ -89,7 +89,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   const report = (stage, id, message = '') => {
     const model = id === 'sens' ? state.meaning : id === state.ranking.id ? state.ranking : state.models.find(item => item.id === id);
     state.install = { state: stage, modelId: id, received: stage === 'installed' ? model.downloadBytes : 0, total: model.downloadBytes, message };
-    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens' && id !== state.ranking.id) state.modelId = id; }
+    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id === state.ranking.id) model.removable = true; if (id !== 'sens' && id !== state.ranking.id) state.modelId = id; }
     void listeners.get('relais.agent.install.progress')(structuredClone(state.install));
   };
   const loaded = panel.load(); await settle();
@@ -173,14 +173,15 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {}, state: { session: {} } });
   await reopened.load(); await settle();
   const reopenedRank = reopened.cards.find(node => node.dataset.setting === 'assistant-ranking');
-  assert.equal(nodes(reopenedRank).find(node => node.tag === 'input' && node.type === 'checkbox').checked, true);
+  assert.ok(!nodes(reopenedRank).some(node => node.tag === 'input' && node.type === 'checkbox'), 'Conversation ranking has no switch: it is asked at every question.');
+  assert.ok(reopenedRank.textContent.includes('Le reclassement est demandé à chaque question.'));
   const removePartial = nodes(reopenedRank).find(node => node['aria-label'] === 'Retirer Reclasseur');
   assert.ok(removePartial, 'Interrupted ranker weights must remain removable after reopening settings.');
   await removePartial.action();
   assert.equal(state.ranking.removable, false);
   reopenedController.abort(); reopened.dispose();
-  preferences.namespace.savePreference('rerank', 'invalid');
-  assert.equal(preferences.namespace.readPreference('rerank'), 'off', 'An unknown saved preference must fail closed.');
+  preferences.namespace.savePreference('source', 'invalid');
+  assert.equal(preferences.namespace.readPreference('source'), 'auto', 'An unknown saved preference must fall back to the documented default.');
 
   const currentModels = [
     { id: 'qwen3.8-4b-distill', name: 'Qwen3.8-4B distillé', installed: false, recommended: true },
