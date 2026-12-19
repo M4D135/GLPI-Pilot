@@ -26,19 +26,29 @@ var cases = new (string Text,string Label)[] {
     ("Je ne comprends pas, peux-tu préciser ?", "clarify"), ("Bonjour merci", "clarify")
 };
 var weights = File.ReadAllBytes(Path.Combine(directory,"intent.bin")).Chunk(4).Select(b => BitConverter.ToSingle(b)).ToArray();
-double maxError = 0;
+double maxError = 0; int compared = 0; bool unsupported = false;
 foreach (var (text, label) in cases)
 {
     var result = await engine.ClassifyAsync(text, "cpu", default);
     if (result.Intent != label || result.Confidence is < 0.5 or > 1 || !result.Backend.StartsWith("CPU")) throw new Exception(text);
-    if (native is null) continue;
+    if (native is null || unsupported) continue;
     var vector = RelaisDecisionEngine.Features(text);
     var expected = RelaisDecisionEngine.CpuScores(weights,vector);
-    var scores = native.Infer(vector,default);
+    float[] scores;
+    // The CPU plugin is only a reference for this check: the application ships the NPU plugin alone. Some hosted runners refuse one of
+    // its instructions (0xC000001D). That single fault leaves the comparison undone, and says so; any other one still fails the check.
+    try { scores = native.Infer(vector,default); }
+    catch (IOException error) when (error.Message.Contains("0xC000001D",StringComparison.Ordinal))
+    {
+        unsupported = true;
+        Console.WriteLine($"::warning::Parité OpenVINO non vérifiée : le processeur de cette machine refuse une instruction du plugin CPU ({Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")}), {compared}/{cases.Length} requêtes comparées.");
+        continue;
+    }
+    compared++;
     maxError = Math.Max(maxError, expected.Zip(scores,(a,b) => Math.Abs(a-b)).Max());
     if (RelaisDecisionEngine.Labels[Array.IndexOf(scores,scores.Max())] != label || maxError > 0.04) throw new Exception("OpenVINO divergence: " + text);
 }
-Console.WriteLine($"Parité CPU terminée sur {cases.Length} requêtes. Vérification du runtime NPU livré.");
+Console.WriteLine($"Parité CPU terminée sur {compared}/{cases.Length} requêtes. Vérification du runtime NPU livré.");
 var auto = await engine.ClassifyAsync("La page suivante", "npu", default);
 if (auto.Intent != "next" || auto.Backend != engine.Status().Backend) throw new Exception("Incorrect NPU backend/fallback status.");
 if (auto.Backend.StartsWith("NPU") && !engine.Status().Devices.Any(d=>d.StartsWith("NPU"))) throw new Exception("False NPU claim.");
@@ -83,4 +93,4 @@ try
     if ((await missing.ClassifyAsync("Montre les suivants",default)).Intent.Length != 0) throw new Exception("Tampered model accepted.");
 }
 finally { Directory.Delete(tmp,true); }
-Console.WriteLine($"{cases.Length}/{cases.Length} held-out French requests classified. OpenVINO C parity: {(native is null ? "not requested" : "verified, max logit error "+maxError)}. NPU request: {auto.Backend}. Absence, corruption and cancellation verified.");
+Console.WriteLine($"{cases.Length}/{cases.Length} held-out French requests classified. OpenVINO C parity: {(native is null ? "not requested" : unsupported ? "NOT VERIFIED on this processor" : "verified, max logit error "+maxError)}. NPU request: {auto.Backend}. Absence, corruption and cancellation verified.");
