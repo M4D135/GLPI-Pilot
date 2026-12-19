@@ -129,8 +129,15 @@ internal static class HarnessJourney
             app.ScriptRelaisHarnessFixture(Launch);
             // What the decision model reads is said here, the same everywhere: only the Windows pack carries it.
             app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
-            static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
-            void Pass(string label) => Console.WriteLine("PASS OpenCode answer · " + label);
+            // The journey goes on after a miss, so that one run says everything that is wrong. It fails at its end.
+            var missed = new List<string>(); var told = 0;
+            void Ensure(bool condition, string label, string detail)
+            {
+                if (condition) return;
+                missed.Add(label);
+                Console.WriteLine("FAIL OpenCode answer · " + label + " · " + detail);
+            }
+            void Pass(string label) { if (missed.Count == told) Console.WriteLine("PASS OpenCode answer · " + label); told = missed.Count; }
             var chatModels = new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id };
             Ensure(RelaisModelCatalog.ChatIds.SequenceEqual(chatModels)
                 && chatModels.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id))),
@@ -204,11 +211,11 @@ internal static class HarnessJourney
             // not merely emit a progress label or send the question through the model again.
             reply = await Ask("Mon VPN coupe en télétravail, problème de connexion");
             Ensure(State(reply) == "fallback" && Component(reply).GetProperty("calls").GetInt32() == 0
-                && Steps(reply).Contains("Recherche GLPI · titre vpn") && read.Contains("42") && asked.Count == 0
+                && Steps(reply).Contains("Recherche GLPI · titre VPN, tous statuts") && read.Contains("42") && asked.Count == 0
                 && reply.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "42")
                 && ContainsText(reply, vpnSolution), "live evidence after a tool-free answer", Trace(reply));
             reply = await Ask("Impossible de démarrer le scanner");
-            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner")
+            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner, tous statuts")
                 && read.Count == 0 && Text(reply).Contains("sans trouver de solution vérifiable", StringComparison.Ordinal),
                 "no verified fix on the live portal", Trace(reply));
             reply = await Ask("Dans nos conversations, quel problème de connexion VPN avais-je décrit ?");
@@ -444,6 +451,7 @@ internal static class HarnessJourney
             Ensure(starts > 0 && pids.Length > 0 && pids.All(Ended) && Folders().Length == 0, "nothing is left", "processus " + string.Join(",", pids)
                 + " · encore actifs : " + string.Join(",", pids.Where(pid => !Ended(pid))) + " · dossiers restants : " + string.Join(",", Folders().Select(folder => Path.GetFileName(folder))));
             Pass("arrêt par la personne, état, fermeture sans processus ni dossier restant");
+            if (missed.Count > 0) throw new InvalidDataException("Parcours OpenCode : " + string.Join(" ; ", missed));
         }
         finally
         {
