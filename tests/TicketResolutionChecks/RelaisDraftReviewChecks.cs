@@ -135,6 +135,9 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Locked = Request("Mon compte est refusé à l'ouverture de session, que faire ?",
         ["Résolution dans l’historique · Suivi · Déverrouillage du compte Active Directory. La session s'ouvre de nouveau."],
         problems: ["Le compte est verrouillé."]);
+    private static readonly RelaisDraftRequest Plug = Request("L'imprimante du couloir apparaît hors ligne, que faire ?",
+        ["Résolution dans l’historique · Tâche · Remplacement de la fiche RJ45 du câble de l'imprimante, vérification de la source d'alimentation. Impression rétablie."],
+        problems: ["L'imprimante apparaît hors ligne sur tous les postes du bureau."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -595,6 +598,32 @@ internal static class RelaisDraftReviewChecks
         ("résultat dit comme celui d’un cas documenté", Outbox, true, false,
             "Recréez le profil de messagerie (A). Dans le cas documenté, l'envoi fonctionne de nouveau, confirmé par l'utilisateur (A).",
             null, ""),
+        // The bench really showed it after « Ça n'a toujours pas suffi »: the gesture of the ticket was told wrongly, and its result stood alone.
+        ("résultat seul une fois le geste écarté, seconde rédaction", Printer, true, true,
+            "Connectez l'imprimante au réseau en branchant le câble Ethernet sur le port correspondant. Dans le cas documenté (B), la remise en service s'est confirmée par un test d'impression réussi.",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("résultat seul, seconde rédaction", Cuts, true, true,
+            "La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur. (A)",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("le bon geste et son résultat, seconde rédaction", Printer, true, true,
+            "Rebranchez le câble de l'imprimante sur la prise murale (B). Dans le cas documenté, le test d'impression a réussi.",
+            null, ""),
+        ("vérification documentée, seconde rédaction", Voice, true, true,
+            "Vérifiez que l'accès au micro est activé dans les paramètres de confidentialité (A). Dans le cas documenté, tout fonctionne normalement en réunion.",
+            null, ""),
+        // Nobody but the model reads the title of an extract.
+        ("renvoi au titre d’un extrait", Cuts, true, false,
+            "Veuillez vérifier le titre « Coupures VPN pendant les visioconférences » en vous appuyant sur l'extrait (A).\nDans le cas documenté, la résolution est de mettre à jour le pilote de la carte réseau, ce qui rétablit la connexion VPN de façon stable (A).",
+            "Dans le cas documenté, la résolution est de mettre à jour le pilote de la carte réseau, ce qui rétablit la connexion VPN de façon stable (A).", ""),
+        ("fiche et source qui sont des pièces", Plug, true, false,
+            "Remplacez la fiche RJ45 du câble de l'imprimante (A). Vérifiez la source d'alimentation (A).",
+            null, ""),
+        ("lieu que rien ne nomme, dans une limite", Closed, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour Navia en mode « service indisponible » sur le système de gestion des utilisateurs. Quel message exact s'affiche maintenant ?",
+            "Aucune solution vérifiée n'a été trouvée pour Navia en mode « service indisponible ». Quel message exact s'affiche maintenant ?", ""),
+        ("lieu nommé par un ticket, dans une limite", Closed, true, false,
+            "Aucune solution vérifiée n'a été trouvée pour Navia dans le service logistique. Quel message exact s'affiche maintenant ?",
+            null, ""),
     ];
 
     internal static Task Run()
@@ -657,6 +686,8 @@ internal static class RelaisDraftReviewChecks
         var lacking = RelaisDraftReview.Review(Looked, Vpn, strict: true);
         Require(lacking.Text.Length == 0 && lacking.Spare == RelaisDraftReview.Review(Looked, Vpn, strict: true, last: true).Text,
             "le texte correct mais sans geste reste disponible si la seconde rédaction échoue");
+        Require(RelaisDraftReview.Review("La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur. (A)", Cuts, strict: true) is { Issue: RelaisHarnessStop.UntoldGesture, Spare: "" },
+            "un résultat sans son geste n’est pas gardé pour remplacer la seconde rédaction");
         Require(Cases.Where(c => c.Issue != RelaisHarnessStop.UntoldGesture).All(c => RelaisDraftReview.Review(c.Draft, c.Given, c.Strict, c.Last).Spare.Length == 0),
             "un texte refusé pour une autre raison n’est jamais gardé");
         Require(RelaisDraftReview.ToldPositions(Causes, Vpn).SetEquals([1]), "une cause citée sans son geste n’a rien proposé");
@@ -675,6 +706,8 @@ internal static class RelaisDraftReviewChecks
             RelaisHarnessText.Unverified("Attendez 45 minutes.", "Attendre 20 minutes.").Count == 1, "un étage n’est pas une valeur technique");
         Require(RelaisHarnessText.Correction(RelaisHarnessStop.UntoldGesture, Outbox).Contains("l’extrait (A), qui décrit ce problème", StringComparison.Ordinal)
             && RelaisHarnessText.Correction(RelaisHarnessStop.UntoldGesture, Vpn).Contains("l’extrait qui correspond au symptôme", StringComparison.Ordinal), "la remarque nomme l’extrait du même incident");
+        Require(RelaisHarnessText.Correction(RelaisHarnessStop.MissingEvidence, Vpn).Contains("avec les mots de cet extrait", StringComparison.Ordinal),
+            "la remarque demande les mots de l’extrait, pas un geste voisin");
         // After « ça n'a pas suffi », the same gesture told in other words is no other solution. One more step or another object is.
         const string printing = "L'imprimante apparaît hors ligne", tunnel = "Le VPN se coupe toutes les dix minutes", blank = "L'application Lumen affiche une page blanche";
         foreach (var (asked, told, remedy, held) in new[]

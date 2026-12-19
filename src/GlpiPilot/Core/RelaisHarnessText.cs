@@ -212,13 +212,14 @@ internal static class RelaisHarnessText
         RelaisHarnessStop.Contact or RelaisHarnessStop.Markup => "aucun lien, aucune adresse, aucune coordonnée, aucune balise.",
         RelaisHarnessStop.MissingLimit => "commence par dire qu’aucune solution vérifiée n’a été trouvée pour ce problème, en nommant l’appareil ou l’application.",
         RelaisHarnessStop.MisplacedCause => "le geste d’un extrait est la réparation, pas la cause de la panne. Écris-le comme une action à faire, avec son repère.",
-        RelaisHarnessStop.UntoldGesture => "une cause ou une vérification ne suffit pas. Écris d’abord, dans l’ordre, chaque geste de réparation de l’extrait "
-            + (draft.Same.Count > 0 ? $"({(char)('A' + draft.Same.Min() - 1)}), qui décrit ce problème" : "qui correspond au symptôme") + ", avec son repère.",
+        RelaisHarnessStop.UntoldGesture => "une cause, une vérification ou un résultat ne suffisent pas. Écris d’abord, dans l’ordre, chaque geste de réparation de l’extrait "
+            + (draft.Same.Count > 0 ? $"({(char)('A' + draft.Same.Min() - 1)}), qui décrit ce problème" : "qui correspond au symptôme") + ", avec les mots de cet extrait et son repère.",
         RelaisHarnessStop.ExpectedQuestion when draft.Mode == RelaisDraftMode.Answer && draft.Matched => "n’interroge pas la personne sur un détail qu’elle a déjà donné. Écris le geste documenté.",
         RelaisHarnessStop.ExpectedQuestion => "ta question portait sur un détail déjà donné ou conseillait une manipulation. Demande autre chose.",
         RelaisHarnessStop.MissingEvidence when draft.Mode == RelaisDraftMode.Limits => "aucun conseil et aucune cause. Dis qu’aucune solution vérifiée n’a été trouvée, puis pose une question.",
         RelaisHarnessStop.MissingEvidence when !draft.Matched => "appuie chaque phrase sur un extrait, avec son repère. Si aucun ne décrit ce problème, dis-le et pose une seule question.",
-        RelaisHarnessStop.MissingEvidence => "écris le geste d’un extrait et termine la phrase par son repère. N’ajoute rien d’autre.",
+        // « Branchez le câble Ethernet sur le port » for « Rebranchement du câble sur la prise murale »: a detail of its own makes it another gesture.
+        RelaisHarnessStop.MissingEvidence => "écris le geste de réparation d’un extrait avec les mots de cet extrait, sans détail ajouté, et termine la phrase par son repère. N’ajoute rien d’autre.",
         _ => "la réponse doit tenir en quelques phrases."
     }) + " Écris directement la réponse destinée à la personne, sans parler de cette remarque.";
 

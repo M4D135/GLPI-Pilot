@@ -142,12 +142,14 @@ internal static partial class RelaisDraftReview
                 }
                 else unit.Dropped = true;
             }
-        // Beside the documented gesture, a sentence without a letter and without one word of the extracts only tells the question again.
+        // Beside the documented gesture, a sentence without a letter and without one word of the extracts only tells the question again. « Vérifiez
+        // le titre « Coupures VPN » de l'extrait (A) » sends the person to a text that only the model reads.
         if (acting.Count > 0 && given.Sources.Count > 0)
             for (var i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
-                if (unit.Dropped || unit.Acts || unit.Own.Count > 0 || unit.Limit || unit.Asks || unit.Announces || Origin.IsMatch(unit.Folded)
+                var sent = ToSource.IsMatch(unit.Folded);
+                if (unit.Dropped || unit.Acts || unit.Own.Count > 0 && !sent || unit.Limit || unit.Asks || unit.Announces || Origin.IsMatch(unit.Folded) && !sent
                     || i + 1 < units.Count && !units[i + 1].Dropped && Leaning.IsMatch(units[i + 1].Folded)) continue;
                 unit.Dropped = !Told(unit.Bare).Any(w => !given.Asked.Contains(w) && given.Sources.Values.Any(words => words.Contains(w)));
             }
@@ -166,6 +168,7 @@ internal static partial class RelaisDraftReview
         }
         else
         {
+            if (strict && Fruitless(kept, given)) return new("", RelaisHarnessStop.UntoldGesture, dropped);
             // « Recréez le profil. L'envoi fonctionne de nouveau (A). »: the letter that closes the paragraph is the one of its gesture.
             marked += Complete(kept, given);
             untold = strict && !last && draft.Matched && (Untold(kept, given) || Aside(kept, given));
@@ -424,6 +427,13 @@ internal static partial class RelaisDraftReview
         unit.Shortened = true;
     }
 
+    // « Dans le cas documenté, la remise en service est confirmée par un test (A). », once the sentence that told the gesture is gone: what a repair
+    // gave is no answer without the repair, not even at the last attempt.
+    private static bool Fruitless(List<Unit> kept, Given given) =>
+        kept.Any(u => u.Own.Any(p => given.Done.TryGetValue(p, out var done) && done.Any(g => !g.Refused)))
+        && kept.All(u => u.Announces || !(u.Acts && u.Held) && !u.Limit && !u.Asks && Result.IsMatch(u.Folded)
+            && !CauseWord.IsMatch(u.Folded) && !Check.IsMatch(u.Folded) && !Step.IsMatch(u.Folded));
+
     // « La recherche reste partielle car nous ne disposons pas des journaux »: what follows « partielle », or the reason of a limit, is what was
     // given with the question, or the sentence ends before it. The limit itself stays true.
     private static void Shorten(Unit unit, Given given)
@@ -434,9 +444,10 @@ internal static partial class RelaisDraftReview
         var end = state.Success ? state.Index + state.Length : -1;
         if (end < 0)
         {
-            var reason = search || Limit.IsMatch(unit.Folded) ? Reason.Match(unit.Text) : Match.Empty;
-            if (!reason.Success || Words(unit.Text[..reason.Index]).Count < 2) return;
-            end = reason.Index;
+            var limit = Limit.IsMatch(unit.Folded);
+            var reason = search || limit ? Reason.Match(unit.Text) : Match.Empty;
+            end = reason.Success ? reason.Index : limit ? Elsewhere(unit, given) : -1;
+            if (end < 0 || Words(unit.Text[..end]).Count < 2) return;
         }
         var why = Told(Reason.Replace(" " + unit.Text[end..], " "));
         if (why.Length == 0 || why.Count(given.Told.Contains) * 5 >= why.Length * 3) return;
@@ -446,6 +457,20 @@ internal static partial class RelaisDraftReview
         unit.Bare = Bold.Replace(unit.Text, "").Trim();
         unit.Folded = DashboardService.Normalize(unit.Bare);
         unit.Announces = false;
+    }
+
+    // « Aucune solution n'a été trouvée pour Navia sur le système de gestion des utilisateurs »: where nothing was found, a place that nobody named
+    // is left out, as long as what comes before it is still the limit of this question.
+    private static int Elsewhere(Unit unit, Given given)
+    {
+        if (given.Draft.Mode != RelaisDraftMode.Limits || unit.Text.TrimEnd('*', ' ', '»').EndsWith('?')) return -1;
+        foreach (Match place in Place.Matches(unit.Text))
+        {
+            var (head, tail) = (unit.Text[..place.Index], Told(unit.Text[place.Index..]));
+            if (tail.Length >= 2 && !tail.Any(w => given.Told.Contains(w) || Qualifying.Contains(w))
+                && Limit.IsMatch(DashboardService.Normalize(head)) && Told(head).Any(given.Told.Contains)) return place.Index;
+        }
+        return -1;
     }
 
     // « La cause est que le service doit être redémarré », « la cause identifiée est une modification des noms »: the repair told as what broke.
@@ -820,6 +845,10 @@ internal static partial class RelaisDraftReview
     private static readonly Regex Which = new(@"^(?:(?:et|mais|enfin|sinon) )?(?:(?:sur|avec|depuis|pour|dans|de|a) )?quel(?:le)?s? ", Options);
     private static readonly Regex Supposed = new(@"\b(?:apres|une fois|lorsqu\w*|quand|si|avez vous|a t on|avait|aviez)\b", Options);
     private static readonly Regex Reason = new(@"[\s,;:–—-]+(?:car\b|parce\s+qu(?:e\b|['’])|puisqu(?:e\b|['’])|faute\s+d(?:e\b|['’])|sans\s+acc[èe]s\b|en\s+raison\b)", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Place = new(@"\s+(?:sur|dans|avec|via|chez|au\s+sein)\b", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex ToSource = new(@"^(?:(?:d abord|ensuite|puis|enfin|il faut|vous devez|vous pouvez|veuillez|merci de) )*"
+        + @"(?:verifi|control|examin|consult|relis|relir|lis|lir|regard|voir|voyez|report|refer)\w* (?:vous )?(?:(?:a|au|aux|dans|sur) )?(?:(?:le|la|l|les|ce|cet|cette|ces) )?"
+        + @"(?:titres?|extraits?|fiches?|tickets?|historiques?|sources?)\b", Options);
     private static readonly Regex Check = new(@"\b(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm)(?:er|ez)\b", Options);
     private static readonly Regex Already = new(@"\b(?:vous avez|avez vous|a t on)(?: deja| bien| aussi)* (?:verifie|controle)\b", Options);
     // « Que se passe-t-il lorsque vous essayez la connexion ? » advises nothing, « essayez la connexion » does.
