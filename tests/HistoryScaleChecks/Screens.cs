@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 using Microsoft.Playwright;
 
@@ -38,16 +39,17 @@ internal static class Screens
         return $"au caractère {at} : application « {Around(told, at)} », écran « {Around(seen, at)} »";
     }
 
-    // The button of the page while the model writes, or in the search when it has not begun within a minute.
+    // The button of the page as soon as the model works, or in the search when it has not begun within a minute.
     internal static async Task CancelAsync(Session session, Window window, string question, TimeSpan ceiling, Report report)
     {
-        var turn = await window.AskAsync(question, false, ceiling, (seconds, step) => seconds > 60 || step.Contains("rédig", StringComparison.OrdinalIgnoreCase));
+        var turn = await window.AskAsync(question, false, ceiling, (seconds, step) => seconds > 60 || step.Contains(RelaisHarness.Thinking, StringComparison.Ordinal));
         var watch = Stopwatch.StartNew();
         await session.Call("relais.agent.status", new { });
         var free = watch.Elapsed.TotalSeconds;
         var clicked = turn.Steps.LastOrDefault(step => step.Text == Window.Stopping)?.Seconds ?? -1;
         report.Line("ARRET_ECRAN", new { etapes = turn.Steps, ecran = Cut(turn.Screen.Whole), libreApresSecondes = Math.Round(free, 1) });
-        report.Check("Fenêtre · bouton Arrêter : l'écran confirme l'arrêt", clicked >= 0 && turn.Screen.Whole.Contains("Réponse arrêtée", StringComparison.Ordinal), $"{turn.Steps.Last().Seconds - clicked:F1} s après le clic");
+        report.Check("Fenêtre · bouton Arrêter : l'écran confirme l'arrêt", clicked >= 0 && turn.Screen.Whole.Contains("Réponse arrêtée", StringComparison.Ordinal),
+            clicked >= 0 ? $"{turn.Steps.Last().Seconds - clicked:F1} s après le clic" : "le banc n'a pas cliqué : réponse terminée avant");
         report.Check("Fenêtre · bouton Arrêter : l'application répond de nouveau sans attendre la fin de la rédaction", free < 20, $"{free:F1} s");
     }
 

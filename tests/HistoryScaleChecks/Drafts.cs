@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GlpiPilot.Core;
@@ -35,7 +36,10 @@ internal static class Drafts
         var model = RelaisModelCatalog.Language(RelaisModelCatalog.SelectedId(pack));
         var weights = RelaisModelCatalog.WeightsPath(pack, model) ?? throw new FileNotFoundException(model.FileName);
         var component = await RelaisHarnessComponent.VerifiedAsync(default);
-        using var generation = RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced");
+        // « produit »: what the application uses. « 0.3/0.9/0 »: another temperature, top-p and presence penalty, the rest as it is published.
+        using var generation = options.Profile == "produit" ? RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced")
+            : RelaisGenerationSettings.Measure(Sampled(options.Profile, model), "balanced");
+        var sampling = RelaisGenerationSettings.Capture(model);
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
         var drafts = new List<(string Issue, string Text)>(); var engine = new List<RelaisHarnessEngineMeasure>();
         RelaisHarness.DraftChecked = (issue, _, text) => { lock (drafts) drafts.Add((issue, text)); };
@@ -44,7 +48,7 @@ internal static class Drafts
 
         var clock = Stopwatch.StartNew();
         await harness.WarmAsync([], default);
-        report.Line("PREPARATION", new { modele = model.Id, opencode = RelaisHarnessComponent.Version, secondes = Math.Round(clock.Elapsed.TotalSeconds, 1), jetonsLus = Tokens(RelaisHarnessEnginePhase.Prompt) });
+        report.Line("PREPARATION", new { modele = model.Id, profil = options.Profile, reglages = sampling?.Identity, opencode = RelaisHarnessComponent.Version, secondes = Math.Round(clock.Elapsed.TotalSeconds, 1), jetonsLus = Tokens(RelaisHarnessEnginePhase.Prompt) });
 
         clock.Restart();
         var rows = new List<Row>(); int left = 0;
@@ -79,6 +83,12 @@ internal static class Drafts
         report.Check("Rédaction : le geste attendu est dit, ou la limite et une question", rows.All(row => !row.Montree || row.Attendu), string.Join(", ", rows.Where(row => row.Montree && !row.Attendu).Select(row => $"{row.Cle} (tirage {row.Tirage})")));
 
         int Tokens(RelaisHarnessEnginePhase phase) { lock (engine) return engine.Where(item => item.Phase == phase).Sum(item => item.Tokens); }
+    }
+
+    private static RelaisSamplingProfile Sampled(string profile, RelaisModelFile model)
+    {
+        var values = profile.Split('/').Select(value => double.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+        return RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create("off")) with { Temperature = values[0], TopP = values[1], PresencePenalty = values[2] };
     }
 
     private sealed record Attempt(string Refus, string Texte);

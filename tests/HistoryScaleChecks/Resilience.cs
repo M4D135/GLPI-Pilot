@@ -439,36 +439,11 @@ internal static class Resilience
 
         // The chat over the kept tickets, as the page asks it: a known breakdown, « ça n'a pas suffi » with the exchange that the page sends
         // back, then a breakdown that no ticket mentions. The visible text and its numbered sources are judged like those of the live chat.
-        var drafts = new List<object>();
-        RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { refus = issue, consigne = prompt, texte = text }); };
         async Task<(Verdicts.Reply Reply, string[] Cited, JsonElement Thread)> AskAsync(string key, string asked, string previous, JsonElement thread)
         {
-            lock (drafts) drafts.Clear();
-            var quiet = trace.Mark();
-            watch.Restart();
-            JsonElement answer = default; var failure = "";
-            using (var ceiling = new CancellationTokenSource(TimeSpan.FromMinutes(options.AskMinutes)))
-            {
-                try
-                {
-                    answer = await second.Call("library.relais.ask", new { installation, question = asked, previous, thread = thread.ValueKind == JsonValueKind.Object ? thread : (JsonElement?)null,
-                        requestId = key, conversationId = "hors-ligne", historyConversationId = "hors-ligne", reasoning = "balanced" }, ceiling.Token);
-                }
-                catch (OperationCanceledException) { failure = $"plafond du banc atteint ({options.AskMinutes} min)"; }
-                catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
-            }
-            var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
-            var message = Stages.Text(answer, "message"); var issue = Stages.Text(answer, "draftIssue");
-            var reply = new Verdicts.Reply(Stages.Flag(answer, "modelDraft") && issue.Length == 0 && message.Length > 0, message, Verdicts.Shown(answer),
-                answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure, Stages.Text(answer, "mark"));
-            string[] cited = [.. Regex.Matches(message, @"\[(\d{1,2})\]").Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct()
-                .Where(number => number >= 1 && number <= reply.Sources.Length).Select(number => reply.Sources[number - 1].Ticket)];
-            object[] written; lock (drafts) written = [.. drafts];
-            report.Save($"chat-{key}.json", new { question = asked, brouillons = written, reponse = answer.ValueKind == JsonValueKind.Undefined ? (object?)null : answer, erreur = failure });
-            report.Line("CHAT_HORS_LIGNE", new { cas = key, secondes = seconds, question = asked, mode = Stages.Text(answer, "mode"), redigeParOpenCode = reply.Written, motifRejet = issue, erreur = failure,
-                message = message.Length <= 900 ? message : message[..900] + "…", cites = cited, brouillons = written.Length, memoire = Report.Memory() });
-            report.Check($"Hors ligne · {key} : aucune requête vers GLPI", trace.Since(quiet, "coupure").Length == 0, $"{trace.Since(quiet, "coupure").Length} requête tentée");
-            return (reply, cited, Stages.Part(answer, "thread"));
+            var told = await AskOfflineAsync(second, trace, options, report, key, "hors-ligne", asked, previous, thread);
+            report.Check($"Hors ligne · {key} : aucune requête vers GLPI", told.Requests == 0, $"{told.Requests} requête tentée");
+            return (told.Reply, told.Cited, told.Thread);
         }
 
         var witness = Corpus.Witnesses.First(item => item.Key == "impression-tache-ancienne");
@@ -489,7 +464,77 @@ internal static class Resilience
         var silent = await AskAsync("hors-ligne-sans-preuve", nothing.Question, "", default);
         var honest = Verdicts.Read(nothing, total, silent.Reply);
         report.Check("Hors ligne : une panne absente des fiches reçoit une limite, sans conseil inventé", honest.Verdict == Verdicts.Compliant, $"{honest.Verdict} ; {honest.Detail}");
-        RelaisHarness.DraftChecked = null;
         Environment.SetEnvironmentVariable(Stages.Pace, null);
+    }
+
+    /// <summary>The index that this session holds, with GLPI out of reach: the questions of the page are answered from the kept tickets alone,
+    /// and judged like those of the live chat. The requests that the background collection still tries are counted, not refused.</summary>
+    internal static async Task OfflineAsync(Session session, Options options, Report report)
+    {
+        string[] keys = ["impression-tache-ancienne", "courant-application", "courant-application-relance", "courant-imprimante", "courant-imprimante-relance",
+            "courant-imprimante-seconde-relance", "courant-imprimante-troisieme-relance", "aucune-preuve"];
+        var trace = new Trace(session.Portal);
+        // Without GLPI, a limit is right as soon as these tickets document nothing else.
+        var forms = options.RequireComplete ? null : Database.Forms();
+        if (forms is not null) report.Line("FICHES_LOCALES", new { completes = forms.Count });
+        session.Portal.Offline = true;
+        try
+        {
+            var before = new List<Verdicts.Reply>(); var asked = new List<string>(); var conversation = ""; JsonElement thread = default;
+            foreach (var witness in keys.Select(key => Corpus.Witnesses.Concat(Corpus.Ordinary).First(item => item.Key == key)))
+            {
+                var follow = witness.Key.EndsWith("-relance", StringComparison.Ordinal);
+                if (!follow) { before.Clear(); asked.Clear(); (conversation, thread) = ("hors-ligne-" + witness.Key, default); }
+                // What the page sends with a question: the last two that were answered, and the exchange of the last answer.
+                var told = await AskOfflineAsync(session, trace, options, report, "hors-ligne-" + witness.Key, conversation, witness.Question, string.Join('\n', asked.TakeLast(2)), thread);
+                var judged = Verdicts.Read(witness, options.Total, told.Reply, [.. before]);
+                var excused = judged.Verdict != Verdicts.Compliant && forms is not null && Verdicts.Beyond(witness, options.Total, told.Reply, before, forms);
+                before.Add(told.Reply);
+                if (told.Reply.Written)
+                {
+                    asked.Add(witness.Question);
+                    if (told.Thread.ValueKind == JsonValueKind.Object) thread = told.Thread;
+                }
+                var check = $"Hors ligne · {witness.Key} : {witness.Verdict}";
+                var detail = $"{judged.Verdict} ; {judged.Detail} ; cités {string.Join(",", told.Cited)}";
+                if (excused) report.Skip(check, detail + " ; aucune fiche locale ne documente une autre réponse");
+                else report.Check(check, judged.Verdict == Verdicts.Compliant, detail);
+            }
+        }
+        finally { session.Portal.Offline = false; }
+    }
+
+    private static async Task<(Verdicts.Reply Reply, string[] Cited, JsonElement Thread, int Requests)> AskOfflineAsync(Session session, Trace trace, Options options, Report report,
+        string key, string conversation, string asked, string previous, JsonElement thread)
+    {
+        var installation = ObjectIdentity.Installation(Portal.List);
+        var drafts = new List<object>();
+        RelaisHarness.DraftChecked = (issue, prompt, text) => { lock (drafts) drafts.Add(new { refus = issue, consigne = prompt, texte = text }); };
+        var quiet = trace.Mark();
+        var watch = Stopwatch.StartNew();
+        JsonElement answer = default; var failure = "";
+        using (var ceiling = new CancellationTokenSource(TimeSpan.FromMinutes(options.AskMinutes)))
+        {
+            try
+            {
+                answer = await session.Call("library.relais.ask", new { installation, question = asked, previous, thread = thread.ValueKind == JsonValueKind.Object ? thread : (JsonElement?)null,
+                    requestId = key, conversationId = conversation, historyConversationId = conversation, reasoning = "balanced" }, ceiling.Token);
+            }
+            catch (OperationCanceledException) { failure = $"plafond du banc atteint ({options.AskMinutes} min)"; }
+            catch (Exception error) { failure = error.GetType().Name + " : " + error.Message; }
+        }
+        RelaisHarness.DraftChecked = null;
+        var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
+        var requests = trace.Since(quiet, "coupure").Length;
+        var message = Stages.Text(answer, "message"); var issue = Stages.Text(answer, "draftIssue");
+        var reply = new Verdicts.Reply(Stages.Flag(answer, "modelDraft") && issue.Length == 0 && message.Length > 0, message, Verdicts.Shown(answer),
+            answer.ValueKind == JsonValueKind.Undefined ? "" : JsonSerializer.Serialize(answer, Report.Pretty), failure, Stages.Text(answer, "mark"));
+        string[] cited = [.. Regex.Matches(message, @"\[(\d{1,2})\]").Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct()
+            .Where(number => number >= 1 && number <= reply.Sources.Length).Select(number => reply.Sources[number - 1].Ticket)];
+        object[] written; lock (drafts) written = [.. drafts];
+        report.Save($"chat-{key}.json", new { question = asked, brouillons = written, reponse = answer.ValueKind == JsonValueKind.Undefined ? (object?)null : answer, erreur = failure });
+        report.Line("CHAT_HORS_LIGNE", new { cas = key, secondes = seconds, question = asked, mode = Stages.Text(answer, "mode"), redigeParOpenCode = reply.Written, motifRejet = issue, erreur = failure,
+            message = message.Length <= 900 ? message : message[..900] + "…", cites = cited, brouillons = written.Length, requetesTentees = requests, memoire = Report.Memory() });
+        return (reply, cited, Stages.Part(answer, "thread"), requests);
     }
 }

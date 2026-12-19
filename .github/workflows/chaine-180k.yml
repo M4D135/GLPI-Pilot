@@ -72,7 +72,8 @@ jobs:
           "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "GLPI_PILOT_TEST_ROOT=$(Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-K')" >> $env:GITHUB_ENV
           "PLAN_TOTAL=$($plan.total)" >> $env:GITHUB_ENV
-          "PLAN_STAGES=$($plan.stages)" >> $env:GITHUB_ENV
+          $etapes = '${{ matrix.groupe.etapes }}'
+          "PLAN_STAGES=$(if ($etapes) { $etapes } else { $plan.stages })" >> $env:GITHUB_ENV
           "PLAN_SYNC=$($plan.syncMinutes)" >> $env:GITHUB_ENV
           "PLAN_REAL=$($plan.realPaceMinutes)" >> $env:GITHUB_ENV
           "PLAN_DELAY=$($plan.delayMs)" >> $env:GITHUB_ENV

@@ -17,7 +17,8 @@ par OpenCode et le modèle local du pack public.
   C'est alors ce texte affiché que l'arbitre juge. `--cancel-first` arrête une première réponse avec le bouton de la page,
   `--save-between` enregistre un réglage au milieu d'une conversation, `--collect-on-opening` laisse la collecte d'ouverture se lancer.
 - `Resilience.cs` : étapes `resilience` (arrêt brutal, reprise, total variable, ticket restauré, page en panne, coupure du réseau,
-  mise à jour des seuls changements) et `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI).
+  mise à jour des seuls changements), `incremental` (les mêmes idées avec de vrais vecteurs, puis le chat sans GLPI) et `horsligne`
+  (demandes courantes et relances posées sans GLPI, sur l'index de la session en cours, jusqu'à celui des 180 000 tickets).
   Les contrôles lisent les requêtes reçues par le faux GLPI et les lignes du cache.
 - `Lots.cs` : étapes `lot`, `fusion`, `contenus` et `balayage`. Un lot est l'application complète sur 5 000 tickets du même corpus,
   exportée par son propre pack privé. `fusion` assemble les packs ligne à ligne et vérifie les 180 000 identifiants, un par un.
@@ -26,14 +27,15 @@ par OpenCode et le modèle local du pack public.
   les 180 000 titres sont inventoriés, mais les vecteurs sont aléatoires. Elle ne mesure que la durée d'une recherche à l'échelle.
 - `Drafts.cs` : étape `redaction`. Les extraits fictifs de `redaction.json` sont rédigés plusieurs fois par le vrai OpenCode et le vrai
   modèle du pack. Elle sert à comparer deux versions des consignes sur assez de tirages (acceptés du premier coup, refus, geste dit,
-  jetons lus). Elle ne cherche rien : les questions posées à toute la chaîne restent la référence.
+  jetons lus), ou deux réglages du modèle : `--profile 0.3/0.9/0` donne une température, un top-p et une pénalité de présence.
+  Elle ne cherche rien : les questions posées à toute la chaîne restent la référence.
 - `Exchanges.cs` : étape `memoire`. Les échanges d'une même conversation sont conservés par le vrai moteur KBZA du pack, sans modèle ni
   portail, jusqu'à la limite de son journal, pour lire le temps de chaque relecture à mesure que la conversation s'allonge.
   `.github/workflows/chaine-180k-memoire.yml` la lance, puis compare la suite `--kbza-only` de `RuntimeSessionChecks` à celle de `main`.
 - `Proximity.cs` : étape `proximite`. Le reclasseur et BGE lisent quelques fiches de chaque famille devant les demandes courantes, puis
   devant les mêmes pannes dites avec d'autres mots. Elle mesure quelles familles passent le score au-dessus duquel une relance garde une
   fiche qui ne reprend pas les mots de la question.
-- `plan.json` : paramètres de l'exécution lancée par `.github/workflows/chaine-180k.yml`.
+- `plan.json` : paramètres de l'exécution lancée par `.github/workflows/chaine-180k.yml`. Un groupe peut avoir ses propres `etapes`.
 - `lots.json` : lots, reprise et questions de l'exécution lancée par `.github/workflows/chaine-180k-lots.yml`.
 - `preparer-pile.ps1` : reçoit, vérifie et pose la pile du pack public à côté de l'hôte de test.
   `preparer-runner.ps1` et `relever-journaux.ps1` isolent le profil de test, puis relèvent les journaux et retirent les poids.

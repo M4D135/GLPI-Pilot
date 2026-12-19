@@ -48,7 +48,7 @@ try
         }
     if (options.Stages.Contains("corpus")) Lots.Rows(report);
     if (options.Stages.Contains("fusion")) Lots.Merge(options, report);
-    if (options.Stages.Overlaps(["sync", "balayage", "search", "chat"]))
+    if (options.Stages.Overlaps(["sync", "balayage", "search", "chat", "horsligne"]))
     {
         var portal = new Portal(options.Total, options.Log, options.First, options.Last);
         await using var session = await Session.OpenAsync(portal, options, report);
@@ -65,6 +65,7 @@ try
         if (options.Stages.Contains("balayage")) await Lots.ScanAsync(session, options, report);
         if (options.Stages.Contains("search")) await Stages.SearchAsync(session, options, report);
         if (options.Stages.Contains("chat")) await Stages.ChatAsync(session, options, report);
+        if (options.Stages.Contains("horsligne")) await Resilience.OfflineAsync(session, options, report);
         report.Line("PORTAIL", session.Portal.Counters());
         report.Line("MEMOIRE", Report.Memory());
     }
@@ -107,6 +108,8 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
     internal int Repeat { get; init; } = 1;
     internal int Part { get; init; } = 1;
     internal int Parts { get; init; } = 1;
+    // The sampling of the writing step: the one of the product, or another one to compare with it.
+    internal string Profile { get; init; } = "produit";
 
     internal static Options Parse(string[] args)
     {
@@ -129,6 +132,7 @@ internal sealed record Options(int Total, HashSet<string> Stages, double SyncMin
             First = int.Parse(Value("--first", "1")), Last = int.Parse(Value("--last", total.ToString())), FromPack = args.Contains("--from-pack"), EarlierMinutes = Number(Value("--earlier-minutes", "0")),
             Window = args.Contains("--window"), Cancel = args.Contains("--cancel-first"), Saving = args.Contains("--save-between"), Opening = args.Contains("--collect-on-opening"),
             DraftFacts = Value("--drafts", Path.Combine("tests", "HistoryScaleChecks", "redaction.json")), Repeat = int.Parse(Value("--repeat", "4")), Part = int.Parse(Value("--part", "1")), Parts = int.Parse(Value("--parts", "1")),
+            Profile = Value("--profile", "produit"),
             PackOut = Value("--pack-out", "") is { Length: > 0 } pack ? Path.GetFullPath(pack) : "", LotsIn = Value("--lots", "") is { Length: > 0 } lots ? Path.GetFullPath(lots) : ""
         };
     }
@@ -595,6 +599,20 @@ internal static class Database
         command.CommandText = "SELECT run, scope FROM history_pass ORDER BY rowid DESC LIMIT 1";
         using var reader = command.ExecuteReader();
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : null;
+    }
+
+    // The tickets whose whole form this cache holds: all that the application can know without GLPI.
+    internal static HashSet<int> Forms()
+    {
+        var forms = new HashSet<int>();
+        if (Find() is not { } path) return forms;
+        using var connection = Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT json_extract(document_json,'$.seed.ticket.id') FROM ticket_library_tickets WHERE detail_complete=1 AND details_current=1 AND json_valid(document_json)";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            if (!reader.IsDBNull(0) && int.TryParse(Convert.ToString(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture), out var id)) forms.Add(id);
+        return forms;
     }
 
     // How many of these tickets can be found by meaning: at least one of their passages has its vector.

@@ -63,19 +63,21 @@ internal static class Proximity
             Pair[] right = [.. asked.Where(pair => pair.Ticket == pair.Family)], wrong = [.. asked.Where(pair => pair.Ticket != pair.Family)];
             report.Line("SEUIL_RELANCE", new
             {
-                autresMots = other, seuil = RelaisThresholds.DescribedScore, memePanne = $"{right.Count(Kept)}/{right.Length}", autrePanne = $"{wrong.Count(Kept)}/{wrong.Length}",
+                autresMots = other, seuil = RelaisThresholds.MeantScore, memePanne = $"{right.Count(Kept)}/{right.Length}", autrePanne = $"{wrong.Count(Kept)}/{wrong.Length}",
                 autresFamilles = wrong.Where(Kept).GroupBy(pair => pair.Family + " ← " + pair.Ticket).ToDictionary(group => group.Key, group => group.Count()),
                 // Where the limit would have to be for no other breakdown to pass, and for none of the same one to be lost.
                 plusHautAutrePanne = wrong.Max(pair => pair.Score), plusBasMemePanne = right.Min(pair => pair.Score)
             });
         }
         report.Save("proximite.json", rows);
+        var passed = rows.Where(pair => !pair.Other && pair.Ticket != pair.Family && Kept(pair)).Select(pair => pair.Family + " ← #" + pair.Id + " " + pair.Ticket).ToArray();
+        report.Check("Proximité : avec les mots des tickets, aucune autre panne ne passe pour la même", passed.Length == 0, string.Join(", ", passed.Take(6)));
         report.Check("Proximité : chaque question lue avec chaque famille", rows.Count == questions.Length * tickets.Length && rows.All(pair => double.IsFinite(pair.Score)),
             $"{rows.Count} paires, {tickets.Length} fiches de {known.Count} familles, vecteurs en {embedding:F1} s, scores en {clock.Elapsed.TotalSeconds - embedding:F1} s");
         await RelaisLocalModel.UnloadAsync();
     }
 
-    private static bool Kept(Pair pair) => pair.Score >= RelaisThresholds.DescribedScore;
+    private static bool Kept(Pair pair) => pair.Score >= RelaisThresholds.MeantScore;
 
     private sealed record Pair(string Question, string Family, bool Other, string Ticket, int Id, double Score, double Close);
 }

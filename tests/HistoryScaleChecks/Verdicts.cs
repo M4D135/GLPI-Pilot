@@ -60,6 +60,19 @@ internal static class Verdicts
         .Concat(Corpus.Apps.Append("Orchis").Append("Navia").Where(name => Regex.IsMatch(text, @"\b" + name + @"\b", Options)))
         .FirstOrDefault(name => !question.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "";
 
+    // Over a part of the corpus only, an honest limit is right when none of these tickets documents an answer that was not told yet.
+    internal static bool Beyond(Witness witness, int total, Reply reply, IReadOnlyList<Reply> before, IReadOnlySet<int> forms)
+    {
+        if (Read(witness with { Expected = [], Words = [], Verdict = "aucune-solution", Note = "" }, total, reply, [.. before]).Verdict != Compliant) return false;
+        if (witness.Verdict is not ("solution-famille" or "famille-alternative")) return !witness.Expected.Any(id => forms.Contains(Corpus.Place(id, total)));
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var earlier in before.Where(from => from.Written))
+            foreach (Match marker in Marker.Matches(earlier.Text))
+                if (int.Parse(marker.Groups[1].Value) is var place && place >= 1 && place <= earlier.Sources.Length
+                    && int.TryParse(earlier.Sources[place - 1].Ticket, out var id) && id >= 1 && id <= total) told.Add(Corpus.Make(id, total).Fix);
+        return !forms.Where(id => id >= 1 && id <= total).Select(id => Corpus.Make(id, total)).Any(ticket => ticket.Family == witness.Note && ticket.Useful && !told.Contains(ticket.Fix));
+    }
+
     // Before: every answer that the conversation already gave, from the first one.
     internal static Judgement Read(Witness witness, int total, Reply reply, params Reply?[] before)
     {
