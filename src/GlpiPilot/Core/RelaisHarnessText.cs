@@ -341,11 +341,22 @@ internal static class RelaisHarnessText
         return (numbered.ToString().Trim(), cited);
     }
 
-    /// <summary>The other values it names that nothing it was given holds: they are pointed out to the person.</summary>
+    /// <summary>The other values it names that nothing it was given holds: they are pointed out to the person. « Pendant 2 minutes » is what
+    /// « pendant deux minutes » says.</summary>
     internal static List<string> Unverified(string text, string known)
     {
         var left = text.ToCharArray();
         foreach (var mention in References(text)) Array.Fill(left, ' ', mention.BracketAt < 0 ? mention.At : mention.BracketAt, mention.BracketAt < 0 ? mention.Length : mention.BracketLength);
-        return RelaisAnswerText.Unverified(new string(left), known);
+        var figures = Lettered.Replace(known, number => Figures[number.Value.ToLowerInvariant()]);
+        return RelaisAnswerText.Unverified(new string(left), figures == known ? known : known + "\n" + figures);
     }
+
+    /// <summary>The numbers that a ticket writes in letters.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Figures = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["deux"] = "2", ["trois"] = "3", ["quatre"] = "4", ["cinq"] = "5", ["six"] = "6", ["sept"] = "7", ["huit"] = "8", ["neuf"] = "9", ["dix"] = "10", ["douze"] = "12",
+        ["quinze"] = "15", ["vingt"] = "20", ["trente"] = "30", ["quarante"] = "40", ["cinquante"] = "50", ["soixante"] = "60", ["cent"] = "100"
+    };
+    private static readonly Regex Lettered = new(@"\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|quinze|vingt|trente|quarante|cinquante|soixante|cent)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 }

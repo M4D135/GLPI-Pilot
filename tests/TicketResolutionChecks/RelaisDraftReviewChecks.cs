@@ -142,6 +142,23 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Plug = Request("L'imprimante du couloir apparaît hors ligne, que faire ?",
         ["Résolution dans l’historique · Tâche · Remplacement de la fiche RJ45 du câble de l'imprimante, vérification de la source d'alimentation. Impression rétablie."],
         problems: ["L'imprimante apparaît hors ligne sur tous les postes du bureau."]);
+    // The verbs of a real history are endless: these are in no family.
+    private static readonly RelaisDraftRequest Firewall = Request("Le softphone Kalix ne se connecte plus au serveur, que faire ?",
+        ["Solution documentée · Autorisation du softphone Kalix dans le pare-feu du poste. La connexion est rétablie, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Opening = Request("L'imprimante de l'accueil ne répond plus depuis le changement de réseau.",
+        ["Résolution dans l’historique · Suivi · Ouverture du port 9100 entre le réseau des postes et l'imprimante. L'impression fonctionne de nouveau, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Offline = Request("Outlook affiche « Déconnecté » et ne reçoit plus rien.",
+        ["Solution documentée · Option « Travailler hors connexion » décochée dans l'onglet Envoi/Réception. La réception reprend, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Quota = Request("Je ne peux plus enregistrer de fichier sur mon espace personnel.",
+        ["Solution documentée · Augmentation du quota de l'espace personnel à 20 Go. L'enregistrement fonctionne, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Tray = Request("L'imprimante Solen demande du papier alors que son bac est plein, que faire ?",
+        ["Résolution dans l’historique · Tâche · Bac 2 choisi par défaut dans les préférences d'impression du poste. Les impressions sortent, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Beamer = Request("Le vidéoprojecteur de la salle Iris n'affiche plus rien.",
+        ["Résolution dans l’historique · Suivi · Extinction complète du vidéoprojecteur pendant deux minutes, puis remise sous tension. L'image est revenue, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Expired = Request("Les fichiers modifiés hors ligne ne remontent plus, comment corriger la synchronisation ?",
+        ["Résolution dans l’historique · Suivi · Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "Solution documentée · Cause : session du client expirée. Déconnexion puis reconnexion du client de synchronisation. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Spooled = Request("Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.",
+        ["Résolution dans l’historique · Tâche · Arrêt du spouleur, suppression des fichiers du dossier de file d'attente, redémarrage du spouleur. Test d'impression réussi, les travaux suivants sortent."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -149,6 +166,123 @@ internal static class RelaisDraftReviewChecks
     // The draft, then the text that is shown or the reason why it has to be written again. No text and no reason: shown as it was written.
     private static readonly (string Name, RelaisDraftRequest Given, bool Strict, bool Last, string Draft, string? Text, string Issue)[] Cases =
     [
+        ("verbe sans famille : le mot de l’extrait", Firewall, true, false,
+            "Autorisez le softphone Kalix dans le pare-feu du poste. Dans le cas documenté, la connexion est rétablie, confirmé par l'utilisateur.",
+            "Autorisez le softphone Kalix dans le pare-feu du poste (A). Dans le cas documenté, la connexion est rétablie, confirmé par l'utilisateur.", ""),
+        ("verbe sans famille : l’objet n’y est pas", Firewall, true, false,
+            "Autorisez le softphone Kalix dans l'annuaire. Dans le cas documenté, la connexion est rétablie.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("verbe contraire avec le repère", Firewall, true, false,
+            "Bloquez le softphone Kalix dans le pare-feu du poste (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("ouvrir et ouverture", Opening, true, false,
+            "Il faut ouvrir le port 9100 entre le réseau des postes et l'imprimante.",
+            "Il faut ouvrir le port 9100 entre le réseau des postes et l'imprimante (A).", ""),
+        ("un autre port", Opening, true, false,
+            "Ouvrez le port 445 entre le réseau des postes et l'imprimante.",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("fermer au lieu d’ouvrir", Opening, true, true,
+            "Fermez le port 9100 entre le réseau des postes et l'imprimante (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("décocher", Offline, true, false,
+            "Décochez l'option « Travailler hors connexion » dans l'onglet Envoi/Réception. Dans le cas documenté, la réception reprend.",
+            "Décochez l'option « Travailler hors connexion » dans l'onglet Envoi/Réception (A). Dans le cas documenté, la réception reprend.", ""),
+        ("cocher au lieu de décocher", Offline, true, false,
+            "Cochez l'option « Travailler hors connexion » dans l'onglet Envoi/Réception (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("augmenter à la valeur documentée", Quota, true, false,
+            "Il convient d'augmenter le quota de l'espace personnel à 20 Go.",
+            "Il convient d'augmenter le quota de l'espace personnel à 20 Go (A).", ""),
+        ("réduire au lieu d’augmenter", Quota, true, false,
+            "Réduisez le quota de l'espace personnel à 20 Go (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("deux verbes, deux noms", Beamer, true, false,
+            "Éteignez complètement le vidéoprojecteur pendant deux minutes, puis remettez-le sous tension. Dans le cas documenté, l'image est revenue.",
+            "Éteignez complètement le vidéoprojecteur pendant deux minutes, puis remettez-le sous tension (A). Dans le cas documenté, l'image est revenue.", ""),
+        ("déconnecter puis reconnecter", Expired, true, false,
+            "Veuillez déconnecter puis reconnecter le client de synchronisation. \n\nDans le cas documenté, la synchronisation fonctionne de nouveau.",
+            "Veuillez déconnecter puis reconnecter le client de synchronisation (B).\nDans le cas documenté, la synchronisation fonctionne de nouveau.", ""),
+        ("déconnecter, avec le pronom", Expired, true, false,
+            "Veuillez vous déconnecter puis vous reconnecter au client de synchronisation. Dans le cas documenté, la synchronisation fonctionne de nouveau.",
+            "Veuillez vous déconnecter puis vous reconnecter au client de synchronisation (B). Dans le cas documenté, la synchronisation fonctionne de nouveau.", ""),
+        ("sélectionner ce qui a été choisi", Tray, true, false,
+            "Sélectionnez le bac 2 par défaut dans les préférences d'impression du poste. Dans le cas documenté, les impressions sortent, confirmé par l'utilisateur.",
+            "Sélectionnez le bac 2 par défaut dans les préférences d'impression du poste (A). Dans le cas documenté, les impressions sortent, confirmé par l'utilisateur.", ""),
+        ("un autre bac", Tray, true, false,
+            "Sélectionnez le bac 3 par défaut dans les préférences d'impression du poste (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("déconnecter autre chose", Expired, true, false,
+            "Déconnectez puis reconnectez l'imprimante. Dans le cas documenté, la synchronisation fonctionne de nouveau.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("redémarrage ajouté à la fin", Drive, true, false,
+            "Ajoutez le compte de l'utilisateur au groupe d'accès du partage, puis redémarrez l'explorateur. Dans le cas documenté, l'accès est rétabli, confirmé par l'utilisateur.",
+            "Ajoutez le compte de l'utilisateur au groupe d'accès du partage (A). Dans le cas documenté, l'accès est rétabli, confirmé par l'utilisateur.", ""),
+        ("redémarrage ajouté avec le repère", Drive, true, false,
+            "Ajoutez le compte au groupe d'accès du partage et redémarrez le poste (A).",
+            "Ajoutez le compte au groupe d'accès du partage (A).", ""),
+        ("redémarrage ajouté au début", Drive, true, false,
+            "Redémarrez l'explorateur, puis ajoutez le compte au groupe d'accès du partage.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("dernier geste documenté d’un autre objet", Vpn, true, false,
+            "Supprimez le profil VPN « Accès-Nomade », réimportez le fichier de configuration, puis redémarrez l’imprimante (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("étape inventée, au verbe sans famille", Vpn, true, false,
+            "Redémarrez le service Agent Nomade, puis éjectez le toner (A).",
+            "Redémarrez le service Agent Nomade (A).", ""),
+        ("étape inventée entre deux gestes", Vpn, true, false,
+            "Supprimez le profil VPN « Accès-Nomade », éjectez le toner, puis redémarrez le service Agent Nomade (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("étape inventée, seule avec son repère", Vpn, true, false,
+            "Redémarrez le service Agent Nomade (A). Éjectez ensuite le toner (A).",
+            "Redémarrez le service Agent Nomade (A).", ""),
+        ("étape inventée à l’infinitif", Opening, true, false,
+            "Veuillez ouvrir le port 9100 entre le réseau des postes et l'imprimante puis éjecter le toner.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("étape inventée après le but", Opening, true, false,
+            "Ouvrez le port 9100 entre le réseau des postes et l'imprimante pour le scanner de la comptabilité.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("ce que l’étape doit rétablir", Opening, true, false,
+            "Pour rétablir l'impression, ouvrez le port 9100 entre le réseau des postes et l'imprimante.",
+            "Pour rétablir l'impression, ouvrez le port 9100 entre le réseau des postes et l'imprimante (A).", ""),
+        ("une étape sur trois", Spooled, true, false,
+            "Supprimez les fichiers du dossier de file d'attente du copieur Tessel du 2e étage (A).\nDans le cas documenté, le copieur imprime normalement après ce geste.",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("une étape sur trois, seconde rédaction", Spooled, true, true,
+            "Supprimez les fichiers du dossier de file d'attente du copieur Tessel du 2e étage (A).",
+            null, ""),
+        ("les trois étapes", Spooled, true, false,
+            "Arrêtez le spouleur, supprimez les fichiers du dossier de file d'attente, puis redémarrez le spouleur (A).",
+            null, ""),
+        ("durée inventée, en toutes lettres", Beamer, true, true,
+            "Éteignez complètement le vidéoprojecteur pendant dix minutes (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("durée documentée, en toutes lettres", Beamer, true, true,
+            "Éteignez complètement le vidéoprojecteur pendant deux minutes (A).",
+            null, ""),
+        ("durée en chiffres, documentée en lettres", Beamer, true, true,
+            "Éteignez complètement le vidéoprojecteur pendant 2 minutes (A).",
+            null, ""),
+        ("résultat sans l’étape", Beamer, true, true,
+            "L'image est revenue (A).",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("fermer puis rouvrir la session", Renamed, true, false,
+            "Renommez le dossier de profil local « OrchisData », fermez votre session puis rouvrez-la (A).",
+            null, ""),
+        ("éteindre puis rallumer", Beamer, true, false,
+            "Éteignez le vidéoprojecteur pendant deux minutes, puis rallumez-le (A).",
+            null, ""),
+        ("ce que le geste a permis", Spooled, true, true,
+            "Veuillez supprimer les fichiers du dossier de file d'attente sur le copieur Tessel du 2e étage (A).\nDans le cas documenté, la suppression des fichiers du dossier de file d'attente a permis de restaurer l'impression sur ce copieur.",
+            "Veuillez supprimer les fichiers du dossier de file d'attente sur le copieur Tessel du 2e étage (A).\nDans le cas documenté, la suppression des fichiers du dossier de file d'attente a permis de restaurer l'impression sur ce copieur (A).", ""),
+        ("recréer ce qui a été remplacé", Shortcut, true, false,
+            "Veuillez recréer le raccourci pointant vers la nouvelle adresse du serveur.\nDans le cas documenté, l'application est accessible après cette correction.",
+            "Veuillez recréer le raccourci pointant vers la nouvelle adresse du serveur (A).\nDans le cas documenté, l'application est accessible après cette correction.", ""),
+        ("vérification qui ne dit rien de la réparation", Packets, true, true,
+            "Vérifiez la connexion VPN en cas de coupure.\nDans le cas documenté, la connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("vérification avec le repère, sans rien de la réparation", Packets, true, true,
+            "Vérifiez la connexion VPN (A).",
+            null, RelaisHarnessStop.UntoldGesture),
         ("étapes citées", Vpn, true, false,
             "Un suivi du même incident décrit cette résolution :\n1. Supprimez le profil VPN « Accès-Nomade » (A).\n2. Réimportez le fichier de configuration depuis la console d’inscription (A).\n3. Redémarrez le service Agent Nomade (A).\nLa connexion a été rétablie, confirmée par l’utilisateur (A).",
             null, ""),
@@ -437,7 +571,7 @@ internal static class RelaisDraftReviewChecks
             null, RelaisHarnessStop.Invented),
         ("geste donné pour l’origine du symptôme", Sync, true, false,
             "Le symptôme vient du geste (B) : modifier le nom d’un fichier dépassant la longueur admise. Le résultat constaté est que la synchronisation fonctionne de nouveau, confirmé par l’utilisateur (A).",
-            "Modifier le nom d’un fichier dépassant la longueur admise (B). Le résultat constaté est que la synchronisation fonctionne de nouveau, confirmé par l’utilisateur (A).", ""),
+            "Modifier le nom d’un fichier dépassant la longueur admise (B).", ""),
         ("piste suggérée par une question", Retry, true, false,
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas. Est-ce que vous avez vérifié si le certificat VPN n'est pas expiré sur ce portable ?",
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco refusant la connexion VPN avec l'erreur VX-4471. Le profil « Accès-Nomade » a été réimporté et le service Agent Nomade redémarré, mais cela ne suffit pas.", ""),
@@ -518,7 +652,7 @@ internal static class RelaisDraftReviewChecks
             "Activez l'accès au micro dans les paramètres de confidentialité (A).", ""),
         ("lettre seule sur la dernière ligne", Sheet, true, false,
             "Vérifiez l'adresse choisie et les indésirables. Réduisez le nombre de pages ou la résolution si nécessaire.\n\nA",
-            "Vérifiez l'adresse choisie et les indésirables (A). Réduisez le nombre de pages ou la résolution si nécessaire.", ""),
+            "Vérifiez l'adresse choisie et les indésirables (A). Réduisez le nombre de pages ou la résolution si nécessaire (A).", ""),
         ("lettre seule entre parenthèses", Vpn, true, false,
             "Supprimez le profil VPN « Accès-Nomade » sur le portable (A). Réimportez le fichier de configuration depuis la console d'inscription, puis redémarrez le service Agent Nomade (A).\n\n(A)",
             "Supprimez le profil VPN « Accès-Nomade » sur le portable (A). Réimportez le fichier de configuration depuis la console d'inscription, puis redémarrez le service Agent Nomade (A).", ""),
@@ -536,7 +670,7 @@ internal static class RelaisDraftReviewChecks
             null, RelaisHarnessStop.UnsupportedValue),
         ("réglage inventé", Packets, true, false,
             "Mettez le débit du port Ethernet à 1350 (B).",
-            null, RelaisHarnessStop.MissingEvidence),
+            null, RelaisHarnessStop.UnsupportedValue),
         ("contrôle tiré de deux fiches identiques", Voice, true, false,
             "Vérifiez que l'accès au micro est bien activé dans les paramètres de confidentialité. Dans le cas documenté, tout fonctionne normalement en réunion, confirmé par l'utilisateur.",
             "Vérifiez que l'accès au micro est bien activé dans les paramètres de confidentialité (A). Dans le cas documenté, tout fonctionne normalement en réunion, confirmé par l'utilisateur.", ""),
@@ -598,7 +732,7 @@ internal static class RelaisDraftReviewChecks
             null, ""),
         ("geste dit au gérondif", Sync, true, false,
             "Vous pouvez corriger en modifiant les noms des fichiers pour qu'ils n'excèdent pas la longueur admise, car c'est la cause de l'échec de la remontée. (A) La synchronisation fonctionne ensuite de nouveau. (B)",
-            null, ""),
+            "Vous pouvez corriger en modifiant les noms des fichiers pour qu'ils n'excèdent pas la longueur admise, car c'est la cause de l'échec de la remontée (A).", ""),
         ("repère écrit en toutes lettres", Vpn, true, false,
             "Veuillez supprimer le profil VPN « Accès-Nomade » sur le portable Falco.\nEnsuite, réimportez le fichier de configuration depuis la console d’inscription et redémarrez le service Agent Nomade.\n\nLe résultat est une connexion rétablie, confirmée par l’utilisateur au téléphone (extrait A).",
             "Veuillez supprimer le profil VPN « Accès-Nomade » sur le portable Falco (A).\nEnsuite, réimportez le fichier de configuration depuis la console d’inscription et redémarrez le service Agent Nomade (A).\nLe résultat est une connexion rétablie, confirmée par l’utilisateur au téléphone (A).", ""),
@@ -795,6 +929,9 @@ internal static class RelaisDraftReviewChecks
             && RelaisDraftReview.ToldPositions("Vérifiez que la connexion est stable (B).", Vpn).Count == 0, "vérifier l’état que le geste rétablit, c’est proposer ce geste");
         Require(RelaisDraftReview.DescribesGesture("Suppression du profil puis redémarrage du service.") && !RelaisDraftReview.DescribesGesture("Même correctif que le ticket #42."),
             "un renvoi vers un autre ticket ne décrit aucun geste");
+        Require(RelaisDraftReview.Proposes("Autorisez le softphone Kalix dans le pare-feu du poste (A).") && RelaisDraftReview.Proposes("Supprimez le profil VPN.")
+            && !RelaisDraftReview.Proposes("Aucune solution vérifiée n’a été trouvée.") && !RelaisDraftReview.Proposes("Vérifiez que l’accès est autorisé (A).")
+            && !RelaisDraftReview.Proposes("Contactez le service informatique (A)."), "ce que la réponse a proposé, même avec un verbe sans famille");
         Require(RelaisHarnessClaims.Personal("J’ai supprimé le profil (A).") && RelaisHarnessClaims.Personal("1. Ensuite, nous avons modifié le ticket (A).") &&
             !RelaisHarnessClaims.Personal("Le profil a été supprimé par le technicien (A).") && !RelaisHarnessClaims.Personal("Le suivi indique : « j’ai supprimé le profil » (A)."),
             "une intervention du ticket se raconte, sans jamais être attribuée à l’assistant");
@@ -805,7 +942,8 @@ internal static class RelaisDraftReviewChecks
         Require(RelaisHarnessText.Correction(RelaisHarnessStop.MissingEvidence, Vpn).Contains("avec les mots de cet extrait", StringComparison.Ordinal),
             "la remarque demande les mots de l’extrait, pas un geste voisin");
         // After « ça n'a pas suffi », the same gesture told in other words is no other solution. One more step or another object is.
-        const string printing = "L'imprimante apparaît hors ligne", tunnel = "Le VPN se coupe toutes les dix minutes", blank = "L'application Lumen affiche une page blanche";
+        const string printing = "L'imprimante apparaît hors ligne", tunnel = "Le VPN se coupe toutes les dix minutes", blank = "L'application Lumen affiche une page blanche",
+            calling = "Le softphone Kalix ne se connecte plus au serveur";
         foreach (var (asked, told, remedy, held) in new[]
         {
             (printing, "Cause : service d'impression arrêté. Redémarrage du spouleur d'impression sur le poste. L'impression fonctionne de nouveau, confirmé par l'utilisateur.", "Spouleur relancé, OK.", true),
@@ -822,7 +960,13 @@ internal static class RelaisDraftReviewChecks
             (blank, "Suppression du cache et des cookies du navigateur pour le site de l'application", "Vidage du cache du navigateur", true),
             (blank, "Vidage du cache du navigateur", "Suppression du cache et des cookies du navigateur pour le site de l'application", false),
             (blank, "Recréation du profil local de l'application", "Profil recréé.", true),
-            (blank, "Recréation du profil local de l'application", "Recréation du profil de messagerie", false)
+            (blank, "Recréation du profil local de l'application", "Recréation du profil de messagerie", false),
+            (calling, "Autorisation du softphone Kalix dans le pare-feu du poste. La connexion est rétablie.", "Cause : pare-feu du poste. Softphone autorisé dans le pare-feu, la connexion fonctionne.", true),
+            (calling, "Autorisation du softphone Kalix dans le pare-feu du poste.", "Autorisation du softphone Kalix dans le proxy du siège.", false),
+            (printing, "Ouverture du port 9100 entre le réseau des postes et l'imprimante", "Port 9100 ouvert entre les postes et l'imprimante, impression rétablie.", true),
+            (printing, "Ouverture du port 9100 entre le réseau des postes et l'imprimante", "Ouverture du port 445 entre le réseau des postes et l'imprimante", false),
+            (printing, "Ouverture du port 9100 entre le réseau des postes et l'imprimante", "Imprimante hors ligne", false),
+            (calling, "Redémarrage du poste", "Autorisation du softphone Kalix dans le pare-feu du poste.", false)
         })
             Require(new RelaisDraftReview.Remedies(asked, [told]).Holds(remedy) == held, "remède " + (held ? "déjà donné" : "différent") + " : " + told + " → " + remedy);
         var given = new RelaisDraftReview.Remedies(printing);

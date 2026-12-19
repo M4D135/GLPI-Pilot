@@ -52,7 +52,7 @@ public sealed partial class PilotApplication
                     .Where(p => p.Source.TicketId.Length == 0 || tickets.Contains(p.Source.TicketId)).Select(p => p.Key))
                     .Distinct().TakeLast(RelaisThread.Keys).ToList() };
             }
-            var gestures = !RelaisDraftReview.DescribesGesture(told) ? ""
+            var gestures = !RelaisDraftReview.Proposes(told) ? ""
                 : RelaisVectors.Cut(RelaisVectors.Flat(RelaisHarnessText.DraftMarker.Replace(told, "")), 350);
             chat.Proposed = !run.AlternativeRequested || chat.Proposed.Length == 0 ? gestures
                 : gestures.Length == 0 ? chat.Proposed : chat.Proposed + "\n" + gestures;

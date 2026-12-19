@@ -45,12 +45,24 @@ internal static partial class RelaisDraftReview
 
         internal bool Holds(string remedy)
         {
-            if (_told.Count == 0) return false;
             var done = Done(remedy);
+            if (done.Count == 0) return Repeated(remedy);
             // « Suppression » may mean two families: one of them is enough, with everything that it is applied to.
-            return done.Count > 0 && !More(remedy) && done.GroupBy(g => g.At).All(word => word.Any(gesture => Things(gesture)
+            return _told.Count > 0 && !More(remedy) && done.GroupBy(g => g.At).All(word => word.Any(gesture => Things(gesture)
                 .All(thing => _told.Any(t => t.Family == gesture.Family && Same(t.Thing, thing)))));
         }
+
+        // « Softphone autorisé dans le pare-feu », once « autorisation du softphone dans le pare-feu du poste » was told: no family knows this gesture.
+        // It is the same when each of its words was told, with at least two that the person did not give.
+        private bool Repeated(string remedy)
+        {
+            var words = Split.Split(Full(Blame.Replace(remedy, "\n"))).SelectMany(sentence => Clause.Split(sentence)).Select(part => DashboardService.Normalize(part))
+                .Where(part => !Result.IsMatch(part) && !Looked.IsMatch(part)).SelectMany(part => Told(part)).Where(w => !Common.Contains(w) && !Plain.Contains(w)).ToHashSet(StringComparer.Ordinal);
+            return words.Count(w => !_asked.Contains(w)) >= 2 && words.All(Known);
+        }
+
+        private bool Known(string word) => _words.Contains(word) || word.Length > 5 && word.All(char.IsLetter)
+            && word[..Math.Max(5, (word.Length * 3 + 4) / 5)] is var stem && _words.Any(w => w.StartsWith(stem, StringComparison.Ordinal));
 
         // What was found to be wrong is no gesture, unless the whole repair is told after it.
         private static List<Gesture> Done(string text)
@@ -101,7 +113,7 @@ internal static partial class RelaisDraftReview
             && (!Kinds.Contains(thing.Head) || told.Rest.Count > 0 == thing.Rest.Count > 0)
             && (told.Rest.IsSubsetOf(thing.Rest) || thing.Rest.IsSubsetOf(told.Rest));
 
-        private static readonly Regex Blame = new(@"(?:^|(?<=[.;!?\n]))[ \t]*(?:causes?|origine|diagnostic|constat)(?:[ \t]+\w+){0,2}[ \t]*:[^.;!?\n]*(?:[.;!?\n]|$)", Options | RegexOptions.IgnoreCase);
+        internal static readonly Regex Blame = new(@"(?:^|(?<=[.;!?\n]))[ \t]*(?:causes?|origine|diagnostic|constat)(?:[ \t]+\w+){0,2}[ \t]*:[^.;!?\n]*(?:[.;!?\n]|$)", Options | RegexOptions.IgnoreCase);
         private static readonly Regex Then = new(@"\b(?:puis|ensuite|enfin)\b", Options);
         private static readonly Regex Looked = new(@"\b(?:test|essa[iy]|verif|control|valid)\w*", Options);
         private static readonly Regex Joined = new(@"\b(?:et|ou|ainsi que) (?=(?:de|du|des|d|le|la|les|l|un|une|votre|vos|son|sa|ses|leurs?) )", Options);
