@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(inputs.with_model && '["redaction","actions","creation","interface","portail","modele"]' || '["redaction","actions","creation","interface","portail"]') }}
+        test: ${{ fromJSON(inputs.with_model && '["redaction","actions","creation","interface","portail","reglages","modele"]' || '["redaction","actions","creation","interface","portail","reglages"]') }}
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -53,6 +53,7 @@ jobs:
             'actions' { 'RuntimeSessionChecks', '--relais-actions-only' }
             'creation' { 'RelaisLiveChecks', '--only-create' }
             'portail' { 'RelaisLiveChecks', '--only-written' }
+            'reglages' { 'RelaisGenerationChecks', '' }
             default { 'TicketResolutionChecks', '--redaction' }
           }
           dotnet build "tests/$project" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false
@@ -66,6 +67,8 @@ jobs:
             & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs --draft-only
           } elseif ($test -eq 'modele') {
             python -I tests/TicketResolutionChecks/real-draft.py
+          } elseif (-not $option) {
+            dotnet run --no-build --project "tests/$project" -c Release
           } else {
             dotnet run --no-build --project "tests/$project" -c Release -- $option
           }

@@ -119,8 +119,10 @@ internal static class RelaisGenerationSettings
         // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
         var requested = settings.Thinking == "auto" && (measured || model.Style == RelaisPromptStyle.Qwen4) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
-        return measured && profile.Thinking == "off"
-            ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
+        if (measured && profile.Thinking == "off") return profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 };
+        // The mini model has just read the extract that it must repeat: a presence penalty turns it away from these very words. Measured on the packaged
+        // Windows engine, 31 fictional requests answered four times each: without it the answer adds half as many words of its own and is shorter.
+        return model.Id == RelaisModelCatalog.DistilledId ? profile with { PresencePenalty = 0 } : profile;
     }
 
     /// <summary>Published baseline, kept separate from measured application defaults so future sweeps still compare the original.</summary>
@@ -151,6 +153,7 @@ internal static class RelaisGenerationSettings
             profile.Qwen4, profile.ThoughtTokens, model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off" ? "measured-extractive"
                 : model.Id == RelaisModelCatalog.BalancedId && profile.Thinking == "off" ? "measured-synthetic"
                 : model.Id == RelaisModelCatalog.Qwen4Id && settings.Temperature is null && profile.Thinking == "off" ? "measured-private"
+                : model.Id == RelaisModelCatalog.DistilledId && settings.Temperature is null ? "measured"
                 : RelaisModelCatalog.IsCurrent(model.Id) ? "official-provisional" : "legacy-compatibility", "https://huggingface.co/" + model.Source, Modes,
             // Which tickets are thought over: none, those that the model hesitates about, or all.
             Tickets(model, settings) is var (effort, doubt) && effort == "off" ? "none" : double.IsPositiveInfinity(doubt) ? "all" : "doubt");
