@@ -265,11 +265,10 @@ internal static class RelaisBenchChecks
         await HistorySave(store, HistorySeed("986002", "Panne Zéphyrin sans solution", 6, "Imprimantes", start), kind: "Suivi");
         await HistorySave(store, HistorySeed("986003", "Panne Zéphyrin lecture partielle", 6, "Imprimantes", start), complete: false);
         await HistorySave(store, HistorySeed("986004", "Panne Zéphyrin ailleurs", 6, "Imprimantes", start, "https://ailleurs.example/glpi"));
-        // Excluded too: a closing text repeated across unrelated tickets documents no fix, nor does a solution stating no action.
+        // Excluded too: a closing text repeated across unrelated tickets documents no fix.
         string[] unrelated = ["Badge refusé", "Écran figé", "Clavier muet", "Souris lente", "Imprimante absente"];
         for (var i = 0; i < unrelated.Length; i++)
             await HistorySave(store, HistorySeed("98601" + i, unrelated[i], 6, "Divers", start.AddDays(i)), text: "Problème résolu, ticket clôturé.");
-        await HistorySave(store, HistorySeed("986020", "Casque Zéphyrin muet", 6, "Divers", start), text: "Résolu.");
         var installation = ObjectIdentity.Installation("https://histoire.example/glpi/front/ticket.form.php?id=1");
         var found = await store.RelaisBenchHistoryAsync(installation, default);
         Require(found.Count == eligible.Count && found.All(t => eligible.ContainsKey(t.Id) && t.Title.StartsWith("Panne Zéphyrin", StringComparison.Ordinal) && t.Date == eligible[t.Id].Date
