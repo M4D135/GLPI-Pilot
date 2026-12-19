@@ -185,7 +185,7 @@ internal static class RelaisSearch
     }
 
     // With its problem, a ticket is recognised by what the question describes; its solution alone often speaks of something else.
-    private static string Ranked(RelaisTicketView ticket, bool described) => ticket.Document.Seed.Title + "\n"
+    internal static string Ranked(RelaisTicketView ticket, bool described) => ticket.Document.Seed.Title + "\n"
         + (described && RelaisTicketView.Description(ticket.Document) is { Length: > 0 } problem ? RelaisVectors.Cut(problem, RankedCharacters / 2) + "\n" : "") + ticket.Excerpt;
 
     // Each problem needs its own reading, even when several tickets record the same solution.

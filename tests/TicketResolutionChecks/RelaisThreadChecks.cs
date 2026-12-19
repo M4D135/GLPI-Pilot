@@ -43,6 +43,32 @@ internal static class RelaisThreadChecks
         return Task.CompletedTask;
     }
 
+    /// <summary>The kept tickets searched for a model that reads what each one reports beside its solution. The same search without it, whose reader
+    /// only sees a title and the passage quoted, keeps its stricter rule.</summary>
+    internal static async Task ReportedAsync(string root)
+    {
+        const string question = "L’imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?";
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root,
+            new("7101", "Imprimante IMP-416 hors ligne", "Impression", 40, "Le poste ne trouve plus l’imprimante du couloir.", "Redémarrage du spouleur d’impression sur le poste. L’impression fonctionne de nouveau."),
+            // Its title names nothing of the question, its description all of the breakdown.
+            new("7102", "Impossible d’imprimer sur IMP-565", "Impression", 41, "L’imprimante apparaît hors ligne sur tous les postes du bureau.", "Recréation du port d’impression avec la nouvelle adresse de l’imprimante. Test d’impression réussi."),
+            // Every word of the question, and nothing that repaired it.
+            new("7103", "Imprimante du couloir hors ligne sur tous les postes", "Impression", 42, "L’imprimante du couloir apparaît hors ligne sur tous les postes, service interrompu.", "Résolu."));
+        Task<RelaisLocalAnswer> Ask(bool reported, params string[] tried) =>
+            TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, broad: true, talk: new() { Reported = reported, Tried = tried });
+        static string Seen(RelaisLocalAnswer answer) => answer.Mode + " : " + string.Join(", ", answer.Sources.Select(source => source.Ticket.Id)) + " · semblables "
+            + string.Join(", ", answer.Similar.Select(ticket => ticket.Ticket.Id));
+
+        var first = await Ask(true);
+        Require(first.Mode == "sources" && first.Sources.Select(source => source.Ticket.Id).Order(StringComparer.Ordinal).SequenceEqual(["7101", "7102"]), "les deux réparations de la même panne sont trouvées : " + Seen(first));
+        var told = first.Sources.Single(source => source.Ticket.Id == "7101").Key;
+        var again = await Ask(true, told);
+        Require(again.Mode == "sources" && again.Sources.Select(source => source.Ticket.Id).SequenceEqual(["7102"]), "« ça n’a pas suffi » trouve la panne que la description raconte : " + Seen(again));
+        Require((await Ask(true, told, again.Sources[0].Key)) is { Mode: "undocumented", Sources.Count: 0, SimilarCount: > 0 }, "une fiche sans réparation est signalée, jamais citée");
+        var shown = await Ask(false, told);
+        Require(shown.Sources.Count == 0, "sans modèle qui rédige, le titre ou le passage cité doit nommer la demande : " + Seen(shown));
+    }
+
     // The journal gives a question and its answer the same sources: tied to the last answer, an exchange is tied to all that it follows from.
     private static void Ties()
     {

@@ -106,7 +106,7 @@ public sealed partial class PilotApplication
         var found = await SearchRelaisPiecesAsync(turn, ct, liveFirst: true);
         // A second ticket may simply copy the same procedure, verbatim or in other words.
         var focus = new RelaisTitleFocus(turn.Request, []);
-        var alternatives = await ReportedAlikeAsync(turn, focus, SameIncidentFirst(focus, found, p => p.Source.VerifiedSolution && p.Source.TicketId.Length > 0 &&
+        var alternatives = await ReportedAlikeAsync(turn.Talk.Rank, turn.Request, focus, SameIncidentFirst(focus, found, p => p.Source.VerifiedSolution && p.Source.TicketId.Length > 0 &&
             !thread.Said.Contains(p.Key) && tried.Add(RelaisVectors.Flat(p.Source.Text)) && remedies.Adds(Remedy(p.Source))), ct);
         ct.ThrowIfCancellationRequested();
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);

@@ -277,15 +277,16 @@ public sealed partial class PilotApplication
 
     /// <summary>After « ça n’a pas suffi », once every solution of the same breakdown was told, another subject is no other lead. A ticket that
     /// shares too few words with the question stays when the reranker, having read what it reports, takes it for the same incident.</summary>
-    private static async Task<List<RelaisPiece>> ReportedAlikeAsync(RelaisTurn turn, RelaisTitleFocus focus, List<RelaisPiece> pieces, CancellationToken ct)
+    private static async Task<List<RelaisPiece>> ReportedAlikeAsync(Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank, string asked,
+        RelaisTitleFocus focus, List<RelaisPiece> pieces, CancellationToken ct)
     {
-        if (pieces.Any(p => p.Precise) || turn.Talk.Rank is not { } rank) return pieces;
+        if (pieces.Any(p => p.Precise) || rank is null) return pieces;
         var doubtful = pieces.Where(p => !focus.Concerns(focus.Anchored ? RelaisReported(p) + "\n" + p.Source.Text : RelaisReported(p))).ToList();
         if (doubtful.Count == 0) return pieces;
         float[]? scores;
         try
         {
-            scores = await rank(RelaisVectors.Cut(turn.Request, RelaisSearch.RankedQuestion),
+            scores = await rank(RelaisVectors.Cut(asked, RelaisSearch.RankedQuestion),
                 doubtful.Select(p => RelaisVectors.Cut(RelaisReported(p), RelaisSearch.RankedCharacters)).ToList(), ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return pieces; }

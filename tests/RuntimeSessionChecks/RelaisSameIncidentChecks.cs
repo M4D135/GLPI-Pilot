@@ -39,6 +39,20 @@ internal static class RelaisSameIncidentChecks
                 (await PilotApplication.ReportedAlikeFixture(Offline, (_, _, _) => Task.FromException<float[]?>(new InvalidOperationException("arrêté")), Jam, Told)).Length == 2,
                 "Sans reclasseur, ou s’il s’arrête, la relance garde ce qu’elle a lu.");
         }),
+        ("Relais actions: les fiches conservées sur le poste suivent la même règle", async () =>
+        {
+            var beside = await PilotApplication.KeptAlikeFixture(Offline, again: false, null, (0, Jam), (1, Cable));
+            Require(beside is { Mode: "sources", Message: "Une solution documentée, tirée de 1 ticket résolu." } && beside.Points.Single().SourceKey == "35" &&
+                beside.Sources.Single() is { Key: "35", Group: 0 } && beside.Thread!.Said.SequenceEqual(["35"]), "Hors ligne aussi, le galet d’entraînement ne répare pas une imprimante hors ligne.");
+            var copied = await PilotApplication.KeptAlikeFixture(Offline, again: false, null, (0, Jam), (0, Cable), (1, Told));
+            Require(copied.Points.Count == 1 && copied.Points[0] is { SourceKey: "35", Also.Count: 0 }, "Un même remède se cite dans le ticket de la même panne.");
+            Require((await PilotApplication.KeptAlikeFixture(Offline, again: false, null, (0, Jam), (1, Told))).Points.Count == 2, "Sans ticket de la même panne, une première réponse garde ce qu’elle a trouvé.");
+            static Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> Scores(params float[] scores) => (_, _, _) => Task.FromResult<float[]?>(scores);
+            Require((await PilotApplication.KeptAlikeFixture(Offline, again: true, Scores(-5.4f, -2f), (0, Jam), (1, Told))).Points.Single().SourceKey == "512",
+                "La relance hors ligne garde la même panne dite autrement.");
+            var none = await PilotApplication.KeptAlikeFixture(Offline, again: true, Scores(-5.4f, -3.6f), (0, Jam), (1, Told));
+            Require(none is { Mode: "undocumented", Points.Count: 0, Sources.Count: 0, Thread.Said.Count: 0 }, "Plus rien à proposer hors ligne : la réponse dira sa limite.");
+        }),
         ("Relais actions: le reclasseur ne lit que les fiches intégrées qui parlent de la panne", async () =>
         {
             string[] read = [];
@@ -75,11 +89,21 @@ namespace GlpiPilot.Runtime
         internal static async Task<string[]> ReportedAlikeFixture(string question, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank,
             params (string Id, string Title, string Problem, string Remedy)[] tickets)
         {
-            var chat = new RelaisConversation { Installation = "", Profile = "", Audience = "tech" };
-            var turn = new RelaisTurn(chat, new RelaisTalk { Rank = rank }, "Ça n’a pas suffi.", question, false, [], (_, _) => { }, _ => { });
             var focus = new RelaisTitleFocus(question, []);
-            var kept = await ReportedAlikeAsync(turn, focus, SameIncidentFirst(focus, tickets.Select(SolvedPieceFixture)), default);
+            var kept = await ReportedAlikeAsync(rank, question, focus, SameIncidentFirst(focus, tickets.Select(SolvedPieceFixture)), default);
             return [.. kept.Select(piece => piece.Source.TicketId)];
+        }
+
+        /// <summary>The answer drawn from kept tickets, each with the solution that it records. Tickets of one group record the same.</summary>
+        internal static Task<RelaisLocalAnswer> KeptAlikeFixture(string question, bool again, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank,
+            params (int Group, (string Id, string Title, string Problem, string Remedy) Ticket)[] tickets)
+        {
+            var sources = tickets.Select(item => new RelaisSolutionSource(item.Ticket.Id, new(item.Ticket.Id, RelaisResponseBrowser.TicketUrl(item.Ticket.Id)), item.Ticket.Title,
+                "Solution", null, "c" + item.Ticket.Id, "h" + item.Ticket.Id, item.Ticket.Remedy) { Group = item.Group }).ToList();
+            var points = sources.GroupBy(source => source.Group)
+                .Select(group => new RelaisLocalPoint(group.First().Key, group.First().Excerpt, group.Skip(1).Select(source => source.Key).ToList())).ToList();
+            var found = new RelaisLocalAnswer("sources", "", sources) { Points = points, Thread = RelaisThread.After(null, "", question, "", points.Select(point => point.SourceKey)) };
+            return SameBreakdownAsync(found, question, tickets.ToDictionary(item => item.Ticket.Id, item => item.Ticket.Problem), rank, again, default);
         }
     }
 }

@@ -131,6 +131,7 @@ try
         await Check("Nouvelle rédaction à partir du même message, dans une session neuve", () => RelaisHarnessChecks.ReviewedDraftAsync(Path.Combine(root, "relecture")));
         await Check("Correction dans la même session ACP", () => RelaisHarnessChecks.DraftValidationAsync(Path.Combine(root, "redaction")));
         await Check("Clarification après référence invalide", () => RelaisHarnessChecks.ClarificationAsync(Path.Combine(root, "clarification")));
+        await Check("Fiches conservées : la description d’une panne compte autant que son titre", () => RelaisThreadChecks.ReportedAsync(Path.Combine(root, "description")));
         Console.WriteLine($"{passed}/{total} contrôles de rédaction réussis."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
     if (args is ["--harnais-metrics-only"])
@@ -153,6 +154,7 @@ try
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
     await Check("Assistant approfondi · rédaction relue phrase par phrase : gestes, valeurs, limites et relance", RelaisDraftReviewChecks.Run);
     await Check("Assistant · fil de la page et historique KBZA : relance, effacement et reprise", RelaisThreadChecks.Run);
+    await Check("Assistant · fiches conservées : la description d’une panne compte autant que son titre", () => RelaisThreadChecks.ReportedAsync(Path.Combine(root, "description")));
     await Check("Assistant approfondi · rédaction refaite à partir du même message, dans une session neuve", () => RelaisHarnessChecks.ReviewedDraftAsync(Path.Combine(root, "harnais-relecture")));
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);
     await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);
