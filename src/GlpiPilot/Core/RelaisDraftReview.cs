@@ -159,6 +159,11 @@ internal static partial class RelaisDraftReview
                     || i + 1 < units.Count && !units[i + 1].Dropped && Leaning.IsMatch(units[i + 1].Folded)) continue;
                 unit.Dropped = !Told(unit.Bare).Any(w => !given.Asked.Contains(w) && given.Sources.Values.Any(words => words.Contains(w)));
             }
+        // The same check or result is told once. « (B) » makes another one of it, and the steps of a procedure may come back.
+        var heard = new List<Unit>();
+        foreach (var unit in units.Where(u => !u.Dropped && !u.Asks && !u.Announces && !u.Cell))
+            if (heard.Any(u => u.Folded == unit.Folded && (unit.Own.Count == 0 || unit.Own.SetEquals(u.Own))) && (!unit.Acts || heard[^1].Folded == unit.Folded)) unit.Dropped = true;
+            else heard.Add(unit);
         Orphans(lines);
         var kept = units.Where(u => !u.Dropped).ToList();
         var dropped = units.Count - kept.Count;
@@ -196,6 +201,27 @@ internal static partial class RelaisDraftReview
         if (issue.Length == 0 && RelaisHarnessText.NumberDraft(text, draft.Positions, true) is null) issue = RelaisHarnessStop.Invented;
         return issue.Length > 0 ? new("", issue, dropped) : untold ? new("", RelaisHarnessStop.UntoldGesture, dropped, marked, text) : new(text, "", dropped, marked);
     }
+
+    /// <summary>Whether a draft that is still being written goes round in circles: its last three whole sentences would be left out, or were
+    /// already written. What follows would only cost the person's time.</summary>
+    internal static bool Astray(string raw, RelaisDraftRequest draft)
+    {
+        var whole = Whole(raw);
+        if (whole.Length < 500 || draft.Evidence.Count == 0) return false;
+        var lines = Read(Straight(RelaisHarnessText.Plain(whole)), out _);
+        var units = lines.SelectMany(l => l.Units).ToList();
+        if (units.Count < 4) return false;
+        var given = new Given(draft);
+        Mark(lines, draft.Positions);
+        foreach (var unit in units) Examine(unit, given, strict: true, limits: draft.Mode == RelaisDraftMode.Limits, last: false);
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        return units.Select(unit => !written.Add(unit.Folded) || unit.Wrong).ToList().TakeLast(3).All(vain => vain);
+    }
+
+    /// <summary>A text that was cut short, up to its last whole sentence.</summary>
+    internal static string Whole(string text) => Trailing.Replace(Finished.Match(text).Value, "").TrimEnd();
+    private static readonly Regex Finished = new(@"^.*(?:[.!?…][»”"")]*(?:\s*\([A-Z]\))?(?=\s|$)|\n)", Options | RegexOptions.Singleline);
+    private static readonly Regex Trailing = new(@"(?:^|\n)\s*(?:\d{1,2}[.)]|[-•])?\s*$", Options);
 
     // What a source documents is written again rather than cut: a step without its value, or a warning that disappears, is another procedure.
     private static bool Removable(Unit unit) => !(unit.Acts && unit.Partly)
@@ -389,6 +415,15 @@ internal static partial class RelaisDraftReview
             return;
         }
 
+        // « Retirez l'autorisation du softphone (A) », when (A) says « autorisation du softphone »: no extract reports that verb. « Ouvrez les paramètres »
+        // only leads to what is done there.
+        if (extracts.Count > 0 && !(unit.Acts && unit.Held) && steps.Any(step => !Leading.IsMatch(step.Verb)) && !steps.Any(step => extracts.Any(extract => Reported(step.Verb, extract))))
+        {
+            unit.Acts = unit.Partly = false;
+            unit.Issue = own.Count > 0 ? RelaisHarnessStop.UnsupportedValue : RelaisHarnessStop.MissingEvidence;
+            return;
+        }
+
         // The object of a gesture counts as much as its verb: « redémarrez le poste » is not what « redémarrage du service » says.
         var near = marks.Count > 0 ? given.Asked.Concat(marks.SelectMany(p => given.Sources[p])).ToHashSet(StringComparer.Ordinal) : given.Known;
         if (unit.Acts && unit.Held && !unit.Recalled && Objects(unit.Folded) is { Length: > 0 } objects
@@ -531,7 +566,15 @@ internal static partial class RelaisDraftReview
         kept.Any(u => u.Own.Any(p => given.Done.TryGetValue(p, out var done) && (done.Any(g => !g.Refused)
             || given.Repairs[p].Any(w => !Neutral.Contains(w) && !Qualifying.Contains(w) && !given.Asked.Contains(w)))))
         && kept.All(u => u.Announces || !(u.Acts && u.Held) && !u.Limit && !u.Asks && (Check.IsMatch(u.Folded) ? Idle(u, given)
-            : Result.IsMatch(u.Folded) && !CauseWord.IsMatch(u.Folded) && !(Bidding(u) is var bid && (Step.IsMatch(bid) || Urging.IsMatch(bid)))));
+            : Result.IsMatch(u.Folded) && !CauseWord.IsMatch(u.Folded) && !(Bidding(u) is var bid && (Step.IsMatch(bid) || Urging.IsMatch(bid))) && !Through(u, given)));
+
+    // « L'image est revenue après l'extinction du vidéoprojecteur, puis sa remise sous tension (A) »: the result comes with the repair, in the words
+    // of its extract. « Après deux minutes », « après l'intervention » tell none.
+    private static bool Through(Unit unit, Given given) => Since.Match(unit.Folded) is { Success: true } since && since.Groups["deed"].Value is var deed
+        && Told(deed).Length > 0 && !RelaisHarnessText.Figures.ContainsKey(deed)
+        && unit.Own.Where(given.Sources.ContainsKey).Any(p => Reported(deed, given.Draft.Evidence[p])
+            && !Strange(since.Groups["what"].Value, given.Asked.Concat(given.Sources[p]).ToHashSet(StringComparer.Ordinal)));
+    private static readonly Regex Since = new(@"\b(?:apres|grace a|suite a) (?:(?:avoir|l|la|le|les|une?|cette|ce|son|sa) )*(?<deed>\w{4,})(?<what>.*)$", Options);
 
     // « Vérifiez la connexion VPN en cas de coupure (A) », when (A) updated a driver: what is looked at is what the person complains of, or what the
     // repair gave back. It says nothing of the repair.
@@ -593,8 +636,9 @@ internal static partial class RelaisDraftReview
             if (!claim.Success || heads.Count > 0) return;
             var what = claim.Groups["what"].Value;
             var owed = Owed.IsMatch(what);
+            // « Synchronisez l'heure, car une horloge en retard peut provoquer l'erreur » tells the gesture as one.
             for (var i = 0; i < Families.Length; i++)
-                if (Families[i].Said.Match(what) is { Success: true } said && (said.Index == 0 || owed)) heads.Add(i);
+                if (Families[i].Said.Match(what) is { Success: true } said && (said.Index == 0 || owed) && !said.Value.EndsWith("ez", StringComparison.Ordinal)) heads.Add(i);
         }
         if (!last)
         {
@@ -666,9 +710,9 @@ internal static partial class RelaisDraftReview
         var cited = kept.SelectMany(u => u.Own).ToHashSet();
         if (cited.Count == 0) return 0;
         var count = 0;
-        foreach (var unit in kept.Where(u => u.Acts && u.Held && !u.Recalled && !u.Limit && !u.Asks && u.Marks.Count == 0).ToList())
+        foreach (var unit in kept.Where(u => (u.Acts && u.Held || Stepped(u, given) > 0) && !u.Recalled && !u.Limit && !u.Asks && u.Marks.Count == 0).ToList())
         {
-            var position = Holder(unit, given, cited.Contains) is > 0 and var near ? near : Holder(unit, given, _ => true);
+            var position = !unit.Acts ? Stepped(unit, given) : Holder(unit, given, cited.Contains) is > 0 and var near ? near : Holder(unit, given, _ => true);
             if (position == 0) continue;
             Letter(unit, position);
             count++;
@@ -712,16 +756,21 @@ internal static partial class RelaisDraftReview
     private static bool Reported(string verb, string extract)
     {
         var stem = Conjugated.Replace(verb, "");
-        var head = stem[..Math.Min(stem.Length, Math.Max(4, (stem.Length * 3 + 4) / 5))];
-        return States(extract, Regex.Escape(head) + @"\w*" + string.Concat(Irregular.Where(i => stem.StartsWith(i.Verb, StringComparison.Ordinal)).Select(i => "|" + i.Nouns)));
+        // « Démarrez le service » is told by « redémarrage du service », « redéfinissez » by « définition ».
+        var root = stem.Length > 7 && stem.StartsWith("re", StringComparison.Ordinal) ? stem[2..] : stem;
+        // « Raccourci du bureau » does not tell to shorten anything.
+        var head = root.StartsWith("raccourc", StringComparison.Ordinal) ? "raccourciss" : root[..Math.Min(root.Length, Math.Max(5, (root.Length * 3 + 4) / 5))];
+        return States(extract, "(?:re)?" + Regex.Escape(head) + @"\w*" + string.Concat(Irregular.Where(i => stem.StartsWith(i.Verb, StringComparison.Ordinal)).Select(i => "|" + i.Nouns)));
     }
 
     private static bool States(string extract, string words)
     {
-        var kin = new Regex(@"\b(?:" + words + @")\b", Options);
+        // « Mot de passe » does not tell « passez », « connexion rétablie » « connectez », nor « les impressions sortent » « sortez ».
+        var kin = new Regex(@"\b(?<!\bmot de )(?<!\bmots de )(?!\w+(?<!m)ent\b)(?:" + words + @")\b", Options);
         return Split.Split(Full(extract)).Select(DashboardService.Normalize).Any(part => kin.Matches(part).Any(m =>
-            !Refusing.IsMatch(part[..m.Index]) && !Failure.IsMatch(part[(m.Index + m.Length)..])));
+            !Refusing.IsMatch(part[..m.Index]) && !Failure.IsMatch(part[(m.Index + m.Length)..]) && !Obtained.IsMatch(part[(m.Index + m.Length)..])));
     }
+    private static readonly Regex Obtained = new(@"^(?: (?!(?:a|ont|et|puis)\b)\w+){0,3}? (?:fonctionn\w*|repren\w*|repris\w*|about\w*|sort\w*|revien\w*|revenue?s?|(?:(?:est|sont|etait|etaient|a ete|ont ete) )?(?:(?:de|a) nouveau |bien )?(?:retabli|operationnel|fonctionnel|possible|disponible|normal|resolu|reussi)\w*)\b", Options);
 
     // What a sentence asks for with verbs of no family, each with what follows it up to the next one or to the end of its clause.
     private static List<(string Verb, string Target)> Steps(string text)
@@ -746,7 +795,7 @@ internal static partial class RelaisDraftReview
     // « Il faut ouvrir le port puis éjecter le toner »: « ouvrez le port puis éjectez le toner ». What it is for, and why, says nothing more to do.
     private static string Bid(string folded) => Chained.Replace(Urging.Replace(Aimed.Split(folded)[0], "${verb}ez"), "${link}${verb}ez");
     private static List<string> Verbs(string folded) => Imperative.Matches(Bid(folded)).Select(m => m.Value).Where(v => !Auxiliary.Contains(v)).ToList();
-    private static readonly Regex Aimed = new(@"\b(?:(?:afin|car|parce|puisqu\w*|si|comme|lorsqu\w*)\b|pour (?=(?:(?:ne pas|ne plus|mieux|y|en|vous|se|s) )?[a-z]{2,}(?:er|ir|re)\b|que? ))", Options);
+    private static readonly Regex Aimed = new(@"\b(?:(?:afin|car|parce|puisqu\w*|si|comme|lorsqu\w*|perm(?:et|is|ettra|ettrait|ettant) d|perm(?:et|is|ettra|ettrait|ettant) de)\b|pour (?=(?:(?:ne pas|ne plus|mieux|y|en|vous|se|s) )?[a-z]{2,}(?:er|ir|re)\b|que? ))", Options);
     private static readonly Regex Chained = new(@"(?<link>\b(?:puis|ensuite|et|enfin|avant de|avant d|sans) (?:(?:y|en|de|d) |(?:le|la|les|l) (?!(?:\w+(?:aire|oire|ier|iere|istre|ametre|enetre|actere)|toner|scanner|lettre|centre|titre|filtre|fibre|barre|chiffre|cadre|membre|couloir|tiroir)\b))?)(?:vous (?=[a-z]+(?:er|ir|re)\b))?(?!(?:votre|notre|autre|entre|contre|etre|avoir|premier|dernier)\b)(?<verb>[a-z]{3,}?)(?:er|ir|re)\b", Options);
     private static readonly Regex Urging = new(@"^(?:(?:ensuite|puis|enfin|sinon|d abord|pour cela|veuillez|merci de|merci d|pensez a|il faut|il convient de|il convient d|il suffit de|il suffit d|vous devez|vous pouvez) )*(?:vous (?=[a-z]+(?:er|ir|re)\b))?"
         + @"(?!(?:verifi|control|test|essay|inspect|examin|mesur|observ|assur|confirm|not|contact|appel|rappel|demand|adress|signal|transmett|joign|preven|precis|indiqu|decri|patient)(?:ez|er|ir|re)\b)(?<verb>[a-z]{3,}?)(?:ez|er|ir|re)\b", Options);
@@ -758,21 +807,30 @@ internal static partial class RelaisDraftReview
     private static readonly (string Verb, string Nouns)[] Irregular =
     [
         ("ouvr", "ouvert\\w*"), ("rouvr", "r?e?ouvert\\w*"), ("etei", "etein\\w*|extinction|arret\\w*"), ("etend", "exten\\w*|etendu\\w*"), ("mett", "mis(?:e|es)?|passage"), ("remett", "remis(?:e|es)?"),
-        ("chois", "choix|choisi\\w*|selection\\w*"), ("selectionn", "choix|choisi\\w*|selection\\w*"), ("defini", "choix|choisi\\w*|defini\\w*"), ("pren", "pris(?:e|es)?"), ("redui", "redu\\w*|diminu\\w*|baiss\\w*"), ("allum", "rallum\\w*|(?:re)?mise sous tension|(?:re)?mise en (?:marche|route)"),
-        ("rallum", "allum\\w*|(?:re)?mise sous tension|(?:re)?mise en (?:marche|route)")
+        ("chois", "choix|choisi\\w*|selection\\w*"), ("selectionn", "choix|choisi\\w*|selection\\w*"), ("defin", "choix|choisi\\w*|selection\\w*"), ("pren", "pris(?:e|es)?"), ("redui", "redu\\w*|diminu\\w*|baiss\\w*"), ("allum", "rallum\\w*|(?:re)?mise sous tension|(?:re)?mise en (?:marche|route)"),
+        ("rallum", "allum\\w*|(?:re)?mise sous tension|(?:re)?mise en (?:marche|route)"), ("ajout", "autoris\\w*"), ("cre", "autoris\\w*"), ("attribu", "autoris\\w*"), ("octro", "autoris\\w*"),
+        ("accord", "autoris\\w*|droits?"), ("donn", "autoris\\w*|droits?"), ("permett", "autoris\\w*|permis\\w*"), ("retir", "retrait|enlev\\w*|supprim\\w*|suppression\\w*|desinstall\\w*"),
+        ("enlev", "retir\\w*|retrait|supprim\\w*|suppression\\w*|desinstall\\w*"), ("stopp", "arret\\w*"), ("arret", "stopp\\w*|ferm(?:e|ee|eture)"), ("ferm", "arret\\w*"), ("rouvr", "reconn\\w*"),
+        ("reouvr", "r?e?ouvert\\w*|reconn\\w*"), ("bascul", "pass(?:age|e|ee|es|ees)|mis(?:e|es)? en"), ("pass", "bascul\\w*|mis(?:e|es)? en"), ("nomm", "renomm\\w*"), ("demarr", "r?e?lanc\\w*"), ("lanc", "(?:re)?demarr\\w*|relanc\\w*|execut\\w*"),
+        ("intervert", "invers\\w*|permut\\w*|echang\\w*"), ("permut", "invers\\w*|intervert\\w*|echang\\w*"), ("echang", "invers\\w*|intervert\\w*|permut\\w*"), ("augment", "agrandi\\w*|exten\\w*|elargi\\w*"),
+        ("agrandi", "augment\\w*|exten\\w*|elargi\\w*")
     ];
+    // Where it is done, or how: « ouvrez les paramètres », « effectuez la mise à jour », « évitez de ».
+    private static readonly Regex Leading = new(@"^(?:r?e?ouvr|all|acced|cliqu|chois|selectionn|affich|lis|rend|utilis|entr|saisi|tap|connect|effectu|proced|appliqu|tent|essay|relev|suiv|repren|enregistr|valid|sauvegard|reper|localis|cherch|recherch"
+        + @"|trouv|laiss|gard|conserv|evit|appuy|mainten|navigu|dirig|identifi|compar|regard|voy|not|fai|prev|rest|soy|sach|pens|profit|invit)\w*$", Options);
 
     private static readonly (string Verb, string Nouns)[] Contrary =
     [
         ("r?ouvr", "ferm\\w*|bloqu\\w*"), ("ferm", "r?e?ouvert\\w*|r?ouvrir"), ("decoch", "coch\\w*"), ("coch", "decoch\\w*"),
-        ("augment|agrandi|allong|elargi|prolong", "redu\\w*|diminu\\w*|baiss\\w*|raccourci\\w*"), ("redui|diminu|baiss|raccourci", "augment\\w*|agrandi\\w*|allong\\w*|elargi\\w*|prolong\\w*|extension"),
+        ("augment|agrandi|allong|elargi|prolong", "redu\\w*|diminu\\w*|baiss\\w*|raccourciss\\w*"), ("redui|diminu|baiss|raccourci", "augment\\w*|agrandi\\w*|allong\\w*|elargi\\w*|prolong\\w*|extension"),
         ("r?allum", "extinction|etein\\w*"), ("etei", "r?allum\\w*"), ("autoris|permett", "bloqu\\w*|blocage|interdi\\w*"), ("bloqu|interdi", "autoris\\w*|debloqu\\w*|ouvert\\w*|ouvrir"),
         ("verrouill", "deverrouill\\w*"), ("affich", "masqu\\w*"), ("masqu", "affich\\w*")
     ];
 
     /// <summary>Whether an answer proposes something to do. « Autorisez le softphone dans le pare-feu (A) » does, though its verb is in no family.</summary>
-    internal static bool Proposes(string text) => DescribesGesture(text) || Split.Split(text).Any(part => RelaisHarnessText.DraftMarker.IsMatch(part)
-        && Urging.IsMatch(DashboardService.Normalize(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(part, " "), ""))));
+    internal static bool Proposes(string text) => DescribesGesture(text) || Split.Split(text).Where(part => RelaisHarnessText.DraftMarker.IsMatch(part))
+        .Select(part => DashboardService.Normalize(Claiming.Replace(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(part, " "), "").Trim(), "")))
+        .Any(told => Urging.IsMatch(told) || Since.IsMatch(told));
 
     // « Dans le cas documenté, la coupure est résolue après cette mise à jour du pilote »: the gesture that was just told, with what it gave. Besides
     // that result, one word may be new: « … fonctionne après ce redémarrage, mais le problème revient chaque matin » is told by nothing. « Voulez-vous
@@ -789,7 +847,7 @@ internal static partial class RelaisDraftReview
 
     private static string Bidding(Unit unit)
     {
-        var aim = Purpose.Match(unit.Text);
+        var aim = Purpose.Match(unit.Text) is { Success: true } purpose ? purpose : Claiming.Match(unit.Text);
         var why = Reason.Match(unit.Text, aim.Length);
         return aim.Success || why.Success ? DashboardService.Normalize(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(
             unit.Text[aim.Length..(why.Success ? why.Index : unit.Text.Length)], " "), "").Trim()) : unit.Folded;
@@ -864,7 +922,7 @@ internal static partial class RelaisDraftReview
         foreach (var (position, extract) in given.Draft.Evidence)
         {
             if (kept.Any(u => u.Own.Contains(position) && (u.Acts && u.Held && !u.Tried && !u.Recalled || u.Announces))) continue;
-            foreach (var unit in kept.Where(u => u.Acts && u.Held && !u.Recalled && !u.Limit && !u.Asks && u.Own.Count == 0 && u.Marks.SetEquals([position])).ToList())
+            foreach (var unit in kept.Where(u => (u.Acts && u.Held || Stepped(u, given) == position) && !u.Recalled && !u.Limit && !u.Asks && u.Own.Count == 0 && u.Marks.SetEquals([position])).ToList())
             {
                 if (Unverified(unit.Bare, given.Draft.Question + "\n" + extract).Count > 0) continue;
                 Letter(unit, position);
@@ -1145,14 +1203,15 @@ internal static partial class RelaisDraftReview
         Family(@"(?:supprim|effac|purg|nettoy)\w*|suppression\w*|vid(?:er|ez|age|ange|ant)", @"(?:supprim|effac|purg|nettoy|retir|enlev|desinstall)\w*|suppression\w*|vid(?:er|ez|e|ee|es|ees|age|ange)|menage|vir(?:e|ee|es|ees|er)|flush\w*|clear"),
         Family(@"(?:remplac|substitu)\w*|chang(?:er|ez|ement|ements|ant)", @"(?:remplac|substitu|modifi|echang|permut)\w*|swap\w*|chang(?:er|ez|e|ee|es|ees|ement|ements)|neuves?|neufs?(?! (?:secondes?|minutes?|heures?|jours?|semaines?|mois|ans|annees?|fois|postes?|personnes?|utilisateurs?|tickets?|essais?|tentatives?|cents?|mille)\b)"),
         Family(@"renomm\w*", @"renomm\w*|nouveau nom|chang\w* (?:de |le |du )?nom"),
-        Family(@"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|ation)", @"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|e|ee|es|ees|ation)|reimport\w*|remplac\w*|renomm\w*|refai\w*|refection|nouve(?:au|lle) (?:profil|compte|raccourci|session|regle|port|dossier|fichier|file|boite|connexion)"),
+        Family(@"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|ation)(?! (?:une|l|cette) autorisation\b)", @"recre\w*|regener\w*|reconstru\w*|cre(?:er|ez|e|ee|es|ees|ation)|reimport\w*|remplac\w*|renomm\w*|refai\w*|refection|nouve(?:au|lle) (?:profil|compte|raccourci|session|regle|port|dossier|fichier|file|boite|connexion)"),
         Family(@"reinitialis\w*|remise a zero", @"reinitialis\w*|remise a zero|nouveau mot de passe|mot de passe (?:\w+ ){0,3}?(?:chang|modifi|redefini|regener)\w*|chang\w* (?:de |du |le )?mot de passe"),
-        Family(@"ajout\w*|attribu(?:er|ez|tion|ant)|octro\w*|affect(?:er|ez|ation)", @"(?:r?ajout|attribu|octro|affect|accord|integr|inscri)\w*|(?:droits?|acces|licences?) donne\w*|donn(?:e|er) (?:les? |l |la |une? )?(?:droits?|acces|licences?)|mis(?:e|es)? dans"),
+        // « Ajoutez une autorisation pour le softphone » adds nothing that « autorisation du softphone » does not tell.
+        Family(@"(?:ajout\w*|attribu(?:er|ez|tion|ant)|octro\w*)(?! (?:une|l|cette) autorisation\b)|affect(?:er|ez|ation)", @"(?:r?ajout|attribu|octro|affect|accord|integr|inscri)\w*|(?:droits?|acces|licences?) donne\w*|donn(?:e|er) (?:les? |l |la |une? )?(?:droits?|acces|licences?)|mis(?:e|es)? dans"),
         Family(@"desactiv\w*", @"(?:desactiv|decoch)\w*"),
         Family(@"(?:re)?activ(?:er|ez|ation|ant)", @"(?:re)?activ(?:er|ez|e|ee|es|ees|ation)|coch(?:er|ez|e|ee|es|ees)|mis(?:e|es)? en service|(?:pass|bascul)\w* en mode"),
         Family(@"(?:re)?configur(?:er|ez|ant)|reconfigur\w*|parametr(?:er|ez|age)|regl(?:er|ez|age)|modifi(?:er|ez|ant|cation|cations)|ajust(?:er|ez|ement)|corrig(?:er|ez)|(?:fixe[rz]|passe[rz]|porte[rz]|mett(?:ez|re)(?! a (?:\w+ )?jour))(?= (?:\w+ ){1,7}?a \d)", @"(?:re)?configur\w*|parametr\w*|regl\w*|modifi\w*|ajust\w*|corrig\w*|correction\w*|chang\w*|remplac\w*|(?:defini|bascul|redui|augment|choisi|selectionn|decoch)\w*|reduction|(?:forc|fix|coch)(?:er|ez|e|ee|es|ees)|passee? (?:en|sur)|passage (?:en|sur)"),
         Family(@"(?:mise|mises|mettre|mettez) a (?:\w+ )?jour|actualis(?:er|ez|ation)", @"(?:mise?|mises|mettre|mettez) a (?:\w+ )?jour|actualis\w*|(?:nouvelle|derniere) version|montee de version|mis(?:e|es)? a niveau|patch\w*|upgrad\w*"),
-        Family(@"(?:re)?synchronis(?:er|ez|ation|ant)", @"(?:re)?synchronis\w*|remis(?:e|es)? a l heure|recal(?:er|ez|e|ee|age)"),
+        Family(@"(?:res?)?synchronis(?:er|ez|ation|ant)", @"(?:res?)?synchronis\w*|remis(?:e|es)? a l heure|recal(?:er|ez|e|ee|age)"),
         Family(@"(?:re|de)?branch(?:er|ez|ement|ant)", @"(?:re|de)?branch\w*|recabl\w*|cabl(?:er|ez|ee|ees|age|ages)|(?:enfich|reinser|reconnect)\w*"),
         // « Puis reconnectez-vous » only opens the session again, and « le VPN se déconnecte » is what failed.
         Family(@"(?<!\bvous )(?:de|re)connect(?:er|ez)(?! vous\b)", @"(?<!\bse )(?:de|re)connect(?:er|ez|e|ee|es|ees)|(?:de|re)connexion|(?:re|de)?branch\w*|recabl\w*|(?:enfich|reinser)\w*|(?:ferm|reouv|rouv)\w* (?:\w+ ){0,4}?sessions?"),

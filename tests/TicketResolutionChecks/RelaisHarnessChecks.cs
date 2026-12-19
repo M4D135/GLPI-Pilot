@@ -287,6 +287,11 @@ internal static class RelaisHarnessChecks
         // What is only looked at is written again with the gesture. When it is not, the first text, which was right, stands.
         await Is(Documented("redaction-sans-geste"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 1);
         await Is(Documented("redaction-verification"), "Vérifiez d’abord le profil LUMEN et le service Passerelle (A).", 1);
+        // A list that goes round in circles is stopped, and a text that reaches the longest length is kept up to its last whole sentence.
+        var cancelled = bench.Cancelled;
+        await Is(Documented("redaction-tourne"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 0);
+        Require(bench.Cancelled == cancelled + 1, $"le modèle est arrêté une fois : {bench.Cancelled - cancelled}");
+        await Is(Documented("redaction-coupee"), "Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).", 0);
 
         // Read ahead without any tool, the instructions are those of this writing: the question that follows starts nothing.
         using var ahead = new Bench(Path.Combine(root, "avance"), Fast with { Cancel = RelaisHarnessLimits.Default.Cancel });

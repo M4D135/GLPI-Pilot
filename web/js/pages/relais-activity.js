@@ -7,6 +7,7 @@ const phases = {
   'question.continue-search': 'Poursuite de la recherche', 'tool.announced': 'Appel d’outil demandé',
   'tool.begin': 'Appel', 'tool.end': 'Retour', 'tool.failed': 'Échec', 'tool.cancelled': 'Appel annulé',
   'answer.first': 'Premier texte reçu', 'answer.after-tool': 'Rédaction après lecture',
+  'answer.astray': 'Rédaction arrêtée : le texte se répétait',
   'question.stop': 'Fin de l’appel au modèle', 'question.cancelled': 'Appel interrompu'
 };
 const names = { kbza: 'KBZA', meaning: 'BGE', rerank: 'Reclasseur', opencode: 'OpenCode' };

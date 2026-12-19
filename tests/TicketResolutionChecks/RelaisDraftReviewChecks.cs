@@ -159,6 +159,10 @@ internal static class RelaisDraftReviewChecks
         ["Résolution dans l’historique · Suivi · Modification des noms de fichiers dépassant la longueur admise. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur.", "Solution documentée · Cause : session du client expirée. Déconnexion puis reconnexion du client de synchronisation. La synchronisation fonctionne de nouveau, confirmé par l'utilisateur."]);
     private static readonly RelaisDraftRequest Spooled = Request("Les impressions restent bloquées en erreur sur le copieur Tessel du 2e étage.",
         ["Résolution dans l’historique · Tâche · Arrêt du spouleur, suppression des fichiers du dossier de file d'attente, redémarrage du spouleur. Test d'impression réussi, les travaux suivants sortent."]);
+    private static readonly RelaisDraftRequest Compatible = Request("Les menus du portail Oriane se chevauchent dans Edge, comment faire ?",
+        ["Solution documentée · Passage du portail Oriane en mode compatibilité dans Edge. La page s'affiche correctement, confirmé par l'utilisateur."]);
+    private static readonly RelaisDraftRequest Prolonged = Request("Un prestataire ne peut plus ouvrir sa session ce matin, que faire ?",
+        ["Solution documentée · Prolongation de la date de fin du compte dans l'annuaire. L'ouverture de session fonctionne, confirmé par l'utilisateur."]);
     private const string NoSound = "Aucune solution vérifiée n'a été trouvée pour le son de vos visioconférences.";
 
     private const string Looked = "Vérifiez le temps de l’horloge du poste Falco, car une désynchronisation d’environ neuf minutes peut causer l’erreur VX-4471 (B).  \nRedémarrez ensuite le service Agent Nomade.  \nLa connexion VPN doit alors être rétablie.";
@@ -265,6 +269,47 @@ internal static class RelaisDraftReviewChecks
         ("résultat sans l’étape", Beamer, true, true,
             "L'image est revenue (A).",
             null, RelaisHarnessStop.UntoldGesture),
+        // The bench really read these right drafts, and refused them.
+        ("ajouter une autorisation, c’est autoriser", Firewall, true, false,
+            "Ouvrez le logiciel de pare-feu et ajoutez une autorisation pour le softphone Kalix. (A)\n\nDans le cas documenté, la connexion est rétablie, confirmé par l'utilisateur.",
+            null, ""),
+        ("autorisation ajoutée, sans repère", Firewall, true, false,
+            "Ajoutez une autorisation pour le softphone Kalix dans le pare-feu du poste. Dans le cas documenté, la connexion est rétablie.",
+            "Ajoutez une autorisation pour le softphone Kalix dans le pare-feu du poste (A). Dans le cas documenté, la connexion est rétablie.", ""),
+        ("le résultat dit le geste qui l’a précédé", Beamer, true, true,
+            "Vérifiez si le vidéoprojecteur est éteint.\n\nDans le cas documenté, l'image est revenue après avoir remis le vidéoprojecteur sous tension. (A)",
+            "Dans le cas documenté, l'image est revenue après avoir remis le vidéoprojecteur sous tension. (A)", ""),
+        ("geste du cas documenté à l’infinitif, sans repère", Compatible, true, false,
+            "Dans le cas documenté, passer le portail Oriane en mode compatibilité dans Edge permet d'obtenir un affichage correct.",
+            "Dans le cas documenté, passer le portail Oriane en mode compatibilité dans Edge permet d'obtenir un affichage correct (A).", ""),
+        ("repère posé sur le seul résultat", Prolonged, true, false,
+            "Veuillez prolonger la date de fin du compte dans l'annuaire.\n\nDans le cas documenté, l'ouverture de session fonctionne, confirmé par l'utilisateur. (A)",
+            "Veuillez prolonger la date de fin du compte dans l'annuaire (A).\nDans le cas documenté, l'ouverture de session fonctionne, confirmé par l'utilisateur. (A)", ""),
+        // A verb that no extract reports, with an object that one does name.
+        ("autorisation retirée", Firewall, true, true,
+            "Retirez l'autorisation du softphone Kalix dans le pare-feu du poste (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("pare-feu coupé", Firewall, true, true,
+            "Coupez le pare-feu du poste (A). Dans le cas documenté, la connexion est rétablie.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("raccourci lu comme « raccourcissez »", Shortcut, true, true,
+            "Raccourcissez le service de l'application Lumen (A).",
+            null, RelaisHarnessStop.UnsupportedValue),
+        ("résultat après un délai, sans le geste", Beamer, true, true,
+            "Dans le cas documenté, l'image est revenue après deux minutes. (A)",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("résultat après une intervention, sans le geste", Beamer, true, true,
+            "Dans le cas documenté, l'image est revenue après l'intervention du technicien. (A)",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("résultat après un autre geste", Beamer, true, true,
+            "Dans le cas documenté, l'image est revenue après avoir éjecté la lampe du vidéoprojecteur. (A)",
+            null, RelaisHarnessStop.UntoldGesture),
+        ("phrases répétées", Firewall, true, false,
+            "Autorisez le softphone Kalix dans le pare-feu du poste (A).\nVérifiez le pare-feu du poste (A).\nVérifiez le pare-feu du poste (A).\nVérifiez le pare-feu du poste.",
+            "Autorisez le softphone Kalix dans le pare-feu du poste (A).\nVérifiez le pare-feu du poste (A).", ""),
+        ("geste suivi de ce qui provoque l’erreur", Vpn, true, false,
+            "Ressynchronisez l'heure du poste avec le contrôleur de domaine, car une horloge en retard de neuf minutes peut provoquer l'erreur VX-4471 (B).",
+            null, ""),
         ("fermer puis rouvrir la session", Renamed, true, false,
             "Renommez le dossier de profil local « OrchisData », fermez votre session puis rouvrez-la (A).",
             null, ""),
@@ -931,7 +976,17 @@ internal static class RelaisDraftReviewChecks
             "un renvoi vers un autre ticket ne décrit aucun geste");
         Require(RelaisDraftReview.Proposes("Autorisez le softphone Kalix dans le pare-feu du poste (A).") && RelaisDraftReview.Proposes("Supprimez le profil VPN.")
             && !RelaisDraftReview.Proposes("Aucune solution vérifiée n’a été trouvée.") && !RelaisDraftReview.Proposes("Vérifiez que l’accès est autorisé (A).")
+            && RelaisDraftReview.Proposes("Dans le cas documenté, l’image est revenue après avoir remis le vidéoprojecteur sous tension (A).")
+            && RelaisDraftReview.Proposes("Dans le cas documenté, passer le portail en mode compatibilité permet de l’afficher (A).")
             && !RelaisDraftReview.Proposes("Contactez le service informatique (A)."), "ce que la réponse a proposé, même avec un verbe sans famille");
+        // « Vérifiez… Vérifiez… » without end is stopped while it is written. A long answer that keeps telling what the extracts hold is not.
+        const string told = "Supprimez le profil VPN « Accès-Nomade », puis redémarrez le service Agent Nomade (A).\n";
+        var round = told + string.Concat(Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? "Vérifiez que l’imprimante du couloir est bien branchée au réseau.\n" : "Vérifiez que le copieur du hall est bien allumé.\n"));
+        Require(RelaisDraftReview.Astray(round, Vpn) && !RelaisDraftReview.Astray(told, Vpn) && !RelaisDraftReview.Astray(round[..400], Vpn) && RelaisDraftReview.Review(round, Vpn, strict: true).Text == told.Trim(),
+            "un brouillon qui tourne en rond");
+        foreach (var (written, whole) in new[] { ("Une phrase. Puis re", "Une phrase."), ("Une phrase.\n3. Vér", "Une phrase."), ("Installez la version 10. Puis", "Installez la version 10."), ("Rien de fini", ""),
+            ("Supprimez le profil (A). Ensuite", "Supprimez le profil (A)."), ("Tout est dit. (A) Et", "Tout est dit. (A)") })
+            Require(RelaisDraftReview.Whole(written) == whole, "texte coupé, jusqu’à sa dernière phrase entière : " + RelaisDraftReview.Whole(written));
         Require(RelaisHarnessClaims.Personal("J’ai supprimé le profil (A).") && RelaisHarnessClaims.Personal("1. Ensuite, nous avons modifié le ticket (A).") &&
             !RelaisHarnessClaims.Personal("Le profil a été supprimé par le technicien (A).") && !RelaisHarnessClaims.Personal("Le suivi indique : « j’ai supprimé le profil » (A)."),
             "une intervention du ticket se raconte, sans jamais être attribuée à l’assistant");

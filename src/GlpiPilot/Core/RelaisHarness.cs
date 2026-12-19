@@ -472,7 +472,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         int whole = 0, wordsForCalls = -1;
         double firstWord = 0;
         string stop = "", answered = "", spare = "";
-        bool claimed = false;
+        bool claimed = false, astray = false, shortened = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
         var interactive = RelaisTurnFacts.WaitForModel;
@@ -502,7 +502,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
 
-        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } (writing, sentence, whole, wordsForCalls) = (false, false, 0, -1); }
+        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } (writing, sentence, whole, wordsForCalls, astray) = (false, false, 0, -1, false); }
         static int ToolProgress(JsonElement update) => RelaisAcpClient.Text(update, "status") switch { "in_progress" => 1, "completed" or "failed" => 2, _ => 0 };
         // Only whole sentences are shown, as they will stay: what only the application may say is never seen, even for a moment.
         void Show(string piece)
@@ -595,6 +595,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     text.Append(piece);
                     if (text.Length > limits.Answer) stop = RelaisHarnessStop.Incomplete;
                     else Show(piece);
+                    // « Vérifiez… Vérifiez… » without end: the model is stopped, and what it already wrote is read as its answer.
+                    if (!astray && stop.Length == 0 && expected is not null && text.Length >= 500 && piece.AsSpan().IndexOfAny(".!?…\n") >= 0 && RelaisDraftReview.Astray(text.ToString(), expected))
+                    {
+                        astray = true;
+                        Report("answer.astray", elapsed, Math.Max(served, calls.Count), characters: text.Length);
+                        await current.Acp.NotifyAsync("session/cancel", new { sessionId = session }, ct).ConfigureAwait(false);
+                    }
                     break;
                 case "tool_call":
                     var announced = RelaisAcpClient.Text(update, "toolCallId");
@@ -669,8 +676,12 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (asked.IsCompleted)
                 {
                     if (events.Reader.TryPeek(out _)) continue;
-                    if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
+                    var ending = asked.IsCompletedSuccessfully ? RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") : "";
                     var raw = text.ToString();
+                    // A draft that was stopped, or that reached the longest length, is read up to its last whole sentence rather than lost.
+                    shortened = expected is not null && (astray && ending == "cancelled" || ending == "max_tokens") && RelaisDraftReview.Whole(raw).Length > 0;
+                    if (shortened) raw = RelaisDraftReview.Whole(raw);
+                    else if (ending != "end_turn") break;
                     (answered, claimed) = RelaisHarnessText.Clean(raw, tools.Tickets);
                     var positions = tools.DraftPositions;
                     var finalDraft = positions is not null && tools.AllowedNames.Count == 0 && tools.Action is null;
@@ -797,7 +808,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             try
             {
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
-                // A second text cut short does not take the first one away either.
+                // What was read of a text cut short is the answer. A second one that says nothing does not take the first one away either.
+                if (shortened) ended = "end_turn";
                 if (ended is "max_tokens" or "max_turn_requests" && spare.Length > 0) (answered, ended) = (spare, "end_turn");
                 int cited = RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count;
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty

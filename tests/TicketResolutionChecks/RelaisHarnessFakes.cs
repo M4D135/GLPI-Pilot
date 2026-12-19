@@ -161,6 +161,15 @@ internal static class RelaisHarnessFakes
                     case "redaction-relue": Say("Un suivi décrit la suppression du profil LUMEN, puis le redémarrage du service Passerelle (A). Référence interne : DEM-003412."); End(); break;
                     case "redaction-refaite": Say("Redémarrez l’ordinateur (A)."); End(); break;
                     case "redaction-refaite-suite": Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A)."); End(); break;
+                    case "redaction-tourne":
+                        Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A).\n");
+                        for (var i = 0; i < 2000 && !cancelled.IsCancellationRequested; i++)
+                        {
+                            Say(i % 2 == 0 ? "Vérifiez que l’imprimante du couloir est bien branchée.\n" : "Vérifiez que le copieur du hall est bien allumé.\n");
+                            await Task.Delay(5, CancellationToken.None);
+                        }
+                        End(cancelled.IsCancellationRequested ? "cancelled" : "max_tokens"); break;
+                    case "redaction-coupee": Say("Supprimez le profil LUMEN, puis redémarrez le service Passerelle (A). Vérifiez ensuite que le"); End("max_tokens"); break;
                     case "redaction-limite": Say("Redémarrez le lecteur de badge Zéphyr."); End(); break;
                     case "redaction-limite-suite": Say("Aucune solution vérifiée n’a été trouvée pour le lecteur de badge Zéphyr. Lit-il encore les badges ?"); End(); break;
                     case "redaction-sans-geste":
