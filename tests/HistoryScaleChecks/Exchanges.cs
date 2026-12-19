@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GlpiPilot.Core;
@@ -41,6 +44,71 @@ internal static class Exchanges
             $"{now} étapes complètes, {before} auparavant ; au plus {last.Take(Limit).Select(step => Math.Round(step.Recall + step.Window + step.Keep, 1)).DefaultIfEmpty().Max()} s par échange, rappel, relecture et conservation compris");
         report.Check("Mémoire KBZA : la limite annoncée est celle du journal", last.Count == Limit + 2 && last[^1] is { Hidden: > 0 } && last[Limit] is { Hidden: 0 },
             string.Join(", ", last.Skip(Limit - 1).Select(step => $"avant l'échange {step.Number} : {step.Hidden} message(s) masqué(s)")));
+        await RacesAsync(host, report);
+    }
+
+    /// <summary>One second after an exchange was kept, the application prepares its words in the background, while the next question may already be
+    /// asked. Two readers recall again and again during that preparation, in a space that has just been opened every other time. What the journal
+    /// declines at that instant is counted under its code, then asked again by the rule of the application: an answer must always come.</summary>
+    private static async Task RacesAsync(RelaisKbza host, Report report)
+    {
+        static Task<object?> Answer(string name, JsonElement payload, CancellationToken ct) => name switch
+        {
+            "visible" => Task.FromResult<object?>(payload.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray()),
+            // Invented vectors: what is read here is the journal, not the meaning.
+            "embed" => Task.FromResult<object?>(new { profile = RelaisKbza.VectorProfile, vectors = payload.GetProperty("texts").EnumerateArray().Select(text => Vector(text.GetString() ?? "")).ToArray() }),
+            _ => throw new InvalidOperationException("Appel inattendu du journal : " + name)
+        };
+        var watch = Stopwatch.StartNew();
+        var declined = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var lost = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var undone = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        static void Count(ConcurrentDictionary<string, int> codes, string code) => codes.AddOrUpdate(code, 1, (_, count) => count + 1);
+        int recalls = 0, silent = 0, prepared = 0, round = 0;
+        while (round < 80 && watch.Elapsed < TimeSpan.FromMinutes(15))
+        {
+            var number = ++round;
+            var scope = RelaisKbzaScope.Of("https://fixture.invalid/courses" + (number % 2 == 0 ? "" : "-" + number), false, "");
+            await RelaisKbza.AgainAsync("glpi-capture", () => host.CallAsync(scope, "glpi-capture", new
+            {
+                conversation = "course-" + number, turn = "echange", question = $"L'imprimante du couloir est hors ligne, essai {number} : que puis-je vérifier ?",
+                answer = $"Proposition {number} : contrôler un autre point de l'imprimante du couloir, puis relancer une impression de test.", model = "sans-modele",
+                sources = new[] { new { key = "fiche-" + number, ticket = "https://fixture.invalid/glpi:ticket:" + number, document = "", conversation = "" } }, learn = false
+            }, true, Answer, default, Ceiling), code => Count(declined, "conservation_" + code), default);
+            var preparing = host.CallAsync(scope, "engine-run", new { operation_id = "course-" + number }, true, Answer, default, Ceiling);
+            async Task ReadAsync(int delay)
+            {
+                await Task.Delay(delay);
+                do
+                {
+                    Interlocked.Increment(ref recalls);
+                    try
+                    {
+                        var packet = await RelaisKbza.AgainAsync("glpi-recall", () => host.CallAsync(scope, "glpi-recall", new { query = "imprimante du couloir hors ligne, essai " + number }, true, Answer, default, Ceiling),
+                            code => Count(declined, code), default);
+                        if (packet["sources"] is not JsonArray sources) Count(lost, "reponse_incomplete");
+                        else if (sources.Count == 0) Interlocked.Increment(ref silent);
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or InvalidDataException or TimeoutException or IOException) { Count(lost, RelaisKbza.Reason(error)); }
+                } while (!preparing.IsCompleted);
+            }
+            await Task.WhenAll(ReadAsync(number % 5 * 90), ReadAsync(450 + number % 7 * 60));
+            try { await preparing; prepared++; }
+            catch (Exception error) when (error is InvalidOperationException or InvalidDataException or TimeoutException or IOException) { Count(undone, RelaisKbza.Reason(error)); }
+        }
+        report.Line("COURSES_KBZA", new { tours = round, preparations = prepared, rappels = recalls, sansPassage = silent, refusPassagers = declined, sansReponse = lost, preparationsRefusees = undone,
+            secondes = Math.Round(watch.Elapsed.TotalSeconds, 1), note = "deux rappels à la fois pendant chaque préparation, davantage que dans l'application" });
+        report.Check("Mémoire KBZA : un rappel posé pendant la préparation de l'échange précédent obtient toujours sa réponse", recalls > 0 && prepared > 0 && lost.IsEmpty,
+            $"{recalls} rappels pendant {prepared} préparations ; refus passagers : {Told(declined)} ; sans réponse : {Told(lost)} ; préparations refusées : {Told(undone)}");
+
+        static string Told(ConcurrentDictionary<string, int> codes) => codes.IsEmpty ? "aucun" : string.Join(", ", codes.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key} {pair.Value}"));
+        static string Vector(string text)
+        {
+            var bytes = new byte[1024];
+            new Random(BitConverter.ToInt32(SHA256.HashData(Encoding.UTF8.GetBytes(text)))).NextBytes(bytes);
+            for (var index = 0; index < bytes.Length; index++) if (bytes[index] == 0) bytes[index] = 1;
+            return Convert.ToBase64String(bytes);
+        }
     }
 
     private static async Task<List<Step>> FollowAsync(RelaisKbza host, string conversation, bool lastOnly, Report report)
