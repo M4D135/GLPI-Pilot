@@ -113,11 +113,13 @@ internal static partial class RelaisDraftReview
         if (units.FirstOrDefault(u => u.Wrong && !Removable(u)) is { } firm) return new("", firm.Issue);
         foreach (var unit in units) unit.Dropped = unit.Wrong;
         // Where nothing was found, « Le problème a été constaté lors de la dernière maintenance » is told by nothing, and « Quelle est la procédure à
-        // suivre ? » gives the person's own question back.
+        // suivre ? » gives the person's own question back. « Dans le cas documenté, le test est réussi », copied from the answer that did not help,
+        // reads as a success beside « aucune solution vérifiée ».
         if (limits)
             foreach (var unit in units.Where(u => !u.Dropped && !u.Limit && !u.Announces && !u.Recalled))
             {
                 if (unit.Asks) unit.Dropped = HandedBack.IsMatch(unit.Folded) && !Attempted.IsMatch(unit.Folded);
+                else if (Precedent.IsMatch(unit.Folded) && Result.IsMatch(Precedent.Replace(unit.Folded, " "))) unit.Dropped = true;
                 else if (!OfSearch.IsMatch(unit.Folded) && Told(unit.Bare) is { Length: > 0 } words) unit.Dropped = words.Count(given.Told.Contains) * 2 < words.Length;
             }
         // « L'application est accessible (B) » is the result of a gesture that nothing tells: after the gesture of (A), it would prove another one.
@@ -407,6 +409,8 @@ internal static partial class RelaisDraftReview
         bool Foreign(string[] words)
         {
             var covered = words.Count(w => pool.Contains(w) || more.Contains(w));
+            // « Renommez le profil local sur l'ordinateur concerné » only adds the name of the machine.
+            if (unit.Held && covered >= 2 && words.All(w => pool.Contains(w) || more.Contains(w) || Machine.Contains(w))) return false;
             return cited ? words.Length >= 3 && covered * 5 < words.Length * 2 : (words.Length >= 3 || checks) && covered * 5 < words.Length * 3;
         }
         var foreign = Foreign(said);
@@ -561,6 +565,8 @@ internal static partial class RelaisDraftReview
             return viewed.Count;
         }
         var found = acting.Select(u => (Unit: u, Position: Holder(u, given, _ => true))).ToList();
+        var told = found.Select(f => f.Position).Where(p => p > 0).ToHashSet();
+        found = found.Select(f => f.Position > 0 ? f : (Unit: f.Unit, Position: Repeated(f.Unit, given, told))).ToList();
         if (found.Any(f => f.Position == 0)) return 0;
         foreach (var (unit, position) in found) Letter(unit, position);
         return found.Count;
@@ -596,13 +602,27 @@ internal static partial class RelaisDraftReview
             && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[ranked[0].Position]).Count == 0 ? ranked[0].Position : 0;
     }
 
+    // « Dans le cas documenté, la coupure est résolue après cette mise à jour du pilote »: the gesture that was just told, with what it gave. Besides
+    // that result, one word may be new: « … fonctionne après ce redémarrage, mais le problème revient chaque matin » is told by nothing.
+    private static int Repeated(Unit unit, Given given, HashSet<int> told)
+    {
+        if (!Precedent.IsMatch(unit.Folded)) return 0;
+        var words = Told(unit.Folded).Where(w => !given.Asked.Contains(w) && !Result.IsMatch(w)).ToList();
+        var same = told.Where(p => Supported(unit, given.Done[p]).Held && words.Count(w => !given.Sources[p].Contains(w)) <= 1
+            && RelaisHarnessText.Unverified(unit.Bare, given.Draft.Question + "\n" + given.Draft.Evidence[p]).Count == 0).ToList();
+        return same.Count == 1 ? same[0] : 0;
+    }
+
     // The extract that holds a gesture with its values and most of its words. Two extracts that could both be meant leave the choice to the
     // model, unless they hold the very same words of it: either one is then its source.
     private static int Holder(Unit unit, Given given, Func<int, bool> among)
     {
-        // « Pour rétablir le lecteur réseau du service, ajoutez le compte… »: what the gesture is for says nothing of its source.
+        // « Pour rétablir le lecteur réseau du service, ajoutez le compte… »: what the gesture is for says nothing of its source. Neither does the
+        // reason given after it: « mettez à jour le pilote, car cela résout un problème similaire ».
         var aim = Purpose.Match(unit.Text);
-        var deed = aim.Success ? DashboardService.Normalize(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(unit.Text[aim.Length..], " "), "").Trim()) : "";
+        var why = Reason.Match(unit.Text, aim.Length);
+        var deed = aim.Success || why.Success ? DashboardService.Normalize(Bold.Replace(RelaisHarnessText.DraftMarker.Replace(
+            unit.Text[aim.Length..(why.Success ? why.Index : unit.Text.Length)], " "), "").Trim()) : "";
         var said = Objects(deed.Length > 0 && Gestures(deed, said: true).Count > 0 ? deed : unit.Folded);
         if (said.Length == 0) return 0;
         var ranked = given.Sources.Where(s => among(s.Key) && Supported(unit, given.Done[s.Key]).Held
@@ -910,6 +930,7 @@ internal static partial class RelaisDraftReview
         + "fonctionne fonctionner fonctionnait tenter depanner retrouver suivre lorsque lorsqu apres avant depuis chez collegue autres encore aussi alors plutot sinon pareil souci soucis "
         + "marche marcher marchait voir montre cherche corriger tout toute tous");
     // What only qualifies the object of a gesture, the machine of the person, and the kind of thing a name stands for: « le service IIS ».
+    private static readonly HashSet<string> Machine = Words("poste ordinateur pc portable machine appareil équipement matériel concerné concernée concernés concernées");
     private static readonly HashSet<string> Qualifying = Words(
         "existant existante actuel actuelle ancien ancienne nouveau nouvelle neuf neuve concerné concernée concernés concernées complet complète entier entière correct correcte "
         + "défectueux défectueuse endommagé endommagée corrompu corrompue bloqué bloquée bloqués bloquées lancé lancée lancés lancées manuellement proprement totalement entièrement complètement "

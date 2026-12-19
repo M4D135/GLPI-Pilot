@@ -109,6 +109,8 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Packets = Request("Mon VPN se coupe plusieurs fois par heure pendant les visioconférences, que faire ?",
         ["Résolution dans l’historique · Suivi · Mise à jour du pilote de la carte réseau. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur.", "Solution documentée · Cause : fragmentation des paquets. Modification de la configuration de l'interface VPN : MTU fixée à 1350. La connexion VPN est rétablie de façon stable, confirmé par l'utilisateur."],
         problems: ["Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Le problème revient chaque matin.", "Le VPN se connecte normalement puis se coupe plusieurs fois par heure. Seul ce poste est touché."]);
+    private static readonly RelaisDraftRequest Local = Request("L’application LUMEN affiche l’erreur E742 à l’ouverture. Quelle correction a fonctionné dans le cas documenté ?",
+        ["Résolution dans l’historique · LUMEN affichait l’erreur E742 à l’ouverture. Le technicien a renommé le profil local. L’application s’ouvre de nouveau après le renommage du profil."]);
     private static readonly RelaisDraftRequest Voice = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?",
         ["Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur.", "Solution documentée · Cause : accès au micro refusé. Paramètres de confidentialité modifiés : accès au micro activé. Tout fonctionne normalement en réunion, confirmé par l'utilisateur."],
         problems: ["Les correspondants n'entendent pas l'utilisateur en réunion.", "Les correspondants n'entendent pas l'utilisateur en réunion. Le problème revient chaque matin."]);
@@ -116,6 +118,8 @@ internal static class RelaisDraftReviewChecks
     private static readonly RelaisDraftRequest Terse = Request("Le raccourci Pivoine n'ouvre plus rien, que faire ?",
         ["Résolution dans l’historique · Suivi · Raccourci pointant sur l'ancien srv. Suppr. du raccourci bureau + recréé avec la nouvelle adresse, MAJ des favoris. Test ok avec l'utilisateur."]);
     private static readonly RelaisDraftRequest Muted = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, reason: "toutes les fiches proches n’ont pas été relues");
+    private static readonly RelaisDraftRequest Reprinted = Request("L'imprimante du couloir apparaît hors ligne sur tous les postes, comment la remettre en service ?", [], limits: true,
+        proposed: "Veuillez recréer le port d'impression avec la nouvelle adresse de l'imprimante.\nDans le cas documenté, le test d'impression est réussi, confirmé par l'utilisateur.", partial: false);
     private static readonly RelaisDraftRequest Searched = Request("En visioconférence mes correspondants ne m'entendent plus, que faire ?", [], limits: true, partial: false);
     private static readonly RelaisDraftRequest Listed = Request("Que faire du service Alto ?",
         ["Solution documentée · Ne pas redémarrer, réinstaller ou supprimer le service Alto. Attendre la fin de la synchronisation."]);
@@ -333,6 +337,12 @@ internal static class RelaisDraftReviewChecks
         ("relance : question sur des gestes écartés", Untold, true, false,
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471. Le service Agent Nomade a dû être redémarré après la suppression du profil « Accès-Nomade ».\n\nLequel de ces deux éléments a été vérifié ou testé ?",
             "Aucune solution vérifiée n'a été trouvée pour le portable Falco et l'erreur VX-4471.", ""),
+        ("relance : réussite d’un cas recopiée sans source", Reprinted, true, false,
+            "Aucune solution vérifiée n'a été trouvée. Veuillez recréer le port d'impression avec la nouvelle adresse de l'imprimante. Dans le cas documenté, le test d'impression est réussi, confirmé par l'utilisateur. Le geste de l'administrateur de l'imprimante n'a pas suffi.\n\nQuel geste avez-vous essayé et que s'affiche maintenant ?",
+            "Aucune solution vérifiée n'a été trouvée. Le geste de l'administrateur de l'imprimante n'a pas suffi.\nQuel geste avez-vous essayé et que s'affiche maintenant ?", ""),
+        ("relance : tickets résolus relus", Reprinted, true, false,
+            "Aucune autre solution vérifiée n’a été trouvée pour cette imprimante. Les tickets résolus ont été relus. Le port d’impression a déjà été recréé : qu’affiche-t-elle maintenant ?",
+            null, ""),
         ("résultat sans son geste", Blank, true, false,
             "1. Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)\n2. L’application est accessible, confirmé par l’utilisateur. (B)",
             "Renommez le dossier de profil local « OrchisData » puis ouvrez la session. (A)", ""),
@@ -457,6 +467,24 @@ internal static class RelaisDraftReviewChecks
             null, RelaisHarnessStop.UnsupportedValue),
         ("geste prêté à la personne", Voice, true, false,
             "Vous avez activé l'accès au micro dans les paramètres de confidentialité (A). Les correspondants vous entendent normalement en réunion.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("geste suivi de sa raison, sans lettre", Packets, true, false,
+            "Veuillez mettre à jour le pilote de la carte réseau de ce poste, car cela résout un problème similaire de coupures VPN répétées lors des visioconférences.\n\nDans le cas documenté, le VPN est rétabli de façon stable après la mise à jour du pilote de la carte réseau.",
+            "Veuillez mettre à jour le pilote de la carte réseau de ce poste, car cela résout un problème similaire de coupures VPN répétées lors des visioconférences (A).\nDans le cas documenté, le VPN est rétabli de façon stable après la mise à jour du pilote de la carte réseau (A).", ""),
+        ("autre geste suivi d'une raison, sans lettre", Packets, true, false,
+            "Veuillez remplacer la carte réseau de ce poste, car cela résout un problème similaire de coupures VPN répétées lors des visioconférences.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("geste rappelé avec son résultat, sans lettre", Packets, true, false,
+            "Veuillez mettre à jour le pilote de la carte réseau de votre ordinateur.\n\nDans le cas documenté, le problème de coupure du VPN pendant les visioconférences est résolu après cette mise à jour du pilote.",
+            "Veuillez mettre à jour le pilote de la carte réseau de votre ordinateur (A).\nDans le cas documenté, le problème de coupure du VPN pendant les visioconférences est résolu après cette mise à jour du pilote (A).", ""),
+        ("geste rappelé avec un résultat inventé", Printer, true, false,
+            "Redémarrez le spouleur d'impression sur le poste concerné.\n\nDans le cas documenté, l'impression fonctionne de nouveau après ce redémarrage, mais le problème revient chaque matin.",
+            null, RelaisHarnessStop.MissingEvidence),
+        ("geste sur la machine de la personne, sans lettre", Local, true, false,
+            "Renommez le profil local sur l’ordinateur concerné.\n\nDans le cas documenté, l’application LUMEN s’ouvre de nouveau après le renommage du profil.",
+            "Renommez le profil local sur l’ordinateur concerné (A).\nDans le cas documenté, l’application LUMEN s’ouvre de nouveau après le renommage du profil (A).", ""),
+        ("geste dans un endroit que rien ne nomme", Local, true, false,
+            "Renommez le profil local dans le registre de votre serveur central.",
             null, RelaisHarnessStop.MissingEvidence),
         ("inverse du geste", Packets, true, false,
             "Veuillez vérifier que la MTU de votre interface VPN n'est pas fixée à 1350, car une fragmentation des paquets peut provoquer des coupures répétées du VPN (B).",
