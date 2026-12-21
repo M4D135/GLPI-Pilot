@@ -38,6 +38,13 @@ La [mémoire locale de l’Assistant](RELEASE-5.6.0.md#mémoire-de-lassistant) d
 - Rejouer sans cliquer **Retenir** : la réponse en cours est revue, mais aucun souvenir durable n’est créé.
 - Poser une autre question où le même ticket est réellement pertinent : il n’est pas bloqué globalement. Tester le remplacement, l’oubli, la mémoire désactivée et un profil différent. Vérifier qu’aucune correction ni source hors périmètre ne fuit.
 
+## Quand la rédaction prend trop de temps ou échoue
+
+- Une demande vague comme « Problème de VPN » reçoit la question de tri avant toute recherche et sans passage dans OpenCode. Ne pas relancer une synthèse pour reformuler cette question.
+- Après recherche, borner la seconde passe facultative de rédaction à 35 s en Rapide, 55 s en Équilibré et 90 s en Approfondi. Ces bornes couvrent la passe de rédaction, pas le total du parcours GLPI. Une annulation sur la question reste prioritaire.
+- Si la synthèse échoue, ne jamais montrer un brouillon non justifié ni basculer en silence sur un second modèle. Afficher les extraits effectivement revérifiés dans le périmètre, en précisant que ce sont des pistes si aucune résolution ne peut être établie. En profil Utilisateur, limiter le repli aux articles de FAQ publiés et vérifiés.
+- Dans une recette de latence, distinguer démarrage, recherche GLPI, lecture, reclassement et rédaction. « Autre » dans un journal n’établit pas que le modèle rédigeait. Mesurer séparément la question vague, qui ne doit pas démarrer une recherche, et la question précise qui l’exige.
+
 ## Tests d’acceptation (données fictives)
 
 | Cas | Résultat attendu |
