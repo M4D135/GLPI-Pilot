@@ -307,13 +307,15 @@ internal static partial class RelaisJournalReview
     // Time spent by step: each note ends what came before it. The measures of the engine fall inside a call to the model.
     private static JsonObject Spent(JsonObject question, List<JsonObject> steps)
     {
-        double read = 0, search = 0, judge = 0, write = 0, at = 0;
+        double start = 0, read = 0, search = 0, rerank = 0, judge = 0, write = 0, at = 0;
         foreach (var step in steps)
         {
             if (Text(step, "etape") is "moteur" || Number(step, "ms") is not { } now) continue;
             var spent = Math.Max(0, now - at); at = Math.Max(at, now);
             switch (Text(step, "etape") == "modele" ? Text(step, "consigne") : Text(step, "etape"))
             {
+                case "demarrage": start += spent; break;
+                case "reclassement" or "classement": rerank += spent; break;
                 case "lecture" or "relance": read += spent; break;
                 case "avis" or "avis-relu": judge += spent; break;
                 case "redaction" or "conseil" or "conversation" or "ecriture": write += spent; break;
@@ -321,7 +323,12 @@ internal static partial class RelaisJournalReview
             }
         }
         static double S(double ms) => Math.Round(ms / 1000, 1);
-        return new() { ["lecture"] = S(read), ["recherche"] = S(search), ["avis"] = S(judge), ["redaction"] = S(write), ["autre"] = S(Math.Max(0, (Number(question, "ms") ?? 0) - at)) };
+        return new()
+        {
+            ["demarrage"] = S(start), ["lecture"] = S(read), ["recherche"] = S(search),
+            ["reclassement"] = S(rerank), ["avis"] = S(judge), ["redaction"] = S(write),
+            ["autre"] = S(Math.Max(0, (Number(question, "ms") ?? 0) - at))
+        };
     }
 
     private static IEnumerable<string> Tickets(JsonObject step)

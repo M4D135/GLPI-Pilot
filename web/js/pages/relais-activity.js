@@ -17,7 +17,7 @@ const seconds = ms => (ms / 1000).toLocaleString('fr-FR', { maximumFractionDigit
 // preference survives a new question. No stream text goes to storage.
 let expanded = true;
 export function openCodeActivity(initial, elapsed) {
-  const started = performance.now(), seen = new Map();
+  const started = performance.now(), startedWall = Date.now(), seen = new Map();
   const current = el('span'), info = el('span', { class: 'assistant-acp-metrics' });
   const title = el('strong', { text: 'OpenCode en direct' });
   const summary = el('summary', {}, title, current, info);
@@ -119,12 +119,28 @@ export function openCodeActivity(initial, elapsed) {
     }
     stage(text);
   }
-  function finish(state) {
+  function finish(state, hostElapsedMs = null) {
     if (done) return;
     stage(state);
     title.textContent = 'Activité OpenCode';
-    info.textContent = elapsed(performance.now() - started);
-    info.title = 'Durée totale de la demande';
+    const perfMs = Math.max(0, performance.now() - started);
+    const wallMs = Math.max(0, Date.now() - startedWall);
+    const uiMs = Math.max(perfMs, wallMs);
+    info.dataset.clockState = state === 'Interrompu' ? 'stopped' : state === 'Rédaction interrompue' ? 'error' : 'done';
+    info.dataset.elapsedUi = String(Math.round(uiMs));
+    if (Number.isFinite(hostElapsedMs) && hostElapsedMs >= 0) {
+      info.dataset.elapsedHost = String(Math.round(hostElapsedMs));
+      if (Math.abs(uiMs - hostElapsedMs) >= 5000) {
+        info.textContent = 'Traitement ' + elapsed(hostElapsedMs) + ' · compteur UI ' + elapsed(uiMs);
+        info.title = 'Durée mesurée par l’application comparée au temps affiché par l’interface (veille ou reprise possible).';
+      } else {
+        info.textContent = elapsed(hostElapsedMs);
+        info.title = 'Durée mesurée par l’application';
+      }
+    } else {
+      info.textContent = elapsed(uiMs);
+      info.title = 'Durée totale de la demande';
+    }
     done = true;
     // Keep diagnostics available without pushing the finished answer off screen.
     // Closing a finished turn must not change the live preference for the next one.

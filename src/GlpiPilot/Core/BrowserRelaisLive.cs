@@ -129,17 +129,20 @@ public sealed partial class BrowserService
 
     private async Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         RelaisLivePage page;
         try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
+            RelaisTurnFacts.Current?.RecordPhase("search", watch.ElapsedMilliseconds);
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
             throw;
         }
+        RelaisTurnFacts.Current?.RecordPhase("search", watch.ElapsedMilliseconds);
         RelaisTurnFacts.Current?.ObservePage(query, page.Rows);
         RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total, query, page.Rows.Count, page.NextCursor.Length > 0);
         if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
-        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
+        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, duree = watch.ElapsedMilliseconds, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
     }
 
@@ -154,6 +157,7 @@ public sealed partial class BrowserService
         if (string.IsNullOrEmpty(expectedScope)) throw new InvalidOperationException("Le périmètre de la recherche est absent.");
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null;
         try
         {
@@ -190,6 +194,7 @@ public sealed partial class BrowserService
         var q = NormalizeLiveQuery(query);
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null; string restore = "", originalScope = ""; bool searched = false, presented = false;
         try
         {
@@ -411,6 +416,7 @@ public sealed partial class BrowserService
         var hit = WithRelaisVersion(result.Rows[0], sourceTimeZone, sourceDateOrder);
         var ticket = new TicketReference(id, hit.Url);
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null;
         try
         {
@@ -536,8 +542,10 @@ public sealed partial class BrowserService
             var reserve = timeline.Any(e => e.VerifiedRemedy) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
             var solutionRead = evidence.Any(item => item.VerifiedRemedy && item.Reserve.Length == 0);
             var administrativeOnly = !solutionRead && timeline.Any(item => item.AdministrativeClosure);
+            RelaisTurnFacts.Current?.RecordPhase("read", readWatch.ElapsedMilliseconds);
             RelaisTurnFacts.Current?.Read(id, solutionRead, administrativeOnly, evidence.Any(item => item.HistoryResolution));
-            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = solutionRead, clotureAdministrative = administrativeOnly });
+            if (solutionRead) RelaisTurnFacts.Current?.MarkFirstUseful();
+            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = solutionRead, clotureAdministrative = administrativeOnly, duree = readWatch.ElapsedMilliseconds });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow)
             { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve,
                 Hit = hit, StableScope = stable, Document = read, Reused = reused };

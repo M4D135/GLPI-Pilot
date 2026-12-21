@@ -199,7 +199,7 @@ public sealed partial class PilotApplication
         lock (_relaisHarnessGate) (_relaisHarnessExecutable, _relaisHarnessWeights) = (executable, weights);
     }
 
-    private async Task<RelaisHarnessResult> AskRelaisHarnessAsync(string modelId, string reasoning, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct)
+    private async Task<RelaisHarnessResult> AskRelaisHarnessAsync(string modelId, string reasoning, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct, bool finalPass = false)
     {
         ct.ThrowIfCancellationRequested();
         if (OpenCodeControlsChat && (!RelaisHarnessReady(modelId) || RelaisModelBarrier() is not null))
@@ -213,12 +213,19 @@ public sealed partial class PilotApplication
         if (_relaisProbe is { } asking) asking.SynthesisTried = true;
         RelaisHarnessResult result;
         var preparing = false;
+        var startupNoted = false;
+        var startWatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await VerifyRelaisHarnessAsync(modelId, ct).ConfigureAwait(false);
             result = await harness.AskAsync(prompt, known, tools, label =>
             {
                 preparing |= label == RelaisHarness.Preparing;
+                if (!startupNoted && label == RelaisHarness.Thinking)
+                {
+                    startupNoted = true;
+                    RelaisJournal.Note("demarrage", () => new { passeFinale = finalPass, preparation = preparing, duree = startWatch.ElapsedMilliseconds });
+                }
                 ReportRelaisComponent("opencode", "working", label, tools.Calls);
                 stage(label);
             }, RelaisChatPolicy.StrictEvidence ? null : written, ct, reasoning).ConfigureAwait(false);
@@ -228,6 +235,15 @@ public sealed partial class PilotApplication
         { result = await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
         // Also report the native tool execution supplied to the initial prompt.
         result = result with { Calls = Math.Max(tools.Calls, result.Calls) };
+        if (result.StartMs > 0) RelaisTurnFacts.Current?.RecordPhase("start", (long)Math.Round(result.StartMs));
+        var draftMs = Math.Max(0, result.TotalMs - result.StartMs);
+        if (draftMs > 0) RelaisTurnFacts.Current?.RecordPhase("draft", (long)Math.Round(draftMs));
+        if (result.Answered) RelaisTurnFacts.Current?.MarkFirstUseful();
+        RelaisJournal.Note("redaction", () => new
+        {
+            passeFinale = finalPass, reussi = result.Answered, arret = result.Stop, appels = result.Calls,
+            demarrageMs = Math.Round(result.StartMs), premierMotMs = Math.Round(result.FirstWordMs), duree = Math.Round(result.TotalMs)
+        });
         if (result.Answered && !result.Claimed && result.Refused == 0 && result.Unverified.Count == 0 && _relaisExecution.Value is { } execution)
         {
             execution.ModelWording.Clear();

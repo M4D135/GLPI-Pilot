@@ -195,6 +195,7 @@ public sealed partial class PilotApplication
             limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
         }
         byte[]? vector;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             var talk = new RelaisTalk() { Vectors = RelaisMeaningVectors, Meaning = meaning };
@@ -206,6 +207,7 @@ public sealed partial class PilotApplication
             vector = null;
             meaning.Unavailable("BGE a atteint le délai de préparation de la question.", pending: true);
         }
+        RelaisJournal.Note("bge", () => new { duree = watch.ElapsedMilliseconds, pret = vector is { Length: 1024 } });
         ct.ThrowIfCancellationRequested();
         if (SessionLocked || revision != Revision || !ReferenceEquals(_relaisExecution.Value, run))
             throw new InvalidOperationException("La session a changé pendant la préparation de la question.");

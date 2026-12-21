@@ -11,6 +11,7 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
         { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // Bound the optional final pass, not the discovery or the first reading.
+    internal static TimeSpan? FinalPassBudgetOverride { get; set; }
     internal static TimeSpan FinalPassBudget(string reasoning) =>
         TimeSpan.FromSeconds(reasoning switch { "deep" => 90, "fast" => 35, _ => 55 });
 
