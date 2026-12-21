@@ -214,7 +214,16 @@ public sealed partial class PilotApplication
     {
         var settings = Settings.Copy();
         var run = Observation;
-        if (run is null) return await Browser.ReadRelaisLiveTicketAsync(settings, id, scope, ct);
+        if (run is null)
+        {
+            var direct = await Browser.ReadRelaisLiveTicketAsync(settings, id, scope, ct);
+            ct.ThrowIfCancellationRequested();
+            if (direct.Id != id || scope.Length != 0 && direct.Scope != scope)
+                throw new RelaisScopeChangedException("Le contexte de consultation du ticket a changé.");
+            if (!RelaisPublic && !ConversationOnly && _relaisExecution.Value?.Observed is { } liveObserved)
+                liveObserved.Checked[id] = direct;
+            return direct;
+        }
         if (scope.Length > 0 && run.Checked.TryGetValue(id, out var seen) && seen.Scope == scope)
         {
             await Browser.VerifyRelaisScopeAsync(settings, scope, ct);
@@ -238,8 +247,14 @@ public sealed partial class PilotApplication
 
     private async Task<RelaisLiveDetail> ReadAndIndexRelaisAsync(RelaisConversation chat, string id, CancellationToken ct)
     {
-        if (chat.Audience == "user" || Observation is not { } run)
+        if (chat.Audience == "user")
             return await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(), id, chat.Scope, ct);
+        if (Observation is not { } run)
+        {
+            var live = await ReadRememberedRelaisAsync(id, chat.Scope, ct);
+            BindRelaisScope(chat, live.Scope);
+            return live;
+        }
         var detail = await ReadRememberedRelaisAsync(id, chat.Scope, ct);
         BindRelaisScope(chat, detail.Scope);
         if (!run.CanWrite || Observation != run || chat.Revision != Revision) return detail;

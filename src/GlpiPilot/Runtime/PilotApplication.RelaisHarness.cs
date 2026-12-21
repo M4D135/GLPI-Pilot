@@ -11,9 +11,11 @@ namespace GlpiPilot.Runtime;
 // question to the usual path, which says so.
 public sealed partial class PilotApplication
 {
+    private bool RelaisFinalPassActive => RelaisFinalPassFixture && AppPaths.TestDataRoot is not null && RelaisTestHarness is not null;
     // Only controlled fixtures and engine calibration may use the raw model interface.
-    private bool OpenCodeControlsChat => !IsTestMode && RelaisTestModel is null && RelaisTestHarness is null &&
+    private bool OpenCodeControlsChat => !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
         RelaisLocalModel.Tuning is null && !RelaisLocalModel.ShortProcessOnly && RelaisTurnFacts.Current?.Measuring != true;
+    internal bool RelaisFinalPassFixture { get; set; }
     private readonly object _relaisHarnessGate = new();
     private RelaisHarness? _relaisHarness;
     private string _relaisHarnessExecutable = "", _relaisHarnessWeights = "";
@@ -142,6 +144,7 @@ public sealed partial class PilotApplication
     {
         if (!OpenCodeControlsChat) return null;
         if (_disposed || SessionLocked) return "La session n’est plus disponible.";
+        if (RelaisFinalPassActive) return null;
         if (!KbzaReadyForUse()) return KbzaPreparing ? "KBZA est en préparation." : "KBZA n’est pas opérationnel sur ce poste.";
         if (_relaisExecution.Value is not { KbzaConfirmed: true } turn)
             return "Le rappel KBZA n’a pas été confirmé pour cette demande. Vérifiez le rappel et le mode privé.";

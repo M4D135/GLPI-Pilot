@@ -532,7 +532,7 @@ public sealed partial class PilotApplication
             ReportRelaisComponent("kbza", "skipped", skipped);
             return DescribeRelais(chat, question, directClarification.Message, steps, Trace);
         }
-        var modelReady = (OpenCodeControlsChat || Flag(args, "useModel", true)) && (RelaisTestModel is not null || model.Installed);
+        var modelReady = (OpenCodeControlsChat || Flag(args, "useModel", true)) && (RelaisTestModel is not null || model.Installed || RelaisFinalPassActive);
         using var quiet = QuietRelais();
         var componentModel = audience == "user" ? RelaisModelCatalog.SelectedId(root) : Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
         DescribeRelaisHarnessUse(componentModel, modelReady);

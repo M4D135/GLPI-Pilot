@@ -392,7 +392,8 @@ async function run(request, reply) {
         ...(liveTech && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
       ...(published ? [] : receipt ? [receipt] : []),
       ...(published ? [] : excerpts ? [excerpts] : []),
-      ...(published ? [published] : []));
+      ...(published ? [published] : []),
+      ...(result.memory?.length ? [recallNotes(result, request)] : []));
     return true;
   }
   function modelLabel(result) {
@@ -1060,7 +1061,21 @@ function liveReceipt(answer) {
     x.memoryRanked ? plural(x.memoryRanked, 'souvenir classé', 'souvenirs classés') : '',
     x.documentsRanked ? plural(x.documentsRanked, 'extrait de document classé', 'extraits de documents classés') : '',
     x.sourcesRanked ? plural(x.sourcesRanked, 'ticket classé', 'tickets classés') : '',
-    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', x.elapsedMs != null ? 'Durée ' + elapsed(x.elapsedMs) : ''].filter(Boolean);
+    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '',
+    x.firstUsefulMs != null ? 'Première réponse utile après ' + elapsed(x.firstUsefulMs) : '',
+    x.elapsedMs != null ? 'Durée ' + elapsed(x.elapsedMs) : ''].filter(Boolean);
+  if (x.phases) {
+    const p = x.phases;
+    const parts = [
+      p.startMs > 0 ? 'démarrage ' + elapsed(p.startMs) : '',
+      p.searchMs > 0 ? 'recherche ' + elapsed(p.searchMs) : '',
+      p.readMs > 0 ? 'lecture ' + elapsed(p.readMs) : '',
+      p.rerankMs > 0 ? 'reclassement ' + elapsed(p.rerankMs) : '',
+      p.draftMs > 0 ? 'rédaction ' + elapsed(p.draftMs) : '',
+      p.finalPassMs > 0 ? 'passe finale ' + elapsed(p.finalPassMs) + (p.finalPassTimedOut ? ' (plafond atteint)' : '') : ''
+    ].filter(Boolean);
+    if (parts.length) info.push('Phases · ' + parts.join(' · '));
+  }
   if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé pour cette question', 'titres indexés pour cette question'));
   if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée pour cette question', 'fiches indexées pour cette question'));
   if (x.observedIndexFailed) info.push('Index local indisponible pour cette recherche. Les lectures GLPI restent utilisables.');
