@@ -50,11 +50,13 @@ La [mémoire locale de l’Assistant](RELEASE-5.6.0.md#mémoire-de-lassistant) d
 | Cas | Résultat attendu |
 | --- | --- |
 | Solution vide ; dernier suivi technique décrit le correctif et le demandeur confirme | Le ticket ressort ; le suivi exact est cité et le résultat est qualifié de confirmé. |
+| Le titre et la description sont génériques ; seul un suivi observé contient le code et son correctif | L’index du bon compte, profil et périmètre propose le ticket ; une lecture GLPI actuelle est requise avant la citation. Sans indice visible ou indexé, annoncer la limite ; un refus de lecture supprime la piste comme source. |
 | Solution « Résolu » ; le dernier message est une clôture automatique | Relire le suivi technique précédent ; ne rien présenter comme confirmé si aucun retour ne le prouve. |
 | Même produit dans un ticket d’hier, mais autre symptôme ; même erreur et contexte il y a quatre mois | Élargir et retenir le précédent de quatre mois ; écarter le ticket récent hors sujet. |
 | Deux précédents aussi proches et aussi bien documentés | Afficher le plus récent en premier, selon la date de l’échange pertinent. |
 | Demande « le VPN ne marche pas » ; deux pannes conduisent à des filtres différents | Poser une question discriminante avant la recherche de précédents ; réutiliser la réponse sans redemander les mêmes détails. |
 | Demande déjà précise ; ou réponse « je ne sais pas » | Chercher sans question superflue ; dans le second cas, afficher les limites du filtre. |
+| Après clarification VPN : « Oui, mais aucun accès à l’intranet » ; puis nouveau problème d’imprimante | La réponse courte complète le contexte VPN déjà connu ; la nouvelle demande n’en hérite pas. |
 | Titres proches ; aucune fiche ne prouve la procédure | Ne pas donner de faux précédent. Distinguer ce qui a été vérifié d’une piste. |
 | Solution en contradiction avec la conversation ; tentative d’abord infructueuse, puis autre action confirmée | Citer la chronologie et privilégier le résultat confirmé, sans fusionner les deux actions. |
 | Cache partiel ou fiche modifiée après indexation | Signaler la couverture ; ne pas appeler « relue » une fiche tronquée ; relire la version autorisée avant de citer. |
