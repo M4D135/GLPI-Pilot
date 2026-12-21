@@ -50,6 +50,31 @@ public sealed record RelaisTicketMention(string Key, TicketReference Ticket, str
         Add(section, observation);
         return this with { Passages = passages };
     }
+
+    internal RelaisTicketMention WithExchanges(IReadOnlyList<string> exchanges, int max = 4)
+    {
+        if (exchanges.Count == 0) return this;
+        var list = Passages.ToList();
+        foreach (var raw in exchanges)
+        {
+            if (list.Count >= max) break;
+            var body = raw.Trim();
+            if (body.Length == 0) continue;
+            var label = "Échange du ticket";
+            if (body.StartsWith('['))
+            {
+                var close = body.IndexOf(']');
+                if (close > 1 && close < 60)
+                {
+                    label = body[1..close].Trim();
+                    body = body[(close + 1)..].Trim();
+                }
+            }
+            if (body.Length == 0 || list.Any(p => p.Texte.Contains(body, StringComparison.Ordinal) || body.Contains(p.Texte, StringComparison.Ordinal))) continue;
+            list.Add(new(label, body.Length > 500 ? body[..500].TrimEnd() + "…" : body));
+        }
+        return this with { Passages = list };
+    }
 }
 public sealed record RelaisMentionPassage(string Section, string Texte);
 /// <summary>A follow-up offered under an answer. <paramref name="Broad"/> asks for every solution, without clarification.</summary>

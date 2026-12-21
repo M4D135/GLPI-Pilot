@@ -29,6 +29,8 @@ public sealed partial class PilotApplication
         public DateTime RelevantEventAt { get; init; }
         // Exact body of one visible follow-up, distinct from a verified GLPI solution.
         public string Intervention { get; init; } = "";
+        /// <summary>Ordered non-private timeline exchanges of the ticket, distinct from verified solutions.</summary>
+        public IReadOnlyList<string> Exchanges { get; init; } = [];
         public bool TitleFromDetail { get; init; }
         public string Problem { get; init; } = "";
         /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
@@ -843,8 +845,10 @@ public sealed partial class PilotApplication
                                 focus.Evaluate(titleText + "\n" + detail.Problem + "\n" + e.Body + "\n" + e.Confirmation?.Text).Specific)) return;
                         // The solution that documents a fix and speaks most of the question.
                         var title = TicketLibraryResolutionService.RelaisContentWords(titleText).ToHashSet(StringComparer.Ordinal);
+                        var exchanges = RelaisTicketExchanges(detail);
                         var matchingIncident = !requested.Contains(hit.Id) && intent.Incident &&
-                            intent.Symptom(titleText + " " + detail.Problem) > 0;
+                            (intent.Symptom(titleText + " " + detail.Problem) > 0
+                                || detail.Evidence.Any(e => IsSubstantiveExchange(e) && intent.Symptom(titleText + " " + e.Body) > 0));
                         var unresolved = active.Contains(hit.Id) || ActiveReport(hit.Status) ||
                             contentIds.Contains(hit.Id) && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is not (5 or 6);
                         // Administrative closures can answer an explicit ticket history
@@ -876,13 +880,15 @@ public sealed partial class PilotApplication
                                 var source = CiteRelais(chat, RelaisTitle(hit.Id, titleText), closure.Text,
                                     detail.Id, detail.Url, detail: detail, block: closure);
                                 read.Add((new RelaisPiece("Clôture administrative, sans résolution documentée :\n" + source.Text, source)
-                                    { Title = titleText, NativeStatus = hit.Status, NativeDate = hit.Created, Problem = detail.Problem }, closure.Text));
+                                    { Title = titleText, NativeStatus = hit.Status, NativeDate = hit.Created, Problem = detail.Problem, Exchanges = exchanges }, closure.Text));
                                 return;
                             }
-                            // The ranked list is finite. Look past this entry without
-                            // charging it against the useful ticket quota.
-                            inspected--;
-                            if (attempt is null) return;
+                            // Only drop closure-only tickets that contain no substantive non-private exchanges.
+                            if (attempt is null && exchanges.Count == 0)
+                            {
+                                inspected--;
+                                return;
+                            }
                         }
                         if (solution is not null)
                         {
@@ -894,7 +900,7 @@ public sealed partial class PilotApplication
                                 : RelaisVectors.Text(titleText, "", detail.Problem, solution.Text);
                             read.Add((RelaisTicketPiece(chat, detail, titleText, solution.Text, RelaisTitle(hit.Id, titleText), block: solution)
                                 with { NativeStatus = hit.Status, NativeDate = hit.Created,
-                                    RelevantEventAt = RelaisPrecedentEvidence.EvidenceDate(solution) }, text));
+                                    RelevantEventAt = RelaisPrecedentEvidence.EvidenceDate(solution), Exchanges = exchanges }, text));
                         }
                         else if (attempt is { } followUp)
                         {
@@ -904,6 +910,7 @@ public sealed partial class PilotApplication
                             read.Add((new RelaisPiece("Suivi lu dans le ticket, sans solution GLPI confirmée :\n" + source.Text, source)
                             {
                                 Title = displayed, NativeStatus = hit.Status, NativeDate = hit.Created, Intervention = source.Text,
+                                Exchanges = exchanges,
                                 RelevantEventAt = RelaisPrecedentEvidence.EvidenceDate(followUp),
                                 TitleFromDetail = titleText.Length > 0, Problem = detail.Problem,
                                 Told = "Suivi du ticket « " + displayed + " », sans solution GLPI confirmée"
@@ -912,12 +919,11 @@ public sealed partial class PilotApplication
                         else
                         {
                             // Do not cite a synthetic excerpt made by concatenating events. Choose
-                            // one relevant visible block, or the original description.
-                            var block = detail.Evidence.Where(item => item.Event is "Suivi" or "Tâche" &&
-                                    item.Visibility != "Privée" && !item.VerifiedRemedy && !item.AdministrativeClosure &&
-                                    !RelaisAdministrativeClosure.Only(item.Body) &&
-                                    item.Body.Length > 0 && focus.Evaluate(item.Body).Complete)
-                                .OrderByDescending(item => TicketLibraryResolutionService.RelaisContentWords(item.Body).Count(words.Contains))
+                            // the most relevant substantive visible exchange, or the original description.
+                            var block = detail.Evidence.Where(item => IsSubstantiveExchange(item) && !item.VerifiedRemedy)
+                                .OrderByDescending(item => focus.Evaluate(item.Body).Complete)
+                                .ThenByDescending(item => TicketLibraryResolutionService.RelaisContentWords(item.Body).Count(words.Contains))
+                                .ThenByDescending(item => RelaisAttribution.RecordedOperation(item.Body))
                                 .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate).FirstOrDefault();
                             var observed = block?.Body ?? detail.Problem;
                             if (observed.Length > 0)
@@ -926,7 +932,8 @@ public sealed partial class PilotApplication
                                 var displayedTitle = RelaisVectors.Flat(titleText);
                                 var source = CiteRelais(chat, RelaisTitle(hit.Id, displayedTitle), passage, detail.Id, detail.Url, verifiedSolution: false, detail: detail, block: block);
                                 read.Add((new RelaisPiece("Éléments lus dans un ticket, sans résolution confirmée :\n" + passage, source)
-                                    { Title = displayedTitle, NativeStatus = hit.Status, NativeDate = hit.Created, TitleFromDetail = titleText.Length > 0, Problem = detail.Problem, Told = "Passage du ticket « " + displayedTitle + " », résultat non confirmé" }, observed));
+                                    { Title = displayedTitle, NativeStatus = hit.Status, NativeDate = hit.Created, Exchanges = exchanges, TitleFromDetail = titleText.Length > 0, Problem = detail.Problem, Told = "Passage du ticket « " + displayedTitle + " », résultat non confirmé" },
+                                    RelaisVectors.Text(titleText, "", detail.Problem, observed)));
                             }
                         }
                     });
@@ -1102,9 +1109,11 @@ public sealed partial class PilotApplication
         var observations = attribution.Nearby.Select(index => tickets[index]).ToList();
         if (!turn.User && !attribution.Exclusive && !asked.Failed)
         {
-            // A documented attempt remains inspectable even when there is no verified
-            // solution. The attribution rules still control every claim about a fix.
-            var attempts = tickets.Where((piece, i) => piece.Intervention.Length > 0 && !attribution.Excluded.Contains(i));
+            // Documented attempts and substantive non-private exchanges remain inspectable even when there
+            // is no verified solution. Attribution still controls every claim about a fix.
+            var attempts = tickets.Where((piece, i) => !piece.Source.VerifiedSolution
+                && (piece.Intervention.Length > 0 || piece.Exchanges.Count > 0)
+                && !attribution.Excluded.Contains(i));
             observations = attempts.Union(observations).ToList();
         }
         if (observations.Count == 0 && !attribution.Exclusive && !turn.User && !asked.Failed && turn.Vector is not null)
@@ -1223,8 +1232,11 @@ public sealed partial class PilotApplication
                 if (p == titleObservation) return mention.WithPassages(terms, "", p.Title, "Titre du ticket");
                 if (written.Text.Length > 0) return mention;
                 if (!p.Source.VerifiedSolution)
-                    return mention.WithPassages(terms, "", p.Source.Text,
+                {
+                    var built = mention.WithPassages(terms, "", p.Source.Text,
                         p.Source.Context?.Event is "Suivi" or "Tâche" ? p.Source.Context.Event : "Éléments lus dans le ticket");
+                    return p.Exchanges.Count > 0 ? built.WithExchanges(p.Exchanges) : built;
+                }
                 var matched = mention.WithPassages(terms, evidence.Contains(p) ? p.Source.Text : "", p.Problem, "Description du ticket");
                 return p.Source.Context?.Event is "Suivi" or "Tâche" ? matched with
                 {

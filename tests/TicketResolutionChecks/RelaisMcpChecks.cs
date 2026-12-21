@@ -257,5 +257,35 @@ internal static class RelaisMcpChecks
         // The thresholds of the search by meaning: what is too far is not shown.
         var far = new RelaisLibraryTools(store, installation, new() { Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[1024]).ToArray()) });
         Require(!(await far.RunAsync(RelaisTools.Search, Json("""{"question":"badge refusé bâtiment B"}"""), _ => { }, default)).Failed, "vecteurs sans voisin");
+
+        // Long description (>420 chars) + empty Solution + useful final follow-up in Exchanges:
+        // Read preserves the end-of-ticket exchange separately and Sourced cites it as an observation, never promoted to Solution.
+        var longDesc = string.Join(" ", Enumerable.Repeat("Contexte technique initial sans la piste finale du suivi.", 12));
+        const string finalExchange = "Le profil MTU du tunnel VPN a été abaissé à 1360 octets pour contourner ERRLONG420.";
+        var exchangeTicket = new RelaisToolTicket("500", "https://glpi.invalid/front/ticket.form.php?id=500",
+            "VPN erreur ERRLONG420 · suivi de fin", Status: "Clos", Solution: "", Problem: longDesc)
+        {
+            Exchanges = ["[Suivi · 2026-12-18 09:00] Premier test sans effet sur le poste.", "[Suivi · 2026-12-18 11:30] " + finalExchange]
+        };
+        var exchangeTools = new ExchangeBox(exchangeTicket);
+        var readLong = await exchangeTools.RunAsync(RelaisTools.Read, Json("""{"ticket":"500"}"""), _ => { }, default);
+        Require(!readLong.Failed && readLong.Text.Contains(finalExchange, StringComparison.Ordinal)
+            && readLong.Text.Contains("échanges et suivis du ticket", StringComparison.Ordinal),
+            "suivi de fin préservé au-delà de 420 caractères : " + readLong.Text);
+        var (sourcedText, sourcedItems, _) = RelaisHarnessAnswer.Sourced(
+            new("", "Dans le ticket [500] : " + finalExchange, [], 0, 0, 0, 0, 0, 0),
+            exchangeTools, "Dans le ticket #500, quel est le suivi pour ERRLONG420 ?", null, null);
+        Require(sourcedItems.Count == 1 && sourcedItems[0].Ticket!.Id == "500" && sourcedItems[0].Ticket!.Solution == ""
+            && sourcedText.Contains("1360 octets", StringComparison.Ordinal),
+            "suivi de fin citable comme constat sans promotion en Solution : " + sourcedText);
+    }
+
+    private sealed class ExchangeBox(RelaisToolTicket ticket) : RelaisToolbox(null, new(ticket.Id, []))
+    {
+        protected override Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RelaisToolTicket>>([ticket]);
+        protected override Task<RelaisToolTicket?> ReadAsync(string id, CancellationToken ct) =>
+            Task.FromResult<RelaisToolTicket?>(id == ticket.Id ? ticket : null);
+        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult("Total : 1 ticket.");
     }
 }

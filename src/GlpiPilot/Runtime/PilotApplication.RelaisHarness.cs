@@ -416,8 +416,11 @@ public sealed partial class PilotApplication
             && (text == RelaisChatPolicy.Unknown || used.Count > 0 && used.All(source => source.Conversation is not null))
             && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } subject)
             return await FindRelaisLiveEvidenceAsync(turn, subject, result.Calls, ct);
+        var hasVerifiedReading = tools.Initial is not null && tools.CurrentReadings().Any(p => IsRecordedSolution(p.Source));
+        var citedObservations = used.Any(s => s.Ticket is { IndexOnly: false } t && (t.Attempt.Length > 0 || t.Exchanges.Count > 0));
         if (tools.Initial is { } prepared && tools.Action is null && result.Refused == 0 && !result.Claimed &&
-            (text == RelaisChatPolicy.Unknown || used.All(s => s.Conversation is not null || s.Ticket is { Solution.Length: 0 })))
+            (text == RelaisChatPolicy.Unknown || used.All(s => s.Conversation is not null || s.Ticket is { Solution.Length: 0 })
+                && (hasVerifiedReading || !citedObservations)))
         {
             ReportRelaisComponent("opencode", "used", "OpenCode a examiné les résultats. Les extraits vérifiés sont présentés directement.", tools.Calls);
             return await QuoteRelaisReadingsAsync(prepared, tools.CurrentReadings(), ct);
@@ -539,7 +542,7 @@ public sealed partial class PilotApplication
                 Problem: (piece.Source.AdministrativeClosure ? "Clôture administrative sans résolution technique. " + piece.Source.Text :
                     piece.Problem.Length > 0 ? piece.Problem : piece.Source.VerifiedSolution ? "" : piece.Source.Text))
                 { ObservedDate = piece.NativeDate, ResolutionOrigin = piece.Source.Context?.Event ?? "",
-                    Confirmation = piece.Source.Context?.Confirmation, Attempt = piece.Intervention }).ToList();
+                    Confirmation = piece.Source.Context?.Confirmation, Attempt = piece.Intervention, Exchanges = piece.Exchanges }).ToList();
         }
 
         protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
@@ -559,17 +562,24 @@ public sealed partial class PilotApplication
             var fix = ActiveReport(status) || intent.Unrelated(title, detail) ? null : detail.Evidence.FirstOrDefault(e =>
                 e.VerifiedRemedy && e.Reserve.Length == 0 && intent.Applicable(title, detail, e));
             var closure = fix is null ? detail.Evidence.FirstOrDefault(e => e.AdministrativeClosure) : null;
-            var notes = detail.Evidence.Where(e => !e.VerifiedRemedy && e.Event != "Solution").Select(e => e.Text.Trim()).Where(text => text.Length > 0);
+            var exchanges = RelaisTicketExchanges(detail);
+            var latestExchange = fix is null ? detail.Evidence.Where(IsSubstantiveExchange)
+                .OrderByDescending(RelaisPrecedentEvidence.EvidenceDate).FirstOrDefault() : null;
+            var notes = detail.Evidence.Where(e => !e.VerifiedRemedy && e.Event != "Solution" && !e.Visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Text.Trim()).Where(text => text.Length > 0);
             string written = fix?.Text ?? "", others = string.Join(" · ", new[] { detail.Reserve }.Concat(notes).Where(s => s.Length > 0));
             var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;
             if (closure != null) problem = "Clôture administrative sans résolution technique. " + closure.Text + "\n" + problem;
             // Supersede an earlier hit when re-reading reveals a later rejection.
+            // Keep the latest substantive non-private follow-up as citable observation (verifiedSolution: false) when Solution is empty.
+            var primaryBlock = fix ?? latestExchange ?? closure;
+            var primaryText = written.Length > 0 ? written : latestExchange?.Body ?? closure?.Text ?? (problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.");
             Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
-                    written.Length > 0 ? written : closure?.Text ?? (problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible."), detail.Id, detail.Url,
-                    verifiedSolution: fix != null, detail: detail, block: fix ?? closure), Unranked: true)
-                { Title = RelaisVectors.Flat(title), Problem = detail.Problem, NativeStatus = status, NativeDate = prior?.ObservedDate ?? "" };
+                    primaryText, detail.Id, detail.Url,
+                    verifiedSolution: fix != null, detail: detail, block: primaryBlock), Unranked: true)
+                { Title = RelaisVectors.Flat(title), Problem = detail.Problem, NativeStatus = status, NativeDate = prior?.ObservedDate ?? "", Exchanges = exchanges };
             return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Status: status, Solution: written, Problem: problem)
-                { ObservedDate = prior?.ObservedDate ?? "", ResolutionOrigin = fix?.Event ?? "", Confirmation = fix?.Confirmation, Reread = true };
+                { ObservedDate = prior?.ObservedDate ?? "", ResolutionOrigin = fix?.Event ?? "", Confirmation = fix?.Confirmation, Reread = true, Exchanges = exchanges };
         }
 
         protected override async Task<string> CountAsync(RelaisToolCall call, CancellationToken ct)

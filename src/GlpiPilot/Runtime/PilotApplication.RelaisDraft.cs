@@ -145,6 +145,19 @@ public sealed partial class PilotApplication
                 if (!string.IsNullOrEmpty(report) && fit.MatchesDiagnostic(report))
                     problemContext = "Suivi public · " + report;
             }
+            if (live && scope.Length > 0 && (audience is "tech" or "admin") && chat?.Audience == audience &&
+                Read(source, "ticketId") is { Length: > 0 } ticketId &&
+                run.Observed.Checked.TryGetValue(ticketId, out var checkedDetail) && checkedDetail.Scope == scope)
+            {
+                var ticketExchanges = RelaisTicketExchanges(checkedDetail, maxEntries: 3)
+                    .Where(e => !e.Contains(excerpt, StringComparison.Ordinal) && (confirmation.Length == 0 || !e.Contains(confirmation, StringComparison.Ordinal)))
+                    .ToArray();
+                if (ticketExchanges.Length > 0)
+                {
+                    var historyContext = "Échanges du ticket (contexte, hors solution validée) · " + RelaisVectors.Cut(string.Join(" | ", ticketExchanges), 600);
+                    problemContext = problemContext.Length > 0 ? problemContext + "\n" + historyContext : historyContext;
+                }
+            }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
         }
@@ -163,10 +176,32 @@ public sealed partial class PilotApplication
             return;
         }
 
-        var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0;
-        var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
-            .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
+        var leads = audience == "user" || run.NeedsSymptom ? Array.Empty<string>() : Items(answer["similar"]).Take(4)
+            .Select(t =>
+            {
+                var parts = new List<string>();
+                var title = Read(t, "title");
+                if (title.Length > 0) parts.Add(title);
+                foreach (var p in Items(t["passages"]))
+                {
+                    var txt = Read(p, "texte");
+                    if (!string.IsNullOrWhiteSpace(txt) && !RelaisAdministrativeClosure.Only(txt))
+                        parts.Add((Read(p, "section") is { Length: > 0 } sec ? sec + " : " : "") + txt);
+                }
+                var tid = Read(t["ticket"], "id");
+                if (live && tid.Length > 0 && scope.Length > 0 && run.Observed.Checked.TryGetValue(tid, out var detail) && detail.Scope == scope)
+                {
+                    foreach (var ex in RelaisTicketExchanges(detail, maxEntries: 4))
+                    {
+                        var body = ex.StartsWith('[') && ex.IndexOf(']') is > 1 and < 60 and var end ? ex[(end + 1)..].Trim() : ex;
+                        if (!parts.Any(existing => existing.Contains(body, StringComparison.Ordinal)))
+                            parts.Add(ex);
+                    }
+                }
+                return RelaisVectors.Cut(string.Join("\n", parts), 1000);
+            })
             .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
+        var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0 && leads.Length == 0;
         var request = RelaisDraftRequest.Create(question, AudiencePrompt(audience), ordered, leads, original,
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
             RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true);
@@ -184,7 +219,7 @@ public sealed partial class PilotApplication
         try
         {
             draft = await AskRelaisHarnessAsync(model, reasoning, request.Prompt,
-                request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
+                request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident && ordered.Length > 0 }, label =>
                 {
                     if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
                 }, null, writing.Token, finalPass: true).ConfigureAwait(false);

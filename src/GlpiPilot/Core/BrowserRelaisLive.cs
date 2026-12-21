@@ -486,16 +486,23 @@ public sealed partial class BrowserService
                 // Classify the entire body before clipping it for display.
                 var administrative = solution && RelaisAdministrativeClosure.Only(body);
                 var remedy = solution && !administrative;
+                var visibility = Get("Visibilité");
+                var infos = Get("Informations");
+                var explicitlyPrivate = visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase)
+                    || infos.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Any(s => s.Equals("Privé", StringComparison.OrdinalIgnoreCase) || s.Equals("Private", StringComparison.OrdinalIgnoreCase));
                 var item = new RelaisLiveEvidence(administrative ? "Clôture administrative" : solution ? "Solution" : section.Name,
                     text[..Math.Min(text.Length, RelaisEvidenceCharacters)], remedy,
                     remedy && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
                 {
                     AdministrativeClosure = administrative,
+                    // On real GLPI 9.5/10 DOM, public follow-ups/tasks carry no data-visibility attribute, while private
+                    // entries are explicitly marked. PublicSolution remains strictly explicit for User-profile sharing.
                     PublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
-                        && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row),
-                    Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = Get("Visibilité"),
+                        && !explicitlyPrivate,
+                    Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = visibility,
                     Body = body[..Math.Min(body.Length, RelaisEvidenceCharacters)],
-                    Reserve = administrative ? "" : Dispute(kind, body, Get("Informations"))
+                    Reserve = administrative ? "" : Dispute(kind, body, infos)
                 };
                 if (kind.Length > 0) timeline.Add(item);
                 else if (evidence.Count < 40) evidence.Add(item);

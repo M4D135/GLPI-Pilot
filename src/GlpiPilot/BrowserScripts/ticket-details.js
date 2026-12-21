@@ -316,7 +316,8 @@
       const details = metadata && visible(metadata) ? textOf(metadata) : '';
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
-      const privacy = [...content.querySelectorAll('.private,[title="Private"],[title="Privé"]')].some(visible) ? 'Privé' : '';
+      const privacy = [...content.querySelectorAll('.private,.is_private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
+        || item.classList.contains('is_private') || item.classList.contains('private') ? 'Privé' : '';
       // Only structural attributes on the timeline item can grant visibility.
       // The rich text and footer can contain arbitrary words supplied by the author.
       const visibility = (item.getAttribute('data-visibility') || '').trim().toLowerCase();

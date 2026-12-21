@@ -39,8 +39,12 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
             pistesNonConfirmees = leads
         }, Json);
         var prompt = audience + "\n" + RelaisHarnessText.FinalInstructions(positions, false) + "\n" + RelaisLocalModel.Sealed(facts);
-        // A value seen only in a lead or a symptom is not a verified parameter for a procedure.
-        var known = question + "\n" + narrative + "\n" + string.Join('\n', passages.Select(p => p.Text));
+        // A value seen only in a lead or a symptom is not a verified parameter when verified passages exist.
+        // When no verified solution exists and only ticket-exchange leads were read, allow quoting facts from those leads
+        // strictly as unconfirmed observations to verify.
+        var known = passages.Count > 0
+            ? question + "\n" + narrative + "\n" + string.Join('\n', passages.Select(p => p.Text))
+            : question + "\n" + narrative + "\n" + string.Join('\n', leads);
         return new(prompt, known, positions);
     }
 }
