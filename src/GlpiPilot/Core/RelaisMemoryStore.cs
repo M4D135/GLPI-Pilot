@@ -96,7 +96,7 @@ internal sealed class RelaisMemoryStore
         if (!current.IsActive) throw new RelaisMemoryRefusedException("Ce souvenir a déjà été corrigé : corrigez sa version courante.");
         // The space of a memory never changes with its text.
         var kept = RelaisMemoryRules.Checked(correct(current) with { Installation = current.Installation, Public = current.Public, Owner = current.Owner });
-        if (kept.Kind == current.Kind && RelaisMemoryRules.Identity(kept) == RelaisMemoryRules.Identity(current) && kept.Text == current.Text) throw new RelaisMemoryRefusedException("Rien n’a changé.");
+        if (kept.Kind == current.Kind && RelaisMemoryRules.Identity(kept) == RelaisMemoryRules.Identity(current) && kept.Text == current.Text && kept.Context == current.Context) throw new RelaisMemoryRefusedException("Rien n’a changé.");
         if (Same(items, kept) is { } known && known.Id != id) throw new RelaisMemoryRefusedException("Un autre souvenir dit déjà la même chose.");
         Refuse(c, tx, kept, again);
         // Only so many versions are kept: the oldest ones give way.

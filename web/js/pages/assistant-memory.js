@@ -57,7 +57,7 @@ export function assistantMemoryPanel({ api, signal, onChange }) {
   function found() {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
     return (state?.items || []).filter(item => (!kind.value || item.kind === kind.value)
-      && words.every(word => fold([item.text, item.term, item.meaning, item.source, item.author, item.label].join(' ')).includes(word)));
+      && words.every(word => fold([item.text, item.context, item.term, item.meaning, item.source, item.author, item.label].join(' ')).includes(word)));
   }
   function draw() {
     const items = found(), total = state?.items?.length || 0;
@@ -109,15 +109,21 @@ export function assistantMemoryPanel({ api, signal, onChange }) {
   }
   function correct(item) {
     const solution = item.kind === 'solution', fields = solution ? null : memoryFields(item, { fixed: true });
+    const correction = item.kind === 'correction';
+    const contextInput = correction ? input(item.context || '', { maxLength: 180, placeholder: 'Ex. VPN connecté sans accès aux ressources' }) : null;
     const worked = select([{ value: 'oui', label: 'A marché' }, { value: 'non', label: 'N’a pas marché' }], item.works ? 'oui' : 'non');
     return new Promise(resolve => {
       const modal = dialog('Corriger ce souvenir', el('div', { class: 'assistant-memory-forget' },
-        solution ? el('p', { text: item.text + ' · ' + item.source }) : fields.element, solution ? field('Résultat', worked) : null,
+        solution ? el('p', { text: item.text + ' · ' + item.source }) : fields.element,
+        correction ? field('Contexte à reconnaître', contextInput, 'Facultatif. Décrivez le symptôme ou la situation, sans numéro de ticket ni donnée personnelle.') : null,
+        solution ? field('Résultat', worked) : null,
         el('p', { class: 'help', text: 'La nouvelle version sert aussitôt. Les dix dernières restent dans l’historique jusqu’à ce que le souvenir soit oublié.' })),
       [{ label: 'Annuler', action: close => close(false) }, { label: 'Enregistrer', primary: true, action: async close => {
         const { text, term, meaning } = solution ? {} : fields.value();
         const args = solution ? { id: item.id, works: worked.value === 'oui', confirmed: true }
-          : item.kind === 'vocabulaire' ? { id: item.id, term, meaning, confirmed: true } : { id: item.id, text, confirmed: true };
+          : item.kind === 'vocabulaire' ? { id: item.id, term, meaning, confirmed: true }
+          : correction ? { id: item.id, text, context: contextInput.value.trim(), confirmed: true }
+          : { id: item.id, text, confirmed: true };
         if (await again(await call('relais.memory.correct', args), () => call('relais.memory.correct', { ...args, again: true }))) close(true);
       } }]);
       fields?.focus();

@@ -213,16 +213,21 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
                 : shared.Count >= RelaisMemoryThresholds.NoteWords || shared.Any(subjects.Contains));
             if (item.Context.Length > 0)
             {
-                var same = words.Length >= 2 && (meant.SetEquals(words) || asked.SetEquals(words) || variants.Any(v => v.SetEquals(words)));
                 var scoped = words.ToHashSet(StringComparer.Ordinal);
-                // Product overlap alone is deliberately insufficient. Require shared context as well as a strong semantic match.
-                concerns = SameNegativeMarkers(item.Context, _asked) && (same || closeness is >= RelaisMemoryThresholds.Failed &&
-                    scoped.Count(asked.Contains) >= 2 && scoped.Count(asked.Contains) * 2 >= scoped.Count);
+                var subset = scoped.Count >= 2 && (scoped.IsSubsetOf(asked) || scoped.IsSubsetOf(meant) || variants.Any(scoped.IsSubsetOf));
+                var sharedCount = scoped.Count(asked.Contains);
+                var contextSubjects = TicketLibraryResolutionService.RelaisQueryTerms(item.Context)
+                    .Where(term => term.Subject || term.Code).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+                var paraphrase = vector is null && scoped.Count >= 3 && sharedCount >= 2 && sharedCount * 4 >= scoped.Count * 3
+                    && (contextSubjects.Count == 0 || contextSubjects.IsSubsetOf(asked));
+                // Product overlap alone is deliberately insufficient. Require shared context as well as matching polarity.
+                concerns = SameNegativeMarkers(item.Context, _asked) && (subset || paraphrase || closeness is >= RelaisMemoryThresholds.Failed &&
+                    sharedCount >= 2 && sharedCount * 2 >= scoped.Count);
             }
             if (!concerns || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
             if (item.Kind == RelaisMemoryItem.Correction && item.Target.Length > 0 && !corrected.Add(item.Target)) continue;
             _notes.Add(new(item.Id, item.Kind, item.Text, item.CreatedAt)
-            { Match = item.Context.Length > 0 ? "Correction manuelle appliquée à ce contexte" : item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
+            { Match = item.Context.Length > 0 ? "Correction retenue appliquée" : item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
             _lines.Add($"{RelaisMemoryRules.Label(item)} retenue le {RelaisMemoryRules.Day(item.CreatedAt)} : {item.Text}");
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }
@@ -230,11 +235,45 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (left is not null) _notes.Add(new(left.Id, left.Kind, LeftOut, left.CreatedAt));
     }
 
-    private static bool SameNegativeMarkers(string left, string right)
+    private static bool SameNegativeMarkers(string context, string asked)
     {
-        static HashSet<string> Markers(string text) => RelaisMemoryRules.Words(text)
-            .Where(w => w is "pas" or "sans" or "jamais" or "aucun" or "aucune" or "non").ToHashSet(StringComparer.Ordinal);
-        return Markers(left).SetEquals(Markers(right));
+        static (bool Has, HashSet<string> Targets) Polarity(string text)
+        {
+            var has = false;
+            var targets = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var clause in Regex.Split(text, @"[,;.!?\r\n]+|\b(?:mais|puis|sauf)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                var words = RelaisMemoryRules.Words(clause);
+                for (var i = 0; i < words.Length; i++)
+                {
+                    var w = words[i];
+                    if (w is not ("pas" or "sans" or "jamais" or "aucun" or "aucune" or "non" or "plus")) continue;
+                    has = true;
+                    // "ne ... pas": capture negated verb between "ne"/"n" and "pas" unless followed by "d/de" (e.g. "n'a pas d'accès").
+                    var followedByDe = i + 1 < words.Length && words[i + 1] is "d" or "de" or "du" or "des";
+                    var neIndex = w is "pas" or "jamais" or "plus" && !followedByDe
+                        ? Array.FindLastIndex(words, i, Math.Min(i, 4), x => x is "ne" or "n") : -1;
+                    if (neIndex >= 0 && neIndex + 1 < i)
+                    {
+                        foreach (var key in TicketLibraryResolutionService.RelaisContentWords(string.Join(' ', words[(neIndex + 1)..i])))
+                            targets.Add(key);
+                        continue;
+                    }
+                    for (var j = i + 1; j < Math.Min(words.Length, i + 4); j++)
+                    {
+                        if (words[j] is "d" or "de" or "du" or "des" or "l" or "le" or "la" or "les" or "un" or "une" or "a" or "au" or "aux" or "en") continue;
+                        var canonical = TicketLibraryResolutionService.RelaisContentWords(words[j]);
+                        if (canonical.Length > 0) { targets.Add(canonical[0]); break; }
+                    }
+                }
+            }
+            return (has, targets);
+        }
+        var left = Polarity(context);
+        var right = Polarity(asked);
+        if (left.Has != right.Has) return false;
+        if (!left.Has) return true;
+        return left.Targets.Count == 0 || right.Targets.Count == 0 || left.Targets.Overlaps(right.Targets);
     }
 
     /// <summary>Counts what was served, once the answer is given.</summary>

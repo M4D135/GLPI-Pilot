@@ -89,6 +89,8 @@ export function relaisMemory({ env, control }) {
         + longDate(item.date) + ' · ' }), el('span', { class: 'assistant-document-text', text: item.text }), ' ', item.kind === 'kbza' ? null : env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
         { attributes: { class: 'assistant-link', 'aria-label': 'Oublier : ' + item.text } }) : settings()));
       if (item.match) line.append(el('small', { text: ' · ' + item.match }));
+      if (!env.user && item.kind === 'correction' && item.match && item.id) line.append(' ', control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
+        { attributes: { class: 'assistant-link', 'aria-label': 'Oublier : ' + item.text } }));
       if (exclude && item.id && item.kind !== 'solution') line.append(' ', control('Écarter pour cette question', () => exclude(item.id), { attributes: { class: 'assistant-link' } }));
       row.append(line);
     }

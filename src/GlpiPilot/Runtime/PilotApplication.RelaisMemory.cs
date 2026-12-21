@@ -97,7 +97,8 @@ public sealed partial class PilotApplication
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
     /// be asked as it is, whatever it looks like.</summary>
     private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
-        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct);
+        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct,
+            skipPreparation: IsDirectLiveClarification(args, live));
 
     private static bool RecallRequested(JsonElement args) =>
         Flag(args, "memory", true) && !args.TryGetProperty("branchRefs", out _);
@@ -107,6 +108,11 @@ public sealed partial class PilotApplication
         var execution = _relaisExecution.Value;
         if (execution is not null) execution.KbzaConfirmed = false;
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+        if (IsDirectLiveClarification(args, live))
+        {
+            ReportRelaisComponent("kbza", "skipped", "Clarification demandée avant toute recherche et sans rappel KBZA.");
+            return await ask(args, ct).ConfigureAwait(false);
+        }
         if (!RecallRequested(args))
         {
             ReportRelaisComponent("kbza", "skipped", "Rappel des souvenirs désactivé pour cette demande.");
@@ -474,7 +480,9 @@ public sealed partial class PilotApplication
         var current = items.FirstOrDefault(item => item.Id == id && IsMine(item, owner)) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
         RelaisMemoryItem Corrected(RelaisMemoryItem item) => item with
         {
-            Text = Text(args, "text", 2000, item.Text), Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
+            Text = Text(args, "text", 2000, item.Text),
+            Context = item.Kind == RelaisMemoryItem.Correction ? Text(args, "context", 2000, item.Context) : item.Context,
+            Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
             Message = "", Author = Environment.UserName
         };
         var corrected = RelaisMemoryRules.Checked(Corrected(current));
