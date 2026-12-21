@@ -8,7 +8,7 @@ namespace GlpiPilot.Core;
 
 public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, string TicketId = "", string DateFrom = "",
     string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false,
-    string Location = "", string Equipment = "");
+    string Location = "", string Equipment = "", bool PreferRecent = false);
 public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url)
 {
     public string Location { get; init; } = "";
@@ -169,9 +169,12 @@ public sealed partial class BrowserService
 
     // Build probes and result pages from the requested criteria alone. The visible
     // table's URL is kept separately for restoration, never as the base of a query.
-    private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart)
+    private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart, bool preferRecent = false)
     {
         var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "start=" + nativeStart.ToString(CultureInfo.InvariantCulture) };
+        // GLPI ticket option 19 is the native modification date. It
+        // selects candidates only; an opened event supplies the evidence date.
+        if (preferRecent) { pairs.Add("sort=19"); pairs.Add("order=DESC"); }
         for (int i = 0; i < criteria.Count; i++)
         {
             var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]";
@@ -209,7 +212,7 @@ public sealed partial class BrowserService
                 throw new InvalidOperationException("La page GLPI dépasse 1 000 lignes. Réduisez la taille de page dans GLPI.");
             var criteria = await ResolveLiveCriteriaAsync(q, initial, page, source, settings, originalScope, () => searched = true, ct);
             var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
-            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart));
+            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart, q.PreferRecent));
             searched = true; await LiveGotoAsync(page, url, settings, ct);
             await CheckLiveScopeAsync(page, source, originalScope, ct);
             var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
@@ -218,7 +221,7 @@ public sealed partial class BrowserService
                 // A native page may contain e.g. 30 rows while a Relais answer shows 25.
                 // Complete the second slice with one additional native page, without skipping IDs.
                 var additionalStart = start + data.Rows.Count;
-                var followingPairs = LiveSearchPairs(criteria, additionalStart);
+                var followingPairs = LiveSearchPairs(criteria, additionalStart, q.PreferRecent);
                 await LiveGotoAsync(page, source.AbsoluteUri + "?" + string.Join('&', followingPairs), settings, ct);
                 await CheckLiveScopeAsync(page, source, originalScope, ct);
                 var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);
@@ -521,9 +524,13 @@ public sealed partial class BrowserService
             // Evaluate the complete timeline, including objections outside the displayed excerpts.
             if (!partial && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6)
                 IdentifyHistoryResolutions(timeline);
-            var ordered = timeline.OrderByDescending(e => e.IsSolution).ThenByDescending(e => e.HistoryResolution)
-                .ThenByDescending(e => e.Event == "Solution")
-                .ThenByDescending(e => e.Reserve.Length > 0).ThenByDescending(e => TicketReadingService.TryDate(e.Date, out var d) ? d : DateTime.MinValue);
+            // Bound display only after classifying the complete timeline.
+            // A confirmed follow-up is as strong as a Solution and should not
+            // disappear under the display cap just because of its GLPI type.
+            var ordered = timeline.OrderByDescending(e => e.VerifiedRemedy)
+                .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate)
+                .ThenByDescending(e => e.HistoryResolution)
+                .ThenByDescending(e => e.Reserve.Length > 0);
             evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
             var reserve = timeline.Any(e => e.VerifiedRemedy) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";

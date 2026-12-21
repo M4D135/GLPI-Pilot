@@ -598,7 +598,14 @@ public sealed partial class PilotApplication
                     if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
                     return AnsweredRelais(fileTurn, [], "Aucune résolution vérifiable pour cet incident. " + RelaisMissingDetail(question), fileIssue, (_, _) => "");
                 }
-                if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                var clarified = audience != "user" ? RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) : null;
+                if (clarified is not null)
+                {
+                    if (clarified == chat.Thread?.Question)
+                        Trace("stage", "Le détail demandé est indisponible : recherche GLPI avec les éléments connus.");
+                    (question, request, typed) = (clarified, clarified, clarified);
+                }
+                if (clarified is null && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
                 {
                     RelaisJournal.Settled(RelaisMessage.Describe);
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);

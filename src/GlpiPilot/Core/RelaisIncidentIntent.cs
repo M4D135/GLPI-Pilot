@@ -101,6 +101,22 @@ internal static class RelaisIncidentIntent
     internal static bool Complains(string message) => RelaisMessage.Read(message).Kind != RelaisMessage.Social
         && Regex.Matches(TicketLibraryResolutionService.RelaisNormalize(message), @"[\p{L}\p{N}]+").Any(word => Symptom.Contains(word.Value) || Relapse.Contains(word.Value));
 
+    internal const string VpnClarification = "Le VPN refuse-t-il la connexion, ou se connecte-t-il sans donner accès à vos ressources ? Quel message voyez-vous, s’il y en a un ?";
+    internal static string? ContinueDiagnostic(RelaisThread? thread, string reply)
+    {
+        if (thread is not { IsOpen: true } || thread.Answer != VpnClarification || RelaisMessage.NamesTicket(reply)) return null;
+        var text = DashboardService.Normalize(reply);
+        if (text is "je ne sais pas" or "je sais pas" or "aucune idee" or "pas de message" or "je ne vois rien")
+            return thread.Question;
+        // A detail filling the requested discriminator; a new request is not
+        // merged just because a previous conversation asked a question.
+        if (reply.Length <= 200 && (Regex.IsMatch(text,
+            @"^(?:il |le vpn |ca |cela |je |j )?(?:refuse|bloque|se connecte|connecte|n arrive pas|ne me connecte pas|ai le message|ai l erreur)\b")
+            || Regex.IsMatch(text, @"^(?:erreur|code) [a-z]*\d+[a-z0-9]*(?: |$)")))
+            return thread.Question + " — " + reply.Trim();
+        return null;
+    }
+
     internal static RelaisLocalAnswer? Clarification(string question, bool hasContext)
     {
         if (hasContext || RelaisMessage.NamesTicket(question)) return null;
@@ -108,10 +124,16 @@ internal static class RelaisIncidentIntent
         if (reading.Kind == RelaisMessage.Social) return null;
         var text = TicketLibraryResolutionService.RelaisNormalize(reading.Query.Length > 0 ? reading.Query : question);
         var words = Regex.Matches(text, @"[\p{L}\p{N}]+").Select(match => match.Value).ToList();
-        if (!words.Any(Symptom.Contains) || !words.All(Vague.Contains)) return null;
-        return new("describe", RelaisPrompts.Vague, [])
+        var generic = words.Any(word => Symptom.Contains(word) || Relapse.Contains(word)) && words.All(Vague.Contains);
+        var vpn = words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word))
+            && words.All(word => word == "vpn" || Vague.Contains(word))
+            && new RelaisRemedyFit(question).DiagnosticTerm.Length == 0;
+        if (!generic && !vpn) return null;
+        var prompt = vpn ? VpnClarification
+            : RelaisPrompts.Vague;
+        return new("describe", prompt, [])
         {
-            Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, question, RelaisPrompts.Vague, [])
+            Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, question, prompt, [])
         };
     }
 
