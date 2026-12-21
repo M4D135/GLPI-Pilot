@@ -10,14 +10,16 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<TicketSearchIndexHit>> RelaisIndexedTitlesAsync(RelaisTurn turn, string words, CancellationToken ct,
         (string Titles, string History)? checkedScopes = null, HashSet<string>? literalLeads = null)
     {
-        if (turn.User || string.IsNullOrWhiteSpace(words) ||
-            checkedScopes is { } known && known.Titles.Length == 0 && known.History.Length == 0) return [];
+        if (turn.User || string.IsNullOrWhiteSpace(words)) return [];
         var learned = await FindObservedRelaisAsync(turn, words, ct);
         // The observed index includes follow-ups whose title need not mention
         // the search term. Preserve those IDs for ranking, never their contents.
         if (literalLeads is not null && TicketLibrarySearch.MatchTokens(words).Length == 1)
             literalLeads.UnionWith(learned.Select(h => h.Seed.Ticket.Id));
         if (learned.Count > 0) turn.Trace("index", "Pistes trouvées dans les fiches et titres des recherches précédentes.");
+        // The observed index has its own confirmed live account/profile/entity
+        // scope. A missing collection scope does not invalidate these ID leads.
+        if (checkedScopes is { } known && known.Titles.Length == 0 && known.History.Length == 0) return learned;
         var source = TicketSearchIndexSourceKey();
         var current = await TicketLibrary.ReadSearchIndexStateAsync(source, ct).ConfigureAwait(false);
         var scopes = checkedScopes ?? await RelaisIndexScopesAsync(turn.Chat, Settings.Copy(), ct).ConfigureAwait(false);

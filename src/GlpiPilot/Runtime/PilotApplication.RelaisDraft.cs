@@ -20,6 +20,9 @@ public sealed partial class PilotApplication
         var original = Read(answer, field).Trim();
         var question = RelaisVectors.Cut(Text(args, "question", 128 * 1024).Trim(), 2000);
         if (question.Length == 0 || !answer.ContainsKey(field)) return;
+        // A targeted, host-authored clarification is already the outcome. It
+        // must reach the operator before any search or model drafting pass.
+        if (live && Read(answer, "talk") == "describe" && Read(answer, "stopReason") == "conversation") return;
         var revision = Revision;
         var audience = OperatorView().Active;
         var space = RelaisMemorySpace();
@@ -144,13 +147,27 @@ public sealed partial class PilotApplication
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
-        // A slow GLPI lookup or CPU cannot expire an interactive generation.
-        // Cancellation and changes of rights remain authoritative.
-        var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), request.Prompt,
-            request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
-            {
-                if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
-            }, null, ct).ConfigureAwait(false);
+        // This is a second, optional writing pass over already checked facts.
+        // Do not spend another whole interactive turn on it after the search.
+        // On expiry the same verified readings remain available, never the draft.
+        var reasoning = RelaisReasoningOf(args);
+        using var writing = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        writing.CancelAfter(RelaisDraftRequest.FinalPassBudget(reasoning));
+        RelaisHarnessResult draft;
+        try
+        {
+            draft = await AskRelaisHarnessAsync(model, reasoning, request.Prompt,
+                request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
+                {
+                    if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
+                }, null, writing.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && writing.IsCancellationRequested)
+        {
+            draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
+        }
+        if (writing.IsCancellationRequested && !ct.IsCancellationRequested)
+            draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
         Check();
         if (!draft.Answered || draft.Claimed || draft.Refused != 0)
         {

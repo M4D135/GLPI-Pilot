@@ -221,6 +221,10 @@ internal static class RelaisHarnessChecks
 
     internal static async Task DraftValidationAsync(string root)
     {
+        Require(RelaisDraftRequest.FinalPassBudget("fast") == TimeSpan.FromSeconds(35) &&
+            RelaisDraftRequest.FinalPassBudget("balanced") == TimeSpan.FromSeconds(55) &&
+            RelaisDraftRequest.FinalPassBudget("deep") == TimeSpan.FromSeconds(90),
+            "la rédaction finale ne recommence jamais un tour interactif entier");
         using var bench = new Bench(root);
         const string known = "Le délai documenté pour LUMEN est de 20 minutes.";
         foreach (var (scenario, stop) in new[]

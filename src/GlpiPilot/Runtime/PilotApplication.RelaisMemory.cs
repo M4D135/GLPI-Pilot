@@ -365,7 +365,7 @@ public sealed partial class PilotApplication
     // What a memory shows of itself. An end user is shown no ticket number and no account.
     private object MemoryView(RelaisMemoryItem item, IReadOnlyList<RelaisMemoryItem> items) => new
     {
-        id = item.Id, kind = item.Kind, label = RelaisMemoryRules.Label(item), text = item.Text, term = item.Term, meaning = item.Meaning, works = item.Works, date = item.CreatedAt, uses = item.Uses, usedAt = item.UsedAt,
+        id = item.Id, kind = item.Kind, label = RelaisMemoryRules.Label(item), text = item.Text, context = item.Context, term = item.Term, meaning = item.Meaning, works = item.Works, date = item.CreatedAt, uses = item.Uses, usedAt = item.UsedAt,
         source = MemorySource(item), author = RelaisPublic ? "" : item.Author, site = RelaisPublic ? "" : item.Installation, published = item.Public, ticket = RelaisPublic ? "" : item.TicketId,
         versions = RelaisMemoryStore.Versions(items, item).Select(version => new { id = version.Id, text = version.Text, date = version.CreatedAt }).ToList()
     };
@@ -388,7 +388,7 @@ public sealed partial class PilotApplication
         // What is kept is what the person read and may have changed in the card.
         var item = (proposed ?? new RelaisMemoryItem { Public = RelaisPublic, Owner = owner, Author = Environment.UserName, Conversation = Text(args, "conversationId", 64) }) with
         {
-            Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
+            Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Context = proposed is null ? Text(args, "context", 2000) : "", Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
         };
         if (item.Kind == RelaisMemoryItem.Solution) throw new InvalidOperationException("Utilisez les boutons placés sous la réponse.");
         // A card carries where it was asked: it may be confirmed from Réglages, long after its conversation.
@@ -407,7 +407,16 @@ public sealed partial class PilotApplication
         await RefuseCopyAsync(item, origin.Shown, ct).ConfigureAwait(false);
         RelaisMemoryItem kept;
         bool known;
-        try { (kept, known) = await RelaisMemory.AddAsync(item, await MemoryVectorAsync(item, ct).ConfigureAwait(false), ct, Flag(args, "again")).ConfigureAwait(false); }
+        try
+        {
+            var vector = await MemoryVectorAsync(item, ct).ConfigureAwait(false);
+            var prior = item.Context.Length == 0 ? null : (await RelaisMemory.ServedAsync(item.Installation, item.Public, ct, item.Owner).ConfigureAwait(false))
+                .FirstOrDefault(other => other.Kind == item.Kind && other.Ticket == item.Ticket && RelaisMemoryRules.Fold(other.Context) == RelaisMemoryRules.Fold(item.Context));
+            if (prior is not null && RelaisMemoryRules.Identity(item) != RelaisMemoryRules.Identity(prior))
+                (kept, known) = (await RelaisMemory.CorrectAsync(prior.Id, _ => item, vector, ct, Flag(args, "again")).ConfigureAwait(false), false);
+            else
+                (kept, known) = await RelaisMemory.AddAsync(item, vector, ct, Flag(args, "again")).ConfigureAwait(false);
+        }
         catch (RelaisMemoryForgottenException forgotten) { return new { saved = false, forgotten = true, message = forgotten.Message }; }
         if (proposal is not null) _relaisProposals.TryRemove(token, out RelaisProposal? _);
         return new { saved = true, known, item = MemoryView(kept, [kept]) };
@@ -621,7 +630,7 @@ public sealed partial class PilotApplication
     {
         if (item.Kind == RelaisMemoryItem.Vocabulary || RelaisMeaningVectors is not { } vectors) return null;
         using var quiet = QuietRelais();
-        try { return (await vectors([RelaisVectors.Cut(item.Text)], ct).ConfigureAwait(false))?[0]; }
+        try { return (await vectors([RelaisVectors.Cut(item.RecallText)], ct).ConfigureAwait(false))?[0]; }
         catch (Exception error) when (RelaisAnswer.Failed(error)) { ct.ThrowIfCancellationRequested(); return null; }
     }
 }

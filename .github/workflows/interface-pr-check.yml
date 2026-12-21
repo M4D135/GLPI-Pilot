@@ -41,6 +41,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Échec des recherches BGE ou du composant OpenCode.' }
           dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-routing.log'
           if ($LASTEXITCODE -ne 0) { throw 'Échec des parcours OpenCode en direct ou sur la bibliothèque.' }
+          dotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-precedents 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-precedents.log'
+          if ($LASTEXITCODE -ne 0) { throw 'Échec de la clarification ou de la recherche dans les conversations GLPI.' }
           dotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-user-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-user-routing.log'
           if ($LASTEXITCODE -ne 0) { throw 'Échec du parcours OpenCode Utilisateur, de ses sources publiques ou de leur révocation.' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-background-only 2>&1 | Tee-Object 'artifacts/assistant-components/background-pause.log'

@@ -21,7 +21,9 @@ public sealed partial class PilotApplication
     // A message that names nothing: what is missing is asked, and the next message continues it.
     private static object DescribeRelais(RelaisConversation chat,string message,string question,List<RelaisAgentStep> steps,Action<string,string> trace)
     {
-        trace("talk","Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté");
+        trace("talk", question == RelaisIncidentIntent.VpnClarification
+            ? "Précision sur le symptôme avant la recherche GLPI."
+            : "Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté");
         var answer = chat.Audience == "user" ? "Quel appareil ou logiciel pose problème ? Décrivez ce que vous voyez : le message affiché, depuis quand." : question;
         KeepRelaisTurn(chat,message,answer,[],RelaisPrompts.VagueSubject);
         return RelaisReply(chat,"describe",answer,steps);

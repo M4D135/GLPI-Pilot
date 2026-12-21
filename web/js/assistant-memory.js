@@ -36,7 +36,7 @@ export function memoryFields({ kind = 'consigne', text = '', term = '', meaning 
 
 /** What a memory says, in one line. */
 export function memoryLine(item) {
-  return el('p', { class: 'assistant-memory-line' }, badge(item.label, item.kind === 'solution' && !item.works ? 'warning' : ''), el('span', { text: item.text }));
+  return el('p', { class: 'assistant-memory-line' }, badge(item.label, item.kind === 'solution' && !item.works ? 'warning' : ''), el('span', { text: item.text }), item.context ? el('small', { class: 'assistant-meta', text: 'Contexte : ' + item.context }) : null);
 }
 
 /** Shows what leaves, then forgets it on a second click. Without ids, everything leaves. Returns how many left, or null. */

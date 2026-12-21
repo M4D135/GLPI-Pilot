@@ -13,9 +13,10 @@ internal static class WrittenJourney
     // Every expectation is checked before the journey fails, so that one run reports all of them.
     private static readonly List<string> Failures = new();
 
-    private sealed record Ticket(string Id, string Title, string Problem, string Solution);
+    private sealed record Ticket(string Id, string Title, string Problem, string Solution,
+        string FollowUp = "", string Date = "", string Modified = "");
 
-    internal static async Task RunAsync(IBrowser browser)
+    internal static async Task RunAsync(IBrowser browser, bool onlyPrecedents = false)
     {
         Failures.Clear();
         const string source = "https://glpi-written.invalid/glpi/front/ticket.php";
@@ -27,12 +28,30 @@ internal static class WrittenJourney
             new("73", "Écran noir au démarrage", "Rien ne s’affiche.", "Le câble vidéo a été changé."),
             new("74", "Kyocera bac 2 : bourrage répété", "Encore un bourrage.", "Bourrage répété.")
         ];
-        var titles = new List<string>(); var read = new List<string>(); string denied = "", hidden = "", entity = "Nord";
+        const string olderFix = "La configuration du tunnel VPN a été corrigée. L’accès aux ressources est rétabli.";
+        const string newerFix = "La configuration du tunnel VPN a été modifiée. L’accès aux ressources est rétabli.";
+        const string hiddenFix = "Pour l’erreur ZEP431 du VPN sous Windows 11, le certificat du VPN a été renouvelé. La connexion VPN est rétablie.";
+        const string lureFix = "Pour l’erreur ZEP431 du VPN sous macOS, le serveur du VPN a été redémarré. La connexion VPN est rétablie.";
+        if (onlyPrecedents)
+            tickets =
+            [
+                new("91", "VPN se connecte mais les ressources restent inaccessibles · Nord", "Le VPN se connecte mais aucun accès aux ressources sur Windows 11.", "", olderFix, "2026-07-12 09:00:00", "2026-12-20T09:00:00Z"),
+                new("92", "VPN refuse la connexion · Nord", "Le VPN refuse la connexion sur Windows 11.", "Le mot de passe VPN a été réinitialisé.", "", "2026-12-20 09:00:00", "2026-12-20T13:00:00Z"),
+                new("93", "VPN se connecte mais les ressources restent inaccessibles · Sud", "Le VPN se connecte mais aucun accès aux ressources sur Windows 11.", "Résolu", newerFix, "2026-12-17 09:00:00", "2026-12-17T09:00:00Z"),
+                new("94", "VPN se connecte mais les ressources restent inaccessibles · Est", "Le VPN se connecte mais aucun accès aux ressources sur macOS.", "Le DNS du VPN a été modifié.", "", "2026-12-21 09:00:00", "2026-12-21T09:00:00Z"),
+                new("95", "Assistance poste · dossier A", "Une intervention est demandée.", "", hiddenFix, "2026-12-12 09:00:00", "2026-12-12T09:00:00Z"),
+                new("96", "Assistance poste · dossier B", "Une intervention est demandée.", "Résolu", lureFix, "2026-12-21 09:00:00", "2026-12-21T09:00:00Z")
+            ];
+        var titles = new List<string>(); var read = new List<string>(); var queryOrder = new List<(string Sort, string Order)>();
+        string denied = "", hidden = "", entity = "Nord";
         static string H(string s) => WebUtility.HtmlEncode(s);
         static string N(string s) => new string(s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
         static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
             + string.Concat(options.Select(o => "<option value='" + H(o.Key) + "' " + (o.Key == selected ? "selected" : "") + ">" + H(o.Label) + "</option>")) + "</select>";
-        static string Entry(string kind, string text) => "<div class='h_item'><div class='h_content " + kind + "'><div class='rich_text_container'>" + H(text) + "</div></div></div>";
+        static string Entry(string kind, string text, string date = "", bool published = false) => "<div class='h_item'"
+            + (published ? " data-visibility='public'" : "") + ">"
+            + (date.Length == 0 ? "" : "<span class='h_date'>" + H(date) + "</span>")
+            + "<div class='h_content " + kind + "'><div class='rich_text_container'>" + H(text) + "</div></div></div>";
         await using var context = await browser.NewContextAsync();
         await context.RouteAsync("**/*", async r =>
         {
@@ -40,7 +59,9 @@ internal static class WrittenJourney
             if (r.Request.Method != "GET" || uri.Host != "glpi-written.invalid") { await r.AbortAsync(); throw new Exception("Unexpected external request"); }
             var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(p => p.Key, p => p.Value);
             string Q(int i, string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
-            var header = "<div id='header_top'>Profil Technicien · Entité " + entity + "</div>";
+            var header = onlyPrecedents
+                ? "<div id='header_top' data-user-id='7'>Profil Technicien · Entité " + entity + "</div><div id='profile-selector'>Technicien</div><div id='global_entity_select'>" + entity + "</div>"
+                : "<div id='header_top'>Profil Technicien · Entité " + entity + "</div>";
             if (uri.AbsolutePath.EndsWith("ticket.form.php"))
             {
                 var ticket = tickets.Single(t => t.Id == query["id"]); read.Add(ticket.Id);
@@ -49,7 +70,7 @@ internal static class WrittenJourney
                     <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
                     <div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id={{ticket.Id}}'>
                     <input type=hidden name=id value='{{ticket.Id}}'><label for=name>Titre</label><input id=name name=name value='{{H(ticket.Title)}}'></form>
-                    <div class='timeline_history'>{{Entry("ITILContent", ticket.Problem)}}{{Entry("ITILFollowup", "Suivi du technicien.")}}{{Entry("ITILSolution", ticket.Solution)}}</div></div>
+                    <div class='timeline_history'>{{Entry("ITILContent", ticket.Problem)}}{{Entry("ITILFollowup", ticket.FollowUp.Length == 0 ? "Suivi du technicien." : ticket.FollowUp, ticket.Date, published: ticket.FollowUp.Length > 0)}}{{(ticket.Solution.Length == 0 ? "" : Entry("ITILSolution", ticket.Solution, ticket.Date))}}</div></div>
                     """ }); return;
             }
             if (!uri.AbsolutePath.EndsWith("ticket.php")) { await r.AbortAsync(); return; }
@@ -68,14 +89,21 @@ internal static class WrittenJourney
                 if (field == "1") { titles.Add(value); rows = rows.Where(t => N(t.Title).Contains(N(value))).ToArray(); }
                 if (field == "2") rows = rows.Where(t => t.Id == value).ToArray();
             }
-            var found = rows.ToArray();
+            if (onlyPrecedents && query.ContainsKey("criteria[0][field]") && Q(0, "field") == "1")
+                queryOrder.Add((query.GetValueOrDefault("sort") ?? "", query.GetValueOrDefault("order") ?? ""));
+            var found = onlyPrecedents && query.GetValueOrDefault("sort") == "19"
+                ? rows.OrderByDescending(row => row.Modified, StringComparer.Ordinal).ToArray() : rows.ToArray();
             await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = "<!doctype html><meta charset=utf-8>" + header
                 + "<form name=searchformticket method=get action='ticket.php'>" + controls + "<input name=is_deleted type=hidden value=0><a class=search-reset href='ticket.php?reset=reset'>Recommencer</a></form>"
-                + "<form data-search-itemtype=Ticket data-start=0 data-limit=30 data-count=" + found.Length + "><table class=search-results><thead><tr><th data-searchopt-id=1>Titre</th><th data-searchopt-id=12>Statut</th></tr></thead><tbody>"
-                + string.Concat(found.Select(t => "<tr><td><a href='ticket.form.php?id=" + t.Id + "'>" + H(t.Title) + "</a></td><td>Clos</td></tr>")) + "</tbody></table></form>" });
+                + "<form data-search-itemtype=Ticket data-start=0 data-limit=30 data-count=" + found.Length + "><table class=search-results><thead><tr><th data-searchopt-id=1>Titre</th><th data-searchopt-id=12>Statut</th>"
+                + (onlyPrecedents ? "<th data-searchopt-id=19>Dernière modification</th>" : "") + "</tr></thead><tbody>"
+                + string.Concat(found.Select(t => "<tr><td><a href='ticket.form.php?id=" + t.Id + "'>" + H(t.Title) + "</a></td><td>Clos</td>"
+                    + (onlyPrecedents ? "<td>" + H(t.Modified) + "</td>" : "") + "</tr>")) + "</tbody></table></form>" });
         });
+        var service = new BrowserService();
+        if (onlyPrecedents) service.AttachForTesting(context, source);
         var anchor = await context.NewPageAsync(); await anchor.GotoAsync(source);
-        var service = new BrowserService(); service.AttachForTesting(context, source);
+        if (!onlyPrecedents) service.AttachForTesting(context, source);
         var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
         var oldRoot = Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_ROOT"); var oldMode = Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE");
         var scratch = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-Written-" + Guid.NewGuid().ToString("N"));
@@ -116,6 +144,88 @@ internal static class WrittenJourney
             string Kinds() => string.Join(",", asked.Select(a => a.Kind));
             string Piece(int number) => asked.Where(a => a.Kind == "write").Select(a => a.Text).SingleOrDefault()?.Split("\n\n").SingleOrDefault(p => p.Contains("[" + number + "] ", StringComparison.Ordinal)) ?? "";
             string Trace(JsonElement reply) => reply.GetRawText() + " · titres " + string.Join(" | ", titles) + " · fiches " + string.Join(",", read) + " · modèle " + Kinds();
+
+            if (onlyPrecedents)
+            {
+                const string question = "Mon VPN ne marche pas";
+                const string diagnosis = "Le VPN se connecte mais aucun accès aux ressources sur Windows 11";
+                var vague = await Ask(question, "", "");
+                Ensure(vague.GetProperty("talk").GetString() == "describe"
+                    && vague.GetProperty("answer").GetString() == RelaisIncidentIntent.VpnClarification
+                    && titles.Count == 0 && read.Count == 0, "ask before GLPI when the VPN failure is ambiguous", Trace(vague));
+                var genericReport = await Ask("Problème de VPN", "", "");
+                Ensure(genericReport.GetProperty("talk").GetString() == "describe"
+                    && genericReport.GetProperty("answer").GetString() == RelaisIncidentIntent.VpnClarification
+                    && titles.Count == 0 && read.Count == 0 && asked.Count == 0,
+                    "« Problème de VPN » demande une précision avant GLPI et sans lancer de modèle", Trace(genericReport));
+                var vagueThread = RelaisIncidentIntent.Clarification(question, false, diagnoseVpn: true)!.Thread;
+                Ensure(RelaisIncidentIntent.ContinueDiagnostic(vagueThread, "je ne sais pas") == question
+                    && RelaisIncidentIntent.ContinueDiagnostic(vagueThread, "regarde le ticket #91") is null,
+                    "an unknown discriminator keeps the original query, a named ticket does not", question);
+                var result = await Ask(diagnosis, Read("recherche", "VPN", diagnosis), "Utiles : 1\n" + newerFix + " [1]",
+                    vague.GetProperty("conversationId").GetString()!);
+                var sources = result.GetProperty("sources").EnumerateArray().ToArray();
+                var verifiedIds = sources.Where(source => source.GetProperty("verifiedSolution").GetBoolean())
+                    .Select(source => source.GetProperty("ticketId").GetString()).ToArray();
+                Ensure(queryOrder.FirstOrDefault() == ("19", "DESC"), "GLPI was asked for recent candidates first", Trace(result));
+                Ensure(verifiedIds.Length > 0 && verifiedIds[0] == "93" && !verifiedIds.Contains("92") && !verifiedIds.Contains("94"),
+                    "latest relevant intervention outranks newer metadata and incompatible faults", Trace(result));
+                Ensure(sources.Any(source => source.GetProperty("ticketId").GetString() == "93"
+                    && source.GetProperty("text").GetString()!.Contains("L’accès aux ressources est rétabli.", StringComparison.Ordinal)),
+                    "the successful follow-up is cited even with an administrative solution", Trace(result));
+                Pass("GLPI interviews : question discriminante, tri récent, suivi exact et autre contexte exclu");
+                var shortReply = await Ask("Oui, mais aucun accès à l’intranet",
+                    Read("recherche", "VPN", "Le VPN se connecte, mais aucun accès à l’intranet"), "Utiles : aucun",
+                    genericReport.GetProperty("conversationId").GetString()!);
+                Ensure(titles.Any(text => text == "VPN") && read.Count > 0
+                    && asked.Any(a => a.Kind == "understand" && a.Text.Contains("VPN se connecte", StringComparison.OrdinalIgnoreCase)),
+                    "la précision courte garde le VPN et précise le symptôme", Trace(shortReply));
+                var anotherClarification = await Ask(question, "", "");
+                await Ask("Bourrage papier de l’imprimante Atlas", Read("recherche", "Atlas", "bourrage papier Atlas"), "Utiles : aucun",
+                    anotherClarification.GetProperty("conversationId").GetString()!);
+                Ensure(titles.Count > 0 && !titles.Any(text => text == "VPN") && read.Count == 0,
+                    "une nouvelle demande étrangère ne reprend pas le sujet du VPN", string.Join(" | ", titles));
+                Pass("le dialogue clarifie le même incident sans rattacher une nouvelle demande");
+
+                const string hiddenQuestion = "Impossible de se connecter au VPN, erreur ZEP431 sur Windows 11";
+                var hiddenReading = Read("recherche", "VPN ZEP431", hiddenQuestion);
+                app.RelaisObservationFixture = true;
+                await service.FindBestPageAsync(settings, anchor, default);
+                var observedScope = await service.RelaisObservedScopeAsync(settings, default);
+                var installation = ObjectIdentity.Installation(source);
+                Ensure(observedScope.Length == 64, "fixture GLPI compte/profil/entité vérifiés", observedScope);
+                var noIndex = await Ask(hiddenQuestion, hiddenReading, "Utiles : aucun", memory: true);
+                Ensure(!read.Contains("95") && !read.Contains("96") &&
+                    noIndex.GetProperty("sources").GetArrayLength() == 0,
+                    "sans index, le portail n’expose pas les termes des suivis", Trace(noIndex));
+                foreach (var id in new[] { "95", "96" })
+                {
+                    var fixtureTicket = tickets.Single(ticket => ticket.Id == id);
+                    var recorded = Detail(fixtureTicket, fixtureTicket.Solution);
+                    recorded.Sections[0].Data.Rows.Add(["Suivi", fixtureTicket.Date, "Technicien", fixtureTicket.FollowUp, "", "Publique"]);
+                    await app.RelaisLibraryFixture.ObserveRelaisDetailAsync(installation, observedScope,
+                        new(id, fixtureTicket.Title, "Clos", Url(id)), recorded, default);
+                }
+                var indexed = await app.RelaisLibraryFixture.SearchRelaisObservedAsync(installation, observedScope, "ZEP431", 4, default);
+                Ensure(indexed.Select(hit => hit.Seed.Ticket.Id).ToHashSet().SetEquals(["95", "96"]),
+                    "l’index local réel identifie les deux suivis par leur code", string.Join(",", indexed.Select(hit => hit.Seed.Ticket.Id)));
+                var exact = await Ask(hiddenQuestion, hiddenReading, "Utiles : 1\n" + hiddenFix + " [1]", memory: true);
+                Ensure(read.Contains("95") && read.Contains("96") &&
+                    exact.GetProperty("sources").EnumerateArray().Any(c => c.GetProperty("ticketId").GetString() == "95" &&
+                        c.GetProperty("verifiedSolution").GetBoolean() && c.GetProperty("text").GetString()!.Contains("ZEP431", StringComparison.Ordinal)) &&
+                    !exact.GetProperty("sources").EnumerateArray().Any(c => c.GetProperty("ticketId").GetString() == "96"),
+                    "l’index donne un ID, le suivi autorisé relu apporte la preuve, le leurre macOS est rejeté", Trace(exact));
+                denied = "95";
+                var inaccessible = await Ask(hiddenQuestion, hiddenReading, "Utiles : 1\n" + hiddenFix + " [1]", memory: true);
+                Ensure(read.Contains("95") && inaccessible.GetProperty("sources").GetArrayLength() == 0 &&
+                    !inaccessible.GetRawText().Contains("certificat du VPN a été renouvelé", StringComparison.Ordinal),
+                    "un suivi indexé dont la fiche est refusée reste non divulgué", Trace(inaccessible));
+                denied = "";
+                Pass("un suivi connu seulement de l’index reste soumis à GLPI et au contexte du symptôme");
+
+                if (Failures.Count > 0) throw new InvalidDataException(Failures.Count + " expectations failed: " + string.Join(" ‖ ", Failures));
+                return;
+            }
 
             // The question: at most two title searches, three tickets read, two generations, one exact passage per source.
             // Since 5.8 (RelaisChatPolicy.StrictEvidence), a sentence written by the model is shown only when it repeats a whole passage

@@ -10,6 +10,10 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    // Bound the optional final pass, not the discovery or the first reading.
+    internal static TimeSpan FinalPassBudget(string reasoning) =>
+        TimeSpan.FromSeconds(reasoning switch { "deep" => 90, "fast" => 35, _ => 55 });
+
     internal static RelaisDraftRequest Create(string question, string audience,
         IReadOnlyList<(int Position, string Text, string Problem)> passages, string[] leads, string original,
         bool live, bool incident, bool clarify, bool alternative, bool partial)

@@ -99,7 +99,7 @@ function resetContext({ keepHistory = false } = {}) {
   chat.liveId = ''; chat.livePermissions = null; chat.liveRevision = null; chat.incident = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
   chat.resumedSubject = ''; chat.branchRefs = null; chat.isolated = false;
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
-  proofReturn = null; chat.scope.abort(); chat.scope = new AbortController();
+  proofReturn = null; latestCorrection = null; chat.scope.abort(); chat.scope = new AbortController();
 }
 function activity(state = 'idle') {
   const label = document.querySelector('[data-relais-activity]');
@@ -230,9 +230,13 @@ function send(question, options = {}) {
   const text = String(question ?? '').trim();
   if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
   if (text.length > LIMITS[chat.source]) { env.page.hint(`La question dépasse ${formatNumber(LIMITS[chat.source])} caractères.`); return false; }
-  if (!env.user && chat.liveId && chat.source === 'live' && /^(?:suite|continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
+  if (!options.correcting && !options.plain && latestCorrection?.current()) {
+    const feedback = /^(?:non[, ]+)?(?:c['’ ]?est pas bon|c pas bon|ce n['’ ]est pas bon|(?:ce|le) ticket ne correspond pas|j['’ ]ai déjà essayé)(?:[ !?.]*|\s*[:–—]\s*(.+))$/iu.exec(text);
+    if (feedback && latestCorrection.open(feedback[1] || '')) return true;
+  }
+  if (!env.user && !options.correcting && chat.liveId && chat.source === 'live' && /^(?:suite|continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
     options = { ...options, continuing: true, resumeAccepted: true };
-  if (!env.user && !options.only && !options.branch) {
+  if (!env.user && !options.correcting && !options.only && !options.branch) {
     const restriction = writtenSource(text);
     if (restriction === 'conflict') { env.page.hint('Deux restrictions de sources sont incompatibles. Choisissez les sources de la demande.'); return false; }
     if (restriction) options = { ...options, only: restriction };
@@ -245,7 +249,7 @@ function send(question, options = {}) {
   }
   if (chat.source === 'live') {
     const creation = /^(?:merci de |peux-tu |pouvez-vous )?cr[ée]e[rz]? (?:une (?:nouvelle )?demande|un (?:nouveau )?(?:ticket|incident))(?:\s*:\s*(.+))?\s*[.!?]?$/i.exec(text.replace(/\s+/g, ' '));
-    if (!env.user && creation) return openRequest(creation[1] ? incidentDraft(creation[1]) : chat.incident);
+    if (!env.user && !options.correcting && creation) return openRequest(creation[1] ? incidentDraft(creation[1]) : chat.incident);
     freshLiveContext();
     if (!creation || creation[1]) chat.incident = incidentDraft(creation?.[1] || text, chat.incident);
   }
@@ -403,7 +407,8 @@ async function run(request, reply) {
     ...(isolated || request.omitMemory || request.continuing ? { plain: true } : {}),
     ...(request.branch ? { branchRefs: chat.branchRefs } : {}),
     ...(request.only || request.continuing ? { documents: false, sheets: false } : {}),
-    ...(request.omitMemory ? { omitMemory: request.omitMemory } : {})
+    ...(request.omitMemory ? { omitMemory: request.omitMemory } : {}),
+    ...(request.correcting ? { correction: true } : {})
   };
   try {
     if (!env.user && request.only === 'documents') {
@@ -457,7 +462,7 @@ async function run(request, reply) {
         ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
-      let action = env.user || isolated || request.continuing || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+      let action = env.user || isolated || request.continuing || request.correcting || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: recall, ...plain }, { signal });
       signal.throwIfAborted();
       let answer = null;
@@ -578,6 +583,7 @@ function passage(text, quote = '') {
   return el('div', { class: 'assistant-passage-box' }, body, more);
 }
 let proofReturn = null;
+let latestCorrection = null;
 function rememberProof(card) {
   if (!card || !chat.thread.contains(card)) return;
   const origin = document.activeElement?.closest?.('.assistant-ref');
@@ -816,7 +822,23 @@ function memoryRow(result, answer, request, points = null) {
     return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !document && !conversation && (!!point.sheet || isRemedy(source)),
       label: conversation ? 'Conversation · ' + conversation.title : document ? 'Document · ' + document.name + ' · ' + document.location : point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
-  return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });
+  const position = place(request.source), question = result.thread?.root || request.text;
+  const signal = chat.scope.signal, access = questionScope(env.state.session);
+  const current = () => remembers() && !signal.aborted && !chat.pending && !chat.sending && !chat.readOnly &&
+    chat.source === request.source && (request.source !== 'live' || chat.liveId === position.conversationId && Date.now() - chat.liveUsed < LIVE_IDLE) &&
+    questionScope(env.state.session) === access && row.box.closest('.assistant-msg') === chat.thread.lastElementChild;
+  const revise = (value, context, reason) => {
+    if (!current()) return false;
+    const target = [question, context ? 'Contexte corrigé : ' + context : '', value ? 'Précision pour la recherche : ' + value : ''].filter(Boolean).join('\n');
+    const refined = value || context;
+    const labels = { source: 'Mauvaise source', contexte: 'Contexte à corriger', procedure: 'Procédure à revoir', essai: 'Piste déjà essayée' };
+    return send(refined ? target : 'Ça n’a pas suffi.', { correcting: true, plain: true, search: true, resumeAccepted: true,
+      display: refined ? [labels[reason] || 'Correction', context, value].filter(Boolean).join(' · ') : labels[reason] || 'Chercher une autre piste',
+      permissions: { history: false, learn: false, recall: request.permissions?.recall !== false } });
+  };
+  const row = memory.row({ sources: shown, question, answer, place: position, revise, current });
+  latestCorrection = { open: row.correct, current };
+  return row.box;
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {
@@ -1107,7 +1129,7 @@ function liveReply(answer, action, request, reply) {
       switchSource('cache'); send(request.text, { display: request.display });
     } });
     parts.push(suggestions(next));
-    if (!answer.ticketDraft && (env.user ? cards.length : sources.some(isRemedy))) parts.push(memoryRow(answer, answer.answer || '', request));
+    if (!answer.ticketDraft && !answer.talk && sources.length) parts.push(memoryRow(answer, answer.answer || '', request));
   }
   if (!env.user && answer?.resume) parts.push(suggestions([{ label: 'Continuer après la dernière lecture vérifiée', run: () => {
     if (chat.pending || chat.sending || reply.node !== chat.thread.lastElementChild) return;

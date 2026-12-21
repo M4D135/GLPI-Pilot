@@ -428,7 +428,8 @@ public sealed partial class PilotApplication
         var proposedAudience = Text(args,"audience",16,audience);
         if ((proposedAudience == "it" ? "tech" : proposedAudience) != audience)
             throw new InvalidOperationException("Le profil de la demande a changé. Rouvrez l’assistant.");
-        var (question, requestedAction) = audience == "user" ? (original,"") : SplitRelaisRequest(original);
+        var correcting = Flag(args, "correction");
+        var (question, requestedAction) = audience == "user" || correcting ? (original,"") : SplitRelaisRequest(original);
         if (question.Length == 0) throw new InvalidDataException("Saisissez une demande.");
         var requestId = Text(args,"requestId",80); var id = Text(args,"conversationId",64);
         var reasoning = audience == "user" ? "fast" : Text(args,"reasoning",16,"balanced");
@@ -539,7 +540,7 @@ public sealed partial class PilotApplication
                     sources = Array.Empty<RelaisAgentCitation>(), steps = recalled.Steps.Select(step => new RelaisAgentStep("history", step.Label)),
                     recalled.StopReason, hasMore = false };
             }
-            if (NewTicketRequest.IsMatch(original))
+            if (!correcting && NewTicketRequest.IsMatch(original))
             {
                 var draft = DraftFromRequest(original,chat.SupportIssue.Length > 0 ? chat.SupportIssue : chat.PreviousQuestion);
                 return new { conversationId=chat.Id, answer="Votre brouillon est prêt à être complété et relu avant envoi.", ticketDraft=draft, steps, sources=Array.Empty<RelaisAgentCitation>(), hasMore=false };
@@ -565,7 +566,7 @@ public sealed partial class PilotApplication
                     return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
             }
             // The model answers a technician with something else. An end user is offered a ticket.
-            if (chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))
+            if (!correcting && chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))
             {
                 var draft = DraftFromRequest(chat.SupportIssue,"");
                 draft = draft with { Description = draft.Description + "\n\nRetour après essai : " + original };
@@ -597,7 +598,15 @@ public sealed partial class PilotApplication
                     if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
                     return AnsweredRelais(fileTurn, [], "Aucune résolution vérifiable pour cet incident. " + RelaisMissingDetail(question), fileIssue, (_, _) => "");
                 }
-                if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                var clarified = audience != "user" ? RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) : null;
+                if (clarified is not null)
+                {
+                    if (clarified == chat.Thread?.Question)
+                        Trace("stage", "Le détail demandé est indisponible : recherche GLPI avec les éléments connus.");
+                    (question, request, typed) = (clarified, clarified, clarified);
+                }
+                if (clarified is null && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0,
+                    diagnoseVpn: audience != "user") is { } clarification)
                 {
                     RelaisJournal.Settled(RelaisMessage.Describe);
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);

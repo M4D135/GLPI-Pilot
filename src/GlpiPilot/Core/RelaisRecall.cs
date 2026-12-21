@@ -184,7 +184,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             .Select(words => TicketLibraryResolutionService.RelaisContentWords(words).ToHashSet(StringComparer.Ordinal)).ToList();
         var subjects = TicketLibraryResolutionService.RelaisQueryTerms(_asked).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         var close = ranked.Select(item => (Item: item, Closeness: vector is null || item.Vector is null ? (double?)null : RelaisVectors.Cosine(vector, item.Vector),
-            Words: TicketLibraryResolutionService.RelaisContentWords(item.Text))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
+            Words: TicketLibraryResolutionService.RelaisContentWords(item.RecallText))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
         if (vector is not null) (meaning ?? Meaning)?.Memory(close.Where(item => item.Closeness is not null).Select(item => item.Item.Id));
 
         // What changes the answer is found first: GLPI is asked for a few tickets only.
@@ -211,15 +211,30 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             var alias = _swaps.Any(pair => RelaisMemoryRules.Says(said, pair.To) || RelaisMemoryRules.Says(said, pair.From));
             var concerns = alias || (closeness is { } c ? c >= RelaisMemoryThresholds.Note || c >= RelaisMemoryThresholds.NoteShared && shared.Count > 0
                 : shared.Count >= RelaisMemoryThresholds.NoteWords || shared.Any(subjects.Contains));
+            if (item.Context.Length > 0)
+            {
+                var same = words.Length >= 2 && (meant.SetEquals(words) || asked.SetEquals(words) || variants.Any(v => v.SetEquals(words)));
+                var scoped = words.ToHashSet(StringComparer.Ordinal);
+                // Product overlap alone is deliberately insufficient. Require shared context as well as a strong semantic match.
+                concerns = SameNegativeMarkers(item.Context, _asked) && (same || closeness is >= RelaisMemoryThresholds.Failed &&
+                    scoped.Count(asked.Contains) >= 2 && scoped.Count(asked.Contains) * 2 >= scoped.Count);
+            }
             if (!concerns || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
             if (item.Kind == RelaisMemoryItem.Correction && item.Target.Length > 0 && !corrected.Add(item.Target)) continue;
             _notes.Add(new(item.Id, item.Kind, item.Text, item.CreatedAt)
-            { Match = item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
+            { Match = item.Context.Length > 0 ? "Correction manuelle appliquée à ce contexte" : item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
             _lines.Add($"{RelaisMemoryRules.Label(item)} retenue le {RelaisMemoryRules.Day(item.CreatedAt)} : {item.Text}");
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }
         // Said above the answer too: who reads « aucun ticket » must know that one was left out.
         if (left is not null) _notes.Add(new(left.Id, left.Kind, LeftOut, left.CreatedAt));
+    }
+
+    private static bool SameNegativeMarkers(string left, string right)
+    {
+        static HashSet<string> Markers(string text) => RelaisMemoryRules.Words(text)
+            .Where(w => w is "pas" or "sans" or "jamais" or "aucun" or "aucune" or "non").ToHashSet(StringComparer.Ordinal);
+        return Markers(left).SetEquals(Markers(right));
     }
 
     /// <summary>Counts what was served, once the answer is given.</summary>
@@ -241,7 +256,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (missing.Count == 0 || Vectors is null) return items;
         try
         {
-            if (await RelaisAnswer.VectorsAsync(new() { Vectors = Vectors, Meaning = meaning ?? new() }, missing.Select(item => item.Text).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
+            if (await RelaisAnswer.VectorsAsync(new() { Vectors = Vectors, Meaning = meaning ?? new() }, missing.Select(item => item.RecallText).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
             var vectors = missing.Select((item, i) => (item.Id, Vector: made[i])).ToDictionary(x => x.Id, x => x.Vector, StringComparer.Ordinal);
             await store.VectorsAsync(vectors, ct).ConfigureAwait(false);
             return items.Select(item => vectors.TryGetValue(item.Id, out var vector) ? item with { Vector = vector } : item).ToList();
