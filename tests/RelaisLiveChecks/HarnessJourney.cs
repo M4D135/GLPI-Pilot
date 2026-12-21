@@ -211,11 +211,13 @@ internal static class HarnessJourney
             // not merely emit a progress label or send the question through the model again.
             reply = await Ask("Mon VPN coupe en télétravail, problème de connexion");
             Ensure(State(reply) == "fallback" && Component(reply).GetProperty("calls").GetInt32() == 0
-                && Steps(reply).Contains("Recherche GLPI · titre VPN, tous statuts") && read.Contains("42") && asked.Count == 0
+                && Steps(reply).Any(step => step.StartsWith("Recherche GLPI · ", StringComparison.Ordinal)
+                    && step.EndsWith("titre VPN, tous statuts", StringComparison.Ordinal)) && read.Contains("42") && asked.Count == 0
                 && reply.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "42")
                 && ContainsText(reply, vpnSolution), "live evidence after a tool-free answer", Trace(reply));
             reply = await Ask("Impossible de démarrer le scanner");
-            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner, tous statuts")
+            Ensure(State(reply) == "fallback" && Steps(reply).Any(step => step.StartsWith("Recherche GLPI · ", StringComparison.Ordinal)
+                    && step.EndsWith("titre scanner, tous statuts", StringComparison.Ordinal))
                 && read.Count == 0 && Text(reply).Contains("sans trouver de solution vérifiable. La recherche reste partielle.", StringComparison.Ordinal),
                 "no verified fix on the live portal", Trace(reply));
             reply = await Ask("Dans nos conversations, quel problème de connexion VPN avais-je décrit ?");
