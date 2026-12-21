@@ -35,6 +35,8 @@ internal static class UserHelpChecks
     internal static string TicketDetail(bool published) => "<div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id=42'><input type=hidden name=id value=42>"
         + "<label for=name>Titre</label><input id=name name=name value='" + H(PrivateTitle) + "'></form><div class='timeline_history'>"
         + "<div class=h_item><div class='h_content ITILContent'><div class=rich_text_container>Diagnostic technique privé 42.</div></div></div>"
+        + "<div class=h_item><span class='h_date'>2026-12-01 08:40:00</span><div class='h_content ITILFollowup'><div class=rich_text_container>SUIVI_NON_MARQUE_INTERNE : le pilote USB a été réinstallé. L’imprimante fonctionne de nouveau.</div></div></div>"
+        + "<div class=h_item data-visibility='unrecognized'><span class='h_date'>2026-12-01 08:45:00</span><div class='h_content ITILFollowup'><div class=rich_text_container>SUIVI_AMBIGU_INTERNE : le port USB a été réinitialisé. L’imprimante fonctionne de nouveau.</div></div></div>"
         + "<div class=h_item data-visibility='" + (published ? "public" : "private") + "'><div class='h_content ITILSolution'><div class=rich_text_container>"
         + H(PublicSolution) + "</div></div></div></div></div>";
     /// <summary>What was wrong, said as it goes: the caller fails at the end of the journey.</summary>
@@ -180,6 +182,11 @@ internal static class UserHelpChecks
         Require(await solutions.CurrentAsync(default) && await app.UserHelpVisibleFixture(solutionSource), "solution publique : relecture finale et reçu durable réadmis par ID exact");
         mode("solution-private");
         Require(!await solutions.CurrentAsync(default) && !await app.UserHelpVisibleFixture(solutionSource), "visibilité de solution retirée : ni boîte d’outils ni historique ne la restituent");
+        var privateUserReply = await Ask("Mon imprimante USB ne fonctionne plus", useModel: false);
+        Require(privateUserReply.GetProperty("sources").GetArrayLength() == 0
+            && !privateUserReply.GetRawText().Contains("SUIVI_NON_MARQUE_INTERNE", StringComparison.Ordinal)
+            && !privateUserReply.GetRawText().Contains("SUIVI_AMBIGU_INTERNE", StringComparison.Ordinal),
+            "profil Utilisateur : ni suivi sans marqueur ni suivi à visibilité ambiguë ne sont exposés");
         mode("");
         var historyCurrent = true; var reads = 0; var publications = new List<bool>();
         var old = new RelaisConversationSource("conversation:old-user", "own-chat", "Imprimante", "user", DateTimeOffset.Parse("2026-12-01T09:00:00Z"),

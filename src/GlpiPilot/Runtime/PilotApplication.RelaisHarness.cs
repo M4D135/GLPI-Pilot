@@ -562,10 +562,12 @@ public sealed partial class PilotApplication
             var fix = ActiveReport(status) || intent.Unrelated(title, detail) ? null : detail.Evidence.FirstOrDefault(e =>
                 e.VerifiedRemedy && e.Reserve.Length == 0 && intent.Applicable(title, detail, e));
             var closure = fix is null ? detail.Evidence.FirstOrDefault(e => e.AdministrativeClosure) : null;
-            var exchanges = RelaisTicketExchanges(detail);
-            var latestExchange = fix is null ? detail.Evidence.Where(IsSubstantiveExchange)
+            var exchanges = chat.Audience == "user" ? [] : RelaisTicketExchanges(detail);
+            var latestExchange = fix is null && chat.Audience != "user" ? detail.Evidence.Where(IsSubstantiveExchange)
                 .OrderByDescending(RelaisPrecedentEvidence.EvidenceDate).FirstOrDefault() : null;
-            var notes = detail.Evidence.Where(e => !e.VerifiedRemedy && e.Event != "Solution" && !e.Visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase))
+            var notes = detail.Evidence.Where(e => !e.VerifiedRemedy && e.Event != "Solution"
+                && !e.Visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase)
+                && !e.Visibility.Equals("Ambiguë", StringComparison.OrdinalIgnoreCase))
                 .Select(e => e.Text.Trim()).Where(text => text.Length > 0);
             string written = fix?.Text ?? "", others = string.Join(" · ", new[] { detail.Reserve }.Concat(notes).Where(s => s.Length > 0));
             var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;

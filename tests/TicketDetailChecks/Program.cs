@@ -149,7 +149,7 @@ async Task AutomaticTreatment()
     Require(section.Data.Rows.Select(row => row[0]).SequenceEqual(new[] { "Suivi", "Tâche", "Solution", "Document", "Validation", "Description initiale" }), "Types de traitement incorrects.");
     Require(section.Data.Rows[0][1] == "21-10-2026 12:30" && section.Data.Rows[0][2] == "Auteur fictif A" && section.Data.Rows[0][3].Contains("malgré le bloc replié", StringComparison.Ordinal), "Date/auteur/contenu long manquant.");
     Require(section.Data.Rows[1][4].Contains("À faire", StringComparison.Ordinal) && section.Data.Rows[1][4].Contains("Privé", StringComparison.Ordinal), "Métadonnées tâche absentes.");
-    Require(section.Data.Headers[5] == "Visibilité" && section.Data.Rows.Select(row => row[5]).SequenceEqual(new[] { "", "Privée", "Publique", "", "", "" }), "Une audience explicite ou contradictoire du traitement a été mal interprétée.");
+    Require(section.Data.Headers[5] == "Visibilité" && section.Data.Rows.Select(row => row[5]).SequenceEqual(new[] { "", "Privée", "Publique", "Ambiguë", "", "" }), "Une audience explicite ou contradictoire du traitement a été mal interprétée.");
     Require(section.Data.Rows[3][3].Contains("document-test.pdf", StringComparison.Ordinal), "Nom de document absent.");
     Require(section.Data.Warnings.Any(warning => warning.Contains("masqués", StringComparison.Ordinal)), "Événements masqués non signalés.");
     Require(!All(result).Contains("NEVER_", StringComparison.Ordinal) && !All(result).Contains("Ajouter suivi", StringComparison.Ordinal), "Contenu caché ou commande métier capturé.");

@@ -42,6 +42,8 @@ internal static class RelaisAdministrativeClosureChecks
         foreach (var excluded in new List<RelaisLiveEvidence>[]
         {
             [repair, confirmation with { PublicHistory = false, Visibility = "Privée" }],
+            [repair with { PublicHistory = false, SessionHistory = true, Visibility = "" }, confirmation with { PublicHistory = false, SessionHistory = true, Visibility = "" }],
+            [repair with { PublicHistory = false, SessionHistory = false, Visibility = "Ambiguë" }, confirmation with { PublicHistory = false, SessionHistory = false, Visibility = "Ambiguë" }],
             [repair, confirmation with { Date = repair.Date }],
             [repair, Entry("Suivi", confirmation.Date, "Le VPN fonctionne de nouveau.")],
             [repair, confirmation, Entry("Suivi", "14/02/2031 10:00", "Le problème est toujours présent.")],

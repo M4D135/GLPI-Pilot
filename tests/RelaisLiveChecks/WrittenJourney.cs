@@ -79,6 +79,7 @@ internal static class WrittenJourney
                 new("101", "VPN erreur DOMREAL66 · DOM GLPI réel sans data-visibility", "Le VPN affiche l’erreur DOMREAL66 sur Windows 11.", "Résolu", "", "2026-12-15 09:00:00", "2026-12-15T14:00:00Z",
                     TimelineHtml: TimelineEvent("ITILContent", "Le VPN affiche l’erreur DOMREAL66 sur Windows 11.", "2026-12-15 08:30:00", "Demandeur")
                         + TimelineEvent("ITILFollowup", glpiNativeDomAction, "2026-12-15 10:00:00", "Technicien")
+                        + TimelineEvent("ITILFollowup", "AMBIGU_NON_DIFFUSABLE_101 : redémarrage du contrôleur interne.", "2026-12-15 10:30:00", "Technicien", "unrecognized")
                         + TimelineEvent("ITILFollowup", "Merci, la connexion VPN fonctionne de nouveau normalement.", "2026-12-15 11:00:00", "Demandeur")
                         + TimelineEvent("ITILSolution", "Résolu", "2026-12-15 14:00:00", "Technicien"))
             ];
@@ -348,16 +349,33 @@ internal static class WrittenJourney
                     "refus 403 sur la fiche #100 : aucune divulgation du suivi ou de la description", Trace(deniedLong));
                 denied = "";
 
-                // Ticket 101: real GLPI DOM (no data-visibility='public' attribute) + Solution='Résolu' + confirmed follow-up resolution.
+                // Ticket 101: real GLPI DOM (no data-visibility='public') + explicit ambiguous visibility ('unrecognized') + Solution='Résolu'.
+                // Unmarked follow-ups remain unconfirmed leads in current Technician session ONLY (never HistoryResolution, never KBZA, never User);
+                // explicitly ambiguous entries are never diffused at all.
                 var realDomReply = await Ask("Erreur DOMREAL66 sur le VPN Windows 11",
-                    Read("recherche", "DOMREAL66", "VPN erreur DOMREAL66 Windows 11"), "Utiles : 1\n" + glpiNativeDomAction + " [1]");
+                    Read("recherche", "DOMREAL66", "VPN erreur DOMREAL66 Windows 11"), "Utiles : aucun");
                 Ensure(read.Contains("101")
-                    && realDomReply.GetProperty("sources").EnumerateArray().Any(s =>
-                        s.GetProperty("ticketId").GetString() == "101"
-                        && s.GetProperty("verifiedSolution").GetBoolean()
-                        && s.GetProperty("text").GetString()!.Contains("pilote réseau virtuel", StringComparison.Ordinal)),
-                    "DOM GLPI réel sans data-visibility : le suivi confirmé est reconnu en session technicien", Trace(realDomReply));
-                Pass("historique complet des échanges (description >420 car., suivi de fin, DOM GLPI réel, refus 403)");
+                    && !realDomReply.GetProperty("sources").EnumerateArray().Any(s =>
+                        s.GetProperty("ticketId").GetString() == "101" && s.GetProperty("verifiedSolution").GetBoolean())
+                    && realDomReply.GetProperty("similar").EnumerateArray().Any(item =>
+                        item.GetProperty("ticket").GetProperty("id").GetString() == "101"
+                        && item.GetProperty("passages").EnumerateArray().Any(p =>
+                            p.GetProperty("texte").GetString()!.Contains("pilote réseau virtuel", StringComparison.Ordinal)))
+                    && !realDomReply.GetRawText().Contains("AMBIGU_NON_DIFFUSABLE_101", StringComparison.Ordinal),
+                    "DOM GLPI sans marqueur + visibilité ambiguë : piste technicien non validée uniquement, aucune promotion en Solution ni fuite ambiguë", Trace(realDomReply));
+                var live101 = await service.ReadRelaisLiveTicketAsync(settings, "101", "", default);
+                var unmarked101 = live101.Evidence.FirstOrDefault(e => e.Body.Contains("pilote réseau virtuel", StringComparison.Ordinal));
+                var ambiguous101 = live101.Evidence.FirstOrDefault(e => e.Body.Contains("AMBIGU_NON_DIFFUSABLE_101", StringComparison.Ordinal));
+                Ensure(unmarked101 is not null
+                    && unmarked101.Visibility == "" && !unmarked101.PublicHistory && unmarked101.SessionHistory
+                    && !unmarked101.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(unmarked101)
+                    && ambiguous101 is not null
+                    && ambiguous101.Visibility == "Ambiguë" && !ambiguous101.PublicHistory && !ambiguous101.SessionHistory
+                    && !ambiguous101.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(ambiguous101)
+                    && live101.Evidence.All(e => !e.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(e)),
+                    "contrôle négatif KBZA : ni suivi sans marqueur ni suivi à visibilité ambiguë ne sont promus en HistoryResolution ou KBZA",
+                    JsonSerializer.Serialize(live101.Evidence.Select(e => new { e.Event, e.Visibility, e.PublicHistory, e.SessionHistory, e.HistoryResolution })));
+                Pass("historique complet des échanges (description >420 car., suivi non marqué en piste, visibilité ambiguë bloquée, refus KBZA et 403)");
 
                 // Explicit list of closed tickets preserves StatusCode=6 filter.
                 var closedList = await Ask("Liste les tickets clos dont le titre contient VPN", "", "");
@@ -485,6 +503,22 @@ internal static class WrittenJourney
                         && readLongDenied.GetProperty("sources").GetArrayLength() == 0,
                         "OpenCode lire_ticket (#100 refusé 403) : aucune fuite", Trace(readLongDenied));
                     denied = "";
+                    var read101OpenCode = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    {
+                        question = "[[appel]] Que dit le ticket 101 ? ((lire_ticket {\"ticket\":\"101\"}))",
+                        reasoning = "deep",
+                        modelId = RelaisModelCatalog.FastId,
+                        requestId = "opencode-unmarked-ambiguous-101",
+                        sheets = false,
+                        memory = false,
+                        documents = false
+                    })), PilotApplication.Json);
+                    Ensure(read101OpenCode.GetProperty("sources").EnumerateArray().Any(s =>
+                            s.GetProperty("ticketId").GetString() == "101" && !s.GetProperty("verifiedSolution").GetBoolean())
+                        && !read101OpenCode.GetProperty("sources").EnumerateArray().Any(s =>
+                            s.GetProperty("ticketId").GetString() == "101" && s.GetProperty("verifiedSolution").GetBoolean())
+                        && !read101OpenCode.GetRawText().Contains("AMBIGU_NON_DIFFUSABLE_101", StringComparison.Ordinal),
+                        "OpenCode lire_ticket (#101) : suivi non marqué uniquement en piste non validée, suivi à visibilité ambiguë bloqué", Trace(read101OpenCode));
                     app.ScriptRelaisModelFixture(null);
                     app.RelaisFinalPassFixture = true;
 

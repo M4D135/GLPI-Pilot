@@ -282,7 +282,7 @@ public sealed partial class PilotApplication
         internal bool Unrelated(string title, RelaisLiveDetail detail) =>
             RelaisPrecedentEvidence.ConflictingEnvironment(_question, detail.Environment + " " + title + " " + detail.Problem) ||
                 Unrelated(title, detail.Problem) || Incident && !Failure.IsMatch(DashboardService.Normalize(title + " " + detail.Problem))
-                && detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" && e.Visibility != "Privée" &&
+                && detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" && e.Visibility is not ("Privée" or "Ambiguë") &&
                     Unrelated(title, e.Body));
 
         // A product mentioned in a signature, another task or the author's name
@@ -363,7 +363,7 @@ public sealed partial class PilotApplication
             if (detail.Reserve.Length > 0 || detail.Evidence.Any(e => e.Reserve.Length > 0)) return null;
             foreach (var item in detail.Evidence.OrderByDescending(RelaisPrecedentEvidence.EvidenceDate))
             {
-                if (item.HistoryResolution || item.Event is not ("Suivi" or "Tâche") || item.Visibility == "Privée" || item.Body.Length == 0 || !Applicable(title, detail, item)) continue;
+                if (item.HistoryResolution || !item.SessionHistory || item.Body.Length == 0 || !Applicable(title, detail, item)) continue;
                 var text = DashboardService.Normalize(item.Body);
                 if (item.Body.Contains('?') || Regex.IsMatch(text,
                     @"\b(?:si|pourrait|devrait|prevu\w*|a tester|a faire|a confirmer|a prevoir|en attente|merci de|sans succes|ne fonctionne (?:pas|plus)|non (?:effectue|resolu|fait)|pas (?:encore )?(?:effectue|resolu|fait))\b")) continue;
@@ -834,7 +834,7 @@ public sealed partial class PilotApplication
                         // lead cannot stand in for the reported fault, even in
                         // the list of unconfirmed observations.
                         if (diagnostic.Length > 0 && !focus.NamesDiagnostic(titleText) && !focus.NamesDiagnostic(detail.Problem) &&
-                            !detail.Evidence.Any(e => !e.AdministrativeClosure && (e.VerifiedRemedy || e.PublicHistory) &&
+                            !detail.Evidence.Any(e => !e.AdministrativeClosure && (e.VerifiedRemedy || e.SessionHistory) &&
                                 (focus.NamesDiagnostic(e.Body) || e.Confirmation is { } result && focus.NamesDiagnostic(result.Text))))
                             return;
                         // A nearby title is only a lead. Confirm the named application and
@@ -842,6 +842,7 @@ public sealed partial class PilotApplication
                         if (!requested.Contains(hit.Id) && focus.Anchored &&
                             !focus.Evaluate(titleText + "\n" + detail.Problem).Specific &&
                             !detail.Evidence.Any(e => e.Event is "Description initiale" or "Suivi" or "Tâche" or "Solution" &&
+                                e.Visibility is not ("Privée" or "Ambiguë") &&
                                 focus.Evaluate(titleText + "\n" + detail.Problem + "\n" + e.Body + "\n" + e.Confirmation?.Text).Specific)) return;
                         // The solution that documents a fix and speaks most of the question.
                         var title = TicketLibraryResolutionService.RelaisContentWords(titleText).ToHashSet(StringComparer.Ordinal);

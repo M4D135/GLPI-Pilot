@@ -130,7 +130,7 @@ public sealed partial class PilotApplication
             var current = await Browser.ReadRelaisLiveTicketAsync(settings, group.Key, batch.Scope, ct);
             foreach (var original in group)
                 if (current.Url == original.Url && current.Scope == batch.Scope && current.Reserve.Length == 0 &&
-                    current.Evidence.Any(e => e.Reserve.Length == 0 && e.Visibility != "Privée" && e.Event == original.Context!.Event &&
+                    current.Evidence.Any(e => e.Reserve.Length == 0 && e.Visibility is not ("Privée" or "Ambiguë") && e.Event == original.Context!.Event &&
                     e.Date == original.Context.Date && e.Author == original.Context.Author && (e.Body.Length > 0 ? e.Body : e.Text) == original.Context.Anchor
                     && e.Confirmation == original.Context.Confirmation && (!original.VerifiedSolution || e.VerifiedRemedy)))
                     kept.Add(new { original.TicketId, original.Label, original.Text });

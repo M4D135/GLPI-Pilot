@@ -33,8 +33,8 @@ public sealed partial class PilotApplication
                 VerifiedSolution = verifiedSolution && reserve.Length == 0 && block is { VerifiedRemedy: true, AdministrativeClosure: false }
                     && (detail.Hit is null || !ActiveReport(detail.Hit.Status)),
                 Context = new(ClipRelais(detail.Problem, 800), detail.Location, detail.Equipment, detail.Environment,
-                    block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility == "Privée" ||
-                    block is null && detail.Evidence.Any(e => e.Visibility == "Privée"), attempts)
+                    block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility is "Privée" or "Ambiguë" ||
+                    block is null && detail.Evidence.Any(e => e.Visibility is "Privée" or "Ambiguë"), attempts)
                     { Anchor = anchor, Confirmation = block?.Confirmation }
             };
         }
@@ -45,8 +45,7 @@ public sealed partial class PilotApplication
     }
 
     private static bool IsSubstantiveExchange(RelaisLiveEvidence e) =>
-        e.Event is "Suivi" or "Tâche"
-        && !e.Visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase)
+        e.SessionHistory
         && !e.AdministrativeClosure
         && e.Body.Length >= 25
         && !e.Body.Equals("Suivi du technicien.", StringComparison.OrdinalIgnoreCase)
@@ -193,7 +192,7 @@ public sealed partial class PilotApplication
         var cited = 0;
         var intent = incident.Length > 0 ? new RelaisIncidentFocus(incident, true) : null;
         var title = RelaisConfirmedTitle(detail, "");
-        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
+        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && !e.Visibility.Equals("Ambiguë", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
         {
             if (intent is not null && (evidence.AdministrativeClosure ||
                 evidence.VerifiedRemedy && (intent.Unrelated(title, detail) || !intent.Applicable(title, detail, evidence)))) continue;

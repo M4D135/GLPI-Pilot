@@ -23,5 +23,6 @@ namespace GlpiPilot.Runtime
                 return plain;
             });
         }
+        public static bool KbzaEligibleSolutionFixture(GlpiPilot.Core.RelaisLiveEvidence block) => KbzaEligibleSolution(block);
     }
 }

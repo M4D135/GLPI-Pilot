@@ -30,7 +30,10 @@ public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSoluti
     // Keep the native event for an explicit history lookup. Its GLPI type alone
     // does not establish a remedy, even when the ticket is marked as solved.
     [JsonIgnore] internal bool AdministrativeClosure { get; init; }
+    /// <summary>True only when GLPI structural attributes explicitly mark the entry as public.</summary>
     [JsonIgnore] internal bool PublicHistory { get; init; }
+    /// <summary>True for a follow-up/task read in the current technician session with explicit public visibility or no visibility marker (never private or explicitly ambiguous).</summary>
+    [JsonIgnore] internal bool SessionHistory { get; init; }
     [JsonIgnore] internal bool HistoryResolution { get; init; }
     [JsonIgnore] internal bool VerifiedRemedy => IsSolution || HistoryResolution;
     [JsonIgnore] internal RelaisHistoryConfirmation? Confirmation { get; init; }
@@ -491,15 +494,20 @@ public sealed partial class BrowserService
                 var explicitlyPrivate = visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase)
                     || infos.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .Any(s => s.Equals("Privé", StringComparison.OrdinalIgnoreCase) || s.Equals("Private", StringComparison.OrdinalIgnoreCase));
+                var explicitlyAmbiguous = visibility.Equals("Ambiguë", StringComparison.OrdinalIgnoreCase);
+                var explicitlyPublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
+                    && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row);
                 var item = new RelaisLiveEvidence(administrative ? "Clôture administrative" : solution ? "Solution" : section.Name,
                     text[..Math.Min(text.Length, RelaisEvidenceCharacters)], remedy,
                     remedy && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
                 {
                     AdministrativeClosure = administrative,
-                    // On real GLPI 9.5/10 DOM, public follow-ups/tasks carry no data-visibility attribute, while private
-                    // entries are explicitly marked. PublicSolution remains strictly explicit for User-profile sharing.
-                    PublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
-                        && !explicitlyPrivate,
+                    // PublicHistory stays strictly explicit (required for HistoryResolution, KBZA promotion and User exposure).
+                    // SessionHistory separately allows unmarked GLPI 9.5/10 follow-ups/tasks as unconfirmed leads in the current
+                    // technician session only, while rejecting both private and explicitly ambiguous visibility markers.
+                    PublicHistory = explicitlyPublicHistory,
+                    SessionHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
+                        && !explicitlyPrivate && !explicitlyAmbiguous && (explicitlyPublicHistory || visibility.Length == 0),
                     Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = visibility,
                     Body = body[..Math.Min(body.Length, RelaisEvidenceCharacters)],
                     Reserve = administrative ? "" : Dispute(kind, body, infos)
