@@ -22,7 +22,7 @@ public sealed partial class PilotApplication
         if (question.Length == 0 || !answer.ContainsKey(field)) return;
         // A targeted, host-authored clarification is already the outcome. It
         // must reach the operator before any search or model drafting pass.
-        if (live && Read(answer, "talk") == "describe" && Read(answer, "stopReason") == "conversation") return;
+        if (Read(answer, "talk") == "describe" && (live && Read(answer, "stopReason") == "conversation" || !live && Read(answer, "mode") == "describe")) return;
         var revision = Revision;
         var audience = OperatorView().Active;
         var space = RelaisMemorySpace();
@@ -65,6 +65,32 @@ public sealed partial class PilotApplication
                     Check();
                     answer["readingsVerified"] = true;
                 }
+            }
+            else if (live && ConversationOnly && audience == "user" && chat is { Audience: "user" })
+            {
+                // End-user fallback exposes only published FAQ articles re-verified under the live self-service identity.
+                await RequireRelaisUserTurnAsync(chat, ct, fresh: true).ConfigureAwait(false);
+                Check();
+                var userScope = RelaisKbzaScope.Of(chat.Installation, true, RelaisMemoryRules.Fingerprint(chat.SupportIdentity));
+                var faq = new List<JsonNode>();
+                foreach (var source in Items(answer["sources"]))
+                {
+                    if (source["verifiedSolution"]?.GetValue<bool>() != true || Read(source, "ticketId").Length > 0
+                        || Read(source, "url").Length > 0 || !Read(source, "label").StartsWith("FAQ GLPI · ", StringComparison.Ordinal))
+                        continue;
+                    var key = Read(source, "key");
+                    var piece = chat.HelpPieces.TryGetValue(key, out var found) ? found
+                        : chat.Cited.FirstOrDefault(p => p.Source.Key == key);
+                    if (piece?.HelpReceipt is not { Kind: "faq" } receipt) continue;
+                    if (await RelaisHelpVisibleAsync(userScope, receipt, live: true, ct).ConfigureAwait(false))
+                        faq.Add(source.DeepClone());
+                    if (faq.Count >= 4) break;
+                }
+                Check();
+                answer["sources"] = new JsonArray(faq.ToArray());
+                answer["similar"] = new JsonArray();
+                answer["points"] = new JsonArray();
+                if (faq.Count > 0) answer["readingsVerified"] = true;
             }
             answer["draftIssue"] = reason;
             answer[field] = "";
@@ -152,7 +178,8 @@ public sealed partial class PilotApplication
         // On expiry the same verified readings remain available, never the draft.
         var reasoning = RelaisReasoningOf(args);
         using var writing = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        writing.CancelAfter(RelaisDraftRequest.FinalPassBudget(reasoning));
+        writing.CancelAfter(RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning));
+        var finalWatch = System.Diagnostics.Stopwatch.StartNew();
         RelaisHarnessResult draft;
         try
         {
@@ -160,14 +187,16 @@ public sealed partial class PilotApplication
                 request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
                 {
                     if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
-                }, null, writing.Token).ConfigureAwait(false);
+                }, null, writing.Token, finalPass: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && writing.IsCancellationRequested)
         {
             draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
         }
-        if (writing.IsCancellationRequested && !ct.IsCancellationRequested)
+        var timedOut = writing.IsCancellationRequested && !ct.IsCancellationRequested;
+        if (timedOut)
             draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
+        RelaisTurnFacts.Current?.MarkFinalPass(finalWatch.ElapsedMilliseconds, timedOut);
         Check();
         if (!draft.Answered || draft.Claimed || draft.Refused != 0)
         {

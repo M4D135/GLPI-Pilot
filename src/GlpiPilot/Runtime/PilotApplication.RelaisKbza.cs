@@ -134,7 +134,9 @@ public sealed partial class PilotApplication
         if (SessionLocked) throw new RelaisScopeChangedException("La session est verrouillée.");
         var revision = Revision;
         var space = RelaisMemorySpace();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         await WaitForKbzaAsync(Text(args, "requestId", 80), ct).ConfigureAwait(false);
+        RelaisJournal.Note("kbza", () => new { action = "preparation", duree = watch.ElapsedMilliseconds });
         if (SessionLocked || revision != Revision || space != RelaisMemorySpace())
             throw new RelaisScopeChangedException("La session ou les droits ont changé pendant la préparation de KBZA.");
     }
@@ -839,6 +841,10 @@ public sealed partial class PilotApplication
 
     private async Task<object?> AskWithKbzaAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
+        // A host-authored clarification (e.g. vague « Problème de VPN ») answers immediately
+        // without starting KBZA, BGE, OpenCode or GLPI.
+        if (IsDirectLiveClarification(args, live))
+            return await ask(args, ct).ConfigureAwait(false);
         RelaisKbzaScope? scope = null;
         var history = Flag(args, "history", true) && !SessionLocked && (RelaisKbzaTest is not null || !IsTestMode && !IsSimulationInstance);
         var learning = history && Flag(args, "learn", true);
@@ -942,8 +948,10 @@ public sealed partial class PilotApplication
                     // A successful save does not prove that recall worked earlier in this turn.
                     var recall = _relaisExecution.Value?.Snapshot["kbza"];
                     ReportRelaisComponent("kbza", "working", "Conservation des échanges, de leurs sources et des choix d’apprentissage.");
+                    var captureWatch = System.Diagnostics.Stopwatch.StartNew();
                     var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
                         model = memoryTurn is null && Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
+                    RelaisJournal.Note("kbza", () => new { action = "capture", duree = captureWatch.ElapsedMilliseconds });
                     answer["historyConversationId"] = conversation;
                     report = new { state = "stored", message = memoryTurn?.Notice ?? (learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
                         : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages."),

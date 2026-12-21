@@ -892,7 +892,7 @@ public sealed partial class PilotApplication
                                 ? RelaisVectors.Cut((solution.Body.Length > 0 ? solution.Body : solution.Text) +
                                     "\n" + solution.Confirmation?.Text + "\n" + titleText + "\n" + detail.Problem)
                                 : RelaisVectors.Text(titleText, "", detail.Problem, solution.Text);
-                            read.Add((RelaisTicketPiece(chat, detail, titleText, solution.Text, RelaisTitle(hit.Id, titleText))
+                            read.Add((RelaisTicketPiece(chat, detail, titleText, solution.Text, RelaisTitle(hit.Id, titleText), block: solution)
                                 with { NativeStatus = hit.Status, NativeDate = hit.Created,
                                     RelevantEventAt = RelaisPrecedentEvidence.EvidenceDate(solution) }, text));
                         }
@@ -915,6 +915,7 @@ public sealed partial class PilotApplication
                             // one relevant visible block, or the original description.
                             var block = detail.Evidence.Where(item => item.Event is "Suivi" or "Tâche" &&
                                     item.Visibility != "Privée" && !item.VerifiedRemedy && !item.AdministrativeClosure &&
+                                    !RelaisAdministrativeClosure.Only(item.Body) &&
                                     item.Body.Length > 0 && focus.Evaluate(item.Body).Complete)
                                 .OrderByDescending(item => TicketLibraryResolutionService.RelaisContentWords(item.Body).Count(words.Contains))
                                 .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate).FirstOrDefault();
@@ -1007,12 +1008,12 @@ public sealed partial class PilotApplication
     private static string TitleOf(RelaisAgentCitation source) => source.Label.StartsWith(RelaisTitlePrefix + source.TicketId + " · ", StringComparison.Ordinal)
         ? source.Label[(RelaisTitlePrefix + source.TicketId + " · ").Length..] : "";
 
-    private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null)
+    private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null, RelaisLiveEvidence? block = null)
     {
         var user = chat.Audience == "user";
         if (user) return RelaisUserHelpPiece(chat, "solution", label, solution, detail.Url, ticket: detail.Id, closeness: closeness);
         var shown = user ? "" : RelaisVectors.Flat(title);
-        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true, detail), closeness)
+        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true, detail, block: block), closeness)
         { Title = shown, Problem = detail.Problem, Told = RelaisPrompts.TicketTold(shown) };
     }
 
@@ -1265,6 +1266,7 @@ public sealed partial class PilotApplication
         KeepRelaisTurn(chat, turn.Question, answer, cited, subject, asked.Thread, turn.KeptQuestion);
         if (similar is { Count: > 0 } && chat.Thread is { } current)
             chat.Thread = current with { Said = current.Said.Concat(similar.Select(m => RelaisTicketKey(m.Ticket.Id, m.Ticket.Url))).Distinct().TakeLast(RelaisThread.Keys).ToList() };
+        RelaisTurnFacts.Current?.MarkFirstUseful();
         return new
         {
             conversationId = chat.Id, mode = mode ?? (cited.Count > 0 ? "written" : "advice"), answer, points, sources, unverified = unverified ?? [], mark, similar = similar ?? [],

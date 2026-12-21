@@ -101,23 +101,25 @@ internal static class RelaisIncidentIntent
     internal static bool Complains(string message) => RelaisMessage.Read(message).Kind != RelaisMessage.Social
         && Regex.Matches(TicketLibraryResolutionService.RelaisNormalize(message), @"[\p{L}\p{N}]+").Any(word => Symptom.Contains(word.Value) || Relapse.Contains(word.Value));
 
+    private static readonly HashSet<string> VpnVague = new("vpn avec sur hs ko problemes pannes client notre votre nos mes son sa".Split(' '), StringComparer.Ordinal);
     internal const string VpnClarification = "Le VPN refuse-t-il la connexion, ou se connecte-t-il sans donner accès à vos ressources ? Quel message voyez-vous, s’il y en a un ?";
     internal static string? ContinueDiagnostic(RelaisThread? thread, string reply)
     {
         if (thread is not { IsOpen: true } || thread.Answer != VpnClarification || RelaisMessage.NamesTicket(reply)) return null;
         var text = DashboardService.Normalize(reply);
-        if (text is "je ne sais pas" or "je sais pas" or "aucune idee" or "pas de message" or "je ne vois rien")
+        if (text is "je ne sais pas" or "je sais pas" or "je n en sais rien" or "aucune idee" or "pas de message" or "aucun message" or "je ne vois rien" or "rien de special" or "rien d affiche")
             return thread.Question;
         // A direct yes + contrast answers the pending VPN question. Keep
         // the failing destination as a discriminant rather than asking again.
         if (reply.Length <= 200 && Regex.IsMatch(text,
-            @"^oui (?:mais|sauf que) (?:(?:je n ai )?(?:aucun|pas d) acces|(?:l |le |les )?(?:intranet|partages?|ressources?|lecteurs?) (?:est |sont )?(?:inaccessible\w*|ne repond\w* pas))\b"))
-            return thread.Question + " — Le VPN se connecte, mais " + Regex.Replace(reply.Trim(), @"^oui[, ]+(?:mais|sauf que)\s+", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            @"^oui (?:(?:il )?(?:se )?connecte )?(?:mais|sauf que) (?:(?:je n ai |sans )?(?:aucun|pas d)? ?acces|sans acces|(?:je n accede a rien)|(?:l |le |les )?(?:intranet|partages?|ressources?|lecteurs?|reseau) (?:est |sont )?(?:inaccessible\w*|introuvable\w*|ne repond\w* pas))\b"))
+            return thread.Question + " — Le VPN se connecte, mais " + Regex.Replace(reply.Trim(), @"^oui[, ]+(?:(?:il )?(?:se )?connecte[, ]+)?(?:mais|sauf que)\s+", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // A detail filling the requested discriminator; a new request is not
         // merged just because a previous conversation asked a question.
         if (reply.Length <= 200 && (Regex.IsMatch(text,
-            @"^(?:il |le vpn |ca |cela |je |j )?(?:refuse|bloque|se connecte|connecte|n arrive pas|ne me connecte pas|ai le message|ai l erreur)\b")
-            || Regex.IsMatch(text, @"^(?:erreur|code) [a-z]*\d+[a-z0-9]*(?: |$)")))
+            @"^(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:il |le vpn |ca |cela |je |j )?(?:refuse|bloque|se connecte|connecte|coupe|n arrive pas|ne me connecte pas|n ai (?:aucun|pas d) acces|n accede a rien|ai le message|ai l erreur)\b")
+            || Regex.IsMatch(text, @"^(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:refus(?: de connexion|e)?|connexion refusee|echec(?: de)? (?:connexion|authentification)|impossible de se connecter|pas de connexion|erreur d authentification|authentification refusee|certificat expire|(?:aucun|pas d|sans) acces\b|(?:ressources?|intranet|partages?|lecteurs?(?: reseau)?|reseau) (?:inaccessibles?|introuvables?)|coupures?\b|deconnexions?\b)")
+            || Regex.IsMatch(text, @"^(?:message|erreur|code)\s*[:=-]?\s*(?:[a-z]*\d+[a-z0-9]*(?: |$)|(?:certificat|authentification|connexion|acces|delai|timeout|refus)\b)")))
             return thread.Question + " — " + reply.Trim();
         return null;
     }
@@ -130,8 +132,8 @@ internal static class RelaisIncidentIntent
         var text = TicketLibraryResolutionService.RelaisNormalize(reading.Query.Length > 0 ? reading.Query : question);
         var words = Regex.Matches(text, @"[\p{L}\p{N}]+").Select(match => match.Value).ToList();
         var generic = words.Any(word => Symptom.Contains(word) || Relapse.Contains(word)) && words.All(Vague.Contains);
-        var vpn = diagnoseVpn && words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word))
-            && words.All(word => word == "vpn" || Vague.Contains(word))
+        var vpn = diagnoseVpn && words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word) || word is "hs" or "ko" or "problemes" or "pannes")
+            && words.All(word => Vague.Contains(word) || VpnVague.Contains(word))
             && new RelaisRemedyFit(question).DiagnosticTerm.Length == 0;
         if (!generic && !vpn) return null;
         var prompt = vpn ? VpnClarification

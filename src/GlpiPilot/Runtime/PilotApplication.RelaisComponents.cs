@@ -92,7 +92,7 @@ public sealed partial class PilotApplication
         finally { _relaisExecution.Value = previous; finished?.Invoke(execution.Snapshot); }
     }
 
-    private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask, CancellationToken ct)
+    private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask, CancellationToken ct, bool skipPreparation = false)
     {
         var (value, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), async () =>
         {
@@ -102,10 +102,10 @@ public sealed partial class PilotApplication
             {
                 if (_relaisExecution.Value is { } current)
                 {
-                    current.Observed.CanRead = RecallRequested(args) && !Flag(args, "plain") && !args.TryGetProperty("omitMemory", out _);
+                    current.Observed.CanRead = !skipPreparation && RecallRequested(args) && !Flag(args, "plain") && !args.TryGetProperty("omitMemory", out _);
                     current.Observed.CanWrite = current.Observed.CanRead && Flag(args, "history", true) && Flag(args, "learn", true);
                 }
-                await PrepareRelaisQuestionAsync(Text(args, "question", 128 * 1024).Trim(), ct).ConfigureAwait(false);
+                if (!skipPreparation) await PrepareRelaisQuestionAsync(Text(args, "question", 128 * 1024).Trim(), ct).ConfigureAwait(false);
                 return await ask().ConfigureAwait(false);
             }
             finally { _relaisModelPublication.Release(); }
