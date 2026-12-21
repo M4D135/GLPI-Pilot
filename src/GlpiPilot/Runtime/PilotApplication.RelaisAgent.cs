@@ -605,7 +605,8 @@ public sealed partial class PilotApplication
                         Trace("stage", "Le détail demandé est indisponible : recherche GLPI avec les éléments connus.");
                     (question, request, typed) = (clarified, clarified, clarified);
                 }
-                if (clarified is null && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                if (clarified is null && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0,
+                    diagnoseVpn: audience != "user") is { } clarification)
                 {
                     RelaisJournal.Settled(RelaisMessage.Describe);
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);

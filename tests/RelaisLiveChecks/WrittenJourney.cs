@@ -150,7 +150,7 @@ internal static class WrittenJourney
                     && genericReport.GetProperty("answer").GetString() == RelaisIncidentIntent.VpnClarification
                     && titles.Count == 0 && read.Count == 0 && asked.Count == 0,
                     "« Problème de VPN » demande une précision avant GLPI et sans lancer de modèle", Trace(genericReport));
-                var vagueThread = RelaisIncidentIntent.Clarification(question, false)!.Thread;
+                var vagueThread = RelaisIncidentIntent.Clarification(question, false, diagnoseVpn: true)!.Thread;
                 Ensure(RelaisIncidentIntent.ContinueDiagnostic(vagueThread, "je ne sais pas") == question
                     && RelaisIncidentIntent.ContinueDiagnostic(vagueThread, "regarde le ticket #91") is null,
                     "an unknown discriminator keeps the original query, a named ticket does not", question);

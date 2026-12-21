@@ -117,7 +117,7 @@ internal static class RelaisIncidentIntent
         return null;
     }
 
-    internal static RelaisLocalAnswer? Clarification(string question, bool hasContext)
+    internal static RelaisLocalAnswer? Clarification(string question, bool hasContext, bool diagnoseVpn = false)
     {
         if (hasContext || RelaisMessage.NamesTicket(question)) return null;
         var reading = RelaisMessage.Read(question);
@@ -125,7 +125,7 @@ internal static class RelaisIncidentIntent
         var text = TicketLibraryResolutionService.RelaisNormalize(reading.Query.Length > 0 ? reading.Query : question);
         var words = Regex.Matches(text, @"[\p{L}\p{N}]+").Select(match => match.Value).ToList();
         var generic = words.Any(word => Symptom.Contains(word) || Relapse.Contains(word)) && words.All(Vague.Contains);
-        var vpn = words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word))
+        var vpn = diagnoseVpn && words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word))
             && words.All(word => word == "vpn" || Vague.Contains(word))
             && new RelaisRemedyFit(question).DiagnosticTerm.Length == 0;
         if (!generic && !vpn) return null;
