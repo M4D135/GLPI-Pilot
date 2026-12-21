@@ -2,7 +2,7 @@
 
 ## Mettre à jour
 
-Depuis une version 5.9.11 à 5.9.20, fermez GLPI-Pilot. Extrayez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.21/GLPI-Pilot_5.9.11-vers-5.9.21_Windows-x64.zip) sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe. Acceptez le remplacement des fichiers. Les modèles déjà installés restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste.
+Depuis une version 5.9.11 à 5.9.20, fermez GLPI-Pilot. Extrayez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.21/GLPI-Pilot_5.9.11-vers-5.9.21_Windows-x64.zip) sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe. Acceptez le remplacement des fichiers. Les modèles déjà installés restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste. Une ancienne note `wad/docs/RELEASE-*.md` peut rester dans la copie ; c’est normal, le correctif ne supprime pas les fichiers.
 
 Pour une première installation, utilisez [le pack complet et son assembleur](https://github.com/M4D135/GLPI-Pilot/releases/tag/v5.9.21).
 

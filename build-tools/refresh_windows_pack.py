@@ -199,7 +199,7 @@ echo Assemblage des trois parties de GLPI-Pilot {VERSION}...
 copy /b "%ZIP%.001"+"%ZIP%.002"+"%ZIP%.003" "%TEMPZIP%" >nul
 if errorlevel 1 goto failed
 echo Verification SHA-256 du ZIP...
-powershell.exe -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; if (((Get-Item -LiteralPath $env:TEMPZIP).Length -ne {size}) -or ((Get-FileHash -LiteralPath $env:TEMPZIP -Algorithm SHA256).Hash -ne '{checksum}')) {{exit 1}}"
+"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $stream=[System.IO.File]::OpenRead($env:TEMPZIP); try {{ if ($stream.Length -ne {size}) {{exit 1}}; $sha=[System.Security.Cryptography.SHA256]::Create(); try {{ $actual=([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-',''); if ($actual -ne '{checksum}') {{exit 1}} }} finally {{ $sha.Dispose() }} }} finally {{ $stream.Dispose() }}"
 if errorlevel 1 goto failed
 ren "%TEMPZIP%" "%ZIP%"
 if errorlevel 1 goto failed

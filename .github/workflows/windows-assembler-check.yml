@@ -1,0 +1,27 @@
+name: Assembleur du pack Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - build-tools/refresh_windows_pack.py
+      - tests/ReleasePackChecks/test_refresh_windows_pack.py
+      - .github/workflows/windows-assembler-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  assembler:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Tester Assembler.cmd sans télécharger les modèles
+        run: python -m unittest discover -s tests/ReleasePackChecks -p test_refresh_windows_pack.py -v
