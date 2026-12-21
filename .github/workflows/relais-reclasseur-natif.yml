@@ -1,0 +1,52 @@
+name: Reclasser avec les poids BGE réels sur Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/glpi-51-reclasseur-natif]
+
+permissions:
+  contents: read
+
+jobs:
+  classement:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Préparer le moteur épinglé, puis essayer le reclasseur
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pack = Join-Path $env:RUNNER_TEMP 'glpi-reclasseur'
+          $cache = Join-Path $env:RUNNER_TEMP 'glpi-cache-reclasseur'
+          $env:TMP = $env:RUNNER_TEMP
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Reclasseur'
+          dotnet build tests/TicketResolutionChecks/TicketResolutionChecks.csproj -c Release -p:PlaywrightPlatform=win
+          if ($LASTEXITCODE) { throw 'Compilation des contrôles échouée.' }
+          python build-tools/relais_pack.py runtime --download --cache "$cache" --output "$pack"
+          if ($LASTEXITCODE) { throw 'Moteur non conforme.' }
+          foreach ($id in 'bge-m3','bge-reranker-v2-m3') {
+            dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$pack" "$id"
+            if ($LASTEXITCODE) { throw "Poids non conformes : $id." }
+          }
+          $models = New-Item -ItemType Directory -Force (Join-Path $pack 'models')
+          foreach ($weights in Get-ChildItem -LiteralPath (Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models') -Filter '*.gguf' -File) {
+            New-Item -ItemType HardLink -Path (Join-Path $models.FullName $weights.Name) -Target $weights.FullName | Out-Null
+          }
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-rank-real "$pack"
+          if ($LASTEXITCODE) { throw 'Critère de classement ou continuité du moteur non respecté.' }

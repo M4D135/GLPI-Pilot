@@ -29,12 +29,14 @@ internal static class RelaisRankRealChecks
             starts++;
             return await RelaisLlamaWorker.ForPackAsync(root, diagnostics, ct);
         }
+        string ResidentState() => FormattableString.Invariant(
+            $"starts={starts} stops={RelaisLocalModel.ResidentStops} running={RelaisLocalModel.ResidentRunning}");
         async Task<float[]> Rank(string step, IReadOnlyList<string> texts)
         {
             var watch = Stopwatch.StartNew();
             var scores = await RelaisLocalModel.RankAsync(pack, ranking, question, texts, limit.Token);
             var ms = watch.Elapsed.TotalMilliseconds;
-            Console.WriteLine(FormattableString.Invariant($"RANK_REAL step={step} pairs={texts.Count} elapsed_ms={ms:F1} ms_per_pair={ms / texts.Count:F1}"));
+            Console.WriteLine(FormattableString.Invariant($"RANK_REAL step={step} pairs={texts.Count} elapsed_ms={ms:F1} ms_per_pair={ms / texts.Count:F1} {ResidentState()}"));
             if (scores is null || scores.Length != texts.Count || scores.Any(score => !float.IsFinite(score)))
                 throw new InvalidDataException("Le reclasseur doit rendre un score fini par passage : " + (RelaisLocalModel.ResidentFailure ?? "classement absent ou incomplet"));
             return scores;
@@ -64,12 +66,13 @@ internal static class RelaisRankRealChecks
 
             // A rejected set of weights must leave this worker alive; restarting it would hide a failure in the native slot.
             var wrong = await RelaisLocalModel.RankAsync(pack, meaning, question, passages, limit.Token);
+            Console.WriteLine("RANK_REAL step=refus_vecteurs " + ResidentState());
             Require(wrong is null, "BGE-M3 calcule des vecteurs et doit être refusé comme reclasseur.");
             var afterRefusal = await Rank("apres_refus", passages);
             for (int i = 0; i < passages.Length; i++)
                 Near(first[i], afterRefusal[i], "Le reclasseur doit encore servir la demande suivant le refus des poids BGE-M3.");
             Require(starts == 1 && RelaisLocalModel.ResidentStops == 0 && RelaisLocalModel.ResidentRunning,
-                "Le même moteur résident doit servir tous les classements, y compris après le refus.");
+                "Le même moteur résident doit servir tous les classements, y compris après le refus. " + ResidentState());
             Console.WriteLine("PASS reclassement réel · pertinence française, déterminisme, indépendance des paires et refus des poids de vecteurs sans arrêt du moteur.");
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
