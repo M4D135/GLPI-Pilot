@@ -384,11 +384,27 @@ async function run(request, reply) {
           && source.label?.startsWith('FAQ GLPI · ')).slice(0, 4) : [];
     const published = faq.length ? sourcesBlock(faq.map((source, index) =>
       liveCard(source, index + 1, result.conversationId, result.observedAt, ''))) : null;
+    // Keep only a current, independently verified live context. A drafting
+    // failure is not a failed search, and the next clarification must not
+    // detach from the incident that yielded these authorized readings.
+    if (leads.length) {
+      chat.livePermissions = { ...request.permissions, recall: recall && !request.omitMemory };
+      chat.liveId = result.conversationId;
+      chat.liveRevision = state.session?.revision;
+      chat.liveUsed = Date.now();
+    }
+    const nextDetail = leads.length
+      ? 'Les extraits relus restent disponibles comme pistes. Si aucune ne correspond, précisez le symptôme ou le message d’erreur dans ce fil.'
+      : unavailable;
     reply.bubble.replaceChildren(...componentNodes(),
-      el('strong', { text: published ? 'Articles de la FAQ trouvés' : leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
-      el('p', { class: 'assistant-error', text: result.draftIssue }),
-      ...failedNote(published ? 'L’assistant n’a pas pu rédiger de réponse. Ces articles publiés peuvent aider.' : unavailable),
-      suggestions([{ label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
+      el('strong', { text: published ? 'Articles de la FAQ trouvés' : leads.length ? 'Pistes GLPI disponibles' : 'Rédaction indisponible' }),
+      ...(leads.length ? [el('details', { class: 'assistant-trace' }, el('summary', { text: 'Pourquoi la synthèse n’a pas été affichée' }),
+        el('p', { class: 'assistant-meta', text: result.draftIssue }))] : [el('p', { class: 'assistant-error', text: result.draftIssue })]),
+      ...failedNote(published ? 'L’assistant n’a pas pu rédiger de réponse. Ces articles publiés peuvent aider.' : nextDetail),
+      suggestions([...(leads.length ? [{ label: 'Préciser le symptôme', run: () => {
+          if (chat.thread.contains(reply.node) && chat.source === 'live') env.page?.focus();
+        } }] : []),
+        { label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
         ...(liveTech && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
       ...(published ? [] : receipt ? [receipt] : []),
       ...(published ? [] : excerpts ? [excerpts] : []),
