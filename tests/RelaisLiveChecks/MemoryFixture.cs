@@ -5,9 +5,9 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         // The memory is sealed by a key of the check where the account of Windows is not there.
-        public void SealRelaisMemoryFixture()
+        public void SealRelaisMemoryFixture(byte[]? fixedKey = null)
         {
-            var key = RandomNumberGenerator.GetBytes(32);
+            var key = fixedKey ?? RandomNumberGenerator.GetBytes(32);
             RelaisTestCipher = new(plain =>
             {
                 var closed = new byte[28 + plain.Length];

@@ -70,10 +70,21 @@ internal static class RelaisMemoryChecks
             return recall;
         }
         var same = await Recall("Ressources introuvables, VPN connecté ?");
-        Require(same.Notes.Count == 1 && same.Notes[0].Text.Contains("résolution des noms") && same.Lines.Count == 1, "La paraphrase doit récupérer le texte retenu.");
+        Require(same.Notes.Count == 1 && same.Notes[0].Text.Contains("résolution des noms") && same.Notes[0].Match == "Correction retenue appliquée" && same.Lines.Count == 1, "La paraphrase doit récupérer le texte retenu avec le libellé explicite.");
         Require((await Recall("VPN pas connecté, ressources introuvables")).Notes.Count == 0, "Une négation ne doit pas recouper le même incident.");
         Require((await Recall("Impossible de connecter le VPN")).Notes.Count == 0, "Un autre symptôme ne doit pas hériter de la correction.");
         Require((await Recall(context, true)).Notes.Count == 0 && (await Recall(context, installation: "https://autre.example")).Notes.Count == 0, "Profil et installation séparés.");
+        // Context with absence markers (« sans accès ») matches equivalent rewordings (« aucun accès », « pas d’accès ») even with extra OS words,
+        // while rejecting opposite polarity (« ne se connecte pas ») and supporting context edits.
+        var (scoped, _) = await restarted.AddAsync(Note("Vérifier les routes DNS du tunnel VPN.", RelaisMemoryItem.Correction) with { Context = "VPN connecté sans accès aux ressources" }, null, default);
+        var rephrased = await Recall("Mon VPN se connecte sur Windows 11, aucun accès aux ressources");
+        Require(rephrased.Notes.Any(n => n.Id == scoped.Id && n.Match == "Correction retenue appliquée"), "La reformulation avec OS et marqueur d’absence équivalent doit rappeler la correction.");
+        var rephrasedPas = await Recall("Le VPN est connecté, pas d’accès aux ressources de l’entreprise");
+        Require(rephrasedPas.Notes.Any(n => n.Id == scoped.Id), "« pas d’accès » doit correspondre à « sans accès ».");
+        Require((await Recall("Le VPN ne se connecte pas, accès refusé")).Notes.All(n => n.Id != scoped.Id), "La négation de la connexion ne doit pas activer la correction d’accès après connexion.");
+        var editedContext = await restarted.CorrectAsync(scoped.Id, i => i with { Text = "Vérifier les routes DNS et le suffixe interne.", Context = "VPN connecté sans accès intranet" }, null, default);
+        Require((await Recall("Le VPN se connecte, aucun accès à l’intranet")).Notes.Any(n => n.Id == editedContext.Id && n.Text.Contains("suffixe interne")), "L’édition du contexte met immédiatement à jour la portée.");
+        Require(await Forget(restarted, editedContext.Id) == 2 && (await Recall("Le VPN se connecte, aucun accès à l’intranet")).Notes.Count == 0, "La correction éditée puis oubliée ne doit plus servir.");
         Require(await Forget(restarted, saved[0].Id) == 2 && (await Recall(context)).Notes.Count == 0, "Une correction oubliée ne doit plus servir.");
     }
 

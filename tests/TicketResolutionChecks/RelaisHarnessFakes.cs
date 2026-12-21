@@ -336,6 +336,15 @@ internal static class RelaisHarnessFakes
                     case "bavard": for (int i = 0; i < 400; i++) Raw("bruit " + i); Say("Trop tard."); End(); break;
                     case "enorme": Raw(new string('x', RelaisAcpClient.MaximumLine + 10)); Say("Trop tard."); End(); break;
                     case "vide": End(); break;
+                    case "passe-muette":
+                        if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
+                        await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default);
+                        End("cancelled");
+                        break;
+                    case "passe-refus":
+                        if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
+                        Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } });
+                        break;
                     case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
                     case "etapes": End("max_turn_requests"); break;
                     case "refus": Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } }); break;

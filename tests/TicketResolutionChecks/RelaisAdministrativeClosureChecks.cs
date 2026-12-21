@@ -117,7 +117,9 @@ internal static class RelaisAdministrativeClosureChecks
             "Clôturé sans réponse", "Clôturée faute de retour", "Clos en l’absence de réponse du demandeur",
             "Sans retour de votre part, nous clôturons la demande", "Ticket fermé faute de retour du demandeur après deux relances",
             "Clôturée\r\nfaute de\nretour.", "Sans retour de votre\npart, nous clôturons\nla demande.",
-            "Ticket fermé faute de retour\ndu demandeur après 2\nrelances."
+            "Ticket fermé faute de retour\ndu demandeur après 2\nrelances.",
+            "Clôture automatique du ticket.", "Clôture automatique.", "Clôture automatique sans retour.",
+            "Fermeture automatique du ticket.", "Le ticket a été clôturé automatiquement."
         })
         {
             Expect(RelaisAdministrativeClosure.Only(label) && RelaisAdministrativeClosure.States(label),
@@ -125,6 +127,11 @@ internal static class RelaisAdministrativeClosureChecks
             Expect(!RelaisAdministrativeClosure.Only(action + "\n" + label) && !RelaisAdministrativeClosure.Only(label + ". " + action),
                 "La formule courte ne masque pas une intervention placée avant ou après.");
         }
+        Expect(!RelaisAdministrativeClosure.Only("La mise à jour automatique du client VPN a été réactivée. Le ticket est clos."),
+            "Une action technique contenant le mot automatique ne vaut pas clôture administrative.");
+        Expect(RelaisHistoryProof.Confirms("Le certificat du VPN a été renouvelé sur le poste.", "Merci, j’ai de nouveau accès à l’intranet.")
+            && RelaisHistoryProof.Confirms("Le certificat du VPN a été renouvelé sur le poste.", "L’accès est revenu normalement."),
+            "Une confirmation utilisateur indiquant le retour d’accès confirme l’action technique précédente.");
         Expect(!RelaisAdministrativeClosure.Only("Clôturé sans réponse du serveur.")
             && !RelaisAdministrativeClosure.Only("Le client est fermé faute de retour.")
             && !RelaisAdministrativeClosure.Only("Clos en l’absence de réponse du capteur.")

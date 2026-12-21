@@ -226,8 +226,62 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByText('Réponse arrêtée.', { exact: true }).waitFor();
     assert.equal(await reply.locator('[data-component=meaning][data-state=used]').count(), 1);
     assert.equal(await reply.locator('[data-component=opencode][data-state=stopped]').count(), 1);
+    assert.equal(await reply.locator('.assistant-acp-metrics').getAttribute('data-clock-state'), 'stopped');
+    const stoppedText = await reply.locator('.assistant-acp-metrics').textContent();
     await page.evaluate(() => H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: { opencode: { state: 'used', detail: 'Arrivé après l’arrêt' } } }));
+    await page.evaluate(() => H.emit('relais.opencode', { requestId: H.pendingAsk.args.requestId, phase: 'answer.first' }));
+    await page.waitForTimeout(1200);
     assert.equal(await reply.getByText('Arrivé après l’arrêt').count(), 0);
+    assert.equal(await reply.locator('.assistant-acp-metrics').textContent(), stoppedText, 'Le chrono UI doit rester figé après abandon.');
+
+    // Cas complémentaire 38 min 28 : veille/reprise pendant une attente, puis refus du composant.
+    // Vérifie séparément le temps réel côté hôte (4 s) et le compteur UI (38 min 28 s), puis remise à zéro sur relance.
+    await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    await page.evaluate(() => {
+      H.realDateNow = Date.now;
+      H.wallOffset = 0;
+      Date.now = () => H.realDateNow() + H.wallOffset;
+      H.pendingAsk = null;
+    });
+    await input.fill('attends cas 38m28'); await input.press('Enter');
+    await page.waitForFunction(() => !!H.pendingAsk);
+    await page.evaluate(async () => {
+      H.leave();
+      // Simule 38 min 28 s de veille/reprise sur l'horloge système alors que le traitement hôte dure 4,2 s.
+      H.wallOffset = (38 * 60 + 28) * 1000;
+      await H.resume();
+    });
+    reply = replies.last();
+    await page.waitForFunction(() => document.querySelector('.assistant-elapsed')?.textContent?.includes('38 min 28 s'));
+    assert.match(await reply.locator('.assistant-elapsed').textContent(), /38 min 28 s[\s\S]*reprise après pause/);
+    await page.evaluate(() => {
+      H.pendingAsk.resolve({
+        conversationId: 'c38',
+        answer: '',
+        draftIssue: 'Le composant a refusé la demande.',
+        readingsVerified: true,
+        consultation: { searches: 1, read: 1, elapsedMs: 4200, firstUsefulMs: 1800, phases: { startMs: 900, searchMs: 800, readMs: 900, rerankMs: 200, draftMs: 1400, finalPassMs: 1400, finalPassTimedOut: false } },
+        components: { meaning: { state: 'used', detail: 'BGE a comparé 2 passages.' }, opencode: { state: 'fallback', detail: 'Le composant a refusé la demande.' } },
+        sources: [{ key: 'S1', label: 'Ticket #42 · VPN coupé', text: 'Relancer le client.', ticketId: '42', url: 'https://glpi.exemple.test/front/ticket.form.php?id=42', verifiedSolution: true }],
+        similar: [], steps: []
+      });
+    });
+    await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+    const metrics = reply.locator('.assistant-acp-metrics');
+    assert.equal(await metrics.getAttribute('data-clock-state'), 'error');
+    assert.equal(await metrics.getAttribute('data-elapsed-host'), '4200');
+    const finalClock = await metrics.textContent();
+    assert.match(finalClock, /Traitement 4 s · compteur UI 38 min 28 s/);
+    await page.waitForTimeout(1200);
+    assert.equal(await metrics.textContent(), finalClock, 'Le chrono UI reste figé en état final après refus du composant.');
+    // Relance : le compteur repart à zéro, sans hériter des 38 min 28 s.
+    await page.evaluate(() => { Date.now = H.realDateNow; H.wallOffset = 0; H.pendingAsk = null; });
+    await reply.getByRole('button', { name: 'Relancer la recherche et la rédaction', exact: true }).click();
+    await page.waitForFunction(() => !!H.pendingAsk);
+    const restartedClock = await reply.locator('.assistant-elapsed').textContent();
+    assert.doesNotMatch(restartedClock, /38 min/, 'Une relance remet le compteur UI à zéro.');
+    await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
     await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
     reply = await ask('mon VPN coupe');
     if (process.env.GLPI_TEST_SCREENSHOTS) {

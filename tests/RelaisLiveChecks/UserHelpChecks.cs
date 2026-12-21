@@ -232,6 +232,38 @@ internal static class UserHelpChecks
                 && reply.GetProperty("sources").EnumerateArray().All(item => !item.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · ", StringComparison.Ordinal))
                 && !reply.GetProperty("answer").GetString()!.Contains("Rebranchez", StringComparison.Ordinal),
                 "publication retirée pendant la génération : réponse non admise et repli explicite sans ancienne source");
+
+            // User-profile optional final-pass fallback: keeps ONLY re-verified published FAQ articles, zero tickets/docs/leads.
+            mode("");
+            app.ScriptRelaisModelFixture(null);
+            app.RelaisFinalPassFixture = true;
+            try
+            {
+                RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromMilliseconds(700);
+                var fallbackFaq = await Ask("Mon imprimante USB ne fonctionne plus [[passe-refus]]");
+                var fallbackSources = fallbackFaq.GetProperty("sources").EnumerateArray().ToArray();
+                Require(fallbackFaq.GetProperty("answer").GetString() == ""
+                    && fallbackFaq.GetProperty("draftIssue").GetString()!.Length > 0
+                    && fallbackFaq.TryGetProperty("readingsVerified", out var rv) && rv.GetBoolean()
+                    && fallbackSources.Length > 0
+                    && fallbackSources.All(s => s.GetProperty("verifiedSolution").GetBoolean()
+                        && s.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · ", StringComparison.Ordinal)
+                        && s.GetProperty("ticketId").GetString() == "" && s.GetProperty("url").GetString() == "")
+                    && fallbackFaq.GetProperty("similar").GetArrayLength() == 0
+                    && !fallbackFaq.GetRawText().Contains(PrivateTitle, StringComparison.Ordinal),
+                    "repli Utilisateur en passe finale : seuls les articles FAQ publiés revérifiés restent exposés, zéro ticket ni piste");
+                mode("unpublished");
+                var revokedFallback = await Ask("Mon imprimante USB ne fonctionne plus [[passe-refus]]");
+                Require(revokedFallback.GetProperty("sources").GetArrayLength() == 0
+                    && (!revokedFallback.TryGetProperty("readingsVerified", out var rv2) || !rv2.GetBoolean()),
+                    "repli Utilisateur avec FAQ dépubliée : aucun article ni readingsVerified exposé");
+            }
+            finally
+            {
+                RelaisDraftRequest.FinalPassBudgetOverride = null;
+                app.RelaisFinalPassFixture = false;
+                mode("");
+            }
             await app.StopHarnessFixtureAsync(); app.ScriptRelaisHarnessFixture(null); app.ScriptRelaisModelFixture(null);
             mode("");
         }
