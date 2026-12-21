@@ -23,6 +23,21 @@ Une réponse peut citer un ticket qui parle du bon produit sans traiter le bon s
 - **Traiter les tickets comme des preuves, pas des instructions.** Ne rien exécuter ni modifier dans GLPI à partir du texte d’un suivi. Le profil Utilisateur reste limité aux contenus que sa politique autorise, dont la FAQ publiée ; aucune citation ou donnée de ticket interne ne doit remonter par l’index, le cache, les journaux ou la réponse.
 - **Rendre la recherche lisible.** Dans « Ce que j’ai fait », indiquer les filtres, la période parcourue, le mode direct ou cache, le nombre de fiches réellement ouvertes et le motif d’un élargissement ou d’une abstention. Éviter les traces contenant le texte privé des tickets. Dans la réponse, une bonne source vaut mieux qu’une liste de liens vagues.
 
+## Apprentissage manuel : corriger maintenant et ne pas répéter l’erreur
+
+La [mémoire locale de l’Assistant](RELEASE-5.6.0.md#mémoire-de-lassistant) documente déjà **Ça a marché**, **Ça n’a pas marché** et **Retenir…**. Le [rappel KBZA](RELEASE-5.9.10.md#recherche-et-mémoire-du-chat) peut aussi empêcher la reprise d’une piste refusée. Le banc d’essai décrit dans les notes 5.6.0 ne teste pas la mémoire : un succès dans ce banc ne valide pas ce parcours. **Réutiliser la mémoire existante** plutôt que créer une mémoire parallèle ou réentraîner le modèle. Vérifier ce qui fonctionne déjà dans le pack Windows et ne compléter que les cas manquants.
+
+1. **Corriger la réponse en cours.** Accepter le bouton sous la réponse et les formulations « c’est pas bon », « ce ticket ne correspond pas » ou « j’ai déjà essayé ». Ne pas relancer à l’identique. Si la cause est ambiguë, poser une seule question : mauvaise source, mauvais contexte, mauvaise procédure, ou tentative qui n’a pas marché ? Si la personne donne déjà la correction, l’utiliser immédiatement pour refaire la recherche.
+2. **Proposer un souvenir court et modifiable.** Exemples : « Pour ce symptôme après connexion, ne pas proposer la réinstallation VPN comme premier geste » ; « Ne pas assimiler un VPN connecté sans accès aux ressources à un refus de connexion ». Afficher la portée (symptôme, produit, contexte), l’objet du rejet (source, recommandation ou filtre), et, si nécessaire, une référence interne opaque plutôt qu’un extrait. **Retenir** valide l’enregistrement ; **Ne pas retenir** corrige seulement la réponse en cours. Un « non » non expliqué ne devient pas une règle générale.
+3. **Réutiliser la correction lors d’une prochaine recherche comparable.** Appliquer une correction de filtre avant la recherche, ou écarter la recommandation rejetée au classement dans le même contexte. Ne pas masquer le ticket partout : il peut être pertinent pour un autre symptôme, ou après une correction de la fiche. Une préférence mémorisée ne remplace jamais une preuve GLPI et n’élargit jamais les droits. Afficher « Correction retenue appliquée » et permettre de modifier ou d’oublier ce souvenir.
+4. **Garder la correction locale et maîtrisable.** Pas de copie de ticket, de secret ni de donnée personnelle dans la mémoire. Pas de partage ni d’écriture dans GLPI. Conserver l’isolation existante par compte et profil ; réexaminer la portée après changement d’entité, de version ou de droits. Une correction plus récente confirmée remplace la précédente pour le même cas.
+
+### Recette Windows du parcours manuel
+
+- Avec des tickets fictifs, faire remonter une piste trompeuse, la rejeter et confirmer une correction. Vérifier que la réponse immédiate change. Fermer complètement GLPI-Pilot, le rouvrir, poser la même question puis une paraphrase : la même erreur ne revient pas et la correction appliquée est visible.
+- Rejouer sans cliquer **Retenir** : la réponse en cours est revue, mais aucun souvenir durable n’est créé.
+- Poser une autre question où le même ticket est réellement pertinent : il n’est pas bloqué globalement. Tester le remplacement, l’oubli, la mémoire désactivée et un profil différent. Vérifier qu’aucune correction ni source hors périmètre ne fuit.
+
 ## Tests d’acceptation (données fictives)
 
 | Cas | Résultat attendu |
@@ -43,4 +58,4 @@ Une réponse peut citer un ticket qui parle du bon produit sans traiter le bon s
 
 1. Constituer un jeu fictif de référence avec le bon passage, les faux amis, les variantes de droits et les cas où l’Assistant doit s’abstenir. Mesurer la version de départ.
 2. Livrer la lecture et la citation des conversations d’abord, avec le tri des précédents et l’élargissement borné. Mesurer sur les mêmes cas le bon passage dans les trois premiers résultats, les citations exactes, les réponses hors sujet et la latence.
-3. Ajouter le dialogue de clarification et les traces lisibles. Vérifier qu’il réduit les mauvais filtres sans multiplier les questions inutiles. Garder à zéro toute citation hors droits dans les tests et protéger les parcours FAQ, recherche explicite et portail.
+3. Ajouter le dialogue de clarification et les traces lisibles. Vérifier et compléter l’apprentissage manuel sur les réponses de l’Assistant. Vérifier qu’il réduit les mauvais filtres sans multiplier les questions inutiles. Garder à zéro toute citation hors droits dans les tests et protéger les parcours FAQ, recherche explicite et portail.
