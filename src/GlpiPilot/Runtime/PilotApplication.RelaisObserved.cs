@@ -19,8 +19,11 @@ public sealed partial class PilotApplication
         internal readonly Dictionary<int, Lazy<Task<IReadOnlyList<string>>>> Content = [];
     }
 
+    // Integration fixtures can exercise the real index with a scripted text model.
+    internal bool RelaisObservationFixture { get; set; }
     private RelaisObservation? Observation => !SessionLocked && !RelaisPublic && !ConversationOnly &&
-        !IsSimulationInstance && OpenCodeControlsChat && _relaisExecution.Value?.Observed is { CanRead: true } scope ? scope : null;
+        !IsSimulationInstance && (OpenCodeControlsChat || AppPaths.TestDataRoot is not null && RelaisObservationFixture) &&
+        _relaisExecution.Value?.Observed is { CanRead: true } scope ? scope : null;
 
     private static bool OptionalIndexFailure(Exception error) => error is IOException or UnauthorizedAccessException
         or SqliteException or Npgsql.NpgsqlException or InvalidDataException;

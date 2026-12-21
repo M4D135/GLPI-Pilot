@@ -108,6 +108,11 @@ internal static class RelaisIncidentIntent
         var text = DashboardService.Normalize(reply);
         if (text is "je ne sais pas" or "je sais pas" or "aucune idee" or "pas de message" or "je ne vois rien")
             return thread.Question;
+        // A direct yes + contrast answers the pending VPN question. Keep
+        // the failing destination as a discriminant rather than asking again.
+        if (reply.Length <= 200 && Regex.IsMatch(text,
+            @"^oui (?:mais|sauf que) (?:(?:je n ai )?(?:aucun|pas d) acces|(?:l |le |les )?(?:intranet|partages?|ressources?|lecteurs?) (?:est |sont )?(?:inaccessible\w*|ne repond\w* pas))\b"))
+            return thread.Question + " — Le VPN se connecte, mais " + Regex.Replace(reply.Trim(), @"^oui[, ]+(?:mais|sauf que)\s+", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // A detail filling the requested discriminator; a new request is not
         // merged just because a previous conversation asked a question.
         if (reply.Length <= 200 && (Regex.IsMatch(text,

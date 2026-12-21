@@ -725,7 +725,11 @@ public sealed partial class PilotApplication
             }
             // The complete title index can cover years beyond the first native results.
             // These are only leads. Each retained ticket must be opened again in the current scope.
-            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted && !SaveReadTime()) await Try(AddIndexAsync);
+            // Generic product titles must not spend the exploration allowance
+            // before a known code can be looked up in the scoped follow-up index.
+            if (!onlyRequested && liveFirst && !RelaisTurnFacts.Exhausted &&
+                (!SaveReadTime() || useHistory && diagnostic.Length > 0 && diagnosticIds.Count == 0))
+                await Try(AddIndexAsync);
             foreach (var source in cited.Where(p => !p.Unranked && !Known(p.Key) && (!onlyRequested || requested.Contains(p.Source.TicketId))).Select(p => p.Source))
                 hits.TryAdd(source.TicketId, new(source.TicketId, TitleOf(source), "", source.Url));
             if (hits.Count == 0) return;
