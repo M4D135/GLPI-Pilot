@@ -465,6 +465,27 @@ internal static class WrittenJourney
                         && asked.Count == 0,
                         "refus du composant (Qwen4-35B) : repli propre sur les lectures autorisées revérifiées sans second modèle", Trace(refused));
 
+                    // An unverified action claim must never be shown as an intervention.
+                    // Even after a failed rewrite, keep authorized readings and do not start a second engine.
+                    titles.Clear(); read.Clear(); asked.Clear();
+                    var actionClaim = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    {
+                        question = "Le VPN se connecte mais aucun accès aux ressources sur Windows 11 [[redaction-action-repetee]]",
+                        reasoning = "deep",
+                        modelId = RelaisModelCatalog.Qwen4Iq2Id,
+                        requestId = "final-pass-action-claim",
+                        sheets = false,
+                        memory = false,
+                        documents = false
+                    })), PilotApplication.Json);
+                    Ensure(actionClaim.GetProperty("answer").GetString() == ""
+                        && actionClaim.GetProperty("draftIssue").GetString()!.Contains("intervention non vérifiée", StringComparison.Ordinal)
+                        && actionClaim.TryGetProperty("readingsVerified", out var actionVerified) && actionVerified.GetBoolean()
+                        && actionClaim.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "93")
+                        && !actionClaim.GetRawText().Contains("fermé le ticket et", StringComparison.Ordinal)
+                        && asked.Count == 0,
+                        "intervention inventée puis répétée : texte bloqué, lectures autorisées conservées, aucun second moteur", Trace(actionClaim));
+
                     // 3b) OpenCode ReadAsync on Ticket #100 (description >420 chars, empty Solution, useful end follow-up, .is_private excluded):
                     //     must pass the end-of-ticket follow-up intact without promoting it to Solution, then enforce 403 refusal.
                     app.RelaisFinalPassFixture = false;

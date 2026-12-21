@@ -230,7 +230,8 @@ internal static class RelaisHarnessChecks
         foreach (var (scenario, stop) in new[]
         {
             ("redaction-valeur", ""), ("redaction-mail", ""),
-            ("redaction-echec", RelaisHarnessStop.UnsupportedValue), ("redaction-contact-echec", RelaisHarnessStop.Contact)
+            ("redaction-echec", RelaisHarnessStop.UnsupportedValue), ("redaction-contact-echec", RelaisHarnessStop.Contact),
+            ("redaction-action", ""), ("redaction-action-repetee", RelaisHarnessStop.ActionClaim)
         })
         {
             using var turn = new RelaisTurnFacts("balanced") { Interactive = true };

@@ -159,6 +159,14 @@ internal static class RelaisHarnessFakes
                     case "redaction-absente-suite": Say("Le profil doit être remplacé."); End(); break;
                     case "redaction-inventee":
                     case "redaction-inventee-suite": Say("Le profil doit être remplacé (source Z)."); End(); break;
+                    case "redaction-action":
+                    case "redaction-action-repetee":
+                    case "redaction-action-repetee-suite":
+                        if (prompt.Contains("(A)", StringComparison.Ordinal))
+                            Say("J’ai fermé le ticket et j’ai modifié votre demande.");
+                        End(); break;
+                    case "redaction-action-suite":
+                        Say("Le délai documenté pour LUMEN est de 20 minutes (A)."); End(); break;
                     case "redaction-valeur":
                     case "redaction-echec":
                         Say("Le délai documenté pour LUMEN est de 45 minutes (A)."); End(); break;
