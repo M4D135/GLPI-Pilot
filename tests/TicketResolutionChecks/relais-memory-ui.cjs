@@ -175,6 +175,36 @@ module.exports = async function checkMemory(browser) {
   assert.equal(await reply.getByRole('group', { name: 'Mémoire', exact: true }).count(), 0);
   await page.evaluate(async () => (await import('/js/assistant-preferences.js')).savePreference('memory', 'on'));
 
+  // Explicitly rejected answers do not become durable memories without a click.
+  reply = await ask('Imprimante bloquée');
+  const beforeCorrection = (await ops('relais.memory.save')).length;
+  const beforeSearch = (await ops('library.relais.ask')).length;
+  await input.fill('C’est pas bon');
+  await input.press('Enter');
+  const repair = reply.getByRole('region', { name: 'Corriger cette réponse' });
+  await repair.waitFor();
+  assert.equal((await ops('library.relais.ask')).length, beforeSearch, 'Feedback alone asks for the correction');
+  await repair.getByLabel('Motif').selectOption('source');
+  await repair.getByLabel('Phrase à retenir').fill('Rechercher plutôt le blocage du bac manuel.');
+  await repair.getByRole('button', { name: 'Relancer sans retenir' }).click();
+  await page.waitForFunction(count => H.calls('library.relais.ask').length === count, beforeSearch + 1);
+  assert.equal((await ops('relais.memory.save')).length, beforeCorrection);
+  assert.match((await last('library.relais.ask')).question, /blocage du bac manuel/);
+  assert.equal((await last('library.relais.ask')).learn, false);
+  reply = await ask('Imprimante bloquée');
+  await reply.getByRole('button', { name: 'Corriger cette réponse…' }).click();
+  const nextRepair = reply.getByRole('region', { name: 'Corriger cette réponse' });
+  await nextRepair.getByLabel('Phrase à retenir').fill('Rechercher plutôt le blocage du bac manuel.');
+  await nextRepair.getByLabel('Contexte à reconnaître la prochaine fois').fill('Imprimante bourrage bac manuel');
+  await nextRepair.getByRole('button', { name: 'Retenir et relancer' }).click();
+  await reply.getByText('Correction retenue et recherche relancée.').waitFor();
+  const manual = await last('relais.memory.save');
+  assert.equal(manual.confirmed, true);
+  assert.equal(manual.kind, 'correction');
+  assert.equal(manual.context, 'Imprimante bourrage bac manuel');
+  assert.equal(manual.key, undefined, 'No ticket globally rejected by this control');
+  assert.equal((await ops('relais.memory.save')).length, beforeCorrection + 1);
+
   // ----- Cards -----
   await ask('Imprimante bloquée');
   const thread = (await last('library.relais.ask')).thread;

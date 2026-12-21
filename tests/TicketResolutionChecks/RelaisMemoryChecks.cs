@@ -49,6 +49,34 @@ internal static class RelaisMemoryChecks
     private static async Task<string> Refused(RelaisMemoryStore store, RelaisMemoryItem item) => await Refused(() => store.AddAsync(item, null, default));
     private static async Task<int> Forget(RelaisMemoryStore store, params string[] ids) => await store.ForgetAsync((await store.ForgetPreviewAsync(ids, default)).Token, default);
 
+    internal static async Task ManualCorrectionAsync(string root)
+    {
+        var cipher = Cipher();
+        var store = Store(root, cipher);
+        const string context = "VPN connecté ressources introuvables";
+        var first = Note("Vérifier le DNS de la connexion.", RelaisMemoryItem.Correction) with { Context = context };
+        Require((await Refused(store, first with { Context = "VPN" })).Contains("contexte précis"), "Contexte vague accepté.");
+        var (old, _) = await store.AddAsync(first, null, default);
+        await store.CorrectAsync(old.Id, i => i with { Text = "Vérifier la résolution des noms avant de réinstaller." }, null, default);
+        store.Close();
+        var restarted = Store(root, cipher);
+        var saved = await restarted.ServedAsync(Site, false, default);
+        Require(saved.Count == 1 && saved[0].Context == context && saved[0].Replaces == old.Id, "Le redémarrage doit charger uniquement la correction courante.");
+        async Task<RelaisRecall> Recall(string question, bool published = false, string? installation = null)
+        {
+            var recall = new RelaisRecall(restarted) { Owner = published ? Person : "" };
+            await recall.OpenAsync(installation ?? Site, published, question, default);
+            await recall.FindAsync(null, default);
+            return recall;
+        }
+        var same = await Recall("Ressources introuvables, VPN connecté ?");
+        Require(same.Notes.Count == 1 && same.Notes[0].Text.Contains("résolution des noms") && same.Lines.Count == 1, "La paraphrase doit récupérer le texte retenu.");
+        Require((await Recall("VPN pas connecté, ressources introuvables")).Notes.Count == 0, "Une négation ne doit pas recouper le même incident.");
+        Require((await Recall("Impossible de connecter le VPN")).Notes.Count == 0, "Un autre symptôme ne doit pas hériter de la correction.");
+        Require((await Recall(context, true)).Notes.Count == 0 && (await Recall(context, installation: "https://autre.example")).Notes.Count == 0, "Profil et installation séparés.");
+        Require(await Forget(restarted, saved[0].Id) == 2 && (await Recall(context)).Notes.Count == 0, "Une correction oubliée ne doit plus servir.");
+    }
+
     /// <summary>Secrets are refused, and what only speaks of them is not.</summary>
     internal static Task Secrets()
     {
