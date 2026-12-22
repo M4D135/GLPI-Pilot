@@ -576,6 +576,12 @@ internal static class RelaisIncidentIntentChecks
         var listed=await Read("Quels tickets parlent de la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
         Check(single.Split(',').Length==4 && single.EndsWith(",9486 1111",StringComparison.Ordinal) && listed==single,
             "Les trois premiers et le plus proche par le sens sont lus pour un problème et pour une liste : "+single+" | "+listed);
+        // The reranker turned off: eight tickets are closer by meaning than the one that the words find, which is read all the same.
+        reads.Clear();
+        var behind=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur la hotte aspirante du laboratoire de la régie qui vibre au démarrage ?","",default,
+            talk:new RelaisTalk { Write=Reader((text,_)=>text.Contains("aspirante du laboratoire vibre",StringComparison.Ordinal) ? "oui" : "non"), Vectors=Staged });
+        Check(string.Join(",",behind.Similar.Select(m=>m.Ticket.Id))=="9487" && reads.Count==3,
+            "Sans reclasseur, le ticket trouvé par les mots est lu parmi les premiers : "+string.Join(",",behind.Similar.Select(m=>m.Ticket.Id))+" "+reads.Count);
         var gaps=new[]{6d,7d,4d,-6d};
         var prompts=new List<string>();
         var ranked=await Read("Quels tickets parlent de la clé de la régie ?",(text,_)=>
