@@ -1,4 +1,4 @@
-/* Savoir : les fiches que l'application propose, ce qu'elle étudie et ce qu'elle a retrouvé. */
+/* Savoir: the cards to review, what is being studied and what was found again. */
 .savoir { display: grid; gap: var(--space); max-width: 1180px; }
 .savoir-head h1 { margin: 0 0 4px; }
 .savoir-head p { margin: 0; }
@@ -11,7 +11,7 @@
 .savoir-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto auto 1fr; gap: var(--space); align-items: start; }
 .savoir-body[hidden] { display: none; }
 .savoir-card { margin: 0; }
-/* Ce qui attend une personne prend la colonne large, sur toute la hauteur. */
+/* What waits for a person takes the wide column, from top to bottom. */
 .savoir-card:nth-child(1) { grid-row: 1 / span 3; }
 .savoir-review + .savoir-review { border-top: 1px solid var(--border); }
 .savoir-review > summary { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; cursor: pointer; list-style: none; }

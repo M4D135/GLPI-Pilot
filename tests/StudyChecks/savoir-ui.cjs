@@ -1,5 +1,5 @@
 'use strict';
-// La page « Savoir » : ce qu'elle dit de l'étude en cours, comment on relit une fiche, et ce qu'elle demande à l'application. L'application est simulée.
+// The page « Savoir »: what it says of the study in progress, how a card is reviewed, and what it asks of the application. The host is synthetic.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -71,7 +71,7 @@ module.exports = async function checkStudyPage(browser, captures) {
   await shot('savoir-sombre');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
 
-  // Une fiche en cours de correction garde ce que la personne écrit, même si l'étude avance.
+  // A card being corrected keeps what the person types, even when the study moves on.
   await press('À corriger');
   const gestures = page.getByLabel('Gestes, du plus fréquent au moins fréquent');
   await gestures.fill('Réencodage du badge depuis le poste d’accueil.\n\nEssai au portillon avec la personne.');
@@ -92,7 +92,7 @@ module.exports = async function checkStudyPage(browser, captures) {
   await page.waitForFunction(() => document.querySelector('.savoir').textContent.includes('Aucune fiche à relire.'));
   assert.equal((await ops('study.review')).at(-1).verdict, 'wrong');
 
-  // Ce qui se passe est dit, et s'arrête d'un geste.
+  // What happens is said, and stops at one press.
   await page.evaluate(() => { window.H.progress({ working: false }); });
   await page.getByLabel('Donner un sujet').fill('scanner muet');
   await page.keyboard.press('Enter');

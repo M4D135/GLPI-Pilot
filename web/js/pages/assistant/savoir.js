@@ -1,6 +1,6 @@
 import { el, button, badge, icon, field, input, formatDate, replaceChildren, showError } from '../../ui.js';
 
-// Le savoir du service : ce que l'application a tiré des tickets résolus, ce qu'elle étudie, et ce qu'une personne en a décidé.
+// What the service knows: what the application drew from its solved tickets, what it is studying, and what a person decided of it.
 
 const PARTS = [['signs', 'Signes'], ['causes', 'Causes'], ['gestures', 'Gestes, du plus fréquent au moins fréquent'], ['controls', 'Contrôle']];
 const STAGES = {
@@ -22,7 +22,7 @@ const WITHDRAWN = {
 const count = (number, one, many) => `${number} ${number > 1 ? many : one}`;
 const right = number => count(number, 'juste', 'justes');
 
-/** « 16 justes sur 20 avec la fiche, 12 sans. » Des comptes, jamais un pourcentage. */
+/** Counts, never a percentage: a few questions do not make a rate. */
 export const examText = exam => `${right(exam.carded)} sur ${exam.total} avec la fiche, ${exam.alone} sans.`;
 
 export function renderSavoir(ctx) {
@@ -102,7 +102,7 @@ export function renderSavoir(ctx) {
         try { await decide(row, 'corrected', lines, 'Fiche corrigée. L’assistant s’en sert maintenant.'); } catch (error) { editing = row.id; throw error; }
       }),
       button('Annuler', close)));
-    // Une fiche en cours de correction n'est pas remplacée par la suivante.
+    // The application asks before it leaves a page where something typed would be lost.
     form.pilotHasUnsavedChanges = () => fields.some(([part, , area]) => area.value !== row.card[part].map(item => item.text).join('\n'));
     return form;
   }
@@ -166,7 +166,7 @@ export function renderSavoir(ctx) {
   function show(fresh, settled = false) {
     if (signal.aborted) return;
     view = fresh;
-    // Ce qui vient d'aboutir remplace le refus précédent.
+    // What has just succeeded takes the place of the refusal before it.
     if (settled) root.querySelectorAll('.notice.danger').forEach(notice => notice.remove());
     body.hidden = !view.available;
     if (!view.available) { replaceChildren(now, icon('database'), el('span', { text: view.message })); delete now.dataset.working; return; }
@@ -174,7 +174,7 @@ export function renderSavoir(ctx) {
     drawReview(); drawNext(); drawTopics(); drawExam();
   }
 
-  // Une seule lecture à la fois : les étapes arrivent plus vite que la page ne se dessine.
+  // One reading at a time: the steps come faster than the page is drawn.
   function refresh() {
     loading ||= api.call('study.view', {}, { signal }).then(show).catch(error => showError(root, error)).finally(() => { loading = null; });
     return loading;
