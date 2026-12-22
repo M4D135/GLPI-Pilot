@@ -21,7 +21,7 @@ public sealed partial class PilotApplication
         {
             var suspended = AutomaticRestorationPending();
             return Task.FromResult<object?>(new { settings = Settings.Automation, next = suspended ? null : _nextAutomatic,
-                suspended, suspensionReason = suspended ? AutomaticRestorationMessage : "",
+                suspended, suspensionReason = suspended ? AutomaticRestorationMessage : "", services = AutomaticServices(),
                 health = _health.Entries, alerts = _health.Alerts(Settings.Sources, Settings.Automation, DateTimeOffset.Now) });
         });
         Register("automation.save", (a, _) => { var next = Read<AutomationSettings>(a); AutomationPolicy.Times(next.FixedTimes); AutomationPolicy.Days(next.WeekDays); AutomationPolicy.ValidateRecipe(next.Steps); next.Normalize(); Settings.Automation = next; SaveSettings(); _nextAutomatic = AutomationPolicy.Next(next, DateTimeOffset.Now); _automaticPolicyStamp = JsonSerializer.Serialize(next, Json); return Task.FromResult<object?>(new { settings = next, next = _nextAutomatic }); });
@@ -47,20 +47,16 @@ public sealed partial class PilotApplication
     public async Task TickAsync(CancellationToken ct = default)
     {
         if (ConversationOnly) return;
+        await RemindAsync(ct).ConfigureAwait(false);
         if (_disposed || IsBusy || SessionLocked || EditorOpen) return;
         try { using var empty = JsonDocument.Parse("{}"); await ExecuteWhenIdleAsync("automation.tick", empty.RootElement, ct).ConfigureAwait(false); }
         catch (Exception error) when (error is not OperationCanceledException && !_disposed) { Log("Programmation : " + AppPaths.SafeError(error)); }
     }
     private async Task<object?> RunAutomaticTickAsync(JsonElement args, CancellationToken ct)
     {
-        if (IsCachedSource || SessionLocked || EditorOpen) return new { skipped = true };
-        if (_handlers.ContainsKey("workplace.reminders.check"))
-        {
-            try { await _handlers["workplace.reminders.check"](args, ct).ConfigureAwait(false); }
-            catch (Exception error) when (error is not OperationCanceledException) { Log("Rappels : " + AppPaths.SafeError(error)); }
-        }
-        try { await CalendarAutomaticRemindersAsync(ct).ConfigureAwait(false); }
-        catch (Exception error) when (error is not OperationCanceledException) { Log("Rappels calendrier : " + AppPaths.SafeError(error)); }
+        if (SessionLocked || EditorOpen) return new { skipped = true };
+        if (IsSimulationInstance) await RunRemindersAsync(args, ct).ConfigureAwait(false);
+        // Neither the reminders nor the exchange with the team need a fresh record: only reading GLPI does.
         if (_handlers.TryGetValue("library.tick", out var libraryTick))
             await libraryTick(args, ct).ConfigureAwait(false);
         if (AutomaticRestorationPending())
@@ -79,7 +75,7 @@ public sealed partial class PilotApplication
         { Log("Historique de l’Assistant indisponible. Vérifiez la source et la bibliothèque locale."); }
         var policy = Settings.Automation.Copy(); var stamp = JsonSerializer.Serialize(policy, Json);
         if (_automaticPolicyStamp != stamp) { _nextAutomatic = null; _automaticPolicyStamp = stamp; }
-        if (IsFileSource || !policy.ScheduledExtraction || AutomationPolicy.IsQuiet(policy, _automaticNow()) || SessionLocked || EditorOpen) return new { skipped = true };
+        if (!ScheduledSourceReady || !policy.ScheduledExtraction || AutomationPolicy.IsQuiet(policy, _automaticNow()) || SessionLocked || EditorOpen) return new { skipped = true };
         _nextAutomatic ??= AutomationPolicy.Next(policy, _automaticNow());
         if (_nextAutomatic > _automaticNow()) return new { skipped = true };
         if (!_networkAvailable()) return new { skipped = true };

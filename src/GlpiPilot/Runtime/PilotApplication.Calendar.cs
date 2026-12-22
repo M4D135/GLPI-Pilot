@@ -10,9 +10,7 @@ public sealed partial class PilotApplication
 {
     private sealed record CalendarWindow(DateTimeOffset From, DateTimeOffset To, string FromDate, string ToDate, string Zone);
     private sealed record CalendarView(CalendarWindow Window, IReadOnlyList<TeamWorkspaceItem> Documents, IReadOnlyList<CalendarResource> Resources,
-        IReadOnlyList<CalendarOccurrence> All, IReadOnlyList<CalendarOccurrence> Visible, IReadOnlyList<CalendarConflict> Issues);
-    private readonly HashSet<string> _calendarReminderNotified = new(StringComparer.Ordinal);
-    private DateTimeOffset? _nextCalendarReminderCheck;
+        IReadOnlyList<CalendarOccurrence> All, IReadOnlyList<CalendarOccurrence> Visible, IReadOnlyList<CalendarConflict> Issues, int OutsideSearch);
     private void RegisterCalendarOperations()
     {
         Register("calendar.get", (a, ct) => CalendarGetAsync(a, false, ct));
@@ -101,14 +99,20 @@ public sealed partial class PilotApplication
         var issues = CalendarIssues(all, resources, ct).Concat(_calendarTourIssues).Concat(expansion.Issues.Select(issue => new CalendarConflict("invalid-occurrence", "danger", issue.Message, "", new[] { issue.InterventionId + ":" + issue.OriginalStartLocal }))).ToArray();
         var searchKeys = TicketSearchKeys(a, ct);
         var visible = CalendarFilter(a, all, resources);
-        if (searchKeys is not null) visible = visible.Where(value => value.Tickets.Any(ticket => searchKeys.Contains(ticket.Key))).ToArray();
+        // A meeting, an absence or a visit without a ticket belongs to no search: it stays, or the day would look free.
+        var outside = 0;
+        if (searchKeys is not null)
+        {
+            var kept = visible.Where(value => value.Tickets.Count == 0 || value.Tickets.Any(ticket => searchKeys.Contains(ticket.Key))).ToArray();
+            outside = visible.Count - kept.Length; visible = kept;
+        }
         var visibleKeys = visible.Select(value => value.Key).ToHashSet(StringComparer.Ordinal);
         // Invalid recurrence occurrences have no rendered card, so keep their issue visible in the selected resource scope.
         var visibleIds = visible.Select(value => value.InterventionId).ToHashSet(StringComparer.Ordinal);
         var filteredIssues = issues.Where(issue => issue.OccurrenceKeys.Any(visibleKeys.Contains) || issue.Kind == "tour-time-invalid"
             || issue.Kind == "invalid-occurrence" && documents.Any(doc => issue.OccurrenceKeys.Any(key => key.StartsWith(doc.Id + ":", StringComparison.Ordinal))
                 && CalendarFilter(a, new[] { CalendarIssueScope(CalendarWorkspaceDocuments.ReadIntervention(doc)) }, resources).Count > 0)).ToArray();
-        return new(window, documents, resources, all, visible, filteredIssues);
+        return new(window, documents, resources, all, visible, filteredIssues, outside);
     }
     private static CalendarOccurrence CalendarIssueScope(CalendarIntervention value) => new()
     { InterventionId = value.Id, ParticipantKeys = value.ParticipantKeys, SiteId = value.SiteId, Tickets = value.Tickets };
@@ -148,7 +152,7 @@ public sealed partial class PilotApplication
         var catalog = CalendarCatalog(ct); var teams = CalendarTeams(catalog).ToList();
         foreach (var key in view.Resources.SelectMany(resource => resource.TeamKeys).Distinct(StringComparer.Ordinal))
             if (teams.All(team => team.Key != key)) teams.Add(new(key, key.StartsWith("group:", StringComparison.Ordinal) ? key[6..] : key, Array.Empty<string>()));
-        var keys = view.All.Where(value => value.State is not ("cancelled" or "done")).SelectMany(value => value.Tickets).Select(ticket => ticket.Key).ToHashSet(StringComparer.Ordinal);
+        var keys = await CalendarBookedAsync(view, catalog, ct).ConfigureAwait(false);
         var selectedPeople = MapWorkspaceStrings(a, "technicians", 200, 400).ToHashSet(StringComparer.Ordinal);
         if (Text(a, "scope", 20, "all") == "mine") selectedPeople = new(StringComparer.Ordinal) { Settings.Dashboard.PersonalTechnician };
         var selectedTeams = MapWorkspaceStrings(a, "teams", 100, 1200).ToHashSet(StringComparer.Ordinal);
@@ -162,7 +166,7 @@ public sealed partial class PilotApplication
         return new { from = view.Window.FromDate, to = view.Window.ToDate, timeZoneId = view.Window.Zone, sourceRevision = Revision, revision = Revision,
             sourceLoaded = Result is not null, personalTechnician = Settings.Dashboard.PersonalTechnician, scope = Text(a, "scope", 20, "all"),
             identityRequired = Text(a, "scope", 20, "all") == "mine" && Settings.Dashboard.PersonalTechnician.Length == 0,
-            occurrences = view.Visible, summary, issues = view.Issues, dueReminders = due, sync, sites, teams,
+            occurrences = view.Visible, outsideSearch = view.OutsideSearch, summary, issues = view.Issues, dueReminders = due, sync, sites, teams,
             cities = reference.Cities.Select(city => new { city.Id, label = city.Name, city.Name, city.PostalCode, city.Latitude, city.Longitude }),
             resources = view.Resources.Select(resource => new { resource.Key, resource.Label, resource.TeamKeys, resource.TimeZoneId, resource.Active, resource.WorkPeriods, resource.CapacityDays,
                 id = CalendarWorkspaceDocuments.ResourceId(resource.Key), revision = stored.GetValueOrDefault(resource.Key)?.Revision ?? 0,
@@ -236,41 +240,6 @@ public sealed partial class PilotApplication
                 issues.Add(new("site-closed", "warning", "Cette intervention ne respecte pas les ouvertures déclarées du site « " + site.Name + " ».", "", new[] { value.Key }) { StartUtc = value.StartUtc, EndUtc = value.EndUtc });
         }
         return issues;
-    }
-    private async Task CalendarAutomaticRemindersAsync(CancellationToken ct)
-    {
-        var now = DateTimeOffset.UtcNow;
-        if (IsSimulationInstance || SessionLocked || EditorOpen || string.IsNullOrWhiteSpace(Settings.Dashboard.PersonalTechnician)
-            || AutomationPolicy.IsQuiet(Settings.Automation, DateTimeOffset.Now)
-            || _nextCalendarReminderCheck is { } next && now < next) return;
-        _nextCalendarReminderCheck = now.AddMinutes(1);
-        await CalendarRemindersAsync(JsonSerializer.SerializeToElement(new { scope = "mine", notify = true }, Json), ct).ConfigureAwait(false);
-    }
-    private async Task<object?> CalendarRemindersAsync(JsonElement a, CancellationToken ct)
-    {
-        var now = DateTimeOffset.UtcNow; var scope = Text(a, "scope", 20, "mine");
-        if (scope is not ("mine" or "all")) throw new InvalidDataException("Périmètre des rappels inconnu.");
-        var range = CalendarRange(JsonSerializer.SerializeToElement(new { from = now.AddDays(-1).ToString("yyyy-MM-dd"), to = now.AddDays(32).ToString("yyyy-MM-dd") }, Json));
-        // A reminder can precede its booking by thirty days. Expand only documents
-        // carrying reminders; the background tick does not need
-        // the complete ticket catalogue, tour calculations or conflict analysis.
-        var entries = scope == "mine" && string.IsNullOrWhiteSpace(Settings.Dashboard.PersonalTechnician) ? Array.Empty<CalendarIntervention>()
-            : (await CalendarDocumentsAsync(range, ct).ConfigureAwait(false)).Select(CalendarWorkspaceDocuments.ReadIntervention)
-                .Where(value => value.ReminderMinutes.HasValue || value.Exceptions.Any(exception => exception.Replacement?.ReminderMinutes.HasValue == true)).ToArray();
-        var due = InterventionCalendarService.ExpandDetailed(entries, range.From, range.To, ct).Occurrences
-            .Where(value => value.ReminderMinutes.HasValue && value.State is not ("done" or "cancelled")
-                && (scope == "all" || value.ParticipantKeys.Contains(Settings.Dashboard.PersonalTechnician, StringComparer.Ordinal))
-                && now >= value.StartUtc.AddMinutes(-value.ReminderMinutes.Value) && now < value.EndUtc).ToArray();
-        foreach (var value in due)
-        {
-            var key = value.Key + ":" + value.Revision + ":" + value.StartUtc.ToString("O");
-            if (Flag(a, "notify") && !IsSimulationInstance && !_calendarReminderNotified.Contains(key)
-                && await Host.NotifyAsync("Intervention à préparer", value.Title + " · " + value.StartLocal.Replace('T', ' ')).ConfigureAwait(false))
-                _calendarReminderNotified.Add(key);
-        }
-        if (_calendarReminderNotified.Count > 5000) _calendarReminderNotified.Clear();
-        Publish("calendar.reminders.due", new { count = due.Length, keys = due.Select(value => value.Key) });
-        return new { items = due, count = due.Length, due = due.Length > 0 };
     }
     private async Task<object?> CalendarExportAsync(JsonElement a, CancellationToken ct)
     {

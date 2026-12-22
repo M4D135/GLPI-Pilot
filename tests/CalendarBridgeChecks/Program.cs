@@ -196,7 +196,7 @@ Add("A reminder list read does not suppress a subsequent requested notification"
     await f.Call("calendar.reminders.check", new { scope = "all", notify = false }); Check(f.Host.Notifications == 0);
     await f.Call("calendar.reminders.check", new { scope = "all", notify = true }); await f.Call("calendar.reminders.check", new { scope = "all", notify = true }); Check(f.Host.Notifications == 2);
 });
-Add("Real automatic ticks notify only the chosen identity once outside quiet or editing periods and never in simulation", async f =>
+Add("Real automatic ticks notify only the chosen identity once outside quiet or locked periods and never in simulation", async f =>
 {
     var start = DateTime.UtcNow.AddMinutes(5); var own = f.Event("Mon rappel", start.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture), start.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture), "agent-me");
     own.TimeZoneId = "UTC"; own.ReminderMinutes = 10; await f.Save(own);
@@ -208,7 +208,8 @@ Add("Real automatic ticks notify only the chosen identity once outside quiet or 
     await f.App.TickAsync(); Check(f.Host.Notifications == 0);
     f.App.Settings.Automation.QuietHours = false; f.App.SessionLocked = true;
     await f.App.TickAsync(); Check(f.Host.Notifications == 0); f.App.SessionLocked = false; f.App.EditorOpen = true;
-    await f.App.TickAsync(); Check(f.Host.Notifications == 0); f.App.EditorOpen = false;
+    // An open form no longer holds a reminder back: the person writing is the one who would miss the appointment.
+    await f.App.TickAsync(); Check(f.Host.Notifications == 1); f.App.EditorOpen = false;
     await f.App.TickAsync(); Check(f.Host.Notifications == 1);
     var checks = f.Events.Count(item => item.Name == "calendar.reminders.due"); await f.App.TickAsync();
     Check(f.Host.Notifications == 1 && f.Events.Count(item => item.Name == "calendar.reminders.due") == checks);
@@ -217,6 +218,52 @@ Add("Real automatic ticks notify only the chosen identity once outside quiet or 
     await f.Call("records.test.import"); own.Id = Guid.NewGuid().ToString("N"); await f.Save(own); await f.Call("calendar.identity", new { key = "agent-me" });
     await f.App.TickAsync(); var simulated = await f.Call("calendar.reminders.check", new { scope = "mine", notify = true });
     Check(simulated.GetProperty("count").GetInt32() == 1 && f.Host.Notifications == 1);
+});
+Add("A kept record shown at opening does not silence the reminders of the day", async f =>
+{
+    f.App.CalendarLoadFixture(CalendarFixture.Data(new[] { "42", "Incident", "Nouveau", "Agent A", "Support" })); f.App.CalendarCachedFixture();
+    Check(f.App.IsCachedSource); f.App.Settings.Automation.QuietHours = false;
+    await f.Save(Soon(f, DateTime.UtcNow.AddMinutes(5))); await f.Call("calendar.identity", new { key = "agent-me" });
+    await f.App.TickAsync(); Check(f.Host.Titles.SequenceEqual(new[] { "Intervention à préparer" }));
+    var services = (await f.Call("automation.get")).GetProperty("services").EnumerateArray().ToArray();
+    Check(services.Length == 3 && services[0].GetProperty("state").GetString() == "active" && services[2].GetProperty("state").GetString() == "off");
+});
+Add("A reminder whose appointment ended unseen is said once, even after a restart", async f =>
+{
+    f.App.Settings.Automation.QuietHours = false; await f.Save(Soon(f, DateTime.UtcNow.AddHours(-3))); await f.Call("calendar.identity", new { key = "agent-me" });
+    var receipt = Path.Combine(f.Root, "calendar-reminders.json");
+    await File.WriteAllTextAsync(receipt, JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow.AddHours(-20) }));
+    await f.App.TickAsync(); Check(f.Host.Titles.SequenceEqual(new[] { "Rappel manqué" }));
+    var host = new CalendarHost(); await using var reopened = new PilotApplication(host, (_, _) => { }, f.App.Settings.Copy(), snapshots: new SnapshotStore(Path.Combine(f.Root, "again")));
+    reopened.Settings.Automation.QuietHours = false; await reopened.TickAsync(); Check(host.Notifications == 0);
+});
+Add("Reminders stay on time while the application works on something else", async f =>
+{
+    f.App.Settings.Automation.QuietHours = false; await f.Save(Soon(f, DateTime.UtcNow.AddMinutes(5))); await f.Call("calendar.identity", new { key = "agent-me" });
+    var release = new TaskCompletionSource<object?>(); f.App.ReplaceHandlerFixture("library.tick", (_, _) => release.Task);
+    var busy = f.Call("library.tick"); Check(f.App.IsBusy);
+    await f.App.RemindAsync(); Check(f.Host.Notifications == 1 && !busy.IsCompleted); release.SetResult(null); await busy;
+});
+Add("The planning follows a search without hiding what has no ticket", async f =>
+{
+    f.App.CalendarLoadFixture(CalendarFixture.Data(new[] { "42", "Réseau", "Nouveau", "Agent A", "Support" }, new[] { "43", "Imprimante", "Nouveau", "Agent A", "Support" }));
+    var rows = (await f.Call("calendar.tickets")).GetProperty("rows").EnumerateArray().Select(row => row.Deserialize<CalendarTicketReference>(PilotApplication.Json)!).ToArray();
+    await f.Save(f.Event("Réunion", "2026-11-02T08:00", "2026-11-02T09:00"));
+    var network = f.Event("Visite réseau", "2026-11-03T08:00", "2026-11-03T09:00"); network.Tickets.Add(rows.Single(row => row.Id == "42")); await f.Save(network);
+    var printer = f.Event("Visite imprimante", "2026-11-04T08:00", "2026-11-04T09:00"); printer.Tickets.Add(rows.Single(row => row.Id == "43")); await f.Save(printer);
+    var view = await f.Call("calendar.get", new { from = "2026-11-02", to = "2026-11-09", timeZoneId = "Europe/Paris", scope = "all", ticketSearch = new { revision = f.App.Revision, search = "Réseau" } });
+    Check(view.GetProperty("occurrences").EnumerateArray().Select(row => row.GetProperty("title").GetString()).SequenceEqual(new[] { "Réunion", "Visite réseau" }));
+    Check(view.GetProperty("outsideSearch").GetInt32() == 1);
+});
+Add("A ticket booked outside the displayed period is not offered again", async f =>
+{
+    f.App.CalendarLoadFixture(CalendarFixture.Data(new[] { "42", "Incident", "Nouveau", "Agent A", "Support" }, new[] { "43", "Demande", "Nouveau", "Agent A", "Support" }));
+    var rows = await f.Call("calendar.tickets"); var later = DateTime.UtcNow.AddDays(40).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var value = f.Event("Visite prévue", later + "T09:00", later + "T10:00"); value.Tickets.Add(rows.GetProperty("rows")[0].Deserialize<CalendarTicketReference>(PilotApplication.Json)!); await f.Save(value);
+    var today = DateTime.UtcNow; var week = new { from = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to = today.AddDays(7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), timeZoneId = "Europe/Paris", scope = "all", unplanned = true };
+    var free = await f.Call("calendar.tickets", week);
+    Check(free.GetProperty("total").GetInt32() == 1 && free.GetProperty("rows")[0].GetProperty("id").GetString() == "43");
+    Check((await f.Call("calendar.get", week)).GetProperty("backlogTotal").GetInt32() == 1);
 });
 Add("Saved tour visits remain visible without an extract at their actual start and finish", async f =>
 {
@@ -310,6 +357,11 @@ foreach (var check in checks)
 }
 Console.WriteLine($"{checks.Count - failures}/{checks.Count} Calendar bridge checks passed."); return failures == 0 ? 0 : 1;
 static void Check(bool condition, string message = "Assertion failed") { if (!condition) throw new InvalidOperationException(message); }
+static CalendarIntervention Soon(CalendarFixture f, DateTime start)
+{
+    var value = f.Event("Rendez-vous proche", start.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture), start.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture), "agent-me");
+    value.TimeZoneId = "UTC"; value.ReminderMinutes = 10; return value;
+}
 static async Task Refuse(Func<Task> action, string message)
 {
     try { await action(); } catch (Exception error) when (error is InvalidDataException or InvalidOperationException)

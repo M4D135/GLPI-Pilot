@@ -68,6 +68,8 @@ export async function renderFieldPreparation(ctx){
   replaceChildren(metrics,...[[summary.planCount||0,'Préparations comptées',''],[summary.unspecifiedCount||0,'À renseigner','unspecified'],[summary.toPrepareCount||0,'À préparer','to-prepare'],[summary.partlyPreparedCount||0,'Partiellement préparées','partial'],[summary.readyCount||0,'Prêtes','ready'],[summary.noMaterialsCount||0,'Sans matériel nécessaire','none']].map(([value,label,readiness])=>
    el('button',{type:'button',class:'field-metric','aria-label':`${label} : ${formatNumber(value)}. Filtrer`,onClick:run(async()=>{filters.readiness(readiness);offset=0;await load(true);})},el('strong',{text:formatNumber(value)}),el('span',{text:label}))));
   for(const warning of summary.warnings||[])notices.append(el('div',{class:'notice warning',text:warning}));
+  if(model.outsideSearch)notices.append(el('div',{class:'notice info'},el('span',{text:`${formatNumber(model.outsideSearch)} préparation${model.outsideSearch>1?'s':''} hors de la recherche, non comptée${model.outsideSearch>1?'s':''} ici`}),
+   button('Tout afficher',run(async()=>{ctx.params={...ctx.params,ticketSearch:null};offset=0;await load(true);}),{icon:'layers'})));
   if(model.identityRequired)notices.append(el('div',{class:'notice info'},el('span',{text:'Sélectionner une identité pour filtrer les préparations.'}),
    ctx.chooseIdentity?button('Choisir l’identité',run(()=>ctx.chooseIdentity({params:{...ctx.params,mine:true}})),{icon:'users'}):null));
   rows.replaceChildren();

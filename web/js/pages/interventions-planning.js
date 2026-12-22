@@ -14,6 +14,10 @@ const severe=issue=>['warning','danger','error'].includes(issue.severity);
 const hours=value=>`${formatNumber(value,{maximumFractionDigits:1})} h`;
 const shortText=(value,maximum=150)=>String(value||'').slice(0,maximum);
 
+// What one visit of a series may hold of its own. Moving it starts from there, not from the series.
+const occurrenceFields=['title','kind','startLocal','endLocal','timeZoneId','allDay','participantKeys','tickets','siteId','location','address','remote','state','notes','contact','equipment','requiredSkills','travelBeforeMinutes','travelAfterMinutes','reminderMinutes'];
+export function occurrenceDraft(original,item){const draft=copy(original);if(original.recurrence)for(const key of occurrenceFields)if(item[key]!==undefined)draft[key]=copy(item[key]);return draft;}
+
 export const pages=[{id:'interventions',title:'Interventions',group:'Interventions',icon:'calendar',render:renderInterventionsWorkspace}];
 
 export async function renderInterventionsWorkspace(ctx){
@@ -30,7 +34,7 @@ export async function renderInterventionsWorkspace(ctx){
  let filters={technicians:readKeys(initial.technicianKeys||(initial.ticketSearch?[]:remembered.technicians)),teams:readKeys(initial.teamKeys||(initial.ticketSearch?[]:remembered.teams)),mine:initial.mine??(initial.ticketSearch?false:remembered.mine)??false};
  let followSearch=!!initial.ticketSearch;
  let model=null,occurrences=[],editor=null,disposed=false,readController=null,loadVersion=0,mutation=false,refreshPending=false,undo=null;
- let childCleanup=null,childController=null,childSourceLoaded=false,childEntryParams={...initial},map=null,mapHost=null,tabVersion=0,panelMode='',dragKey='',dragTicket=null;
+ let childCleanup=null,childController=null,childSourceLoaded=false,childEntryParams={...initial},map=null,mapHost=null,tabVersion=0,panelMode='',dragKey='',dragFrom=null,dragTicket=null;
  let gridScroll=typeof remembered.scroll==='number'?remembered.scroll:null;
  let reminderTimer=null,refreshTimer=null; const notified=new Set(),stops=[];
  const shell=el('section',{class:'interventions-workspace',dataset:{view,tab},'aria-label':'Planification des interventions'});
@@ -80,6 +84,7 @@ export async function renderInterventionsWorkspace(ctx){
   const keys=selectedResourceKeys(),teamNames=(model?.teams||[]).filter(team=>filters.teams.includes(team.key)).map(team=>team.label);
   const scoped=filters.mine?model?.personalTechnician?`Planning personnel · ${labelFor(model.personalTechnician)}`:'Planning personnel · identité à choisir':keys.length?keys.map(labelFor).join(' · '):'Planning commun';
   scopeInput.value=filters.mine?'mine':'all';replaceChildren(scopeLine,el('div',{},el('span',{class:'calendar-scope-dot','aria-hidden':'true'}),el('strong',{text:scoped}),teamNames.length?el('span',{text:teamNames.join(' + ')}):null),el('div',{},status,el('span',{text:`Heures : ${displayZone()}`}),model?.sync?.conflicts?button(`${formatNumber(model.sync.conflicts)} version(s) à examiner`,action(()=>showConflictGroups()),{icon:'layers',attributes:{class:'button calendar-conflict-badge'}}):null,model?.sync?.enabled&&model.sync.pending?badge(`${formatNumber(model.sync.pending)} modification(s) à synchroniser`,'warning'):model?.sync?.enabled?badge('Espace partagé','info'):badge('Enregistré localement')));
+  if(followSearch&&model?.outsideSearch)notice.append(el('div',{class:'calendar-message info'},icon('search'),el('span',{text:`${formatNumber(model.outsideSearch)} intervention${model.outsideSearch>1?'s':''} hors de la recherche`}),button('Tout afficher',action(async()=>{followSearch=false;await load();}))));
   if(filters.mine&&!model?.personalTechnician){notice.append(el('div',{class:'calendar-message info'},icon('users'),el('span',{text:'Sélectionner une identité pour filtrer les interventions attribuées.'}),button('Choisir l’identité',action(()=>ctx.chooseIdentity?ctx.chooseIdentity({params:{mine:true}}):showResources()))));}
  }
  function paintMetrics(){
@@ -150,22 +155,23 @@ export async function renderInterventionsWorkspace(ctx){
    !compact?el('span',{class:'calendar-event-place',text:item.remote?'À distance':item.location||item.address||'Lieu à préciser'}):null,
    !compact?el('span',{class:'calendar-event-people',text:participants.join(' · ')||'À affecter'}):null,
    el('span',{class:'calendar-event-flags'},item.source==='tour'?icon('route'):null,item.recurring?el('span',{text:'↻',title:'Récurrente','aria-label':'Récurrente'}):null,conflict.length?el('span',{text:'!',title:conflict.map(issue=>issue.message).join('\n'),'aria-label':'Contrainte à vérifier'}):null,item.tickets?.length?el('span',{text:`${item.tickets.length} ticket${item.tickets.length===1?'':'s'}`}):null));
-  node.addEventListener('dragstart',event=>{if(item.readOnly)return;dragKey=item.key;dragTicket=null;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-glpi-calendar',item.key);node.classList.add('is-dragging');});
+  node.addEventListener('dragstart',event=>{if(item.readOnly)return;dragKey=item.key;dragFrom=node.closest('[data-resource-key]')?.dataset.resourceKey??null;dragTicket=null;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-glpi-calendar',item.key);node.classList.add('is-dragging');});
   node.addEventListener('dragend',()=>{dragKey='';node.classList.remove('is-dragging');canvas.querySelectorAll('.is-drop-target').forEach(target=>target.classList.remove('is-drop-target'));});
   if(resize&&!item.readOnly&&!item.allDay){const handle=el('span',{class:'calendar-resize-handle',title:'Étirez pour modifier la durée. Les horaires sont également modifiables dans la fiche.','aria-hidden':'true',onClick:event=>event.stopPropagation()});handle.addEventListener('pointerdown',event=>beginResize(event,item,node));node.append(handle);}
   return node;
  }
- function dropTarget(node,day,minute=540,resource=''){
+ // minute null keeps the hour: a month cell or the row of a person says a day, never an hour.
+ function dropTarget(node,day,minute=null,resource=null){
   node.addEventListener('dragover',event=>{if(!dragKey&&!dragTicket)return;event.preventDefault();event.dataTransfer.dropEffect=dragTicket?'copy':'move';node.classList.add('is-drop-target');});
   node.addEventListener('dragleave',event=>{if(!node.contains(event.relatedTarget))node.classList.remove('is-drop-target');});
-  node.addEventListener('drop',event=>{event.preventDefault();event.stopPropagation();node.classList.remove('is-drop-target');const item=occurrences.find(value=>value.key===dragKey),ticket=dragTicket,targetMinute=typeof minute==='function'?minute(event):minute;dragKey='';dragTicket=null;if(ticket)void action(()=>createEvent({day,minute:targetMinute,participant:resource,tickets:[ticket]}))();else if(item)void action(()=>moveOccurrence(item,atMinute(day,targetMinute),resource))();});
+  node.addEventListener('drop',event=>{event.preventDefault();event.stopPropagation();node.classList.remove('is-drop-target');const item=occurrences.find(value=>value.key===dragKey),ticket=dragTicket,from=dragFrom;dragKey='';dragFrom=null;dragTicket=null;if(ticket)void action(()=>createEvent({day,minute:minute??540,participant:resource||'',tickets:[ticket]}))();else if(item)void action(()=>moveOccurrence(item,atMinute(day,minute??minuteOf(item.displayStart)),{to:resource,from}))();});
  }
  function timeGrid(){
   const days=range().days;const timed=occurrences.filter(item=>!item.allDay);let start=7*60,end=20*60;
   for(const item of timed)for(const day of days){if(!intersectsDay(item,day))continue;const segment=daySegment(item,day);start=Math.min(start,Math.floor(segment.start/60)*60);end=Math.max(end,Math.ceil(segment.end/60)*60);}
   const pixels=1.1,height=(end-start)*pixels;
   const header=el('div',{class:'calendar-time-header',style:{gridTemplateColumns:`52px repeat(${days.length},minmax(112px,1fr))`}},el('span',{class:'calendar-time-corner',text:displayZone().split('/').at(-1)}),...days.map(day=>button('',action(async()=>{date=day;view='day';await periodChanged();}),{attributes:{class:`button calendar-day-title ${day===today(displayZone())?'is-today':''}`}})).map((node,index)=>{replaceChildren(node,el('span',{text:dateLabel(days[index],{weekday:'short'})}),el('strong',{text:dateLabel(days[index],{day:'numeric'})}));return node;}));
-  const allDay=el('div',{class:'calendar-all-day',style:{gridTemplateColumns:`52px repeat(${days.length},minmax(112px,1fr))`}},el('span',{text:'Journée'}),...days.map(day=>{const column=el('div',{},...occurrences.filter(item=>item.allDay&&intersectsDay(item,day)).map(item=>eventCard(item,{compact:true})));dropTarget(column,day,0);return column;}));
+  const allDay=el('div',{class:'calendar-all-day',style:{gridTemplateColumns:`52px repeat(${days.length},minmax(112px,1fr))`}},el('span',{text:'Journée'}),...days.map(day=>{const column=el('div',{},...occurrences.filter(item=>item.allDay&&intersectsDay(item,day)).map(item=>eventCard(item,{compact:true})));dropTarget(column,day);return column;}));
   const axis=el('div',{class:'calendar-time-axis',style:{height:`${height}px`}},...Array.from({length:(end-start)/60+1},(_,index)=>el('span',{style:{top:`${index*60*pixels}px`},text:minuteLabel(start+index*60)})));
   const columns=days.map(day=>{
    const column=el('div',{class:`calendar-day-column ${day===today(displayZone())?'is-today':''}`,style:{height:`${height}px`},dataset:{day}});
@@ -188,13 +194,13 @@ export async function renderInterventionsWorkspace(ctx){
    const booked=occurrences.filter(item=>item.state!=='cancelled'&&(row.key?item.participantKeys?.includes(row.key):!item.participantKeys?.length));
    const duration=booked.reduce((sum,item)=>sum+(Date.parse(item.endUtc)-Date.parse(item.startUtc))/3600000,0);
    body.append(el('div',{class:'calendar-resource-label'},el('span',{class:'calendar-avatar',text:row.label.split(/[\s._-]+/).filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase()}),el('strong',{text:row.label}),el('small',{text:`${hours(duration)} réservées`}),row.resource?.workPeriods?.length?el('small',{text:'Horaires déclarés'}):el('small',{class:'calendar-capacity-unknown',text:'Disponibilité non déclarée'})));
-   for(const day of days){const items=booked.filter(item=>intersectsDay(item,day));const cell=el('div',{class:'calendar-resource-cell',dataset:{resourceKey:row.key,day}},...items.map(item=>eventCard(item,{compact:true})),button('+',action(()=>createEvent({day,participant:row.key})),{attributes:{class:'button calendar-cell-add','aria-label':`Planifier pour ${row.label} le ${dateLabel(day)}`}}));dropTarget(cell,day,event=>{const item=occurrences.find(value=>value.key===dragKey);return item?minuteOf(item.displayStart):540;},row.key);body.append(cell);}
+   for(const day of days){const items=booked.filter(item=>intersectsDay(item,day));const cell=el('div',{class:'calendar-resource-cell',dataset:{resourceKey:row.key,day}},...items.map(item=>eventCard(item,{compact:true})),button('+',action(()=>createEvent({day,participant:row.key})),{attributes:{class:'button calendar-cell-add','aria-label':`Planifier pour ${row.label} le ${dateLabel(day)}`}}));dropTarget(cell,day,null,row.key);body.append(cell);}
   }
   return el('div',{class:'calendar-grid-scroll calendar-resource-scroll',tabIndex:0,'aria-label':'Semaine par technicien'},body);
  }
  function monthGrid(){
   return el('div',{class:'calendar-month'},el('div',{class:'calendar-month-weekdays'},...['Lun.','Mar.','Mer.','Jeu.','Ven.','Sam.','Dim.'].map(text=>el('span',{text}))),el('div',{class:'calendar-month-grid'},...range().days.map(day=>{
-   const items=occurrences.filter(item=>intersectsDay(item,day));const cell=el('section',{class:`calendar-month-day ${day.slice(0,7)!==date.slice(0,7)?'outside-month':''} ${day===today(displayZone())?'is-today':''}`,dataset:{day}},button(dateLabel(day,{day:'numeric'}),action(()=>createEvent({day})),{attributes:{class:'button calendar-month-number','aria-label':`Créer le ${dateLabel(day,{day:'numeric',month:'long'})}`}}),...items.slice(0,3).map(item=>eventCard(item,{compact:true})),items.length>3?button(`+ ${items.length-3} autre(s)`,action(async()=>{date=day;view='day';await periodChanged();}),{attributes:{class:'button calendar-month-more'}}):null);dropTarget(cell,day,540);return cell;
+   const items=occurrences.filter(item=>intersectsDay(item,day));const cell=el('section',{class:`calendar-month-day ${day.slice(0,7)!==date.slice(0,7)?'outside-month':''} ${day===today(displayZone())?'is-today':''}`,dataset:{day}},button(dateLabel(day,{day:'numeric'}),action(()=>createEvent({day})),{attributes:{class:'button calendar-month-number','aria-label':`Créer le ${dateLabel(day,{day:'numeric',month:'long'})}`}}),...items.slice(0,3).map(item=>eventCard(item,{compact:true})),items.length>3?button(`+ ${items.length-3} autre(s)`,action(async()=>{date=day;view='day';await periodChanged();}),{attributes:{class:'button calendar-month-more'}}):null);dropTarget(cell,day);return cell;
   })));
  }
  function agendaGrid(){
@@ -212,15 +218,17 @@ export async function renderInterventionsWorkspace(ctx){
   const finish=e=>{target.removeEventListener('pointermove',move);target.removeEventListener('pointerup',finish);target.removeEventListener('pointercancel',cancel);target.releasePointerCapture?.(event.pointerId);node.style.height=original;node.classList.remove('is-resizing');if(moved&&delta)void action(()=>resizeOccurrence(item,wallAdd(item.endLocal,delta)))();};
   const cancel=()=>{delta=0;moved=false;finish();};target.addEventListener('pointermove',move);target.addEventListener('pointerup',finish);target.addEventListener('pointercancel',cancel);
  }
- async function moveOccurrence(item,newStart,participant=''){
+ async function moveOccurrence(item,newStart,{to=null,from=null}={}){
   if(item.readOnly)return openOccurrence(item);await guardEditor();
   if(item.timeZoneId!==displayZone()){await openOccurrence(item);notify('Modifiez les horaires dans la fiche : cette intervention utilise un autre fuseau horaire.','info');return;}
-  const loaded=await call('calendar.item',{id:item.interventionId});const original=copy(loaded.intervention),next=copy(original);
+  const loaded=await call('calendar.item',{id:item.interventionId});const original=copy(loaded.intervention),next=occurrenceDraft(original,item);
+  if(item.allDay)newStart=localDay(newStart)+'T00:00';
   next.startLocal=newStart;next.endLocal=wallAdd(newStart,wallMinutes(item.endLocal)-wallMinutes(item.startLocal));
-  if(participant){next.participantKeys=item.participantKeys?.length>1?[...new Set([...item.participantKeys,participant])]:[participant];}
-  await quickSave(original,next,item,'Déplacement enregistré');
+  // From one person's row to another's, the visit changes hands. The other participants keep it.
+  if(to!==null&&to!==from)next.participantKeys=[...new Set([...(item.participantKeys||[]).filter(key=>key!==from),...(to?[to]:[])])];
+  await quickSave(original,next,item,`Déplacé au ${dateLabel(newStart,{weekday:'long',day:'numeric',month:'long'})}${item.allDay?'':`, ${localTime(newStart)}`}`);
  }
- async function resizeOccurrence(item,newEnd){await guardEditor();if(item.timeZoneId!==displayZone()){await openOccurrence(item);notify('Modifiez la durée dans la fiche : cette intervention utilise un autre fuseau horaire.','info');return;}const loaded=await call('calendar.item',{id:item.interventionId});const original=copy(loaded.intervention),next=copy(original);next.startLocal=item.startLocal;next.endLocal=newEnd;await quickSave(original,next,item,'Durée modifiée');}
+ async function resizeOccurrence(item,newEnd){await guardEditor();if(item.timeZoneId!==displayZone()){await openOccurrence(item);notify('Modifiez la durée dans la fiche : cette intervention utilise un autre fuseau horaire.','info');return;}const loaded=await call('calendar.item',{id:item.interventionId});const original=copy(loaded.intervention),next=occurrenceDraft(original,item);next.startLocal=item.startLocal;next.endLocal=newEnd;await quickSave(original,next,item,'Durée modifiée');}
  async function quickSave(original,next,item,message){
   const args={intervention:next,expectedRevision:original.revision,scope:original.recurrence?'occurrence':'series',occurrenceKey:item.key,originalStartLocal:item.originalStartLocal};
   const result=await call('calendar.save',args);
@@ -234,8 +242,7 @@ export async function renderInterventionsWorkspace(ctx){
  async function createEvent(options={}){await guardEditor();if(tab==='tours'){await clearChild();tab='planning';updateTabs();paintPlanning();}await showEditor(defaultIntervention(options),{original:null});}
  async function openOccurrence(item){
   await guardEditor();if(item.readOnly||item.source==='tour'){await closePanel(true);openPanel('tour',item.title,el('div',{class:'calendar-panel-body'},toolbar(badge('Étape de tournée','info'),badge(stateLabels[item.state]||item.state)),el('h3',{text:`${dateLabel(item.displayStart)} · ${timeLabel(item)}`}),el('p',{text:item.location||item.address||'Lieu à préciser'}),el('p',{text:(item.participantKeys||[]).map(labelFor).join(' · ')}),el('p',{class:'help',text:'Cette réservation suit les horaires calculés de la tournée. Modifiez son étape pour conserver l’ordre des visites et les déplacements.'}),...(item.warnings||[]).map(text=>el('p',{class:'notice warning',text})),ticketChips(item.tickets||[],false)),[button('Préparer le matériel',action(()=>navigate('interventions',{tab:'preparation',fieldOccurrenceKey:item.key})),{icon:'layers'}),button('Fiches de la tournée',action(()=>navigate('interventions',{tab:'preparation',fieldTourId:item.tourId})),{icon:'log'}),button('Ouvrir la tournée',action(async()=>{await closePanel(true);await switchTab('tours',{tourId:item.tourId,terrainPanel:'planning'});}),{primary:true,icon:'route'})]);return;}
-  const data=await call('calendar.item',{id:item.interventionId});const original=copy(data.intervention),draft=copy(original);
-  if(original.recurrence){for(const key of ['title','kind','startLocal','endLocal','timeZoneId','allDay','participantKeys','tickets','siteId','location','address','remote','state','notes','contact','equipment','requiredSkills','travelBeforeMinutes','travelAfterMinutes','reminderMinutes'])if(item[key]!==undefined)draft[key]=copy(item[key]);}
+  const data=await call('calendar.item',{id:item.interventionId});const original=copy(data.intervention),draft=occurrenceDraft(original,item);
   await showEditor(draft,{original,occurrence:item,scope:original.recurrence?'occurrence':'series'});
  }
  async function openLinkedTicket(ticket){const found=await call('calendar.tickets',{ticketKey:ticket.key,limit:1}),row=found.tickets?.[0];if(row?.rowIndex>=0)return navigate('records',{rowIndex:row.rowIndex,revision:found.sourceRevision});if(row)return navigate('records',{ticketKey:ticket.key});notify(`Le ticket ${ticket.id} est absent du relevé courant et n’a pas de fiche conservée. Sa référence reste liée à l’intervention.`,'info');}
