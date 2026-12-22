@@ -13,6 +13,7 @@ const CAUSES = {
   'sans-solution': ['Ticket muet', 'Le bon ticket est revenu, mais il ne dit pas comment il a été réglé.'],
   discutable: ['Note à vérifier', 'Le remède montré n’est pas celui du ticket. Il est peut-être bon : vous seul pouvez le dire.']
 };
+const UNJUDGED = { nul: 'Un ticket qui devait rester caché est passé : cette note ne prouverait rien.', 'non-joue': 'Le premier message n’a ramené aucun cas : la suite ne se juge pas.' };
 const KINDS = { examen: 'Ticket résolu', contre: 'Sans aucun cas connu', scenario: 'Message inventé' };
 const SCENARIOS = { S01: 'Suite d’une conversation', S02: '« Ça ne marche pas »', S03: 'Alerte de sécurité', S04: 'Vu par un demandeur', S05: 'Demande pour GLPI', S06: 'Message mal écrit', S07: 'Message très court' };
 const PLACES = { premier: 'bon remède en premier', trois: 'bon remède en deuxième ou troisième', cinq: 'bon remède en quatrième ou cinquième', absent: 'bon remède absent', 'aucun-cas': 'l’assistant dit qu’il ne connaît aucun cas' };
@@ -78,8 +79,18 @@ export function renderEpreuve(ctx) {
   }
 
   // ── What happened ────────────────────────────────────────────────────────
+  const again = () => [starter(true),
+    el('div', { class: 'trial-actions' }, button('Effacer les épreuves de ce poste…', async () => {
+      if (await confirm('Effacer les épreuves ?', 'Les questions, les réponses et les notes des deux dernières épreuves seront effacées de ce poste. Vos tickets et la mémoire du service ne changent pas.', 'Effacer')) await act('trial.erase')();
+    }, { danger: true }))];
   async function report() {
-    const found = await call('trial.report');
+    let found;
+    try { found = await call('trial.report'); }
+    catch (error) {
+      // A report that cannot be shown must not keep the person from starting again.
+      if (!signal.aborted && view.state === 'over') { replaceChildren(result, again()); showError(result, error); }
+      return;
+    }
     if (signal.aborted || view.state !== 'over') return;
     const text = el('pre', { class: 'trial-json', tabIndex: 0, 'aria-label': 'Rapport complet', text: found.text }), told = el('p', { class: 'help', role: 'status' });
     const leave = (op, done) => async () => { const answer = await call(op); if (!answer.cancelled) told.textContent = done; };
@@ -87,10 +98,7 @@ export function renderEpreuve(ctx) {
       found.against.length ? el('div', { class: 'trial-against' }, el('h3', { text: 'Depuis la dernière fois' }), el('ul', { class: 'trial-lines' }, found.against.map(line => el('li', { text: line })))) : null),
       card('Rapport à transmettre', el('p', { text: 'Il ne contient que des nombres et des mots choisis d’avance : aucun texte, aucun nom, aucun numéro de ticket. Le voici en entier.' }), text,
         el('div', { class: 'trial-actions' }, button('Copier le rapport', leave('trial.copy', 'Le rapport est copié.'), { primary: true }), button('Enregistrer…', leave('trial.save', 'Le rapport est enregistré.'), { icon: 'download' })), told),
-      starter(true),
-      el('div', { class: 'trial-actions' }, button('Effacer les épreuves de ce poste…', async () => {
-        if (await confirm('Effacer les épreuves ?', 'Les questions, les réponses et les notes des deux dernières épreuves seront effacées de ce poste. Vos tickets et la mémoire du service ne changent pas.', 'Effacer')) await act('trial.erase')();
-      }, { danger: true })));
+      again());
   }
 
   // ── Question by question ─────────────────────────────────────────────────
@@ -98,7 +106,7 @@ export function renderEpreuve(ctx) {
     const known = rows.get(item.id);
     const [verdict, tone] = VERDICTS[item.verdict] || [item.verdict, ''], cause = CAUSES[item.cause];
     const heading = [badge(verdict, tone), el('span', { class: 'trial-name', text: SCENARIOS[item.id] || `${KINDS[item.kind]} · ${item.id}` }),
-      el('span', { class: 'trial-why', text: [cause?.[0], item.corrected ? 'note corrigée par vous' : ''].filter(Boolean).join(' · ') })];
+      el('span', { class: 'trial-why', text: item.corrected ? 'note corrigée par vous' : cause?.[0] || '' })];
     if (known) { replaceChildren(known.summary, heading); return known.node; }
     const body = el('div', { class: 'trial-detail' }), summary = el('summary', {}, heading);
     const node = el('details', { class: 'trial-item', ontoggle: () => { if (node.open && !body.childNodes.length) void detail(item.id, body); } }, summary, body);
@@ -135,7 +143,7 @@ export function renderEpreuve(ctx) {
     };
     const grade = (label, verdict) => button(label, () => mark(verdict), { attributes: { 'aria-pressed': String(item.verdict === verdict) } });
     return el('div', {}, ...turns.flat(), expected,
-      part('Verdict', el('p', { text: [CAUSES[item.cause]?.[1], PLACES[item.place] ? `Place : ${PLACES[item.place]}.` : ''].filter(Boolean).join(' ') || 'Rien à signaler.' }),
+      part('Verdict', el('p', { text: [item.corrected ? `Note donnée par vous. Note calculée : ${VERDICTS[item.computed]?.[0].toLowerCase()}.` : UNJUDGED[item.verdict] || CAUSES[item.cause]?.[1], PLACES[item.place] ? `Place : ${PLACES[item.place]}.` : ''].filter(Boolean).join(' ') || 'Rien à signaler.' }),
         el('div', { class: 'trial-grade', role: 'group', 'aria-label': 'Votre note' }, el('span', { class: 'help', text: 'Votre avis compte plus que le calcul :' }),
           grade('Bonne réponse', 'reussi'), grade('En partie', 'partiel'), grade('Mauvaise réponse', 'echec'),
           item.corrected ? button('Revenir à la note calculée', () => mark('')) : null)));
@@ -150,7 +158,7 @@ export function renderEpreuve(ctx) {
     else if (!same) {
       replaceChildren(status, view.state === 'none' ? starter(false) : view.state === 'over' ? null : progress());
       replaceChildren(result);
-      if (view.state === 'over') report().catch(error => { if (!signal.aborted) showError(result, error); });
+      if (view.state === 'over') void report();
       // The button that was used is gone: the keyboard goes on from what replaced it.
       if (chosen) { const heading = root.querySelector('.trial-status h2') || root.querySelector('h1'); heading.tabIndex = -1; heading.focus(); }
     }

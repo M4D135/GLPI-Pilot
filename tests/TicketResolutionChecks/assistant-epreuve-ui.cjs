@@ -45,6 +45,7 @@ module.exports = async function checkTrial(browser) {
       if (op === 'trial.finish') return H.view = { ...H.view, state: 'over' };
       if (op === 'trial.erase') return H.view = { ...H.view, state: 'none', started: null, done: 0, total: 0, items: [] };
       if (op === 'trial.state') { if (H.fail) throw new Error('Déverrouillez le poste.'); return H.view; }
+      if (op === 'trial.report' && H.unreadable) throw new Error('Le rapport n’est pas montré.');
       if (op === 'trial.report') return { text: report, lines: Array.from({ length: 10 }, (_, index) => `Phrase ${index + 1} du résumé.`), against: ['Face à l’épreuve précédente : 5 questions communes.'], over: true };
       if (op === 'trial.item') return item(args.id);
       if (op === 'trial.grade') { H.view.items = H.view.items.map(entry => entry.id === args.id ? { ...entry, verdict: args.verdict || 'a-relire', cause: args.verdict === 'reussi' ? 'aucune' : 'discutable', corrected: !!args.verdict } : entry); return item(args.id); }
@@ -124,6 +125,7 @@ module.exports = async function checkTrial(browser) {
   await rows.nth(2).getByRole('button', { name: 'Bonne réponse' }).click();
   await rows.nth(2).getByText('note corrigée par vous').waitFor();
   assert.equal(await rows.nth(2).locator('.badge').textContent(), 'Réussi');
+  await rows.nth(2).getByText('Note donnée par vous. Note calculée : à relire.').waitFor();
   assert.equal(await rows.nth(2).getByRole('button', { name: 'Bonne réponse' }).getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(count => H.ops.filter(entry => entry.op === 'trial.report').length > count, reports);
   await rows.nth(2).getByRole('button', { name: 'Revenir à la note calculée' }).click();
@@ -142,6 +144,16 @@ module.exports = async function checkTrial(browser) {
   await rows.nth(4).locator('summary').focus();
   await page.keyboard.press('Enter');
   await rows.nth(4).getByText('Le bon cas n’est pas revenu de la recherche.').waitFor();
+
+  // A report that cannot be shown says so, and leaves the way open for another trial.
+  await page.evaluate(async () => { H.unreadable = true; await H.mount(); });
+  await page.getByRole('alert').getByText('Le rapport n’est pas montré.').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Lancer l’épreuve' }).isEnabled(), true);
+  assert.equal(await page.getByRole('button', { name: 'Copier le rapport' }).count(), 0);
+
+  // Nothing to judge is not « rien à signaler ».
+  await rows.nth(5).locator('summary').click();
+  await rows.nth(5).getByText('la suite ne se juge pas').waitFor();
 
   // Erasing asks first. Leaving the page stops listening.
   await press('Effacer les épreuves de ce poste…');
