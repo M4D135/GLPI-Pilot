@@ -272,12 +272,13 @@ Add("Queued operations keep their argument document alive until execution", asyn
     using (var document = JsonDocument.Parse("{\"value\":\"retained\"}")) second = f.App.ExecuteAsync("test.echo", document.RootElement);
     release.TrySetResult(); await first; Check((string?)await second == "retained");
 });
-Add("A periodic tick never queues behind foreground work", async f =>
+Add("A periodic tick never queues behind foreground work, only the reminders pass", async f =>
 {
-    var started = Signal(); var release = Signal();
+    var started = Signal(); var release = Signal(); var ticks = 0;
     f.App.RegisterSessionFixture("test.wait", async (_, _) => { started.TrySetResult(); await release.Task; return null; });
+    f.App.RegisterSessionFixture("automation.tick", (_, _) => { ticks++; return Task.FromResult<object?>(null); });
     var first = f.Call("test.wait"); await started.Task; await f.App.TickAsync().WaitAsync(TimeSpan.FromSeconds(1)); release.TrySetResult(); await first;
-    Check(!f.Events.Any(e => e.Name == "workplace.reminders.due"));
+    Check(ticks == 0 && f.Events.Any(e => e.Name == "workplace.reminders.due"));
 });
 Add("A due scheduled collection is cancellable by the same immediate control operation", async f =>
 {

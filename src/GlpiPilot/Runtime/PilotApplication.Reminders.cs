@@ -135,14 +135,22 @@ public sealed partial class PilotApplication
                 !schedule ? "Aucune collecte programmée." : AutomaticRestorationPending() ? AutomaticRestorationMessage
                     : IsFileSource ? "Suspendues : un fichier est affiché. Elles reprennent après une collecte GLPI."
                     : !ScheduledSourceReady ? "Suspendues : le relevé conservé vient d’une autre recherche. Elles reprennent après une collecte lancée à la main."
-                    : _networkAvailable() ? "Elles partent aux heures choisies." : "En attente du réseau. Elles reprennent seules.")
+                    : _networkAvailable() ? "Elles partent aux heures choisies." : "En attente du réseau. Elles reprennent seules."),
+            Service("Sauvegardes", StartupBackupService.PreviousVersion(AppPaths.DataRoot) == AppPaths.ApplicationVersion ? "active" : "attention",
+                StartupBackupService.PreviousVersion(AppPaths.DataRoot) == AppPaths.ApplicationVersion ? "Vos interventions, notes et réglages sont copiés avant chaque nouvelle version."
+                    : "La copie faite avant cette version est incomplète. Lancez-la depuis Bibliothèque, Réglages.")
         ];
     }
     // A kept record of the configured search is only an older reading of it: the schedule chosen by the person refreshes it.
     private bool ScheduledSourceReady => !IsFileSource && (!IsCachedSource || CachedSourceIsConfigured());
     private bool CachedSourceIsConfigured()
     {
-        try { return Result is { SourceUrl.Length: > 0 } source && SnapshotStore.SourceKey(source.SourceUrl) == SnapshotStore.SourceKey(Settings.PortalUrl); }
-        catch (Exception error) when (error is InvalidOperationException or UriFormatException) { return false; }
+        // The kept address has lost its query on purpose. The key written with the record still tells which search it answers.
+        if (_cachedDocument is not { Metadata.SourceKey: { Length: > 0 } key, Data.Provenance: { } provenance }) return false;
+        try
+        {
+            return key == SnapshotStore.SourceKey(new ExtractionResult { Provenance = new() { SearchVerified = true, RequestedUrl = Settings.PortalUrl, ScopeFingerprint = provenance.ScopeFingerprint } });
+        }
+        catch (Exception error) when (error is InvalidOperationException or UriFormatException or ArgumentException) { return false; }
     }
 }

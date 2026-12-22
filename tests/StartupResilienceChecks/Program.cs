@@ -52,14 +52,30 @@ try
     Reject("Oversized local preference cannot trigger unbounded backup", () => StartupBackupService.Prepare(root, "2.1.0"));
     File.WriteAllText(Path.Combine(root, "settings.json"), "small");
     for (var index = 0; index < StartupBackupService.MaximumBackups; index++) File.WriteAllText(Path.Combine(root, "Backups", "before-synthetic-" + index + ".zip"), "synthetic");
-    Reject("Backup budget stops without deleting earlier snapshots", () => StartupBackupService.Prepare(root, "2.1.0"));
-    Check("Budget overflow preserved earlier backup", File.Exists(backup.Path));
+    var rotated = StartupBackupService.Prepare(root, "2.1.0"); var kept = StartupBackupService.List(root);
+    Check("The thirteenth copy replaces the oldest instead of stopping", File.Exists(rotated.Path) && !File.Exists(backup.Path) && kept.Count == StartupBackupService.MaximumBackups);
+    Check("The new copy is readable, an unreadable one stays listed", kept.Any(copy => copy.Name == Path.GetFileName(rotated.Path) && copy.Readable) && kept.Any(copy => !copy.Readable));
     var extendedRoot = Path.Combine(root, "extended"); Directory.CreateDirectory(extendedRoot);
     foreach (var name in new[] { "scheduled-tours.json", "table-layouts.json", "selection-basket.json", "site-populations.json", "language-assistant.local.json", "ticket-action-adapters.json", "update-policy.json" })
         File.WriteAllText(Path.Combine(extendedRoot, name), "{\"synthetic\":true}");
     var extended = StartupBackupService.Prepare(extendedRoot, "2.1.0");
     using (var archive = ZipFile.OpenRead(extended.Path))
         Check("New workspace preferences remain recoverable before migration", extended.Files == 7 && archive.Entries.Count == 8 && archive.GetEntry("update-policy.json") != null && archive.GetEntry("language-assistant.local.json") != null);
+    var restoreRoot = Path.Combine(root, "restore"); Directory.CreateDirectory(restoreRoot); string At(string name) => Path.Combine(restoreRoot, name);
+    File.WriteAllText(At("settings.json"), "first"); File.WriteAllText(At("workplace.json"), "notes"); var work = Encoding.UTF8.GetBytes("{\"id\":1}\n");
+    var first = StartupBackupService.Prepare(restoreRoot, "3.0.0", [(StartupBackupService.WorkspaceEntry, work)]); var firstName = Path.GetFileName(first.Path);
+    Check("The interventions are part of the copy and read back exactly", StartupBackupService.List(restoreRoot).Single().HasWorkspace && StartupBackupService.Read(restoreRoot, firstName)[StartupBackupService.WorkspaceEntry].SequenceEqual(work));
+    File.WriteAllText(At("settings.json"), "second"); File.Delete(At("workplace.json")); StartupBackupService.RequestRestore(restoreRoot, firstName);
+    Check("Nothing changes before the next opening", File.ReadAllText(At("settings.json")) == "second" && StartupBackupService.RequestedRestore(restoreRoot) == firstName);
+    Check("The next opening gives the settings and notes back", StartupBackupService.ApplyRequest(restoreRoot, "3.1.0").Length > 0 && File.ReadAllText(At("settings.json")) == "first" && File.ReadAllText(At("workplace.json")) == "notes" && !File.Exists(At(StartupBackupService.WorkspaceEntry)));
+    Check("The state before the restoration was saved too", StartupBackupService.List(restoreRoot).Any(copy => Encoding.UTF8.GetString(StartupBackupService.Read(restoreRoot, copy.Name)["settings.json"]) == "second"));
+    Check("A restoration is done once", StartupBackupService.ApplyRequest(restoreRoot, "3.1.0") == "");
+    Reject("A path is not a copy", () => StartupBackupService.Read(restoreRoot, "../settings.json"));
+    using (var damaged = ZipFile.Open(first.Path, ZipArchiveMode.Update))
+    { damaged.GetEntry("settings.json")!.Delete(); using var output = damaged.CreateEntry("settings.json").Open(); output.Write("wrong"u8); }
+    File.WriteAllText(At("restore-request.txt"), firstName); File.WriteAllText(At("settings.json"), "present");
+    Reject("A damaged copy is refused before anything is replaced", () => StartupBackupService.ApplyRequest(restoreRoot, "3.1.0"));
+    Check("The refused restoration changed nothing and does not come back", File.ReadAllText(At("settings.json")) == "present" && StartupBackupService.RequestedRestore(restoreRoot) == "");
     using (var alerts = File.Create(Path.Combine(extendedRoot, "alerts.json"))) alerts.SetLength(17 * 1024 * 1024);
     var larger = StartupBackupService.Prepare(extendedRoot, "2.1.0");
     using (var archive = ZipFile.OpenRead(larger.Path))

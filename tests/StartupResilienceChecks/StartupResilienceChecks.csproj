@@ -2,6 +2,7 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/GlpiPilot/Core/StartupBackupService.cs" Link="StartupBackupService.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/StartupBackupService.Restore.cs" Link="StartupBackupService.Restore.cs" />
     <Compile Include="../../src/GlpiPilot/Core/StartupDiagnostics.cs" Link="StartupDiagnostics.cs" />
     <Compile Include="../../src/GlpiPilot/Core/AppPaths.cs" Link="AppPaths.cs" />
     <Compile Include="../../src/GlpiPilot/Core/BrowserChannels.cs" Link="BrowserChannels.cs" />

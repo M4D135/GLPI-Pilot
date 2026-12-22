@@ -68,6 +68,7 @@ public sealed partial class PilotApplication
         Register("library.loadRecords", LoadLibraryRecordsAsync);
         RegisterSharedWorkspaceOperations();
         RegisterAdministrationOperations();
+        RegisterBackupOperations();
     }
 
     private async Task<object?> LibraryStateAsync(CancellationToken ct)

@@ -59,6 +59,7 @@ namespace GlpiPilot.Runtime
     {
         public void CalendarLoadFixture(ExtractionResult data) => SetResult(data);
         public TeamWorkspaceStore CalendarStoreFixture => TeamWorkspace;
+        public void MoveLibraryFixture(string folder) { var next = LibrarySettings.Copy(); next.LocalFolder = folder; _libraryPreferences = next; _ticketLibrary = null; _teamWorkspace = null; }
         public void CalendarCachedFixture() => HistoricalDocument = _cachedDocument = new() { Data = Result! };
         public void ReplaceHandlerFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => _handlers[name] = handler;
     }

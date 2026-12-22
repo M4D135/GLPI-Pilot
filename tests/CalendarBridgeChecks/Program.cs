@@ -226,7 +226,7 @@ Add("A kept record shown at opening does not silence the reminders of the day", 
     await f.Save(Soon(f, DateTime.UtcNow.AddMinutes(5))); await f.Call("calendar.identity", new { key = "agent-me" });
     await f.App.TickAsync(); Check(f.Host.Titles.SequenceEqual(new[] { "Intervention à préparer" }));
     var services = (await f.Call("automation.get")).GetProperty("services").EnumerateArray().ToArray();
-    Check(services.Length == 3 && services[0].GetProperty("state").GetString() == "active" && services[2].GetProperty("state").GetString() == "off");
+    Check(services.Length == 4 && services[0].GetProperty("state").GetString() == "active" && services[2].GetProperty("state").GetString() == "off");
 });
 Add("A reminder whose appointment ended unseen is said once, even after a restart", async f =>
 {
@@ -265,6 +265,7 @@ Add("A ticket booked outside the displayed period is not offered again", async f
     Check(free.GetProperty("total").GetInt32() == 1 && free.GetProperty("rows")[0].GetProperty("id").GetString() == "43");
     Check((await f.Call("calendar.get", week)).GetProperty("backlogTotal").GetInt32() == 1);
 });
+foreach (var (name, run) in BackupChecks.All()) Add(name, run);
 Add("Saved tour visits remain visible without an extract at their actual start and finish", async f =>
 {
     var tour = SavedTour(f, 2); new ScheduledTourStore().With(tour).Save(Path.Combine(f.Root, "scheduled-tours.json"));
