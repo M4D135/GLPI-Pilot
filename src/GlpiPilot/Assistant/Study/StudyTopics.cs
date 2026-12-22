@@ -19,7 +19,7 @@ internal sealed class StudyTopics(StudyStore store)
     internal const int Waiting = 20;
     private const double Same = .5, Everywhere = .25;
     private readonly record struct Pair(string One, string Other);
-    private (string Site, int Count, DateTimeOffset At, List<StudyProposal> Proposals)? _frequent;
+    private (string Site, string Stamp, List<StudyProposal> Proposals)? _frequent;
 
     /// <summary>The next subject. Null when nothing is worth studying, or when too many cards wait to be read.</summary>
     internal async Task<StudyProposal?> NextAsync(string installation, CancellationToken ct)
@@ -60,9 +60,11 @@ internal sealed class StudyTopics(StudyStore store)
     /// <summary>Two words that come back together in the titles name a trouble better than one. A word met in a quarter of the titles names nothing.</summary>
     private async Task<List<StudyProposal>> FrequentAsync(string installation, CancellationToken ct)
     {
+        // Every title is read: once for each state of the library.
+        var stamp = await store.StampAsync(installation, ct).ConfigureAwait(false);
+        if (_frequent is { } known && known.Site == installation && known.Stamp == stamp) return known.Proposals;
         var tickets = await store.Library.RelaisBenchHistoryAsync(installation, ct).ConfigureAwait(false);
         var newest = tickets.Max(ticket => ticket.Date) ?? DateTimeOffset.MinValue;
-        if (_frequent is { } known && known.Site == installation && known.Count == tickets.Count && known.At == newest) return known.Proposals;
         var titles = tickets.Select(ticket => (Title: RelaisBench.HistoryTitle(ticket.Title), ticket.Date)).Where(ticket => ticket.Title.Length > 0 && RelaisBench.Mask(ticket.Title) == ticket.Title)
             .Select(ticket => (ticket.Title, ticket.Date, Words: Words(ticket.Title))).ToList();
         var tellers = titles.SelectMany(ticket => ticket.Words.Select(word => word.Root).Distinct()).CountBy(root => root).ToDictionary();
@@ -84,7 +86,7 @@ internal sealed class StudyTopics(StudyStore store)
         var proposals = pairs.Values.Where(pair => pair.Times >= Least).OrderByDescending(pair => pair.Times + 2 * pair.Lately).ThenBy(pair => pair.Label, StringComparer.Ordinal).Take(200)
             .Select(pair => new StudyProposal(char.ToUpper(pair.Label[0], CultureInfo.InvariantCulture) + pair.Label[1..], pair.Times.ToString(CultureInfo.InvariantCulture) + " tickets résolus parlent de ce sujet"
                 + (pair.Lately > 0 ? ", dont " + pair.Lately.ToString(CultureInfo.InvariantCulture) + " sur les trois derniers mois." : "."), StudyTopic.Library)).ToList();
-        _frequent = (installation, tickets.Count, newest, proposals);
+        _frequent = (installation, stamp, proposals);
         return proposals;
     }
 

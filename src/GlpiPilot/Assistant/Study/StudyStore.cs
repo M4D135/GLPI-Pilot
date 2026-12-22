@@ -70,6 +70,10 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         return rows;
     }
 
+    /// <summary>What changes each time a solved ticket of this installation does.</summary>
+    internal Task<string> StampAsync(string installation, CancellationToken ct) => Run((c, tx) =>
+        All(c, tx, row => row.GetString(0), "SELECT stamp FROM relais_learning_generation WHERE installation=$site", ("$site", installation)).FirstOrDefault() ?? "", ct);
+
     // ── The subjects ─────────────────────────────────────────────────────────
 
     private const string TopicColumns = "SELECT id,installation,subject,reason,origin,stage,outcome,refused,at FROM study_topics ";
@@ -102,8 +106,12 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
 
     // ── What each ticket gives ───────────────────────────────────────────────
 
+    // The tickets may have been erased while a step was reading them: nothing of them is written back.
+    private static bool Erased(SqliteConnection c, SqliteTransaction tx, StudyTopic topic) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_topics WHERE id=$id", ("$id", topic.Id)) == 0;
+
     internal Task GatheredAsync(StudyTopic topic, IReadOnlyList<SolvedCase> tickets, CancellationToken ct) => Run((c, tx) =>
     {
+        if (Erased(c, tx, topic)) return 0;
         var before = All(c, tx, row => (Key: row.GetString(0), Hash: row.GetString(1), Note: row.GetString(2)), "SELECT ticket_key,content_hash,note FROM study_notes WHERE topic_id=$id AND note IS NOT NULL", ("$id", topic.Id));
         TicketLibraryStore.Execute(c, tx, "DELETE FROM study_notes WHERE topic_id=$id", ("$id", topic.Id));
         foreach (var (ticket, place) in tickets.Select((ticket, place) => (ticket, place)))
@@ -124,6 +132,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     /// <summary>Keeps the card with the exact state of every ticket it read, and the questions of its examination. A card not yet read by a person is replaced.</summary>
     internal Task ProposeAsync(StudyTopic topic, StudyCard card, IReadOnlyList<(string Key, string Hash)> sources, IReadOnlyList<string> questions, CancellationToken ct) => Run((c, tx) =>
     {
+        if (Erased(c, tx, topic)) return 0;
         var id = Guid.NewGuid().ToString("N");
         TicketLibraryStore.Execute(c, tx, "DELETE FROM study_sources WHERE card_id IN (SELECT id FROM study_cards WHERE topic_id=$topic AND status='proposed'); DELETE FROM study_cards WHERE topic_id=$topic AND status='proposed'", ("$topic", topic.Id));
         TicketLibraryStore.Execute(c, tx, "INSERT INTO study_cards(id,topic_id,installation,content,status,at) VALUES($id,$topic,$site,$content,'proposed',$at)",

@@ -297,6 +297,7 @@ Add("Busy events finish one operation before announcing the next", async f =>
 });
 
 tests.AddRange(AssistantDoorChecks.Create());
+tests.AddRange(StudyOperationChecks.Create());
 tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisResponseTargetChecks.Create());
 tests.AddRange(RelaisResponseComposedChecks.Create());
