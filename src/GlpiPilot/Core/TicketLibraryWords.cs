@@ -22,6 +22,7 @@ public sealed partial class TicketLibraryStore
           row_id INTEGER PRIMARY KEY,ticket_key TEXT NOT NULL UNIQUE,installation TEXT NOT NULL,status_code INTEGER NOT NULL,content_hash TEXT NOT NULL);
         CREATE VIRTUAL TABLE IF NOT EXISTS relais_words USING fts5(title,problem,solution,other,
           content='',contentless_delete=1,tokenize='unicode61 remove_diacritics 2');
+        CREATE VIRTUAL TABLE IF NOT EXISTS relais_words_vocabulary USING fts5vocab(relais_words,row);
         CREATE TRIGGER IF NOT EXISTS relais_words_ticket_ad AFTER DELETE ON relais_words_ticket BEGIN
           DELETE FROM relais_words WHERE rowid=old.row_id; END;
         CREATE TRIGGER IF NOT EXISTS relais_words_input_au
@@ -91,7 +92,13 @@ public sealed partial class TicketLibraryStore
         {
             ct.ThrowIfCancellationRequested();
             if (watch.Elapsed > WordsBatch) break;
-            try { if (Read(c, tx, key) is { } document) WriteWords(c, tx, document); }
+            try
+            {
+                if (Read(c, tx, key) is { } document)
+                    // A follow-up that settled its ticket was not recognised by earlier versions: its fragments say so from now on.
+                    if (TicketLibraryHistory.Read(document).Any) RebuildKnowledgeChunks(c, tx, document, ct);
+                    else WriteWords(c, tx, document);
+            }
             // The assistant could not open this ticket either.
             catch (Exception error) when (error is JsonException or InvalidDataException) { }
             Execute(c, tx, "DELETE FROM relais_words_dirty WHERE ticket_key=$key", ("$key", key));
@@ -108,5 +115,53 @@ public sealed partial class TicketLibraryStore
         WHERE relais_words MATCH $query AND w.installation=$installation
           AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=w.ticket_key)
         """;
+    // A word that a few tickets hold is a word of this library. Another one is a mistake only when its correction is far more usual.
+    private const int KnownWord = 3, MoreUsual = 20, Misspelled = 8;
+
+    /// <summary>The words of a question, followed by what its misspelled ones probably mean: one letter missing, added, changed or
+    /// exchanged with the next. The word as typed is still searched, for the name that no other ticket holds.</summary>
+    internal Task<string> RelaisSpelledAsync(string text, CancellationToken ct) => Run(c =>
+    {
+        if (!WordsReady(c)) return text;
+        using var held = Command(c, null, "SELECT doc FROM relais_words_vocabulary WHERE term>=$from AND term<$to", ("$from", ""), ("$to", ""));
+        using var one = Command(c, null, "SELECT doc FROM relais_words_vocabulary WHERE term=$term", ("$term", ""));
+        var (meant, unknown) = (new List<string>(), 0);
+        foreach (var (word, stem) in TicketLibraryResolutionService.RelaisSpellable(text))
+        {
+            ct.ThrowIfCancellationRequested();
+            held.Parameters["$from"].Value = stem; held.Parameters["$to"].Value = stem + "\uffff";
+            long tickets = 0;
+            using (var reader = held.ExecuteReader()) while (tickets < KnownWord && reader.Read()) tickets += reader.GetInt64(0);
+            if (tickets >= KnownWord) continue;
+            if (++unknown > Misspelled) break;
+            var (best, most) = ("", Math.Max(1, MoreUsual * tickets) - 1);
+            foreach (var near in Neighbours(word))
+            {
+                one.Parameters["$term"].Value = near;
+                if (one.ExecuteScalar() is long usual && usual > most) (best, most) = (near, usual);
+            }
+            if (best.Length > 0) meant.Add(best);
+        }
+        // The separator keeps two neighbours from being read as one word cut in two.
+        return meant.Count == 0 ? text : text + " ; " + string.Join(" ; ", meant);
+    }, ct);
+
+    private static IEnumerable<string> Neighbours(string word)
+    {
+        var near = new SortedSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i <= word.Length; i++)
+        {
+            for (var letter = 'a'; letter <= 'z'; letter++)
+            {
+                near.Add(word[..i] + letter + word[i..]);
+                if (i < word.Length) near.Add(word[..i] + letter + word[(i + 1)..]);
+            }
+            if (i < word.Length) near.Add(word[..i] + word[(i + 1)..]);
+            if (i + 1 < word.Length) near.Add(word[..i] + word[i + 1] + word[i] + word[(i + 2)..]);
+        }
+        near.Remove(word);
+        return near;
+    }
+
     private const string WordsOrder = " ORDER BY bm25(relais_words,3,1.5,1,.5),w.ticket_key LIMIT $limit";
 }

@@ -30,6 +30,12 @@ internal static class RelaisWordsChecks
         await SaveAsync(store, "13", "Accès refusé", "La personne ne peut plus entrer.", "Le droit a été rendu.", ["Le code du coffre est tournesol."], privately: true);
         Require((await Found("tournesol")).Count == 0 && (await Found("accès refusé")).SequenceEqual([Key("13")]), "Un suivi privé fait remonter son ticket.");
 
+        // A typing mistake is understood, and the name typed that way elsewhere is still found.
+        async Task<bool> Finds(string words, string id) => (await Found(await store.RelaisSpelledAsync(words, default))).Contains(Key(id));
+        Require(await Finds("comande de fornitures", "12") && await Finds("lectuer de bagde", "11") && await store.RelaisSpelledAsync("lecteur de badge", default) == "lecteur de badge",
+            "Une faute de frappe cache le ticket, ou un mot juste est corrigé.");
+        Require(await store.RelaisSpelledAsync("tournesl", default) == "tournesl", "Une correction révèle un mot privé.");
+
         // Reopened: gone at once. Solved again: back with its new words.
         await SaveAsync(store, "11", "Lecteur de badge muet", "Le lecteur de badge du hall ne répond plus.", "", status: 2, day: 2);
         Require(!(await Found("lecteur de badge")).Contains(Key("11")), "Un ticket rouvert reste proposé comme résolu.");
@@ -68,7 +74,8 @@ internal static class RelaisWordsChecks
         return await command.ExecuteScalarAsync() is long value ? value : 0;
     }
 
-    private static Task SaveAsync(TicketLibraryStore store, string id, string title, string problem, string solution, string[]? followUps = null, int status = 5, int day = 1, bool privately = false)
+    internal static Task SaveAsync(TicketLibraryStore store, string id, string title, string problem, string solution, string[]? followUps = null, int status = 5, int day = 1, bool privately = false,
+        string solved = "", string column = "")
     {
         var at = new DateTimeOffset(2026, 3, day, 9, 0, 0, TimeSpan.Zero);
         var seed = new TicketLibrarySeed
@@ -76,9 +83,10 @@ internal static class RelaisWordsChecks
             Ticket = new(id, Site + "/front/ticket.form.php?id=" + id), Title = title, StatusCode = status, Status = status == 5 ? "Résolu" : "En cours", Category = "Essai",
             LastModifiedRaw = at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), LastModifiedAt = at, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = at.AddHours(1)
         };
+        if (column.Length > 0) seed.Fields["Date de résolution"] = column;
         var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur d’essai", problem, "", "" } };
         rows.AddRange((followUps ?? []).Select(text => new[] { "Suivi", "", "Technicien d’essai", text, "", privately ? "Privée" : "" }));
-        if (solution.Length > 0) rows.Add(["Solution", "", "Technicien d’essai", solution, "", ""]);
+        if (solution.Length > 0) rows.Add(["Solution", solved, "Technicien d’essai", solution, "", ""]);
         return store.SaveDetailAsync(seed, new TicketDetailResult
         {
             Ticket = seed.Ticket, Title = title, ReadAt = at.AddHours(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],

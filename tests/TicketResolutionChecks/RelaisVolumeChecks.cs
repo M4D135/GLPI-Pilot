@@ -42,6 +42,9 @@ internal static class RelaisVolumeChecks
                     var literal = watch.Elapsed;
                     if (ready && words[0] != Key(place)) throw new InvalidOperationException("Le mot rare ne place pas son ticket en tête.");
                     if (place != tickets) continue;
+                    watch.Restart();
+                    await store.RelaisSpelledAsync("les nouveaux postes ne trouvent plus limprimante ni le partge comun depuis lundy matin", default);
+                    if (ready) Print("fautes de frappe · " + how, watch.Elapsed);
                     Print("sens · " + how, meaning); Print("problème · " + how, problem); Print("mots · " + how, literal);
                     if (ready && turn == "suivante" && (meaning + problem + literal).TotalSeconds > MaximumSeconds) throw new InvalidOperationException("La recherche dépasse " + MaximumSeconds + " s sur une grande bibliothèque.");
                 }

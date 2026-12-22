@@ -76,7 +76,7 @@ public sealed partial class TicketLibraryStore
     {
         var ready = WordsReady(c);
         using var command = Command(c, null, $"""
-            SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN {(ready ? "relais_words_ticket" : "ticket_library_tickets")} t ON t.ticket_key=v.source
+            SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v {(ready ? "NOT INDEXED CROSS JOIN relais_words_ticket" : "JOIN ticket_library_tickets")} t ON t.ticket_key=v.source
             WHERE v.model=$model AND v.published=$published AND v.content_hash=t.content_hash AND t.installation=$installation
               AND t.status_code IN (5,6){(ready ? "" : " AND t.details_current=1 AND t.detail_complete=1")}
               AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
@@ -110,8 +110,9 @@ public sealed partial class TicketLibraryStore
         InStatuses;
     private const string InStatuses = " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)";
     // Solved tickets alone: the narrow table already holds those that are confirmed, without opening a single document.
+    // Almost every vector is read: following their table on the disk costs less than following an index that points everywhere in it.
     private const int SolvedStatuses = 1 << 5 | 1 << 6;
-    private const string ClosestSolvedSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN relais_words_ticket t ON t.ticket_key=v.source " +
+    private const string ClosestSolvedSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v NOT INDEXED CROSS JOIN relais_words_ticket t ON t.ticket_key=v.source " +
         "WHERE v.model=$model AND v.published=$audience AND v.content_hash=t.content_hash AND t.installation=$installation" + InStatuses;
 
     /// <summary>Every confirmed ticket whose description has no current vector, the most recent first.</summary>

@@ -168,6 +168,12 @@ public static class TicketLibraryResolutionService
         return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Concat(RelaisJoined(terms).Select(j => TicketLibrarySearch.QuoteTerm(j.Word))).Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
+    /// <summary>The words that a typing mistake could make unknown, with the beginning they are searched by. A code, a name with a digit and
+    /// the words of the closed families are left as they are.</summary>
+    internal static IEnumerable<(string Word, string Stem)> RelaisSpellable(string text) => RelaisWords(text)
+        .Where(w => !w.Code && w.Key.Length is >= 4 and <= 24 && w.Key.All(char.IsAsciiLetterLower) && !QuestionWords.Contains(w.Key))
+        .Select(w => (w.Key, Stem: Normalize(RelaisCanonical(w.Key)))).Where(w => !RelaisVariants.ContainsKey(w.Stem));
+
     // Family forms stay literal. Another word of four letters or more also matches its plural and feminine forms.
     private static IEnumerable<string> RelaisFtsTerms(Word word)
     {
