@@ -1,0 +1,81 @@
+name: Essai jetable · page
+on:
+  push:
+    branches: [agent/claude-60-page-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reglages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/FoundationChecks -c Release
+      - run: dotnet run --project tests/AssistantChecks -c Release
+  application:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - run: dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+      - run: dotnet build tests/WindowsStartupChecks/WindowsStartupChecks.csproj -c Release
+      - run: dotnet run --project tests/RuntimeSessionChecks/RuntimeSessionChecks.csproj -c Release -p:PlaywrightPlatform=win -- --assistant-only
+  ecrans:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run: { shell: pwsh }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $env:GLPI_TEST_CHROMIUM = $browser
+          $failed = @()
+          dotnet build tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win
+          if ($LASTEXITCODE -ne 0) { throw 'WebViewChecks ne compile pas' }
+          foreach ($suite in @('--navigation-only', '--palette-only', '--offline-import-only')) {
+            Write-Host "== $suite"
+            dotnet run --no-build --project tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win -- $suite --screenshots "artifacts/$suite"
+            if ($LASTEXITCODE -ne 0) { $failed += $suite }
+          }
+          Write-Host '== AnalyticsBridgeChecks'
+          dotnet run --project tests/AnalyticsBridgeChecks/AnalyticsBridgeChecks.csproj -c Release -p:PlaywrightPlatform=win -- --web
+          if ($LASTEXITCODE -ne 0) { $failed += 'AnalyticsBridgeChecks' }
+          if ($failed) { throw "Suites rouges : $failed" }
+  assistant:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run: { shell: pwsh }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GLPI_TEST_CHROMIUM = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          dotnet build tests/TicketResolutionChecks/TicketResolutionChecks.csproj -c Release -p:PlaywrightPlatform=win
+          if ($LASTEXITCODE -ne 0) { throw 'TicketResolutionChecks ne compile pas' }
+          $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
+          $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
+          $failed = @()
+          foreach ($test in @('assistant-page-ui.cjs', 'relais-ui.cjs', 'relais-conversations-ui.cjs', 'assistant-kbza-clear-ui.cjs', 'relais-documents-ui.cjs', 'relais-harness-ui.cjs')) {
+            Write-Host "== $test"
+            & (Join-Path $driver 'node/win32_x64/node.exe') "tests/TicketResolutionChecks/$test"
+            if ($LASTEXITCODE -ne 0) { $failed += $test }
+          }
+          if ($failed) { throw "Essais rouges : $failed" }
