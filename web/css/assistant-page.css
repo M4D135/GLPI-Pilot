@@ -62,7 +62,7 @@
 .as-doing { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .as-thought { min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); padding: 0 11px; font-size: 13px; }
 .as-thought summary { min-height: 28px; line-height: 28px; color: var(--muted); font-weight: 600; cursor: pointer; }
-.as-thought-box { max-height: 210px; overflow-y: auto; margin: 4px 0 9px; border-radius: 6px; }
+.as-thought-box { max-height: 158px; overflow-y: auto; margin: 4px 0 9px; border-radius: 6px; }
 .as-thought-text { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .as-columns, .as-zones { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 10px; }
