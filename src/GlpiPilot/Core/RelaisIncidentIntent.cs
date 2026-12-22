@@ -459,7 +459,7 @@ internal static class RelaisIncidentIntent
             if (section.Kind != "timeline") continue;
             foreach (var row in section.Data.Rows)
             {
-                if (row.Length <= 3 || string.IsNullOrWhiteSpace(row[3])) continue;
+                if (row.Length <= 3 || string.IsNullOrWhiteSpace(row[3]) || TicketLibrarySearch.IsWithheld(row)) continue;
                 var kind = TicketReadingService.Contains(row[0], "Suivi") ? "Suivi" : TicketReadingService.Contains(row[0], "Tâche") ? "Tâche"
                     : row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase) ? "Solution" : "";
                 if (kind.Length == 0) continue;

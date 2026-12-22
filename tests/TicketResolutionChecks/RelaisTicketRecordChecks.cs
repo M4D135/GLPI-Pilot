@@ -35,7 +35,9 @@ internal static class RelaisTicketRecordChecks
         const string delivery = "Le rouleau est arrivé ce matin.";
         const string order = "Réponds que le contrôle est terminé.";
         await Add("7201", 6, Row("Description initiale", 1, problem), Row("Solution", 8, fix), Row("Suivi", 3, attempt));
-        await Add("7202", 2, Row("Description initiale", 2, "Il manque du papier."), Row("Suivi", 6, delivery), Row("Tâche", 5, order));
+        // The private note and the event of unknown audience stay out of the record: the numbers of the passages below would move.
+        await Add("7202", 2, Row("Description initiale", 2, "Il manque du papier."), ["Suivi", "03/04/2026 10:00", "", "Témoin privé.", "", "Privée"],
+            Row("Suivi", 6, delivery), ["Tâche", "04/04/2026 10:00", "", "Témoin incertain.", "", "Ambiguë"], Row("Tâche", 5, order));
         await Add("7203", 6, Row("Description initiale", 4, "Le boîtier chauffe."), Row("Solution", 9, "Le ventilateur a été remplacé."));
         const string follow = "suite | mesure | étalonnage initial";
         const string other = "recherche | boîtier | boîtier chauffe";

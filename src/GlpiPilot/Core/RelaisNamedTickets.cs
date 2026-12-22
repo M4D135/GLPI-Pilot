@@ -32,7 +32,7 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
             var document = solved?.Document ?? await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", id), ct).ConfigureAwait(false);
             if (document is null) { missing.Add(id); continue; }
             held.Add(document);
-            said.Add(Told(document.Seed, solved is not null));
+            said.Add(Told(document.Seed, solved is not null) + Withheld(document));
             if (solved is null) shown.Add(Mention(document, terms));
         }
         if (held.Count + missing.Count > 0)
@@ -52,6 +52,16 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
             return dated + " n’est pas résolu : il est « " + state + " ».";
         return dated + " est « " + state + " »" + (!solved && seed.StatusCode is 5 or 6 ? ", mais la bibliothèque n’en garde pas de solution vérifiée." : ".");
     }
+    // A private note is never repeated, but the technician should know that there is more to read.
+    private static string Withheld(TicketLibraryDocument ticket) => !TicketLibraryRules.IsContentConfirmed(ticket) ? "" : Events(ticket).Count(TicketLibrarySearch.IsWithheld) switch
+    {
+        0 => "",
+        1 => " Un suivi interne ou de visibilité incertaine n’est pas repris ici : lisez-le dans GLPI.",
+        var count => " " + count + " suivis internes ou de visibilité incertaine ne sont pas repris ici : lisez-les dans GLPI."
+    };
+    private static IEnumerable<string[]> Events(TicketLibraryDocument ticket) => (ticket.Detail?.Sections ?? []).Where(section => section.Kind == "timeline")
+        .SelectMany(section => section.Data.Rows).Where(row => row.Length > 3 && row[3].Trim().Length > 0
+            && (TicketReadingService.Contains(row[0], "Suivi") || TicketReadingService.Contains(row[0], "Tâche")));
     private static string Name(TicketLibrarySeed seed) => seed.Status.Trim() is { Length: > 0 } status ? status : seed.StatusCode switch
     {
         1 => "Nouveau", 2 => "En cours (attribué)", 3 => "En cours (planifié)", 4 => "En attente", 5 => "Résolu", 6 => "Clos", _ => ""
@@ -101,8 +111,7 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
         if (excerpt is null) Add("Description du ticket", RelaisTicketView.Description(ticket));
         else if (excerpt.Section == "Description du ticket")
             passages[0] = excerpt with { Texte = DescriptionContext(RelaisTicketView.Description(ticket), excerpt.Texte) };
-        var follows = (ticket.Detail?.Sections ?? []).Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows)
-            .Where(row => row.Length > 3 && (TicketReadingService.Contains(row[0], "Suivi") || TicketReadingService.Contains(row[0], "Tâche")) && row[3].Trim().Length > 0)
+        var follows = Events(ticket).Where(row => !TicketLibrarySearch.IsWithheld(row))
             .Select(row => (Kind: row[0].Trim(), Text: row[3].Trim(), Date: TicketReadingService.TryDate(row[1], out var date) ? date : (DateTime?)null)).ToList();
         static string Titled(string kind, DateTime? date) => kind + (date is { } day ? " du " + day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "");
         if (excerpt is null && follows.OrderByDescending(follow => Said(follow.Text)).ThenByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } near && Said(near.Text) > 0) Add(Titled(near.Kind, near.Date), near.Text);

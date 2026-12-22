@@ -96,11 +96,6 @@ public sealed partial class TicketLibraryStore
         ct.ThrowIfCancellationRequested(); tx.Commit(); return count;
     }, ct);
 
-    private static bool PrivateEvent(string[] row) =>
-        row.Length > 5 && DashboardService.Normalize(row[5]) is "prive" or "privee" or "private" or "internal" ||
-        row.Length > 4 && row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(s => DashboardService.Normalize(s) is "prive" or "privee" or "private" or "internal");
-
     // Complete means the sections of this reader alone, not a capture of every GLPI tab.
     private static bool ObservedCoverage(TicketDetailResult read) =>
         read.Warnings.Count == 0 && read.Tabs.All(tab => tab.Loaded) &&
@@ -123,7 +118,7 @@ public sealed partial class TicketLibraryStore
         foreach (var section in copy.Sections)
         {
             section.Data.SourceUrl = seed.Ticket.Url;
-            if (section.Kind == "timeline" && section.Data.Rows.RemoveAll(PrivateEvent) > 0)
+            if (section.Kind == "timeline" && section.Data.Rows.RemoveAll(TicketLibrarySearch.IsWithheld) > 0)
                 redacted = true;
         }
         if (redacted)
@@ -223,7 +218,7 @@ public sealed partial class TicketLibraryStore
         var cached = ObservedBody(c, null, installation, scope, TicketLibraryRules.Key(seed.Ticket));
         if (cached?.Detail is not { } read || read.Ticket != seed.Ticket || !TicketLibraryRules.SameSeed(seed, cached.Seed) ||
             !TicketLibraryRules.CanSkip(seed, cached, RelaisObservationReader) || !ObservedCoverage(read) ||
-            read.Sections.Any(s => s.Kind == "timeline" && s.Data.Rows.Any(PrivateEvent))) return null;
+            read.Sections.Any(s => s.Kind == "timeline" && s.Data.Rows.Any(TicketLibrarySearch.IsWithheld))) return null;
         ct.ThrowIfCancellationRequested();
         return read;
     }, ct);
