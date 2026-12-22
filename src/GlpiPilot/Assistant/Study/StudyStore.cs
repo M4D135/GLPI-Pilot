@@ -136,7 +136,11 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     }, ct);
 
     private const string CardColumns = "SELECT id,topic_id,content,status,reason,at,reviewed_at FROM study_cards ";
-    private const string Stale = "EXISTS(SELECT 1 FROM study_sources s LEFT JOIN ticket_library_tickets t ON t.ticket_key=s.ticket_key WHERE s.card_id=study_cards.id AND (t.ticket_key IS NULL OR t.content_hash<>s.content_hash))";
+    // Erased, written differently, reopened, or read in two ways that contradict each other: what the card copied from it no longer holds.
+    private const string Stale = """
+        EXISTS(SELECT 1 FROM study_sources s LEFT JOIN ticket_library_tickets t ON t.ticket_key=s.ticket_key WHERE s.card_id=study_cards.id AND (t.ticket_key IS NULL OR t.content_hash<>s.content_hash
+            OR t.status_code NOT IN (5,6) OR EXISTS(SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)))
+        """;
 
     /// <summary>The cards that the assistant may be given: read by a person, and whose tickets have not changed. A question waits for no write, and costs
     /// nothing where nobody ever studied.</summary>

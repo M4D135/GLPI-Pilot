@@ -82,7 +82,9 @@ internal sealed class StudyEngine(StudyStore store, Func<AssistantTools> tools)
     {
         var found = await LibraryInquiry.SearchAsync(store.Library, new(topic.Installation, topic.Subject, Access.Technician), tools() with { Sheets = [] }, ct).ConfigureAwait(false);
         var subject = WordRoots.In(topic.Subject);
-        bool Speaks(SolvedCase ticket) => WordRoots.In(ticket.Title + "\n" + ticket.Document.Seed.Category + "\n" + ticket.Problem) is var said && 2 * subject.Count(said.Contains) >= subject.Count;
+        // More than half of a short subject; three words of a long one, which is often the whole question of a person.
+        var least = Math.Min(3, subject.Count / 2 + 1);
+        bool Speaks(SolvedCase ticket) => WordRoots.In(ticket.Title + "\n" + ticket.Document.Seed.Category + "\n" + ticket.Problem) is var said && subject.Count(said.Contains) >= least;
         // The reranker has read the first remedies. The others, and all of them without it, are judged by the words of their problem.
         return found.Remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case).Where(ticket => remedy.Score is { } score ? score >= AssistantAnswer.Close && (ReferenceEquals(ticket, remedy.Case) || Speaks(ticket)) : Speaks(ticket)))
             .Where(ticket => StudySentences.Of(ticket).Count > 0).DistinctBy(ticket => ticket.Key).ToList();

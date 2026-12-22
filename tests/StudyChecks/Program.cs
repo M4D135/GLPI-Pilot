@@ -129,7 +129,7 @@ async Task ModelAsync()
     var (other, second, writer) = await OpenAsync("modele-panne", Books.Badges(), (_, _, _, _) => throw new InvalidOperationException("Le moteur s'est arrêté."));
     await writer.AskAsync(Books.Site, "badge refusé au portillon", default);
     await RunAsync(writer);
-    Check("un modèle en panne n'empêche pas la fiche", (await second.CardsAsync(Books.Site, default)).Single().Card.Written() is { Length: > 0 } written && written.Contains("Réencodage", StringComparison.Ordinal));
+    Check("un modèle en panne n'empêche pas la fiche", (await second.CardsAsync(Books.Site, default)).Single().Card.Gestures[0].Text.Contains("Réencodage", StringComparison.Ordinal));
 
     var (_, third, chooser) = await OpenAsync("modele-choix", Books.Badges(), (_, text, _, _) =>
     {
@@ -146,7 +146,7 @@ async Task ModelAsync()
 async Task HiddenAsync()
 {
     // Each ticket has a word of its own in its problem and in its remedy: what is read during a question tells where it comes from.
-    var tickets = Books.Badges();
+    var tickets = Books.Badges().Where(ticket => ticket.Mark.Length > 0).ToList();
     var leaks = new List<string>();
     var examined = new HashSet<string>();
     var (_, study, engine) = await OpenAsync("voile", tickets, null, (question, passages, _) =>
@@ -234,10 +234,15 @@ async Task ReviewedAsync()
     await study.ReviewAsync(row.Id, StudyCardRow.Kept, row.Card.Corrected([], [], ["Réencodage du badge, puis essai au portillon par la personne."], []), false, default);
     Check("la fiche corrigée est servie telle que la personne l'a écrite", (await StudyShelf.AboutAsync(study, question with { Message = "badge refusé au portillon" }, null, default))?.Answer.Contains("puis essai au portillon par la personne", StringComparison.Ordinal) == true);
     // One of its tickets changes: what it said is no longer what the ticket says.
-    await Books.SaveAsync(store, tickets[0] with { Remedy = "Remplacement de la serrure du portillon." });
+    await Books.SaveAsync(store, tickets[0] with { Remedy = "Remplacement de la serrure du portillon.", Later = 40 });
     Check("une fiche dont un ticket change n'est plus servie", await StudyShelf.AboutAsync(study, question with { Message = "badge refusé au portillon" }, null, default) is null);
     Check("et la page dit pourquoi", (await study.CardsAsync(Books.Site, default)).First() is { Status: StudyCardRow.Withdrawn, Reason: "changed" });
     Check("son sujet est le prochain étudié", await engine.NextAsync(Books.Site, default) is { Origin: StudyTopic.Changed, Subject: "badge refusé au portillon" });
+
+    row = await Study();
+    await study.ReviewAsync(row.Id, StudyCardRow.Kept, null, false, default);
+    await Books.SaveAsync(store, tickets[1] with { Remedy = "Autre lecture du même ticket, à la même date." });
+    Check("ni une fiche dont un ticket a deux lectures contraires", await StudyShelf.AboutAsync(study, question, null, default) is null);
 
     row = await Study();
     await study.ReviewAsync(row.Id, StudyCardRow.Wrong, null, false, default);

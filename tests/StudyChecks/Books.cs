@@ -8,6 +8,8 @@ internal sealed record Book(string Id, string Title, string Problem, string Reme
     public (string Kind, string Text, string Visibility)[] Follows { get; init; } = [];
     public bool Private { get; init; }
     public string Mark { get; init; } = "";
+    /// <summary>Days after which it was changed again.</summary>
+    public int Later { get; init; }
 }
 
 internal static class Books
@@ -36,7 +38,7 @@ internal static class Books
 
     private static (TicketLibrarySeed Seed, TicketDetailResult Detail) Written(Book ticket)
     {
-        var date = Start.AddDays(int.Parse(ticket.Id, CultureInfo.InvariantCulture) / 10);
+        var date = Start.AddDays(int.Parse(ticket.Id, CultureInfo.InvariantCulture) / 10 + ticket.Later);
         var seed = new TicketLibrarySeed
         {
             Ticket = new(ticket.Id, Address + ticket.Id), Title = ticket.Title, StatusCode = 6, Status = "Clos", Category = "Essai", LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds",
