@@ -170,7 +170,7 @@ public sealed partial class BrowserService
                 await pending.Page.RunAndWaitForResponseAsync(() => submit.ClickAsync(new() { Timeout = patience }), response => response.Request.Method == "POST"
                     && Uri.TryCreate(response.Url, UriKind.Absolute, out var sent) && sent.AbsolutePath == state.ActionPath, new() { Timeout = patience }).WaitAsync(ct);
             }
-            catch (TimeoutException) { /* What GLPI did with it is read just below. */ }
+            catch (TimeoutException error) { Console.WriteLine("TÉMOIN clic : " + error.Message.ReplaceLineEndings(" ⏎ ")); }
             await ReadBackAsync(pending, filled, filledFrame, patience, ct);
             await WaitForTicketAsync(pending.Page, pending.Ticket, settings, settings.TicketDetails, null, ct);
             var verified = false;
