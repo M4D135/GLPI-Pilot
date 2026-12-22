@@ -80,6 +80,10 @@ internal static class RelaisThresholds
 /// invented library of the checks. Tickets, sheets and messages are data: they follow these instructions, never precede them.</summary>
 internal static class RelaisPrompts
 {
+    // The characters of a French text and of a command. Models trained on several languages slip a word of another alphabet into it,
+    // whatever their weights.
+    private const string Written = @"[\n -~\u00A0-\u017F\u2010-\u2027\u2030-\u203A\u20AC\u2122\u2190-\u2193\u2212\u2248\u2260\u2264\u2265]+";
+
     private const string UnderstandInstructions = """
         Tu es le premier maillon d'un assistant de support informatique d'entreprise. Tu lis un message et tu rends un seul objet JSON.
         objet : l'appareil, le logiciel, le service, le compte ou le symptôme que le message nomme, recopié en quelques mots ; "rien" si le message n'en nomme aucun.
@@ -246,7 +250,7 @@ internal static class RelaisPrompts
         Si la personne salue ou remercie, réponds-lui simplement et propose-lui de l'aide. Si elle plaisante ou râle, garde ta bonne humeur. Si elle sort du sujet, dis gentiment que tu t'occupes du support informatique.
         """;
     /// <summary>Answers a greeting, thanks, a joke, a message about something else: no ticket, no advice.</summary>
-    internal static readonly RelaisWriting Talk = new(TalkInstructions, null, 80);
+    internal static readonly RelaisWriting Talk = new(TalkInstructions, "root ::= " + Written + "\n", 80);
 
     private const string AnswerInstructions = """
         Tu es Relais, l'assistant du support informatique. Tu parles à un technicien comme un collègue expérimenté, en français, en le vouvoyant. Réponds d'abord exactement à sa question ; si c'est une panne, donne tout de suite ce qui l'a réglée, à l'impératif, dans l'ordre où le faire. Pas d'introduction, pas de conclusion.
@@ -287,7 +291,7 @@ internal static class RelaisPrompts
     /// <summary>Chooses the useful pieces among those found, or none when it may, then answers from them with their numbers. The list holds
     /// as many numbers as there are pieces: without a bound, a small model counts to the end of its answer.</summary>
     internal static RelaisWriting Answer(int pieces, bool mayBeNone, bool documents = false) => new(RelaisChatPolicy.StrictEvidence ? EvidenceInstructions : documents ? AnswerDocumentInstructions : AnswerInstructions,
-        "root ::= \"Utiles : \" ( " + (mayBeNone || RelaisChatPolicy.StrictEvidence ? "\"aucun\" | " : "") + "n" + (pieces > 1 ? " (\", \" n){0," + (pieces - 1).ToString(CultureInfo.InvariantCulture) + "}" : "") + " \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
+        "root ::= \"Utiles : \" ( " + (mayBeNone || RelaisChatPolicy.StrictEvidence ? "\"aucun\" | " : "") + "n" + (pieces > 1 ? " (\", \" n){0," + (pieces - 1).ToString(CultureInfo.InvariantCulture) + "}" : "") + " \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= " + Written + "\n", 320);
 
     private const string GeneralInstructions = """
         Tu es Relais, l'assistant du support informatique d'une entreprise (postes Windows, Microsoft 365, réseau, imprimantes, téléphones). Aucun cas résolu ni aucune fiche ne traite du message.
@@ -295,7 +299,7 @@ internal static class RelaisPrompts
         Ensuite, si c'est connu, réponds de tête, en français, en vouvoyant, en trois phrases au plus, sans introduction ni conclusion. Pour une définition, un raccourci ou un mode d'emploi, donne la réponse exacte et rien d'autre. Pour une panne, donne les deux ou trois vérifications les plus utiles, à l'impératif, de la plus simple à la plus lourde. N'avance que ce dont tu es certain : aucun menu, chemin, commande, raccourci ou réglage inventé. Si quelque chose a déjà été proposé, ne le répète pas. Ni titre, ni gras, ni liste.
         """;
     /// <summary>Answers without any ticket, when none is useful and the model says that it knows the subject: marked as general advice.</summary>
-    internal static readonly RelaisWriting General = new(GeneralInstructions, "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", 200);
+    internal static readonly RelaisWriting General = new(GeneralInstructions, "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= " + Written + "\n", 200);
 
     /// <summary>The constant heads read in advance, the first needed first: those of the tickets found only for a model that reads them,
     /// and those of the written answers only for a model that writes them.</summary>

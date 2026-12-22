@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -53,10 +54,12 @@ public sealed partial class PilotApplication
             using var generation = RelaisGenerationSettings.Use(RelaisGenerationOf(args), RelaisReasoningOf(args));
             if (Flag(args, "useModel", true) && !RelaisDocumentsPreparing)
             {
-                // The engine that will answer is the one that starts.
+                // The engine that will answer is the one that starts. The assistant of version 6 never writes through OpenCode: its model is
+                // loaded and its instructions read before the first question, which otherwise pays for both.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
-                if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
-                else if (!OpenCodeControlsChat) WarmRelais();
+                if (Flag(args, "assistant")) WarmRelais([AssistantPrompts.Of(Access.Of(OperatorView().Active, ""), AssistantPrompts.Service(RelaisChatPolicy.Current), 1)]);
+                else if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
+                else if (!OpenCodeControlsChat) WarmRelais(null);
             }
             WakeRelaisIndex();
             return Task.FromResult<object?>(null);
@@ -90,9 +93,8 @@ public sealed partial class PilotApplication
     }
 
     // The instructions that read a message come first and are always worth finishing: a question needs them. It stops the others.
-    private void WarmRelais()
+    private void WarmRelais(IReadOnlyList<RelaisWriting>? heads)
     {
-        if (OpenCodeControlsChat) return;
         var model = RelaisModel();
         if (RelaisSleeping || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
         var background = RelaisBackgroundToken;
@@ -106,10 +108,10 @@ public sealed partial class PilotApplication
         {
             try
             {
-                foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes))
+                foreach (var head in heads ?? RelaisPrompts.Heads(model.Reads, model.Quotes))
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? background : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, heads is not null || head == RelaisPrompts.Understand ? background : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.

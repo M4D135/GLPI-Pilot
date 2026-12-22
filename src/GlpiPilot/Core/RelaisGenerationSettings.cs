@@ -128,7 +128,10 @@ internal static class RelaisGenerationSettings
         // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
         var requested = settings.Thinking == "auto" && (measured || model.Style == RelaisPromptStyle.Qwen4) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
-        if (measured && profile.Thinking == "off") profile = profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 };
+        // Written at once, an answer keeps to the text it draws from. At the .7 that publishers advise, Qwen4 slips words of another language
+        // into its French more often than at .3, and a presence penalty pushes any model away from the names it must repeat.
+        if (profile.Thinking == "off" && (measured || RelaisModelCatalog.IsCurrent(model.Id)))
+            profile = profile with { Temperature = settings.Temperature ?? .3, TopP = measured ? .9 : profile.TopP, PresencePenalty = 0 };
         return WritingTrial?.Invoke(profile) ?? profile;
     }
 
@@ -145,6 +148,8 @@ internal static class RelaisGenerationSettings
         // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
         if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
             return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });
+        // Gemma 4 publishes one profile, for every use.
+        if (model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge) return new(thinking, settings.Temperature ?? 1, .95, 64, 0, 0, 1, 0);
         // Published Qwen text profiles. These are provisional until the packaged Windows benchmark has measured them.
         // Qwen3.5-2B differs from 9B in non-thinking text mode; Qwen4 removes the presence penalty in thinking mode.
         // The distilled 9B publishes a lower thinking temperature. Unspecified penalties and its off profile retain the 9B baseline.

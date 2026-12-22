@@ -24,21 +24,26 @@ internal static class GenerationChecks
             var model = RelaisModelCatalog.Language(id);
             var off = RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create("off"));
             var on = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("high"));
-            Require(off is { Thinking: "off", Temperature: .7, TopP: .8, TopK: 20, ThoughtTokens: 0 }, "Current off profiles must keep their provisional text defaults.");
-            if (id == RelaisModelCatalog.DistilledId)
-                Require(on == off, "The direct distilled 4B must keep thinking off even when a higher mode is requested.");
+            bool gemma = model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge, direct = gemma || id == RelaisModelCatalog.DistilledId;
+            Require(gemma ? off is { Thinking: "off", Temperature: 1, TopP: .95, TopK: 64, PresencePenalty: 0, ThoughtTokens: 0 }
+                : off is { Thinking: "off", Temperature: .7, TopP: .8, TopK: 20, PresencePenalty: 1.5, ThoughtTokens: 0 }, "Published off profiles must stay those of the publisher: " + id);
+            // An answer written at once is colder than the publisher advises, and nothing pushes it away from the names it repeats.
+            var written = off with { Temperature = .3, PresencePenalty = 0 };
+            Require(RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("off")) == written, "A direct answer must be written at .3 without a presence penalty: " + id);
+            if (direct)
+                Require(on == written, "A model that does not think must keep thinking off even when a higher mode is requested: " + id);
             else
                 Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
                     && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
-            Require(on.PresencePenalty == (model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+            Require(on.PresencePenalty == (direct || model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
                 if (model.Style == RelaisPromptStyle.Qwen4)
-                    Require(automatic == off, "Qwen4 must answer at once at every search depth.");
+                    Require(automatic == written, "Qwen4 must answer at once at every search depth.");
                 else
-                    Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
-                        && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
+                    Require(automatic.Thinking == (direct ? "off" : expected)
+                        && automatic == (automatic.Thinking == "off" ? written : RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search)),
                         "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
             }
             foreach (var thinking in RelaisGenerationSettings.Modes)
@@ -148,6 +153,9 @@ internal static class GenerationChecks
         var server = RelaisHarnessServer.Arguments("weights", 2345, 2, sampling: selected);
         Require(server[server.IndexOf("--reasoning") + 1] == "on" && server[server.IndexOf("--reasoning-effort") + 1] == "xhigh"
             && server[server.IndexOf("--reasoning-budget") + 1] == "1024" && server.Contains("--no-reasoning-preserve"), "OpenCode server must apply effort and keep private thoughts separate.");
+        // CUDA stops past some two thousand tokens with flash attention: neither its server nor its short process may ask for it.
+        var card = RelaisHarnessServer.Arguments("weights", 2345, 2, cuda: true);
+        Require(card[card.IndexOf("--flash-attn") + 1] == "off" && !server.Contains("--flash-attn"), "An NVIDIA card must answer without flash attention, and only it.");
         using (var json = JsonDocument.Parse(RelaisHarnessConfig.Write(2345, 8192, ["fixture"], sampling: selected)))
         {
             var body = json.RootElement.GetProperty("providers").GetProperty("local").GetProperty("models").GetProperty("local").GetProperty("body");
@@ -156,10 +164,10 @@ internal static class GenerationChecks
         }
         Require(qwen4.Files.Count == 2 && qwen4.DownloadBytes == 37_298_401_760 && !qwen4.MetadataOnly
             && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("5ad37d0645bfce69cab202c1077fad1243e25bed", StringComparison.Ordinal)), "GSQ-RCO Qwen4 parts must stay pinned as a complete model with tensors in its first file.");
-        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id })
-            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 5
+        Require(RelaisModelCatalog.ChatIds.SequenceEqual([RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id, .. RelaisModelCatalog.TrialIds])
+            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 11
             && new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId }.All(id => RelaisModelCatalog.SelectionNotice(id).Length > 0),
-            "Exactly five distinct current chat models; all legacy choices require an explicit migration notice.");
+            "Five distinct current chat models, then those on trial; all legacy choices require an explicit migration notice.");
         foreach (var id in new[] { RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id })
         {
             var compact = RelaisModelCatalog.Language(id);
