@@ -163,7 +163,8 @@ internal static class AgentJourney
             if (useModel) Console.WriteLine("Profil Utilisateur avec le modèle réel : " + (offered ? "brouillon" : asksBack ? "demande de précision" : "réponse tirée des fiches intégrées") + " · « " + miss.GetProperty("answer").GetString() + " »");
             var n = calls.Count;
             var draft = await Call("relais.agent.ask",new {audience="user",question="Crée un ticket",conversationId=miss.GetProperty("conversationId").GetString(),reasoning="fast",modelId});
-            Ensure(draft.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus" && calls.Count==n,"Draft caused GLPI traffic or lost the original problem.");
+            Ensure(draft.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus","The draft lost the original problem: " + draft.GetRawText());
+            Ensure(calls.Count==n,"The draft caused GLPI traffic: " + string.Join(" | ",calls.Skip(n)));
             if (!asksBack)
             {
                 var retry = await Call("relais.agent.ask",new {audience="user",question="Le problème persiste",conversationId=miss.GetProperty("conversationId").GetString()});
