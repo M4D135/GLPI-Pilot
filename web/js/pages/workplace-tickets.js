@@ -266,6 +266,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
           button(simulation ? 'Afficher la fiche simulée' : 'Afficher dans GLPI', run(ctx, async () => { await call(ctx, 'workplace.ticket.browser', { ticketKey: ticket.personal.key }); if (simulation) await refresh(); }), { disabled: !ticket.canRead }))),
       unread(ticket), !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
       el('div', { class: 'tickets-actionbar' }, button('Planifier', () => ctx.navigate('interventions', {plan:true,ticketKey:ticket.personal.key}), {icon:'calendar'}), button('Notes et rappels', focusPersonal, { icon: 'log' }),
+        button('Enquêter', () => ctx.navigate('assistant', { ticket: { id: ticket.personal.id, title: ticket.title || ticket.personal.title, url: ticket.personal.url } }), { icon: 'spark', title: 'Chercher les gestes qui ont déjà réglé ce problème' }),
         button('Brouillon de suivi', () => openTool('draft'), { icon: 'log', attributes: { 'aria-haspopup': 'dialog' } }), button('Actions assistées', () => openTool('actions'), { icon: 'check', primary: true, disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Les actions GLPI nécessitent une connexion ; les brouillons et notes restent disponibles.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
         button('Autres outils', moreTools, { icon: 'settings' }),
         button('Comparer les incidents', run(ctx, () => compareIncidents(ticket)), { disabled: !ticket.loaded }),

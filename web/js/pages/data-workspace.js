@@ -163,7 +163,7 @@ export async function renderDataWorkspace(ctx) {
     el('div', { class: 'workspace-section-grid' }, toolEntry('Chercher une fiche', 'Explorer les tickets et leurs contenus déjà conservés.', 'library', 'folder'),
       !simulation && !isFileSource(state.session) ? toolEntry('Objets GLPI', 'Parcourir les modules, archiver leurs listes et récupérer les documents.', 'objects', 'layers') : null,
       toolEntry('Collecte et reprise', 'Date, filtres, couverture et reprise des contenus.', 'collection', 'download'),
-      isFileSource(state.session) ? null : toolEntry('Assistant', 'Interroger GLPI en direct, préparer une action sur un ticket ou retrouver une solution dans les fiches conservées.', 'relais', 'spark'),
+      isFileSource(state.session) ? null : toolEntry('Assistant', 'Décrire un problème et voir les gestes qui l’ont déjà réglé.', 'assistant', 'spark'),
       toolEntry('Retrouver une solution', 'Rechercher parmi les résolutions avec leur ticket source.', 'resolution', 'search'),
       toolEntry('Échanges de l’équipe', 'Contributions, partages et conflits à examiner.', 'team', 'users'),
       toolEntry('Relevés partagés', 'Retrouver la liste exacte de tickets recueillie sur un autre poste.', 'shared-records', 'layers'),
@@ -187,7 +187,7 @@ export async function renderDataWorkspace(ctx) {
     }, { panel: 'reference', embedded: true });
     if (name === 'enrichment' && !navigationVisible('enrichment', state.settings.interface)) return;
     // The assistant is a page of its own since 5.4: older links to this panel lead to it.
-    if (name === 'relais') return navigate('relais');
+    if (name === 'assistant' || name === 'relais') return navigate('assistant');
     const definitions = {
       objects: ['Objets GLPI', renderObjectArchive],
       quality: ['Vérifier la qualité des données', renderQuality], mapping: ['Relier les colonnes aux champs métier', renderMapping],

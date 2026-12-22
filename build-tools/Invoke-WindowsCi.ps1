@@ -426,7 +426,7 @@ try {
                 @{ Project = 'FieldTourChecks'; Log = 'field-tours.log'; Summary = '7/7 field tour checks passed.' },
                 @{ Project = 'StartupDiagnosticsChecks'; Log = 'startup-diagnostics-checks.log'; Summary = 'Startup diagnostics: 14 passed, 0 failed.' },
                 @{ Project = 'StartupResilienceChecks'; Log = 'startup-resilience-checks.log'; Summary = 'startup resilience checks passed.' },
-                @{ Project = 'FoundationChecks'; Log = 'foundation-checks.log'; Summary = ''; Pattern = '(?m)^40/40 Foundation checks passed\.\r?$' },
+                @{ Project = 'FoundationChecks'; Log = 'foundation-checks.log'; Summary = ''; Pattern = '(?m)^41/41 Foundation checks passed\.\r?$' },
                 @{ Project = 'WorkplaceChecks'; Log = 'workplace-checks.log'; Summary = 'workplace checks passed.' },
                 @{ Project = 'ConfigurationChecks'; Log = 'configuration-checks.log'; Summary = '96/96 vérifications de configuration réussies.' },
                 @{ Project = 'ColumnRestorationChecks'; Log = 'column-restoration-checks.log'; Summary = '27/27 vérifications pures de restauration des colonnes réussies.' },

@@ -78,7 +78,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       return { pages: pages.map(item => [item.id, item.title, item.group]), space: navigationSpaces.find(item => item.id === 'relais')?.label,
         target: navigationTarget('data', { panel: 'relais', from: 'tickets' }) };
     });
-    assert.deepEqual(wiring, { pages: [['relais', 'Assistant', 'Espaces']], space: 'Assistant', target: { id: 'relais', params: { from: 'tickets' } } });
+    assert.deepEqual(wiring, { pages: [['relais', 'Atelier', 'Espaces']], space: 'Atelier', target: { id: 'assistant', params: { from: 'tickets' } } });
 
     // ----- Offline: tickets kept on this workstation -----
     const ALONE = 'Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :';

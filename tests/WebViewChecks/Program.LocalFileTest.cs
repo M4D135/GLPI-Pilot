@@ -215,7 +215,7 @@ internal static partial class Program
         var sections = await page.Locator(".pilot-block[data-section-key]").EvaluateAllAsync<string[]>("nodes=>nodes.map(node=>node.dataset.sectionKey)");
         Require(allPages.SequenceEqual(WorkspaceRoutes) && new[] { "weather", "flow", "attention", "teams", "analysis", "people", "actions" }.All(sections.Contains)
             && await page.Locator(".workspace-view").CountAsync() == 0,
-            "The seven workspaces expose one complete Pilotage composition with every workbook analysis and no old-view tab strip.");
+            "The eight workspaces expose one complete Pilotage composition with every workbook analysis and no old-view tab strip.");
         foreach (var id in allPages)
         {
             await Navigate(id);
@@ -231,7 +231,7 @@ internal static partial class Program
             await page.GetByRole(AriaRole.Checkbox, new() { Name = label, Exact = true }).CheckAsync();
         await Button("Appliquer les fonctions visibles").ClickAsync();
         await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
-        var contextRoutes = new[] { "queries", "history", "technicians", "planning", "assistant", "sources", "collect", "library", "quality", "mapping", "enrichment", "terrain-reference", "terrain-review", "populations", "tours", "automation", "updates", "help", "operations", "pilot-settings" };
+        var contextRoutes = new[] { "queries", "history", "technicians", "planning", "language", "sources", "collect", "library", "quality", "mapping", "enrichment", "terrain-reference", "terrain-review", "populations", "tours", "automation", "updates", "help", "operations", "pilot-settings" };
         foreach (var route in contextRoutes)
         {
             await Navigate(route);

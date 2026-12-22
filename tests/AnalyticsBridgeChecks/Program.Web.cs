@@ -165,7 +165,7 @@ internal static partial class Program
         await page.GetByText("2 observations indexées.", new() { Exact = false }).WaitForAsync(); Check(true, "The ticket-history selector is populated and uses the chosen archive context.");
         await Open("populations"); await Button("+ Période d’effectif").ClickAsync();
         Check(await page.GetByRole(AriaRole.Dialog).GetByText("Unité", new() { Exact = true }).CountAsync() == 1, "Dated population editing exposes the real unit and date interval form."); await CloseDialogs();
-        await Open("assistant");
+        await Open("language");
         await page.GetByLabel("Demande", new() { Exact = true }).FillAsync("tickets actifs par catégorie");
         var queryCount = app.Settings.Queries.Queries.Count; await Button("Préparer et voir le contenu exact").ClickAsync();
         await page.GetByText("Contenu préparé · pas encore envoyé", new() { Exact = true }).WaitForAsync();
