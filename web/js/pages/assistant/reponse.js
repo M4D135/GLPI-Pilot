@@ -64,12 +64,13 @@ export function notice(text, { tone = '', symbol = 'help', action = null, role }
   return el('div', { class: 'as-notice ' + tone, role }, icon(symbol), el('span', { text: spaced(text) }), action);
 }
 
+export const stoppedText = found => words.notices[(talk.dropped ? 'dropped' : 'stopped') + (found ? '' : 'Alone')];
 /** What went wrong or is missing. The answer keeps the same shape under it. */
 function notices(ctx) {
   const view = talk.view, work = view?.work || {}, found = !!view?.gestures.length, list = [];
   const act = (label, run) => button(label, run, { attributes: { 'data-focus': 'notice' } });
   if (view?.warning) list.push(notice(view.warning, { tone: 'is-danger', symbol: 'shield', role: 'alert' }));
-  if (talk.state === 'stopped') list.push(notice(found ? words.notices.stopped : words.notices.stoppedAlone, { tone: 'is-warning', action: act(words.resume, ctx.again) }));
+  if (talk.state === 'stopped') list.push(notice(stoppedText(found), { tone: 'is-warning', action: act(words.resume, ctx.again) }));
   if (talk.state === 'failed') list.push(notice([found ? words.notices.failed : words.notices.failedAlone, found ? '' : talk.error].filter(Boolean).join(' '), { tone: 'is-warning', action: act(words.retry, ctx.again) }));
   if (talk.state === 'answer' && work.model === 'failed') list.push(notice(words.notices.failed, { tone: 'is-warning', action: act(words.retry, ctx.again) }));
   if (talk.state === 'answer' && work.model === 'absent' && found) list.push(notice(words.notices.absent, { tone: 'is-warning', action: act(words.configure, () => ctx.navigate('settings', { section: 'assistant' })) }));
@@ -98,8 +99,7 @@ export function answer(ctx) {
       open && over ? workDetail() : null,
       silent ? el('p', { class: 'as-said', text: silent }) : null,
       silent && !found && !view.advice.length ? el('p', { class: 'as-muted', text: words.nothingNext }) : null,
-      found ? gestureList(ctx) : null,
-      view.work?.ordered ? el('p', { class: 'as-muted', text: words.notices.ordered }) : null),
+      found ? gestureList(ctx) : null),
     view.advice.length && !solved ? el('section', { class: 'as-zone is-advice', 'aria-labelledby': 'as-advice' }, el('header', {}, el('h3', { id: 'as-advice' }, icon('help'), el('span', { text: words.advice })), el('p', { text: words.adviceNote })),
       view.advice.length > 1 ? el('ol', { class: 'as-advice' }, ...view.advice.map(line => el('li', { text: spaced(line) }))) : el('p', { class: 'as-said', text: spaced(view.advice[0]) })) : null,
     view.others?.length ? others(ctx, view.others) : null,
@@ -119,7 +119,7 @@ export function answerText() {
   const view = talk.view;
   if (!view) return [talk.title, talk.message].filter(Boolean).join('\n\n');
   const marks = { worked: ' (a réglé)', failed: ' (sans effet)' }, refs = gesture => gesture.sources.length ? ' (' + gesture.sources.map(labelOf).join(', ') + ')' : '';
-  const warned = [view.warning, talk.state === 'stopped' ? words.notices.stopped : talk.state === 'failed' || view.work?.model === 'failed' ? words.notices.failed : '', view.work?.unreachable ? words.notices.copy : '',
+  const warned = [view.warning, talk.state === 'stopped' ? stoppedText(view.gestures.length > 0) : talk.state === 'failed' || view.work?.model === 'failed' ? words.notices.failed : '', view.work?.unreachable ? words.notices.copy : '',
     view.cautions?.length ? words.caution + ' ' + view.cautions.join(' ') : ''].filter(Boolean);
   const label = heading(view) + (view.state === 'close' ? ' : ' + words.close : '');
   return [[talk.title, ...(talk.told.length ? [words.told + ' ' + talk.told.join(' ')] : [])].join('\n'), warned.join('\n'),

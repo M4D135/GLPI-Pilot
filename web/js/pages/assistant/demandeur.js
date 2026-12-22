@@ -2,7 +2,7 @@ import { el, button, icon } from '../../ui.js';
 import { ticketDraftEditor } from '../relais-ticket-draft.js';
 import { plain, words, spaced } from './mots.js';
 import { talk, activeKey, citedSources } from './question.js';
-import { notice } from './reponse.js';
+import { notice, stoppedText } from './reponse.js';
 import { withoutTickets } from './carnet.js';
 
 // After two gestures without effect, a third one costs more patience than a technician.
@@ -32,7 +32,7 @@ function requestForm(ctx) {
   const key = JSON.stringify([base, ctx.env.installation]);
   if (!talk.requested && ctx.request?.key !== key) {
     const description = written ? [written.text, ...base.split('\n').filter(line => line.trim() && !known.has(line))].join('\n') : base;
-    const title = written?.title || withoutTickets(ownWords()[0] || '').split('\n')[0].slice(0, 120) || plain.subject;
+    const title = written?.title || (ownWords()[0] || '').split('\n')[0].slice(0, 120) || plain.subject;
     ctx.request?.editor?.retire();
     ctx.request = { key, ...(ctx.env.user ? ticketForm(ctx, title, description) : { node: el('div', { class: 'as-sheet' }, el('textarea', { rows: 8, 'aria-label': words.sheet.label, value: description }), el('p', { class: 'as-muted', text: plain.previewRequest })) }) };
     ctx.request.node.addEventListener('input', () => { talk.written = { base, title: ctx.request.node.querySelector('input')?.value || '', text: ctx.request.node.querySelector('textarea').value }; });
@@ -47,6 +47,8 @@ function ticketForm(ctx, title, description) {
   return { editor, node: editor.element };
 }
 
+/** What the host adds: what it could not read, or a word in answer to a thank-you. */
+const remark = () => talk.notice ? el('p', { class: 'as-muted', text: spaced(talk.notice) }) : null;
 /** One thing at a time, for somebody who does not repair computers. */
 export function guide(ctx) {
   const view = talk.view, solved = talk.notes.some(note => note.verdict === 'worked');
@@ -61,10 +63,10 @@ export function guide(ctx) {
   if (solved) return [title(plain.good), el('p', { text: plain.goodNote }), el('div', { class: 'as-row' }, button(plain.another, ctx.fresh, { primary: true, attributes: { 'data-focus': 'fresh' } }),
     button(words.undo, () => ctx.undo(talk.notes.find(note => note.verdict === 'worked').key), { attributes: { 'data-focus': 'undo' } }))];
   if (talk.state === 'said') return [title(talk.title), ctx.toldLine(), ctx.saidBlock()];
-  if (talk.state === 'stopped' && !current()) return [title(talk.title), ctx.toldLine(), notice(words.notices.stoppedAlone, { action: button(words.resume, ctx.again, { attributes: { 'data-focus': 'notice' } }) })];
+  if (talk.state === 'stopped' && !current()) return [title(talk.title), ctx.toldLine(), notice(stoppedText(false), { action: button(words.resume, ctx.again, { attributes: { 'data-focus': 'notice' } }) })];
   if (wantsRequest()) return [title(ownWords().length ? plain.request : plain.blank), talk.state === 'failed' ? notice(plain.failed, { action: button(words.retry, ctx.again, { attributes: { 'data-focus': 'notice' } }) })
-    : view && !citedSources(view).length && !view.advice.length ? el('p', { text: plain.nothing }) : null, ...requestForm(ctx)];
-  return [title(talk.title), ctx.toldLine(), talk.state === 'stopped' ? notice(words.notices.stopped) : null, step(ctx, current())];
+    : view && !citedSources(view).length && !view.advice.length ? el('p', { text: plain.nothing }) : null, remark(), ...requestForm(ctx)];
+  return [title(talk.title), ctx.toldLine(), talk.state === 'stopped' ? notice(stoppedText(true)) : null, remark(), step(ctx, current())];
 }
 function step(ctx, gesture) {
   const source = gesture.sources[0];

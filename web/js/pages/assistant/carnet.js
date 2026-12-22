@@ -51,8 +51,9 @@ export function solutionText() {
 export function withoutTickets(text, sources = citedSources()) {
   let result = String(text || '');
   for (const source of sources) for (const item of [source, ...(source.also || [])]) {
-    if (item.title && item.title.length > 3) result = result.replaceAll(item.title, '');
-    if (item.ticket) result = result.replace(new RegExp('(?:#|n[°º]\\s*|tickets?\\s+)?\\b' + item.ticket + '\\b', 'gi'), '');
+    // « Outlook » or « Windows 11 » say nothing of a ticket, even where one has that title or that number.
+    if (item.title?.trim().split(/\s+/).length > 3) result = result.replaceAll(item.title, '');
+    if (item.ticket) result = result.replace(new RegExp((item.ticket.length > 4 ? '(?:#|n[°º]\\s*|tickets?\\s+)?' : '(?:#|n[°º]\\s*|tickets?\\s+)') + '\\b' + item.ticket + '\\b', 'gi'), '');
   }
   return result.replace(/#\d+/g, '').replace(/\bticket n[°º]?\s*\d+/gi, '').replace(/\(\s*\)/g, '').replace(/[ \t]+([.,])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
 }

@@ -9,7 +9,7 @@ export const words = {
     settings: 'Réglages', free: 'Libérer la mémoire du poste' },
   back: 'Revenir à l’assistant',
   welcome: 'Que cherchez-vous ?', welcomeHelp: 'Un symptôme, un message d’erreur ou un numéro de ticket suffit.',
-  aboutTicket: 'Enquêter sur ce ticket', dropTicket: 'Ne plus partir de ce ticket', ticket: 'Ticket',
+  aboutTicket: 'Enquêter sur ce ticket', ticketAsked: id => `Comment résoudre le ticket ${id} ?`, dropTicket: 'Ne plus partir de ce ticket', ticket: 'Ticket',
   input: 'Votre message', send: 'Envoyer',
   hints: { empty: 'Décrivez le problème ou collez le message d’erreur', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', requester: 'Ce que vous vouliez faire, et ce qui s’est passé', requesterMore: 'Vous pouvez aussi m’écrire ici' },
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',
@@ -34,12 +34,12 @@ export const words = {
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' },
   notices: {
     failed: 'Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.', failedAlone: 'Je n’ai pas pu répondre cette fois.',
-    absent: 'Ce poste ne peut pas rédiger. Voici ce que disent vos tickets.', stopped: 'Arrêté à votre demande. Voici ce que j’avais déjà trouvé.', stoppedAlone: 'Arrêté à votre demande.',
-    copy: 'GLPI ne répond pas. Cette réponse vient de votre copie.', ordered: 'Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie.',
+    absent: 'Ce poste ne peut pas rédiger. Voici ce que disent vos tickets.', stopped: 'Arrêté à votre demande. Voici ce que j’avais déjà trouvé.', stoppedAlone: 'Arrêté à votre demande.', dropped: 'La recherche a été interrompue. Voici ce que j’avais déjà trouvé.', droppedAlone: 'La recherche a été interrompue.',
+    copy: 'GLPI ne répond pas. Cette réponse vient de votre copie.', forgotten: 'Je n’ai pas pu relire nos échanges précédents. Seul ce que montre cette page a compté.',
     changed: 'La session a changé : la réponse précédente a été retirée.', handed: 'Cette demande vise GLPI lui-même.'
   },
   retry: 'Réessayer', resume: 'Reprendre', recheck: 'Vérifier de nouveau', configure: 'Régler l’assistant', openWorkshop: 'Ouvrir l’atelier',
-missingTicket: 'Ce ticket n’est pas cité ici. L’atelier peut le chercher.',
+  openOrder: id => `Ouvre le ticket #${id}`,
   asideReason: { silent: 'ne dit pas comment il a été réglé', far: 'parle d’autre chose', tried: 'déjà essayé ici' },
   work: { aside: 'Tickets écartés', removed: 'Phrases retirées, faute de preuve', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
   engines: { opencode: 'OpenCode', kbza: 'KBZA', meaning: 'BGE', rerank: 'Reclasseur' },
@@ -53,7 +53,7 @@ missingTicket: 'Ce ticket n’est pas cité ici. L’atelier peut le chercher.',
     noted: 'Noté sans effet. Geste suivant ouvert.', settled: 'Noté réglé. Le suivi est prêt.', undone: 'Annulé.', shown: ticket => `Ticket ${ticket} montré à côté.` },
   freed: 'Mémoire libérée. La prochaine réponse demandera un peu plus de temps.', freeing: 'Libérer la mémoire du poste ?',
   freeHelp: 'La question en cours sera arrêtée. Rien n’est effacé. La prochaine réponse demandera un peu plus de temps.',
-  history: 'Questions précédentes', resumed: 'Conversation reprise. Votre prochain message la continue.', you: 'Vous', assistant: 'Assistant', withheld: 'Message masqué : ses sources ne sont plus accessibles dans votre session.'
+  history: 'Questions précédentes', resumed: 'Conversation reprise. Votre prochain message la continue.', reread: 'Conversation à relire. Votre prochain message commence une nouvelle question.', you: 'Vous', assistant: 'Assistant', withheld: 'Message masqué : ses sources ne sont plus accessibles dans votre session.'
 };
 
 // The requester reads one thing at a time, and no word of the trade.

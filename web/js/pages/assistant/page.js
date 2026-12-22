@@ -3,7 +3,7 @@ import { openLibraryTicket } from '../../library-ticket.js';
 import { readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
-import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, LONGEST } from './question.js';
+import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
 import { answer, answerText, notice } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
@@ -12,6 +12,7 @@ import { guide, under, current } from './demandeur.js';
 import { relaisMemory } from '../relais-memory.js';
 
 const OPENS = /^(?:(?:peux[- ]tu|merci de|tu peux) )?(?:ouvre|ouvrir|affiche|afficher|montre|montrer)(?:[- ]moi)? (?:ce|cette|le|la) (?:ticket|fiche|demande)(?:\s*(?:n[°º]\s*|#\s*)?(\d+))?\s*[.!?]*$/i;
+const OPEN_QUESTION = /^\s*(?:(?:à|de|depuis|sur|dans|pour|par|avec|en|vers|chez|et)\s+)?(?:qu[’']|(?:quel(?:le)?s?|où|qui|quoi|que|combien|comment|pourquoi|les?quel(?:le)?s?|laquelle|quand(?![^?]*,))(?=[\s?]))|\sou\s(?!non[\s?])/i;
 const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche|liste|montre|voir|quelles sont)\b.{0,20}\bmes (?:tickets|demandes)\b|^mes (?:tickets|demandes)\b/i;
 
 /** The page draws what question.js holds. It can be left and found again while the answer is being prepared. */
@@ -39,7 +40,7 @@ export async function renderAssistant(ctx) {
   box.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); } });
 
   const self = Object.assign(Object.create(null), { env, root: page, signal, navigate: ctx.navigate, paint, focus, stop, origin: '', request: null, sending: false,
-    ticket: () => talk.ticket, again: () => talk.view?.work?.unreachable && talk.state === 'answer' ? recheck() : again(env), fresh, connect,
+    ticket: () => ticketHere(env.installation) ? talk.ticket : null, again: recheck, fresh, connect,
     sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, formerPage, connectNotice, worked, failed, undo: undone,
     showProof(node, label) { page.querySelectorAll('.as-passage.is-shown').forEach(item => item.classList.remove('is-shown')); node.classList.add('is-shown'); node.scrollIntoView({ block: 'nearest' }); node.focus({ preventScroll: true }); announce(words.announce.shown(label)); } });
 
@@ -69,7 +70,7 @@ export async function renderAssistant(ctx) {
   function inquiryOrAnswer() {
     const handed = talk.handed ? notice(words.notices.handed, { symbol: 'ticket', action: button(words.openWorkshop, handOver, { primary: true, attributes: { 'data-focus': 'notice' } }) }) : null;
     if (talk.state === 'empty') return [talk.notice ? notice(talk.notice) : null, handed, ...(talk.ticket ? [question(talk.ticket.title || `${words.ticket} #${talk.ticket.id}`), el('div', { class: 'as-row' },
-      talk.ticket.title ? button(words.aboutTicket, () => submit(talk.ticket.title, false), { icon: 'search', primary: true, attributes: { 'data-focus': 'inquire' } }) : null)]
+      talk.ticket.title || self.ticket() ? button(words.aboutTicket, () => submit(talk.ticket.title || words.ticketAsked(talk.ticket.id), false), { icon: 'search', primary: true, attributes: { 'data-focus': 'inquire' } }) : null)]
       : [question(words.welcome), el('p', { class: 'as-muted', text: words.welcomeHelp })])];
     const head = [question(talk.title), toldLine(), handed];
     if (talk.state === 'working') return [...head, talk.lead ? notice(talk.lead, { symbol: 'search' }) : null, ...inquiry(self)];
@@ -86,7 +87,7 @@ export async function renderAssistant(ctx) {
     return self.card.node;
   }
   function pastMessages() {
-    return [el('p', { class: 'as-muted', text: words.resumed }), el('ol', { class: 'as-past' }, ...talk.messages.map(message => el('li', { class: message.role === 'user' ? 'is-person' : '' },
+    return [el('p', { class: 'as-muted', text: talk.passing ? words.reread : words.resumed }), el('ol', { class: 'as-past' }, ...talk.messages.map(message => el('li', { class: message.role === 'user' ? 'is-person' : '' },
       el('strong', { text: message.role === 'user' ? words.you : words.assistant }), el('p', { text: message.withheld ? words.withheld : message.content }))))];
   }
   /** Where there is no room beside the answer, the notebook folds under it. */
@@ -123,9 +124,11 @@ export async function renderAssistant(ctx) {
     tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', names.group);
     const asked = tech && over && talk.state === 'answer' && !talk.decided ? view?.question : '';
     decide.hidden = !asked;
+    // « Quel est le message ? » cannot be answered by a yes.
+    const open = OPEN_QUESTION.test(asked || '');
     const say = (label, run) => button(label, run, { attributes: { 'data-focus': 'say:' + label } });
     replaceChildren(decide, ...(asked ? [el('p', {}, el('strong', { text: spaced(words.decide + ' ') }), spaced(asked)), el('div', { class: 'as-row' },
-      say(words.yes, () => reply(words.yes)), say(words.no, () => reply(words.no)), say(words.unknown, () => { talk.told.push(short(asked) + ' : ' + words.unknown.toLowerCase()); talk.decided = true; paint(); focus('worked:' + activeKey()) || box.focus(); }))] : []));
+      ...(open ? [] : [words.yes, words.no].map(text => say(text, () => reply(text)))), say(words.unknown, () => { talk.told.push(short(asked) + ' : ' + words.unknown.toLowerCase()); talk.decided = true; paint(); focus('worked:' + activeKey()) || box.focus(); }))] : []));
     replaceChildren(below, ...(requester() ? under(self) : []));
     below.hidden = !requester();
   }
@@ -160,7 +163,7 @@ export async function renderAssistant(ctx) {
     const opened = OPENS.exec(text);
     if (opened && !requester()) {
       const found = cited(opened[1]);
-      if (found) { sent(); await openTicket(found); return; }
+      if (found) { sent(); try { await openTicket(found); } catch (error) { if (!signal.aborted) showError(thread, error); } return; }
     }
     if (env.user && OWN_REQUESTS.test(text)) { sent(); formerPage(text); return; }
     const first = !talk.title;
@@ -174,6 +177,8 @@ export async function renderAssistant(ctx) {
   }
   async function another() { setAside(); await ask(env, words.anotherAsked, { lead: words.anotherLead }); }
   async function worked(gesture) {
+    // A second click has nothing more to say, and would lose what « Annuler » must forget.
+    if (talk.results.get(gesture.key) === 'worked') return;
     const note = mark(gesture, 'worked');
     paint(); announce(words.announce.settled); focus(requester() ? 'fresh' : 'solution');
     // Kept for the next questions when the memory is on. The follow-up does not depend on it.
@@ -204,7 +209,8 @@ export async function renderAssistant(ctx) {
     const reference = await api.call('library.reference', { id: source.ticket || source.id, url: source.url }, { signal });
     if (signal.aborted) return;
     if (reference.found) await openLibraryTicket({ api, signal, state }, reference.key);
-    else { talk.notice = words.missingTicket; paint(); announce(words.missingTicket); }
+    // This computer keeps no copy of it: the workshop reads it in GLPI.
+    else { talk.handed = words.openOrder(source.ticket || source.id); handOver(); }
   }
   /** GLPI's own orders and lists belong to the workshop, with the question already there. */
   function handOver() {
@@ -230,19 +236,15 @@ export async function renderAssistant(ctx) {
     } finally { connecting = false; }
     if (!signal.aborted) { paint(); box.focus(); }
   }
-  /** GLPI did not answer: the session is opened again if need be, then the person's own words are asked once more. */
+  /** The same question again. Where GLPI did not answer, the session is opened first if need be. */
   async function recheck() {
-    const message = [talk.title, ...talk.told].join('\n'), told = talk.told;
-    if (env.agent && !env.agent.available && env.agent.canConnect) await connect();
-    if (signal.aborted) return;
-    const { notes, results, tried, ticket } = talk;
-    newTalk({ ticket }); Object.assign(talk, { title: message.split('\n')[0], told, notes, results, tried });
-    await ask(env, message);
+    if (talk.view?.work?.unreachable && talk.state === 'answer' && env.agent && !env.agent.available && env.agent.canConnect) await connect();
+    if (!signal.aborted) await again(env);
   }
 
   // ----- Keys, events and the first reads -----
   const keys = event => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+    if (page.hidden || !event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
     const active = talk.pending ? '' : requester() ? current()?.key : activeKey();
     const click = key => { const node = page.querySelector(`[data-focus="${CSS.escape(key)}"]`); if (node && !node.disabled) node.click(); return !!node; };
     const done = { KeyQ: () => { box.focus(); return true; }, KeyS: () => click('stop'), KeyR: () => !!self.origin && focus(self.origin), KeyC: () => click('copy'),
@@ -251,7 +253,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, thinking, announce, focus, settled: () => { if (talk.handed && !signal.aborted) handOver(); } };
+  const own = { paint, progress, thinking, announce, focus, renewed: () => { self.request = null; }, settled: () => { if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 
@@ -263,7 +265,10 @@ export async function renderAssistant(ctx) {
       if (list.length === 1) env.installation = list[0];
     }
   }
-  root.append(page); paint(); showActivity(talk.pending ? 'working' : 'idle');
+  root.append(page); paint();
+  // An order that came back while the page was left opens the request of a requester. A technician finds the button of the workshop.
+  if (talk.handed && requester()) handOver();
+  showActivity(talk.pending ? 'working' : 'idle');
   // The host answers in turn: a status asked during a question would only wait behind it.
   const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {});
   if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return api.call('relais.warm', { assistant: true, memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); }).catch(() => {});

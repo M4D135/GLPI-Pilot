@@ -506,6 +506,182 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.evaluate(() => H.emit('session.changed', { ...H.state.session, accountScope: 'autre' }));
     assert.equal(await page.locator('.as-gesture').count(), 0);
     assert.ok(await page.getByText('La session a changé').isVisible());
+
+    // ----- What a person really does between two answers. Each case starts from an empty page, and all of them are told when one fails. -----
+    const lead = () => turn(t => t.show(H.view({ draft: true, question: '' })));
+    const last = async () => (await calls('assistant.ask')).at(-1);
+    const told = () => page.locator('.as-told').allInnerTexts();
+    const cases = {
+      'thanks keeps the answer, and enters neither the title nor the follow-up': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        await ask('merci'); await turn(t => t.raw({ mode: 'chat', message: 'Avec plaisir.', view: null, thread: null }));
+        await page.getByText('Avec plaisir.').waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2);
+        assert.deepEqual(await told(), []);
+        assert.equal((await last()).thread.root, 'r1');
+      },
+      'a greeting is not the title of the problem that follows': async () => {
+        await ask('Bonjour'); await turn(t => t.raw({ mode: 'chat', message: 'Bonjour. Quel est le problème ?', view: null, thread: null }));
+        await page.getByText('Quel est le problème').waitFor();
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Le badge est refusé'); assert.deepEqual(await told(), []);
+      },
+      'what was stopped is still known when the search goes on': async () => {
+        await ask('Le badge est refusé au portillon'); await lead(); await act('Arrêter').click();
+        await act('Autre piste').click(); await page.waitForFunction(() => H.asked.at(-1).args.question === 'Une autre piste');
+        const { thread } = await last();
+        assert.match(thread?.problem?.told || '', /Le badge est refusé au portillon/);
+        assert.ok(thread.problem.tried.includes('g1') && thread.problem.tried.includes('g2'));
+        await turn(t => t.resolve()); await ask('Au bureau 4'); await turn(t => t.fail(new Error('Panne inventée'))); await act('Réessayer').waitFor();
+        await ask('Depuis lundi');
+        assert.match((await last()).thread.problem.told, /Au bureau 4/, 'a precision that was never answered goes with the next one');
+      },
+      'leads that all failed after a stop send the search further': async () => {
+        await ask('x'.repeat(3000)); await lead(); await act('Arrêter').click();
+        await act('Sans effet').click(); await act('Sans effet').click();
+        await page.waitForFunction(() => H.asked.at(-1).args.question === 'Aucune de ces pistes n’a marché');
+        const { thread } = await last();
+        assert.ok(thread.problem.told.length > 100 && thread.problem.told.length <= 900, 'the host refuses more than 900 characters');
+        assert.ok([thread.subject.length <= 140, thread.question.length <= 200, thread.root.length <= 200].every(Boolean));
+      },
+      'GLPI asked again still knows what failed': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve(H.view({ work: { ...H.view().work, unreachable: true } })));
+        await act('Sans effet').click(); await act('Vérifier de nouveau').click();
+        await page.waitForFunction(() => document.querySelector('.as-stages'));
+        const again = await last();
+        assert.equal(again.question, 'Le badge est refusé');
+        assert.ok(again.thread?.problem.tried.includes('g1'));
+        await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(1) })));
+        await act('A réglé').waitFor(); assert.ok(await page.locator('.as-side .as-notebook').isVisible());
+      },
+      'a question that is no yes or no': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve(H.view({ question: 'Quel est le message exact affiché, et depuis quand ?' })));
+        await page.locator('.as-decide').waitFor();
+        assert.deepEqual(await page.locator('.as-decide button').allInnerTexts(), ['Je ne sais pas']);
+        await ask('Au bureau 4'); await turn(t => t.resolve(H.view({ question: 'Quelqu’un a-t-il changé le badge ?' })));
+        await page.locator('.as-decide').waitFor();
+        assert.deepEqual(await page.locator('.as-decide button').allInnerTexts(), ['Oui', 'Non', 'Je ne sais pas']);
+      },
+      'a second « A réglé » does not make « Annuler » forget to forget': async () => {
+        await page.evaluate(() => { localStorage.setItem('glpi-pilot:relais:memory', 'on'); let known = false; H.replies['relais.memory.feedback'] = () => { const before = known; known = true; return { saved: true, known: before, item: { id: 'souvenir-essai' } }; }; });
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        const from = (await calls('relais.memory.forget')).length;
+        await act('A réglé').click(); await act('A réglé').click();
+        await act('Annuler', page.locator('.as-gesture').first()).click();
+        await page.waitForFunction(count => H.calls('relais.memory.forget').length === count + 1, from);
+        await page.evaluate(() => { delete H.replies['relais.memory.feedback']; });
+      },
+      'another problem leaves the ticket of the former one': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').click(); await turn(t => t.resolve()); await act('Copier').waitFor();
+        await ask('Mon imprimante fume'); await turn(t => t.resolve(H.view(), { thread: { ...H.answer(t.args).thread, root: 'autre' } })); await act('Copier').waitFor();
+        assert.equal(await page.locator('.as-chip').isVisible(), false);
+        await act('Préparer un suivi').click();
+        assert.equal(await page.getByRole('dialog').getByRole('button', { name: /#91010/ }).count(), 0);
+        await page.keyboard.press('Escape');
+      },
+      'the ticket that the host read is the one in hand, and is not named again': async () => {
+        await ask('Ticket 91020 : le badge est refusé');
+        await turn(t => t.resolve(H.view({ about: { ticket: '91020', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91020' } }), { notice: 'Le ticket 91020 est déjà résolu.' }));
+        await page.locator('.as-chip').getByText('#91020').waitFor();
+        assert.ok(await page.getByText('Le ticket 91020 est déjà résolu.').isVisible(), 'what the host adds is told');
+        await act('Préparer un suivi').click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Préparer l’ajout au ticket #91020' }).waitFor();
+        await page.keyboard.press('Escape');
+        await act('Nouvelle question').click();
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').click();
+        assert.equal((await last()).ticket, '91010');
+        await turn(t => t.resolve()); await ask('Au bureau 4');
+        assert.equal((await last()).ticket, undefined, 'a ticket that could not be read must not cut the conversation');
+        await turn(t => t.resolve());
+      },
+      'a ticket without a title is looked into as well': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: '', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').click();
+        assert.equal((await last()).question, 'Comment résoudre le ticket 91010 ?'); assert.equal((await last()).ticket, '91010');
+      },
+      'a ticket of another GLPI is never written to': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://ancien.example/front/ticket.form.php?id=91010' } }));
+        await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+        await act('Enquêter sur ce ticket').click();
+        assert.equal((await last()).ticket, undefined);
+        await turn(t => t.resolve()); await act('Préparer un suivi').click();
+        assert.equal(await page.getByRole('dialog').getByRole('button', { name: /#91010/ }).count(), 0);
+        await page.keyboard.press('Escape');
+      },
+      'the keys do nothing on a page that is not shown, and an order waits for its return': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+        await act('Autres outils de l’assistant').click(); await page.getByRole('menuitem', { name: 'Savoir', exact: true }).click(); await page.getByText('Écran savoir').waitFor();
+        await page.keyboard.press('Alt+Digit2'); await act('Revenir à l’assistant').click();
+        assert.equal(await page.locator('.as-notebook').count(), 0);
+        const from = await page.evaluate(() => H.navigations.length);
+        await ask('Liste mes tickets');
+        await act('Autres outils de l’assistant').click(); await page.getByRole('menuitem', { name: 'Savoir', exact: true }).click(); await page.getByText('Écran savoir').waitFor();
+        await turn(t => t.raw({ route: 'glpi' })); await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => H.navigations.length), from, 'nobody is taken away from a sheet being read');
+        await act('Revenir à l’assistant').click(); await act('Ouvrir l’atelier').click();
+        assert.equal(await page.evaluate(() => H.navigations.length), from + 1);
+      },
+      'a stop that nobody asked for says so': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.fail(Object.assign(new Error('x'), { code: 'CANCELLED' })));
+        await act('Reprendre').waitFor();
+        assert.equal(await page.getByText(/à votre demande/).count(), 0);
+      },
+      'the history away is told without the name of an engine': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve(H.view(), { historyNotice: 'Historique KBZA temporairement indisponible.' })); await act('Copier').waitFor();
+        assert.doesNotMatch(await visible(), engines); assert.match(await visible(), /échanges précédents/);
+      },
+      'a message to the requester keeps its words': async () => {
+        const plain = await page.evaluate(async () => { const { withoutTickets } = await import('/js/pages/assistant/carnet.js');
+          return withoutTickets('Ouvrez Outlook sous Windows 11 (ticket #11, n° 11), comme au 91001.', [{ ticket: '11', title: 'Outlook' }, { ticket: '91001', title: '' }]); });
+        assert.match(plain, /^Ouvrez Outlook sous Windows 11/); assert.doesNotMatch(plain, /#|n°|91001/);
+      },
+      'a conversation read again says whether it goes on': async () => {
+        await page.evaluate(() => { H.replies['relais.kbza.operation'] = args => args.action === 'glpi-conversations'
+          ? { sessions: [{ id: 'c1', title: 'Badge ancien', messages: 2 }] } : { id: 'c1', title: 'Badge ancien', restorable: H.restorable === true, messages: [{ id: 'm1', role: 'user', content: 'Le badge est refusé' }] }; });
+        const open = async () => { await act('Autres outils de l’assistant').click(); await page.getByRole('menuitem', { name: 'Questions précédentes' }).click(); await act('Ouvrir Badge ancien').click(); };
+        await open(); await page.getByText('Votre prochain message commence une nouvelle question').waitFor();
+        await ask('Mon imprimante est lente'); assert.equal(await title.innerText(), 'Mon imprimante est lente'); assert.notEqual((await last()).historyConversationId, 'c1');
+        await turn(t => t.resolve()); await page.evaluate(() => { H.restorable = true; });
+        await open(); await page.getByText('Votre prochain message la continue').waitFor();
+        await ask('Toujours pareil'); assert.equal(await title.innerText(), 'Badge ancien'); assert.equal((await last()).historyConversationId, 'c1');
+      },
+      'a ticket that this computer does not keep opens through the workshop': async () => {
+        await page.evaluate(() => { H.replies['library.reference'] = () => ({ found: false, ticket: { id: '91010' }, installation: 'https://glpi.example' }); return H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }); });
+        const from = await page.evaluate(() => H.navigations.length);
+        await input.fill('ouvre ce ticket'); await input.press('Enter');
+        await page.waitForFunction(count => H.navigations.length > count, from);
+        assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { to: 'relais', params: { question: 'Ouvre le ticket #91010' } });
+        await page.evaluate(() => { H.replies['library.reference'] = () => { throw new Error('Copie illisible'); }; });
+        await input.fill('ouvre ce ticket'); await input.press('Enter'); await page.getByText('Copie illisible').waitFor();
+      },
+      'a user finds their order again, and a second problem has its own request': async () => {
+        await page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
+        await ask('Crée un ticket pour mon écran');
+        await page.evaluate(() => H.unmount()); await turn(t => t.raw({ route: 'glpi' })); await page.evaluate(() => H.mount());
+        await page.getByLabel('Description du ticket').waitFor();
+        assert.match(await page.getByLabel('Description du ticket').inputValue(), /Crée un ticket pour mon écran/);
+        await page.evaluate(() => { H.replies['relais.ticket.create.prepare'] = args => ({ token: 'essai', title: args.title, description: args.description, expiresAt: new Date(Date.now() + 60000).toISOString() }); H.replies['relais.ticket.create.confirm'] = () => ({ state: 'created', ticketId: '91030' }); });
+        await page.getByLabel('Titre du ticket').fill('Écran #1045');
+        await act('Préparer l’aperçu GLPI').click(); await act('Confirmer la création dans GLPI').click(); await page.getByText(/Ticket créé dans GLPI/).waitFor();
+        await ask('Mon téléphone ne sonne plus, erreur #1045');
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] }), { thread: { ...H.answer(t.args).thread, root: 'telephone' } }));
+        await page.getByText('Votre demande est prête. Relisez-la.').waitFor();
+        assert.match(await page.getByLabel('Description du ticket').inputValue(), /Mon téléphone ne sonne plus/);
+        assert.match(await page.getByLabel('Titre du ticket').inputValue(), /erreur #1045/, 'the words of the person are theirs');
+      }
+    };
+    const only = process.argv[2] === '--case' ? process.argv[3] : '', failures = [];
+    page.setDefaultTimeout(2500);
+    for (const [name, run] of Object.entries(cases)) {
+      if (only && !name.includes(only)) continue;
+      await load();
+      await page.evaluate(() => { localStorage.clear(); return H.mount(); });
+      try { await run(); } catch (error) { failures.push(name + '\n    ' + String(error.message).split('\n').slice(0, 6).join('\n    ')); }
+    }
+    assert.equal(failures.length, 0, failures.join('\n'));
     assert.deepEqual(errors, []);
     console.log('assistant-page-ui: OK');
   } finally { await browser.close(); }
