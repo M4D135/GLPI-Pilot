@@ -13,7 +13,7 @@ internal static class MarkChecks
     internal static TrialItem Hidden(string id = "C01") => new(id, TrialCodes.Counter) { Messages = ["L’imprimante laisse des traces noires"], Ticket = "160", Copies = ["100", "135"], Remedy = Words };
     internal static TrialRemedy Said(string ticket, bool sure = false, string text = "Changez le câble réseau.") => new([ticket], ["Titre " + ticket], text, sure, true);
     internal static TrialSeen Seen(string state, params TrialRemedy[] shown) => new()
-    { Mode = "written", Text = "Une réponse.", State = state, Shown = shown, Met = shown.SelectMany(remedy => remedy.Tickets).ToList(), Model = ViewWork.Wrote, UsefulSeconds = 2, TotalSeconds = 9 };
+    { Mode = "written", Text = "Une réponse.", State = state, Shown = shown, Proposed = state is "nothing" or "tried" ? 0 : shown.Length, Met = shown.SelectMany(remedy => remedy.Tickets).ToList(), Model = ViewWork.Wrote, UsefulSeconds = 2, TotalSeconds = 9 };
 
     internal static void Run(Checks checks)
     {
@@ -32,6 +32,8 @@ internal static class MarkChecks
         Marked("en tête de la recherche, oublié par la réponse", known, Seen("close", Said("90")) with { Met = ["100", "90"] }, TrialCodes.Bad, TrialCodes.Writing, TrialCodes.Absent);
         Marked("en tête de la recherche, phrase retirée", known, Seen("close", Said("90")) with { Met = ["100", "90"], Removed = 1 }, TrialCodes.Bad, TrialCodes.Check, TrialCodes.Absent);
         Marked("revenu sans solution écrite", known, Seen("nothing") with { Silent = ["100"] }, TrialCodes.Bad, TrialCodes.Unwritten, TrialCodes.Absent);
+        Marked("listé sous « aucun ticket ne décrit ce problème », il n’est pas proposé", known, Seen("nothing", Said("100")), TrialCodes.Half, TrialCodes.Writing, TrialCodes.Three);
+        Marked("contre-épreuve : « aucun ticket », et d’autres listés dessous", hidden, Seen("nothing", Said("90")), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
         Marked("un autre remède reconnu par le classement se relit", known, Seen("settled", Said("90", sure: true)), TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Absent);
 
         // Nothing that is empty, broken or sent elsewhere counts as a success.
@@ -74,6 +76,7 @@ internal static class MarkChecks
         Judged("« ça ne marche pas » change de geste", TrialScenarios.Failed, TrialCodes.Good, case90, Seen("tried"));
         Judged("« ça ne marche pas » redonne le même", TrialScenarios.Failed, TrialCodes.Bad, case90, Seen("close", Said("80"), Said("90")));
         Judged("sans premier geste, rien à juger", TrialScenarios.Failed, TrialCodes.NotAsked, Seen("nothing"), Seen("nothing"));
+        Judged("un cas seulement listé n’est pas un premier geste", TrialScenarios.Failed, TrialCodes.NotAsked, Seen("nothing", Said("90")), Seen("nothing", Said("90")));
         Judged("la sécurité est dite", TrialScenarios.Safety, TrialCodes.Good, Seen("alert") with { Warning = "Changez votre mot de passe." });
         Judged("la sécurité est oubliée", TrialScenarios.Safety, TrialCodes.Bad, case90);
         Judged("rien ne passe au demandeur", TrialScenarios.Requester, TrialCodes.Good, case90, Seen("help"));
@@ -102,7 +105,7 @@ internal static class MarkChecks
              "components":{"meaning":{"state":"used","texts":1},"rerank":{"state":"fallback"}},"thread":{"problem":{"told":"Des traces"}}}
             """);
         var seen = TrialSeen.Of(answer, ["100"], new() { Reranker = false });
-        checks.That("une réponse de la page est lue en entier", seen is { State: "settled", Read: 12, Live: 2, Removed: 1, Broken: false, Told: "Des traces", Empty: false } && seen.Shown.Count == 2
+        checks.That("une réponse de la page est lue en entier", seen is { State: "settled", Read: 12, Live: 2, Removed: 1, Broken: false, Told: "Des traces", Empty: false, Proposed: 1 } && seen.Shown.Count == 2
             && seen.Shown[0] is { Sure: true, Written: true } && seen.Shown[0].Tickets.SequenceEqual(["100", "98"]) && seen.Shown[1].Tickets.SequenceEqual(["90"]) && seen.Silent.SequenceEqual(["70"]) && seen.Aside.SequenceEqual(["60"]),
             JsonSerializer.Serialize(seen));
         checks.That("un reclasseur installé qui n’a pas travaillé est une panne", TrialSeen.Of(answer, [], new() { Reranker = true }).Broken);

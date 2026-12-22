@@ -19,6 +19,8 @@ internal static class TrialMark
         if (seen.Route.Length > 0) return new(TrialCodes.Bad, TrialCodes.Search, TrialCodes.Nowhere);
         if (seen.State.Length == 0) return new(TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Nowhere);
         var rank = 1 + seen.Shown.Take(Looked).ToList().FindIndex(remedy => Right(item, remedy));
+        // « Aucun ticket ne décrit ce problème », then the right one in the list below: the person finds it after the answer, not first.
+        if (rank > 0 && seen.Proposed == 0) rank++;
         var grade = item.Precedents.Count > 0 ? Known(item, seen, rank) : Unknown(item, seen, rank);
         if (seen.Broken && grade.Verdict != TrialCodes.Review) grade = grade with { Verdict = grade.Verdict == TrialCodes.Good ? TrialCodes.Half : grade.Verdict, Cause = TrialCodes.Broken };
         return grade.Verdict == TrialCodes.Good && seen.UsefulSeconds > Patience ? grade with { Cause = TrialCodes.Slow } : grade;

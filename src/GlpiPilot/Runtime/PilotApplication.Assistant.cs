@@ -23,13 +23,14 @@ public sealed partial class PilotApplication
 
     private void RegisterAssistant()
     {
-        Register("assistant.ask", AskAssistantAsync);
+        Register("assistant.ask", (args, ct) => AskAssistantAsync(args, recorded: true, ct));
         RegisterTrialOperations();
     }
 
     /// <summary>The one question of the page. What solved cases do not answer is given back at once: the page has a way of its own for a ticket
     /// named, a list, a count or a change in GLPI. Nothing was searched then, and no engine was started.</summary>
-    private async Task<object?> AskAssistantAsync(JsonElement args, CancellationToken ct)
+    /// <param name="recorded">A person asks: the question enters the journal that they are recording, if any.</param>
+    private async Task<object?> AskAssistantAsync(JsonElement args, bool recorded, CancellationToken ct)
     {
         if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour utiliser l’assistant.");
         var question = Text(args, "question", LongestMessage).Trim();
@@ -42,7 +43,9 @@ public sealed partial class PilotApplication
         if (!RelaisPublic && Text(args, "mode", 16) == Access.RequesterMode) asked["memory"] = false;
         // The enclosing calls read the way too: each question keeps its own, whatever runs beside it.
         _turnWay.Value = AnswerWay.Assistant;
-        return await AskWithChatPolicyAsync(JsonSerializer.SerializeToElement(asked), live: false, async (kept, token) => await AskRelaisLibraryAsync(kept, token).ConfigureAwait(false), ct).ConfigureAwait(false);
+        async Task<object?> Answer(JsonElement kept, CancellationToken token) => await AskRelaisLibraryAsync(kept, token).ConfigureAwait(false);
+        var ready = JsonSerializer.SerializeToElement(asked);
+        return await (recorded ? AskWithChatPolicyAsync(ready, live: false, Answer, ct) : AnswerWithChatPolicyAsync(ready, live: false, Answer, ct)).ConfigureAwait(false);
     }
 
     /// <summary>The GLPI that is open, else the only one that this computer kept tickets of.</summary>

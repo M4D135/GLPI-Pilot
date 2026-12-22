@@ -48,7 +48,9 @@ internal sealed record TrialItem(string Id, string Kind)
     public string Corrected { get; set; } = "";
 
     [JsonIgnore] internal string Verdict => Corrected.Length > 0 ? Corrected : Grade?.Verdict ?? TrialCodes.NotAsked;
-    [JsonIgnore] internal string Cause => Verdict == TrialCodes.Good && Corrected.Length > 0 ? TrialCodes.None : Grade?.Cause ?? TrialCodes.None;
+    /// <summary>Where the question was lost. When the person finds fault where the calculation saw none, only the mark itself is in doubt.</summary>
+    [JsonIgnore] internal string Cause => Corrected.Length == 0 ? Grade?.Cause ?? TrialCodes.None : Corrected == TrialCodes.Good ? TrialCodes.None
+        : Grade is { Verdict: TrialCodes.Half or TrialCodes.Bad } ? Grade.Cause : TrialCodes.Debatable;
 }
 
 internal sealed record TrialGrade(string Verdict, string Cause, string Place);
@@ -67,6 +69,8 @@ internal sealed record TrialSeen
     public string Asks { get; init; } = "";
     /// <summary>The remedies in the order of the page: the gestures of the answer, then the other close cases.</summary>
     public IReadOnlyList<TrialRemedy> Shown { get; init; } = [];
+    /// <summary>How many of them the answer proposes. The others are only listed under it.</summary>
+    public int Proposed { get; init; }
     /// <summary>The tickets in the order in which the search kept them, those that do not say how they were settled, and those set aside.</summary>
     public IReadOnlyList<string> Met { get; init; } = [];
     public IReadOnlyList<string> Silent { get; init; } = [];
@@ -102,7 +106,7 @@ internal sealed record TrialSeen
         var unread = post.VectorsShare > 0 && Said(meaning, "state") == "fallback" && Count(meaning, "texts") == 0;
         return new()
         {
-            Mode = Said(answer, "mode"), Text = Said(answer, "message"), State = Said(view, "state"), Warning = Said(view, "warning"), Asks = Said(view, "question"), Model = model,
+            Proposed = Items(view, "gestures").Count(), Mode = Said(answer, "mode"), Text = Said(answer, "message"), State = Said(view, "state"), Warning = Said(view, "warning"), Asks = Said(view, "question"), Model = model,
             Shown = [.. Items(view, "gestures").Select(Gesture), .. Items(view, "others").Select(source => Remedy([source], "", false, false))],
             Met = met, Silent = aside.Where(item => item.Reason == ViewAside.Silent).Select(item => item.Ticket).ToList(), Aside = aside.Where(item => item.Reason != ViewAside.Silent).Select(item => item.Ticket).ToList(),
             Removed = Items(work, "removed").Count(), Read = Count(work, "read"), Live = Count(work, "live"), Told = Said(Part(Part(answer, "thread"), "problem"), "told"),

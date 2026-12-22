@@ -57,10 +57,11 @@ internal static class TrialReport
         var post = run.Post ?? new();
         var asked = run.Items.Where(item => item.Verdict != TrialCodes.NotAsked).ToList();
         var timed = asked.SelectMany(item => item.Seen).Where(turn => turn.Route.Length == 0 && turn.Error.Length == 0).ToList();
+        var written = timed.Where(turn => turn.Model == ViewWork.Wrote).ToList();
         var exam = run.Items.Where(item => item.Kind == TrialCodes.Exam).ToList();
         var known = exam.Where(item => item.Precedents.Count > 0 && item.Verdict is not (TrialCodes.NotAsked or TrialCodes.Void)).ToList();
         int Placed(string place) => known.Count(item => item.Grade?.Place == place);
-        var written = new JsonObject
+        var report = new JsonObject
         {
             ["format"] = Format,
             ["passage"] = new JsonObject
@@ -81,13 +82,13 @@ internal static class TrialReport
             ["causes"] = new JsonObject(TrialCodes.Causes.Where(cause => cause != TrialCodes.None).Select(cause => KeyValuePair.Create(cause, (JsonNode?)Number(asked.Count(item => item.Cause == cause))))),
             ["temps"] = new JsonObject
             {
-                ["rechercheS"] = Middle(timed, turn => turn.SearchSeconds), ["utileS"] = Middle(timed, turn => turn.UsefulSeconds), ["premierePhraseS"] = Middle(timed, turn => turn.WrittenSeconds),
+                ["rechercheS"] = Middle(timed, turn => turn.SearchSeconds), ["utileS"] = Middle(timed, turn => turn.UsefulSeconds), ["premierePhraseS"] = Middle(written, turn => turn.WrittenSeconds),
                 ["totalS"] = Middle(timed, turn => turn.TotalSeconds), ["plusLongS"] = Second(timed.Select(turn => turn.TotalSeconds).DefaultIfEmpty().Max())
             },
             ["questions"] = new JsonArray([.. run.Items.OrderBy(item => item.Id, StringComparer.Ordinal).Select(Row)])
         };
-        Check(written);
-        return written;
+        Check(report);
+        return report;
     }
 
     private static JsonObject Row(TrialItem item)
@@ -98,7 +99,7 @@ internal static class TrialReport
             ["id"] = item.Id, ["verdict"] = item.Verdict, ["cause"] = item.Cause, ["place"] = item.Grade?.Place ?? TrialCodes.Nowhere, ["corrigee"] = item.Corrected.Length > 0, ["casConnus"] = Number(item.Precedents.Count),
             ["etat"] = last.State.Length == 0 ? TrialCodes.None : Word(States, last.State), ["redaction"] = last.Model.Length == 0 ? TrialCodes.None : Word(Writers, last.Model),
             ["lus"] = Number(item.Seen.Sum(turn => turn.Read)), ["lusDansGlpi"] = Number(item.Seen.Sum(turn => turn.Live)), ["retires"] = Number(item.Seen.Sum(turn => turn.Removed)),
-            ["rechercheS"] = Second(last.SearchSeconds), ["utileS"] = Second(last.UsefulSeconds), ["premierePhraseS"] = Second(last.WrittenSeconds), ["totalS"] = Second(item.Seen.Sum(turn => turn.TotalSeconds))
+            ["rechercheS"] = Second(last.SearchSeconds), ["utileS"] = Second(last.UsefulSeconds), ["premierePhraseS"] = last.Model == ViewWork.Wrote ? Second(last.WrittenSeconds) : 0, ["totalS"] = Second(item.Seen.Sum(turn => turn.TotalSeconds))
         };
     }
 

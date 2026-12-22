@@ -70,6 +70,10 @@ internal static class ReportChecks
         var lines = TrialSummary.Lines(report);
         checks.That("le résumé tient en dix lignes", lines.Count == 10 && lines.All(line => line.EndsWith('.')), string.Join("\n", lines));
         checks.That("une note corrigée remplace celle du calcul", report["examen"]!["reussis"]!.GetValue<int>() == 8 && report["examen"]!["echecs"]!.GetValue<int>() == 1 && lines.Any(line => line.Contains("1 note corrigée", StringComparison.Ordinal)), string.Join("\n", lines));
+        checks.That("une bonne réponse jugée mauvaise par une personne n’est pas « sans cause »", report["causes"]![TrialCodes.Debatable]!.GetValue<int>() == 1 && !lines.Any(line => line.Contains("Rien ne s’est perdu", StringComparison.Ordinal)), string.Join("\n", lines));
+        checks.That("le résumé ne parle pas des moteurs par leur nom", !lines.Any(line => Regex.IsMatch(line, "reclasseur|BGE|KBZA|GGUF|vecteur", RegexOptions.IgnoreCase)), string.Join("\n", lines));
+        var silent = TrialReport.Of(Run("muetaaaa", Exam(1, good with { Model = "failed", WrittenSeconds = 60 })), new(2026, 12, 20));
+        checks.That("sans phrase rédigée, aucune attente n’est annoncée pour elle", silent["temps"]!["premierePhraseS"]!.GetValue<double>() == 0 && TrialSummary.Lines(silent)[6].Contains("aucune phrase rédigée", StringComparison.Ordinal), string.Join("\n", TrialSummary.Lines(silent)));
         checks.That("les scénarios non posés ne comptent pas", report["passage"]!["entier"]!.GetValue<bool>() is false && report["scenarios"]!["jouees"]!.GetValue<int>() == 0, report.ToJsonString());
         var against = TrialSummary.Against(before, now);
         checks.That("la comparaison porte sur les mêmes questions et établit un progrès", against[0].Contains("10 questions communes, 7 mieux, 0 moins bien, 3 pareilles", StringComparison.Ordinal) && against[1].StartsWith("Le progrès est établi", StringComparison.Ordinal), string.Join("\n", against));

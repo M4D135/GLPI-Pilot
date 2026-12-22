@@ -60,6 +60,7 @@ internal static class RunChecks
         var report = JsonNode.Parse(text)!.AsObject();
         TrialReport.Check(report);
         checks.That("le rapport d’une vraie épreuve ne contient aucun texte de ticket", ReportChecks.Free(text) && ReportChecks.Free(Everything(shown)) && !Leaks(text), text);
+        checks.That("GLPI n’est pas dit ouvert quand aucune session ne l’est", !(bool)report["poste"]!["glpiOuvert"]!, text);
         checks.That("le rapport dit l’état de la bibliothèque", (string?)report["bibliotheque"]!["resolus"] == "300-999" && (string?)report["bibliotheque"]!["fraicheurJours"] != "inconnue", text);
         var rows = report["questions"]!.AsArray().OfType<JsonObject>().ToDictionary(row => (string)row["id"]!, row => (string)row["verdict"]!);
         checks.That("l’examen trouve de vrais remèdes dans la bibliothèque inventée", rows.Count(row => row.Key[0] == 'E' && row.Value == TrialCodes.Good) >= 2 && !rows.ContainsValue(TrialCodes.Void), string.Join(" ", rows));
@@ -115,12 +116,28 @@ internal static class RunChecks
     private static async Task GivesWayAsync(Checks checks)
     {
         await using var post = new Post();
+        await post.Call("relais.journal.start", new { name = "essai" });
         var asking = post.HoldNext();
         await post.Call("trial.start");
         await asking.WaitAsync(Long);
+        await post.RefusedAsync("records.views");
+        await Task.Delay(500);
+        checks.That("parcourir le relevé n’interrompt pas la question de l’épreuve", !post.Dropped);
         var answer = await post.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "personne", memory = false, history = false }).WaitAsync(TimeSpan.FromMinutes(1));
         checks.That("la question de la personne passe pendant celle de l’épreuve", Said(answer, "message").Length > 0, answer.GetRawText());
         await post.DoneAsync(2);
+        checks.That("elle a été mise de côté pour la personne", post.Dropped);
+        checks.That("le journal d’essai de la personne ne garde que sa question", (await post.Call("relais.journal.status")).GetProperty("questions").GetInt32() == 1);
+        await post.Call("relais.journal.stop");
+
+        // Another GLPI is opened: the rest of the questions would speak of other tickets.
+        var portal = post.App.Settings.PortalUrl;
+        post.App.Settings.PortalUrl = "https://autre.example/glpi/front/ticket.php";
+        var held = await post.HeldAsync();
+        checks.That("un autre GLPI ouvert en route met l’épreuve en pause, et le dit", Said(held, "state") == "paused" && Said(held, "note").Contains("a changé", StringComparison.Ordinal), held.GetRawText());
+        checks.That("elle ne se reprend pas sur l’autre GLPI", await post.RefusedAsync("trial.resume"));
+        post.App.Settings.PortalUrl = portal;
+        await post.Call("trial.resume");
         await post.Call("trial.finish");
         var shown = await post.Call("trial.report");
         var report = JsonNode.Parse(Said(shown, "text"))!;
@@ -195,6 +212,8 @@ internal sealed class Post : IPilotHost, IAsyncDisposable
     private static readonly JsonSerializerOptions Readable = new(PilotApplication.Json) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly List<string> _told = [];
     private TaskCompletionSource? _held;
+    /// <summary>The question that was held has been put down.</summary>
+    internal bool Dropped { get; private set; }
     internal PilotApplication App { get; }
     internal string Clipboard { get; private set; } = "";
     internal string Saved { get; } = Path.Combine(AppPaths.DataRoot, "Exports", "rapport.json");
@@ -205,7 +224,7 @@ internal sealed class Post : IPilotHost, IAsyncDisposable
         App.WorkAsTechnician(async (input, ct) =>
         {
             // One question is held until it is put down, as a slow engine would.
-            if (Interlocked.Exchange(ref _held, null) is { } held) { held.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); }
+            if (Interlocked.Exchange(ref _held, null) is { } held) { held.TrySetResult(); try { await Task.Delay(Timeout.Infinite, ct); } finally { Dropped = true; } }
             return (writes ?? First)(input);
         });
     }
@@ -233,6 +252,12 @@ internal sealed class Post : IPilotHost, IAsyncDisposable
             if (reached(view)) return view;
             if (clock.Elapsed > TimeSpan.FromMinutes(4) || RunChecks.Said(view, "note").Length > 0) throw new InvalidOperationException("Attendu : " + what + ", vu : " + view.GetRawText());
         }
+    }
+    /// <summary>The trial stopped by itself, and says why.</summary>
+    internal async Task<JsonElement> HeldAsync()
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); ; await Task.Delay(100))
+            if (await Call("trial.state") is var view && (RunChecks.Said(view, "note").Length > 0 || clock.Elapsed > TimeSpan.FromMinutes(2))) return view;
     }
     internal async Task TellsAsync(string waiting)
     {

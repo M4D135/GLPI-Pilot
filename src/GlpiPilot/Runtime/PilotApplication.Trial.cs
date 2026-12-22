@@ -55,8 +55,9 @@ public sealed partial class PilotApplication
             RequireRelaisPreferences();
             if (_trial is not null) throw new InvalidOperationException("Une épreuve est déjà en cours.");
             if (LastTrial() is not { Over: false } run) throw new InvalidOperationException("Aucune épreuve à reprendre.");
-            if (run.Version != AppPaths.ApplicationVersion || run.Commit != RelaisBenchCommit() || run.Model != RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory)
-                || run.Installation != await AssistantInstallationAsync(ct).ConfigureAwait(false)) throw new InvalidOperationException(NotSame);
+            var installation = await AssistantInstallationAsync(ct).ConfigureAwait(false);
+            if (installation.Length == 0) throw new InvalidOperationException("Ouvrez le GLPI de cette épreuve pour la reprendre.");
+            if (run.Version != AppPaths.ApplicationVersion || run.Commit != RelaisBenchCommit() || run.Installation != installation || TrialChanged(run)) throw new InvalidOperationException(NotSame);
             ResumeRelais();
             run.Pauses++;
             return StartTrial(run);

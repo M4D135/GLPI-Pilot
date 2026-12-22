@@ -178,7 +178,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
                     try { request.Cancel(); }
                     catch (AggregateException) { AppPaths.AppendLog("Un rappel d’annulation de l’assistant a échoué. Le déchargement continue."); }
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
-            if (UsesAssistantEngine(operation) || HistoryNeedsExclusiveAccess(operation)) YieldTrial();
+            if (TakesTrialPlace(operation)) YieldTrial();
             if (UsesAssistantEngine(operation)) _assistantQuestions.Add(linked);
             if (operation == "library.tickets.total") _ticketCounts.Add(linked);
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

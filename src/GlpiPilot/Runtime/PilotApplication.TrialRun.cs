@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -41,6 +42,10 @@ public sealed partial class PilotApplication
     /// Called under the lock of admission.</summary>
     private void YieldTrial() => _ = _trialQuestion?.CancelAsync();
 
+    // Looking at the records reads what is loaded here. Were the question put down each time, someone who works would never see the trial end.
+    private static bool TakesTrialPlace(string operation) => UsesAssistantEngine(operation) || (operation.StartsWith("records.", StringComparison.Ordinal)
+        ? operation is "records.import" or "records.file.close" or "records.test.import" or "records.test.exit" : HistoryNeedsExclusiveAccess(operation));
+
     private async Task RunTrialAsync(TrialJob job)
     {
         var note = "";
@@ -63,7 +68,8 @@ public sealed partial class PilotApplication
             }
             lock (_trialGate) { job.Run.Over = true; TrialFiles.Save(job.Run); }
         }
-        catch (OperationCanceledException) when (job.Stop.IsCancellationRequested) { }
+        // Whatever the work in progress makes of being stopped, the person asked for it.
+        catch (Exception) when (job.Stop.IsCancellationRequested) { }
         catch (TrialHeldException held) { note = held.Message; }
         catch (Exception error)
         {
@@ -104,7 +110,7 @@ public sealed partial class PilotApplication
         {
             run.Post = new()
             {
-                Model = run.Model, ModelReady = RelaisTestModel is not null || RelaisModel().Installed, Reranker = RelaisRankingIssue() is null, Memory = memory, Glpi = RelaisOnline,
+                Model = run.Model, ModelReady = RelaisTestModel is not null || RelaisModel().Installed, Reranker = RelaisRankingIssue() is null, Memory = memory, Glpi = RelaisOnline && Browser.HasMatchingBrowserContext(Settings),
                 Vectors = ready > 0 ? ready < total ? "partiel" : "pret" : !meaning.Installed ? "absent" : meaning.EngineInstalled ? "preparation" : "panne", VectorsShare = total > 0 ? 100 * ready / total : 0,
                 Solved = solved, Readable = library.Rows.Count, Age = newest is { } date ? Math.Max(0, (int)(DateTimeOffset.UtcNow - date).TotalDays) : -1,
                 MemoryBytes = hardware.Total, FreeBytes = hardware.Available, Cores = Environment.ProcessorCount, Power = TrialMachine.Power()
@@ -128,12 +134,17 @@ public sealed partial class PilotApplication
             lock (_executionAdmission) busy = _pendingExecutions.Count > 0;
             // The engines were unloaded on purpose. The trial does not wake them up by itself.
             if (!busy && RelaisSleeping) throw new TrialHeldException("L’épreuve est en pause : les moteurs de l’assistant ont été arrêtés. Reprenez-la quand vous voulez.");
+            // Half of the answers of one model and half of another would make a report of neither.
+            if (!busy && TrialChanged(job.Run)) throw new TrialHeldException(NotSame);
             var waiting = SessionLocked ? "locked" : busy ? "person" : "";
             if (waiting != job.Waiting) { job.Waiting = waiting; TellTrial(); }
             if (waiting.Length == 0) return;
             await Task.Delay(TrialPoll, job.Stop.Token).ConfigureAwait(false);
         }
     }
+
+    private bool TrialChanged(TrialRun run) => run.Model != RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory)
+        || RelaisOnline && run.Installation != ObjectIdentity.Installation(Settings.PortalUrl);
 
     /// <summary>Asks one message at the door of the page, as many times as the person takes the place or the computer sleeps. Nothing else stops it.</summary>
     private async Task<(TrialSeen Seen, JsonElement Thread)> AskTrialAsync(TrialJob job, TrialItem item, int turn, JsonElement thread, IReadOnlyList<TrialSeen> before)
@@ -165,7 +176,7 @@ public sealed partial class PilotApplication
             using var veil = item.Ticket.Length > 0 ? new RelaisExamVeil(item.Ticket, item.Copies.ToHashSet(StringComparer.Ordinal)) : null;
             try
             {
-                var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, question.Token).ConfigureAwait(false), Json);
+                var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, recorded: false, question.Token).ConfigureAwait(false), Json);
                 var seen = TrialSeen.Of(answer, watch.Turn?.Met().Candidates ?? [], run.Post!) with
                 {
                     SearchSeconds = watch.Searched, UsefulSeconds = watch.Useful, WrittenSeconds = watch.Written, TotalSeconds = watch.Elapsed,
@@ -191,14 +202,14 @@ public sealed partial class PilotApplication
     /// <summary>Keeps a plugged computer awake for the question, and puts the question down when it slept all the same: its time would mean nothing.</summary>
     private static async Task WatchTrialAsync(CancellationTokenSource question, CancellationToken over)
     {
-        for (var last = Environment.TickCount64; ;)
+        // The clock that times the answers: it goes on while the computer sleeps.
+        for (var last = Stopwatch.GetTimestamp(); ;)
         {
             TrialMachine.StayAwake();
             try { await Task.Delay(TrialTick, over).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            var now = Environment.TickCount64;
-            if (now - last > 12 * TrialTick.TotalMilliseconds) { await question.CancelAsync().ConfigureAwait(false); return; }
-            last = now;
+            if (Stopwatch.GetElapsedTime(last) > 12 * TrialTick) { await question.CancelAsync().ConfigureAwait(false); return; }
+            last = Stopwatch.GetTimestamp();
         }
     }
 
