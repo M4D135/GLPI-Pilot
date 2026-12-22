@@ -152,7 +152,7 @@ public static class PackComponents
         SoclePins[version] = sha256;
     }
 
-    // Le ZIP doit contenir component.json et SHA256SUMS.txt à la racine ; chaque fichier listé est vérifié.
+    // Le ZIP doit contenir component.json et SHA256SUMS.txt à la racine ; chaque fichier listé est vérifié, et son empreinte est exigée.
     // Seule exception : le ZIP WebView2 du Socle, vérifié par son empreinte épinglée.
     public static PackComponent Install(string archivePath, string expectedArchiveSha256)
     {
@@ -170,6 +170,9 @@ public static class PackComponents
             PackManifest manifest;
             if (archive.GetEntry("component.json") is { } manifestEntry)
             {
+                // The inventory comes from the same archive: it proves that nothing is damaged, never where the archive comes from.
+                if (string.IsNullOrWhiteSpace(expectedArchiveSha256))
+                    throw new InvalidDataException("Saisissez l’empreinte SHA-256 publiée avec ce ZIP. Sans elle, son origine n’est pas prouvée. Rien n’a été installé.");
                 manifest = ReadManifest(manifestEntry);
                 VerifySums(archive);
             }

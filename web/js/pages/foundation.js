@@ -29,19 +29,19 @@ async function operations(ctx){const data=await ctx.api.call('operations.list',{
 async function componentsCard(ctx){
  const data=await ctx.api.call('components.list',{}, {signal:ctx.signal});
  const path=input('',{placeholder:'Chemin du ZIP de dépendance déposé sur ce poste',autocomplete:'off'});
- const sum=input('',{placeholder:'Empreinte SHA-256 publiée (facultatif)',autocomplete:'off',spellcheck:false,maxLength:64});
+ const sum=input('',{placeholder:'64 caractères, donnés avec le ZIP',autocomplete:'off',spellcheck:false,maxLength:64});
  const install=button('Installer le composant',async()=>{
   const archive=path.value.trim(),sha256=sum.value.trim();
   if(!archive)throw new Error('Indiquer le chemin du ZIP de dépendance à installer.');
-  if(sha256&&!/^[a-f0-9]{64}$/i.test(sha256))throw new Error('L’empreinte SHA-256 doit contenir 64 caractères hexadécimaux.');
+  if(!/^[a-f0-9]{64}$/i.test(sha256))throw new Error('Saisir l’empreinte SHA-256 publiée avec ce ZIP : 64 caractères, chiffres et lettres de a à f.');
   path.disabled=true;sum.disabled=true;
   try{const result=await ctx.api.call('components.install',{archive,sha256});ctx.notify(result.message);await ctx.refresh();}
   finally{path.disabled=false;sum.disabled=false;}
  },{primary:true,disabled:true});
  path.addEventListener('input',()=>{install.disabled=!path.value.trim();});
- return card('Composants du poste',el('p',{class:'help',text:'Le pilote de collecte est fourni avec le pack. Le runtime WebView2 fixe et le build Firefox peuvent être ajoutés séparément si nécessaire. Installer uniquement un ZIP de composant obtenu auprès de l’administrateur ou dans le dossier de diffusion. Son contenu est contrôlé avant l’installation.'}),
+ return card('Composants du poste',el('p',{class:'help',text:'Le pilote de collecte est fourni avec le pack. Le runtime WebView2 fixe et le build Firefox peuvent être ajoutés séparément si nécessaire. Installer uniquement un ZIP de composant obtenu auprès de l’administrateur ou dans le dossier de diffusion. L’empreinte publiée prouve que c’est le bon fichier : sans elle, rien n’est installé.'}),
   table(data.known||[],[{key:'label',label:'Composant'},{label:'État',render:r=>badge(r.status|| (r.installed?'Installé séparément':'À installer'),r.available||r.installed?'success':r.optional?'':'warning')},{label:'Version',render:r=>r.component?.version||'—'},{label:'Remarque',render:r=>r.message||r.missing||''}]),
-  field('Chemin du ZIP de composant',path),field('Empreinte SHA-256 (facultatif)',sum),toolbar(install));
+  field('Chemin du ZIP de composant',path),field('Empreinte SHA-256 publiée',sum),toolbar(install));
 }
 export const pages=[{id:'home',title:'Accueil',group:'Espace de travail',icon:'home',render:home},{id:'collect',title:'Collecte GLPI',group:'Collecter',icon:'download',render:collect},{id:'sources',title:'Mes sources',group:'Collecter',icon:'layers',render:sources},{id:'operations',title:'Opérations et journal',group:'Administrer',icon:'log',render:operations}];
 export {sources as renderSources,operations as renderOperations,browserOptions};
