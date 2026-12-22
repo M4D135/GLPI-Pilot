@@ -62,7 +62,7 @@ public sealed partial class BrowserService
             }
             var before = TicketActionService.UsesChoices(adapter.Kind) ? state.Choices.FirstOrDefault(choice => choice.Value == state.Current)?.Label ?? state.Current : state.Current;
             IReadOnlyList<ActionReadbackEntry> evidence = TicketActionService.UsesChoices(adapter.Kind) ? [] : await ReadActionEvidenceAsync(page, ticket, adapter.Kind, ct);
-            var preview = new TicketActionPreview(token, ticket, TicketActionService.Operation(adapter.Kind), before.Length == 0 ? "(vide)" : before, display, state.OtherFields, DateTimeOffset.UtcNow.AddMinutes(2));
+            var preview = new TicketActionPreview(token, ticket, TicketActionService.Operation(adapter.Kind), before.Length == 0 ? "(vide)" : before, display, state.OtherFields, DateTimeOffset.UtcNow.AddMinutes(2)) { Audience = TicketActionService.Audience(adapter.Kind, state.Visibility) };
             _pendingTicketActions[token] = new(page, frame, ticket, new(adapter, value, display), state, preview, evidence.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal));
             return preview;
         }

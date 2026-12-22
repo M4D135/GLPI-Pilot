@@ -145,6 +145,8 @@ export async function renderActions(ctx, root, ticket, onApplied) {
           }
         }) }
       ]);
+      // Who will read it comes before what it says.
+      if (result.audience) content.prepend(el('p', { class: 'notice' }, el('strong', { text: result.audience })));
       previewDialog.element.addEventListener('pilot:closed', () => { previewDialog = null; invalidate(); }, { once: true });
     } finally { preparing = false; editor.removeAttribute('aria-busy'); }
   }
