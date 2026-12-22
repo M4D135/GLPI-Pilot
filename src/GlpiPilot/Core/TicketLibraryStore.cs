@@ -414,6 +414,7 @@ public sealed partial class TicketLibraryStore
                 Interruptible(c, ct, () => { InitializeKnowledge(c, tx); return true; });
                 InitializeRelaisVectors(c, tx);
                 InitializeVectorQueue(c, tx);
+                InitializeWords(c, tx);
                 ct.ThrowIfCancellationRequested();
                 tx.Commit();
             }

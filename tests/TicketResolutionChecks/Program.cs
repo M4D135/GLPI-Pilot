@@ -231,6 +231,7 @@ try
     await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
+    await Check("Recherche par les mots · une ligne par ticket résolu, bibliothèque existante remplie en fond, sortie immédiate, texte privé et effacement", () => RelaisWordsChecks.RunAsync(Path.Combine(root, "mots-par-ticket")));
     await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
