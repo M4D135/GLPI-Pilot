@@ -176,6 +176,7 @@ internal static class RelaisLlamaChecks
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, true, false).SequenceEqual([11, 12, 2, 21, 22, 23, 2])
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, false, true).SequenceEqual([11, 12, 100, 21, 22, 23]),
             "L'ordre d'une paire doit suivre format_prompt_rerank : BOS, question, EOS, SEP, passage, EOS.");
+        RelaisWeightsChecks.Layout();
         NativeCalls();
         foreach (long margin in new[] { 1L << 30, RelaisGraphicsRuntime.HostMargin })
             Require(!RelaisDecisionHardware.HasMemory((8L << 30, 0), margin) && !RelaisDecisionHardware.HasMemory((8L << 30, margin - 1), margin)
@@ -352,9 +353,26 @@ internal static class RelaisLlamaChecks
         Require(Generate(first, title, line, ends: true).Status == "ok", "La grammaire peut finir au dernier jeton.");
         Require(Generate(first with { Tokens = 0 }, title, []).Status == "ok", "Le préchauffage ne produit aucun texte.");
 
-        var writing = Request(typeof(RelaisLlamaChecks).Assembly.Location, "test");
-        Require(Engine("memory").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true },
-            "La mémoire insuffisante du modèle principal est un refus temporaire.");
+        // Four layers of 10 units and their experts of 30 on a card with its own memory: the search and a reserve come first.
+        using var weights = new RelaisWeightsChecks.InventedFile(RelaisWeightsChecks.Layers(4, 10, 30));
+        var writing = Request(weights.Path, "test");
+        Require(Engine("memory").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 512L << 20 },
+            "La mémoire insuffisante du modèle principal est un refus temporaire, qui dit ce qui manque.");
+        const long kept = (512L + RelaisCudaRuntime.ReserveMiB + 900 + 500) << 20;
+        foreach (var (room, pattern) in new (long, string?)[] { (190L, ""), (189L, RelaisLlamaNative.ExpertPattern(1)), (100L, RelaisLlamaNative.ExpertPattern(3)), (69L, null) })
+        {
+            var card = Engine("memory");
+            string? seen = null;
+            Bind(card, "_deviceMemory", (DeviceMemory)((IntPtr _, out nuint free, out nuint total) => free = total = (nuint)(kept + room)));
+            Bind(card, "_loadModel", (string _, RelaisLlamaNative.ModelParams parameters) =>
+            {
+                seen = parameters.TensorBuftOverrides == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(parameters.TensorBuftOverrides));
+                return IntPtr.Zero;
+            });
+            try { card.Generate(writing, _ => { }, default); }
+            catch (InvalidOperationException) { } // the invented model does not load
+            Require(seen == pattern, $"Experts laissés à l’ordinateur pour {room} : {seen}");
+        }
 
         var choice = Request("test", "test") with { Plain = true, Suffix = "", Grammar = RelaisPrompts.SameProblem.Grammar, Choices = ["oui", "non"] };
         string[] words = ["", "oui", "non", "o", "ui"];
@@ -378,7 +396,7 @@ internal static class RelaisLlamaChecks
         Bind(verifying, "_clearBatch", (IntPtr _) => { });
         Bind(verifying, "_addToken", (IntPtr _, int _, int _) => 0);
         Bind(verifying, "_setPosition", (IntPtr _, int _, int[] _) => true);
-        var vector = Request(typeof(RelaisLlamaChecks).Assembly.Location, "") with { Texts = ["test"] };
+        var vector = Request(weights.Path, "") with { Texts = ["test"] };
         for (int i = 0; i < 2; i++)
         {
             using var cancel = new CancellationTokenSource();
@@ -711,7 +729,7 @@ internal static class RelaisLlamaChecks
                 && grown.All(text => !text.Contains('\uFFFD') && !text.Contains('‹')), "The text must grow without a broken character: " + grown.FirstOrDefault());
             // A reasoning model answers directly, in the same words.
             var direct = Seen(await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.Talk, "Message : salut", default));
-            Require(direct.Suffix == RelaisLocalModel.DirectSuffix.Length && direct.Grammar is null && direct.Tokens == RelaisPrompts.Talk.Tokens && direct.Prompt == "Message : salut",
+            Require(direct.Suffix == RelaisLocalModel.DirectSuffix.Length && direct.Grammar == RelaisPrompts.Talk.Grammar && direct.Tokens == RelaisPrompts.Talk.Tokens && direct.Prompt == "Message : salut",
                 "A reasoning model must answer directly: " + direct);
             Require(!writing.Instructions.Contains('\r') && !RelaisPrompts.Understand.Grammar!.Contains('\r'), "The instructions must not depend on the line endings of the source.");
 
@@ -950,6 +968,8 @@ internal static class RelaisLlamaChecks
         var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(pack))!;
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "Tailles des structures C# : " + string.Join(", ", RelaisLlamaNative.Sizes));
         using var engine = new RelaisLlamaNative(bin); // binds every export and loads the backends as the worker does
+        Require(NativeLibrary.TryGetExport(NativeLibrary.Load(Path.Combine(bin, "ggml-base.dll")), RelaisLlamaNative.ComputerMemoryExport, out _),
+            "ggml-base.dll ne donne plus la mémoire de l’ordinateur : une carte ne pourrait plus lui laisser d’experts.");
         var library = NativeLibrary.Load(Path.Combine(bin, "llama.dll"));
         (byte[] Bytes, int Extent) Written(string export)
         {

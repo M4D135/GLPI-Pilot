@@ -31,13 +31,15 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
 /// "context-full" or "token-limit" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),
 /// "unsupported" for incompatible weights, or "cancelled" when the
-/// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
+/// parent asked the engine to stop. Besides the output, numbers only: NeededBytes and FreeBytes tell why the model does not fit on the
+/// chip, ReusedTokens came from a snapshot of the constant head,
 /// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
     long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false,
-    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false);
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false,
+    long NeededBytes = 0, long FreeBytes = 0);
 
 internal interface IRelaisLlamaEngine
 {
@@ -48,6 +50,9 @@ internal interface IRelaisLlamaEngine
     void Clear();
 }
 
+/// <summary>The graphics chip of this computer would write more slowly than its processor.</summary>
+internal sealed class RelaisSlowChipException(Exception inner) : IOException("La puce graphique ne convient pas.", inner);
+
 /// <summary>A private child of the application that keeps one llama.cpp model loaded between generations. Requests and outputs
 /// cross its inherited anonymous pipes only; it ends with the application.</summary>
 internal sealed class RelaisLlamaWorker : IDisposable
@@ -55,6 +60,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     internal const string Switch = "--relais-llama-worker";
     private const string ParentLifetime = "GLPIPILOT_LLAMA_OWNER";
     internal const int MaximumFrame = 4 * 1024 * 1024;
+    private const int SlowChip = 69; // the exit code of an engine started on such a chip
     internal static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
     // Written by the parent while it waits for a reply. Never JSON, so never taken for a request.
     private static readonly byte[] CancelFrame = "annuler"u8.ToArray();
@@ -262,6 +268,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     {
         // A pipe can reach EOF just before Windows reports the exit code.
         bool exited = process.WaitForExit(200);
+        if (exited && process.ExitCode == SlowChip) return new RelaisSlowChipException(error);
         string reason = exited ? $"code 0x{unchecked((uint)process.ExitCode):X8}" : error is OperationCanceledException ? "délai dépassé" : "réponse interrompue";
         return new IOException($"Le moteur résident s’est interrompu ({reason}).", error);
     }
@@ -278,6 +285,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             try { return Serve(engine); }
             finally { (engine as IDisposable)?.Dispose(); }
         }
+        catch (PlatformNotSupportedException) { return SlowChip; }
         catch (Exception error) when (RelaisLlamaNative.IsRuntimeError(error))
         {
             // Fixed texts of the engine and of .NET, never the request. The application discards them, the checks show them.

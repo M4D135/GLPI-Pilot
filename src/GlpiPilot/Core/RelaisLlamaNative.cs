@@ -114,7 +114,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_vocab_bos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
         "llama_vocab_get_add_sep", "llama_model_n_cls_out"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
-    private const int IntegratedChip = 2, LazyTables = 2; // GGML_BACKEND_DEVICE_TYPE_IGPU, LLAMA_LAZY_MODE_ON
+    /// <summary>The memory of the computer, as a place for weights: ggml-base.dll gives it.</summary>
+    internal const string ComputerMemoryExport = "ggml_backend_cpu_buffer_type";
+    private const int IntegratedChip = 2, LazyTables = 2, FlashAttentionOff = 0; // GGML_BACKEND_DEVICE_TYPE_IGPU, LLAMA_LAZY_MODE_ON, LLAMA_FLASH_ATTN_TYPE_DISABLED
     private const int EncodeProcess = 0, DecodeProcess = 1; // LLAMA_PROCESS_TYPE_ENCODE, LLAMA_PROCESS_TYPE_DECODE
     /// <summary>The tokens of a text that its vector represents: the context of the search by meaning.</summary>
     internal const int VectorTokens = 512;
@@ -137,7 +139,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr FindDevice([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DeviceMemory(IntPtr device, out nuint free, out nuint total);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int DeviceKind(IntPtr device);
-    private readonly IntPtr _cudaDevice, _chip;
+    private readonly IntPtr _cudaDevice, _chip, _computerMemory;
     private readonly bool _sharedMemory;
     private readonly DeviceMemory? _deviceMemory;
     private readonly IntPtr _llama;
@@ -246,8 +248,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         var ggmlBase = LoadLibraryEx(Path.Combine(bin, "ggml-base.dll"), IntPtr.Zero, 0x1100);
         if (ggmlBase == IntPtr.Zero) throw new DllNotFoundException("Bibliothèque ggml-base absente.");
         _deviceMemory = Marshal.GetDelegateForFunctionPointer<DeviceMemory>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_memory"));
+        _computerMemory = Marshal.GetDelegateForFunctionPointer<Make>(NativeLibrary.GetExport(ggmlBase, ComputerMemoryExport))();
         if (cuda) { _cudaDevice = device; return; }
-        if (!anyChip && !chip.MatrixCores) throw new InvalidOperationException("Cette puce graphique n’a pas d’unités de calcul matriciel.");
+        if (!anyChip && !chip.MatrixCores) throw new PlatformNotSupportedException("Cette puce graphique n’a pas d’unités de calcul matriciel.");
         _chip = device;
         _sharedMemory = Marshal.GetDelegateForFunctionPointer<DeviceKind>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_type"))(device) == IntegratedChip;
     }
@@ -294,7 +297,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal))
         {
             Unload();
-            if (!TryLoadModel(request.Weights)) return new("declined", [], AllocationFailed: true);
+            if (!TryLoadModel(request.Weights)) return new("declined", [], AllocationFailed: true, NeededBytes: _needed, FreeBytes: _free);
             loaded = true;
         }
         if (_refusal is not null) { Unload(); return new("unsupported", []); }
@@ -411,35 +414,64 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     }
 
     // Room for the weights, the context and the calculation. The chip of a laptop takes its memory from the computer's, for good while
-    // the model is loaded.
-    private bool FitsOnChip(string weights)
+    // the model is loaded. A card has its own: it can leave the experts of some layers to the computer, which then calculates them.
+    private const long ContextRoom = 512L << 20;
+    // What the two models of the search take on a card, their calculation included.
+    private const long RankRoom = 900L << 20, VectorRoom = 500L << 20;
+    // What the last model refused asked for, and what was free: the application tells them.
+    private long _needed, _free;
+
+    /// <summary>How many layers leave their experts to the computer, none for most models. Null when the model does not fit.</summary>
+    private int? ExpertsOutside(IntPtr device, RelaisWeightsLayout layout, long kept, bool splits)
     {
-        _deviceMemory!(_chip, out var free, out _);
-        long size = new FileInfo(weights).Length;
-        return (long)free >= size + (512L << 20)
-            && (!_sharedMemory || RelaisDecisionHardware.HasMemory(RelaisDecisionHardware.Memory(), size + RelaisGraphicsRuntime.HostMargin));
+        _deviceMemory!(device, out var free, out _);
+        int? layers = splits ? layout.ExpertLayersOutside((long)free - kept) : layout.Chip <= (long)free - kept ? 0 : null;
+        if (layers is null) { (_needed, _free) = (layout.Chip - (splits ? layout.Experts.Sum() : 0) + kept, (long)free); return null; }
+        long host = layout.Memory + layout.Experts.Take(layers.Value).Sum() + (device == _chip && _sharedMemory ? layout.Chip : 0);
+        var memory = RelaisDecisionHardware.Memory();
+        // Only what stays in the memory of the computer matters there: a model held whole by a card leaves it alone.
+        if (!_sharedMemory && layers == 0 || RelaisDecisionHardware.HasMemory(memory, host + RelaisGraphicsRuntime.HostMargin)) return layers;
+        (_needed, _free) = (host + RelaisGraphicsRuntime.HostMargin, memory.Available);
+        return null;
     }
 
-    // Every layer on the chip. The lookup tables of Qwen4, two thirds of its files, stay on the disk and are read as they are needed.
-    // The processor does so by itself, the chip only when asked: it read them whole first, two minutes instead of twelve seconds.
-    private IntPtr LoadOnChip(string weights)
+    private int? ExpertsOutsideChip(RelaisWeightsLayout layout)
+    {
+        // The search keeps its place on a card: it reads the tickets there far faster than on the processor, for the experts of a few
+        // more layers left to the computer.
+        bool splits = !_sharedMemory && layout.Experts.Count > 0;
+        return ExpertsOutside(_chip, layout, ContextRoom + (splits ? ((long)RelaisCudaRuntime.ReserveMiB << 20)
+            + (_rankModel == IntPtr.Zero ? RankRoom : 0) + (_vectorModel == IntPtr.Zero ? VectorRoom : 0) : 0), splits);
+    }
+
+    // Every layer on the device, less the experts of the first ones where they do not hold. The lookup tables of Qwen4, two thirds of
+    // its files, stay on the disk and are read as they are needed. The processor does so by itself, the chip only when asked: it read
+    // them whole first, two minutes instead of twelve seconds.
+    private IntPtr LoadOn(IntPtr device, string weights, int expertsOutside = 0)
     {
         var parameters = ModelSettings();
-        var devices = GCHandle.Alloc(new[] { _chip, IntPtr.Zero }, GCHandleType.Pinned);
+        var devices = GCHandle.Alloc(new[] { device, IntPtr.Zero }, GCHandleType.Pinned);
+        // llama_model_tensor_buft_override: a pattern and the memory that receives what it names, up to an empty pattern.
+        var pattern = Marshal.StringToCoTaskMemUTF8(ExpertPattern(expertsOutside));
+        var overrides = GCHandle.Alloc(new[] { pattern, _computerMemory, IntPtr.Zero, IntPtr.Zero }, GCHandleType.Pinned);
         try
         {
             parameters.NGpuLayers = -1; parameters.LazyMode = LazyTables;
             parameters.Devices = devices.AddrOfPinnedObject();
+            if (expertsOutside > 0) parameters.TensorBuftOverrides = overrides.AddrOfPinnedObject();
             return _loadModel(weights, parameters);
         }
-        finally { devices.Free(); }
+        finally { devices.Free(); overrides.Free(); Marshal.FreeCoTaskMem(pattern); }
     }
+
+    /// <summary>The experts of the first layers, as llama.cpp names them (llm_ffn_exps_block_regex of common/common.h).</summary>
+    internal static string ExpertPattern(int layers) => @"^blk\.(" + string.Join('|', Enumerable.Range(0, layers)) + @")\.ffn_(up|down|gate|gate_up)_exps";
 
     // The two small models of the search: on the chip where they fit, else on the processor beside it.
     private IntPtr LoadSearch(string weights, out bool chip)
     {
-        chip = _chip != IntPtr.Zero && FitsOnChip(weights);
-        if (chip) return LoadOnChip(weights);
+        chip = _chip != IntPtr.Zero && ExpertsOutsideChip(RelaisWeightsLayout.Read(weights)) is not null;
+        if (chip) return LoadOn(_chip, weights);
         var parameters = ModelSettings();
         parameters.NGpuLayers = 0;
         return _loadModel(weights, parameters);
@@ -469,21 +501,20 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         parameters.NGpuLayers = 0;
         if (_chip != IntPtr.Zero)
         {
+            var layout = RelaisWeightsLayout.Read(weights);
+            var outside = ExpertsOutsideChip(layout);
             // The small models give their place to this one, and come back where there is room left.
-            if (!FitsOnChip(weights)) { UnloadVectors(); UnloadRank(); }
-            if (!FitsOnChip(weights)) return false;
-            _model = LoadOnChip(weights);
+            if (outside is null) { UnloadVectors(); UnloadRank(); outside = ExpertsOutsideChip(layout); }
+            if (outside is null) return false;
+            _model = LoadOn(_chip, weights, outside.Value);
         }
         else if (_cudaDevice == IntPtr.Zero) _model = _loadModel(weights, parameters);
         else
         {
-            _deviceMemory!(_cudaDevice, out var free, out _);
-            long estimate = RelaisModelCatalog.LanguageForWeights(weights) is { } model
-                ? RelaisModelCatalog.MemoryNeed(model.Id) : new FileInfo(weights).Length;
-            if ((ulong)free < (ulong)(estimate + ((long)RelaisCudaRuntime.ReserveMiB << 20)))
-                throw new InvalidOperationException("Mémoire disponible insuffisante pour le modèle résident CUDA.");
-            // The null-terminated device list is read by llama_model_load_from_file. Only CUDA0 receives weights.
-            var devices = GCHandle.Alloc(new[] { _cudaDevice, IntPtr.Zero }, GCHandleType.Pinned);
+            // Without flash attention, the calculation takes as much again as the context.
+            var layout = RelaisWeightsLayout.Read(weights);
+            var outside = ExpertsOutside(_cudaDevice, layout, 2 * ContextRoom + ((long)RelaisCudaRuntime.ReserveMiB << 20), layout.Experts.Count > 0)
+                ?? throw new InvalidOperationException("Mémoire disponible insuffisante pour le modèle résident CUDA.");
             var evidence = new RelaisCudaRuntime.OffloadEvidence();
             LogCallback watchLoad = (_, text, _) =>
             {
@@ -496,11 +527,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             try
             {
                 log(watchLoad, IntPtr.Zero);
-                parameters.NGpuLayers = -1;
-                parameters.Devices = devices.AddrOfPinnedObject();
-                _model = _loadModel(weights, parameters);
+                _model = LoadOn(_cudaDevice, weights, outside);
             }
-            finally { log(Silent, IntPtr.Zero); GC.KeepAlive(watchLoad); devices.Free(); }
+            finally { log(Silent, IntPtr.Zero); GC.KeepAlive(watchLoad); }
             if (!evidence.Confirmed) throw new InvalidOperationException("Le moteur résident n’a confirmé aucune couche sur CUDA0.");
         }
         if (_model == IntPtr.Zero) throw new InvalidOperationException("Le modèle local n’a pas pu être chargé.");
@@ -568,6 +597,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         parameters.NCtx = 4096; parameters.NBatch = (uint)settings.Batch; parameters.NUbatch = (uint)settings.MicroBatch;
         parameters.NThreads = settings.Threads; parameters.NThreadsBatch = settings.BatchThreads;
         parameters.NoPerf = 0; parameters.SwaFull = 0;
+        // On NVIDIA cards, CUDA stops the engine past some two thousand tokens read with flash attention (llama.cpp issue 33871).
+        if (_cudaDevice != IntPtr.Zero) parameters.FlashAttnType = FlashAttentionOff;
         _context = _initContext(_model, parameters);
         if (_context == IntPtr.Zero) throw new InvalidOperationException("Le contexte du modèle local n’a pas pu être créé.");
         _setAbort(_context, _abortCheck, IntPtr.Zero);

@@ -213,9 +213,11 @@ internal static partial class RelaisModelCatalog
         return memory.Total <= 0 ? DistilledId : string.Empty;
     }
 
+    /// <summary>A size in Gio, as a person reads it.</summary>
+    internal static string Size(long bytes) => (bytes / (double)Gibibyte).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+
     internal static string FitNote(long need, (long Total, long Available) memory)
     {
-        static string Size(long bytes) => (bytes / (double)Gibibyte).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
         var fit = Fit(need, memory.Total);
         if (fit == "unknown") return "";
         if (fit == "too-large") return $"Trop lourd pour ce poste : {Size(need)} Gio nécessaires pour {Size(memory.Total)} Gio de RAM.";
@@ -225,7 +227,12 @@ internal static partial class RelaisModelCatalog
             : "Adapté à la mémoire de ce poste.";
     }
 
-    internal static IReadOnlyList<RelaisModelOption> List(string packRoot) => List(packRoot, RelaisDecisionHardware.Memory());
+    internal static IReadOnlyList<RelaisModelOption> List(string packRoot) => List(packRoot,
+        RelaisLocalModel.LoadedWeights is { } weights && LanguageForWeights(weights) is { } model ? Without(RelaisDecisionHardware.Memory(), model.Id) : RelaisDecisionHardware.Memory());
+
+    /// <summary>The memory as it would be without the model that is loaded: the one in service must not make itself look too heavy.</summary>
+    internal static (long Total, long Available) Without((long Total, long Available) memory, string modelId) =>
+        memory with { Available = Math.Min(memory.Total, memory.Available + MemoryNeed(modelId)) };
 
     internal static IReadOnlyList<RelaisModelOption> List(string packRoot, (long Total, long Available) memory)
     {

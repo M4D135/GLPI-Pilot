@@ -33,6 +33,11 @@ internal static class RelaisGraphicsRuntime
     /// <summary>Why the processor answers instead, or nothing.</summary>
     internal static string Cause { get { lock (Gate) return cause; } }
 
+    internal const string SlowChip = "Cette puce graphique écrirait plus lentement que le processeur. Choisissez « Toujours » pour l’employer quand même.";
+    /// <summary>What was missing, in figures where the engine gave them: the person can close applications.</summary>
+    internal static string Short(bool writing, long needed, long free) => $"Mémoire insuffisante pour {(writing ? "le modèle" : "la recherche")} sur la puce graphique"
+        + (needed > 0 ? $" : {RelaisModelCatalog.Size(needed)} Gio nécessaires, {RelaisModelCatalog.Size(free)} Gio libres. Fermez des applications." : ".");
+
     internal static bool Selected(string packRoot)
     {
         if (!Present(packRoot) || Use == Never) return false;

@@ -36,7 +36,8 @@ internal sealed record RelaisEngineTuning(int Threads, int BatchThreads, int Bat
     internal static int ThreadsFor(int processors, bool shared) => shared ? Math.Clamp(processors / 2, 1, 6) : Math.Clamp(processors - 1, 1, 8);
     /// <summary>The values every request uses outside the bench. -tb is not passed: llama.cpp then takes -t.</summary>
     internal static RelaisEngineTuning Current => new(DefaultThreads, DefaultThreads, DefaultBatch, DefaultMicroBatch);
-    /// <summary>On the graphics chip the processor only prepares the work: more threads change nothing, and the chip reads larger groups faster.</summary>
+    /// <summary>On a graphics chip, that of the computer or an NVIDIA card, the processor only prepares the work: more threads change
+    /// nothing, and the chip reads larger groups faster. The processor itself gains nothing measurable from them.</summary>
     internal static RelaisEngineTuning Graphics => new(Math.Min(4, DefaultThreads), Math.Min(4, DefaultThreads), 512, 512);
 
     /// <summary>An empty value keeps the current one. The batches stay within the 4,096-token context of the engine.</summary>
@@ -179,6 +180,9 @@ internal sealed class RelaisLocalModel
     internal static TimeSpan IdleLimit { get; set; } = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ChipIdleLimit = TimeSpan.FromMinutes(30);
     private static bool residentOnChip;
+    private static string? residentWeights, otherWeights;
+    /// <summary>The model that writes, while an engine keeps it in memory: this one, or that of the harness.</summary>
+    internal static string? LoadedWeights => Volatile.Read(ref residentWeights) ?? Volatile.Read(ref otherWeights);
     private static long lastUse;
     private static readonly System.Threading.Timer Idle = new(_ => _ = UnloadIdleAsync());
     internal static bool ResidentRunning => resident is not null;
@@ -562,7 +566,7 @@ internal sealed class RelaisLocalModel
     internal static void StopResident()
     {
         resident?.Dispose();
-        resident = null; residentPack = null;
+        resident = null; residentPack = null; residentWeights = null;
         ResidentRankDeclined.Clear();
     }
 
@@ -570,18 +574,18 @@ internal sealed class RelaisLocalModel
     // stopped before any generation here.
     private static Action? otherEngine;
     internal static bool HandedOver => otherEngine is not null;
-    internal static async Task HandOverAsync(Action stop, CancellationToken ct)
+    internal static async Task HandOverAsync(Action stop, CancellationToken ct, string? weights = null)
     {
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (PackWrites > 0) throw new IOException("Le moteur local est en cours de mise à jour.");
-            TakeBack(); StopResident(); otherEngine = stop;
+            TakeBack(); StopResident(); otherEngine = stop; otherWeights = weights;
         }
         finally { Inference.Release(); }
     }
-    internal static void TakenBack(Action stop) => Interlocked.CompareExchange(ref otherEngine, null, stop);
-    private static void TakeBack() => Interlocked.Exchange(ref otherEngine, null)?.Invoke();
+    internal static void TakenBack(Action stop) { if (Interlocked.CompareExchange(ref otherEngine, null, stop) == stop) otherWeights = null; }
+    private static void TakeBack() { otherWeights = null; Interlocked.Exchange(ref otherEngine, null)?.Invoke(); }
 
     /// <summary>For the checks: requests to stop the resident engine, served once no generation ran.</summary>
     internal static int Unloads { get; private set; }
@@ -703,7 +707,7 @@ internal sealed class RelaisLocalModel
             if (request.Passages is not null && ResidentRankDeclined.Contains(request.Weights)) return null;
             sent = clock.Elapsed.TotalMilliseconds;
             var asked = request;
-            if (graphics && Tuning is null)
+            if ((graphics || cuda is not null) && Tuning is null)
             {
                 var chip = RelaisEngineTuning.Graphics;
                 asked = generation ? request with { Threads = chip.Threads, BatchThreads = chip.BatchThreads, Batch = chip.Batch, MicroBatch = chip.MicroBatch }
@@ -724,7 +728,8 @@ internal sealed class RelaisLocalModel
             if (resident is null) RelaisTurnFacts.Current?.Instrument("load-failure", 1);
             if (graphics)
             {
-                RelaisGraphicsRuntime.Failed("La puce graphique s’est arrêtée.", started: resident is not null);
+                RelaisGraphicsRuntime.Failed(error is RelaisSlowChipException ? RelaisGraphicsRuntime.SlowChip
+                    : resident is null ? "La puce graphique n’a pas pu démarrer." : "La puce graphique s’est arrêtée.", started: resident is not null);
                 ResidentFailure = error.Message;
                 return await OnProcessor().ConfigureAwait(false);
             }
@@ -750,8 +755,7 @@ internal sealed class RelaisLocalModel
             {
                 if (graphics)
                 {
-                    RelaisGraphicsRuntime.Failed(generation ? "Mémoire insuffisante pour le modèle sur la puce graphique."
-                        : "Mémoire insuffisante pour la recherche sur la puce graphique.", started: true, allocation: true);
+                    RelaisGraphicsRuntime.Failed(RelaisGraphicsRuntime.Short(generation, reply.NeededBytes, reply.FreeBytes), started: true, allocation: true);
                     return await OnProcessor().ConfigureAwait(false);
                 }
                 RetryAllocation[request.Weights] = Environment.TickCount64 + (long)RelaisGraphicsRuntime.RetryDelay.TotalMilliseconds;
@@ -761,6 +765,7 @@ internal sealed class RelaisLocalModel
             return null;
         }
         if (!generation) return reply;
+        residentWeights = request.Weights;
         if (graphics && reply.Graphics && request.Tokens > 0) RelaisGraphicsRuntime.Worked();
         if (cuda != null && !reply.Cuda) throw new IOException("Le moteur résident n’a pas confirmé le calcul CUDA.");
         if (packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(reply.Cuda, request.Tokens == 0 ? "préchauffage résident" : "génération résidente", reply.Graphics);
@@ -811,7 +816,7 @@ internal sealed class RelaisLocalModel
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
         if (cuda) RelaisCudaRuntime.Isolate(start);
-        foreach (var argument in EngineArguments(weights, tokens, device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning, RelaisGenerationSettings.Capture(_model)))
+        foreach (var argument in EngineArguments(weights, tokens, device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning ?? (cuda ? RelaisEngineTuning.Graphics : null), RelaisGenerationSettings.Capture(_model)))
             start.ArgumentList.Add(argument);
         if (_model.Style != RelaisPromptStyle.Gguf)
         {
