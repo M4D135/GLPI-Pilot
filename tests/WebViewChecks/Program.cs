@@ -34,6 +34,12 @@ internal static partial class Program
                 Console.WriteLine($"{_passed}/{_passed + _missed} conversation history WebView checks passed.");
                 return;
             }
+            if (args.Contains("--question-only"))
+            {
+                await CheckQuestionLaneInterfaceAsync(args);
+                Console.WriteLine($"{_passed}/{_passed + _missed} question WebView checks passed.");
+                return;
+            }
             if (args.Contains("--workspace-grid-only"))
             {
                 await CheckWorkspaceGridInterfaceAsync(args);

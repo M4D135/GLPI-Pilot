@@ -198,10 +198,11 @@ mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change duri
 mode="large";await Reject(()=>Search(new(Text:"Imprimante")),"Unexpected native page above ceiling refused");mode="";
 mode="linked"; var beside=await Search(new(Text:"Imprimante"));
 Require(beside.Rows.Count==25&&beside.Rows[0].Id=="1"&&beside.Rows[^1].Id=="25","A column that names other tickets does not change which ticket a row is");
-mode="narrowed"; var lifted=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+mode="narrowed"; await page.ReloadAsync(); var lifted=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
 Require(!lifted.Narrowed&&calls.Any(call=>call.Contains("nodefault=1",StringComparison.Ordinal))&&!calls.Last().Contains("nodefault",StringComparison.Ordinal),"The default filter of GLPI 11 is lifted for the search, and for the search only");
-mode="narrowed-locked"; var kept=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+mode="narrowed-locked"; await page.ReloadAsync(); var kept=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
 Require(kept.Narrowed&&kept.Rows.Count>0,"A default filter that the account cannot lift is told with the results");
+mode="";await page.ReloadAsync();
 mode="search-error";await Reject(()=>Search(new(Text:"Imprimante")),"An error that GLPI shows instead of the list is not an empty list");mode="";
 {
     // Several lists for one question: the list of the person is put back once, after the last one.

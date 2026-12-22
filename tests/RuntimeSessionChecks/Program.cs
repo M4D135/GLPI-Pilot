@@ -296,6 +296,8 @@ Add("Busy events finish one operation before announcing the next", async f =>
     Check(events.Length == 4 && !events[1].GetProperty("busy").GetBoolean() && events[1].GetProperty("operation").GetString() == "test.first" && events[2].GetProperty("busy").GetBoolean());
 });
 
+tests.AddRange(OperationLaneChecks.Create());
+tests.AddRange(QuestionLaneChecks.Create());
 tests.AddRange(AssistantDoorChecks.Create());
 tests.AddRange(StudyOperationChecks.Create());
 tests.AddRange(RelaisActionChecks.Create());
@@ -362,6 +364,7 @@ if (args.Contains("--objects-only", StringComparer.Ordinal))
 if (args.Contains("--relais-memory-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais memory:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--kbza-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("KBZA:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais actions:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--lanes-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Lanes:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--assistant-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Assistant:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-downloads-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais downloads:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-background-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais meaning:", StringComparison.Ordinal)).ToList();
