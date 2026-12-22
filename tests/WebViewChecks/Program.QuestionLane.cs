@@ -11,7 +11,7 @@ internal static partial class Program
     private static async Task CheckQuestionLaneInterfaceAsync(string[] args)
     {
         var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
-        var settings = new AppSettings { Theme = "light", PortalUrl = "https://glpi-fixture.invalid/front/ticket.php", ExportFolder = Path.Combine(_root, "Exports") };
+        var settings = new AppSettings { Theme = "light", PortalUrl = "https://quality-fixture.invalid/front/ticket.php", ExportFolder = Path.Combine(_root, "Exports") };
         settings.Automation.CollectOnStartup = false; settings.Interface.OnboardingCompleted = true; settings.Interface.FollowWindowsTheme = false;
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new()
@@ -98,8 +98,9 @@ internal static partial class Program
             await Searching(id); await Capture("question-" + id);
             if (id == "records")
             {
-                await page.Locator("[data-focus-key=open-0]").ClickAsync(); await page.Locator(".work-ticket-reader").GetByText("Ticket synthétique 1").First.WaitForAsync();
-                await Capture("question-ticket"); Require(true, "Un ticket du relevé s’ouvre pendant la question.");
+                await page.Locator("[data-focus-key=open-0]").ClickAsync(); opened = true;
+                try { await page.Locator(".work-ticket-reader").GetByText("Ticket synthétique 1").First.WaitForAsync(); } catch (TimeoutException) { opened = false; }
+                await Capture("question-ticket"); Require(opened, "Un ticket du relevé s’ouvre pendant la question.");
             }
             if (id == "data")
             {
