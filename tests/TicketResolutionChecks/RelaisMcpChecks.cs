@@ -176,6 +176,13 @@ internal static class RelaisMcpChecks
         Require(found.Text.StartsWith("[42] VPN coupé · Réseau > VPN · Clos · 04/03/2026\nSolution : ", StringComparison.Ordinal), "ticket présenté : " + found.Text);
         Require((await Run(RelaisTools.Search, """{"question":"vpn"}""")).Text.StartsWith("Vous avez déjà cette réponse", StringComparison.Ordinal) && tools.Asked.Count == 1, "appel répété");
         Require((await Run(RelaisTools.Search, """{"question":"drone"}""")).Text == "Aucun ticket proche de cette recherche.", "rien de proche");
+        // Other words, the same ticket: a real 9B searched until its time was over (run 51132869399). It is told that nothing else comes.
+        var again = await Run(RelaisTools.Search, """{"question":"coupure vpn"}""");
+        Require(!again.Failed && again.Text == "Aucun autre ticket : cette recherche rend seulement [42], déjà montré. Répondez maintenant avec ce qui a été lu, ou lisez un détail manquant avec lire_ticket."
+            && tools.Asked.Count == 3 && tools.Tickets.Count(t => t.Id == "42") == 1, "même ticket retrouvé avec d’autres mots : " + again.Text);
+        var more = await Run(RelaisTools.Search, """{"question":"vpn et badge"}""");
+        Require(more.Text.StartsWith("[43] Badge refusé", StringComparison.Ordinal) && more.Text.EndsWith("\nAussi [42], déjà montré.", StringComparison.Ordinal) && !more.Text.Contains("VPN coupé", StringComparison.Ordinal)
+            && tools.Tickets.Count(t => t.Id is "42" or "43") == 2, "seul le nouveau ticket est écrit en entier : " + more.Text);
         Require((await Run(RelaisTools.Read, """{"ticket":"99999"}""")) is { Failed: true }, "ticket inconnu");
         Require((await Run(RelaisTools.Read, """{"ticket":"77"}""")).Text.Length <= RelaisMcpServer.MaximumOutput && (await Run(RelaisTools.Count, "{}")).Text.Length == RelaisMcpServer.MaximumOutput, "sorties bornées");
         Require((await Run(RelaisTools.Search, """{"question":"ERREUR"}""")) is { Failed: true } failed && !failed.Text.Contains("SECRET", StringComparison.Ordinal), "erreur de lecture tue");

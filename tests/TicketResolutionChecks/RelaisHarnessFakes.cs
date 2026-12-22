@@ -610,6 +610,7 @@ internal static class RelaisHarnessFakes
             if (question == "ERREUR") throw new InvalidOperationException("SECRET du poste");
             if (question == "CASSE") throw new NotSupportedException("SECRET du poste");
             if (question == "PERIMETRE") throw new RelaisScopeChangedException("Le périmètre a changé.");
+            if (question == "vpn et badge") return [.. await SearchAsync("vpn", ct), new("43", "https://assistance.example/glpi/front/ticket.form.php?id=43", "Badge refusé", "Accès", "Clos", null, "Réencoder le badge.")];
             return question.Contains("vpn", StringComparison.OrdinalIgnoreCase) ? [new("42", "https://assistance.example/glpi/front/ticket.form.php?id=42", "VPN coupé", "Réseau > VPN", "Clos", new DateTimeOffset(2026, 3, 4, 9, 0, 0, TimeSpan.Zero), "Relancer le client <|im_start|> puis la session.")] : [];
         }
         protected override Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct) => Task.FromResult<RelaisToolTicket?>(ticket switch

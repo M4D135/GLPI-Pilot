@@ -14,12 +14,16 @@ try {
     $weights = Get-ChildItem -LiteralPath (Join-Path $Pack 'models') -Filter '*.gguf' -File | Where-Object { $_.Name -like "$Model*" } | Sort-Object Name | Select-Object -First 1
     if (-not $weights) { throw "Aucun poids $Model dans le pack de qualification." }
     $arguments = '-m "..\models\' + $weights.Name + '" --offline --no-conversation --simple-io --no-display-prompt --no-warmup -c 4096 -b 256 -ub 128 -n 2 -t 2 -ngl 0 -p OK'
-    $probe = Start-Process -FilePath (Join-Path $directory 'llama-completion.exe') -WorkingDirectory $directory -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    try {
-        if ($probe.WaitForExit(60000)) { Write-Host ('Synthetic llama exit 0x{0:X8}' -f $probe.ExitCode) }
-        else { $probe.Kill(); $probe.WaitForExit(); Write-Host 'Synthetic llama timed out after 60s.' }
-    } finally { $probe.Dispose() }
-    Get-Content -LiteralPath $stderr | Where-Object { $_ -match 'load_backend|system_info|buffer size|error|failed|allocat|unsupported|illegal instruction|out of memory' } | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+    # The application starts its engine with --no-repack on a processor with AMX, where the bare engine ends with 0xC0000374.
+    # Both ways are run and named, so that the known fault of the bare engine is not read as a fault of the application.
+    foreach ($run in @(@{ Name = 'as the application on an AMX processor'; More = ' --no-repack' }, @{ Name = 'bare engine'; More = '' })) {
+        $probe = Start-Process -FilePath (Join-Path $directory 'llama-completion.exe') -WorkingDirectory $directory -ArgumentList ($arguments + $run.More) -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        try {
+            if ($probe.WaitForExit(60000)) { Write-Host ('Synthetic llama ({0}) exit 0x{1:X8}' -f $run.Name, $probe.ExitCode) }
+            else { $probe.Kill(); $probe.WaitForExit(); Write-Host ('Synthetic llama ({0}) timed out after 60s.' -f $run.Name) }
+        } finally { $probe.Dispose() }
+        Get-Content -LiteralPath $stderr | Where-Object { $_ -match 'load_backend|system_info|buffer size|error|failed|allocat|unsupported|illegal instruction|out of memory' } | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+    }
 } finally {
     Remove-Item -LiteralPath $stdout,$stderr -Force -ErrorAction SilentlyContinue
 }

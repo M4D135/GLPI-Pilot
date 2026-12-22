@@ -371,7 +371,7 @@ public sealed partial class PilotApplication
     // A background document batch has no user question or conversation to recall.
     // Check the private runtime and the local scope without sending document text
     // into KBZA. This request is read-only and has no GLPI, web or disk tools.
-    private async Task<string> ReadWithOpenCodeAsync(string modelId, string prompt, CancellationToken ct)
+    private async Task<string> ReadWithOpenCodeAsync(string modelId, RelaisWriting writing, string prompt, CancellationToken ct)
     {
         RequireRelaisDocuments();
         if (!await WaitForKbzaAsync("", ct) || !RelaisHarnessReady(modelId) ||
@@ -385,7 +385,7 @@ public sealed partial class PilotApplication
             throw new InvalidDataException("L’espace KBZA n’est pas disponible pour ce document.");
         await VerifyRelaisHarnessAsync(modelId, ct);
         RequireRelaisDocuments();
-        var result = await RelaisHarnessHost().AskAsync(RelaisRagPreparation.Writing.Instructions + "\n"
+        var result = await RelaisHarnessHost().AskAsync(writing.Instructions + "\n"
             + RelaisLocalModel.Sealed(prompt), "", new RelaisReviewTools(), _ => { }, null, ct, "balanced");
         ct.ThrowIfCancellationRequested();
         RequireRelaisDocuments();
@@ -417,20 +417,18 @@ public sealed partial class PilotApplication
                     var batch = RelaisRagPreparation.Next(passages, analyzed);
                     await RelaisDocuments.AnalysisStateAsync(item.Id, item.ContentHash, "working", "Le modèle local relève les informations et leurs extraits d’origine.", analyzed, ct);
                     DocumentProgress(job, "working", "analysis", item.Id, analyzed, passages.Count, "Analyse locale de « " + item.Name + " ».");
-                    var notes = await DocumentStepAsync(job, async step =>
+                    var notes = await DocumentStepAsync(job, step => RelaisRagPreparation.AnalyzeAsync(item.Name, batch, async (writing, prompt) =>
                     {
                         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(step);
                         deadline.CancelAfter(batchLimit);
                         try
                         {
-                            var prompt = RelaisRagPreparation.Prompt(item.Name, batch);
-                            var raw = RelaisDocumentTestAnalysis is { } scripted ? await scripted(prompt, deadline.Token)
-                                : await ReadWithOpenCodeAsync(modelId, prompt, deadline.Token);
-                            return RelaisRagPreparation.Read(raw, batch);
+                            return RelaisDocumentTestAnalysis is { } scripted ? await scripted(prompt, deadline.Token)
+                                : await ReadWithOpenCodeAsync(modelId, writing, prompt, deadline.Token);
                         }
                         catch (OperationCanceledException) when (!step.IsCancellationRequested)
                         { throw new TimeoutException($"L’analyse d’un lot a dépassé {batchLimit.TotalMinutes:0} minutes. Les lots terminés sont conservés ; vous pouvez reprendre."); }
-                    });
+                    }));
                     analyzed += batch.Count;
                     summary = RelaisRagPreparation.Append(summary, notes, out var bounded);
                     await RelaisDocuments.AnalysisAsync(item.Id, item.ContentHash, modelId, summary, ct, analyzed,
