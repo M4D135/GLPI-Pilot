@@ -246,6 +246,7 @@ public sealed partial class BrowserService
                     {
                         ct.ThrowIfCancellationRequested();
                         var address = baseUrl[..^4] + ".form.php?id=" + row.Id;
+                        await QuietAsync(detail, address, ct);
                         await detail.GotoAsync(address, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = settings.DetailTimeoutSeconds * 1000 }).WaitAsync(ct);
                         await detail.Locator("form").Filter(new() { Has = detail.Locator("input[name=id]") }).First.WaitForAsync(
                             new() { State = WaitForSelectorState.Attached, Timeout = settings.DetailTimeoutSeconds * 1000 }).WaitAsync(ct);

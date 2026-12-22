@@ -29,6 +29,7 @@ internal sealed class RelaisResponseBrowser
                 "get_Pages" => (true, _pages.Where(page => !page.IsClosed).ToArray()),
                 "get_Browser" => (true, null),
                 nameof(IBrowserContext.NewPageAsync) => (true, Task.FromResult(NewPage())),
+                nameof(IBrowserContext.NewCDPSessionAsync) => (true, Task.FromException<ICDPSession>(new PlaywrightException("No browser behind this page."))),
                 nameof(IBrowserContext.SetDefaultTimeout) or nameof(IBrowserContext.SetDefaultNavigationTimeout) => (true, null),
                 nameof(IBrowserContext.CloseAsync) => (true, Task.WhenAll(_pages.Select(page => page.CloseAsync()))),
                 _ => throw new InvalidOperationException("Unexpected context call: " + method.Name)

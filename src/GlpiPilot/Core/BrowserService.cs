@@ -132,10 +132,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                     {
                         Headless = false,
                         AcceptDownloads = true,
-                        FirefoxUserPrefs = background ? new Dictionary<string, object>
-                        {
-                            ["browser.tabs.loadInBackground"] = true
-                        } : null,
+                        FirefoxUserPrefs = FirefoxPreferences(background),
                         ViewportSize = ViewportSize.NoViewport,
                         Timeout = 45000
                     });
