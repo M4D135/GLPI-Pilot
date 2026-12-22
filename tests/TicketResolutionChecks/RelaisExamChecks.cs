@@ -13,7 +13,7 @@ internal static class RelaisExamChecks
         Questions();
         await VeilAsync();
         Marks();
-        var (later, sources) = Later();
+        var (later, sources) = RelaisQualityChecks.Later();
         var (store, installation) = await RelaisQualityChecks.OpenAsync(root, new([.. RelaisQualityChecks.Shipped().Tickets, .. later], []));
         await RelaisVectorChecks.IndexedAsync(store);
         var library = await store.RelaisExamLibraryAsync(installation, default);
@@ -135,25 +135,6 @@ internal static class RelaisExamChecks
     }
 
     // ── The library grown with later tickets ─────────────────────────────────
-
-    /// <summary>One later ticket for each subject that documents a remedy: the trouble told in other words, the same remedy. Its source is the
-    /// ticket whose remedy it took.</summary>
-    private static (RelaisQualityChecks.Ticket[] Tickets, Dictionary<string, string> Sources) Later()
-    {
-        var shipped = RelaisQualityChecks.Shipped();
-        var tickets = new List<RelaisQualityChecks.Ticket>();
-        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var question in shipped.Questions.Where(q => q.Genre == "proche"))
-        {
-            var words = TicketLibraryResolutionService.RelaisContentWords(question.Texte).ToHashSet(StringComparer.Ordinal);
-            if (shipped.Tickets.FirstOrDefault(t => t.Sujet == question.Sujet && TicketLibraryResolutionService.RelaisContentWords(t.Solution).Length > 12
-                && TicketLibraryResolutionService.RelaisContentWords(t.Titre).Any(words.Contains)) is not { } source) continue;
-            var id = (20001 + tickets.Count).ToString();
-            tickets.Add(new(id, question.Sujet, RelaisVectors.Cut(question.Texte, 60), source.Categorie, "Bonjour, " + question.Texte + " Merci d’avance.", [], source.Solution + " Contrôlé avec la personne.", 400 + tickets.Count));
-            sources[id] = source.Id;
-        }
-        return ([.. tickets], sources);
-    }
 
     private static async Task PaperAsync(TicketLibraryStore store, RelaisExamLibrary library, Dictionary<string, string> sources)
     {

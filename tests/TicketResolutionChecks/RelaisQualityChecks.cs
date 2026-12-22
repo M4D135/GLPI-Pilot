@@ -1,54 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GlpiPilot.Core;
 
-// The invented library of the checks: 288 tickets, 294 messages, nothing of any company. Every way to look for tickets and to answer
-// is measured on it, the same one wherever it runs.
-internal static class RelaisQualityChecks
+// Every way to look for tickets and to answer is measured on the invented library, the same one wherever it runs.
+internal static partial class RelaisQualityChecks
 {
-    private const string Site = "https://assistance.example/glpi";
-    internal sealed record Ticket(string Id, string Sujet, string Titre, string Categorie, string Description, string[] Suivis, string Solution, int Jour);
-    internal sealed record Question(string Id, string Sujet, string Genre, string Texte, string[] Attendus, string Apres = "", string Attendu = "");
-    internal sealed record Library(Ticket[] Tickets, Question[] Questions);
-    private static readonly JsonSerializerOptions Loose = new() { PropertyNameCaseInsensitive = true };
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
-
-    internal static Library Shipped()
-    {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("bibliotheque.json")!;
-        return JsonSerializer.Deserialize<Library>(stream, Loose)!;
-    }
-
-    internal static async Task<(TicketLibraryStore Store, string Installation)> OpenAsync(string root, Library library)
-    {
-        Directory.CreateDirectory(root);
-        var store = new TicketLibraryStore(Path.Combine(root, "relais-quality.db"));
-        var start = new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero);
-        foreach (var ticket in library.Tickets)
-        {
-            var date = start.AddDays(ticket.Jour);
-            var seed = new TicketLibrarySeed
-            {
-                Ticket = new(ticket.Id, Site + "/front/ticket.form.php?id=" + ticket.Id), Title = ticket.Titre, StatusCode = 6, Status = "Clos",
-                Category = ticket.Categorie, LastModifiedRaw = date.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
-                LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date.AddDays(1)
-            };
-            var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur synthétique", ticket.Description, "", "" } };
-            foreach (var follow in ticket.Suivis) rows.Add(["Suivi", "", "Technicien synthétique", follow, "", ""]);
-            rows.Add(["Solution", "", "Technicien synthétique", ticket.Solution, "", ""]);
-            await store.SaveDetailAsync(seed, new TicketDetailResult
-            {
-                Ticket = seed.Ticket, Title = seed.Title, ReadAt = date.AddDays(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
-                Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
-                { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }]
-            }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
-        }
-        return (store, ObjectIdentity.Installation(Site + "/front/ticket.form.php?id=1"));
-    }
 
     private static readonly string[] Kinds = ["proche", "paraphrase", "parle", "precise"];
 

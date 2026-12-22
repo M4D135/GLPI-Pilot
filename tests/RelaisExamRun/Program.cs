@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+
+// The assistant examined with real engines over the invented library: the same questions for every version and every model, asked at the
+// door of the Assistant page and marked the same way. The folders « wad » and « models » of a pack stand beside this program, as they
+// stand beside the application.
+//   RelaisExamRun --partie 1/6 --questions 60 --numero 1 --sortie examen-1.json [--modele id] [--raisonnement balanced] [--sans-moteur]
+//   RelaisExamRun --bilan dossier [--temoin autre-dossier]
+if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
+if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
+if (RelaisMcpRelay.TryRunBundled(args, out var relayCode)) { Environment.ExitCode = relayCode; return; }
+
+string Option(string name, string usual) => Array.IndexOf(args, "--" + name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : usual;
+if (args.Contains("--bilan")) { ExamSummary.Print(Option("bilan", "."), Option("temoin", "")); return; }
+
+var part = Option("partie", "1/1").Split('/').Select(int.Parse).ToArray();
+var asked = int.Parse(Option("questions", "60"), CultureInfo.InvariantCulture);
+var paper = int.Parse(Option("numero", "1"), CultureInfo.InvariantCulture);
+var output = Path.GetFullPath(Option("sortie", "examen.json"));
+Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+var reasoning = Option("raisonnement", "balanced");
+var engines = !args.Contains("--sans-moteur");
+var model = Option("modele", RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
+var clock = Stopwatch.StartNew();
+void Say(string text) => Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{clock.Elapsed.TotalSeconds,7:0.0}] {text}"));
+
+var labels = new Queue<string>();
+await using var app = new PilotApplication(new ExamHost(), (name, data) =>
+{
+    if (name != "relais.agent.progress") return;
+    var seen = JsonSerializer.SerializeToElement(data, PilotApplication.Json);
+    if (seen.TryGetProperty("label", out var label) && label.ValueKind == JsonValueKind.String)
+        lock (labels) labels.Enqueue(string.Create(CultureInfo.InvariantCulture, $"{clock.Elapsed.TotalSeconds:0.0} {label.GetString()}"));
+}, new AppSettings { PortalUrl = "https://assistance.example/glpi/front/ticket.php" });
+async Task<JsonElement> Call(string operation, object? arguments = null) =>
+    JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
+
+await RelaisQualityChecks.FillAsync(app.ExamLibrary, new([.. RelaisQualityChecks.Shipped().Tickets, .. RelaisQualityChecks.Later().Tickets], []));
+Say("bibliothèque inventée prête");
+if (engines)
+{
+    if (!new RelaisLocalModel(RelaisModelCatalog.PackDirectory, model).Installed) throw new InvalidOperationException("Modèle absent : " + model);
+    await Call("relais.warm", new { useModel = false });
+    var said = "";
+    for (var waiting = Stopwatch.StartNew(); ; await Task.Delay(2000))
+    {
+        var vectors = (await Call("relais.agent.status")).GetProperty("vectors");
+        string state = vectors.GetProperty("state").GetString()!, detail = vectors.GetProperty("detail").GetString()!;
+        int ready = vectors.GetProperty("ready").GetInt32(), total = vectors.GetProperty("total").GetInt32();
+        if ((int)waiting.Elapsed.TotalSeconds % 20 < 2 || state != said) Say($"vecteurs {ready}/{total} · {state} · {detail}");
+        said = state;
+        if (state == "ready" && total > 0) break;
+        if (state is "absent" or "unavailable" or "failed" || waiting.Elapsed > TimeSpan.FromMinutes(40)) throw new InvalidOperationException("Vecteurs absents : " + detail);
+    }
+}
+var set = await Call("relais.bench.exam", new { questions = asked, numero = paper });
+int count = set.GetProperty("count").GetInt32();
+Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {reasoning}");
+var results = new List<JsonElement>();
+for (var index = part[0] - 1; index < count; index += part[1])
+{
+    lock (labels) labels.Clear();
+    var run = (await Call("relais.bench.start", new { source = "cache", caseIndex = index, modelId = model, reasoning, rerank = true, includeTexts = true, searchOnly = !engines })).GetProperty("runId").GetString()!;
+    var row = (await Call("relais.bench.next", new { runId = run })).GetProperty("row");
+    var folder = (await Call("relais.bench.finish", new { runId = run })).GetProperty("folder").GetString()!;
+    var journal = JsonDocument.Parse(File.ReadLines(Path.Combine(folder, "journal-complet-PRIVE.jsonl"), Encoding.UTF8).Last()).RootElement;
+    string[] steps; lock (labels) steps = [.. labels];
+    // The library is invented: its texts can be read in the log.
+    results.Add(JsonSerializer.SerializeToElement(new { ligne = row, journal, etapes = steps }, ExamSummary.Plain));
+    var exam = row.GetProperty("examen");
+    var told = journal.GetProperty("examen");
+    Say($"{row.GetProperty("id").GetString()} · {exam.GetProperty("verdict").GetString()} · {exam.GetProperty("cause").GetString()} · rang {exam.GetProperty("rang")} · {row.GetProperty("dureeS").GetDouble().ToString("0.0", CultureInfo.InvariantCulture)} s");
+    Console.WriteLine("    question : " + ExamSummary.Line(journal.GetProperty("question").GetString()));
+    Console.WriteLine("    attendu  : " + ExamSummary.Line(told.GetProperty("solutionAttendue").GetString()));
+    Console.WriteLine("    réponse  : " + ExamSummary.Line(journal.GetProperty("reponseComplete").GetString()));
+    if (journal.GetProperty("erreurComplete").GetString() is { Length: > 0 } failed) Console.WriteLine("    erreur   : " + ExamSummary.Line(failed));
+    // Written after each question: a job stopped by its limit still hands over what it measured.
+    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, raisonnement = reasoning, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
+}
+Say(results.Count + " questions posées");
+
+internal static class ExamSummary
+{
+    internal static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };
+    internal static string Line(string? text)
+    {
+        var line = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > 700 ? line[..700] + "…" : line;
+    }
+
+    private sealed record Asked(string Id, string Verdict, string Cause, int? Rank, bool Known, double Seconds, Dictionary<string, object?> Row);
+
+    private static List<Asked> Read(string folder)
+    {
+        var all = new List<Asked>();
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(file));
+            if (!json.RootElement.TryGetProperty("resultats", out var results)) continue;
+            foreach (var item in results.EnumerateArray())
+            {
+                var line = item.GetProperty("ligne"); var exam = line.GetProperty("examen");
+                string verdict = exam.GetProperty("verdict").GetString()!, cause = exam.GetProperty("cause").GetString()!;
+                int? rank = exam.GetProperty("rang").ValueKind == JsonValueKind.Number ? exam.GetProperty("rang").GetInt32() : null;
+                var known = exam.GetProperty("avecPrecedent").GetBoolean();
+                all.Add(new(line.GetProperty("id").GetString()!, verdict, cause, rank, known, line.GetProperty("dureeS").GetDouble(),
+                    new(StringComparer.Ordinal) { ["verdict"] = verdict, ["cause"] = cause, ["rang"] = rank, ["avecPrecedent"] = known }));
+            }
+        }
+        return [.. all.DistinctBy(item => item.Id).OrderBy(item => item.Id, StringComparer.Ordinal)];
+    }
+
+    internal static void Print(string folder, string witness)
+    {
+        var rows = Read(folder);
+        if (rows.Count == 0) throw new InvalidOperationException("Aucun résultat d’examen dans " + folder);
+        var text = new StringBuilder(RelaisExam.Markdown(RelaisExam.Totals(rows.Select(row => row.Row).ToList())));
+        var times = rows.Select(row => row.Seconds).Order().ToArray();
+        text.Append(CultureInfo.InvariantCulture, $"\n- **Durée** : médiane {times[times.Length / 2]:0} s, neuf fois sur dix sous {times[Math.Min(times.Length - 1, (int)Math.Ceiling(times.Length * .9) - 1)]:0} s, plus longue {times[^1]:0} s\n");
+        if (witness.Length > 0)
+        {
+            // The same questions on both sides: only those whose mark changed can tell one from the other.
+            var before = Read(witness).ToDictionary(row => row.Id, row => RelaisExam.Points(row.Verdict), StringComparer.Ordinal);
+            var both = rows.Where(row => before.ContainsKey(row.Id)).ToList();
+            int won = both.Count(row => RelaisExam.Points(row.Verdict) > before[row.Id]), lost = both.Count(row => RelaisExam.Points(row.Verdict) < before[row.Id]);
+            text.Append(CultureInfo.InvariantCulture, $"- **Face au témoin** : {won} gagnées, {lost} perdues sur {both.Count} questions communes, hasard {Chance(won, lost):0.000}\n");
+        }
+        text.Append("\n| Question | Résultat | Cause | Rang | Durée |\n| :--- | :--- | :--- | ---: | ---: |\n");
+        foreach (var row in rows) text.Append(CultureInfo.InvariantCulture, $"| {row.Id} | {row.Verdict} | {row.Cause} | {row.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—"} | {row.Seconds:0} s |\n");
+        Console.WriteLine(text.ToString());
+    }
+
+    /// <summary>How often a fair coin would part the changed questions at least this unevenly.</summary>
+    private static double Chance(int won, int lost)
+    {
+        int changed = won + lost, less = Math.Min(won, lost);
+        if (changed == 0) return 1;
+        double sum = 0, term = Math.Pow(.5, changed);
+        for (var i = 0; i <= less; i++) { sum += term; term *= (changed - i) / (i + 1d); }
+        return Math.Min(1, 2 * sum);
+    }
+}
+
+internal sealed class ExamHost : IPilotHost
+{
+    public Task<string?> OpenFileAsync(string title, string filter) => Task.FromResult<string?>(null);
+    public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => Task.FromResult<string?>(null);
+    public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+    public Task SetClipboardAsync(string text) => Task.CompletedTask;
+    public Task OpenExternalAsync(string url) => throw new NotSupportedException();
+    public Task CloseAsync() => Task.CompletedTask;
+    public Task<byte[]> CapturePngAsync() => throw new NotSupportedException();
+    public Task PrintPdfAsync(string path) => throw new NotSupportedException();
+    public Task<bool> NotifyAsync(string title, string message) => Task.FromResult(false);
+}
+
+namespace GlpiPilot.Runtime
+{
+    public sealed partial class PilotApplication
+    {
+        internal TicketLibraryStore ExamLibrary => TicketLibrary;
+    }
+}
