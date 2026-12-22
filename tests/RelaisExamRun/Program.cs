@@ -14,6 +14,8 @@ using GlpiPilot.Runtime;
 //     --reglage fidele : the most likely word every time, and none avoided because it was already written.
 //     --direct : the resident engine answers alone, without OpenCode.
 //     --coeur : the assistant of version 6 answers, with the same engines and without OpenCode.
+//     --double [--reserve] : instead of the paper, 48 messages asked with their good tickets, then the same with them hidden. --reserve asks the
+//       other 48 messages on the same subjects, kept to confirm a result.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -30,6 +32,7 @@ Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 var reasoning = Option("raisonnement", "balanced");
 var engines = !args.Contains("--sans-moteur");
 var core = args.Contains("--coeur");
+var twice = args.Contains("--double");
 var direct = core || args.Contains("--direct");
 var model = Option("modele", "") is { Length: > 0 } wished ? wished : RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
 var writing = Option("reglage", "publie");
@@ -50,7 +53,8 @@ app.Way = core ? AnswerWay.Assistant : direct ? AnswerWay.Engine : AnswerWay.Ope
 async Task<JsonElement> Call(string operation, object? arguments = null) =>
     JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
 
-await RelaisQualityChecks.FillAsync(app.ExamLibrary, new([.. RelaisQualityChecks.Shipped().Tickets, .. RelaisQualityChecks.Later().Tickets], []));
+// The later tickets take the same remedies again: hiding the good tickets of a message would leave them.
+await RelaisQualityChecks.FillAsync(app.ExamLibrary, new([.. RelaisQualityChecks.Shipped().Tickets, .. twice ? [] : RelaisQualityChecks.Later().Tickets], []));
 Say("bibliothèque inventée prête");
 if (engines)
 {
@@ -76,9 +80,9 @@ if (engines)
 // The door of the assistant takes every question of the invented library: none of them asks GLPI for a list or a change.
 var apart = core ? RelaisQualityChecks.Shipped().Questions.Where(question => !PilotApplication.AssistantAnswers(question.Texte)).Select(question => question.Texte).ToList() : [];
 if (apart.Count > 0) throw new InvalidOperationException(apart.Count + " questions laissées à GLPI : " + string.Join(" ‖ ", apart));
-var set = await Call("relais.bench.exam", new { questions = asked, numero = paper });
-int count = set.GetProperty("count").GetInt32();
-Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(core ? "nouveau cœur" : direct ? "moteur seul" : "OpenCode")}");
+int count = twice ? await app.ExamTwiceAsync(args.Contains("--reserve") ? "parle" : "paraphrase")
+    : (await Call("relais.bench.exam", new { questions = asked, numero = paper })).GetProperty("count").GetInt32();
+Say($"{(twice ? "jeu double" : "épreuve " + paper)} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(core ? "nouveau cœur" : direct ? "moteur seul" : "OpenCode")}");
 var results = new List<JsonElement>();
 for (var index = part[0] - 1; index < count; index += part[1])
 {
@@ -98,7 +102,7 @@ for (var index = part[0] - 1; index < count; index += part[1])
     Console.WriteLine("    réponse  : " + ExamSummary.Line(journal.GetProperty("reponseComplete").GetString()));
     if (journal.GetProperty("erreurComplete").GetString() is { Length: > 0 } failed) Console.WriteLine("    erreur   : " + ExamSummary.Line(failed));
     // Written after each question: a job stopped by its limit still hands over what it measured.
-    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, reglage = writing, raisonnement = reasoning, direct, coeur = core, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
+    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, reglage = writing, raisonnement = reasoning, direct, coeur = core, jeuDouble = twice, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
 }
 Say(results.Count + " questions posées");
 
@@ -111,7 +115,7 @@ internal static class ExamSummary
         return line.Length > 700 ? line[..700] + "…" : line;
     }
 
-    private sealed record Asked(string Id, string Verdict, string Cause, int? Rank, bool Known, double Seconds, Dictionary<string, object?> Row);
+    private sealed record Asked(string Id, string Verdict, string Cause, int? Rank, bool Known, double Seconds, Dictionary<string, object?> Row, ExamDecision Decision);
 
     private static List<Asked> Read(string folder)
     {
@@ -127,7 +131,7 @@ internal static class ExamSummary
                 int? rank = exam.GetProperty("rang").ValueKind == JsonValueKind.Number ? exam.GetProperty("rang").GetInt32() : null;
                 var known = exam.GetProperty("avecPrecedent").GetBoolean();
                 all.Add(new(line.GetProperty("id").GetString()!, verdict, cause, rank, known, line.GetProperty("dureeS").GetDouble(),
-                    new(StringComparer.Ordinal) { ["verdict"] = verdict, ["cause"] = cause, ["rang"] = rank, ["avecPrecedent"] = known }));
+                    new(StringComparer.Ordinal) { ["verdict"] = verdict, ["cause"] = cause, ["rang"] = rank, ["avecPrecedent"] = known }, ExamDecision.Of(item, known)));
             }
         }
         return [.. all.DistinctBy(item => item.Id).OrderBy(item => item.Id, StringComparer.Ordinal)];
@@ -140,21 +144,24 @@ internal static class ExamSummary
         var text = new StringBuilder(RelaisExam.Markdown(RelaisExam.Totals(rows.Select(row => row.Row).ToList())));
         var times = rows.Select(row => row.Seconds).Order().ToArray();
         text.Append(CultureInfo.InvariantCulture, $"\n- **Durée** : médiane {times[times.Length / 2]:0} s, neuf fois sur dix sous {times[Math.Min(times.Length - 1, (int)Math.Ceiling(times.Length * .9) - 1)]:0} s, plus longue {times[^1]:0} s\n");
+        text.Append(ExamDecision.Told(rows.Select(row => (row.Id, row.Decision)).ToList()));
         if (witness.Length > 0)
         {
+            var other = Read(witness);
             // The same questions on both sides: only those whose mark changed can tell one from the other.
-            var before = Read(witness).ToDictionary(row => row.Id, row => RelaisExam.Points(row.Verdict), StringComparer.Ordinal);
+            var before = other.ToDictionary(row => row.Id, row => RelaisExam.Points(row.Verdict), StringComparer.Ordinal);
             var both = rows.Where(row => before.ContainsKey(row.Id)).ToList();
             int won = both.Count(row => RelaisExam.Points(row.Verdict) > before[row.Id]), lost = both.Count(row => RelaisExam.Points(row.Verdict) < before[row.Id]);
             text.Append(CultureInfo.InvariantCulture, $"- **Face au témoin** : {won} gagnées, {lost} perdues sur {both.Count} questions communes, hasard {Chance(won, lost):0.000}\n");
+            text.Append(ExamDecision.Against(rows.Select(row => (row.Id, row.Decision)).ToList(), other.Select(row => (row.Id, row.Decision)).ToList()));
         }
-        text.Append("\n| Question | Résultat | Cause | Rang | Durée |\n| :--- | :--- | :--- | ---: | ---: |\n");
-        foreach (var row in rows) text.Append(CultureInfo.InvariantCulture, $"| {row.Id} | {row.Verdict} | {row.Cause} | {row.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—"} | {row.Seconds:0} s |\n");
+        text.Append("\n| Question | Résultat | Décision | Cause | Rang | Durée |\n| :--- | :--- | :--- | :--- | ---: | ---: |\n");
+        foreach (var row in rows) text.Append(CultureInfo.InvariantCulture, $"| {row.Id} | {row.Verdict} | {(row.Decision.Right ? "bonne" : "mauvaise")} | {row.Cause} | {row.Rank?.ToString(CultureInfo.InvariantCulture) ?? "—"} | {row.Seconds:0} s |\n");
         Console.WriteLine(text.ToString());
     }
 
     /// <summary>How often a fair coin would part the changed questions at least this unevenly.</summary>
-    private static double Chance(int won, int lost)
+    internal static double Chance(int won, int lost)
     {
         int changed = won + lost, less = Math.Min(won, lost);
         if (changed == 0) return 1;
