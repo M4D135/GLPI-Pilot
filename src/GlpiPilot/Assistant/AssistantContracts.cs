@@ -92,6 +92,9 @@ internal sealed record AssistantTools
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>
     internal Action<string>? Written { get; init; }
+    /// <summary>What the model thinks before it writes, each time it grows, when the person asked it to think. No case proves it, and it is no part of
+    /// the answer. Never given to whoever asks as a requester.</summary>
+    internal Action<string>? Thought { get; init; }
     /// <summary>What the page draws, each time a line is complete: first what the tickets say, then what the model writes.</summary>
     internal Action<AnswerView>? Drawn { get; init; }
     internal Action<InquiryStep>? Progress { get; init; }

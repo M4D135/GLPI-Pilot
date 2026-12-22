@@ -231,13 +231,15 @@ async Task AnswersAsync()
     var asked = library.Questions.First(item => item.Genre == "proche" && item.Attendus.Length > 0).Texte;
     string seenPrompt = "", seenText = "";
     var drawn = new List<AnswerView>();
+    var thoughts = new List<string>();
     async Task<AssistantReply> Ask(Func<string, string>? writer, string? message = null, Action<string>? written = null, Action<string>? early = null, bool requester = false)
     {
         return await AssistantAnswer.AskAsync(store, new(installation, message ?? asked, requester ? Access.Requester : Access.Technician), new()
         {
-            Early = early, Written = written, Drawn = drawn.Add, Sheets = RelaisSheets.All, Write = writer is null ? null : (writing, text, token, show) =>
+            Early = early, Written = written, Drawn = drawn.Add, Thought = thoughts.Add, Sheets = RelaisSheets.All, Write = writer is null ? null : (writing, text, token, show) =>
             {
                 token.ThrowIfCancellationRequested(); (seenPrompt, seenText) = (writing.Instructions, text);
+                writing.Thought?.Invoke("Je compare les cas " + text.Length);
                 var said = writer(text); show?.Invoke(said + "\n"); return Task.FromResult(said);
             }
         }, "balanced", CancellationToken.None);
@@ -254,6 +256,7 @@ async Task AnswersAsync()
     Check("la page reçoit d'abord les cas, puis ce qui s'écrit, et enfin la même réponse", drawn is [{ Draft: true, Gestures: [{ Written: false }, ..] }, .., { Draft: true, Gestures: [{ Written: true }] }] && !good.View.Draft
         && drawn[^1].Gestures[0].Steps.SequenceEqual(good.View.Gestures[0].Steps), string.Join(" / ", drawn.Select(view => view.Draft + ":" + view.Gestures.Count)));
     Check("le travail est dit : tickets lus, modèle, ce qui n'est pas proposé", good.View is { State: AnswerView.Settled, Work: { Model: ViewWork.Wrote, Read: > 0, Remedies: > 0, Unreachable: false } } && good.View.Others.Count == good.Answer.Similar.Count);
+    Check("la réflexion du modèle se suit à part, et n'entre pas dans la réponse", thoughts is [var thinking] && thinking.StartsWith("Je compare", StringComparison.Ordinal) && !good.Answer.Message.Contains("Je compare", StringComparison.Ordinal));
     Check("les autres remèdes restent consultables", good.Answer.Similar.Count > 0 && good.Answer.Similar.All(item => item.Passages.Count == 1 && item.Key != good.Answer.Points[0].SourceKey));
 
     var none = await Ask(_ => "UTILES : aucun\nCONSEIL : Notez l'heure exacte de la panne, puis comparez avec un autre poste.\nQUESTION : D'autres personnes sont-elles touchées ?");
@@ -320,7 +323,9 @@ async Task AnswersAsync()
     Check("un technicien reçoit l'alerte et la recherche", warned.Answer.Notice.StartsWith("Alerte de sécurité", StringComparison.Ordinal) && warned.Found.Opened > 0, warned.Answer.Notice);
 
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
+    thoughts.Clear();
     var requester = await Ask(First, requester: true);
+    Check("un demandeur ne reçoit pas la réflexion du modèle", seenText.Length > 0 && thoughts.Count == 0);
     var titles = library.Tickets.Select(ticket => ticket.Titre).Where(title => title.Length > 12).ToList();
     Check("un demandeur ne voit ni titre, ni numéro, ni texte d'un ticket", requester.Found is { Opened: 0, Remedies.Count: 0, Silent.Count: 0 } && requester.View.Others.Count == 0 && requester.Answer.Similar.Count == 0 && requester.Answer.Sources.Count == 0
         && !titles.Any(title => (requester.Answer.Message + seenText).Contains(title, StringComparison.OrdinalIgnoreCase)), requester.Answer.Message);

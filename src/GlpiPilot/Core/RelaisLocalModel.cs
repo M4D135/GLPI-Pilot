@@ -385,7 +385,7 @@ internal sealed class RelaisLocalModel
         return new(weights, writing.Instructions, prompt, Suffix(thought > 0), writing.Grammar, null,
             tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed,
             Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(thought > 0),
-            Thought: thought, Close: thought == 0 ? "" : _model.Style == RelaisPromptStyle.Qwen4 ? "</think>" : "</think>\n\n",
+            Thought: thought, Reflected: thought > 0 && writing.Thought is not null, Close: thought == 0 ? "" : _model.Style == RelaisPromptStyle.Qwen4 ? "</think>" : "</think>\n\n",
             Choices: writing.Grammar is not null && writing.Grammar == RelaisPrompts.SameProblem.Grammar ? ["oui", "non"] : null, Gemma: GemmaTurns(_model.Style));
     }
 
@@ -409,7 +409,7 @@ internal sealed class RelaisLocalModel
     private async Task<(string Text, double? Preference)> WriteOnceAsync(RelaisWriting writing, string text, string effort, CancellationToken ct, Action<string>? written)
     {
         using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model, effort) : writing.Whole ? RelaisGenerationSettings.Copying(_model) : null;
-        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
+        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens) { Thought = writing.Thought };
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null)
@@ -420,27 +420,16 @@ internal sealed class RelaisLocalModel
         var prompt = Sealed(text);
         var sampling = RelaisGenerationSettings.Capture(_model);
         bool reviewing = sampling is { Thinks: true };
-        Action<byte[]>? piece = null;
         // A reflection stopped at its bound may go on in the answer, unmarked, until a later closing tag tells. Such an answer is
         // published once, after cleaning. Direct answers stream.
-        if (written is not null && !reviewing)
-        {
-            // A piece may end inside a character.
-            var decoder = Encoding.UTF8.GetDecoder();
-            var soFar = new StringBuilder();
-            piece = bytes =>
-            {
-                var characters = new char[decoder.GetCharCount(bytes, 0, bytes.Length, flush: false)];
-                int count = decoder.GetChars(bytes, 0, bytes.Length, characters, 0, flush: false);
-                written(Unsealed(RelaisGenerationOutput.Visible(soFar.Append(characters, 0, count).ToString())));
-            };
-        }
+        var piece = written is null || reviewing ? null : Growing(soFar => written(Unsealed(RelaisGenerationOutput.Visible(soFar))));
+        var thought = writing.Thought is { } shown && reviewing ? Growing(soFar => shown(Unsealed(soFar).Trim())) : null;
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             TakeBack();
             if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, piece is not null, reviewing ? sampling!.ThoughtTokens : 0),
-                _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
+                _model.GenerationLimit, ct, piece, thought: thought).ConfigureAwait(false) is { } reply)
             {
                 var final = Written(Encoding.UTF8.GetString(reply.Output));
                 if (reply.ThoughtCut && !RelaisGenerationOutput.Complete(final, writing.Grammar))
@@ -470,12 +459,26 @@ internal sealed class RelaisLocalModel
                 // The short process cannot hold a grammar back until the reflection ends: a private bounded pass precedes the answer.
                 var review = writing.Instructions + " Pour cette préparation privée, relève les preuves pertinentes et leurs limites. Si plusieurs sources divergent, vérifie leur portée, leur date et si l’une remplace l’autre.";
                 var notes = await RunProcessAsync(prompt, review, null, sampling!.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                if (notes.Length > 0) writing.Thought?.Invoke(Unsealed(notes));
                 prompt = ReviewedWritingPrompt(prompt, notes);
                 writing = new(writing.Instructions + " La note de travail est provisoire. Seules la demande originale et ses données établissent les faits. En cas de divergence, contrôle la portée et l’actualité des sources avant de conclure.", writing.Grammar, writing.Tokens);
             }
             return (Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false)), null);
         }
         finally { Release(); }
+    }
+
+    /// <summary>Gives the whole text so far each time a piece of it comes. A piece may end inside a character.</summary>
+    private static Action<byte[]> Growing(Action<string> shown)
+    {
+        var decoder = Encoding.UTF8.GetDecoder();
+        var soFar = new StringBuilder();
+        return bytes =>
+        {
+            var characters = new char[decoder.GetCharCount(bytes, 0, bytes.Length, flush: false)];
+            int count = decoder.GetChars(bytes, 0, bytes.Length, characters, 0, flush: false);
+            shown(soFar.Append(characters, 0, count).ToString());
+        };
     }
 
     /// <summary>Loads the model and reads the constant head of these requests, so that the next one starts writing at once. Nothing
@@ -658,7 +661,7 @@ internal sealed class RelaisLocalModel
     // Under Inference. Null when the resident engine does not answer: not here, refused weights, a request it declines, or an
     // unexpected stop. The short process answers the request that met the stop; the next one starts the engine again, once: after a
     // second stop the short process answers until the application restarts.
-    internal static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null, bool processor = false)
+    internal static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null, bool processor = false, Action<byte[]>? thought = null)
     {
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -683,7 +686,7 @@ internal sealed class RelaisLocalModel
             ct.ThrowIfCancellationRequested();
             var remaining = interactive ? allowed : allowed - clock.Elapsed;
             if (!interactive && remaining <= TimeSpan.Zero) throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
-            return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true);
+            return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true, thought);
         }
         RelaisLlamaReply reply;
         try
@@ -713,7 +716,7 @@ internal sealed class RelaisLocalModel
                 asked = generation ? request with { Threads = chip.Threads, BatchThreads = chip.BatchThreads, Batch = chip.Batch, MicroBatch = chip.MicroBatch }
                     : request with { Threads = chip.Threads, BatchThreads = chip.BatchThreads };
             }
-            reply = await resident.GenerateAsync(asked, limit.Token, graphics && piece is not null ? bytes => { streamed = true; piece(bytes); } : piece).ConfigureAwait(false);
+            reply = await resident.GenerateAsync(asked, limit.Token, graphics && piece is not null ? bytes => { streamed = true; piece(bytes); } : piece, thought).ConfigureAwait(false);
         }
         catch (Exception) when (limit.IsCancellationRequested)
         {

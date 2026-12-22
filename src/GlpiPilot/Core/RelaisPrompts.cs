@@ -12,6 +12,8 @@ internal sealed record RelaisWriting(string Instructions, string? Grammar, int T
     /// <summary>These instructions already hold everything: the common policy is not added to them, and the answer copies its cases, so
     /// the most likely word is written each time unless the person chose a temperature.</summary>
     internal bool Whole { get; init; }
+    /// <summary>What the model thinks before it writes, each time it grows, for whoever wants to follow it. Nothing proves it: it is no answer.</summary>
+    internal Action<string>? Thought { get; init; }
 }
 
 /// <summary>Every threshold of the assistant, measured together on the invented library of the checks. How close two texts are is only

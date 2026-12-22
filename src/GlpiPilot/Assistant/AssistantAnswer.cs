@@ -93,7 +93,7 @@ internal static class AssistantAnswer
 
     private static async Task<AnswerCheck> WriteAsync(CaseFile file, LibraryQuestion question, Attempts attempts, bool tried, AssistantTools tools, CancellationToken ct)
     {
-        var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count);
+        var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought };
         // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
         var said = question.Searched + "\n" + question.Message;
         var coming = new AnswerCheck(file, said, question.Access, attempts);

@@ -273,7 +273,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     /// <summary>A cancellation stops the request at its next graph node or token and answers "cancelled": the model, the context
     /// and the snapshots stay for the next request, and Clear forgets the rest.</summary>
-    public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
+    public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, Action<byte[]> thought, CancellationToken cancel)
     {
         _cancel = cancel;
         try
@@ -282,13 +282,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 return new("declined", []);
             if (request.Texts is { } texts) return Vectors(request, texts);
             if (request.Passages is { } passages) return Rank(request, request.Question ?? "", passages);
-            return Answer(request, piece) with { Cuda = _cudaDevice != IntPtr.Zero, Graphics = _chip != IntPtr.Zero };
+            return Answer(request, piece, thought) with { Cuda = _cudaDevice != IntPtr.Zero, Graphics = _chip != IntPtr.Zero };
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
         finally { _cancel = default; }
     }
 
-    private RelaisLlamaReply Answer(RelaisLlamaRequest request, Action<byte[]> piece)
+    private RelaisLlamaReply Answer(RelaisLlamaRequest request, Action<byte[]> piece, Action<byte[]> thought)
     {
         var clock = Stopwatch.StartNew();
         FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
@@ -322,7 +322,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _clearMemory(_memoryOf(_context), true);
         _resetPerf(_context);
         var head = Resume(request, prompt, tokens);
-        var said = Complete(tokens, head.Start, request, clock, piece);
+        var said = Complete(tokens, head.Start, request, clock, piece, thought);
         if (said.Full) return new("context-full", []);
         if (said.Limited) return new("token-limit", [], GeneratedTokens: said.Tokens);
         var perf = _perf(_context);
@@ -663,7 +663,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
     // A reflection asked for comes before, in the same sequence: the prompt is read once, and the answer follows the closed block.
-    private Completion Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
+    private Completion Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written, Action<byte[]> reflected)
     {
         var output = new List<byte>(4096);
         double first = 0, began = clock.Elapsed.TotalMilliseconds, read = 0;
@@ -729,7 +729,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 cut = token < 0;
                 reflecting = token >= 0 && token != close[0] && !_isEog(_vocab, token);
                 foreach (var next in reflecting ? [token] : close) { history.Add(next); pending.Add(next); _accept(_chain, next); }
-                if (reflecting) thought++; else Forced();
+                if (reflecting)
+                {
+                    thought++;
+                    if (request.Reflected) reflected(PieceOf(token, special: false));
+                }
+                else Forced();
                 continue;
             }
             if (sampled)
