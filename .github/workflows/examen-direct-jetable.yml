@@ -1,30 +1,10 @@
-name: Examen de l’assistant
+name: Jetable · examen sans OpenCode
 
 # Les vrais moteurs d'un pack publié répondent aux questions de la bibliothèque inventée, à la porte de la page Assistant.
 # La note compare deux versions ou deux modèles sur les mêmes questions ; les durées de ces ordinateurs varient trop pour être comparées.
 on:
-  workflow_dispatch:
-    inputs:
-      pack:
-        description: Version publiée dont le pack fournit les moteurs et les poids
-        type: string
-        default: v5.9.21
-      questions:
-        description: Nombre de questions, 60 au plus
-        type: string
-        default: '60'
-      numero:
-        description: Numéro de l’épreuve
-        type: string
-        default: '1'
-      raisonnement:
-        description: fast, balanced ou deep
-        type: string
-        default: balanced
-      direct:
-        description: Le moteur du poste répond seul, sans OpenCode
-        type: boolean
-        default: false
+  push:
+    branches: [agent/claude-60-examen-direct]
 
 permissions:
   contents: read
@@ -36,7 +16,7 @@ env:
   EXAMEN_QUESTIONS: ${{ inputs.questions || '60' }}
   EXAMEN_NUMERO: ${{ inputs.numero || '1' }}
   EXAMEN_RAISONNEMENT: ${{ inputs.raisonnement || 'balanced' }}
-  EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
+  EXAMEN_DIRECT: '1'
 
 jobs:
   sans-moteur:
