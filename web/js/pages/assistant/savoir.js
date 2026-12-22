@@ -28,6 +28,10 @@ export const examText = exam => `${right(exam.carded)} sur ${exam.total} avec la
 export function renderSavoir(ctx) {
   const { api, signal, root } = ctx;
   let view = null, editing = '', loading = null;
+  // Drawing the same thing again would close what the person has opened and take the keyboard away from them.
+  const drawn = new Map();
+  const changed = (part, data) => { const text = JSON.stringify(data); if (drawn.get(part) === text) return false; drawn.set(part, text); return true; };
+  const opened = part => new Set([...part.querySelectorAll('details[data-id][open]')].map(item => item.dataset.id));
   const now = el('div', { class: 'savoir-now', role: 'status' });
   const message = el('p', { class: 'savoir-message', role: 'status' });
   const review = el('div'), next = el('div'), topics = el('div'), exam = el('div'), rest = el('p', { class: 'help' });
@@ -64,13 +68,13 @@ export function renderSavoir(ctx) {
   const say = text => { message.textContent = text; };
 
   function drawNow(state) {
-    if (!state?.working) return replaceChildren(now, el('span', { class: 'savoir-dot' }), el('span', { text: 'Aucune étude en cours.' }));
+    if (!state?.working) return replaceChildren(now, el('span', { class: 'savoir-dot' }), el('span', { text: state?.failed ? 'L’étude s’est arrêtée sur une erreur. Ce qui est déjà lu est gardé.' : 'Aucune étude en cours.' }));
     const doing = PAUSES[state.waits] ? `En pause : ${PAUSES[state.waits]}. L’étude reprendra seule.` : state.subject ? `J’étudie « ${state.subject} » : ${(STAGES[state.stage] || STAGES.search)(state)}.` : 'L’étude commence.';
     const text = el('span', { text: doing });
     if (now.dataset.working === 'true' && now.children.length === 3) { now.children[1].replaceWith(text); return; }
     replaceChildren(now, el('span', { class: 'savoir-dot working' }), text, button('Arrêter', async () => {
       await api.call('study.stop', {}, { signal });
-      say('Étude arrêtée. Elle reprendra où elle en était.');
+      say('Étude arrêtée. Ce qui est déjà lu est gardé.');
       await refresh();
     }));
   }
@@ -111,10 +115,10 @@ export function renderSavoir(ctx) {
     const content = el('div', { class: 'savoir-content' });
     const read = () => {
       editing = '';
-      replaceChildren(content, ...reading(row.card), marks ? el('p', { class: 'savoir-exam', text: 'Examen : ' + examText(marks) }) : el('p', { class: 'savoir-exam', text: 'Pas d’examen : aucun ticket plus ancien n’a été réglé de la même façon.' }),
+      replaceChildren(content, ...reading(row.card), marks ? el('p', { class: 'savoir-exam', text: 'Examen : ' + examText(marks) + (marks.carded < marks.alone ? ' Elle fait moins bien que la recherche seule.' : '') }) : el('p', { class: 'savoir-exam', text: 'Pas d’examen : aucun ticket plus ancien n’a été réglé de la même façon.' }),
         el('div', { class: 'savoir-actions' },
           button('Exacte', () => decide(row, 'exact', {}, 'Fiche gardée. L’assistant s’en sert maintenant.')),
-          button('À corriger', () => { editing = row.id; replaceChildren(content, correcting(row, read)); content.querySelector('textarea').focus(); }),
+          button('À corriger', () => { editing = row.id; replaceChildren(content, correcting(row, () => { read(); drawReview(); })); content.querySelector('textarea').focus(); }),
           button('Fausse', () => decide(row, 'wrong', {}, 'Fiche écartée. L’assistant ne s’en servira pas.')),
           button('Ne plus étudier ce sujet', () => decide(row, 'never', {}, 'Sujet écarté. Vous pourrez toujours le demander à la main.'))));
     };
@@ -124,8 +128,9 @@ export function renderSavoir(ctx) {
   }
 
   function drawReview() {
-    if (editing) return;
-    replaceChildren(review, view.cards.length ? view.cards.map((item, index) => proposed(item, index === 0)) : el('p', { class: 'help', text: 'Aucune fiche à relire.' }),
+    if (editing || !changed('review', [view.cards, view.full])) return;
+    const open = opened(review), kept = view.cards.some(item => open.has(item.card.id));
+    replaceChildren(review, view.cards.length ? view.cards.map((item, index) => proposed(item, kept ? open.has(item.card.id) : index === 0)) : el('p', { class: 'help', text: 'Aucune fiche à relire.' }),
       view.full ? el('p', { class: 'help', text: 'Vingt fiches attendent : l’application n’en écrit plus d’elle-même avant que certaines soient relues.' }) : null);
   }
 
@@ -143,14 +148,17 @@ export function renderSavoir(ctx) {
     if (topic.refused) return ['Sujet écarté', ''];
     if (topic.stage !== 'done') return [topic.stage === 'waiting' ? 'En attente' : 'Étude commencée', ''];
     if (topic.outcome === 'few') return ['Pas assez de tickets résolus', ''];
+    if (topic.outcome === 'failed' && !topic.card) return ['Arrêtée par une erreur', 'warning'];
     return topic.card ? STATES[topic.card.status] || [WITHDRAWN[topic.card.reason] || 'Retirée', 'warning'] : ['', ''];
   }
 
   function drawTopics() {
+    if (!changed('topics', view.topics)) return;
+    const open = opened(topics);
     replaceChildren(topics, view.topics.length ? el('ul', { class: 'savoir-topics' }, ...view.topics.map(topic => {
       const [label, tone] = state(topic), served = topic.card?.status === 'kept' ? topic.card : null;
       const head = [el('strong', { text: topic.subject }), label ? badge(label, tone) : null, el('span', { class: 'help', text: [topic.exam ? examText(topic.exam) : '', formatDate(topic.at)].filter(Boolean).join(' · ') })];
-      return el('li', {}, served ? el('details', {}, el('summary', {}, ...head), ...reading(served.card),
+      return el('li', {}, served ? el('details', { open: open.has(topic.id), dataset: { id: topic.id } }, el('summary', {}, ...head), ...reading(served.card),
         el('div', { class: 'savoir-actions' }, button('Retirer cette fiche', () => decide(served, 'wrong', {}, 'Fiche retirée. L’assistant ne s’en sert plus.')))) : el('div', { class: 'savoir-topic' }, ...head));
     })) : el('p', { class: 'help', text: 'Aucun sujet étudié.' }));
   }

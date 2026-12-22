@@ -31,7 +31,7 @@ module.exports = async function checkStudyPage(browser, captures) {
     const H = window.H = { ops: [], listeners: {}, refuse: '', view: {
       available: true, tickets: 'essai:ticket:', now: { working: false, asked: false, waits: '', subject: '', stage: '', done: 0, total: 0 }, atRest: { allowed: false, waits: 'off' }, full: false,
       cards: [{ card: card('f1', 'Badge refusé au portillon'), reason: '3 questions sur ce sujet sont restées sans réponse sûre.', exam: { alone: 12, carded: 16, total: 20, at } },
-        { card: card('f2', 'Imprimante bloquée'), reason: '14 tickets résolus parlent de ce sujet, dont 5 sur les trois derniers mois.', exam: null }],
+        { card: card('f2', 'Imprimante bloquée'), reason: '14 tickets résolus parlent de ce sujet, dont 5 sur les trois derniers mois.', exam: { alone: 4, carded: 3, total: 5, at } }],
       next: { subject: 'Boîte partagée invisible', reason: '8 tickets résolus parlent de ce sujet.', begun: false },
       topics: [{ id: 't1', subject: 'Connexion à distance coupée', reason: '', at, stage: 'done', outcome: '', refused: false, exam: { alone: 3, carded: 1, total: 4, at }, card: card('f0', 'Connexion à distance coupée', 'kept') },
         { id: 't2', subject: 'Scanner du comptoir', reason: '', at, stage: 'done', outcome: 'few', refused: false, exam: null, card: null }, { id: 't3', subject: 'Badge perdu', reason: '', at, stage: 'done', outcome: '', refused: true, exam: null, card: null }],
@@ -64,12 +64,25 @@ module.exports = async function checkStudyPage(browser, captures) {
   const whole = await text('.savoir');
   assert.ok(whole.includes('16 justes sur 20 avec la fiche, 12 sans.') && !whole.includes('%'), 'Des comptes, jamais un pourcentage : ' + whole);
   assert.ok(whole.includes('1 juste sur 4 avec la fiche') && whole.includes('3 justes sur 4 sans elle'), 'Un examen où la fiche fait moins bien est dit aussi : ' + whole);
+  assert.ok((await page.locator('.savoir-review').nth(1).textContent()).includes('Elle fait moins bien que la recherche seule.') && !(await page.locator('.savoir-review').first().textContent()).includes('moins bien'), 'Une fiche qui fait moins bien le dit avant d’être relue.');
   assert.ok(whole.includes('Pas assez de tickets résolus') && whole.includes('Sujet écarté') && whole.includes('Servie à l’assistant'), whole);
   assert.equal(await page.locator('#savoir-libre').isChecked(), false, 'Le travail au repos est éteint au départ.');
   await shot('savoir-clair');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await shot('savoir-sombre');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+
+  // The study goes on while a person reads: what they opened stays open, and the key they were on keeps the keyboard.
+  await page.locator('.savoir-review summary', { hasText: 'Imprimante bloquée' }).click();
+  await page.locator('.savoir-topics summary').first().click();
+  await page.locator('.savoir-review').nth(1).getByRole('button', { name: 'Exacte' }).focus();
+  const looks = (await ops('study.view')).length;
+  await page.evaluate(() => { window.H.view.topics[1].stage = 'read'; window.H.progress({ working: true, subject: 'Scanner du comptoir', stage: 'card', done: 9, total: 9 }); });
+  await page.waitForFunction(before => window.H.ops.filter(([op]) => op === 'study.view').length > before && document.querySelector('.savoir-topics').textContent.includes('Étude commencée'), looks);
+  assert.deepEqual(await page.locator('.savoir-review').evaluateAll(cards => cards.map(card => card.open)), [true, true], 'Les fiches ouvertes le restent.');
+  assert.equal(await page.locator('.savoir-topics details').first().evaluate(topic => topic.open), true, 'Le sujet ouvert le reste.');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Exacte', 'Le clavier reste où il était.');
+  await page.locator('.savoir-topics summary').first().click();
 
   // A card being corrected keeps what the person types, even when the study moves on.
   await press('À corriger');
@@ -102,6 +115,9 @@ module.exports = async function checkStudyPage(browser, captures) {
   await shot('savoir-etude');
   await page.evaluate(() => window.H.progress({ working: true, waits: 'busy', subject: 'scanner muet', stage: 'read', done: 3, total: 9 }));
   assert.ok((await text('.savoir-now')).includes('une question passe avant'), await text('.savoir-now'));
+  await page.evaluate(() => window.H.progress({ working: false, failed: true }));
+  assert.ok((await text('.savoir-now')).includes('s’est arrêtée sur une erreur'), 'Une étude qui échoue le dit.');
+  await page.evaluate(() => window.H.progress({ working: true, failed: false, subject: 'scanner muet', stage: 'read', done: 3, total: 9 }));
   await press('Arrêter');
   await page.waitForFunction(() => document.querySelector('.savoir-now').textContent.includes('Aucune étude en cours.'));
   assert.equal((await ops('study.stop')).length, 1);

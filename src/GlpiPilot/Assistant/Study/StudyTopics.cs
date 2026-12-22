@@ -28,7 +28,8 @@ internal sealed class StudyTopics(StudyStore store)
         if (cards.Count(card => card.Status == StudyCardRow.Proposed) >= Waiting) return null;
         var topics = await store.TopicsAsync(installation, ct).ConfigureAwait(false);
         var limit = store.Now.AddDays(-Again);
-        foreach (var topic in topics.Where(topic => !topic.Refused && topic.Stage == StudyTopic.Done))
+        // Studied again without giving a card, it waits like the others: it would otherwise come back at once, for ever.
+        foreach (var topic in topics.Where(topic => !topic.Refused && topic.Stage == StudyTopic.Done && topic.Outcome.Length == 0))
             if (cards.FirstOrDefault(card => card.TopicId == topic.Id) is { Status: StudyCardRow.Withdrawn, Reason: "changed" })
                 return new(topic.Subject, "Des tickets de ce sujet ont changé depuis la dernière fiche.", StudyTopic.Changed);
         // A subject close to one that a person refused is refused too. The others wait until something new may have happened.

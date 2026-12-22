@@ -21,7 +21,7 @@ var folder = Path.Combine(Path.GetTempPath(), "study-checks-" + Guid.NewGuid().T
 try
 {
     Sentences(); Cards(); Rest();
-    await StudyAsync(); await ModelAsync(); await HiddenAsync(); await InterruptedAsync(); await ReviewedAsync(); await ChosenAsync(); await ErasedAsync(); await LibraryAsync();
+    await StudyAsync(); await ModelAsync(); await HiddenAsync(); await InterruptedAsync(); await FollowedAsync(); await ReviewedAsync(); await ChosenAsync(); await ErasedAsync(); await LibraryAsync();
 }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
 Console.WriteLine($"{passed} contrôles réussis, {failed.Count} en échec.");
@@ -198,6 +198,50 @@ async Task InterruptedAsync()
     Check("l'arrêt rend la main en moins d'une seconde", waited < TimeSpan.FromSeconds(1), waited.TotalMilliseconds + " ms");
 }
 
+// ── One subject after another ──────────────────────────────────────────────
+
+async Task FollowedAsync()
+{
+    // Two tickets make a card. One of them then says nothing of what was done: the subject has no card any more, and must not come back for ever.
+    var pair = new[] { new Book("100", "Badge refusé au portillon", "Le badge est refusé au portillon nord.", "Réencodage du badge depuis le poste d'accueil Orvane."),
+        new Book("150", "Badge refusé au portillon", "Le badge est refusé au portillon sud.", "Remplacement du lecteur mural par un modèle Belmor.") };
+    var (store, study, engine) = await OpenAsync("suite", pair);
+    await engine.AskAsync(Books.Site, "badge refusé au portillon", default);
+    await RunAsync(engine);
+    await study.ReviewAsync((await study.CardsAsync(Books.Site, default)).Single().Id, StudyCardRow.Kept, null, false, default);
+    await Books.SaveAsync(store, pair[0] with { Remedy = "Résolu.", Later = 40 });
+    Check("un ticket changé ramène son sujet", await engine.NextAsync(Books.Site, default) is { Origin: StudyTopic.Changed });
+    var steps = 0;
+    while (steps < 60 && await engine.StepAsync(Books.Site, asked: false, null, default) is not null) steps++;
+    Check("un sujet qui ne donne plus de fiche n'est pas repris sans fin", steps < 60 && (await study.TopicsAsync(Books.Site, default)).Single().Outcome == StudyTopic.Few, steps + " étapes");
+
+    // The page reads while a collection writes.
+    using (var writing = new Microsoft.Data.Sqlite.SqliteConnection(store.ConnectionString))
+    {
+        writing.Open();
+        using var held = writing.BeginTransaction(deferred: false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { Check("la page se lit pendant une collecte", (await study.CardsAsync(Books.Site, default)).Count == 1 && clock.Elapsed < TimeSpan.FromSeconds(2), clock.ElapsedMilliseconds + " ms"); }
+        catch (Microsoft.Data.Sqlite.SqliteException error) { Check("la page se lit pendant une collecte", false, clock.ElapsedMilliseconds + " ms, " + error.SqliteErrorCode); }
+    }
+
+    var (_, second, asked) = await OpenAsync("arret", Books.Badges());
+    await asked.AskAsync(Books.Site, "badge refusé au portillon", default);
+    for (var step = 0; step < 3; step++) await asked.StepAsync(Books.Site, true, null, default);
+    await second.SetAsideAsync(default);
+    await asked.AskAsync(Books.Site, "scanner du comptoir", default);
+    Check("un sujet demandé après un arrêt passe avant celui qu'on a arrêté", (await RunAsync(asked)).All(step => step.Topic.Subject == "scanner du comptoir"));
+    Check("et celui qu'on a arrêté se reprend où il en était", await asked.AskAsync(Books.Site, "", default) is { Subject: "badge refusé au portillon", Stage: StudyTopic.Reading });
+
+    // A step that fails for a reason of its own does not keep the other subjects waiting.
+    var (_, third, broken) = await OpenAsync("etape-en-echec", Books.Badges(), (_, text, _, _) => text.Contains("scanner", StringComparison.OrdinalIgnoreCase) ? throw new FormatException() : Task.FromResult(""));
+    await broken.AskAsync(Books.Site, "scanner du comptoir", default);
+    await broken.AskAsync(Books.Site, "badge refusé au portillon", default);
+    await RunAsync(broken);
+    Check("une étape en échec laisse passer le sujet suivant", (await third.TopicsAsync(Books.Site, default)).Single(topic => topic.Subject.StartsWith("scanner", StringComparison.Ordinal)).Outcome == StudyTopic.Failed
+        && (await third.CardsAsync(Books.Site, default)).Single().Card.Subject.StartsWith("badge", StringComparison.Ordinal));
+}
+
 // ── What a person decides ──────────────────────────────────────────────────
 
 async Task ReviewedAsync()
@@ -224,9 +268,9 @@ async Task ReviewedAsync()
     var reply = await AssistantAnswer.AskAsync(store, question with { Notes = [served!] }, new(), "fast", default);
     Check("elle passe en tête des cas", reply.View.Gestures.FirstOrDefault()?.Key == served.Key && reply.View.Gestures.Count > 1, string.Join(" ", reply.View.Gestures.Select(gesture => gesture.Key)));
 
-    await study.RefutedAsync(row.Id, default);
-    Check("un seul « sans effet » ne la retire pas", await StudyShelf.AboutAsync(study, question, null, default) is not null);
-    await study.RefutedAsync(row.Id, default);
+    foreach (var _ in Enumerable.Range(0, 2)) await study.RefutedAsync(row.Id, "conversation-1", default);
+    Check("un échec dit deux fois dans la même conversation compte une fois", await StudyShelf.AboutAsync(study, question, null, default) is not null);
+    await study.RefutedAsync(row.Id, "conversation-2", default);
     Check("deux « sans effet » la retirent", await StudyShelf.AboutAsync(study, question, null, default) is null && (await study.CardAsync(row.Id, default)) is { Status: StudyCardRow.Withdrawn, Reason: "refuted" });
     await Refused("une fiche retirée ne se relit plus", () => study.ReviewAsync(row.Id, StudyCardRow.Kept, null, false, default));
 
@@ -248,7 +292,10 @@ async Task ReviewedAsync()
     await study.ReviewAsync(row.Id, StudyCardRow.Wrong, null, false, default);
     Check("une fiche fausse n'est pas servie", await StudyShelf.AboutAsync(study, question, null, default) is null);
     row = await Study();
+    var begun = (await engine.AskAsync(Books.Site, "badge refusé au portillon", default))!;
     await study.ReviewAsync(row.Id, StudyCardRow.Withdrawn, null, true, default);
+    await study.ProposeAsync(begun, row.Card, [], [], default);
+    Check("une étude en cours ne ramène pas un sujet écarté", (await study.CardsAsync(Books.Site, default)).All(card => card.Status != StudyCardRow.Proposed));
     var next = await engine.NextAsync(Books.Site, default);
     Check("« ne plus étudier ce sujet » est respecté", (await study.TopicsAsync(Books.Site, default)).Single().Refused && (next is null || !next.Subject.Contains("badge", StringComparison.OrdinalIgnoreCase)), next?.Subject ?? "aucun");
 }

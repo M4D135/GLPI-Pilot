@@ -24,7 +24,14 @@ internal static class StudyOperationChecks
             view = await f.Call("study.review", new { id = card.GetProperty("id").GetString(), verdict = "exact" });
             Require(view.GetProperty("cards").GetArrayLength() == 0 && view.GetProperty("topics")[0].GetProperty("card").GetProperty("status").GetString() == "kept", view.GetRawText());
             Require(await Served() is var after && after.Contains("savoir:", StringComparison.Ordinal), after);
-            foreach (var _ in Enumerable.Range(0, 2)) await f.Call("study.feedback", new { key = "savoir:" + card.GetProperty("id").GetString(), works = false });
+            // The message, then the button: one person, one failure. The card goes away with the second conversation.
+            var key = "savoir:" + card.GetProperty("id").GetString();
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "savoir-2", conversationId = "essai-a", history = false });
+            Require(answer.GetProperty("view").GetProperty("gestures")[0].GetProperty("key").GetString() == key, answer.GetRawText());
+            await f.Call("assistant.ask", new { question = "Ça ne marche pas", requestId = "savoir-3", conversationId = "essai-a", history = false, thread = answer.GetProperty("thread") });
+            await f.Call("study.feedback", new { key, conversationId = "essai-a", works = false });
+            Require((await Served()).Contains("savoir:", StringComparison.Ordinal), "Un seul échec a retiré la fiche.");
+            await f.Call("assistant.ask", new { question = "Ça ne marche pas", requestId = "savoir-4", conversationId = "essai-b", history = false, thread = answer.GetProperty("thread") });
             Require(!(await Served()).Contains("savoir:", StringComparison.Ordinal), "Une fiche deux fois sans effet a été servie.");
             foreach (var (verdict, id) in new[] { ("exact", card.GetProperty("id").GetString()!), ("exact", "inconnue"), ("autre", card.GetProperty("id").GetString()!) })
                 await RefusedAsync(() => f.Call("study.review", new { id, verdict }), "Relecture acceptée : " + verdict);
@@ -74,6 +81,37 @@ internal static class StudyOperationChecks
             Require((await f.Call("study.stop")).GetProperty("stopped").GetBoolean(), "Rien n’a été arrêté.");
             var view = await UntilAsync(f, view => !Working(view), "l’étude s’arrête");
             Require(view.GetProperty("next").GetProperty("begun").GetBoolean() && view.GetProperty("next").GetProperty("subject").GetString() == Subject, view.GetRawText());
+        }),
+        ("Assistant: a study asked again just after it was stopped begins again", async () =>
+        {
+            await using var f = await OpenAsync();
+            var (reading, read) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), 0);
+            f.App.UseStudyModel(async (_, ct) =>
+            {
+                if (Interlocked.Increment(ref read) > 1) return "";
+                reading.SetResult();
+                // An engine that takes its time to stop.
+                try { await Task.Delay(Timeout.Infinite, ct); } finally { await Task.Delay(700, CancellationToken.None); }
+                return "";
+            });
+            await f.Call("study.start", new { subject = Subject });
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await f.Call("study.stop");
+            await f.Call("study.start", new { subject = Subject });
+            await UntilAsync(f, view => view.GetProperty("cards").GetArrayLength() == 1 && !Working(view), "l’étude redemandée se termine");
+        }),
+        ("Assistant: a study that fails says so", async () =>
+        {
+            await using var f = await OpenAsync();
+            // An engine that gives up by itself is no order to stop.
+            f.App.UseStudyModel((_, _) => throw new OperationCanceledException());
+            await f.Call("study.start", new { subject = Subject });
+            var view = await UntilAsync(f, view => !Working(view), "l’étude s’arrête");
+            Require(view.GetProperty("now").GetProperty("failed").GetBoolean() && view.GetProperty("next").GetProperty("subject").GetString() == Subject, view.GetRawText());
+            f.App.UseStudyModel((_, _) => Task.FromResult(""));
+            await f.Call("study.start");
+            view = await UntilAsync(f, view => view.GetProperty("cards").GetArrayLength() == 1 && !Working(view), "l’étude reprend");
+            Require(!view.GetProperty("now").GetProperty("failed").GetBoolean(), view.GetRawText());
         }),
         ("Assistant: at rest, the study works only when allowed and while nobody needs the computer", async () =>
         {

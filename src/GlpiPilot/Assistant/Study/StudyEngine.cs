@@ -1,4 +1,5 @@
 using GlpiPilot.Core;
+using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Assistant;
 
@@ -13,6 +14,7 @@ internal sealed record StudyStep(StudyTopic Topic, string Stage, int Done, int T
 internal sealed class StudyEngine(StudyStore store, Func<AssistantTools> tools)
 {
     private const int Questions = 20;
+    private const string Depth = "balanced";
     private (string Site, RelaisExamLibrary Library)? _paper;
 
     private readonly StudyTopics _topics = new(store);
@@ -50,7 +52,18 @@ internal sealed class StudyEngine(StudyStore store, Func<AssistantTools> tools)
     {
         var current = await store.CurrentAsync(installation, asked, ct).ConfigureAwait(false) ?? (asked ? null : await ChooseAsync(installation, null, ct).ConfigureAwait(false));
         if (current is null) return null;
-        StudyTopic topic = current;
+        try { return await StepAsync(current, starts, ct).ConfigureAwait(false); }
+        catch (Exception error) when (error is not (OperationCanceledException or SqliteException))
+        {
+            // Tried again, it would fail in the same way and keep every other subject waiting. A busy database is another matter: it passes.
+            await store.FinishAsync(current, StudyTopic.Failed, ct).ConfigureAwait(false);
+            _paper = null;
+            return new(current, StudyStep.Finished, 0, 0);
+        }
+    }
+
+    private async Task<StudyStep> StepAsync(StudyTopic topic, Action<StudyStep>? starts, CancellationToken ct)
+    {
         StudyStep Told(string stage, int done = 0, int total = 0) { var step = new StudyStep(topic, stage, done, total); starts?.Invoke(step); return step; }
         switch (topic.Stage)
         {
@@ -111,7 +124,7 @@ internal sealed class StudyEngine(StudyStore store, Func<AssistantTools> tools)
         var useful = notes.Where(note => note.Note.Gestures.Count + note.Note.Signs.Count + note.Note.Causes.Count + note.Note.Controls.Count > 0).ToList();
         if (StudyCard.Assemble(topic.Subject, useful.Select(note => note.Note).ToList()) is not { } card)
         {
-            await store.FinishAsync(topic, "few", ct).ConfigureAwait(false);
+            await store.FinishAsync(topic, StudyTopic.Few, ct).ConfigureAwait(false);
             return;
         }
         var paper = await PaperAsync(topic.Installation, ct).ConfigureAwait(false);
@@ -153,12 +166,13 @@ internal sealed class StudyEngine(StudyStore store, Func<AssistantTools> tools)
         string alone, carded;
         using (asked.Hide())
         {
+            // As deep as the page asks by default: a shorter file would leave out cases that a person is shown, and the card takes its room in it.
             var question = new LibraryQuestion(topic.Installation, asked.Question, Access.Technician);
             var bare = tools() with { Write = null, Elsewhere = null, Published = null, Sheets = [] };
-            alone = carded = Verdict(asked, await AssistantAnswer.AskAsync(store.Library, question, bare, "fast", ct).ConfigureAwait(false), []);
+            alone = carded = Verdict(asked, await AssistantAnswer.AskAsync(store.Library, question, bare, Depth, ct).ConfigureAwait(false), []);
             var visible = notes.Where(note => !RelaisExamVeil.Hides(note.Ticket)).ToList();
             if (StudyCard.Assemble(topic.Subject, visible) is { } card && await StudyShelf.ConcernsAsync(card, question, bare.Rank, ct).ConfigureAwait(false))
-                carded = Verdict(asked, await AssistantAnswer.AskAsync(store.Library, question with { Notes = [card.Serve("examen", null)] }, bare, "fast", ct).ConfigureAwait(false), visible.Select(note => note.Ticket));
+                carded = Verdict(asked, await AssistantAnswer.AskAsync(store.Library, question with { Notes = [card.Serve("examen", null)] }, bare, Depth, ct).ConfigureAwait(false), visible.Select(note => note.Ticket));
         }
         await store.MarkedAsync(topic, key, alone, carded, ct).ConfigureAwait(false);
     }

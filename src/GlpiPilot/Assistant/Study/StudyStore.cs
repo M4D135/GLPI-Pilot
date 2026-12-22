@@ -11,6 +11,8 @@ internal sealed record StudyTopic(string Id, string Installation, string Subject
 {
     internal const string Person = "person", Unanswered = "unanswered", Changed = "changed", Library = "library";
     internal const string Waiting = "waiting", Reading = "read", Exam = "exam", Done = "done";
+    /// <summary>Why a study ended without a card or without its examination: too few tickets, or a step that failed.</summary>
+    internal const string Few = "few", Failed = "failed";
     internal string Outcome { get; init; } = "";
     internal bool Refused { get; init; }
     internal DateTimeOffset At { get; init; }
@@ -35,7 +37,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
             stage TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '', refused INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL, UNIQUE(installation,name));
         CREATE TABLE IF NOT EXISTS study_notes(topic_id TEXT NOT NULL, ticket_key TEXT NOT NULL, place INTEGER NOT NULL, content_hash TEXT NOT NULL, note TEXT, PRIMARY KEY(topic_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_cards(id TEXT PRIMARY KEY, topic_id TEXT NOT NULL, installation TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
-            refuted INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL, reviewed_at TEXT);
+            refuted INTEGER NOT NULL DEFAULT 0, refuted_by TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, reviewed_at TEXT);
         CREATE TABLE IF NOT EXISTS study_sources(card_id TEXT NOT NULL, ticket_key TEXT NOT NULL, content_hash TEXT NOT NULL, PRIMARY KEY(card_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_exams(topic_id TEXT NOT NULL, ticket_key TEXT NOT NULL, place INTEGER NOT NULL, alone TEXT, carded TEXT, at TEXT NOT NULL, PRIMARY KEY(topic_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_questions(id INTEGER PRIMARY KEY, installation TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
@@ -96,21 +98,24 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         return All(c, tx, Topic, TopicColumns + "WHERE installation=$site AND name=$name", ("$site", installation), ("$name", Name(subject)))[0];
     }, ct);
 
-    /// <summary>The study in progress. What a person asked for goes first, then what was already begun.</summary>
-    internal Task<StudyTopic?> CurrentAsync(string installation, bool asked, CancellationToken ct) => Look((c, tx) => All(c, tx, Topic,
-        TopicColumns + "WHERE installation=$site AND stage<>'done' AND refused=0" + (asked ? " AND origin='person'" : "") + " ORDER BY origin='person' DESC, stage='waiting', at LIMIT 1", ("$site", installation)).FirstOrDefault(), ct);
+    /// <summary>The study in progress, or the one after it. What a person asked for goes first, then what was already begun.</summary>
+    internal Task<StudyTopic?> CurrentAsync(string installation, bool asked, CancellationToken ct, string after = "") => Look((c, tx) => All(c, tx, Topic,
+        TopicColumns + "WHERE installation=$site AND stage<>'done' AND refused=0 AND id<>$after" + (asked ? " AND origin='person'" : "") + " ORDER BY origin='person' DESC, stage='waiting', at LIMIT 1", ("$site", installation), ("$after", after)).FirstOrDefault(), ct);
 
     internal Task<List<StudyTopic>> TopicsAsync(string installation, CancellationToken ct) => Look((c, tx) => All(c, tx, Topic, TopicColumns + "WHERE installation=$site ORDER BY at DESC", ("$site", installation)), ct);
 
     internal Task ForAPersonAsync(StudyTopic topic, CancellationToken ct) => Do("UPDATE study_topics SET origin='person' WHERE id=$id", ct, ("$id", topic.Id));
 
+    /// <summary>A person stopped the study: what they had asked for no longer goes before what they ask next. Nothing read is lost.</summary>
+    internal Task SetAsideAsync(CancellationToken ct) => Do("UPDATE study_topics SET origin='library' WHERE origin='person' AND stage<>'done'", ct);
+
     internal Task FinishAsync(StudyTopic topic, string outcome, CancellationToken ct) =>
-        Do("UPDATE study_topics SET stage='done', outcome=$outcome, at=$at WHERE id=$id", ct, ("$outcome", outcome), ("$at", Stamp), ("$id", topic.Id));
+        Do("UPDATE study_topics SET stage='done', outcome=$outcome, at=$at WHERE id=$id AND refused=0", ct, ("$outcome", outcome), ("$at", Stamp), ("$id", topic.Id));
 
     // ── What each ticket gives ───────────────────────────────────────────────
 
-    // The tickets may have been erased while a step was reading them: nothing of them is written back.
-    private static bool Erased(SqliteConnection c, SqliteTransaction tx, StudyTopic topic) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_topics WHERE id=$id", ("$id", topic.Id)) == 0;
+    // The tickets may have been erased while a step was reading them, or the subject refused: nothing is written back.
+    private static bool Erased(SqliteConnection c, SqliteTransaction tx, StudyTopic topic) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_topics WHERE id=$id AND refused=0", ("$id", topic.Id)) == 0;
 
     internal Task GatheredAsync(StudyTopic topic, IReadOnlyList<SolvedCase> tickets, CancellationToken ct) => Run((c, tx) =>
     {
@@ -167,11 +172,14 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         { Reason = row.GetString(4), Reviewed = row.IsDBNull(6) ? null : Date(row.GetString(6)) };
 
     /// <summary>The cards of an installation, the last one of each subject first. A card whose tickets have changed since it was written is withdrawn before it is read.</summary>
-    internal Task<List<StudyCardRow>> CardsAsync(string installation, CancellationToken ct) => Run((c, tx) =>
+    internal async Task<List<StudyCardRow>> CardsAsync(string installation, CancellationToken ct)
     {
-        TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status='withdrawn', reason='changed' WHERE installation=$site AND status IN ('proposed','kept') AND " + Stale, ("$site", installation));
-        return All(c, tx, Card, CardColumns + "WHERE installation=$site ORDER BY at DESC, rowid DESC", ("$site", installation));
-    }, ct);
+        const string Changed = "installation=$site AND status IN ('proposed','kept') AND " + Stale;
+        // The page writes only when there is something to write: it would otherwise wait for a collection that fills the library.
+        if (await Look((c, tx) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_cards WHERE " + Changed, ("$site", installation)), ct).ConfigureAwait(false) > 0)
+            await Do("UPDATE study_cards SET status='withdrawn', reason='changed' WHERE " + Changed, ct, ("$site", installation)).ConfigureAwait(false);
+        return await Look((c, tx) => All(c, tx, Card, CardColumns + "WHERE installation=$site ORDER BY at DESC, rowid DESC", ("$site", installation)), ct).ConfigureAwait(false);
+    }
 
     /// <summary>What a person decided. Only a card that still waits for them can be decided on, or one that is served and that they take back.</summary>
     internal Task ReviewAsync(string id, string status, StudyCard? corrected, bool never, CancellationToken ct) => Run((c, tx) =>
@@ -180,7 +188,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
             ?? throw new InvalidOperationException("Cette fiche a changé ou n’est plus à relire. Actualisez la page.");
         // One subject, one card served: the new one takes the place of the former.
         if (status == StudyCardRow.Kept) TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status='withdrawn', reason='replaced' WHERE topic_id=$topic AND status='kept' AND id<>$id", ("$topic", topic), ("$id", id));
-        TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status=$status, reason='', refuted=0, reviewed_at=$at, content=COALESCE($content,content) WHERE id=$id",
+        TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status=$status, reason='', refuted=0, refuted_by='', reviewed_at=$at, content=COALESCE($content,content) WHERE id=$id",
             ("$status", status), ("$at", Stamp), ("$content", corrected?.Written()), ("$id", id));
         if (never)
         {
@@ -193,10 +201,11 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     internal Task<StudyCardRow?> CardAsync(string id, CancellationToken ct) => Look((c, tx) =>
         All(c, tx, Card, CardColumns + "WHERE id=$id", ("$id", id)).FirstOrDefault(), ct);
 
-    /// <summary>A technician followed the card and said that it did not help. The second time, it is no longer served.</summary>
-    internal Task RefutedAsync(string id, CancellationToken ct) => Do(
-        "UPDATE study_cards SET refuted=refuted+1, status=CASE WHEN refuted+1>=$most THEN 'withdrawn' ELSE status END, reason=CASE WHEN refuted+1>=$most THEN 'refuted' ELSE reason END WHERE id=$id AND status='kept'",
-        ct, ("$most", Contradictions), ("$id", id));
+    /// <summary>A technician followed the card and said that it did not help. The second time, it is no longer served. The button and the message of one
+    /// conversation tell the same failure: they count once.</summary>
+    internal Task RefutedAsync(string id, string conversation, CancellationToken ct) => Do(
+        "UPDATE study_cards SET refuted=refuted+1, refuted_by=$by, status=CASE WHEN refuted+1>=$most THEN 'withdrawn' ELSE status END, reason=CASE WHEN refuted+1>=$most THEN 'refuted' ELSE reason END WHERE id=$id AND status='kept' AND refuted_by<>$by",
+        ct, ("$most", Contradictions), ("$id", id), ("$by", conversation.Length > 0 ? conversation : Stamp[..10]));
 
     // ── The examination ──────────────────────────────────────────────────────
 

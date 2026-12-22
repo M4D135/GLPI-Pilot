@@ -10,10 +10,13 @@ namespace GlpiPilot.Runtime;
 public sealed partial class PilotApplication
 {
     private const int StudyLook = 250;
+    // What failed at rest, a busy database most often, is tried again later, not at every tick of the clock.
+    private static readonly TimeSpan StudyRetry = TimeSpan.FromMinutes(30);
     private readonly object _studyGate = new();
     private int _studyPauses;
     private StudyRun? _studyRun;
     private StudyStep? _studyStep;
+    private DateTimeOffset? _studyFailed;
     private (StudyStore Store, StudyEngine Engine)? _study;
     // Whether a person allowed the work at rest, as it was last read. Null until it has been.
     private bool? _studyAllowed;
@@ -64,12 +67,13 @@ public sealed partial class PilotApplication
             StartStudy(asked: true);
             return new { started = true, topic.Subject };
         });
-        Register("study.stop", (_, _) =>
+        Register("study.stop", async (_, ct) =>
         {
             StudyRun? run;
             lock (_studyGate) run = _studyRun;
             CancelStudy(run?.Stop);
-            return Task.FromResult<object?>(new { stopped = run is not null });
+            if (run is { Asked: true }) await Study.Store.SetAsideAsync(ct).ConfigureAwait(false);
+            return new { stopped = run is not null };
         });
         Register("study.idle", async (args, ct) =>
         {
@@ -110,7 +114,7 @@ public sealed partial class PilotApplication
             RequireStudy();
             var key = Text(args, "key", 100);
             if (!key.StartsWith(StudyCard.Prefix, StringComparison.Ordinal)) throw new InvalidDataException("Cette source n’est pas une fiche du service.");
-            if (!Flag(args, "works")) await Study.Store.RefutedAsync(key[StudyCard.Prefix.Length..], ct).ConfigureAwait(false);
+            if (!Flag(args, "works", true)) await Study.Store.RefutedAsync(key[StudyCard.Prefix.Length..], Text(args, "conversationId", 100), ct).ConfigureAwait(false);
             return new { saved = true };
         });
     }
@@ -160,7 +164,7 @@ public sealed partial class PilotApplication
     /// <summary>Called by the clock of the application. Nothing is opened nor read until the computer has been free for a while.</summary>
     private void StudyAtRest()
     {
-        if (!_disposed && _studyAllowed != false && StudyPossible && StudyWaits(asked: false, allowed: true).Length == 0) StartStudy(asked: false);
+        if (!_disposed && _studyAllowed != false && !(DateTimeOffset.UtcNow - _studyFailed < StudyRetry) && StudyPossible && StudyWaits(asked: false, allowed: true).Length == 0) StartStudy(asked: false);
     }
 
     private void StartStudy(bool asked)
@@ -170,13 +174,16 @@ public sealed partial class PilotApplication
             if (_disposed) return;
             if (_studyRun is { } current && !current.Completion.IsCompleted)
             {
-                // The one in progress takes up what the person has just asked for, without waiting for the computer to be free.
-                if (asked && current.Asked) current.Again = true;
-                if (!asked || current.Asked) return;
+                // The one in progress takes up what the person has just asked for, without waiting for the computer to be free. One that was just
+                // stopped takes up nothing: another follows it.
+                var ending = current.Stop.IsCancellationRequested;
+                if (asked && current.Asked && !ending) current.Again = true;
+                if (!asked || current.Asked && !ending) return;
                 CancelStudy(current.Stop);
             }
             var before = _studyRun?.Completion ?? Task.CompletedTask;
             var run = _studyRun = new(asked, _lifetime.Token);
+            (_studyStep, _studyFailed) = (null, null);
             // Nothing of the operation that starts it, neither its profile nor its journal, follows it.
             using (ExecutionContext.SuppressFlow()) run.Completion = Task.Run(() => StudyAsync(run, before));
         }
@@ -214,9 +221,13 @@ public sealed partial class PilotApplication
                 }
             }
         }
-        catch (OperationCanceledException) { }
-        // The kind of failure only: its message may hold the text of a ticket.
-        catch (Exception error) { if (!_disposed) Log("Étude des tickets arrêtée : " + error.GetType().Name + "."); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            lock (_studyGate) if (ReferenceEquals(_studyRun, run)) _studyFailed = DateTimeOffset.UtcNow;
+            // The kind of failure only: its message may hold the text of a ticket.
+            if (!_disposed) Log("Étude des tickets arrêtée : " + error.GetType().Name + ".");
+        }
         finally
         {
             lock (_studyGate)
@@ -243,7 +254,7 @@ public sealed partial class PilotApplication
                 Publish("study.progress", StudyProgress());
             }, step.Token).ConfigureAwait(false) is not null;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return true; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && step.IsCancellationRequested) { return true; }
         finally
         {
             lock (_studyGate) run.Step = null;
@@ -283,38 +294,47 @@ public sealed partial class PilotApplication
 
     // ── What the assistant gets from it, and tells it ────────────────────────
 
-    // A question asked without the memory, or by an examination, neither reads the cards nor leaves a trace.
-    private bool StudyServes(LibraryQuestion question, JsonElement args) => !question.PublishedOnly && StudyPossible && question.Installation.Length > 0 && Flag(args, "memory", true) && !RelaisExamVeil.Active;
+    // A question asked without the memory, to other tickets than those of the service, or by an examination, neither reads the cards nor leaves a trace.
+    private bool StudyServes(TicketLibraryStore store, LibraryQuestion question, JsonElement args) => !question.PublishedOnly && ReferenceEquals(store, TicketLibrary) && StudyPossible && question.Installation.Length > 0 && Flag(args, "memory", true) && !RelaisExamVeil.Active;
 
     /// <summary>The notes of the service with the card that speaks of this message. One note that a person wrote stays before it.</summary>
-    private async Task<IReadOnlyList<Guide>> WithStudiedAsync(LibraryQuestion question, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank, JsonElement args, CancellationToken ct)
+    private async Task<IReadOnlyList<Guide>> WithStudiedAsync(TicketLibraryStore store, LibraryQuestion question, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank, JsonElement args, CancellationToken ct)
     {
-        if (!StudyServes(question, args)) return question.Notes;
+        if (!StudyServes(store, question, args)) return question.Notes;
         try { return await StudyShelf.AboutAsync(Study.Store, question, rank, ct).ConfigureAwait(false) is { } card ? [.. question.Notes.Take(1), card, .. question.Notes.Skip(1)] : question.Notes; }
-        catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); return question.Notes; }
+        // A card that cannot be read takes nothing from the answer.
+        catch (Exception) when (!ct.IsCancellationRequested) { return question.Notes; }
     }
 
-    /// <summary>Remembers what was left without a sure answer, for the study to begin there, and the card that did not help.</summary>
-    private async Task StudyOutcomeAsync(LibraryQuestion question, AssistantReply reply, string? failed, JsonElement args, CancellationToken ct)
+    /// <summary>Remembers what was left without a sure answer, for the study to begin there, and the card that did not help. <paramref name="offered"/>:
+    /// the gestures of the last answer, when this message says that it failed.</summary>
+    private async Task StudyOutcomeAsync(TicketLibraryStore store, LibraryQuestion question, AssistantReply reply, IReadOnlyList<string>? offered, JsonElement args, CancellationToken ct)
     {
-        if (!StudyServes(question, args)) return;
-        try
+        if (!StudyServes(store, question, args)) return;
+        // The answer is ready: it does not wait for a collection that is writing in the library.
+        try { await KeepAsync().WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false); }
+        catch (Exception) when (!ct.IsCancellationRequested) { }
+
+        async Task KeepAsync()
         {
-            if (failed?.StartsWith(StudyCard.Prefix, StringComparison.Ordinal) == true) await Study.Store.RefutedAsync(failed[StudyCard.Prefix.Length..], ct).ConfigureAwait(false);
-            if (failed is null && reply.View.State is not (AnswerView.Nothing or AnswerView.Tried or AnswerView.Close)) return;
+            // « Ça ne marche pas » speaks of the first gesture, unless it names a ticket of the answer, or says that everything was tried.
+            var card = offered is null ? null : question.Offered.Count == 0 ? offered.FirstOrDefault(Studied)
+                : offered[0] is var first && Studied(first) && !reply.Found.Dropped.Any(remedy => remedy.ToldBy(offered)) ? first : null;
+            if (card is not null) await Study.Store.RefutedAsync(card[StudyCard.Prefix.Length..], Text(args, "conversationId", 100), ct).ConfigureAwait(false);
+            if (offered is null && reply.View.State is not (AnswerView.Nothing or AnswerView.Tried or AnswerView.Close)) return;
             var asked = RelaisExam.Ask("", question.Searched);
             if (asked.Length > 0 && RelaisMemorySecrets.Found(asked) is null) await Study.Store.AskedAsync(question.Installation, asked, ct).ConfigureAwait(false);
         }
-        catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); }
+        static bool Studied(string key) => key.StartsWith(StudyCard.Prefix, StringComparison.Ordinal);
     }
 
     // ── What the page shows ──────────────────────────────────────────────────
 
     private object StudyProgress()
     {
-        StudyRun? run; StudyStep? step;
-        lock (_studyGate) (run, step) = (_studyRun, _studyStep);
-        return new { working = run is not null, asked = run?.Asked ?? false, waits = run is null ? "" : StudyWaits(run.Asked, true), subject = step?.Topic.Subject ?? "", stage = step?.Stage ?? "", done = step?.Done ?? 0, total = step?.Total ?? 0 };
+        StudyRun? run; StudyStep? step; bool failed;
+        lock (_studyGate) (run, step, failed) = (_studyRun, _studyStep, _studyFailed is not null);
+        return new { working = run is not null, failed, asked = run?.Asked ?? false, waits = run is null ? "" : StudyWaits(run.Asked, true), subject = step?.Topic.Subject ?? "", stage = step?.Stage ?? "", done = step?.Done ?? 0, total = step?.Total ?? 0 };
     }
 
     private async Task<object> StudyViewAsync(CancellationToken ct)
@@ -332,7 +352,10 @@ public sealed partial class PilotApplication
         var allowed = await store.AtRestAsync(ct).ConfigureAwait(false);
         _studyAllowed = allowed;
         var next = await engine.NextAsync(installation, ct).ConfigureAwait(false);
-        var current = await store.CurrentAsync(installation, false, ct).ConfigureAwait(false);
+        // The one in progress is said above: this is what comes after it.
+        string studied;
+        lock (_studyGate) studied = _studyRun is null ? "" : _studyStep?.Topic.Id ?? "";
+        var current = await store.CurrentAsync(installation, false, ct, studied).ConfigureAwait(false);
         return new
         {
             available = true, tickets = ObjectIdentity.InstallationKey(installation) + ":ticket:", now = StudyProgress(), atRest = new { allowed, waits = StudyWaits(asked: false, allowed) },

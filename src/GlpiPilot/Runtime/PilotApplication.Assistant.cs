@@ -115,9 +115,9 @@ public sealed partial class PilotApplication
                 : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, token),
             Published = ConversationOnly ? SearchPublishedHelpAsync : null
         };
-        question = question with { Notes = await WithStudiedAsync(question, tools.Rank, args, ct).ConfigureAwait(false) };
+        question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
         var reply = await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false);
-        await StudyOutcomeAsync(question, reply, turn.Failed ? problem?.Offered.FirstOrDefault() ?? "" : null, args, ct).ConfigureAwait(false);
+        await StudyOutcomeAsync(store, question, reply, turn.Failed ? problem!.Offered : null, args, ct).ConfigureAwait(false);
         // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
         var proposed = reply.Answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey));
         var refused = reply.Found.Dropped.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).Concat(question.Offered.Take(1).Where(key => !RelaisAnswer.IsTicket(key)));
