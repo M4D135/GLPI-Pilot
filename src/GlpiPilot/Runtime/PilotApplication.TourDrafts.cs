@@ -27,7 +27,7 @@ public sealed partial class PilotApplication
     }
     private void RestoreTourDraft()
     {
-        if (_terrainTourDraftRead || IsTestMode) return;
+        if (_terrainTourDraftRead || !IsTestMode) return;
         _terrainTourDraftRead = true;
         var path = DataPath("tour-drafts.json");
         if (_terrainTourDraft is not null || !File.Exists(path)) return;

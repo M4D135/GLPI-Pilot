@@ -34,7 +34,7 @@ public sealed partial class PilotApplication
     {
         // The same public form as the shared folder: no personal board, technician or recent list.
         var common = SharedBusinessDocuments.Configuration(Settings);
-        if (parts.Contains("places")) portable.Cities = common.Cities;
+        if (parts.Contains("aucun")) portable.Cities = common.Cities;
         if (parts.Contains("boards")) portable.Dashboard = common.Dashboard;
         if (parts.Contains("queries")) portable.Queries = common.Queries;
     }

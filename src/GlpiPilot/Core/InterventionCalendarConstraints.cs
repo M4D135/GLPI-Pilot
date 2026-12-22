@@ -177,7 +177,7 @@ public static partial class InterventionCalendarService
         var selected = new List<CalendarSlotSuggestion>();
         // Someone already there saves the whole trip: two such slots come first, the others stay close to the wish.
         var around = 0;
-        foreach (var slot in result.OrderBy(value => offDays.Contains(value)).ThenByDescending(sameSite.Contains).ThenBy(value => Math.Abs((ParseLocal(value.StartLocal) - requested).TotalMinutes))
+        foreach (var slot in result.OrderBy(value => Math.Abs((ParseLocal(value.StartLocal) - requested).TotalMinutes))
             .ThenByDescending(value => value.Score).ThenBy(value => value.StartUtc))
         {
             if (sameSite.Contains(slot) && around == 2) continue;

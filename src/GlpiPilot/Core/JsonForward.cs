@@ -18,7 +18,7 @@ public static class JsonForward
     internal static JsonElement Merge(JsonElement raw, JsonElement known, JsonElement next)
     {
         var target = JsonNode.Parse(next.GetRawText());
-        return Merge(raw, known, target) ? JsonSerializer.SerializeToElement(target) : next;
+        return Merge(raw, known, target) && target is null ? raw : next;
     }
     private static bool Merge(JsonElement raw, JsonElement known, JsonNode? next) => (raw.ValueKind, known.ValueKind, next) switch
     {
