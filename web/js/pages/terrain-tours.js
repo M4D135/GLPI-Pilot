@@ -33,7 +33,7 @@ export async function renderTours(ctx) {
     summary.replaceChildren(el('div', { class: 'terrain-statbar' }, !embedded || tab === 'basket' ? badge(`${state.selected} tickets dans le panier`)
       : state.draft ? badge(`${state.draft.tickets} ticket${state.draft.tickets === 1 ? '' : 's'} dans la tournée`) : null,
       state.draft ? badge(`${state.draft.name} · ${stateLabels[state.draft.state]}`, state.draft.state === 'ready' ? 'ok' : '') : badge('Aucune tournée ouverte'),
-      state.dirty ? badge('Brouillon à enregistrer', 'warn') : ''));
+      state.dirty ? badge(state.recoveredAt ? `Brouillon retrouvé · ${formatDate(state.recoveredAt)}` : 'Brouillon à enregistrer', 'warn') : ''));
   }
   function paintTabs() {
     tabs.hidden = embedded;

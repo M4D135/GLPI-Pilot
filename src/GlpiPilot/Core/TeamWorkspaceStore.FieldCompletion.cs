@@ -47,7 +47,7 @@ public sealed partial class TeamWorkspaceStore
         {
             var json = reader.GetString(0); bytes += System.Text.Encoding.UTF8.GetByteCount(json);
             if (result.Count >= 10000 || bytes > 64 * 1024 * 1024) throw new InvalidDataException("Le planning dépasse la capacité de rapprochement ; aucun total partiel n’est annoncé.");
-            var item = TeamWorkspaceCodec.Read(json); item.Conflicts = checked((int)reader.GetInt64(1)); result.Add(item);
+            var item = TeamWorkspaceCodec.Read(json); item.Conflicts = checked((int)reader.GetInt64(1)); if (!item.Unreadable) result.Add(item);
         }
         return result;
     }
@@ -108,7 +108,7 @@ public sealed partial class TeamWorkspaceStore
         }
         else if (FieldPreparationDocuments.ReadPlan(next).Plan.Owner != FieldPreparationDocuments.ReadPlan(old).Plan.Owner)
             throw new InvalidDataException("Les versions ne concernent pas la même intervention.");
-        FieldResolutionKeys.Preserve(old, next, conflictId);
+        KeepNewer(old, next); FieldResolutionKeys.Preserve(old, next, conflictId);
         next.CreatedAt = old.CreatedAt; next.UpdatedAt = DateTimeOffset.UtcNow; next.Author = author;
         next.Revision = old.Revision + 1; next.CentralRevision = old.CentralRevision; next.Pending = true;
         await Put(db, tx, next, ct); await Queue(db, tx, next, ct); ct.ThrowIfCancellationRequested();

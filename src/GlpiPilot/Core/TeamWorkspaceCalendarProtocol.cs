@@ -32,7 +32,7 @@ public static class TeamWorkspaceCalendarProtocol
             || !receipt.Receipts.Select(value => value.Current.Id).ToHashSet(StringComparer.Ordinal).SetEquals(batch.Mutations.Select(value => value.Item.Id))
             || receipt.ResolvedGroups is null || !(receipt.Outcome == "conflict" ? receipt.ResolvedGroups.Count == 0 : receipt.ResolvedGroups.ToHashSet(StringComparer.Ordinal).SetEquals(batch.ResolvesGroups)))
             throw new InvalidDataException("Accusé de lot du calendrier incomplet ou incohérent.");
-        foreach (var member in receipt.Receipts) TeamWorkspaceCodec.Validate(member.Current);
+        foreach (var member in receipt.Receipts) TeamWorkspaceCodec.Accept(member.Current);
     }
     public static void ValidateChanges(IReadOnlyList<TeamWorkspaceChange> changes)
     {
@@ -42,7 +42,7 @@ public static class TeamWorkspaceCalendarProtocol
         long last = 0, bytes = 0;
         foreach (var change in changes)
         {
-            TeamWorkspaceCodec.Validate(change.Item);
+            TeamWorkspaceCodec.Accept(change.Item);
             if (!CalendarWorkspaceDocuments.IsKind(change.Item.Kind) || change.Sequence <= last || change.Sequence != change.Item.CentralRevision || change.Incoming is { } incoming && incoming.Id != change.Item.Id
                 || change.ResolvedGroups is null || change.ResolvedGroups.Count > 200 || change.ResolvedGroups.Any(value => !Id(value)) || !change.ResolvedGroups.SequenceEqual(changes[0].ResolvedGroups))
                 throw new InvalidDataException("Ordre ou contenu du lot du calendrier incohérent.");

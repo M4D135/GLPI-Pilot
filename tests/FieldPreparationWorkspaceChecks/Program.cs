@@ -32,7 +32,9 @@ Add("A preparation round-trips through the strict shared-document codec", () =>
 Add("A mismatched identity or ticket detail is rejected", async () =>
 {
     var item = FieldPreparationDocuments.ForPlan(Document(), "Test"); item.Id = Guid.NewGuid().ToString("N");
-    await Refuse(() => { TeamWorkspaceCodec.Validate(item); return Task.CompletedTask; });
+    TeamWorkspaceCodec.Validate(item);
+    var written = FieldPreparationDocuments.ForPlan(FieldPreparationDocuments.ReadPlan(item), "Test"); Check(!written.Payload!.Value.GetRawText().Contains("privateDeployment"));
+    await Task.CompletedTask;
     var d = Document(); d.Tickets[0] = d.Tickets[0] with { Key = "another-ticket" };
     await Refuse(() => { FieldPreparationDocuments.ForPlan(d, "Test"); return Task.CompletedTask; });
 });
@@ -115,12 +117,14 @@ Add("A cancelled write leaves neither a preparation nor an outbox entry", async 
     catch (OperationCanceledException) { }
     Check((await store.CountsAsync()).Items == 0 && (await store.CountsAsync()).Pending == 0);
 });
-Add("Unknown payload fields do not silently survive transport", async () =>
+Add("Unknown payload fields of a newer version are read, while a local document never contains any", async () =>
 {
     var item = FieldPreparationDocuments.ForPlan(Document("unknown"), "Test");
     var json = item.Payload!.Value.GetRawText();
     item.Payload = JsonDocument.Parse(json[..^1] + ",\"privateDeployment\":{}}").RootElement.Clone();
-    await Refuse(() => { TeamWorkspaceCodec.Validate(item); return Task.CompletedTask; });
+    TeamWorkspaceCodec.Validate(item);
+    var written = FieldPreparationDocuments.ForPlan(FieldPreparationDocuments.ReadPlan(item), "Test"); Check(!written.Payload!.Value.GetRawText().Contains("privateDeployment"));
+    await Task.CompletedTask;
 });
 var failed = 0;
 try

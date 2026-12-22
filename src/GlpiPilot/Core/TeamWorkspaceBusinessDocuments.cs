@@ -69,8 +69,7 @@ public static class TeamWorkspaceBusinessDocuments
 {
     private static readonly JsonSerializerOptions Options = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, MaxDepth = 20,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, MaxDepth = 20
     };
     public static bool IsBusinessKind(string kind) => kind is "personal-note" or "tour" or "dispatch" or "technicians";
     public static JsonElement Payload(TeamBusinessDocument document)

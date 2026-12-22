@@ -68,7 +68,7 @@ public sealed class PostgresTeamWorkspaceReplica(string connectionString, bool p
     {
         if (CalendarWorkspaceDocuments.IsKind(mutation.Item.Kind)) throw new InvalidOperationException("Une modification du calendrier exige le protocole de lot atomique ; elle reste en attente de synchronisation.");
         if (!Regex.IsMatch(mutation.MutationId, "^[a-f0-9]{32}$", RegexOptions.CultureInvariant) || mutation.BaseRevision < 0) throw new InvalidDataException("Mutation d’équipe invalide.");
-        TeamWorkspaceCodec.Validate(mutation.Item); var requestHash = TeamWorkspaceCodec.ContentHash(mutation.Item) + ":" + mutation.BaseRevision.ToString(CultureInfo.InvariantCulture);
+        TeamWorkspaceCodec.Accept(mutation.Item); var requestHash = TeamWorkspaceCodec.ContentHash(mutation.Item) + ":" + mutation.BaseRevision.ToString(CultureInfo.InvariantCulture);
         await using var db = await Open(ct); await using var tx = await db.BeginTransactionAsync(ct); await Lock(db, tx, ct);
         await using (var repeated = Command(db, tx, "SELECT request_hash,response_json FROM gp_shared_receipts WHERE mutation_id=@id", ("id", mutation.MutationId)))
         await using (var reader = await repeated.ExecuteReaderAsync(ct))

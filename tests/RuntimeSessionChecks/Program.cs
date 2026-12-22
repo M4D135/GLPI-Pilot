@@ -276,7 +276,7 @@ Add("A periodic tick never queues behind foreground work, only the reminders pas
 {
     var started = Signal(); var release = Signal(); var ticks = 0;
     f.App.RegisterSessionFixture("test.wait", async (_, _) => { started.TrySetResult(); await release.Task; return null; });
-    f.App.RegisterSessionFixture("automation.tick", (_, _) => { ticks++; return Task.FromResult<object?>(null); });
+    f.App.ReplaceSourceCacheFixture("automation.tick", (_, _) => { ticks++; return Task.FromResult<object?>(null); });
     var first = f.Call("test.wait"); await started.Task; await f.App.TickAsync().WaitAsync(TimeSpan.FromSeconds(1)); release.TrySetResult(); await first;
     Check(ticks == 0 && f.Events.Any(e => e.Name == "workplace.reminders.due"));
 });

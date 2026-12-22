@@ -38,6 +38,7 @@ internal static class TerrainTourSearchChecks
         var reconciliation = await Reconciliation(app, tour);
         check(Ids(reconciliation).SequenceEqual(expected) && tour.GetProperty("draft").GetProperty("tickets").GetInt32() == 120,
             "search creates every exact matching ticket across pages and excludes the unrelated terrain basket");
+        await CheckRecoveredDraft(check);
         check(reconciliation.GetProperty("completed").GetInt32() == 60 && Ids(reconciliation).Contains("120"),
             "search creation preserves matching closed tickets and rows beyond the first page");
         check(tour.GetProperty("draft").GetProperty("name").GetString() == "Recherche complète"
@@ -108,6 +109,17 @@ internal static class TerrainTourSearchChecks
         check(host.ExternalUrls.Count == 0 && host.Closures == 0, "direct search-tour creation opens no external page or application");
     }
 
+    private static async Task CheckRecoveredDraft(Action<bool, string> check)
+    {
+        // Another process: the first application was closed without saving its tour.
+        await using var app = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings()); app.LoadFixture(Source());
+        var state = await Execute(app, "terrain.tours.state");
+        check(state.GetProperty("dirty").GetBoolean() && state.GetProperty("recoveredAt").ValueKind == JsonValueKind.String && state.GetProperty("draft").GetProperty("tickets").GetInt32() == 120,
+            "an unsaved tour is offered again after a restart");
+        await Execute(app, "terrain.tours.save", new { revision = app.Revision, draftVersion = state.GetProperty("draftVersion").GetInt32() });
+        await using var later = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings()); later.LoadFixture(Source());
+        check(!(await Execute(later, "terrain.tours.state")).GetProperty("dirty").GetBoolean(), "a saved tour leaves no draft behind");
+    }
     private static async Task CheckLimit(Action<bool, string> check, Func<Func<Task>, string, Task> reject)
     {
         await using var app = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings());

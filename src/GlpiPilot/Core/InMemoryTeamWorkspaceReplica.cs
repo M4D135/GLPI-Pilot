@@ -18,7 +18,7 @@ public sealed class InMemoryTeamWorkspaceReplica : ITeamWorkspaceBatchReplica
         await _gate.WaitAsync(ct);
         try
         {
-            TeamWorkspaceCodec.Validate(mutation.Item); var hash = TeamWorkspaceCodec.ContentHash(mutation.Item) + ":" + mutation.BaseRevision;
+            TeamWorkspaceCodec.Accept(mutation.Item); var hash = TeamWorkspaceCodec.ContentHash(mutation.Item) + ":" + mutation.BaseRevision;
             if (_receipts.TryGetValue(mutation.MutationId, out var cached))
             { if (cached.Hash != hash) throw new InvalidDataException("Identité de mutation réutilisée."); return new(cached.Receipt.Outcome, cached.Receipt.Current.Copy()); }
             var current = _items.GetValueOrDefault(mutation.Item.Id); var same = current is not null && TeamWorkspaceCodec.ContentHash(current) == TeamWorkspaceCodec.ContentHash(mutation.Item);

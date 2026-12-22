@@ -412,9 +412,12 @@ public static partial class ScheduledTourService
 /// <summary>Local saved tours contain explicit ticket IDs and snapshots of their references; never portable team settings.</summary>
 public sealed partial class ScheduledTourStore
 {
-    public const int MaximumTours = 100;
-    private const int MaximumBytes = 16 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 12, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+    /// <summary>Finished tours are kept too: the limit only protects the file, never the number of days worked.</summary>
+    public const int MaximumTours = 5000;
+    /// <summary>What versions before 6.0 accept. Beyond it their exchange stops, and the application says so.</summary>
+    public const int EarlierVersionTours = 100;
+    private const int MaximumBytes = 64 * 1024 * 1024;
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 12 };
     public int Version { get; set; } = 1;
     public List<ScheduledTour> Tours { get; set; } = new();
     public void Validate()
@@ -427,12 +430,19 @@ public sealed partial class ScheduledTourStore
     public ScheduledTourStore Without(string id) { Validate(); return new() { Tours = Tours.Where(tour => tour.Id != id).Select(tour => tour.Copy()).ToList() }; }
     public static ScheduledTourStore Load(string path)
     {
-        if (!File.Exists(path)) return new(); using var stream = File.OpenRead(path); if (stream.Length > MaximumBytes) throw new InvalidDataException("Le registre des tournées dépasse 16 Mio.");
+        if (!File.Exists(path)) return new(); using var stream = File.OpenRead(path); if (stream.Length > MaximumBytes) throw new InvalidDataException("Le registre des tournées dépasse 64 Mio.");
         var store = JsonSerializer.Deserialize<ScheduledTourStore>(stream, Options) ?? throw new InvalidDataException("Registre des tournées vide."); store.Validate(); return store;
+    }
+    private byte[] Bytes(string path)
+    {
+        // After a return to an older version, what the newer one wrote in this file stays there.
+        if (!File.Exists(path)) return JsonSerializer.SerializeToUtf8Bytes(this, Options);
+        try { using var previous = JsonDocument.Parse(File.ReadAllBytes(path)); return JsonSerializer.SerializeToUtf8Bytes(SharedDocumentForward.Keep(previous.RootElement, this, Options), Options); }
+        catch (JsonException) { return JsonSerializer.SerializeToUtf8Bytes(this, Options); }
     }
     public void Save(string path)
     {
-        Validate(); var bytes = JsonSerializer.SerializeToUtf8Bytes(this, Options); if (bytes.Length > MaximumBytes) throw new InvalidDataException("Les tournées dépassent la limite de 16 Mio.");
+        Validate(); var bytes = Bytes(path); if (bytes.Length > MaximumBytes) throw new InvalidDataException("Les tournées dépassent la limite de 64 Mio.");
         var full = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllBytes(temporary, bytes); File.Move(temporary, full, true); } finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

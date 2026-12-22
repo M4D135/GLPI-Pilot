@@ -480,13 +480,25 @@ Test("Saved tour documents round trip without credentials or source ticket text"
     Check(!File.ReadAllText(path).Contains("routeur") && !File.ReadAllText(path).Contains("criteria")); Check(read.Without(tour.Id).Tours.Count == 0);
     Check(read.Tours[0].Stops[0].TicketIds.SequenceEqual(tour.Stops[0].TicketIds));
 });
-Test("Dated validation rejects duplicate membership malformed times coordinates and unknown fields", () =>
+Test("Dated validation rejects duplicate membership malformed times and coordinates", () =>
 {
     var context = Context(); var tour = ScheduledTourService.Create(context, new[] { 0, 1 }, "Terrain", new(2026, 10, 22));
     var copy = tour.Copy(); copy.Stops[1].TicketIds.Add("100"); Throws<InvalidDataException>(copy.Validate);
     copy = tour.Copy(); copy.Stops[0].Earliest = "25:00"; Throws<InvalidDataException>(copy.Validate);
     copy = tour.Copy(); copy.Start.Latitude = 30; Throws<InvalidDataException>(copy.Validate);
-    var path = PathFor("unknown-scheduled.json"); File.WriteAllText(path, "{\"Version\":1,\"Tours\":[],\"Execute\":\"bad\"}"); Throws<JsonException>(() => ScheduledTourStore.Load(path));
+});
+Test("A tour file written by a newer version opens and keeps what this version does not know", () =>
+{
+    var path = PathFor("unknown-scheduled.json"); var tour = ScheduledTourService.Create(Context(), new[] { 0, 1 }, "Terrain", new(2026, 10, 22)); new ScheduledTourStore().With(tour).Save(path);
+    var text = File.ReadAllText(path); text = text[..text.LastIndexOf('}')] + ",\"Vehicles\":[\"A\"]}"; text = text.Replace("\"Name\": \"Terrain\"", "\"Vehicle\": \"Kangoo\", \"Name\": \"Terrain\""); File.WriteAllText(path, text);
+    var store = ScheduledTourStore.Load(path); var edited = store.Tours.Single().Copy(); edited.Notes = "Modifiée ici"; store.With(edited).Save(path);
+    text = File.ReadAllText(path); Check(text.Contains("Kangoo") && text.Contains("Vehicles") && text.Contains("Modifi") && ScheduledTourStore.Load(path).Tours.Single().Notes == "Modifiée ici");
+});
+Test("Finished tours never prevent the next one", () =>
+{
+    var tour = ScheduledTourService.Create(Context(), new[] { 0, 1 }, "Terrain", new(2026, 10, 22)); var store = new ScheduledTourStore();
+    for (var index = 0; index < 130; index++) store.Tours.Add(ScheduledTourService.Duplicate(tour, "Tournée " + index));
+    var path = PathFor("many-tours.json"); store.With(tour).Save(path); Check(ScheduledTourStore.Load(path).Tours.Count == 131);
 });
 Test("Scheduled cancellation is honored before creating exporting or reconciling partial plans", () =>
 {

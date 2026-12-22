@@ -155,6 +155,7 @@ internal sealed partial class LocalFolderReplicaIndex
             await ExecuteAsync("INSERT INTO gp_folder_meta(name,value) VALUES('manifest',@value) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
                 ("@value", await ManifestAsync().ConfigureAwait(false))).ConfigureAwait(false);
         }
+        public Task TouchJournalAsync(JournalEntry entry) => ExecuteAsync("UPDATE gp_folder_journal SET modified_ticks=@modified WHERE sequence=@sequence", ("@modified", entry.ModifiedTicks), ("@sequence", entry.Sequence));
         private async Task<string> ManifestAsync() => (string)(await ScalarAsync("""
             SELECT (SELECT COUNT(*) FROM gp_folder_documents)||':'||(SELECT COUNT(*) FROM gp_folder_receipts)||':'||
               (SELECT COUNT(*) FROM gp_folder_changes)||':'||(SELECT COUNT(*) FROM gp_folder_conflicts)||':'||
