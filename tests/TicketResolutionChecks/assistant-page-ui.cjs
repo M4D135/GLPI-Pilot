@@ -59,7 +59,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
             H.ops.push({ op, args: structuredClone(args) });
             if (op === 'assistant.ask') return new Promise((resolve, reject) => {
               const turn = { args, resolve: (view, extra) => resolve(H.answer(args, view, extra)), raw: resolve, fail: reject,
-                step: (stage, label) => H.emit('assistant.step', { requestId: args.requestId, stage, label, count: 0, total: 0, ticket: '' }), show: view => H.emit('assistant.view', { requestId: args.requestId, view }) };
+                step: (stage, label) => H.emit('assistant.step', { requestId: args.requestId, stage, label, count: 0, total: 0, ticket: '' }), show: view => H.emit('assistant.view', { requestId: args.requestId, view }), think: text => H.emit('assistant.thought', { requestId: args.requestId, text }) };
               H.asked.push(turn);
               signal?.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true });
             });
@@ -148,6 +148,28 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.doesNotMatch(await visible(), engines);
     await turn(t => t.step('write', 'Rédaction'));
     await page.getByText('rédaction en cours').waitFor();
+    // What the model writes for itself is seen while it writes. It says that nothing proves it, it can be folded, and its reader keeps their place.
+    assert.equal(await page.locator('.as-thought').count(), 0, 'no reflection, no empty box');
+    await turn(t => t.think('Je compare les deux cas.'));
+    const thought = page.locator('.as-thought');
+    await thought.getByText('Je compare les deux cas.').waitFor();
+    assert.ok(await thought.getByText('Ses notes de travail, non vérifiées. Seule la réponse est contrôlée.').isVisible());
+    await page.evaluate(() => { document.querySelector('.as-thought-text').textContent = Array.from({ length: 60 }, (_, line) => 'ligne ' + line).join('\n'); document.querySelector('.as-thought-box').scrollTop = 40; });
+    await turn(t => t.think(Array.from({ length: 61 }, (_, line) => 'ligne ' + line).join('\n')));
+    assert.equal(await page.evaluate(() => document.querySelector('.as-thought-box').scrollTop), 40, 'the reader of the reflection keeps their place');
+    await page.evaluate(() => { const box = document.querySelector('.as-thought-box'); box.scrollTop = box.scrollHeight; });
+    await turn(t => t.think(Array.from({ length: 80 }, (_, line) => 'ligne ' + line).join('\n')));
+    assert.ok(await page.evaluate(() => { const box = document.querySelector('.as-thought-box'); return box.scrollHeight - box.scrollTop - box.clientHeight < 2; }), 'the last line is followed when it was in view');
+    await shot('tech-reflexion');
+    await thought.locator('summary').click();
+    await turn(t => { t.think('Je compare les deux cas. Le premier convient.'); t.step('write', 'Rédaction de la réponse'); });
+    await page.getByText('Rédaction de la réponse').waitFor();
+    assert.equal(await thought.evaluate(node => node.open), false, 'a folded reflection stays folded');
+    await thought.locator('summary').click();
+    assert.match(await thought.innerText(), /Le premier convient\./);
+    // The reflection of another question is not this one's.
+    await page.evaluate(() => H.emit('assistant.thought', { requestId: 'autre', text: 'Rien à voir' }));
+    assert.doesNotMatch(await visible(), /Rien à voir/);
     await readable('search'); await shot('tech-enquete');
 
     // The page can be left: the question goes on, and the return reads nothing from the host.
@@ -172,6 +194,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.deepEqual(await page.locator('.as-decide button').allInnerTexts(), ['Oui', 'Non', 'Je ne sais pas']);
     assert.ok(await page.getByText('Un autre cas proche').isVisible());
     assert.doesNotMatch(await visible(), engines);
+    assert.equal(await page.locator('.as-thought').count(), 0, 'once the answer is there, the reflection is with the rest of the work');
     assert.ok(await inside('.as-zone.is-advice', '.as-dock'), 'a usual answer is wholly visible at 1280 x 800');
     const header = (await page.locator('.as-zone.is-glpi > header').innerText()).split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length;
     assert.ok(header <= 15, 'words before the first gesture: ' + header);
@@ -200,6 +223,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.match(work, /#91005 Imprimante en panne : parle d’autre chose/);
     assert.match(work, /Redémarrer le serveur\./);
     assert.match(work, /OpenCode/);
+    assert.match(work, /Réflexion de l’assistant/); assert.match(work, /Le premier convient\./);
     await page.getByRole('button', { name: /9 tickets lus/ }).click();
 
     // ----- Copy keeps the labels -----
@@ -214,8 +238,12 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.match(await page.locator('.as-gesture').first().innerText(), /Sans effet, noté dans le carnet/);
     assert.ok(await page.locator('.as-side .as-notebook').isVisible());
     assert.equal(await page.evaluate(() => document.activeElement.dataset.focus), 'worked:g2', 'the next gesture is in hand');
+    // Kept for the next questions like « A réglé », and forgotten with it.
+    const noted = (await calls('relais.memory.feedback'));
+    assert.deepEqual(noted.map(item => [item.key, item.works, item.confirmed]), [['essai-91001', false, true]]);
     await act('Annuler', page.locator('.as-gesture').first()).click();
     assert.equal(await page.locator('.as-notebook').count(), 0);
+    await page.waitForFunction(() => H.calls('relais.memory.forget').length === 1);
     await page.keyboard.press('Alt+Digit2');
     await page.locator('.as-side .as-notebook').waitFor();
     await shot('tech-carnet');
@@ -257,15 +285,16 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     // ----- « A réglé »: kept for later, undone, and two texts to read again -----
     await act('A réglé').click();
     await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
-    const kept = await calls('relais.memory.feedback');
+    const before = await calls('relais.memory.feedback'), kept = before.filter(item => item.works);
     assert.equal(kept.length, 1);
     assert.deepEqual([kept[0].key, kept[0].works, kept[0].confirmed, kept[0].source], ['essai-91004', true, true, 'cache']);
+    assert.deepEqual(before.filter(item => !item.works).map(item => item.key), ['essai-91001', 'essai-91001', 'essai-91003']);
     await act('Annuler', page.locator('.as-gesture').first()).click();
-    await page.waitForFunction(() => H.calls('relais.memory.forget').length === 1);
-    assert.deepEqual((await calls('relais.memory.forget.preview'))[0], { ids: ['souvenir-essai'] });
+    await page.waitForFunction(() => H.calls('relais.memory.forget').length === 2);
+    assert.deepEqual((await calls('relais.memory.forget.preview'))[1], { ids: ['souvenir-essai'] });
     await page.evaluate(() => localStorage.setItem('glpi-pilot:relais:memory', 'off'));
     await act('A réglé').click();
-    assert.equal((await calls('relais.memory.feedback')).length, 1, 'nothing is kept once the memory is off');
+    assert.equal((await calls('relais.memory.feedback')).length, before.length, 'nothing is kept once the memory is off');
     await act('Relire le suivi').click();
     const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
     const followUp = await sheet.getByLabel('Texte à relire').inputValue();
@@ -324,7 +353,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     });
     assert.match(await page.locator('.as-chip').innerText(), /#91010/);
     await act('Enquêter sur ce ticket').click(); await asks(12);
-    assert.equal((await calls('assistant.ask')).at(-1).question, 'Messagerie bloquée au bureau 4');
+    const onTicket = (await calls('assistant.ask')).at(-1);
+    assert.deepEqual([onTicket.question, onTicket.ticket], ['Messagerie bloquée au bureau 4', '91010'], 'the host reads the ticket in hand');
     await turn(t => t.resolve());
     await act('A réglé').click();
     await act('Relire la solution').click();

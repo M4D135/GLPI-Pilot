@@ -11,7 +11,7 @@ const USUAL = 'glpi-pilot:assistant:durees';
 export const shown = { page: null };
 const fresh = () => ({
   state: 'empty', id: crypto.randomUUID(), title: '', told: [], thread: null, asked: null, pending: null, view: null, message: '', memory: null, notice: '',
-  error: '', facts: [], stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', written: null, requested: false
+  error: '', facts: [], thought: '', stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', written: null, requested: false
 });
 // The words typed and the mode belong to the person, not to the question.
 export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, typed: '' };
@@ -66,11 +66,11 @@ export async function ask(env, message, { told = '', lead = '' } = {}) {
   }
   const thread = interrupted ? interrupted.thread : carried(), root = talk.thread?.root || '';
   // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
-  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'stage', 'components', 'took', 'messages', 'error', 'chosen'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
   const { api } = env, scope = sessionScope(env.state.session);
-  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, lead });
+  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, lead });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   const watch = watching(api, pending, scope, current);
   shown.page?.paint(); shown.page?.announce(words.announce.search); showActivity('working');
@@ -80,7 +80,7 @@ export async function ask(env, message, { told = '', lead = '' } = {}) {
     const result = await api.call('assistant.ask', {
       question: text, requestId: pending.requestId, conversationId: talk.id, historyConversationId: talk.id, thread, memory: recall, rerank: true, history, learn: history && readPreference('learning') === 'on',
       sheets: readPreference('sheets') === 'on', documents: !requester && readPreference('documents') === 'on', ...readGenerationPreference(), ...(env.user ? {} : { reasoning: readPreference('reasoning') }),
-      ...(preview ? { mode: 'requester' } : {})
+      ...(preview ? { mode: 'requester' } : {}), ...(talk.ticket && !requester ? { ticket: talk.ticket.id } : {})
     }, { signal: controller.signal });
     if (!current()) return;
     talk.took = performance.now() - pending.started;
@@ -121,6 +121,7 @@ function watching(api, pending, scope, current) {
       shown.page?.progress();
       if (first && talk.view?.gestures.length) shown.page?.announce(words.announce.found(talk.view.gestures.length));
     })),
+    api.on('assistant.thought', mine(event => { talk.thought = event.text || ''; shown.page?.thinking(); })),
     api.on('relais.components', mine(event => { talk.components = event.components; })),
     api.on('relais.scope.changed', mine(() => retire())),
     api.on('session.changed', session => { if (current() && sessionScope(session) !== scope) retire(); })

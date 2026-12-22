@@ -12,17 +12,22 @@ export function notebook(ctx) {
     el('p', { class: 'as-muted', text: words.notebookHelp }));
 }
 
-/** « A réglé » is the one result kept for the other questions, through the operation the former page already uses. */
-export async function remember(env, note, gesture) {
-  const source = gesture.sources[0];
-  if (!source || readPreference('memory') !== 'on') return;
-  const saved = await env.api.call('relais.memory.feedback', { source: 'cache', installation: env.installation, conversationId: talk.id, cited: gesture.sources.map(item => item.key),
-    key: source.key, works: true, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true });
-  // What was already kept before this click is not this click's to forget.
-  if (!saved?.known) note.memory = saved?.item?.id || '';
+/** « A réglé » and « Sans effet » are kept for the other questions, through the operation the former page already uses: what failed once is proposed
+ * after the rest. A sheet of the service keeps count of its own failures. */
+export function remember(env, note, gesture) {
+  const source = gesture.sources[0], works = note.verdict === 'worked';
+  if (source?.key.startsWith('savoir:')) note.saving = works ? null : env.api.call('study.feedback', { key: source.key, works, conversationId: talk.id });
+  else if (source && readPreference('memory') === 'on') note.saving = env.api.call('relais.memory.feedback', { source: 'cache', installation: env.installation, conversationId: talk.id, cited: gesture.sources.map(item => item.key),
+    key: source.key, works, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true })
+    // What was already kept before this click is not this click's to forget.
+    .then(saved => { if (!saved?.known) note.memory = saved?.item?.id || ''; });
+  // An article or a general sheet has no ticket to remember.
+  note.saving = note.saving?.catch(() => {});
+  return note.saving;
 }
 export async function takeBack(env, key) {
   const note = undo(key);
+  await note?.saving;
   if (!note?.memory) return;
   const preview = await env.api.call('relais.memory.forget.preview', { ids: [note.memory] });
   if (preview?.token) await env.api.call('relais.memory.forget', { token: preview.token, confirmed: true });
