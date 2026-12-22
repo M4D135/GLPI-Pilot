@@ -141,12 +141,13 @@ public sealed partial class PilotApplication
                 var beside = RelaisAnswer.Beside(asked.Asked, question, found.Select(piece => (piece.Title, piece.Closeness)).ToList(), found.Any(piece => piece.Precise),
                     await RelaisSheets.RankAsync(app.TicketLibrary, turn.Talk.Sheets, question, asked.Vector, ct, turn.Talk.Recall, turn.Talk.Meaning, turn.Talk.Rank), turn.Talk.Sheets);
                 var sheets = beside.Sheets.Select(sheet => RelaisSheetPiece(turn.Chat, sheet));
-                var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).Where(piece => piece.Source.Text.Length > 0).Take(3);
+                // Never what comes from a ticket, whatever the search brings back.
+                var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).Where(piece => piece.Source.Text.Length > 0 && piece.Source.TicketId.Length == 0).Take(3);
                 var result = new List<RelaisHelpSource>();
                 foreach (var piece in pieces)
                 {
-                    var kind = piece.IsSheet ? "sheet" : piece.Source.TicketId.Length > 0 ? "solution" : "faq";
-                    var label = kind == "solution" ? "Solution publique vérifiée" : kind == "sheet" ? "Fiche intégrée · " + piece.Source.Label : piece.Source.Label;
+                    var kind = piece.IsSheet ? "sheet" : "faq";
+                    var label = piece.IsSheet ? "Fiche intégrée · " + piece.Source.Label : piece.Source.Label;
                     var previous = proofs.Values.FirstOrDefault(proof => proof.Piece.Key == piece.Key && proof.Piece.Source.Text == piece.Source.Text);
                     var help = new RelaisHelpSource(previous?.Help.Key ?? RelaisHelpReceipt.Prefix + Guid.NewGuid().ToString("N"), kind, label, RelaisHelpReceipt.Excerpt(piece.Source.Text));
                     proofs[help.Key] = new(help, piece);
@@ -186,11 +187,6 @@ public sealed partial class PilotApplication
             if (receipt is null || receipt.Kind != proof.Help.Kind || receipt.Passage != proof.Help.Text) return false;
             if (proof.Help.Kind == "sheet") return turn.Talk.Sheets.Any(sheet => sheet.Key == receipt.Source && sheet.Title == receipt.Title
                 && sheet.Answer.Contains(receipt.Passage, StringComparison.Ordinal));
-            if (proof.Help.Kind == "solution")
-            {
-                var held = new RelaisSolutionSource(proof.Piece.Key, new(source.TicketId, source.Url), "", "Solution", null, "", "", source.Text);
-                return await app.CorroborateRelaisAsync(turn.Chat, held, ct) is { } checkedSource && checkedSource.Excerpt == source.Text;
-            }
             if (proof.Help.Kind != "faq" || source.Url.Length == 0 || !source.Label.StartsWith("FAQ GLPI · ", StringComparison.Ordinal)) return false;
             if (!articles.TryGetValue(receipt.Query, out var current))
                 articles[receipt.Query] = current = await app.Browser.SearchPublicFaqAsync(app.Settings.Copy(), receipt.Query, ct);

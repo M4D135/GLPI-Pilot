@@ -439,8 +439,10 @@ public sealed partial class PilotApplication
         // history displace a lead. Keep them in Known to avoid duplicate reads.
         var fillWithResolutions = intent.Incident && requested.Count == 0 && !user && !turn.Listing;
         var remaining = RelaisThresholds.Tickets - pieces.Count(p => !fillWithResolutions || p.Source.VerifiedSolution);
-        if (!filtered && !onlyRequested && remaining > 0 && !RelaisTurnFacts.Exhausted) await Try(ReadKeptAsync);
-        // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
+        // An end user is answered from what was published for everybody. The solution of a ticket belongs to its requester, and a step
+        // that only appears when a case exists would already tell that somebody had this problem.
+        if (!user && !filtered && !onlyRequested && remaining > 0 && !RelaisTurnFacts.Exhausted) await Try(ReadKeptAsync);
+        // Titles are searched where the kept tickets say too little.
         if (!user && !liveFirst && pieces.Count < RelaisThresholds.Tickets
             && (pieces.Count < 2 || RelaisAttribution.ReferencedIds(turn.ScopedQuestion).Any(id => pieces.All(p => p.Source.TicketId != id)))) await ReadTitlesAsync();
         if (RelaisTurnFacts.Exhausted && RelaisTurnFacts.Current is { } budget) turn.SearchIncomplete = budget.Incomplete = true;
@@ -1028,10 +1030,9 @@ public sealed partial class PilotApplication
 
     private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null, RelaisLiveEvidence? block = null)
     {
-        var user = chat.Audience == "user";
-        if (user) return RelaisUserHelpPiece(chat, "solution", label, solution, detail.Url, ticket: detail.Id, closeness: closeness);
-        var shown = user ? "" : RelaisVectors.Flat(title);
-        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true, detail, block: block), closeness)
+        if (chat.Audience == "user") throw new InvalidOperationException("Un ticket n’est pas une source d’aide pour le profil Utilisateur.");
+        var shown = RelaisVectors.Flat(title);
+        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, publicOnly: false), CiteRelais(chat, label, solution, detail.Id, detail.Url, true, detail, block: block), closeness)
         { Title = shown, Problem = detail.Problem, Told = RelaisPrompts.TicketTold(shown) };
     }
 

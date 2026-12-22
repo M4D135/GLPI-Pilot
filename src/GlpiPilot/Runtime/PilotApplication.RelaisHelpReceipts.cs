@@ -5,22 +5,21 @@ namespace GlpiPilot.Runtime;
 
 public sealed partial class PilotApplication
 {
-    // All user paths create the same private provenance: native FAQ search, corroborated public solution and built-in sheet.
+    // All user paths create the same private provenance: native FAQ search and built-in sheet.
     // A receipt covers the exact bounded text given to the model and displayed, never just a prefix of a longer private source.
     private static RelaisPiece RelaisUserHelpPiece(RelaisConversation chat, string kind, string label, string text,
-        string original, string title = "", string query = "", string ticket = "", string key = "", double? closeness = null)
+        string original, string title, string query = "", string key = "")
     {
         if (chat.Audience != "user") throw new InvalidOperationException("Cette source d’aide appartient au profil Utilisateur.");
         var passage = RelaisHelpReceipt.Excerpt(text);
-        var citation = key.Length == 0 ? CiteRelais(chat, label, passage, ticket, original, verifiedSolution: true)
+        var citation = key.Length == 0 ? CiteRelais(chat, label, passage, "", original, verifiedSolution: true)
             : new RelaisAgentCitation(key, label, passage, "", "", true);
         var receipt = new RelaisHelpReceipt(RelaisHelpReceipt.Version, kind, chat.Installation,
             RelaisMemoryRules.Fingerprint(chat.SupportIdentity), original, title, query, passage, RelaisMemoryRules.Fingerprint(passage));
-        var piece = new RelaisPiece(kind == "solution" ? RelaisAnswer.TicketPiece("", "", "", passage, publicOnly: true)
-            : RelaisAnswer.SheetPiece(title, passage), citation, closeness, Unranked: kind == "faq")
+        var piece = new RelaisPiece(RelaisAnswer.SheetPiece(title, passage), citation, Unranked: kind == "faq")
         {
             HelpReceipt = RelaisHelpReceipt.Read(receipt.Encode()),
-            Told = kind == "faq" ? RelaisPrompts.ArticleTold(title) : kind == "sheet" ? RelaisPrompts.SheetTold(title) : RelaisPrompts.TicketTold("")
+            Told = kind == "faq" ? RelaisPrompts.ArticleTold(title) : RelaisPrompts.SheetTold(title)
         };
         if (key.Length == 0) chat.HelpPieces[citation.Key] = piece;
         return piece;
@@ -66,27 +65,12 @@ public sealed partial class PilotApplication
             if (receipt.Kind == "sheet")
                 current = RelaisSheets.All.Any(sheet => sheet.Key == receipt.Source && sheet.Title == receipt.Title
                     && sheet.Answer.Contains(receipt.Passage, StringComparison.Ordinal));
-            else if (receipt.Kind == "faq")
+            else
             {
                 // The stored URL is compared with native results, never opened as an arbitrary location.
                 var articles = await Browser.SearchPublicFaqAsync(Settings.Copy(), receipt.Query, ct).ConfigureAwait(false);
                 current = articles.Any(article => article.Url == receipt.Source && article.Title == receipt.Title
                     && article.Text.Contains(receipt.Passage, StringComparison.Ordinal));
-            }
-            else
-            {
-                if (!Uri.TryCreate(receipt.Source, UriKind.Absolute, out var target) || target.Scheme is not ("https" or "http")
-                    || target.Fragment.Length > 0 || target.UserInfo.Length > 0 || !target.AbsolutePath.EndsWith("/front/ticket.form.php", StringComparison.Ordinal)
-                    || ObjectIdentity.Installation(target.AbsoluteUri) != scope.Installation) return false;
-                var query = TicketReferenceResolver.ParseQuery(target);
-                if (query.Count != 1 || query[0].Key != "id" || query[0].Value.Length is 0 or > 20 || !query[0].Value.All(char.IsAsciiDigit)) return false;
-                var id = TicketReferenceResolver.NormalizeId(query[0].Value);
-                var page = await Browser.SearchRelaisLiveAsync(Settings.Copy(), new(TicketId: id), null, ct).ConfigureAwait(false);
-                if (!Holds() || page.Rows.Count != 1 || page.Rows[0].Url != receipt.Source) return false;
-                var detail = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(), id, page.Scope, ct).ConfigureAwait(false);
-                current = detail.Scope == page.Scope && detail.Url == receipt.Source && detail.Evidence.Any(evidence => evidence.PublicSolution
-                    && evidence.Text.Contains(receipt.Passage, StringComparison.Ordinal));
-                await Browser.VerifyRelaisSupportIdentityAsync(Settings.Copy(), Browser.RequireRelaisSupportIdentity(Settings), ct).ConfigureAwait(false);
             }
             return current && Holds();
         }

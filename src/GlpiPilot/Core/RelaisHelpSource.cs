@@ -40,12 +40,13 @@ internal sealed record RelaisHelpReceipt(string Schema, string Kind, string Inst
             if (document.RootElement.ValueKind != JsonValueKind.Object || document.RootElement.EnumerateObject().Count() != 9
                 || document.RootElement.EnumerateObject().Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != 9) return null;
             var receipt = JsonSerializer.Deserialize<RelaisHelpReceipt>(encoded, Json);
-            if (receipt is null || receipt.Schema != Version || receipt.Kind is not ("faq" or "solution" or "sheet")
+            // Version 5 also kept the solution of a ticket: such a receipt opens nothing any more.
+            if (receipt is null || receipt.Schema != Version || receipt.Kind is not ("faq" or "sheet")
                 || !Text(receipt.Installation, 1000, required: true) || !Text(receipt.Source, 1000, required: true)
                 || !Text(receipt.Title, 320) || !Text(receipt.Query, 200) || !Text(receipt.Passage, PassageMaximum, required: true)
                 || !Hash(receipt.Owner) || !Hash(receipt.Sha256) || receipt.Sha256 != RelaisMemoryRules.Fingerprint(receipt.Passage)) return null;
             if (receipt.Kind == "faq" ? receipt.Query.Length == 0 || receipt.Title.Length == 0
-                : receipt.Query.Length > 0 || receipt.Kind == "solution" && receipt.Title.Length > 0) return null;
+                : receipt.Query.Length > 0) return null;
             return receipt;
         }
         catch (JsonException) { return null; }
