@@ -232,7 +232,8 @@ internal static class RelaisExam
         bool Hidden(string id) => !long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number >= asked.Ticket.Number || asked.Copies.Contains(id);
         // A hidden ticket that came through makes the question void: its mark would prove nothing.
         if (seen.Candidates.Concat(seen.Read).Concat(seen.Cited).Where(id => id.Length > 0).Any(Hidden)) return new(Void, "", share, rank, true);
-        if (seen.Failed) return new(Missed, Error, share, rank, false);
+        // Nothing on the screen is a failure, never an honest « I do not know ».
+        if (seen.Failed || string.IsNullOrWhiteSpace(seen.Answer) && !seen.Refused && !seen.TimedOut) return new(Missed, Error, share, rank, false);
         bool read = seen.Read.Any(asked.Precedents.Contains), cited = seen.Cited.Any(asked.Precedents.Contains);
         if (share >= Enough || cited && share >= Some) return new(Found, "", share, rank, false);
         var cause = !asked.Known ? NoPrecedent : cited ? NotKept : seen.TimedOut ? Late : rank == 0 && !read ? NotFound : !read ? NotRead : seen.Refused ? Rejected : NotKept;
