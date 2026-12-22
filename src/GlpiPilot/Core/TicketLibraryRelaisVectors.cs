@@ -88,9 +88,11 @@ public sealed partial class TicketLibraryStore
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
+                var key = reader.GetString(0);
+                if (RelaisExamVeil.HidesKey(key)) continue;
                 var bytes = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 1);
                 var score = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(question, bytes);
-                closest.Add((reader.GetString(0), score));
+                closest.Add((key, score));
             }
             reader.Close();
             if (!publicOnly) MergeOfflinePassages(c, installation, model, question, (1 << 5) | (1 << 6),
@@ -159,7 +161,7 @@ public sealed partial class TicketLibraryStore
                 ct.ThrowIfCancellationRequested();
                 var bytes = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 1);
                 var score = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(request, bytes);
-                if (nearest.Count == limit && score < nearest.Max.Closeness) continue;
+                if (nearest.Count == limit && score < nearest.Max.Closeness || RelaisExamVeil.HidesKey(reader.GetString(0))) continue;
                 nearest.Add((reader.GetString(0), score));
                 if (nearest.Count > limit) nearest.Remove(nearest.Max);
             }

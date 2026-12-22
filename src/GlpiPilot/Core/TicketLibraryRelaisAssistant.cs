@@ -168,7 +168,7 @@ public sealed partial class TicketLibraryStore
     // deserializing documents, keeping even a common term on a large installation a disk query.
     internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string match, CancellationToken ct, bool publicOnly = false, int limit = 60) => Run(c =>
     {
-        using var command = Command(c, null, """
+        using var command = Command(c, null, $"""
             WITH hits AS MATERIALIZED (
               SELECT c.ticket_key, f.rank AS score
               FROM ticket_library_fts f JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
@@ -176,7 +176,7 @@ public sealed partial class TicketLibraryStore
               WHERE ticket_library_fts MATCH $query AND t.installation=$installation
                 AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                 AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
-                AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+                AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key){RelaisExamVeil.Filter("t.ticket_key")}
               ORDER BY f.rank LIMIT 2000
             )
             SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY SUM(score),ticket_key LIMIT $limit
@@ -210,6 +210,7 @@ public sealed partial class TicketLibraryStore
         foreach (var key in keys)
         {
             ct.ThrowIfCancellationRequested();
+            if (RelaisExamVeil.HidesKey(key)) continue;
             var document = Read(c, tx, key);
             RelaisRead?.Invoke(nameof(RelaisTicketsAsync));
             if (!TicketLibraryResolutionService.Eligible(document) || document!.Installation != installation || document.Conflicts > 0) continue;

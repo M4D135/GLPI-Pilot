@@ -218,6 +218,7 @@ public sealed partial class TicketLibraryStore
         CancellationToken ct) => Run<TicketDetailResult?>(c =>
     {
         CheckObservationScope(installation, scope);
+        if (RelaisExamVeil.Hides(hit.Id)) return null;
         var seed = ObservedSeed(installation, hit, DateTimeOffset.UtcNow);
         if (!seed.LastModifiedReliable) return null;
         var cached = ObservedBody(c, null, installation, scope, TicketLibraryRules.Key(seed.Ticket));
@@ -237,7 +238,7 @@ public sealed partial class TicketLibraryStore
         var match = TicketLibrarySearch.MatchQuery(text);
         if (match.Length == 0) return [];
         const string select = "SELECT r.ticket_key,r.seed_json,r.text_hash FROM ticket_library_relais_observed r ";
-        const string filter = " WHERE r.installation=$installation AND r.scope=$scope AND ";
+        var filter = " WHERE r.installation=$installation AND r.scope=$scope" + RelaisExamVeil.Filter("r.ticket_key") + " AND ";
         var sql = numeric.Length > 0
             ? select + filter + "r.ticket_id=$id LIMIT $limit"
             : select + "JOIN ticket_library_fts_relais_observed ON ticket_library_fts_relais_observed.rowid=r.row_id" + filter +

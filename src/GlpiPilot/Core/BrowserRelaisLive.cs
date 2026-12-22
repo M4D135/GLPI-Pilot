@@ -134,7 +134,12 @@ public sealed partial class BrowserService
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         RelaisLivePage page;
-        try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native); }
+        try
+        {
+            page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native);
+            // An examination question: what GLPI returned is kept in GLPI's own order, without the tickets the question may not see.
+            if (RelaisExamVeil.Active) page = page with { Rows = page.Rows.Where(row => !RelaisExamVeil.Hides(row.Id)).ToList() };
+        }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             RelaisTurnFacts.Current?.RecordPhase("search", watch.ElapsedMilliseconds);

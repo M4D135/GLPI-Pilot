@@ -46,7 +46,8 @@ public sealed partial class PilotApplication
         // The conversation page shows the step in progress, as for a live answer.
         var requestId = Text(args, "requestId", 80);
         Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
-        var useModel = (OpenCodeControlsChat || Flag(args, "useModel")) && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
+        // The bench can ask what the search alone finds: the model is then neither loaded nor asked.
+        var useModel = !Flag(args, "searchOnly") && (OpenCodeControlsChat || Flag(args, "useModel")) && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
         var talk = RelaisTalkOf(args, "cache", model, useModel && !OpenCodeControlsChat ? RelaisWriterOf(model) : null);
         if (OpenCodeControlsChat) talk = talk with { Quotes = true };

@@ -46,6 +46,12 @@ try
         Environment.ExitCode = passed == total ? 0 : 1;
         return;
     }
+    if (args is ["--examen-seul"])
+    {
+        await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
     if (args is ["--attribution-seule"])
     {
         await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
@@ -225,6 +231,7 @@ try
     await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
+    await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
     await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));

@@ -279,6 +279,11 @@ internal sealed class RelaisTurnFacts : IDisposable
             return new { candidats = _candidates.Count, rang = rank, premierFaitMs = _firstFact };
         }
     }
+    // The tickets this question met, for the examination: numbers only, compared on this workstation and never written in a report.
+    internal (string[] Candidates, string[] Read, bool Late) Met()
+    {
+        lock (_read) return (_candidates.ToArray(), _read.ToArray(), _finalPassTimedOut || Exploration <= TimeSpan.Zero);
+    }
     internal static int Candidates => Current?.Trial == "wide" ? 10 : RelaisThresholds.SolutionCandidates;
     internal bool HasConsulted { get { lock (_read) return _queries + _checks + _read.Count > 0; } }
     internal bool Incomplete { get; set; }
