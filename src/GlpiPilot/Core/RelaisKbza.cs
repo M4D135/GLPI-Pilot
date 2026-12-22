@@ -29,7 +29,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     internal const string Schema = "glpi-kbza/1";
     internal const string VectorProfile = "glpi-bge-m3-q4_k_m-int8-normalized/1";
     internal const string RankingProfile = "glpi-bge-reranker-v2-m3/1";
-    internal const string UpstreamCommit = "bf935df0529b652a433dbb0ce19b6c58f1072ed7";
+    internal const string UpstreamCommit = "1b553e8c8ede001b24e7371fd9442e1df656a889";
     internal const int MaximumWireBytes = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     internal string Root { get; } = Path.GetFullPath(componentRoot);

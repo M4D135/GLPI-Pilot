@@ -1,0 +1,11 @@
+KBZA, noyau de mémoire de GLPI Pilot
+
+Tous droits réservés.
+Le titulaire des droits sur KBZA autorise la diffusion publique de ce noyau à
+l’intérieur des packs GLPI Pilot (décision du 17 décembre 2026, confirmée le
+19 décembre 2026).
+Ce n’est pas une licence libre : aucun autre usage, aucune extraction et aucune
+rediffusion hors de ces packs ne sont accordés.
+
+Python est fourni par la Python Software Foundation ; sa licence est dans
+python/LICENSE.txt.

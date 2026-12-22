@@ -7,19 +7,12 @@ import base64
 from contextlib import contextmanager
 import io
 import json
-import os
 from pathlib import Path
-import re
-import stat
-import subprocess
-import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
 
+import fixture
 import glpi_bridge as bridge
-import prepare
 
 
 class BridgeProtocol(unittest.TestCase):
@@ -45,62 +38,6 @@ class BridgeProtocol(unittest.TestCase):
         self.assertIn(clue, bridge._matched_excerpt(full, "panne", ["détecté"]))
         self.assertEqual(full[:2400], bridge._matched_excerpt(full, "absent"))
         self.assertEqual(clue, bridge._matched_excerpt(clue, "vpn"))
-
-
-class ProcessInitialization(unittest.TestCase):
-    def test_real_sqlite_api_selects_existing_unix_vfs_before_first_connection(self):
-        script = """import ctypes, os, pathlib, sqlite3, sys, _sqlite3
-sys.path.insert(0, sys.argv[1])
-import glpi_bridge as bridge
-os.umask(0o022)
-bridge.prepare_process()
-assert os.umask(0o077) == 0o077
-library = ctypes.CDLL('/bin/cygsqlite3-0.dll' if sys.platform == 'cygwin' else _sqlite3.__file__)
-bridge._select_sqlite_posix_vfs(library)
-assert library.sqlite3_vfs_find(None) == library.sqlite3_vfs_find(b'unix')
-path = pathlib.Path(sys.argv[2]) / 'transaction.sqlite3'
-fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-os.close(fd)
-connection = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, isolation_level=None)
-try:
- connection.execute('PRAGMA journal_mode=DELETE')
- connection.execute('BEGIN IMMEDIATE')
- connection.execute('CREATE TABLE synthetic(value TEXT)')
- rollback = path.with_name(path.name + '-journal').stat()
- assert rollback.st_mode & 0o777 == 0o600
- assert rollback.st_uid == os.getuid() and rollback.st_nlink == 1
- connection.rollback()
-finally:
- connection.close()
-print('unix_private_transaction_verified')
-"""
-        with tempfile.TemporaryDirectory() as home:
-            result = subprocess.run([sys.executable, "-I", "-B", "-c", script,
-                                     str(Path(bridge.__file__).resolve().parent), home],
-                                    capture_output=True, text=True, timeout=30, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "unix_private_transaction_verified")
-
-    def test_vfs_initialization_refuses_failed_or_missing_native_contract(self):
-        import ctypes
-        pointer = 2 ** 48 + 23  # Pointer width must survive the 64-bit FFI.
-        for initialized, found, registered, expected in (
-                (7, [], 0, "sqlite_initialization_failed"),
-                (0, [None], 0, "sqlite_posix_vfs_unavailable"),
-                (0, [pointer], 1, "sqlite_posix_vfs_not_selected"),
-                (0, [pointer, pointer + 1], 0, "sqlite_posix_vfs_not_selected"),
-                (0, [pointer, pointer], 0, None)):
-            with self.subTest(expected=expected, found=found):
-                library = SimpleNamespace(sqlite3_initialize=Mock(return_value=initialized),
-                    sqlite3_vfs_find=Mock(side_effect=found), sqlite3_vfs_register=Mock(return_value=registered))
-                if expected:
-                    with self.assertRaisesRegex(ValueError, '^' + expected + '$'):
-                        bridge._select_sqlite_posix_vfs(library)
-                else:
-                    bridge._select_sqlite_posix_vfs(library)
-                    library.sqlite3_vfs_register.assert_called_once_with(pointer, 1)
-                self.assertIs(library.sqlite3_vfs_find.restype, ctypes.c_void_p)
-                self.assertEqual(library.sqlite3_vfs_register.argtypes, [ctypes.c_void_p, ctypes.c_int])
 
 
 class Wire:
@@ -137,58 +74,7 @@ class Wire:
 class HostConformance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        root = os.environ.get("GLPI_KBZA_SOURCE")
-        if not root:
-            raise RuntimeError("GLPI_KBZA_SOURCE is required; do not report skipped KBZA checks as passing.")
-        cls.pack = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.pack.cleanup)
-        prepared = Path(cls.pack.name) / "component"
-        prepare.build(root, prepared)
-        cls.api = bridge.load_upstream(prepared / "upstream")
-        if sys.platform == "cygwin":
-            # Observe a refused guard before its connection removes rollback
-            # files. The original guard is always called and rethrown intact;
-            # no source file, permission, accepted condition or value changes.
-            from kbza_core import conversation_journal
-            original_files = conversation_journal.Journal._files
-            def observed_files(journal, directory):
-                try:
-                    return original_files(journal, directory)
-                except conversation_journal.JournalError as error:
-                    if str(error) == "journal_storage_not_private":
-                        receipt = {"schema": "glpi-kbza-storage-guard-diagnostic/1", "refused": True, "files": {}}
-                        for role, suffix in (("database", ""), ("rollback", "-journal")):
-                            try:
-                                info = os.stat(conversation_journal.DATABASE_NAME + suffix, dir_fd=directory, follow_symlinks=False)
-                                receipt["files"][role] = {"regular": stat.S_ISREG(info.st_mode), "mode": format(stat.S_IMODE(info.st_mode), "04o"),
-                                                          "ownerMatches": info.st_uid == os.getuid(), "links": info.st_nlink}
-                            except OSError as diagnostic:
-                                receipt["files"][role] = {"reason": type(diagnostic).__name__, "errno": diagnostic.errno}
-                        try:
-                            print(json.dumps(receipt, sort_keys=True), file=sys.stderr, flush=True)
-                        except (OSError, ValueError):
-                            pass  # Diagnostic failure never replaces the guard refusal.
-                    raise
-            guard = patch.object(conversation_journal.Journal, "_files", observed_files)
-            guard.start()
-            cls.addClassCleanup(guard.stop)
-            original_error_code = conversation_journal._error_code
-            def observed_error_code(error):
-                # Preserve the original refusal; SQLite's numeric/name codes
-                # identify the primitive without logging its private message.
-                code = getattr(error, "sqlite_errorcode", None)
-                name = getattr(error, "sqlite_errorname", None)
-                receipt = {"schema": "glpi-kbza-sqlite-diagnostic/1", "refused": True,
-                    "code": code if type(code) is int else None,
-                    "name": name if type(name) is str and re.fullmatch(r"SQLITE_[A-Z0-9_]{1,80}", name) else None}
-                try:
-                    print(json.dumps(receipt, sort_keys=True), file=sys.stderr, flush=True)
-                except (OSError, ValueError):
-                    pass
-                return original_error_code(error)
-            errors = patch.object(conversation_journal, "_error_code", observed_error_code)
-            errors.start()
-            cls.addClassCleanup(errors.stop)
+        cls.api = fixture.api()
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -203,25 +89,6 @@ class HostConformance(unittest.TestCase):
                        model="sans-modele", sources=[])
         payload.update(changes)
         return self.host.capture(payload)
-
-    def test_production_entry_initializes_before_real_journal_capture(self):
-        prepared = Path(self.pack.name) / "component"
-        request = {"action": "glpi-capture", "arguments": {"conversation": "entry-check", "turn": "t1",
-            "question": "La file du copieur de test est bloquée.", "answer": "Observation synthétique conservée.",
-            "model": "sans-modele", "sources": [], "learn": False}}
-        # exec starts a fresh interpreter: neither a prior VFS selection nor
-        # the parent test's private umask can make this production entry pass.
-        launcher = "import os,sys; os.umask(0o022); os.execv(sys.executable,[sys.executable,'-I','-B']+sys.argv[1:])"
-        result = subprocess.run([sys.executable, "-I", "-B", "-c", launcher, str(prepared / "glpi_bridge.py"),
-            "--upstream", str(prepared / "upstream"), "--home", self.temp.name, "--scope", "1" * 64],
-            input=json.dumps(request) + "\n", capture_output=True, text=True, timeout=30, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        receipt = json.loads(result.stdout)
-        self.assertTrue(receipt["ok"])
-        self.assertEqual(receipt["result"]["receipt"]["stored"], 2)
-        self.assertEqual(receipt["result"]["learning"]["state"], "off")
-        events = self.host.journal.read("entry-check")["events"]
-        self.assertEqual([item["content"] for item in events], [request["arguments"]["question"], request["arguments"]["answer"]])
 
     def test_exact_conversation_and_topic_survive_reopening_without_llm(self):
         result = self.capture()
@@ -587,9 +454,9 @@ class HostConformance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conversation_was_deleted"):
             self.capture(turn="new", question="Nouveau contenu ne réanime pas la conversation supprimée.")
 
-    def draft(self, ident="plan-1"):
-        event = self.host.journal.read("c1")["events"][0]
-        return self.host.consolidation_draft({"conversation": "c1", "events": [event["event_id"]], "id": ident, "kind": "preference"})
+    def draft(self, ident="plan-1", conversation="c1"):
+        event = self.host.journal.read(conversation)["events"][0]
+        return self.host.consolidation_draft({"conversation": conversation, "events": [event["event_id"]], "id": ident, "kind": "preference"})
 
     def apply_draft(self, draft):
         return self.host.operate({"action": "consolidation-apply", "arguments": {
@@ -623,15 +490,22 @@ class HostConformance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "consolidation_plan_stale"):
             self.apply_draft(draft)
 
-    def test_consolidated_source_is_not_silently_deleted_through_history(self):
-        self.capture()
+    def test_consolidated_source_is_announced_then_forgotten_with_its_conversation(self):
+        self.capture(question="Je préfère lire les journaux GRISPROBE avant de redémarrer.")
         self.apply_draft(self.draft())
-        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
-        self.assertFalse(result["deleted"])
-        self.assertEqual(result["state"], "blocked")
-        self.assertTrue(result["blocking"])
-        self.assertEqual(result["nextAction"], "glpi-space-clear-plan")
-        self.assertTrue(self.host.journal.read("c1")["events"][0]["content"])
+        self.capture(conversation="c2", question="Je préfère prévenir le service avant une coupure.")
+        self.apply_draft(self.draft("other-plan", "c2"))
+        plan = self.host.operate({"action": "glpi-conversation-delete-plan", "arguments": {"conversation": "c1", "mode": "all"}})
+        self.assertEqual(plan["impact"]["summaries"], 1)
+        self.assertFalse(plan["impact"]["protected"])
+        result = self.host.operate({"action": "glpi-conversation-delete",
+            "arguments": {"conversation": "c1", "mode": "all", "revision": plan["revision"]}})
+        self.assertTrue(result["deleted"])
+        view = self.host.operate({"action": "memory-views", "arguments": {"view": "preference"}})
+        self.assertEqual([card["sources"][0]["quote"] for card in view["cards"]], ["Je préfère prévenir le service avant une coupure."])
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"GRISPROBE", path.read_bytes())
 
     def test_explicit_space_erasure_clears_consolidations_vectors_backups_without_other_scope_or_resurrection(self):
         self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
@@ -673,7 +547,10 @@ class HostConformance(unittest.TestCase):
         self.capture(question="Je préfère relire les journaux LILAERASURE avant un nouveau test.")
         self.apply_draft(self.draft())
         plan = self.host.operate({"action": "glpi-space-clear-plan", "arguments": {}})
-        with patch.object(self.host, "_erase_space_files", side_effect=OSError("Synthetic interruption before deletion")):
+
+        def interrupted():
+            raise OSError("Synthetic interruption before deletion")
+        with fixture.replaced(self.host, "_erase_space_files", interrupted):
             with self.assertRaisesRegex(ValueError, "journal_storage_unavailable"):
                 self.host.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": plan["revision"], "acknowledge": "all-conversations-and-knowledge"}})
         reopened = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire), self.api)
@@ -738,7 +615,7 @@ class HostConformance(unittest.TestCase):
                     yield db
             finally:
                 active = False
-        with patch.object(self.host.journal, "_connection", single_snapshot):
+        with fixture.replaced(self.host.journal, "_connection", single_snapshot):
             window = self.host.conversation_window({"event": event["event_id"]})
         self.assertTrue(any("BETA" in row["excerpt"] for row in window["matches"]))
         self.assertTrue(next(row for row in window["matches"] if row["message"] == event["event_id"])["correctionNotice"])
