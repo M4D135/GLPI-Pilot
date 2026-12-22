@@ -275,7 +275,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     // The Qwen release of the weights, then a warning for the models that take minutes per answer on a processor.
     const row = el('li', { class: 'relais-model' },
       el('div', { class: 'row' }, el('strong', { text: model.name }),
-        model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null,
+        model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null, model.trial ? badge('À l’essai', 'warning') : null,
         current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
         model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),

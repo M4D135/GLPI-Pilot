@@ -139,13 +139,13 @@ internal static class HarnessJourney
                 Console.WriteLine("FAIL OpenCode answer · " + label + " · " + detail);
             }
             void Pass(string label) { if (missed.Count == told) Console.WriteLine("PASS OpenCode answer · " + label); told = missed.Count; }
-            var chatModels = new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id };
+            var chatModels = new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id }.Concat(RelaisModelCatalog.TrialIds).ToArray();
             Ensure(RelaisModelCatalog.ChatIds.SequenceEqual(chatModels)
                 && chatModels.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id))),
-                "OpenCode orchestre les cinq modèles de conversation", string.Join(", ", chatModels));
+                "OpenCode orchestre les modèles de conversation", string.Join(", ", chatModels));
             Ensure(RelaisModelCatalog.Language(RelaisModelCatalog.FastId).Quotes,
                 "Le 2B conserve ses réponses par extraction", "l’orchestration ne qualifie pas sa rédaction libre");
-            Pass("OpenCode orchestre les cinq modèles ; le 2B conserve ses réponses par extraction");
+            Pass("OpenCode orchestre les modèles proposés ; le 2B conserve ses réponses par extraction");
             int Pid() => File.Exists(engines) ? File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).LastOrDefault() : 0;
             // Start the clock outside the call: starting and stopping children can block before the first await.
             async Task<T> Within<T>(string operation, Func<CancellationToken, Task<T>> run, CancellationToken ct = default)

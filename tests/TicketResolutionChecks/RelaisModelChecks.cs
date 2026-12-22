@@ -377,12 +377,14 @@ internal static class RelaisModelChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         // The current catalogue is exactly the distilled 4B / distilled 9B / three Qwen4 variants. Old models remain selectable.
-        string[] current = [RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id];
+        // Those on trial come after them: nothing advises one, whatever the memory.
+        string[] current = [RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id,
+            RelaisModelCatalog.Qwen4Iq3SId, RelaisModelCatalog.Qwen4Iq2SId, RelaisModelCatalog.Qwen4UdIq2MId, RelaisModelCatalog.Gemma26Id, RelaisModelCatalog.Gemma12Id, RelaisModelCatalog.Gemma4Id];
         if (!RelaisModelCatalog.ChatIds.SequenceEqual(current) || RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() != current.Length
             || !RelaisModelCatalog.List(pack).Select(option => option.Id).SequenceEqual(current)
             || current.Any(id => !RelaisModelCatalog.IsCurrent(id) || RelaisModelCatalog.SelectionNotice(id).Length != 0)
             || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.FastId) || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.BalancedId))
-            throw new Exception("La liste proposée doit contenir les cinq modèles dans l’ordre des téléchargements croissants.");
+            throw new Exception("La liste proposée doit contenir les cinq modèles dans l’ordre des téléchargements croissants, puis les six à l’essai.");
         foreach (var (total, available, mini, medium, qwen4, advised) in new[]
         {
             (8 * gib, 6 * gib, "tight", "too-large", "too-large", RelaisModelCatalog.DistilledId),
@@ -411,10 +413,16 @@ internal static class RelaisModelChecks
                 || options.Values.Count(option => option.Recommended) != (advised.Length > 0 ? 1 : 0)
                 || (advised.Length > 0 && !options[advised].Recommended)
                 || RelaisModelCatalog.RecommendedId((total, available)) != advised
+                || options.Values.Any(option => option.Trial != current.Skip(5).Contains(option.Id) || option.Trial && option.Recommended)
                 || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id)
                     || option.MemoryShort != (total > 0 && available < option.MemoryBytes + gib)))
                 throw new Exception($"Conseil de modèle incorrect pour {total / (double)gib:0.#} Gio dont {available / (double)gib:0.#} libres.");
         }
+        // The 9B in service on a 16 GB workstation: without counting its own memory, the page would advise the 4B in its place.
+        var serving = (Total: 156 * gib / 10, Available: 25 * gib / 10);
+        if (RelaisModelCatalog.RecommendedId(serving) != RelaisModelCatalog.DistilledId || RelaisModelCatalog.RecommendedId(RelaisModelCatalog.Without(serving, RelaisModelCatalog.MediumId)) != RelaisModelCatalog.MediumId
+            || RelaisModelCatalog.Without((16 * gib, 12 * gib), RelaisModelCatalog.MediumId).Available != 16 * gib)
+            throw new Exception("Le modèle chargé compte contre lui-même dans le conseil.");
         var laptop = RelaisModelCatalog.List(pack, (156 * gib / 10, 101 * gib / 10)).ToDictionary(option => option.Id);
         var busy = RelaisModelCatalog.List(pack, (156 * gib / 10, 6 * gib)).ToDictionary(option => option.Id);
         if (!laptop[RelaisModelCatalog.MediumId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
@@ -445,6 +453,18 @@ internal static class RelaisModelChecks
                 "5cb53ffd955a3abcc7184ce0c0572aee7cd809678f20e67f34c143075c58f92d", RelaisPromptStyle.Qwen4),
             (RelaisModelCatalog.Qwen4Id, "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15537914144L,
                 "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033", RelaisPromptStyle.Qwen4),
+            (RelaisModelCatalog.Qwen4Iq3SId, "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf", 16613949728L,
+                "4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6", RelaisPromptStyle.Qwen4),
+            (RelaisModelCatalog.Qwen4Iq2SId, "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf", 13386391840L,
+                "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11", RelaisPromptStyle.Qwen4),
+            (RelaisModelCatalog.Qwen4UdIq2MId, "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf", 15092736096L,
+                "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd", RelaisPromptStyle.Qwen4),
+            (RelaisModelCatalog.Gemma26Id, "google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf", 14439363584L,
+                "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d", RelaisPromptStyle.GemmaLarge),
+            (RelaisModelCatalog.Gemma12Id, "google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf", 6975879296L,
+                "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b", RelaisPromptStyle.GemmaLarge),
+            (RelaisModelCatalog.Gemma4Id, "google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf", 5154941280L,
+                "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee", RelaisPromptStyle.Gemma),
             (RelaisModelCatalog.MeaningId, "gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf", 437778496L,
                 "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06", RelaisPromptStyle.Gguf),
             (RelaisModelCatalog.RankingId, "gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf", 635676416L,
@@ -468,6 +488,15 @@ internal static class RelaisModelChecks
             || ngram.FileName != "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf" || ngram.Bytes != 21760487616L
             || ngram.Sha256 != "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e")
             throw new Exception("La table n-gram de Qwen4 doit conserver son chemin distant et être renommée comme seconde partie à côté du modèle.");
+        // Each two-file model on trial brings the table that its publisher made for it, under the name that its first file asks for.
+        foreach (var (id, table) in new[] { (RelaisModelCatalog.Qwen4Iq3SId, 21760487616L), (RelaisModelCatalog.Qwen4Iq2SId, 21760487616L), (RelaisModelCatalog.Qwen4UdIq2MId, 11520258240L) })
+        {
+            var split = RelaisModelCatalog.Get(id);
+            var second = split.AdditionalFiles.Single();
+            if (second.Bytes != table || second.Repository != split.Repository || second.Revision != split.Revision
+                || second.FileName != split.FileName.Replace("-00001-of-", "-00002-of-", StringComparison.Ordinal))
+                throw new Exception("La table du modèle à l’essai n’est pas la sienne : " + id + ".");
+        }
         var installedIds = current.Concat([RelaisModelCatalog.MeaningId, RelaisModelCatalog.RankingId]).ToArray();
         if (installedIds.Distinct(StringComparer.Ordinal).Count() != installedIds.Length
             || RelaisModelCatalog.Ranking.FileName != "bge-reranker-v2-m3-q8_0.gguf"
@@ -485,10 +514,11 @@ internal static class RelaisModelChecks
             throw new Exception("Deux fichiers du catalogue ne doivent pas partager le même nom local.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
         {
-            bool slow = RelaisModelCatalog.Language(option.Id).Style == RelaisPromptStyle.Qwen4;
+            bool slow = RelaisModelCatalog.Language(option.Id).Style is RelaisPromptStyle.Qwen4 or RelaisPromptStyle.GemmaLarge;
             var generation = option.Id switch
             {
-                RelaisModelCatalog.Qwen4Iq2Id or RelaisModelCatalog.Qwen4Iq3Id or RelaisModelCatalog.Qwen4Id => "Qwen 4",
+                RelaisModelCatalog.Gemma26Id or RelaisModelCatalog.Gemma12Id or RelaisModelCatalog.Gemma4Id => "Gemma 4",
+                _ when RelaisModelCatalog.Language(option.Id).Style == RelaisPromptStyle.Qwen4 => "Qwen 4",
                 RelaisModelCatalog.DistilledId or RelaisModelCatalog.MediumId => "Distillé de Qwen 3.8",
                 _ => throw new Exception("Modèle inattendu dans la liste proposée.")
             };
