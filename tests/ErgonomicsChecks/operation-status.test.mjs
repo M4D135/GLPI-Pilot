@@ -29,5 +29,5 @@ test('an operation that waits for the answer is announced only during a question
   assert.equal(status.waiting({ operation: 'collect.run' }), '');
   status.changed({ busy: true, operation: 'assistant.ask' });
   assert.match(status.waiting({ operation: 'collect.run' }), /réponse de l’assistant/);
-  assert.equal(status.waiting({ operation: 'relais.warm' }), '');
+  for (const operation of ['relais.warm', 'library.tickets.total', 'calendar.reminders.check']) assert.equal(status.waiting({ operation }), '');
 });

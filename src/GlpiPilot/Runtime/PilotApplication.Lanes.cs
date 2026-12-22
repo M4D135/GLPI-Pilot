@@ -45,7 +45,11 @@ public sealed partial class PilotApplication
         // Dashboards: calculations on the loaded observation. The first view of the sites completes that observation: exclusive.
         "dashboard.get" => arguments.TryGetProperty("businessView", out var view) && view.ValueKind == JsonValueKind.String && view.ValueEquals("sites")
             && Locations is null ? OperationLane.Exclusive : OperationLane.Beside,
-        "dashboard.data" or "dashboard.rows" or "dashboard.catalog" or "dashboard.layout.get" or "dashboard.selection.get" => OperationLane.Beside,
+        "dashboard.data" or "dashboard.rows" or "dashboard.catalog" or "dashboard.layout.get" or "dashboard.selection.get" or "dashboard.history" => OperationLane.Beside,
+
+        // Données, Réglages and the library wait for these before they show anything else: reads of local files, of the loaded
+        // observation and of the index. Whatever starts or changes one of them is exclusive.
+        "cache.state" or "records.quality" or "deployment.state" or "library.index.get" => OperationLane.Beside,
         _ => OperationLane.Exclusive
     };
 

@@ -2,6 +2,8 @@
 // it keeps its status and « Annuler », and never greys the application.
 const QUESTIONS = ['assistant.ask', 'relais.agent.ask', 'library.relais.ask', 'relais.files.assist', 'relais.files.web', 'relais.pilot.navigate'];
 const QUIET = ['app.bootstrap', 'app.ready', 'host.editor', 'identity.get', 'workplace.reminders.check', 'automation.tick', 'operations.cancel', 'library.collection.reception'];
+// They run on their own, from a timer or behind a page that is already filled.
+const BACKGROUND = ['library.tickets.total', 'calendar.reminders.check'];
 const COLLECTIONS = ['collect.run', 'collect.startup', 'library.capture'];
 
 export function operationStatus() {
@@ -15,7 +17,7 @@ export function operationStatus() {
     },
     // Only what the person asked for is worth saying: the background catches up after the answer.
     waiting({ operation }) {
-      return asking && !QUIET.includes(operation) && !operation.startsWith('relais.') && operation !== 'library.tickets.total' ? 'En attente de la fin de la réponse de l’assistant…' : '';
+      return asking && !QUIET.includes(operation) && !BACKGROUND.includes(operation) && !operation.startsWith('relais.') ? 'En attente de la fin de la réponse de l’assistant…' : '';
     }
   };
 }

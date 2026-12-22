@@ -64,8 +64,6 @@ internal static partial class Program
             var index = Array.IndexOf(args, "--screenshots"); if (index < 0 || index + 1 >= args.Length) return;
             Directory.CreateDirectory(args[index + 1]); await page.ScreenshotAsync(new() { Path = Path.Combine(args[index + 1], name + ".png") });
         }
-        // The question stays pending: a page is settled once no other request is.
-        const string settled = "async()=>(await import('/js/bridge.js')).api.pending<=1&&!document.querySelector('#content').hasAttribute('aria-busy')";
         const string frame = "()=>({status:document.querySelector('.status-text').textContent,busy:document.querySelector('#app').dataset.busy,cancel:[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Annuler'&&!b.hidden&&b.offsetParent)})";
         async Task Searching(string label)
         {
@@ -83,20 +81,41 @@ internal static partial class Program
         await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
         await page.EvaluateAsync("async()=>{const {api}=await import('/js/bridge.js');window.__answer=api.call('assistant.ask',{question:'essai',requestId:'essai-1'}).then(r=>r.message,e=>'ERREUR '+e.message);}");
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        foreach (var id in new[] { "records", "interventions", "pilot", "settings", "data", "home" })
+        // Each page is recognised by what it shows last: a page that waits for one more request stays without it.
+        foreach (var (id, shown) in new[]
+        {
+            ("records", ".page-content[data-page=records] [data-focus-key=open-0]"), ("interventions", ".interventions-workspace:not([aria-busy])"),
+            ("pilot", ".page-content[data-page=pilot] .pilot-block"),
+            ("settings", ".cfg-slot[data-editor-card='Historique local'] button"), ("data", ".page-content[data-page=data] [data-open-panel=library]"),
+            ("home", ".home-workspace")
+        })
         {
             await page.Locator($".nav-item[data-page='{id}']").ClickAsync();
             var clock = System.Diagnostics.Stopwatch.StartNew(); var opened = true;
-            try { await WaitForPageAsync(page, "id=>document.querySelector('.page-content')?.dataset.page===id&&!document.querySelector('#content').hasAttribute('aria-busy')", id); await WaitForPageAsync(page, settled); }
+            try { await page.Locator(shown).First.WaitForAsync(new() { State = WaitForSelectorState.Attached }); await WaitForPageAsync(page, "()=>!document.querySelector('#content').hasAttribute('aria-busy')"); }
             catch (TimeoutException) { opened = false; }
-            Require(opened, $"{id} s’ouvre et se remplit pendant la question ({clock.ElapsedMilliseconds} ms ; en attente : {string.Join(" ", waiting.Distinct())}).");
+            Require(opened, $"{id} s’ouvre et se remplit pendant la question ({clock.ElapsedMilliseconds} ms).");
             await Searching(id); await Capture("question-" + id);
-            if (id != "data") continue;
-            await page.Locator(".page-content [data-open-panel=library]").First.ClickAsync();
-            await page.Locator("dialog[open] .library-results:not([aria-busy])").WaitForAsync();
-            await Searching("Bibliothèque"); await Capture("question-bibliotheque");
-            await page.Locator("dialog[open]").Last.GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).First.ClickAsync();
+            if (id == "records")
+            {
+                await page.Locator("[data-focus-key=open-0]").ClickAsync(); await page.Locator(".work-ticket-reader").GetByText("Ticket synthétique 1").First.WaitForAsync();
+                await Capture("question-ticket"); Require(true, "Un ticket du relevé s’ouvre pendant la question.");
+            }
+            if (id == "data")
+            {
+                await page.Locator(".page-content [data-open-panel=library]").First.ClickAsync();
+                await page.Locator("dialog[open] .library-results:not([aria-busy]) > *").First.WaitForAsync();
+                await Searching("Bibliothèque"); await Capture("question-bibliotheque");
+                await page.Locator("dialog[open]").Last.GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).First.ClickAsync();
+            }
         }
+        await page.Locator("#zoom-label + button").ClickAsync();
+        await WaitForPageAsync(page, "()=>document.querySelector('#zoom-label').textContent.includes('105')");
+        Require(app.Settings.InterfaceZoomPercent == 105 && AppSettings.Load().InterfaceZoomPercent == 105, "Un réglage changé pendant la question est enregistré.");
+        // Reading a ticket again in GLPI, and the state of the assistant itself, are the only things a visit leaves for later.
+        var late = waiting.Distinct().Where(operation => !operation.StartsWith("relais.", StringComparison.Ordinal)
+            && operation is not ("library.relais.status" or "library.tickets.total" or "workplace.ticket.read")).ToArray();
+        Require(late.Length == 0, "Aucune page n’a attendu la réponse pour se remplir. " + string.Join(" ", late));
         release.TrySetResult();
         Require(await page.EvaluateAsync<string>("()=>window.__answer") == "Réponse de contrôle", "La réponse arrive à la page après toutes ces visites.");
         await WaitForPageAsync(page, "()=>document.querySelector('#app').dataset.busy==='false'&&!document.querySelector('.status-text').textContent.includes('ssistant')");

@@ -19,6 +19,8 @@ internal static class QuestionLaneChecks
             await FastAsync(f, "calendar.get", Range);
             await FastAsync(f, "calendar.save", new { intervention = Visit("Visite du site", 2) });
             Require((await FastAsync(f, "calendar.get", Range)).GetRawText().Contains("Visite du site", StringComparison.Ordinal), "Le planning garde l’intervention.");
+            // Données and Réglages show nothing before these reads: the library and the settings are reached through them.
+            foreach (var operation in new[] { "cache.state", "records.quality", "deployment.state" }) await FastAsync(f, operation);
             await FastAsync(f, "library.get");
             Require((await FastAsync(f, "library.search", new { text = "badge" })).GetRawText().Contains("Badge du gardien", StringComparison.Ordinal), "La bibliothèque répond.");
             await FastAsync(f, "records.list", new { revision = f.App.Revision, page = 0, pageSize = 50 });
