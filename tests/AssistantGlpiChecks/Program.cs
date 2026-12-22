@@ -42,6 +42,7 @@ async Task TechnicianAsync()
     // Somebody was looking for something else in the knowledge base, in another tab of the same session.
     await SearchedAsync(session, "clavier");
 
+    await ReadableAsync(pilot, session);
     var badge = await AskAsync(pilot, "ticket", "Le badge du gardien est refusé au portillon");
     Check("technicien : le remède est trouvé dans un ticket résolu de GLPI", badge.Message.Contains("Réencodage du badge", StringComparison.Ordinal) && badge.Everything.Contains("ticket.form.php?id=" + helpdesk.Badge, StringComparison.Ordinal), badge.Everything);
     Check("technicien : un suivi privé n’est jamais montré", !badge.Everything.Contains(InventedHelpdesk.Private, StringComparison.Ordinal));
@@ -56,6 +57,10 @@ async Task TechnicianAsync()
 
     var printer = await AskAsync(pilot, "refus", "L’étiqueteuse du quai n’imprime plus");
     Check("technicien : la solution qui a tenu est proposée, pas celle que le demandeur a refusée", printer.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !printer.Message.Contains("Redémarrage", StringComparison.Ordinal), printer.Everything);
+
+    var named = await AskAsync(pilot, "ticket-nomme", $"Comment résoudre le ticket {helpdesk.Pending} ?");
+    Check("technicien : un ticket nommé est lu, et son problème est retrouvé parmi les cas résolus", named.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !named.Message.Contains("Redémarrage", StringComparison.Ordinal)
+        && named.Everything.Contains("\"about\"", StringComparison.Ordinal) && !named.Everything.Contains(InventedHelpdesk.Private, StringComparison.Ordinal), named.Everything);
 
     var shown = await AskAsync(pilot, "vu-comme-demandeur", "Badge oublié, comment entrer au portillon ?", "requester");
     Check("vu comme un demandeur : l’aide publiée répond", shown.Message.Contains("badge visiteur", StringComparison.Ordinal), shown.Everything);
@@ -78,6 +83,29 @@ async Task RequesterAsync()
     var badge = await AskAsync(pilot, "demandeur-ticket", "Le badge du gardien est refusé au portillon");
     Check("demandeur : rien des tickets d’autrui, ni des procédures internes", !(forgotten.Everything + badge.Everything).Contains("Réencodage", StringComparison.Ordinal) && !(forgotten.Everything + badge.Everything).Contains("ticket.form.php", StringComparison.Ordinal)
         && !(forgotten.Everything + badge.Everything).Contains("tournevis", StringComparison.Ordinal) && !(forgotten.Everything + badge.Everything).Contains(InventedHelpdesk.Private, StringComparison.Ordinal), forgotten.Everything + badge.Everything);
+}
+
+// What the readers see of the pages of this version, told apart from what the assistant makes of it.
+async Task ReadableAsync(Pilot pilot, IBrowserContext session)
+{
+    foreach (var (name, address) in new[]
+    {
+        ("page-liste", "/front/ticket.php"), ("page-fiche", "/front/ticket.form.php?id=" + helpdesk.Printer),
+        ("page-recherche", "/front/ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&sort=19&order=DESC&criteria[0][field]=1&criteria[0][searchtype]=contains&criteria[0][value]=badge&criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=old&criteria[1][link]=AND")
+    })
+    {
+        var page = await session.NewPageAsync();
+        try
+        {
+            await page.GotoAsync(url + address);
+            try { await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new() { Timeout = 15000 }); } catch (TimeoutException) { }
+            await File.WriteAllTextAsync(Path.Combine(folder, name + ".html"), await page.ContentAsync());
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
+        }
+        finally { await page.CloseAsync(); }
+    }
+    Check("lecture : la liste des tickets de cette version", await pilot.ListedAsync("badge") is var list && list.StartsWith("1 ", StringComparison.Ordinal), list);
+    Check("lecture : une fiche de cette version", await pilot.OpenedAsync(helpdesk.Printer) is var sheet && sheet.Contains("rouleau encreur", StringComparison.Ordinal), sheet);
 }
 
 async Task<(string Message, string Everything)> AskAsync(Pilot pilot, string name, string question, string mode = "")
@@ -125,14 +153,26 @@ internal sealed class Pilot : IAsyncDisposable
 {
     internal ConcurrentQueue<object> Events { get; } = new();
     private readonly PilotApplication _app;
+    private readonly BrowserService _service = new();
+    private readonly AppSettings _settings;
     private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-AssistantGlpi-" + Guid.NewGuid().ToString("N"))).FullName;
     internal Pilot(IBrowserContext session, string url)
     {
         Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", _root);
         var portal = url + "/front/ticket.php";
-        var service = new BrowserService();
-        service.AttachForTesting(session, portal);
-        _app = new(new Silent(), (name, data) => Events.Enqueue(new { name, data = JsonSerializer.SerializeToElement(data, PilotApplication.Json) }), new() { PortalUrl = portal, ListTimeoutSeconds = 30, DetailTimeoutSeconds = 30 }, service);
+        _service.AttachForTesting(session, portal);
+        _settings = new() { PortalUrl = portal, ListTimeoutSeconds = 30, DetailTimeoutSeconds = 30 };
+        _app = new(new Silent(), (name, data) => Events.Enqueue(new { name, data = JsonSerializer.SerializeToElement(data, PilotApplication.Json) }), _settings.Copy(), _service);
+    }
+    internal async Task<string> ListedAsync(string words)
+    {
+        try { return await _service.SearchRelaisCandidatesAsync(_settings.Copy(), new(Text: words, StatusGroup: "closed", PreferRecent: true), CancellationToken.None) is var page ? page.Total + " · " + string.Join(", ", page.Rows.Select(row => row.Id + " " + row.Title + " (" + row.Status + ")")) : ""; }
+        catch (Exception error) { return "illisible : " + error; }
+    }
+    internal async Task<string> OpenedAsync(int ticket)
+    {
+        try { return await _service.ReadRelaisLiveTicketAsync(_settings.Copy(), ticket.ToString(System.Globalization.CultureInfo.InvariantCulture), "", CancellationToken.None) is var detail ? string.Join(" / ", detail.Document?.Sections.SelectMany(section => section.Data.Rows).Select(row => string.Join(" | ", row)) ?? []) : ""; }
+        catch (Exception error) { return "illisible : " + error; }
     }
     internal async Task<JsonElement> CallAsync(string operation, object input) =>
         JsonSerializer.SerializeToElement(await _app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(input, PilotApplication.Json)), PilotApplication.Json);

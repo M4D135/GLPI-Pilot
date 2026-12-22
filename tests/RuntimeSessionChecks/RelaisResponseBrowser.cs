@@ -13,6 +13,8 @@ internal sealed class RelaisResponseBrowser
     internal List<GlpiArticle> Articles { get; } = [];
     internal Exception? ArticleFailure { get; set; }
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
+    /// <summary>The tickets of the list that are not settled yet, each with the lines that GLPI shows of it.</summary>
+    internal Dictionary<string, string[][]> Pending { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
     internal List<(string Field, string Value)> TextSearches { get; } = [];
@@ -168,7 +170,7 @@ internal sealed class RelaisResponseBrowser
                     .Select(item => item.GetProperty("value").GetString()).FirstOrDefault();
                 Events.Add("search:" + (id ?? ""));
                 var rows = Tickets.Where(item => id is null || item.Key == id)
-                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, "Résolu", TicketUrl(item.Key))).ToArray();
+                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, Pending.ContainsKey(item.Key) ? "En cours (attribué)" : "Résolu", TicketUrl(item.Key))).ToArray();
                 payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows };
             }
             else if (script.Contains("window.__glpiPilotTicket.inspect", StringComparison.Ordinal))
@@ -178,7 +180,10 @@ internal sealed class RelaisResponseBrowser
                     sections = new[] { new { name = "Traitement", selector = ".timeline", kind = "timeline" } } };
             }
             else if (script.Contains("window.__glpiPilotTicket.read", StringComparison.Ordinal))
-                payload = new { found = true, matches = 1, totalRows = 1, headers = Headers, rows = new[] { Row(Tickets[TicketId(address)].Solution) } };
+            {
+                var lines = Pending.GetValueOrDefault(TicketId(address)) ?? [Row(Tickets[TicketId(address)].Solution)];
+                payload = new { found = true, matches = 1, totalRows = lines.Length, headers = Headers, rows = lines };
+            }
             else if (script.Contains("window.__glpiPilotTicket.observe", StringComparison.Ordinal)) payload = Array.Empty<object>();
             else throw new InvalidOperationException("Unexpected JSON observation.");
             value = JsonSerializer.Serialize(payload);

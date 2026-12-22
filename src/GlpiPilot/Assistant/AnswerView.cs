@@ -34,6 +34,8 @@ internal sealed record AnswerView(string State)
     public IReadOnlyList<ViewSource> Others { get; init; } = [];
     /// <summary>What the tickets already say, shown while the model reads and writes.</summary>
     public bool Draft { get; init; }
+    /// <summary>The ticket whose problem is asked about, when there is one.</summary>
+    public ViewTicket? About { get; init; }
     public ViewWork? Work { get; init; }
 
     /// <summary>The parts of an answer as the page draws them.</summary>

@@ -10,6 +10,7 @@ internal sealed class InventedHelpdesk : IAsyncDisposable
     internal const string Private = "PHRASE-PRIVEE-7341", Draft = "BROUILLON-2207", Reserved = "RESERVE-5518";
     internal int Badge { get; private set; }
     internal int Printer { get; private set; }
+    internal int Pending { get; private set; }
     internal int Battery { get; private set; }
     internal int Forgotten { get; private set; }
     internal int Room { get; private set; }
@@ -42,6 +43,13 @@ internal sealed class InventedHelpdesk : IAsyncDisposable
         await made.SetAsync("ITILSolution", refused, new { status = 4 });
         await made.SetAsync("Ticket", made.Printer, new { status = 2 });
         await made.SolveAsync(made.Printer, "Remplacement du rouleau encreur DR-3400.");
+
+        // The same trouble again, still open: restarting was tried here, and refused.
+        made.Pending = await made.TicketAsync("Étiqueteuse du quai", "L’étiqueteuse du quai n’imprime plus aucune étiquette depuis lundi.", normal);
+        var again = await made.SolveAsync(made.Pending, "Redémarrage de l’étiqueteuse.");
+        await made.SetAsync("ITILSolution", again, new { status = 4 });
+        await made.SetAsync("Ticket", made.Pending, new { status = 2 });
+        await made.AddAsync("ITILFollowup", new { itemtype = "Ticket", items_id = made.Pending, content = "<p>Note interne : " + Private + "</p>", is_private = 1 });
 
         made.Battery = await made.ArticleAsync("Remplacer la pile d’un badge", "<p>Le badge porte une pile CR2032.</p><ol><li>Ouvrez le badge avec le tournevis T5.</li><li>Remplacez la pile, le + vers vous.</li></ol>", faq: false);
         made.Forgotten = await made.ArticleAsync("Badge oublié : entrer au portillon", "<p>Sonnez au portillon, puis présentez le badge visiteur remis par l’accueil.</p>", faq: true);

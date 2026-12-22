@@ -27,7 +27,11 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     /// <summary>The tickets whose remedy was tried here without success, and those whose remedy worked for such a question.</summary>
     internal IReadOnlyCollection<string> Tried { get; init; } = [];
     internal IReadOnlyCollection<string> Worked { get; init; } = [];
+    /// <summary>The ticket whose problem is asked about, when there is one.</summary>
+    internal TicketInHand? Ticket { get; init; }
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
+    /// <summary>What was tried: what the person says of it, what the ticket in hand says of it, and the remedies that did not help.</summary>
+    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched + "\n" + Ticket?.Since, (Ticket?.Refused ?? []).Concat(refused ?? []));
 }
 
 /// <summary>Where a ticket says how it was settled: in its solution, or in a follow-up or a task that tells what was done.</summary>

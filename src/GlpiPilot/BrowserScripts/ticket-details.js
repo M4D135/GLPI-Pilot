@@ -316,6 +316,8 @@
       const details = metadata && visible(metadata) ? textOf(metadata) : '';
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
+      // From the 9.5 to the 12, GLPI marks on the frame of a solution what the requester answered. The words of its footer change, this mark does not.
+      const refused = type === 'Solution' && content.classList.contains('refused') ? 'Solution refusée' : '';
       // GLPI marks what is private, never what is public. Since GLPI 12 the icon is hidden from screen readers: the mark itself is read, not its icon.
       const privacy = [...content.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
         || ['private', 'is_private', 'private-item'].some(name => item.classList.contains(name)) ? 'Privé' : '';
@@ -329,7 +331,7 @@
         || privateFlag && !['0', '1', 'true', 'false'].includes(privateFlag);
       const audience = privacy || markedPrivate ? 'Privée' : ambiguous ? 'Ambiguë' : markedPublic ? 'Publique' : '';
       if (!text && !date && !author && !details) continue;
-      rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, privacy, details].filter(Boolean).join('\n'), audience]);
+      rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, refused, privacy, details].filter(Boolean).join('\n'), audience]);
     }
     const warnings = [];
     const allItems = root.querySelectorAll(TIMELINE_ITEMS).length;

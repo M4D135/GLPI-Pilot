@@ -51,6 +51,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Éditeur riche : description TinyMCE associée visible et upload exclu", RichDescription),
     ("Traitement : onglet automatique, suivis tâches solutions documents et validation", AutomaticTreatment),
     ("Traitement : une entrée privée est reconnue avec les marques de GLPI 9.5, 10, 11 et 12", NativePrivateMarks),
+    ("Traitement : une solution refusée est reconnue avec les marques de GLPI 9.5 et suivants", NativeRefusedMarks),
     ("Menu : seuls les onglets sûrs sont découverts et lecture différée isolée", LazyTabs),
     ("Traitement : préférence désactivée et limite de lignes explicitement signalée", TreatmentOptions),
     ("Menu : annulation d’un onglet AJAX conserve la recherche", LazyTabCancellation),
@@ -180,6 +181,26 @@ async Task NativePrivateMarks()
     var rows = Section(await Read(session), "#treatment-timeline").Data.Rows;
     Require(rows.Select(row => (row[0], row[3].Trim(), row[5])).SequenceEqual(new[] { ("Suivi", "Privé 9.5", "Privée"), ("Suivi", "Privé 10", "Privée"), ("Suivi", "Privé 11", "Privée"), ("Suivi", "Privé 12", "Privée"), ("Suivi", "Ordinaire", "") }),
         "Une entrée privée passe pour une entrée ordinaire : " + string.Join(" ; ", rows.Select(row => string.Join('|', row))));
+}
+
+async Task NativeRefusedMarks()
+{
+    // The frame of a solution bears what its requester answered (inc/commonitilobject.class.php 9.5.13; timeline.html.twig 10.0.18 and 11.0.14).
+    static string Classic(string name, string state) => $"""<div class="h_item right"><div class="h_date"><i class="far fa-clock"></i>21-10-2026 12:30</div><div class="h_content ITILSolution {state}"><div class="displayed_content"><div class="item_content"><div class="rich_text_container">{name}</div></div></div></div></div>""";
+    static string Modern(string name, string state, string type = "ITILSolution") => $"""
+         <div class="timeline-item mb-3 {type}" data-itemtype="{type}" data-items-id="7"><div class="row"><div class="col-12 content-part"><div class="mt-2 timeline-content {state} flex-grow-1 t-right card"><div class="card-body">
+          <div class="timeline-header"><span>Créé</span></div><div class="read-only-content"><div class="rich_text_container">{name}</div></div></div></div></div></div></div>
+        """;
+    var body = "<div class=\"timeline_history\" id=\"treatment-timeline\">" + Classic("Refusée 9.5", "refused") + Classic("Acceptée 9.5", "accepted") + Modern("Refusée 10", "refused") + Modern("En attente 10", "waiting") + Modern("Acceptée 10", "accepted")
+        + Modern("Validation refusée", "refused", "ITILValidation") + "</div>";
+    await using var session = await SetupTreatment(async (route, uri) =>
+    {
+        if (!uri.AbsolutePath.EndsWith("common.tabs.php", StringComparison.Ordinal) || !uri.Query.Contains("Ticket%241", StringComparison.Ordinal)) return false;
+        await route.FulfillAsync(new() { ContentType = "text/html", Body = body }); return true;
+    });
+    var rows = Section(await Read(session), "#treatment-timeline").Data.Rows;
+    Require(rows.Where(row => row[4].Split('\n').Contains("Solution refusée")).Select(row => row[3].Trim()).SequenceEqual(new[] { "Refusée 9.5", "Refusée 10" }) && rows.Count == 6,
+        "Une solution refusée passe pour une solution retenue, ou l’inverse : " + string.Join(" ; ", rows.Select(row => string.Join('|', row))));
 }
 
 async Task LazyTabs()

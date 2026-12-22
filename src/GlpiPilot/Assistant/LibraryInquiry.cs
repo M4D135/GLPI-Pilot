@@ -54,10 +54,10 @@ internal static class LibraryInquiry
     {
         if (tools.Published is null) return ([], false);
         IReadOnlyList<Guide> articles = [];
-        var missed = false;
+        var (missed, why) = (false, "");
         try { articles = await tools.Published(question, (listed, token) => CloseAsync(listed, searched, vector, tools, token), ct).ConfigureAwait(false); }
-        catch (Exception) { missed = true; }
-        tools.Note?.Invoke("recherche", () => new { ou = question.PublishedOnly ? "aide publiée" : "base de connaissances", trouves = articles.Select(guide => guide.Title), echec = missed });
+        catch (Exception error) { (missed, why) = (true, Said(error)); }
+        tools.Note?.Invoke("recherche", () => new { ou = question.PublishedOnly ? "aide publiée" : "base de connaissances", trouves = articles.Select(guide => guide.Title), echec = missed, erreur = why });
         return (articles, missed);
     }
 
@@ -124,7 +124,9 @@ internal static class LibraryInquiry
         // Opened whatever the search brings back: this message speaks of them.
         Add(question.Offered.Where(RelaisAnswer.IsTicket), ExactWeight);
         // A stable sort: equal scores keep the order in which they were proposed.
-        var keys = order.OrderByDescending(key => scores[key]).ToList();
+        // An open ticket is no precedent of itself. Once settled, it says best how it was, wherever it was read.
+        var hand = question.Ticket;
+        var keys = order.Where(key => key != hand?.Key).OrderByDescending(key => scores[key]).ToList();
 
         var closures = await store.RelaisClosuresAsync(question.Installation, ct).ConfigureAwait(false);
         var (cases, silent, opened) = (new List<SolvedCase>(), new List<RelaisTicketMention>(), 0);
@@ -134,6 +136,7 @@ internal static class LibraryInquiry
             if (Read(document, solutions, closures) is { } solved) into.Add(solved);
             else silent.Add(new(document.Key, document.Seed.Ticket, document.Seed.Title, document.Seed.LastModifiedAt));
         }
+        if (hand is { Solved: true } && Read(hand.Document, Solutions(hand.Document), closures) is { } own) { cases.Add(own); opened++; }
         foreach (var part in keys.Chunk(12))
         {
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(question.Installation, part, ct).ConfigureAwait(false)) Open(document, solutions, cases);
@@ -147,27 +150,32 @@ internal static class LibraryInquiry
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
         // What this computer holds may be old, or miss this problem: GLPI is asked when nothing here is close enough.
-        var (live, unreachable) = (0, false);
+        var (live, unreachable, why) = (0, false, "");
         if (tools.Elsewhere is not null && !Enough(remedies))
         {
             tools.Progress?.Invoke(new(InquiryStep.Live, remedies.Count == 0 ? "Rien de sûr sur ce poste : je cherche dans GLPI" : "Je cherche aussi dans GLPI"));
             try
             {
                 var fresh = new List<SolvedCase>();
-                foreach (var document in await tools.Elsewhere(question, keys.Concat(question.Tried).ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false))
+                foreach (var document in await tools.Elsewhere(question, keys.Concat(question.Tried).Append(hand?.Key ?? "").ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false))
                 {
                     live++;
-                    Open(document, TicketLibrarySearch.Chunks(document).Where(part => part.IsSolution || part.IsAdministrativeClosure).ToList(), fresh);
+                    Open(document, Solutions(document), fresh);
                 }
                 // A ticket just read stands before the same one kept here.
                 if (fresh.Count > 0) (remedies, dropped) = await OrderAsync(Group(fresh.Concat(cases).DistinctBy(item => item.Key)), question, notes, tools, ct).ConfigureAwait(false);
             }
-            catch (Exception) when (!ct.IsCancellationRequested) { unreachable = true; }
-            tools.Note?.Invoke("recherche", () => new { ou = "glpi", lus = live, remedes = remedies.Count, echec = unreachable });
+            catch (Exception error) when (!ct.IsCancellationRequested) { (unreachable, why) = (true, Said(error)); }
+            tools.Note?.Invoke("recherche", () => new { ou = "glpi", lus = live, remedes = remedies.Count, echec = unreachable, erreur = why });
         }
         tools.Retained?.Invoke(remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Id));
         return new(remedies, [], silent, opened) { Live = live, Unreachable = unreachable, Dropped = dropped };
     }
+
+    private static List<TicketLibraryCitation> Solutions(TicketLibraryDocument document) => TicketLibrarySearch.Chunks(document).Where(part => part.IsSolution || part.IsAdministrativeClosure).ToList();
+
+    /// <summary>What failed, for the journal of this computer. An address stays out of it.</summary>
+    internal static string Said(Exception error) => error.GetType().Name + (error.Message.ReplaceLineEndings("\n").Split('\n')[0] is var text && !text.Contains("://", StringComparison.Ordinal) ? " · " + RelaisVectors.Cut(text, 200) : "");
 
     /// <summary>The reranker is confident in one of them; without a reranker, there are several to compare.</summary>
     private static bool Enough(IReadOnlyList<KnownRemedy> remedies) => remedies.Any(remedy => remedy.Score is not null) ? remedies.Any(remedy => remedy.Score >= Confident) : remedies.Count >= Several;
@@ -176,9 +184,11 @@ internal static class LibraryInquiry
     internal static SolvedCase? Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures)
     {
         var view = RelaisTicketView.Read(document, solutions, closures, publicOnly: false);
-        // A ticket reopened after a refused solution holds several: the last one is the one that held.
-        var written = view.Solutions.Where(row => row.Documented && row.Citation.IsSolution).Select(row => (Row: row, Text: Text(document, row), At: Date(document, row.Citation)))
-            .Where(item => item.Text.Length > 0).OrderBy(item => item.At ?? DateTime.MinValue).ToList();
+        // A ticket reopened after a refused solution holds several: the last one is the one that held. Two of them may bear the same minute, and GLPI
+        // shows a ticket from its first event or from its last one, as each person prefers.
+        var latestFirst = LatestFirst(document);
+        var written = view.Solutions.Where(row => row.Documented && row.Citation.IsSolution && !Refused(document, row.Citation)).Select(row => (Row: row, Text: Text(document, row), At: Date(document, row.Citation)))
+            .Where(item => item.Text.Length > 0).OrderBy(item => item.At ?? DateTime.MinValue).ThenBy(item => latestFirst ? -item.Row.Citation.Row : item.Row.Citation.Row).ToList();
         var problem = RelaisExam.Told(RelaisTicketView.Description(document)).Trim();
         SolvedCase Case(string remedy, RemedyProof proof, string section) => new(document, problem, remedy, proof, section,
             TicketLibraryResolutionService.RelaisContentWords(remedy).Where(word => !closures.Lexicon.Contains(word)).ToHashSet(StringComparer.Ordinal));
@@ -199,6 +209,17 @@ internal static class LibraryInquiry
                 if (last is null || at is null || last.Value.At is null || at >= last.Value.At) last = (row[3].Trim(), row[0], at);
             }
         return last is { } found ? (found.Text, found.Section) : null;
+    }
+
+    /// <summary>What GLPI says of a solution beside its text: its requester refused it.</summary>
+    private static bool Refused(TicketLibraryDocument document, TicketLibraryCitation citation) =>
+        TicketLibrarySearch.TimelineRow(document, citation) is { Length: > 4 } line && BrowserService.Dispute("Solution", "", line[4]).Length > 0;
+
+    private static bool LatestFirst(TicketLibraryDocument document)
+    {
+        var dates = document.Detail?.Sections.FirstOrDefault(section => section.Kind == "timeline")?.Data.Rows.Where(row => row.Length > 3 && TicketReadingService.TryDate(row[1], out _))
+            .Select(row => { TicketReadingService.TryDate(row[1], out var date); return date; }).ToList();
+        return dates is { Count: > 1 } && dates[0] > dates[^1];
     }
 
     private static string Text(TicketLibraryDocument document, RelaisSolutionRow row) =>
@@ -230,7 +251,7 @@ internal static class LibraryInquiry
     /// proposed here and did not help goes away with every ticket that tells it.</summary>
     private static async Task<(List<KnownRemedy> Kept, List<KnownRemedy> Dropped)> OrderAsync(List<KnownRemedy> remedies, LibraryQuestion question, Dictionary<string, float> notes, AssistantTools tools, CancellationToken ct)
     {
-        var attempts = new Attempts(question.Searched);
+        var attempts = question.AllTried();
         // « Ça ne marche pas » speaks of the gesture that the message names, else of the first one proposed: the others are still worth trying.
         var said = new Attempts(question.Message);
         var named = question.Offered.Count == 0 ? [] : remedies.Where(remedy => remedy.ToldBy(question.Offered) && said.Names(remedy.Case.Remedy)).ToList();

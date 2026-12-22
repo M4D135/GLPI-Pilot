@@ -61,6 +61,8 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
 public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<string> Offered, IReadOnlyList<string> Tried)
 {
     internal const int ToldCharacters = 900, AskedCharacters = 240;
+    /// <summary>The number of the ticket whose problem this is, when there is one.</summary>
+    public string Ticket { get; init; } = "";
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>

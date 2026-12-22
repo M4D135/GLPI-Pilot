@@ -31,7 +31,7 @@ internal static class AssistantAnswer
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
-        var attempts = new Attempts(question.Searched, found.Dropped.Select(remedy => remedy.Case.Remedy));
+        var attempts = question.AllTried(found.Dropped.Select(remedy => remedy.Case.Remedy));
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
         var file = CaseFile.Of(found, question.Notes, CaseFile.Room(reasoning));
         Preview(file, attempts, tools);
@@ -62,7 +62,7 @@ internal static class AssistantAnswer
         var notices = new[]
         {
             alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste.",
-            file.Ordered ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
+            file.Ordered || question.Ticket is { Ordered: true } ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
         var (sources, points) = Sourced(cited);
         var answer = new RelaisLocalAnswer(parts.Gestures.Count > 0 ? "written" : "advice", Text(parts), sources)
