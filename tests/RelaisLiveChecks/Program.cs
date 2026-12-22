@@ -110,6 +110,7 @@ await context.RouteAsync("**/*", async r =>
         if(field=="1")titleFilter=val;
     }
     var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:30;
+    if(mode=="search-error"&&filtered)total=0;
     int start=int.Parse(query.GetValueOrDefault("start")??"0");
     if(mode=="wrong-offset"&&start>0)start=0;
     var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();
@@ -127,7 +128,11 @@ await context.RouteAsync("**/*", async r =>
     }
     string DisplayedStatus(int id) => mode != "status-matrix" ? "Clos" : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
     var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
-    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td></tr>"));
+    bool linked = mode == "linked", narrowed = mode == "narrowed-locked" || mode == "narrowed" && query.GetValueOrDefault("nodefault") != "1";
+    if (mode.StartsWith("narrowed", StringComparison.Ordinal)) controls += "<input type=checkbox class=default-filter" + (narrowed ? " checked" : "") + ">";
+    if (linked) h2 += "</th><th data-searchopt-id=40>Tous les tickets liés";
+    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td>"+(linked?"<td><a href='ticket.form.php?id="+(id+500000)+"'>Lié "+id+"</a></td>":"")+"</tr>"));
+    if (mode == "search-error") rows = "<tr><td colspan=2><div class='alert alert-danger'>Une erreur est survenue pendant la recherche.</div></td></tr>";
     if(mode=="date-ajax"&&filtered&&query.Values.Contains("15"))
         controls+="<script>window.jQuery={active:1};let date=document.querySelector('input[value^=\\\"2025-01-01\\\"]');if(date){let label=date.name;date.removeAttribute('name');setTimeout(()=>{date.name=label;window.jQuery.active=0;},180);}</script>";
     var pager=legacy?"<table class=tab_cadre_pager><tr><td class=b>Affichage de "+(start+1)+" à "+(start+ids.Length)+" sur "+total+"</td><td><select name=glpilist_limit><option value="+size+">"+size+"</option></select></td></tr></table>":"";
@@ -191,6 +196,22 @@ mode="ignored";await Reject(()=>Search(new(Text:"Imprimante")),"Ignored filter r
 mode="wrong-id";await Reject(()=>Search(new(TicketId:"42")),"Rows contradicting the native ID rejected");mode="";
 mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change during a search rejected");mode="";
 mode="large";await Reject(()=>Search(new(Text:"Imprimante")),"Unexpected native page above ceiling refused");mode="";
+mode="linked"; var beside=await Search(new(Text:"Imprimante"));
+Require(beside.Rows.Count==25&&beside.Rows[0].Id=="1"&&beside.Rows[^1].Id=="25","A column that names other tickets does not change which ticket a row is");
+mode="narrowed"; var lifted=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+Require(!lifted.Narrowed&&calls.Any(call=>call.Contains("nodefault=1",StringComparison.Ordinal))&&!calls.Last().Contains("nodefault",StringComparison.Ordinal),"The default filter of GLPI 11 is lifted for the search, and for the search only");
+mode="narrowed-locked"; var kept=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+Require(kept.Narrowed&&kept.Rows.Count>0,"A default filter that the account cannot lift is told with the results");
+mode="search-error";await Reject(()=>Search(new(Text:"Imprimante")),"An error that GLPI shows instead of the list is not an empty list");mode="";
+{
+    // Several lists for one question: the list of the person is put back once, after the last one.
+    var before=calls.Count; var seen=new List<int>();
+    await service.SearchRelaisListsAsync(settings,[new(Text:"Imprimante"),new(Text:"Badge"),new(Text:"imprim")],list=>seen.Add(list.Total),default);
+    var asked=calls.Skip(before).Select(Uri.UnescapeDataString).ToList();
+    Require(seen.SequenceEqual([180000,0,180000])&&asked.Count(call=>call.Contains("reset=reset",StringComparison.Ordinal)&&call.Contains("notold",StringComparison.Ordinal)&&!call.Contains("contains",StringComparison.Ordinal))==1&&asked[^1].Contains("notold",StringComparison.Ordinal)&&context.Pages.Count==1,
+        "Three lists for one question, and the search of the person put back once");
+    Console.WriteLine("     pages of GLPI for three lists: "+asked.Count);
+}
 await Reject(()=>Search(new(StatusCode:1,StatusGroup:"active")),"Conflicting status rejected");
 mode="size25"; var pagedQuery=new RelaisLiveQuery(Text:"Imprimante"); var slice=await Search(pagedQuery);
 for(int pageNumber=1; pageNumber<=BrowserService.RelaisMaximumPages; pageNumber++)

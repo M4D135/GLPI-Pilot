@@ -129,6 +129,39 @@ internal static class AssistantDoorChecks
             var requester = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 101 ?", mode = "requester", requestId = "essai-16", history = false });
             Require(!browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)) && !(requester.GetRawText() + string.Join(' ', told)).Contains("encodage", StringComparison.Ordinal), requester.GetRawText() + " ‖ " + string.Join(" ‖ ", told));
         }),
+        ("Assistant: what the lists of GLPI could not say is told with the answer", async () =>
+        {
+            foreach (var slow in new[] { false, true })
+            {
+                var browser = new RelaisResponseBrowser { SupportsDescription = true, Narrowed = !slow };
+                await using var f = new SessionFixture(browser.Service);
+                browser.Tickets.Add("303", ("Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil."));
+                await f.App.SeedRelaisComposedFixtureAsync("202", "Scanner du comptoir en panne", "Changement du câble du scanner.");
+                f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+                if (slow) f.App.SlowListsFixture();
+                var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-22", memory = false, history = false });
+                var notice = answer.GetProperty("notice").GetString()!;
+                Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && notice.Contains("seuls les titres", StringComparison.Ordinal) == slow && notice.Contains("filtre par défaut", StringComparison.Ordinal) != slow
+                    && (!slow || browser.TextSearches.Count > 0 && browser.TextSearches.All(search => search.Field == "1")), (slow ? "GLPI lent" : "Filtre par défaut") + " : " + answer.GetRawText() + " ‖ " + string.Join(" ", browser.TextSearches));
+            }
+        }),
+        ("Assistant: a ticket kept here is still answered from when GLPI cannot show it again, and none of it goes to a requester", async () =>
+        {
+            var browser = new RelaisResponseBrowser { ReadFailure = _ => new TimeoutException("GLPI ne répond pas.") };
+            await using var f = new SessionFixture(browser.Service);
+            browser.Tickets.Add("505", ("Badge du gardien refusé au portillon", "Le voyant reste rouge."));
+            await f.App.SeedRelaisComposedFixtureAsync("505", "Badge du gardien refusé au portillon", "Le voyant reste rouge.", settled: false);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon sud", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+            var answer = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 505 ?", requestId = "essai-23", memory = false, history = false });
+            Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && answer.GetProperty("notice").GetString()!.Contains("Le ticket 505 n’a pas été relu dans GLPI", StringComparison.Ordinal), answer.GetRawText());
+            // The same conversation, seen as a requester: what was said before came from tickets.
+            var told = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (told) told.Add(input); return "CONSEIL : Notez le message affiché."; });
+            var after = await f.Call("assistant.ask", new { question = "Ça ne marche toujours pas", mode = "requester", requestId = "essai-24", history = false, thread = answer.GetProperty("thread") });
+            var everything = after.GetRawText() + string.Join(' ', told);
+            Require(new[] { "encodage", "portillon", "505", "101" }.All(word => !everything.Contains(word, StringComparison.Ordinal)), everything);
+        }),
         ("Assistant: a technician who asks as a requester gets nothing of the tickets", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -313,6 +346,7 @@ namespace GlpiPilot.Runtime
             return (KbzaVisibleAnswer(node), KbzaSources(null, node, false, "", null, "").Select(source => source.Key).ToArray());
         }
         internal void ForgetSeenFixture() => _relaisSeen.Clear();
+        internal void SlowListsFixture() => _slowLists = new(ObjectIdentity.Installation(SessionFixture.SourceA), DateTimeOffset.UtcNow);
         internal async Task<int> ArticlesSeenFixtureAsync(string[] keys, bool requester) => (await KbzaArticlesSeenAsync(
             RelaisKbzaScope.Of(ObjectIdentity.Installation(SessionFixture.SourceA), requester, requester ? "essai" : ""),
             JsonSerializer.SerializeToElement(new[] { new { id = "essai", sources = keys.Select(key => new { key, ticket = "", document = "" }) } }), default)).Count;

@@ -56,6 +56,9 @@ internal sealed class InventedHelpdesk : IAsyncDisposable
         made.Untitled = await made.TicketAsync("Suite à notre appel", "Le terminal de paiement de la caisse reste hors ligne.", normal);
         await made.SolveAsync(made.Untitled, "Remplacement de la carte SIM du terminal.");
 
+        // Tickets that name each other: a list that shows the linked ones holds the address of several tickets in one line.
+        await made.AddAsync("Ticket_Ticket", new { tickets_id_1 = made.Badge, tickets_id_2 = made.Printer, link = 1 });
+
         made.Battery = await made.ArticleAsync("Remplacer la pile d’un badge", "<p>Le badge porte une pile CR2032.</p><ol><li>Ouvrez le badge avec le tournevis T5.</li><li>Remplacez la pile, le + vers vous.</li></ol>", faq: false);
         made.Forgotten = await made.ArticleAsync("Badge oublié : entrer au portillon", "<p>Sonnez au portillon, puis présentez le badge visiteur remis par l’accueil.</p>", faq: true);
         made.Room = await made.ArticleAsync("Réserver une salle", "<p>La réservation se fait dans le calendrier partagé.</p>", faq: false);

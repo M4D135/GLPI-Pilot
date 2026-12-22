@@ -20,6 +20,8 @@ internal sealed class RelaisResponseBrowser
     internal Dictionary<string, string[][]> Pending { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
+    /// <summary>GLPI hides tickets from this account by a filter that it may not lift.</summary>
+    internal bool Narrowed { get; init; }
     /// <summary>GLPI also proves which account reads: what is read can then be kept for the next questions.</summary>
     internal bool Recognized { get; init; }
     internal List<(string Field, string Value)> TextSearches { get; } = [];
@@ -184,7 +186,7 @@ internal sealed class RelaisResponseBrowser
                 var rows = Tickets.Where(item => id is null || item.Key == id)
                     .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, Pending.ContainsKey(item.Key) ? "En cours (attribué)" : "Résolu", TicketUrl(item.Key))
                         { Settled = criteria.Any(criterion => criterion.GetProperty("field").GetString() == "24") ? item.Value.Solution : null }).ToArray();
-                payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows };
+                payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows, Narrowed };
             }
             else if (script.Contains("window.__glpiPilotTicket.inspect", StringComparison.Ordinal))
             {

@@ -9,8 +9,9 @@ using Microsoft.Playwright;
 
 // The assistant in front of a real GLPI, installed for the occasion and filled with invented data. No engine: what is checked here is what it finds,
 // what it shows and what it keeps silent, for a technician and for a requester. Arguments: address, folder of the captures, and « ampleur » in front
-// of a GLPI that holds as many tickets as a large one: how long its lists take is then measured, and nothing else.
-if (args.Length < 2) { Console.Error.WriteLine("Usage : <adresse> <dossier> [ampleur]"); return 2; }
+// of a GLPI that holds as many tickets as a large one: how long its lists take is then measured, and nothing else. « filtre-ferme » and « filtre-leve »
+// are for a GLPI 11 or later whose administrator hides the tickets of the printer by a default filter: this account may not lift it, then may.
+if (args.Length < 2) { Console.Error.WriteLine("Usage : <adresse> <dossier> [ampleur | filtre-ferme | filtre-leve]"); return 2; }
 var (url, folder) = (args[0].TrimEnd('/'), Directory.CreateDirectory(args[1]).FullName);
 var executable = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 var readable = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
@@ -28,7 +29,9 @@ await using var browser = await playwright.Chromium.LaunchAsync(new() { Executab
 
 Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1");
 // One journey that breaks says so, and the other one is still told.
-foreach (var (who, journey) in args.Contains("ampleur") ? new (string, Func<Task>)[] { ("ampleur", VolumeAsync) } : [("technicien", TechnicianAsync), ("demandeur", RequesterAsync)])
+foreach (var (who, journey) in args.Contains("ampleur") ? new (string, Func<Task>)[] { ("ampleur", VolumeAsync) }
+    : args.Contains("filtre-ferme") ? [("filtre fermé", () => FilteredAsync(false))] : args.Contains("filtre-leve") ? [("filtre levé", () => FilteredAsync(true))]
+    : [("technicien", TechnicianAsync), ("demandeur", RequesterAsync)])
     try { await journey(); }
     catch (Exception error) { Check(who + " : le parcours va jusqu’au bout", false, error.ToString()); }
 Console.WriteLine($"{passed} contrôles réussis, {failed} en échec.");
@@ -44,6 +47,10 @@ async Task TechnicianAsync()
     await SearchedAsync(session, "clavier");
 
     await ReadableAsync(pilot, session);
+    // The person had their own list: its filter, its order and its size.
+    await session.Pages[0].GotoAsync(url + "/front/ticket.php?reset=reset&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=all&sort=3&order=ASC&start=0&glpilist_limit=10");
+    var own = await PersonListAsync(session);
+    Check("technicien : la liste de la personne est rangée comme voulu", own == "3 ASC · 10 · all", own);
     var badge = await AskAsync(pilot, "ticket", "Le badge du gardien est refusé au portillon");
     Check("technicien : le remède est trouvé dans un ticket résolu de GLPI", badge.Message.Contains("Réencodage du badge", StringComparison.Ordinal) && badge.Everything.Contains("ticket.form.php?id=" + helpdesk.Badge, StringComparison.Ordinal), badge.Everything);
     Check("technicien : un suivi privé n’est jamais montré", !badge.Everything.Contains(InventedHelpdesk.Private, StringComparison.Ordinal));
@@ -73,8 +80,38 @@ async Task TechnicianAsync()
     var hidden = await AskAsync(pilot, "vu-comme-demandeur-interne", "Comment remplacer la pile d’un badge ?", "requester");
     Check("vu comme un demandeur : ni ticket, ni procédure interne", !(shown.Everything + hidden.Everything).Contains("Réencodage", StringComparison.Ordinal) && !(shown.Everything + hidden.Everything).Contains("tournevis", StringComparison.Ordinal)
         && !(shown.Everything + hidden.Everything).Contains("ticket.form.php", StringComparison.Ordinal), shown.Everything + hidden.Everything);
+    await pilot.KnowledgeLeft;
     Check("technicien : aucune page de travail ne reste ouverte", session.Pages.Count == 1, string.Join(" ", session.Pages.Select(page => page.Url)));
+    await session.Pages[0].GotoAsync(url + "/front/ticket.php");
+    var after = await PersonListAsync(session);
+    Check("technicien : GLPI rend à la personne son filtre, son ordre et sa taille de liste", after == own, own + " puis " + after);
 }
+
+// An administrator of GLPI 11 or later adds this filter to every list: it hides the tickets that speak of the printer.
+async Task FilteredAsync(bool may)
+{
+    await using var session = await SignInAsync("tech", "tech");
+    await using var pilot = new Pilot(session, url);
+    await pilot.CallAsync("profile.select", new { audience = "tech" });
+    async Task<bool> NarrowedAsync() { await session.Pages[0].GotoAsync(url + "/front/ticket.php"); return await session.Pages[0].EvaluateAsync<bool>("()=>!!document.querySelector('input.default-filter:checked')"); }
+    Check("filtre : GLPI le met à la liste de la personne", await NarrowedAsync());
+    var printer = await AskAsync(pilot, may ? "filtre-leve" : "filtre-ferme", "L’étiqueteuse du quai n’imprime plus");
+    var told = printer.Everything.Contains("par un filtre par défaut", StringComparison.Ordinal);
+    Check(may ? "filtre : levé pour la recherche, la solution est trouvée" : "filtre : ce compte ne peut pas le lever, et la réponse le dit",
+        may ? printer.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !told : told && !printer.Message.Contains("rouleau encreur", StringComparison.Ordinal), printer.Everything);
+    Check("filtre : la personne le retrouve dans sa liste", await NarrowedAsync());
+}
+
+// The order, the size and the first criterion of the list that GLPI shows, as each version writes them.
+async Task<string> PersonListAsync(IBrowserContext session) => await session.Pages[0].EvaluateAsync<string>("""
+    ()=>{
+      const heads=[...document.querySelectorAll('form[data-search-itemtype="Ticket"] th[data-sort-order]')].filter(e=>/^(ASC|DESC)$/.test(e.dataset.sortOrder)).sort((a,b)=>a.dataset.sortNum-b.dataset.sortNum);
+      const pager=[...document.querySelectorAll('table.tab_cadre_pager form[action]')].map(e=>new URL(e.getAttribute('action'),document.baseURI)).find(u=>u.searchParams.get('sort'));
+      const order=heads.length?heads.map(e=>e.dataset.searchoptId+' '+e.dataset.sortOrder).join(','):pager?pager.searchParams.get('sort')+' '+pager.searchParams.get('order'):'?';
+      const size=document.querySelector('form[data-search-itemtype="Ticket"]')?.dataset.limit??document.querySelector('select[name=glpilist_limit]')?.value??'?';
+      return [order,size,document.querySelector('[name="criteria[0][value]"]')?.value??'?'].join(' · ');
+    }
+    """);
 
 async Task VolumeAsync()
 {
@@ -82,6 +119,8 @@ async Task VolumeAsync()
     await using var pilot = new Pilot(session, url);
     await pilot.CallAsync("profile.select", new { audience = "tech" });
     RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
+    // A person who collected tickets keeps lists of a thousand lines in their session: a search must not bring back as many.
+    await session.Pages[0].GotoAsync(url + "/front/ticket.php?glpilist_limit=1000", new() { Timeout = 120000 });
     foreach (var (label, query) in new (string, RelaisLiveQuery)[]
     {
         ("titre, un mot courant", solved with { Text = "imprimante" }), ("titre, un mot rare", solved with { Text = "étiqueteuse" }),
@@ -96,6 +135,9 @@ async Task VolumeAsync()
     }
     var printer = await AskAsync(pilot, "ampleur", "L’étiqueteuse du quai n’imprime plus");
     Check("ampleur : la bonne solution est trouvée parmi tous ces tickets", printer.Message.Contains("rouleau encreur", StringComparison.Ordinal), printer.Everything);
+    await session.Pages[0].GotoAsync(url + "/front/ticket.php", new() { Timeout = 120000 });
+    var own = await PersonListAsync(session);
+    Check("ampleur : la taille de liste de la personne lui est rendue", own.Contains(" · 1000 · ", StringComparison.Ordinal), own);
 }
 
 async Task RequesterAsync()
