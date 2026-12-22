@@ -433,7 +433,7 @@ try {
                 @{ Project = 'DashboardChecks'; Log = 'dashboard-checks.log'; Summary = '164/164' },
                 @{ Project = 'DashboardLayoutChecks'; Log = 'dashboard-layout-checks.log'; Summary = '47/47 checks passed.' },
                 @{ Project = 'WorkbookProfileChecks'; Log = 'workbook-profile-checks.log'; Summary = '21/21 workbook profile checks passed.' },
-                @{ Project = 'PreviewQueryChecks'; Log = 'preview-query-checks.log'; Summary = ''; Pattern = '(?m)^48/48 checks passed\.\r?$' },
+                @{ Project = 'PreviewQueryChecks'; Log = 'preview-query-checks.log'; Summary = ''; Pattern = '(?m)^54/54 checks passed\.\r?$' },
                 @{ Project = 'TechnicianWorkloadChecks'; Log = 'technician-workload-checks.log'; Summary = '35/35' },
                 @{ Project = 'CityDetectionChecks'; Log = 'city-detection-checks.log'; Summary = '116/116' },
                 @{ Project = 'TourPlanningChecks'; Log = 'tour-planning-checks.log'; Summary = '87/87' },

@@ -38,6 +38,9 @@
     <Compile Include="../../src/GlpiPilot/Core/ConfigurationReview*.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="../../src/GlpiPilot/Core/OperationJournal.cs" Link="Core/OperationJournal.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PreviewQueryService.cs" Link="Core/PreviewQueryService.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/PreviewSortKeys.cs" Link="Core/PreviewSortKeys.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/SearchText.cs" Link="Core/SearchText.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/TicketNumber.cs" Link="Core/TicketNumber.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PreviewViewPreferences.cs" Link="Core/PreviewViewPreferences.cs" />
     <Compile Include="../../src/GlpiPilot/Core/NamedPreviewStore.cs" Link="Core/NamedPreviewStore.cs" />
     <Compile Include="../../src/GlpiPilot/Core/AlertService.cs" Link="Core/AlertService.cs" />
