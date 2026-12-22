@@ -40,7 +40,7 @@ internal static class RelaisLlamaChecks
             {
                 bool direct = request.Thought == 0;
                 if (direct && (request.Sampling?.Thinks != false || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
-                var output = direct ? (request.Grammar is null ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
+                var output = direct ? (request.Grammar == RelaisPrompts.Talk.Grammar ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
                 return new("ok", Encoding.UTF8.GetBytes(output.Replace('‹', '<')), ThoughtCut: !direct);
             }
             if (mode == "breaks") { piece("Début perdu"u8.ToArray()); Environment.Exit(3); }

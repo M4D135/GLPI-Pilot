@@ -1602,7 +1602,8 @@ internal static class RelaisAnswerChecks
             var again = model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text).ToList();
             Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.UnknownAnywhere)
                 && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
-                && again.Count(text => text.Contains(jamTitle, StringComparison.Ordinal)) == 1 && again.Distinct().Count() == again.Count, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
+                // An answer that is neither yes nor no is no opinion: the search among the descriptions asks for one again.
+                && again.Count(text => text.Contains(jamTitle, StringComparison.Ordinal)) == (said == "peut-être" ? 2 : 1) && (said == "peut-être" || again.Distinct().Count() == again.Count), "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer)
                     + " · semblables " + string.Join(",", answer.Similar.Select(s => s.Ticket.Id)) + "/" + answer.SimilarCount
                     + " · relectures " + string.Join(" || ", again));
         }
