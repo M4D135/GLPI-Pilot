@@ -109,6 +109,7 @@ class ResidentService(unittest.TestCase):
     def test_accents_and_a_deep_folder_are_ordinary(self):
         home = Path(self.temp.name) / "Données d’été" / "Équipe « réseau »"
         home.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, fixture.whole(home))
         service = self.service(home=home)
         self.assertTrue(service.capture("c1", "Le télécopieur de l’accueil n’imprime plus.")["ok"])
         self.assertEqual(service.result("glpi-conversation-search", {"query": "télécopieur"})["matches"][0]["conversation"], "c1")

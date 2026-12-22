@@ -63,6 +63,7 @@ internal static class KbzaRuntimeChecks
         {
             await using var f = new SessionFixture();
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
+            f.App.Way = AnswerWay.Engine; // Without a model, this way keeps the answer of the search; the other one refuses the turn.
             var empty = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
             Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A new journal must not invent a stored conversation.");
             var first = await f.Call("library.relais.ask", new { question = "La recherche ne retourne aucun ticket, que faut-il contrôler ?", installation = "",
@@ -87,6 +88,7 @@ internal static class KbzaRuntimeChecks
             await ForegroundHistoryPriorityAsync();
             await using var f = new SessionFixture();
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
+            f.App.Way = AnswerWay.Engine; // Without a model, this way keeps the answer of the search; the other one refuses the turn.
             await f.Call("library.relais.ask", new { question = "Notre copieur de test conserve le papier dans sa file.", installation = "",
                 useModel = false, memory = true, learn = true, history = true, sheets = false, historyConversationId = "archive-1" });
             var scope = JsonSerializer.SerializeToElement(new { installation = "poste-local", memory = true });

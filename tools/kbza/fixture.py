@@ -42,6 +42,11 @@ def api():
     return _state["api"]
 
 
+def whole(path):
+    """The folder as the application names it on Windows: a form without any length limit."""
+    return Path("\\\\?\\" + os.path.realpath(path)) if sys.platform == "win32" else path
+
+
 @contextmanager
 def replaced(target, name, value):
     original = getattr(target, name)
@@ -58,7 +63,7 @@ class Service:
     def __init__(self, home, pack=None):
         pack = pack or component()
         self.process = subprocess.Popen([sys.executable, "-I", "-B", str(pack / "glpi_bridge.py"), "--upstream",
-            str(pack / "upstream"), "--home", str(home)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            str(pack / "upstream"), "--home", str(whole(home))], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.wire = bridge.Wire(self.process.stdout, self.process.stdin)
         self.number, self.callbacks = 0, []
 

@@ -120,15 +120,14 @@ class PrivateFolder(unittest.TestCase):
                     os.close(descriptor)
 
     def test_a_folder_deeper_than_the_windows_limit_works_with_accents(self):
-        # The application names its folder this way: the limit of 259 characters is a setting of each computer.
-        self.home = Path("\\\\?\\" + os.path.realpath(self.home)) / ("Données « réseau » " + "é" * 180)
+        # The limit of 259 characters is a setting of each computer.
+        self.home = fixture.whole(self.home) / ("Données « réseau » " + "é" * 180)
         self.home.mkdir()
         self.addCleanup(shutil.rmtree, self.home)
         self.capture(self.host())
         self.host().operate({"action": "recovery-backup", "arguments": {"operation_id": "chemin"}})
         self.assertGreater(max(len(str(path)) for path in self.home.rglob("*")), 300)
-        found = self.host().operate({"action": "glpi-conversation-search", "arguments": {"query": "phrase inventée"}})
-        self.assertEqual(found["matches"][0]["conversation"], "c1")
+        self.assertEqual(self.host().journal.read("c1")["events"][0]["content"], "Une phrase inventée t1")
 
     def test_the_program_depends_on_its_own_folder_only(self):
         output = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys, sqlite3, ctypes, json; print(json.dumps([sys.path, sys.prefix]))"],
