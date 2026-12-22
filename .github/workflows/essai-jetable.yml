@@ -1,0 +1,23 @@
+name: Essai jetable · pensée
+on:
+  push:
+    branches: [agent/claude-60-pensee-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { suite: [TicketResolutionChecks, RelaisGenerationChecks, AssistantChecks] }
+    name: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/${{ matrix.suite }} -c Release
