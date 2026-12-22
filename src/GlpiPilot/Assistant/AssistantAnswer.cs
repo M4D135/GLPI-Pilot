@@ -105,6 +105,8 @@ internal static class AssistantAnswer
             tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
         }
         var text = await tools.Write!(instructions, file.Text(question), ct, tools.Written is null && tools.Drawn is null ? null : Show).ConfigureAwait(false);
+        // A model that hands back nothing did not judge that nothing fits: it failed, and the tickets speak for themselves.
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Le modèle n’a rien écrit.");
         // What is kept is judged on the whole text, whatever came piece by piece.
         var read = new AnswerCheck(file, said, question.Access, attempts);
         read.Read(text, over: true);

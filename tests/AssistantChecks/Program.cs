@@ -267,10 +267,10 @@ async Task AnswersAsync()
     {
         var told = await Ask(writer);
         var answer = told.Answer;
-        // The text and what the page draws are two forms of the same parts.
+        // The text and what the page draws are two forms of the same parts. A model that hands back nothing has failed: it did not judge that nothing fits.
         var parts = told.View.Gestures.SelectMany(gesture => gesture.Steps).Concat(told.View.Advice).Concat(told.View.Cautions).Append(told.View.Question).Select(RelaisVectors.Flat);
         Check("la page dessine ce que dit le texte quand " + name, parts.All(part => RelaisVectors.Flat(answer.Message).Contains(part, StringComparison.Ordinal))
-            && told.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Key).Distinct().SequenceEqual(answer.Points.Select(point => point.SourceKey)) && told.View.Work!.Model == (writer is null ? ViewWork.Absent : name.Contains("panne", StringComparison.Ordinal) ? ViewWork.Failed : ViewWork.Wrote), told.View.ToString());
+            && told.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Key).Distinct().SequenceEqual(answer.Points.Select(point => point.SourceKey)) && told.View.Work!.Model == (writer is null ? ViewWork.Absent : name.Contains("panne", StringComparison.Ordinal) || name.Contains("vide", StringComparison.Ordinal) ? ViewWork.Failed : ViewWork.Wrote), told.View.ToString());
         Check("jamais vide quand " + name, answer.Message.Length > 30 && Numbered(answer) && !answer.Message.Contains("xyz", StringComparison.Ordinal), answer.Mode + " · " + answer.Message);
     }
     // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
