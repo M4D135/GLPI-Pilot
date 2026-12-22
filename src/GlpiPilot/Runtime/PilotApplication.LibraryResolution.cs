@@ -55,6 +55,12 @@ public sealed partial class PilotApplication
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
         var reasoning = Text(args, "reasoning", 16, "balanced");
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
+        if (AssistantCore)
+        {
+            var told = await AnswerAssistantAsync(args, fixture ?? TicketLibrary, installation, talk, reasoning, progress, ct).ConfigureAwait(false);
+            if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+            return Told(told, "");
+        }
         var orchestrated = useModel && OperatorView().Active != "user";
         DescribeRelaisHarnessUse(componentModel, useModel);
         if (OpenCodeControlsChat && RelaisModelBarrier() is not null) orchestrated = false;

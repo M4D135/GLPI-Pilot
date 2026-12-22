@@ -9,10 +9,11 @@ using GlpiPilot.Runtime;
 // The assistant examined with real engines over the invented library: the same questions for every version and every model, asked at the
 // door of the Assistant page and marked the same way. The folders « wad » and « models » of a pack stand beside this program, as they
 // stand beside the application.
-//   RelaisExamRun --partie 1/6 --questions 60 --numero 1 --sortie examen-1.json [--modele id] [--reglage fidele] [--raisonnement balanced] [--direct] [--sans-moteur]
+//   RelaisExamRun --partie 1/6 --questions 60 --numero 1 --sortie examen-1.json [--modele id] [--reglage fidele] [--raisonnement balanced] [--direct] [--coeur] [--sans-moteur]
 //     --modele : one of the catalogue, or a candidate of candidats.json ; its weights are fetched and checked when the pack has none.
 //     --reglage fidele : the most likely word every time, and none avoided because it was already written.
 //     --direct : the resident engine answers alone, without OpenCode.
+//     --coeur : the assistant of version 6 answers, with the same engines and without OpenCode.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -28,7 +29,8 @@ var output = Path.GetFullPath(Option("sortie", "examen.json"));
 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 var reasoning = Option("raisonnement", "balanced");
 var engines = !args.Contains("--sans-moteur");
-var direct = args.Contains("--direct");
+var core = args.Contains("--coeur");
+var direct = core || args.Contains("--direct");
 var model = Option("modele", "") is { Length: > 0 } wished ? wished : RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
 var writing = Option("reglage", "publie");
 RelaisModelCatalog.ExamAdd(model);
@@ -45,6 +47,7 @@ await using var app = new PilotApplication(new ExamHost(), (name, data) =>
         lock (labels) labels.Enqueue(string.Create(CultureInfo.InvariantCulture, $"{clock.Elapsed.TotalSeconds:0.0} {label.GetString()}"));
 }, new AppSettings { PortalUrl = "https://assistance.example/glpi/front/ticket.php" });
 app.RelaisDirect = direct;
+app.AssistantCore = core;
 async Task<JsonElement> Call(string operation, object? arguments = null) =>
     JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
 
@@ -73,7 +76,7 @@ if (engines)
 }
 var set = await Call("relais.bench.exam", new { questions = asked, numero = paper });
 int count = set.GetProperty("count").GetInt32();
-Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(direct ? "moteur seul" : "OpenCode")}");
+Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(core ? "nouveau cœur" : direct ? "moteur seul" : "OpenCode")}");
 var results = new List<JsonElement>();
 for (var index = part[0] - 1; index < count; index += part[1])
 {
@@ -93,7 +96,7 @@ for (var index = part[0] - 1; index < count; index += part[1])
     Console.WriteLine("    réponse  : " + ExamSummary.Line(journal.GetProperty("reponseComplete").GetString()));
     if (journal.GetProperty("erreurComplete").GetString() is { Length: > 0 } failed) Console.WriteLine("    erreur   : " + ExamSummary.Line(failed));
     // Written after each question: a job stopped by its limit still hands over what it measured.
-    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, reglage = writing, raisonnement = reasoning, direct, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
+    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, reglage = writing, raisonnement = reasoning, direct, coeur = core, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
 }
 Say(results.Count + " questions posées");
 

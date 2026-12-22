@@ -9,6 +9,9 @@ internal sealed record RelaisWriting(string Instructions, string? Grammar, int T
     // The same text whatever line endings the source was checked out with.
     public string Instructions { get; } = Instructions.ReplaceLineEndings("\n");
     public string? Grammar { get; } = Grammar?.ReplaceLineEndings("\n");
+    /// <summary>These instructions already hold everything: the common policy is not added to them, and the answer copies its cases, so
+    /// the most likely word is written each time unless the person chose a temperature.</summary>
+    internal bool Whole { get; init; }
 }
 
 /// <summary>Every threshold of the assistant, measured together on the invented library of the checks. How close two texts are is only

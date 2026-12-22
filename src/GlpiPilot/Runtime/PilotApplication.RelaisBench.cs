@@ -247,7 +247,9 @@ public sealed partial class PilotApplication
             RelaisBenchObservation seen;
             // The veil flows with this question only: nothing else on the workstation loses sight of a ticket.
             var veil = examined?.Hide();
-            try { seen = await RelaisBenchAskAsync(run, question, ct); }
+            // What was searched, read and checked for this answer: for the private journal only.
+            var path = examined is null ? null : new RelaisJournal();
+            try { using var noted = path is null ? null : RelaisJournal.Use(path); seen = await RelaisBenchAskAsync(run, question, ct); }
             finally { veil?.Dispose(); }
             // A question refused at the door opened no turn: its figures are all zero.
             using var none = measured is null && watch?.Turn is null ? new RelaisTurnFacts(run.Reasoning) : null;
@@ -261,6 +263,7 @@ public sealed partial class PilotApplication
             if (exercise is not null) run.Contexts[question.Id] = seen.ErrorType.Length == 0 && seen.Skipped.Length == 0 ? run.Thread : null;
             var journal = RelaisBench.PrivateRow(question, seen, criteria);
             if (exercise is not null) journal["critereRelecture"] = exercise.Criterion;
+            if (path is not null) journal["chemin"] = path.Steps();
             if (examined is not null)
                 journal["examen"] = new { ticket = examined.Ticket.Id, titre = examined.Ticket.Title, solutionAttendue = examined.Solution, precedents = examined.Precedents, copies = examined.Copies, bilan = mark };
             await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(journal, RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);

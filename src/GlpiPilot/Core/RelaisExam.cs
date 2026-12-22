@@ -119,15 +119,20 @@ internal static class RelaisExam
     /// <summary>What the requester wrote, without its courtesy, its signature, its links and its numbers. Empty when nothing names a problem.</summary>
     internal static string Ask(string title, string problem)
     {
-        var text = Greeting.Replace(problem.Replace('\u00a0', ' '), "", 1);
-        if (Closing.Match(text) is { Success: true } end) text = text[..(end.Index + (end.Value[0] is '.' or '!' or '?' ? 1 : 0))];
-        text = Clean(text);
+        var text = Clean(Told(problem));
         if (Words(text).Length < LeastWords)
         {
             var named = RelaisBench.HistoryTitle(title);
             text = text.Length == 0 ? named : named + ". " + text;
         }
         return Words(text).Length < 2 ? "" : Cut(text);
+    }
+
+    /// <summary>What the requester wrote, without its greeting and without what follows its closing words.</summary>
+    internal static string Told(string problem)
+    {
+        var text = Greeting.Replace(problem.Replace('\u00a0', ' '), "", 1);
+        return Closing.Match(text) is { Success: true } end ? text[..(end.Index + (end.Value[0] is '.' or '!' or '?' ? 1 : 0))] : text;
     }
 
     private static string Clean(string text)

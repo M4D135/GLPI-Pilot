@@ -1,0 +1,199 @@
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Assistant;
+
+internal enum LineKind { Remedy, Advice, Question }
+
+/// <summary>One line that may be shown, and the letters of the pieces that prove it.</summary>
+internal sealed record CheckedLine(LineKind Kind, string Text, IReadOnlyList<char> Letters);
+
+/// <summary>Reads what the model wrote, line by line as it comes, and keeps what its pieces prove. A line that does not hold loses the
+/// sentence at fault, or goes away: it is never moved elsewhere as a general advice, and it never takes the rest of the answer with it.</summary>
+internal sealed class AnswerCheck(CaseFile file, string message, bool requester)
+{
+    private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
+    private static readonly Regex Marker = new(@"^\s*(?:[-•*–—]|\d{1,2}\s?[.)])\s+", Options);
+    private static readonly Regex Letters = new(@"\s*[\[(]\s*([A-Z](?:\s*(?:,|et|/|;)\s*[A-Z])*)\s*[\])]", Options);
+    private static readonly Regex Named = new(@"\b([Cc])as ([A-Z])\b", Options);
+    private static readonly Regex Label = new(@"^(?:UTILES|R[ée]ponse|MESSAGE|EXEMPLE|CAS R[ÉE]SOLUS)\b\s*:?", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Sentence = new(@"(?<=[.!?;])\s+(?=[\p{Lu}«\d])", Options);
+    private static readonly Regex Imperative = new(@"(?<![\p{L}])(ne\s+|n['’])?(?:vous\s+)?(\p{L}{3,}ez)(?![\p{L}])", Options | RegexOptions.IgnoreCase);
+    // What only a ticket could tell: an advice that says it passes for one.
+    private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée])\b", Options | RegexOptions.IgnoreCase);
+    // What stays with a technician, whoever wrote it.
+    private static readonly Regex Reserved = new(@"\b(?:regedit|registre|powershell|cmd|invite de commandes?|gpupdate|net user|bios|uefi|strat[ée]gies? de groupe|antivirus|pare-feu|mot de passe administrateur|session administrateur|d[ée]sinstall\w*|formate\w*)\b",
+        Options | RegexOptions.IgnoreCase);
+
+    // Verbs of any support, that no case needs to say.
+    private static readonly HashSet<string> Neutral = new((
+        "vérifier contrôler tester essayer effectuer procéder assurer demander aller rendre utiliser suivre appliquer faire permettre fonctionner marcher résoudre régler corriger confirmer regarder"
+        + " problème cas ticket solution besoin nécessaire possible correctement utilisateur personne poste ordinateur machine concerné situation panne erreur suite étape action nouveau").Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
+    // To do one where the case did the other undoes it.
+    private static readonly (string One, string Other)[] Contraries = new[]
+    {
+        ("activer", "désactiver"), ("installer", "désinstaller"), ("ajouter", "supprimer"), ("ajouter", "retirer"), ("cocher", "décocher"), ("verrouiller", "déverrouiller"),
+        ("bloquer", "débloquer"), ("autoriser", "interdire"), ("autoriser", "bloquer"), ("augmenter", "réduire"), ("augmenter", "diminuer"), ("chiffrer", "déchiffrer"),
+        ("connecter", "déconnecter"), ("brancher", "débrancher"), ("inclure", "exclure"), ("afficher", "masquer"), ("monter", "démonter")
+    }.Select(pair => (WordRoots.Of(pair.Item1), WordRoots.Of(pair.Item2))).ToArray();
+
+    /// <summary>The part of the words a line adds to the message that its case must say.</summary>
+    private const double Enough = .5;
+    private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
+
+    private readonly Evidence _message = new(message);
+    private readonly List<char> _useful = [];
+    private readonly List<CheckedLine> _lines = [];
+    private readonly List<(string Text, string Reason)> _refused = [];
+    private int _read;
+    private bool _chosen;
+
+    /// <summary>The letters that the model kept, the closest first.</summary>
+    internal IReadOnlyList<char> Useful => _useful;
+    internal IReadOnlyList<CheckedLine> Lines => _lines;
+    internal IReadOnlyList<(string Text, string Reason)> Refused => _refused;
+
+    /// <summary>Reads the lines completed since the last call, and the last one too once the text is over. True when a line was kept.</summary>
+    internal bool Read(string text, bool over = false)
+    {
+        var before = _lines.Count;
+        while (_read < text.Length)
+        {
+            var end = text.IndexOf('\n', _read);
+            if (end < 0 && !over) break;
+            var line = text[_read..(end < 0 ? text.Length : end)];
+            _read = end < 0 ? text.Length : end + 1;
+            // Stopped by its limit, a long text ends in the middle of a sentence: half a remedy is worse than none.
+            if (end < 0 && text.Length > Suspect && !Regex.IsMatch(line, @"[.!?\])»]\s*$", RegexOptions.CultureInvariant)) line = Whole(line);
+            Take(line);
+        }
+        return _lines.Count > before;
+    }
+
+    private static string Whole(string line)
+    {
+        var end = line.LastIndexOfAny(['.', '!', '?', ']']);
+        return end < 0 ? "" : line[..(end + 1)];
+    }
+
+    private void Take(string line)
+    {
+        line = Marker.Replace(line.Replace("**", "", StringComparison.Ordinal), "").Trim();
+        if (line.Length == 0) return;
+        var choice = AssistantPrompts.Useful.TrimEnd();
+        if (!_chosen && line.StartsWith(choice, StringComparison.OrdinalIgnoreCase))
+        {
+            _chosen = true;
+            foreach (Match letter in Regex.Matches(line[choice.Length..], @"\b[A-Z]\b", RegexOptions.CultureInvariant))
+                if (file[letter.Value[0]] is not null && !_useful.Contains(letter.Value[0])) _useful.Add(letter.Value[0]);
+            return;
+        }
+        if (Label.Match(line) is { Success: true } label) line = line[label.Length..].Trim();
+        if (line.Length < 3) return;
+        var advice = Prefixed(ref line, "CONSEIL");
+        if (Prefixed(ref line, "QUESTION")) { Ask(line); return; }
+
+        var cited = Letters.Matches(line).SelectMany(match => match.Groups[1].Value.Where(char.IsAsciiLetterUpper))
+            .Concat(Named.Matches(line).Select(match => match.Groups[2].Value[0])).Distinct().Where(letter => file[letter] is not null).ToList();
+        line = Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal).Trim();
+        // Where the model kept no case, what it writes without a letter is its own knowledge.
+        if (cited.Count == 0 && (advice || _chosen && _useful.Count == 0)) Advise(line);
+        else Remedy(line, cited);
+    }
+
+    private static bool Prefixed(ref string line, string word)
+    {
+        if (!line.StartsWith(word, StringComparison.OrdinalIgnoreCase)) return false;
+        var colon = line.IndexOf(':');
+        if (colon < 0 || colon > word.Length + 3) return false;
+        line = line[(colon + 1)..].Trim();
+        return true;
+    }
+
+    private void Remedy(string line, List<char> cited)
+    {
+        if (_lines.Count(kept => kept.Kind == LineKind.Remedy) >= MostRemedies) return;
+        var (text, letters, fault) = Proven(line, cited);
+        if (text.Length == 0)
+        {
+            // Part of it may hold: the sentences that do are kept, as long as one of them says something of the remedy.
+            var sentences = Sentence.Split(line);
+            var kept = sentences.Length < 2 ? [] : sentences.Select(sentence => Proven(sentence, cited)).Where(part => part.Text.Length > 0).ToList();
+            if (kept.Count == 0) { _refused.Add((line, fault)); return; }
+            _refused.Add((string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault));
+            (text, letters) = (string.Join(' ', kept.Select(part => part.Text)), kept.SelectMany(part => part.Letters).Distinct().ToList());
+        }
+        var roots = WordRoots.In(text);
+        if (_lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
+        _lines.Add(new(LineKind.Remedy, text, letters));
+    }
+
+    private static bool Alike(HashSet<string> one, HashSet<string> other)
+    {
+        var shared = one.Count(other.Contains);
+        return shared >= .9 * Math.Max(one.Count, other.Count);
+    }
+
+    /// <summary>The text with the letters that prove it: those it cites, or the only other piece that says all of it. Empty when none does.</summary>
+    private (string Text, IReadOnlyList<char> Letters, string Fault) Proven(string text, List<char> cited)
+    {
+        var pieces = cited.Select(letter => file[letter]!).ToList();
+        var fault = Fault(text, pieces);
+        if (fault.Length == 0)
+        {
+            // A letter added for good measure proves nothing of the line.
+            var roots = WordRoots.In(text);
+            var telling = pieces.Where(piece => pieces.Count == 1 || roots.Any(root => !_message.Roots.Contains(root) && !Neutral.Contains(root) && piece.Settled.Roots.Contains(root))).ToList();
+            return (text, (telling.Count > 0 ? telling : pieces).Select(piece => piece.Letter).ToList(), "");
+        }
+        foreach (var piece in file.Pieces.OrderBy(piece => _useful.IndexOf(piece.Letter) is >= 0 and var place ? place : 99))
+            if (!cited.Contains(piece.Letter) && Orders(text).All(piece.Settled.Roots.Contains) && Fault(text, [piece]).Length == 0) return (text, [piece.Letter], "");
+        return ("", [], fault);
+    }
+
+    /// <summary>What a text asks to do. A case that the model did not cite proves it only by saying the same action.</summary>
+    private static IEnumerable<string> Orders(string text) => Imperative.Matches(text).Where(order => !order.Groups[1].Success).Select(order => WordRoots.Of(order.Groups[2].Value)).Where(verb => !Neutral.Contains(verb));
+
+    /// <summary>Why these pieces do not prove this text; empty when they do.</summary>
+    private string Fault(string text, IReadOnlyList<CasePiece> pieces)
+    {
+        if (pieces.Count == 0) return "aucun cas cité";
+        foreach (var term in ExactTerms.In(text))
+            if (!_message.Holds(term) && !pieces.Any(piece => piece.Whole.Holds(term))) return "absent du cas : " + term;
+        foreach (var name in ExactTerms.Names(text))
+            if (!Says(_message, name) && !pieces.Any(piece => Says(piece.Whole, name))) return "nom absent du cas : " + name;
+        if (requester && Reserved.IsMatch(text)) return "réservé au technicien";
+        var said = WordRoots.In(text);
+        foreach (var (one, other) in Contraries)
+            foreach (var (written, settled) in new[] { (one, other), (other, one) })
+                if (said.Contains(written) && !said.Contains(settled) && !pieces.Any(piece => piece.Settled.Roots.Contains(written)) && pieces.Any(piece => piece.Settled.Roots.Contains(settled)))
+                    return "contraire du cas : " + written;
+        foreach (var verb in Orders(text))
+            if (pieces.Any(piece => piece.Settled.Denied.Contains(verb)) && !pieces.Any(piece => piece.Settled.Roots.Contains(verb) && !piece.Settled.Denied.Contains(verb)))
+                return "sans effet dans le cas : " + verb;
+        said.ExceptWith(Neutral);
+        if (!said.Any(root => pieces.Any(piece => piece.Settled.Roots.Contains(root)))) return "ne dit rien du remède";
+        var added = said.Where(root => !_message.Roots.Contains(root)).ToList();
+        var known = added.Count(root => pieces.Any(piece => piece.Whole.Roots.Contains(root)));
+        return known < Enough * added.Count ? $"{known} mots sur {added.Count} dans le cas" : "";
+    }
+
+    private static bool Says(Evidence evidence, string name) => evidence.Holds(name) || evidence.Roots.Contains(WordRoots.Of(name));
+
+    private void Advise(string line)
+    {
+        if (_lines.Count(kept => kept.Kind == LineKind.Advice) >= MostAdvice || line.Length > LongestAdvice) return;
+        var fault = ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term)) is { } term ? "sans preuve : " + term
+            : Reported.IsMatch(line) ? "se donne pour un cas" : requester && Reserved.IsMatch(line) ? "réservé au technicien" : "";
+        if (fault.Length > 0) _refused.Add((line, fault)); else _lines.Add(new(LineKind.Advice, line, []));
+    }
+
+    private void Ask(string line)
+    {
+        var end = line.IndexOf('?');
+        if (end >= 0) line = line[..(end + 1)];
+        if (line.Length is < 6 or > LongestQuestion || _lines.Any(kept => kept.Kind == LineKind.Question)) return;
+        var everything = file.Everything;
+        if (ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
+        _lines.Add(new(LineKind.Question, Letters.Replace(line, "").Trim(), []));
+    }
+}

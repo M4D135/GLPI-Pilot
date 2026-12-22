@@ -37,6 +37,10 @@ on:
         description: Le moteur du poste répond seul, sans OpenCode
         type: boolean
         default: false
+      coeur:
+        description: L’assistant de la version 6 répond, avec les mêmes moteurs et sans OpenCode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +56,7 @@ env:
   EXAMEN_REGLAGE: ${{ inputs.reglage || 'publie' }}
   EXAMEN_PARTIES: ${{ inputs.parties || '6' }}
   EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
+  EXAMEN_COEUR: ${{ inputs.coeur && '1' || '' }}
 
 jobs:
   sans-moteur:
@@ -68,6 +73,8 @@ jobs:
       - run: |
           dotnet run --project tests/RelaisExamRun -c Release -- --sans-moteur --questions 60 --sortie resultats/sans-moteur.json
           dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan resultats
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions 60 --sortie coeur/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan coeur --temoin resultats
 
   parties:
     name: Partie ${{ matrix.partie }}
@@ -116,6 +123,7 @@ jobs:
             '--raisonnement', $env:EXAMEN_RAISONNEMENT, '--reglage', $env:EXAMEN_REGLAGE, '--sortie', 'resultats/examen-${{ matrix.partie }}.json')
           if ($env:EXAMEN_MODELE) { $choices += '--modele', $env:EXAMEN_MODELE }
           if ($env:EXAMEN_DIRECT) { $choices += '--direct' }
+          if ($env:EXAMEN_COEUR) { $choices += '--coeur' }
           & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') @choices
           if ($LASTEXITCODE) { throw "L’examen s’est arrêté (code $LASTEXITCODE)." }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

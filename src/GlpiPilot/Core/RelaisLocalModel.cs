@@ -404,8 +404,8 @@ internal sealed class RelaisLocalModel
 
     private async Task<(string Text, double? Preference)> WriteOnceAsync(RelaisWriting writing, string text, string effort, CancellationToken ct, Action<string>? written)
     {
-        using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model, effort) : null;
-        writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
+        using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model, effort) : writing.Whole ? RelaisGenerationSettings.Copying(_model) : null;
+        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null)
@@ -480,7 +480,7 @@ internal sealed class RelaisLocalModel
     {
         if (!Installed || _device is not null) return;
         BackgroundInference.Value = true;
-        writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
+        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try { if (!HandedOver) await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
         finally { Release(); }

@@ -57,6 +57,15 @@ internal static class RelaisGenerationSettings
     internal static IDisposable Deciding(RelaisModelFile model, string effort = "off") => (Current.Value ?? (effort == "off" ? null : new(Create("off"), "fast", null))) is { } turn
         ? Open(turn with { Override = Resolve(model, Create(effort), turn.Reasoning) with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
         : new Restore(() => { });
+    /// <summary>An answer drawn from cases copies names, menus and commands. It is written greedily and at once, unless the person chose a
+    /// temperature or a way of thinking for this conversation.</summary>
+    internal static IDisposable Copying(RelaisModelFile model)
+    {
+        var turn = Current.Value ?? new(Create("off"), "balanced", null);
+        var choice = turn.Choice.Thinking == "auto" ? turn.Choice with { Thinking = "off" } : turn.Choice;
+        var profile = Resolve(model, choice, turn.Reasoning);
+        return Open(turn with { Override = choice.Temperature is null && !profile.Thinks ? profile with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } : profile });
+    }
     /// <summary>Below this gap between its « oui » and its « non », Qwen4 hesitates about a ticket.</summary>
     internal const double Doubt = 2;
     internal const int Reflections = 2;

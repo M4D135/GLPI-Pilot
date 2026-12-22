@@ -1,0 +1,208 @@
+using System.Text.RegularExpressions;
+using GlpiPilot.Assistant;
+using GlpiPilot.Core;
+
+// The assistant of version 6 without any engine: what it searches, what it hands to the model, what it accepts of what the model writes, and
+// what it shows when the model writes nothing, badly, or is not there.
+//   AssistantChecks            all the checks
+var passed = 0;
+var failed = new List<string>();
+void Check(string name, bool holds, string seen = "")
+{
+    if (holds) passed++;
+    else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
+}
+
+Words(); Terms(); Sentences();
+var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
+try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); }
+finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
+Console.WriteLine($"{passed} contrôles réussis, {failed.Count} en échec.");
+if (failed.Count > 0) Environment.ExitCode = 1;
+
+// ── The words ──────────────────────────────────────────────────────────────
+
+void Words()
+{
+    const string pairs = "réinstallation réinstallez;redémarrage redémarrez;suppression supprimez;mise mettez;désactivation désactivez;activation activez;correction corrigez;ajout ajoutez;remplacement remplacez;purge purgez;"
+        + "reconnexion reconnectez;vérification vérifiez;modification modifiez;création créez;déverrouillage déverrouillez;déblocage débloquez;configuration configurez;renouvellement renouvelez;réinitialisation réinitialisez;"
+        + "restauration restaurez;ouverture ouvrez;fermeture fermez;connexion connectez;autorisation autorisez;changement changez;attribution attribuez;synchronisation synchronisez;nettoyage nettoyez;redirection redirigez;"
+        + "réparation réparez;déploiement déployez;relance relancez;désinstallation désinstallez;enregistrement enregistrez;import importez;export exportez;étalonnage étalonnez;augmentation augmentez;réduction réduisez;"
+        + "remise remettez;décochage décochez;validation validez;arrêt arrêtez;partage partagez;retrait retirez;reprise reprenez;remis remettez;repris reprenez;permis permettez;envoi envoyez;appui appuyez;choix choisissez;extension étendez;extinction éteignez;insertion insérez;coupure coupez;vidage videz;pilotes pilote;licence licences;réseaux réseau";
+    var apart = pairs.Split(';').Select(pair => pair.Split(' ')).Where(pair => WordRoots.Of(pair[0]) != WordRoots.Of(pair[1])).Select(pair => $"{pair[0]}={WordRoots.Of(pair[0])} {pair[1]}={WordRoots.Of(pair[1])}").ToList();
+    Check("le nom d'une action et son impératif ont la même racine", apart.Count == 0, string.Join(" ; ", apart));
+    foreach (var (one, other) in new[] { ("activer", "désactiver"), ("installer", "désinstaller"), ("compte", "compteur"), ("port", "portail"), ("serveur", "service"), ("disque", "discussion"), ("connecteur", "connecter") })
+        Check($"« {one} » et « {other} » restent distincts", WordRoots.Of(one) != WordRoots.Of(other), WordRoots.Of(one));
+}
+
+void Terms()
+{
+    string In(string text) => string.Join('|', ExactTerms.In(text));
+    foreach (var (text, term) in new[]
+    {
+        ("Installez la KB5034441 puis redémarrez.", "KB5034441"), ("Le code 0x80070005 revient.", "0x80070005"), ("Lancez ipconfig /flushdns dans la console.", "/flushdns"), (@"Ouvrez \\srv-fichiers\commun puis testez.", @"\\srv-fichiers\commun"),
+        ("Videz %LOCALAPPDATA%\\Temp.", "%LOCALAPPDATA%\\Temp"), ("Passez à la version 8.6 du pilote.", "8.6"), ("Lancez services.msc.", "services.msc"), ("Choisissez « Réparer en ligne ».", "Réparer en ligne"), ("Allez dans Fichier > Options.", "Options")
+    }) Check("terme exact relevé : " + term, ExactTerms.In(text).Contains(term), In(text));
+    Check("un trait d'union de phrase n'est pas une commande", ExactTerms.In("Débranchez-le, puis rebranchez-le vous-même.").Count == 0, In("Débranchez-le, puis rebranchez-le vous-même."));
+    Check("les noms propres sont relevés, pas le premier mot", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")) == "Outlook|VPN", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")));
+}
+
+// ── What the model wrote ───────────────────────────────────────────────────
+
+static CaseFile Cases(params (string Title, string Problem, string Remedy)[] cases) => CaseFile.Of(new(cases.Select((item, index) => new KnownRemedy(Solved((index + 1).ToString(), item.Title, item.Problem, item.Remedy), [])).ToList(), [], [], cases.Length), 6000, false);
+static SolvedCase Solved(string id, string title, string problem, string remedy) => new(new() { Key = "essai:" + id, Seed = new() { Ticket = new(id, "https://assistance.example/" + id), Title = title } }, problem, remedy, RemedyProof.Solution, "Solution", new HashSet<string>());
+
+void Sentences()
+{
+    var file = Cases(("Étiquettes blanches au quai", "Depuis le changement de rouleau, tout sort blanc.", "Rouleau remis face thermique vers le haut, puis capteur nettoyé."),
+        ("Étiquettes vides au quai", "Plus rien ne s'imprime depuis le nouveau poste.", "Installation du pilote ZDesigner 8.6 sur le poste. Désactivation de la file « Attente quai » dans Imprimantes > Propriétés."),
+        ("Balance muette", "La balance ne répond plus.", "Réinstallation du pilote sans effet. Remplacement du câble série."));
+    const string message = "Les étiquettes de la balance sortent blanches, j'ai déjà redémarré.";
+    AnswerCheck Read(string text, bool requester = false) { var check = new AnswerCheck(file, message, requester); check.Read(text, over: true); return check; }
+    string Seen(AnswerCheck check) => string.Join(" / ", check.Lines.Select(line => line.Kind + ":" + line.Text + ":" + string.Concat(line.Letters))) + " ‖ " + string.Join(" / ", check.Refused.Select(item => item.Reason + ":" + item.Text));
+
+    var good = Read("UTILES : A, B\nSi le rouleau vient d'être changé, remettez-le face thermique vers le haut. [A]\nSi le poste est neuf, installez le pilote ZDesigner 8.6. [B]\nQUESTION : Qu'est-ce qui a changé, le rouleau ou le poste ?");
+    Check("deux remèdes prouvés et une question sont gardés", good.Lines.Count == 3 && good.Useful.SequenceEqual("AB") && good.Refused.Count == 0 && good.Lines[0].Letters.SequenceEqual("A") && good.Lines[2].Kind == LineKind.Question, Seen(good));
+    var moved = Read("UTILES : A\nInstallez le pilote ZDesigner 8.6 sur le poste. [A]");
+    Check("une mauvaise lettre est remplacée par celle du cas qui le dit", moved.Lines is [{ Letters: ['B'] }], Seen(moved));
+    var unnamed = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut.");
+    Check("une ligne sans lettre reçoit celle du cas qui la prouve", unnamed.Lines is [{ Letters: ['A'] }], Seen(unnamed));
+    foreach (var (name, line) in new[]
+    {
+        ("une version inventée", "Installez le pilote ZDesigner 9.1 sur le poste. [B]"), ("un menu inventé", "Désactivez la file dans Imprimantes > Avancé. [B]"), ("un code inventé", "Remettez le rouleau face thermique vers le haut, puis validez le code E204. [A]"),
+        ("un produit absent du cas", "Remettez le rouleau de la Zebra face thermique vers le haut. [A]"), ("le contraire du cas", "Activez la file du quai sur le poste. [B]"), ("un geste noté sans effet", "Réinstallez le pilote de la balance. [C]"),
+        ("un geste qu'aucun cas ne dit", "Contactez le fournisseur pour échanger la carte mère. [A]")
+    }) { var check = Read("UTILES : A\n" + line); Check("refusé : " + name, check.Lines.Count == 0 && check.Refused.Count == 1, Seen(check)); }
+    var half = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut. Mettez ensuite à jour le micrologiciel en version 4.2. [A]");
+    Check("seule la phrase sans preuve est retirée", half.Lines is [{ Text: "Remettez le rouleau face thermique vers le haut." }] && half.Refused.Count == 1, Seen(half));
+    var advice = Read("UTILES : aucun\nCONSEIL : Imprimez une page de test : si elle sort blanche, la tête est en cause.\nCONSEIL : Lancez sfc /scannow en administrateur.\nCONSEIL : Chez vous, la dernière fois, c'était le câble.");
+    Check("un conseil simple est gardé, une commande ou un faux souvenir non", advice.Lines is [{ Kind: LineKind.Advice }] && advice.Refused.Count == 2, Seen(advice));
+    var stranger = Read("UTILES : Z\nRemettez le rouleau face thermique vers le haut. [Z]");
+    Check("une lettre inconnue ne passe jamais", stranger.Useful.Count == 0 && stranger.Lines.All(line => !line.Letters.Contains('Z')), Seen(stranger));
+    var reserved = Read("UTILES : aucun\nCONSEIL : Désinstallez l'antivirus.\nCONSEIL : Vérifiez que le câble est bien branché.", requester: true);
+    Check("un demandeur ne reçoit jamais un geste réservé au technicien", reserved.Lines is [{ Text: "Vérifiez que le câble est bien branché." }], Seen(reserved));
+    Check("un texte vide ou sans forme ne casse rien", Read("").Lines.Count == 0 && Read("\n\n```\n[A]\n**").Lines.Count == 0 && Read("UTILES :").Useful.Count == 0);
+
+    // Read as it comes, one character at a time, the text gives the same lines.
+    const string whole = "UTILES : A, B\n1. Remettez le rouleau face thermique vers le haut. [A]\n2. Installez le pilote ZDesigner 8.6. [B]\nQUESTION : Le poste est-il neuf ?\n";
+    var coming = new AnswerCheck(file, message, false); var shown = 0;
+    for (var length = 1; length <= whole.Length; length++) if (coming.Read(whole[..length])) shown++;
+    Check("lue au fil de l'eau, la réponse donne les mêmes lignes", shown == 3 && Seen(coming) == Seen(Read(whole)), shown + " · " + Seen(coming));
+}
+
+// ── The search ─────────────────────────────────────────────────────────────
+
+async Task SearchAsync()
+{
+    var library = RelaisQualityChecks.Shipped();
+    var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "recherche"), library);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    foreach (var kind in new[] { "proche", "paraphrase", "parle", "precise" })
+    {
+        var places = new List<int>();
+        foreach (var question in library.Questions.Where(item => item.Genre == kind && item.Attendus.Length > 0))
+        {
+            var found = await LibraryInquiry.SearchAsync(store, new(installation, question.Texte), new(), CancellationToken.None);
+            places.Add(found.Remedies.ToList().FindIndex(remedy => remedy.Also.Prepend(remedy.Case).Any(item => question.Attendus.Contains(item.Id))));
+        }
+        int Within(int count) => places.Count(place => place >= 0 && place < count);
+        Console.WriteLine($"recherche par les mots seuls · {kind} : {places.Count} questions, bon remède 1er {Within(1)}, dans les 3 {Within(3)}, dans les 5 {Within(5)}, retrouvé {places.Count(place => place >= 0)}");
+        // The words alone find most of the close wordings. Meaning, which the engines bring, is measured by the examination.
+        if (kind == "proche") Check("les mots seuls placent le bon remède parmi les cinq premiers, sept fois sur dix", Within(5) >= .7 * places.Count, Within(5) + "/" + places.Count);
+    }
+    Console.WriteLine($"recherches : {clock.ElapsedMilliseconds} ms");
+    var one = library.Questions.First(item => item.Genre == "proche" && item.Attendus.Length > 0);
+    var first = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte), new(), CancellationToken.None);
+    var again = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte) { Tried = [first.Remedies[0].Case.Key] }, new(), CancellationToken.None);
+    Check("un ticket déjà essayé ne revient pas", again.Remedies.All(remedy => remedy.Also.Prepend(remedy.Case).All(item => item.Key != first.Remedies[0].Case.Key)));
+    var turned = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte), new() { Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => (float)index).ToArray()) }, CancellationToken.None);
+    Check("le reclasseur corrige l'ordre sans l'imposer seul", turned.Remedies.All(remedy => remedy.Score is not null || first.Remedies.Count > LibraryInquiry.Ranked) && turned.Remedies.Count == first.Remedies.Count);
+    var broken = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte), new() { Rank = (_, _, _) => throw new TimeoutException() }, CancellationToken.None);
+    Check("un reclasseur en panne laisse l'ordre de la recherche", broken.Remedies.Select(remedy => remedy.Case.Key).SequenceEqual(first.Remedies.Select(remedy => remedy.Case.Key)));
+    var nothing = await LibraryInquiry.SearchAsync(store, new(installation, "zzz qqq xyzzy"), new(), CancellationToken.None);
+    Check("une question sans aucun mot connu ne trouve rien, sans erreur", nothing.Remedies.Count == 0);
+}
+
+// ── The answer ─────────────────────────────────────────────────────────────
+
+async Task AnswersAsync()
+{
+    var library = RelaisQualityChecks.Shipped();
+    var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "reponses"), library);
+    var asked = library.Questions.First(item => item.Genre == "proche" && item.Attendus.Length > 0).Texte;
+    string seenPrompt = "", seenText = "";
+    async Task<AssistantReply> Ask(Func<string, string>? writer, string? message = null, Action<string>? written = null, Action<string>? early = null, bool requester = false)
+    {
+        return await AssistantAnswer.AskAsync(store, new(installation, message ?? asked) { PublishedOnly = requester }, new()
+        {
+            Early = early, Written = written, Sheets = RelaisSheets.All, Write = writer is null ? null : (writing, text, token, show) =>
+            {
+                token.ThrowIfCancellationRequested(); (seenPrompt, seenText) = (writing.Instructions, text);
+                var said = writer(text); show?.Invoke(said + "\n"); return Task.FromResult(said);
+            }
+        }, "balanced", CancellationToken.None);
+    }
+    static bool Numbered(RelaisLocalAnswer answer) => Regex.Matches(answer.Message, @"\[(\d+)\]").Select(match => int.Parse(match.Groups[1].Value)).Distinct().Order().SequenceEqual(Enumerable.Range(1, answer.Points.Count));
+
+    string preview = "", live = "";
+    // A model that repeats the first case, as an honest writer would.
+    static string First(string text) => "UTILES : A\n" + Regex.Match(text, @"\[A\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Groups[1].Value + " [A]";
+    var good = await Ask(First, written: text => live = text, early: text => preview = text);
+    Check("une réponse prouvée cite sa source", good.Answer.Mode == "written" && good.Answer.Points.Count == 1 && good.Answer.Sources.Count >= 1 && Numbered(good.Answer), good.Answer.Message);
+    Check("les remèdes connus s'affichent avant l'écriture, et le texte contrôlé au fil de l'eau", preview.Length > 40 && live == good.Answer.Message, live);
+    Check("la consigne est entière et le message est lu en dernier", seenPrompt.StartsWith("Tu es l'assistant d'un technicien", StringComparison.Ordinal) && seenText.TrimEnd().EndsWith(asked.Trim(), StringComparison.Ordinal));
+    Check("les autres remèdes restent consultables", good.Answer.Similar.Count > 0 && good.Answer.Similar.All(item => item.Passages.Count == 1 && item.Key != good.Answer.Points[0].SourceKey));
+
+    var none = await Ask(_ => "UTILES : aucun\nCONSEIL : Notez l'heure exacte de la panne, puis comparez avec un autre poste.\nQUESTION : D'autres personnes sont-elles touchées ?");
+    Check("sans cas utile, la réponse le dit et marque son conseil", none.Answer is { Mode: "advice", Sources.Count: 0, Mark.Length: > 0 } && none.Answer.Message.Contains("Aucun ticket résolu", StringComparison.Ordinal) && none.Answer.Message.Contains("D'autres personnes", StringComparison.Ordinal), none.Answer.Message);
+    foreach (var (name, writer) in new (string, Func<string, string>?)[]
+    {
+        ("le modèle est absent", null), ("le modèle rend un texte vide", _ => ""), ("le modèle tombe en panne", _ => throw new IOException("moteur arrêté")), ("le modèle n'écrit que des inventions", _ => "UTILES : A, B\nLancez xyz.exe /reset. [A]\nAppelez le 0 800 000 000. [B]"),
+        ("le modèle recopie sa consigne", _ => "UTILES : A\nPREMIÈRE LIGNE\nUTILES : A, C\nEXEMPLE")
+    })
+    {
+        var answer = (await Ask(writer)).Answer;
+        Check("jamais vide quand " + name, answer.Message.Length > 30 && Numbered(answer) && !answer.Message.Contains("xyz", StringComparison.Ordinal), answer.Mode + " · " + answer.Message);
+    }
+    var unknown = await Ask(null, "zzz qqq xyzzy");
+    Check("jamais vide quand la bibliothèque ne sait rien", unknown.Answer is { Mode: "advice", Sources.Count: 0 } && unknown.Answer.Message.Length > 30, unknown.Answer.Message);
+    using var stop = new CancellationTokenSource(); stop.Cancel();
+    var stopped = false;
+    try { await AssistantAnswer.AskAsync(store, new(installation, asked), new(), "balanced", stop.Token); } catch (OperationCanceledException) { stopped = true; }
+    Check("« Arrêter » arrête", stopped);
+
+    // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
+    var requester = await Ask(First, requester: true);
+    var titles = library.Tickets.Select(ticket => ticket.Titre).Where(title => title.Length > 12).ToList();
+    Check("un demandeur ne voit ni titre, ni numéro, ni texte d'un ticket", requester.Found.Remedies.Count == 0 && requester.Answer.Similar.Count == 0 && requester.Answer.Sources.Count == 0
+        && !titles.Any(title => (requester.Answer.Message + seenText).Contains(title, StringComparison.OrdinalIgnoreCase)), requester.Answer.Message);
+    Check("un demandeur a sa propre consigne", seenPrompt.StartsWith("Tu es l'assistant du service informatique.", StringComparison.Ordinal));
+}
+
+// ── What may not be repeated ───────────────────────────────────────────────
+
+async Task PrivacyAsync()
+{
+    Directory.CreateDirectory(Path.Combine(folder, "prive"));
+    var store = new TicketLibraryStore(Path.Combine(folder, "prive", "essai.db"));
+    const string site = "https://assistance.example/glpi";
+    async Task Save(string id, string title, string solution, params (string Text, string Mark)[] follows)
+    {
+        var date = new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.Zero);
+        var seed = new TicketLibrarySeed { Ticket = new(id, site + "/front/ticket.form.php?id=" + id), Title = title, StatusCode = 6, Status = "Clos", Category = "Imprimantes", LastModifiedRaw = "2026-03-02 09:00:00", LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date };
+        var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur", "L'imprimante du quai n'imprime plus aucune étiquette.", "", "" } };
+        rows.AddRange(follows.Select(follow => new[] { "Suivi", "", "Technicien", follow.Text, "", follow.Mark }));
+        rows.Add(["Solution", "", "Technicien", solution, "", ""]);
+        await store.SaveDetailAsync(seed, new TicketDetailResult { Ticket = seed.Ticket, Title = title, ReadAt = date, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }] },
+            new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "essai-v1");
+    }
+    await Save("901", "Imprimante du quai muette", "Résolu.", ("Le pilote de l'imprimante a été réinstallé sur le poste.", ""));
+    await Save("902", "Imprimante du quai en panne", "Résolu.", ("Le mot de passe d'administration de l'imprimante a été remplacé.", "Privée"));
+    await Save("903", "Imprimante du quai bloquée", "Remplacement du tambour de l'imprimante.");
+    var found = await LibraryInquiry.SearchAsync(store, new(ObjectIdentity.Installation(site + "/front/ticket.form.php?id=1"), "L'imprimante du quai n'imprime plus"), new(), CancellationToken.None);
+    var told = found.Remedies.ToDictionary(remedy => remedy.Case.Id, remedy => remedy.Case);
+    Check("un geste noté dans un suivi compte quand la solution ne dit rien", told.GetValueOrDefault("901") is { Proof: RemedyProof.FollowUp, Section: "Suivi" }, string.Join(", ", told.Keys));
+    Check("un suivi privé n'est jamais un remède", !told.ContainsKey("902") && found.Silent.Any(item => item.Ticket.Id == "902"));
+    Check("la solution écrite reste la preuve la plus forte", told.GetValueOrDefault("903") is { Proof: RemedyProof.Solution, Citation: not null });
+}
