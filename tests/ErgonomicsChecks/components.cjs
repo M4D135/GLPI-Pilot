@@ -34,7 +34,7 @@ module.exports = async ({page,reset,ok}) => {
   await page.getByRole('alert').filter({hasText:'Saisir l’empreinte'}).waitFor();
   ok(await page.evaluate(()=>componentRequests.length)===0,'No component is installed without its published checksum');
   await sum.fill('invalid');
-  await install.click(); await page.getByRole('alert').waitFor();
+  await install.click(); await page.getByRole('alert').nth(1).waitFor();
   ok(await page.evaluate(()=>componentRequests.length)===0 && await install.isEnabled(),
     'A malformed checksum is rejected before any component operation');
   await sum.fill('a'.repeat(64)); await install.click();

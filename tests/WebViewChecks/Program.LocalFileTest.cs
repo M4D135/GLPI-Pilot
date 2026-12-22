@@ -550,7 +550,7 @@ internal static partial class Program
         await Button("Utiliser le pack de démonstration").ClickAsync();
         await Button("Vérifier le ZIP local").ClickAsync();
         await Button("Simuler l’installation de cette version").ClickAsync();
-        await page.GetByRole(AriaRole.Dialog, new() { Name = "Installer le pack vérifié", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Dialog, new() { Name = "Installer cette version", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
         await WaitForPageAsync(page, "document.querySelector('.terrain-status')?.textContent.includes('Installation simulée terminée')");
         var update = await Call(app, "update.state");
         Require(update.GetProperty("version").GetString() != installed && update.GetProperty("outcome").ValueKind == System.Text.Json.JsonValueKind.Object

@@ -125,7 +125,7 @@ function timeout(promise, milliseconds, label) { let timer; return Promise.race(
     await render('updates');
     ok(await page.getByRole('heading', { name: 'Mise à jour et retour arrière', exact: true }).count() === 1, 'update assistant renders without network access');
     ok(await page.getByRole('button', { name: /GitHub|pack officiel|Ouvrir les publications/ }).count() === 0 && await page.getByText(/GitHub/).count() === 0, 'updates come only from a network folder or a local ZIP');
-    ok(await page.getByRole('button', { name: 'Fermer GLPI Pilot et installer la version vérifiée', exact: true }).isDisabled(), 'installation stays disabled without a prepared pack');
+    ok(await page.getByRole('button', { name: 'Fermer GLPI Pilot et installer cette version', exact: true }).isDisabled(), 'installation stays disabled without a prepared pack');
     await page.getByRole('textbox', { name: /SHA-256 du certificat/ }).fill('A'.repeat(64));
     await page.getByLabel('Exiger une signature Authenticode de l’éditeur approuvé', { exact: true }).check();
     await page.getByRole('button', { name: 'Enregistrer la politique de confiance', exact: true }).click();
