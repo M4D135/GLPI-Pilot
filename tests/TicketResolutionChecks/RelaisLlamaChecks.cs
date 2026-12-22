@@ -907,7 +907,7 @@ internal static class RelaisLlamaChecks
                     && arguments.Contains("--grammar\n" + RelaisPrompts.Understand.Grammar, StringComparison.Ordinal) && !arguments.Contains("--json-schema", StringComparison.Ordinal)
                     && !arguments.Contains("--reverse-prompt", StringComparison.Ordinal) && arguments.Contains("-n\n" + RelaisPrompts.Understand.Tokens + "\n", StringComparison.Ordinal),
                     "The short process must write the same text: " + fallback + "\n" + arguments);
-                await Short(RelaisPrompts.Talk);
+                await Short(new("consigne", null, 64));
                 Require(!(await File.ReadAllTextAsync(Path.Combine(pack, "bin", "arguments.txt"))).Contains("--grammar", StringComparison.Ordinal), "A free text has no grammar.");
             }
             Require(await RelaisLocalModel.VectorsAsync(pack, ["un"], default) is null, "Without the resident engine, the search by meaning has no vector.");
