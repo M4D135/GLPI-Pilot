@@ -161,6 +161,7 @@ public sealed partial class BrowserService
             var submit = pending.Frame.Locator("css=" + final[0].State.SubmitSelector).Filter(new() { Visible = true });
             if (await submit.CountAsync().WaitAsync(ct) != 1 || await submit.GetAttributeAsync("value").WaitAsync(ct) is string actual && actual != state.SubmitValue)
                 throw new InvalidOperationException("Le bouton de soumission a changé. Aucun envoi n’a été déclenché.");
+            var filled = await DocumentAsync(pending.Page, ct); var filledFrame = await pending.Frame.EvaluateAsync<double>(DocumentAge).WaitAsync(ct);
             submitted = true; // From here any interruption is ambiguous and must never trigger an automatic retry.
             var patience = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000;
             // The click only starts the submission. To leave the page before GLPI has answered could cut it on its way.
@@ -170,7 +171,7 @@ public sealed partial class BrowserService
                     && Uri.TryCreate(response.Url, UriKind.Absolute, out var sent) && sent.AbsolutePath == state.ActionPath, new() { Timeout = patience }).WaitAsync(ct);
             }
             catch (TimeoutException) { /* What GLPI did with it is read just below. */ }
-            await NavigateTicketAsync(pending.Page, pending.Ticket.Url, ct);
+            await ReadBackAsync(pending, filled, filledFrame, patience, ct);
             await WaitForTicketAsync(pending.Page, pending.Ticket, settings, settings.TicketDetails, null, ct);
             var verified = false;
             if (adapter.Kind is "status" or "priority")
@@ -196,6 +197,28 @@ public sealed partial class BrowserService
         finally { _ticketReadGate.Release(); }
     }
     private static string NormalizeActionText(string value) => Regex.Replace(value, @"\s+", " ").Trim();
+
+    private const string DocumentAge = "() => performance.timeOrigin";
+    private static Task<double> DocumentAsync(IPage page, CancellationToken ct) => page.EvaluateAsync<double>(DocumentAge).WaitAsync(ct);
+
+    // The form just filled still shows the wanted value: read there, a change GLPI refused would pass for done. What is read comes from a page
+    // loaded after the sending. GLPI's own answer opens first, so that it does not interrupt the reading; reading again changes nothing in GLPI.
+    private async Task ReadBackAsync(PendingTicketAction pending, double filled, double filledFrame, int patience, CancellationToken ct)
+    {
+        try
+        {
+            await pending.Frame.WaitForFunctionAsync("before => performance.timeOrigin !== before && document.readyState !== 'loading'", filledFrame, new() { Timeout = patience }).WaitAsync(ct);
+        }
+        catch (TimeoutException) { }
+        catch (PlaywrightException) { /* The frame went away with its page. */ }
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await NavigateTicketAsync(pending.Page, pending.Ticket.Url, ct);
+            try { if (await DocumentAsync(pending.Page, ct) != filled) return; }
+            catch (PlaywrightException) { /* Another page was opening. */ }
+        }
+        throw new InvalidOperationException("La fiche n’a pas pu être rouverte après l’envoi.");
+    }
 
     private async Task<bool> VerifyTicketFieldAsync(IPage page, TicketReference ticket, string field, string expected, CancellationToken ct)
     {

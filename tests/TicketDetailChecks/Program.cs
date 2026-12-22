@@ -709,7 +709,7 @@ async Task AssistedTicketFields()
         Require(preview.After.Contains(label) && !preview.OtherFields.Contains("NEVER_ACTION_CSRF"), "Choix ou confidentialité de l’aperçu.");
         var before = submissions;
         var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
-        Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + receipt.Message);
+        Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + (submissions - before) + " envoi(s) ; " + receipt.Message);
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
     }
     Require(submissions == 2 && status == "6" && priority == "4", "Les deux changements n’ont pas été appliqués exactement une fois.");
@@ -734,7 +734,7 @@ async Task AssistedStatusRefusals()
     await session.Service.TicketPage.Locator("#status option[value='6']").EvaluateAsync("o => o.disabled = false");
     preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
     var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
-    Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée.");
+    Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée : " + submissions + " envoi(s) ; " + receipt.Message);
     await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
 }
 
