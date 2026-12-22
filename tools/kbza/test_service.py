@@ -14,6 +14,7 @@ OTHER = "2" * 64
 
 class ResidentService(unittest.TestCase):
     def setUp(self):
+        fixture.component()  # Python alone would also open a temporary folder to the administrators.
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
 
