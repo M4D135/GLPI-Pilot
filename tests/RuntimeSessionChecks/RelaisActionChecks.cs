@@ -374,6 +374,19 @@ internal static class RelaisActionChecks
                 "The question of a ticket solved before must meet that ticket and hide its own: " + repeated.GetRawText());
             Require(handed.Contains("## Examen sur des tickets résolus", StringComparison.Ordinal) && handed.Contains("| Solution retrouvée | 1 |", StringComparison.Ordinal), "The readable report must show the examination.");
             Require(journal.Contains("purge du spouleur", StringComparison.Ordinal) && journal.Contains("73201", StringComparison.Ordinal), "The private journal must keep what each question expected.");
+            // With the model, each question goes through the door of the Assistant page and gets the same marks. It is nobody's question: the
+            // guides the team lacks are counted without it.
+            f.App.ScriptRelaisModelFixture((kind, text, _) => Task.FromResult(kind switch
+            {
+                "understand" when text.Contains("Vega", StringComparison.Ordinal) => """{"objet":"badge Vega","genre":"recherche","recherche":"badge Vega refusé"}""",
+                "understand" => """{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion traces noires"}""", "same" => "oui", _ => ""
+            }));
+            (report, _, _) = await Run(new { source = "cache", sheets = false });
+            exam = report.GetProperty("totaux").GetProperty("examen");
+            Require(!report.GetProperty("rechercheSeule").GetBoolean() && exam.GetProperty("note").GetDouble() == 100 && exam.GetProperty("verdicts").GetProperty("retrouve").GetInt32() == 1
+                && exam.GetProperty("verdicts").GetProperty("honnete").GetInt32() == 2 && exam.GetProperty("precedentEnTete").GetInt32() == 1, "The examination of the page is wrong: " + report.GetRawText());
+            var usage = (await f.Call("relais.documents.status")).GetProperty("usage");
+            Require(usage.GetArrayLength() == 0, "The questions of an examination must not be counted as real ones: " + usage.GetRawText());
             // An assistant that reaches the hidden ticket makes the question void: nothing is proved by its answer.
             f.App.UseRelaisBenchFixture((_, _) => Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture(drum, false, ("S1", "Ticket #73301", drum, "73301", true))));
             (report, _, _) = await Run(new { reasoning = "fast" });

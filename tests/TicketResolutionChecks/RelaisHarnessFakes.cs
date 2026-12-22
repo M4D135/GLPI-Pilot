@@ -353,6 +353,13 @@ internal static class RelaisHarnessFakes
                         if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
                         Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } });
                         break;
+                    // The whole way of the page: a search with the tools, then the final pass writes from the passages that were checked.
+                    case "passe-redigee":
+                        if (prompt.Contains("(A)", StringComparison.Ordinal)) { Say("Relancez le client VPN, puis réinstallez-le en version 7 (A)."); End(); break; }
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        Say("Le ticket [42] : relancer le client.");
+                        End();
+                        break;
                     case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
                     case "etapes": End("max_turn_requests"); break;
                     case "refus": Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } }); break;

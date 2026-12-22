@@ -240,7 +240,8 @@ public sealed partial class PilotApplication
 
     private async Task TrackGuidesAsync(string question, string[] ids, bool missing, CancellationToken ct)
     {
-        if (ConversationOnly || SessionLocked || IsTestMode || IsSimulationInstance || !missing && ids.Length == 0) return;
+        // The questions of an examination are nobody's: counted here, they would tell which guides the team lacks.
+        if (ConversationOnly || SessionLocked || IsTestMode || IsSimulationInstance || RelaisExamVeil.Active || !missing && ids.Length == 0) return;
         try { await RelaisDocuments.CountUsageAsync(question, ids, missing, ct).ConfigureAwait(false); }
         catch (Exception error) when (RelaisRecall.Unreadable(error)) { ct.ThrowIfCancellationRequested(); }
     }

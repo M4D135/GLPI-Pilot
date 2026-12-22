@@ -117,13 +117,14 @@ internal static class HarnessJourney
             }, settings, service);
             await using var shutdown = new Shutdown(() => Stop("Fermeture de l’application", _ => app.DisposeAsync().AsTask()));
             var asked = new List<string>(); var subject = "VPN coupé"; var takes = false;
-            app.ScriptRelaisModelFixture(async (kind, _, ct) =>
+            Func<string, string, CancellationToken, Task<string>> usual = async (kind, _, ct) =>
             {
                 asked.Add(kind);
                 // As a generation of the usual path does: the engine lent to the component is taken back first.
                 if (takes) await RelaisLocalModel.UnloadAsync(ct);
                 return kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", "same" => "oui", _ => "" };
-            });
+            };
+            app.ScriptRelaisModelFixture(usual);
             var starts = 0;
             RelaisHarnessLaunch Launch() { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "journey"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; }
             app.ScriptRelaisHarnessFixture(Launch);
@@ -393,11 +394,11 @@ internal static class HarnessJourney
             reply = await Kept("mon VPN coupe", useModel: false);
             Ensure(State(reply) == "skipped" && asked.Count == 0 && labels.All(l => l != RelaisHarness.Thinking), "local model disabled means no OpenCode", Trace(reply));
             // The benchmark follows the same route as the page, unless it explicitly measures a different engine configuration.
-            Task<RelaisBenchObservation> Measure(string kept, bool tuning)
+            Task<RelaisBenchObservation> Measure(string kept, bool tuning, string text = "[[outil]] mon VPN coupe", bool exam = false)
             {
-                lastQuestion = "[[outil]] mon VPN coupe";
+                lastQuestion = text;
                 labels.Clear(); components.Clear();
-                return Within("Mesure", token => app.MeasureHarnessFixtureAsync(kept, lastQuestion, tuning, token));
+                return Within("Mesure", token => app.MeasureHarnessFixtureAsync(kept, lastQuestion, tuning, token, exam));
             }
             foreach (var kept in new[] { "", installation })
             {
@@ -410,6 +411,33 @@ internal static class HarnessJourney
             asked.Clear();
             var tuned = await Measure(installation, tuning: true);
             Ensure(tuned.Components.GetValueOrDefault("opencode") is { State: "skipped" } && asked.Contains("write"), "an explicit engine benchmark bypasses OpenCode", tuned.Answer);
+            // The examination asks at the door of the page: it judges the final writing the technician reads, over GLPI and over the kept tickets.
+            app.ScriptRelaisModelFixture(null); app.RelaisFinalPassFixture = true;
+            try
+            {
+                foreach (var kept in new[] { "", installation })
+                {
+                    const string written = "[[passe-redigee]] mon VPN coupe", refused = "[[passe-refus]] mon VPN coupe";
+                    reply = kept.Length == 0 ? await Ask(written, reasoning: "balanced") : await Kept(written, reasoning: "balanced");
+                    var page = reply.GetProperty(kept.Length == 0 ? "answer" : "message").GetString()!;
+                    using var watch = new RelaisTurnWatch();
+                    var judged = await Measure(kept, tuning: false, written, exam: true);
+                    var met = watch.Turn?.Met();
+                    Ensure(page.Contains("réinstallez-le en version 7 [1]", StringComparison.Ordinal) && judged.Answer == page && judged.SynthesisTried && judged.SynthesisVerified
+                        && judged.Sources.Single().TicketId == "42" && judged.Components.GetValueOrDefault("opencode") is { State: "used" }
+                        && met is { } figures && (kept.Length == 0 ? figures.Read : figures.Candidates).Contains("42"),
+                        "the examination reads the answer of the page " + (kept.Length == 0 ? "over GLPI" : "over the kept tickets"), judged.Answer + " · " + JsonSerializer.Serialize(met) + " · " + Trace(reply));
+                    // After a writing that failed the page leaves the passages read again live, and nothing over the kept tickets.
+                    reply = kept.Length == 0 ? await Ask(refused, reasoning: "balanced") : await Kept(refused, reasoning: "balanced");
+                    var left = kept.Length == 0 && reply.TryGetProperty("readingsVerified", out var reread) && reread.GetBoolean();
+                    judged = await Measure(kept, tuning: false, refused, exam: true);
+                    Ensure(reply.GetProperty("draftIssue").GetString()!.Length > 0 && judged.SynthesisTried && !judged.SynthesisVerified && judged.ErrorType.Length == 0
+                        && judged.Answer.Contains(vpnSolution, StringComparison.Ordinal) == left && judged.Sources.Count > 0 == left,
+                        "the examination sees what the page leaves of a refused writing " + (left ? "with" : "without") + " passages", judged.Answer + " · " + judged.ErrorMessage + " · " + Trace(reply));
+                }
+            }
+            finally { app.RelaisFinalPassFixture = false; app.ScriptRelaisModelFixture(usual); app.RetryHarnessFixture(); }
+            Pass("examen posé à la porte de la page : même rédaction finale, même refus, billets rencontrés comptés");
             // A ticket opened again while the answer is written: the answer that rests on it is not shown, and it is not read any more.
             reply = await Kept("[[outil]] mon VPN coupe");
             var thread = reply.GetProperty("thread");
@@ -470,13 +498,15 @@ namespace GlpiPilot.Runtime
     {
         internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch>? launch) => RelaisTestHarness = launch;
         internal Task StopHarnessFixtureAsync(CancellationToken ct = default) => StopRelaisHarnessAsync(ct);
-        internal Task<RelaisBenchObservation> MeasureHarnessFixtureAsync(string installation, string text, bool tuning, CancellationToken ct)
+        internal Task<RelaisBenchObservation> MeasureHarnessFixtureAsync(string installation, string text, bool tuning, CancellationToken ct, bool exam = false)
         {
             var question = new RelaisBenchQuestion("integration", text, "solutions", false, false, null);
             return RelaisBenchAskAsync(new RelaisBenchRun
             {
                 Folder = AppPaths.DataRoot, Questions = [question], SetName = "fixture", ModelId = RelaisModelCatalog.FastId, ModelName = "Modèle fictif",
-                Reasoning = "balanced", Texts = false, Installation = installation, Sheets = false,
+                Reasoning = "balanced", Texts = false, Installation = installation, Sheets = false, Local = exam && installation.Length > 0,
+                Exam = !exam ? null : new Dictionary<string, RelaisExamCase> { [question.Id] = new(question.Id, new("", "90", "VPN coupé en télétravail", "Postes"), text, "", new HashSet<string>(),
+                    new HashSet<string> { "42" }, new Dictionary<string, double>()) },
                 Tuning = tuning ? RelaisEngineTuning.Create(1, null, null, null) : null
             }, question, ct);
         }

@@ -115,6 +115,9 @@ public sealed partial class PilotApplication
         }
         if (!RecallRequested(args))
         {
+            // An examination leaves the memory out on purpose, since a conversation kept about the hidden ticket could give its answer away.
+            // Nothing is left to confirm: the model answers as it does on the page.
+            if (execution is not null && RelaisExamVeil.Active) execution.KbzaConfirmed = true;
             ReportRelaisComponent("kbza", "skipped", "Rappel des souvenirs désactivé pour cette demande.");
             return await ask(args, ct).ConfigureAwait(false);
         }

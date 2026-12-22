@@ -1045,7 +1045,7 @@ internal static class RelaisAnswer
             : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded, discarded is null ? null : question).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
-        if (!publicOnly && RelaisTurnFacts.Current is { Measuring: true } facts)
+        if (!publicOnly && RelaisTurnFacts.Current is { Counts: true } facts)
         {
             facts.CandidateTickets(members.Select(t => t.Document.Seed.Ticket.Id));
             facts.Instrument("search", members.Count);

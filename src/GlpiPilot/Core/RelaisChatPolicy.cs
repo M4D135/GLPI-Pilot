@@ -230,6 +230,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     {
         _limit = reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 };
         Slot.Value = this;
+        if (RelaisTurnWatch.Current is { Turn: null } watch) { watch.Turn = this; _watched = true; }
     }
     internal TimeSpan Remaining => TimeSpan.FromMilliseconds(Math.Max(0, _limit * 1000L - _clock.ElapsedMilliseconds));
     private int _documentsRanked;
@@ -240,13 +241,16 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal string Trial { get; init; } = "standard";
     // Bench only. Never copy a query, ticket number, filename or tool payload to the trace.
     internal bool Measuring { get; init; }
+    // The page's own turn, read by the examination: the same answer, and the figures are kept.
+    private readonly bool _watched;
+    internal bool Counts => Measuring || _watched;
     private readonly List<string> _candidates = [];
     private readonly List<object> _calls = [];
     private int _loadsFailed, _readCalls;
     private long? _firstFact;
     internal void CandidateTickets(IEnumerable<string> ids, bool finalOrder = false)
     {
-        if (!Measuring) return;
+        if (!Counts) return;
         lock (_read)
         {
             if (finalOrder) _candidates.Clear();
@@ -259,7 +263,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     internal void Instrument(string kind, int count)
     {
-        if (!Measuring) return;
+        if (!Counts) return;
         lock (_read)
         {
             if (kind == "load-failure") { _loadsFailed++; return; }
@@ -390,5 +394,17 @@ internal sealed class RelaisTurnFacts : IDisposable
             budgetSeconds = Interactive ? (int?)null : _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }
+    public void Dispose() => Slot.Value = _previous;
+}
+
+/// <summary>Lets the examination read the figures of a question asked at the door of the Assistant page. The answer is the one the page
+/// would give: the turn is opened by that door, never by the examination.</summary>
+internal sealed class RelaisTurnWatch : IDisposable
+{
+    private static readonly AsyncLocal<RelaisTurnWatch?> Slot = new();
+    private readonly RelaisTurnWatch? _previous = Slot.Value;
+    internal static RelaisTurnWatch? Current => Slot.Value;
+    internal RelaisTurnFacts? Turn { get; set; }
+    internal RelaisTurnWatch() => Slot.Value = this;
     public void Dispose() => Slot.Value = _previous;
 }

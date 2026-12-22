@@ -558,6 +558,7 @@ public static class TicketLibraryRelaisAssistant
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         progress?.Invoke("Lecture de " + Count(keys.Count, "ticket", "tickets"));
         var read = await store.RelaisTicketsAsync(installation, keys, ct).ConfigureAwait(false);
+        RelaisTurnFacts.Current?.CandidateTickets(keys.Join(read, key => key, item => item.Document.Key, (_, item) => item.Document.Seed.Ticket.Id));
         steps.Add(new(publicOnly ? $"Lecture des solutions publiées de {Count(read.Count, "ticket", "tickets")}."
             : $"Lecture complète de {Count(read.Count, "ticket", "tickets")} : titre, catégorie, description, suivis, tâches et solution."));
         progress?.Invoke("Tri des solutions documentées");
