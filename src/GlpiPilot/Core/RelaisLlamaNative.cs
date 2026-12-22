@@ -513,8 +513,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         {
             // Without flash attention, the calculation takes as much again as the context.
             var layout = RelaisWeightsLayout.Read(weights);
-            var outside = ExpertsOutside(_cudaDevice, layout, 2 * ContextRoom + ((long)RelaisCudaRuntime.ReserveMiB << 20), layout.Experts.Count > 0)
-                ?? throw new InvalidOperationException("Mémoire disponible insuffisante pour le modèle résident CUDA.");
+            if (ExpertsOutside(_cudaDevice, layout, 2 * ContextRoom + ((long)RelaisCudaRuntime.ReserveMiB << 20), layout.Experts.Count > 0) is not { } outside) return false;
             var evidence = new RelaisCudaRuntime.OffloadEvidence();
             LogCallback watchLoad = (_, text, _) =>
             {

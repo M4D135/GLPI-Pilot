@@ -181,8 +181,8 @@ internal sealed class RelaisLocalModel
     private static readonly TimeSpan ChipIdleLimit = TimeSpan.FromMinutes(30);
     private static bool residentOnChip;
     private static string? residentWeights, otherWeights;
-    /// <summary>The model that writes, while an engine keeps it in memory: this one, or that of the harness.</summary>
-    internal static string? LoadedWeights => Volatile.Read(ref residentWeights) ?? Volatile.Read(ref otherWeights);
+    /// <summary>The model that writes, while an engine keeps it in the memory of the computer: this one, or that of the harness.</summary>
+    internal static string? LoadedWeights => Volatile.Read(ref residentWeights) ?? (RelaisHarnessServer.CudaActive ? null : Volatile.Read(ref otherWeights));
     private static long lastUse;
     private static readonly System.Threading.Timer Idle = new(_ => _ = UnloadIdleAsync());
     internal static bool ResidentRunning => resident is not null;
@@ -446,7 +446,7 @@ internal sealed class RelaisLocalModel
                 if (reply.ThoughtCut && !RelaisGenerationOutput.Complete(final, writing.Grammar))
                 {
                     using var direct = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model)
-                        : RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("off", sampling?.Temperature));
+                        : RelaisGenerationSettings.Direct();
                     var retry = Plain(writing, prompt, weights, writing.Tokens, streamed: false);
                     if (await AskResidentAsync(_packRoot, retry, _model.GenerationLimit, ct).ConfigureAwait(false) is { } next)
                     {
@@ -758,14 +758,15 @@ internal sealed class RelaisLocalModel
                     RelaisGraphicsRuntime.Failed(RelaisGraphicsRuntime.Short(generation, reply.NeededBytes, reply.FreeBytes), started: true, allocation: true);
                     return await OnProcessor().ConfigureAwait(false);
                 }
-                RetryAllocation[request.Weights] = Environment.TickCount64 + (long)RelaisGraphicsRuntime.RetryDelay.TotalMilliseconds;
+                if (cuda is not null) RelaisCudaRuntime.Fallback(RelaisGraphicsRuntime.Short(generation, reply.NeededBytes, reply.FreeBytes));
+                else RetryAllocation[request.Weights] = Environment.TickCount64 + (long)RelaisGraphicsRuntime.RetryDelay.TotalMilliseconds;
             }
             else if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
             else if (reply.Status == "declined" && request.Passages is not null) ResidentRankDeclined.Add(request.Weights);
             return null;
         }
         if (!generation) return reply;
-        residentWeights = request.Weights;
+        residentWeights = reply.Cuda ? null : request.Weights;
         if (graphics && reply.Graphics && request.Tokens > 0) RelaisGraphicsRuntime.Worked();
         if (cuda != null && !reply.Cuda) throw new IOException("Le moteur résident n’a pas confirmé le calcul CUDA.");
         if (packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(reply.Cuda, request.Tokens == 0 ? "préchauffage résident" : "génération résidente", reply.Graphics);
