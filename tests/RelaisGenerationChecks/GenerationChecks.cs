@@ -30,6 +30,12 @@ internal static class GenerationChecks
             // An answer written at once is colder than the publisher advises, and nothing pushes it away from the names it repeats.
             var written = off with { Temperature = .3, PresencePenalty = 0 };
             Require(RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("off")) == written, "A direct answer must be written at .3 without a presence penalty: " + id);
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high")))
+            using (RelaisGenerationSettings.Direct())
+                Require(RelaisGenerationSettings.Capture(model) == written, "An answer whose reflection was cut must be written as a direct answer: " + id);
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high", .7)))
+            using (RelaisGenerationSettings.Direct())
+                Require(RelaisGenerationSettings.Capture(model)!.Temperature == .7, "The temperature that the person chose must survive a cut reflection: " + id);
             if (direct)
                 Require(on == written, "A model that does not think must keep thinking off even when a higher mode is requested: " + id);
             else
@@ -239,6 +245,7 @@ internal static class GenerationChecks
             var oldFirst = content[0].ToArray(); oldFirst[^1] ^= 0xff;
             await File.WriteAllBytesAsync(Path.Combine(destination, model.FileName), oldFirst);
             File.Delete(Path.Combine(destination, parts[1].FileName));
+            File.Delete(Path.Combine(pack, "models", parts[1].FileName)); // the table of the pack would be copied instead of received
             bool badLast = true;
             var requests = new List<string>();
             using var http = new HttpClient(new Reply(request =>
@@ -269,6 +276,29 @@ internal static class GenerationChecks
                 && RelaisModelCatalog.LanguageForWeights(Path.Combine(destination, model.FileName))?.Id == model.Id
                 && RelaisModelCatalog.ChatIds.Count(id => id == model.Id) == 1,
                 "The remote n-gram subdirectory must map to a sibling local shard without becoming a separate chat model.");
+            // Another compression of Qwen4 uses the same table under its own name: only its weights are received.
+            var otherWeights = Bytes(7);
+            var sibling = model with { FileName = "sibling.gguf", Sha256 = Convert.ToHexString(SHA256.HashData(otherWeights)),
+                AdditionalFiles = [parts[1] with { FileName = "sibling-table.gguf", RemoteFile = "ngram/sibling-table.gguf" }] };
+            var received = new List<string>();
+            using var weightsOnly = new HttpClient(new Reply(request =>
+            {
+                received.Add(request.RequestUri!.AbsoluteUri);
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(otherWeights) };
+            }));
+            await RelaisModelCatalog.InstallFileAsync(pack, sibling, destination, weightsOnly, default);
+            Require(received.SequenceEqual([sibling.DownloadUrl]) && RelaisModelCatalog.WeightsPath(pack, sibling) == Path.Combine(destination, sibling.FileName)
+                && (await File.ReadAllBytesAsync(Path.Combine(destination, "sibling-table.gguf"))).SequenceEqual(content[1])
+                && (await File.ReadAllBytesAsync(Path.Combine(destination, parts[1].FileName))).SequenceEqual(content[1]),
+                "A table already verified here must be copied, not received again: " + string.Join(" ", received));
+            // A file of the same size and of other bytes is not that table.
+            var other = sibling with { AdditionalFiles = [sibling.AdditionalFiles[0] with { FileName = "other-table.gguf", Sha256 = Convert.ToHexString(SHA256.HashData(otherWeights)) }] };
+            File.Delete(Path.Combine(destination, "sibling.gguf"));
+            received.Clear();
+            await RelaisModelCatalog.InstallFileAsync(pack, other, destination, weightsOnly, default);
+            Require(received.Count == 2 && (await File.ReadAllBytesAsync(Path.Combine(destination, "other-table.gguf"))).SequenceEqual(otherWeights),
+                "A file of another content must never stand for the table.");
+            foreach (var name in new[] { "sibling.gguf", "sibling-table.gguf", "other-table.gguf" }) File.Delete(Path.Combine(destination, name));
             var archive = Path.Combine(root, "model.zip");
             void Zip(bool duplicate)
             {

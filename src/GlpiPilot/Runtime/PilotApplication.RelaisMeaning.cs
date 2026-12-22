@@ -57,7 +57,7 @@ public sealed partial class PilotApplication
                 // The engine that will answer is the one that starts. The assistant of version 6 never writes through OpenCode: its model is
                 // loaded and its instructions read before the first question, which otherwise pays for both.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
-                if (Flag(args, "assistant")) WarmRelais([AssistantPrompts.Of(Access.Of(OperatorView().Active, ""), AssistantPrompts.Service(RelaisChatPolicy.Current), 1)]);
+                if (Flag(args, "assistant")) WarmRelais([AssistantPrompts.Of(Access.Of(OperatorView().Active, Text(args, "mode", 16)), AssistantPrompts.Service(RelaisChatPolicy.Current), 1)]);
                 else if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
                 else if (!OpenCodeControlsChat) WarmRelais(null);
             }

@@ -39,7 +39,7 @@ internal static class RelaisLlamaChecks
             if (mode == "cut")
             {
                 bool direct = request.Thought == 0;
-                if (direct && (request.Sampling?.Thinks != false || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
+                if (direct && (request.Sampling is not { Thinks: false, Temperature: .3 } || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
                 var output = direct ? (request.Grammar == RelaisPrompts.Talk.Grammar ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
                 return new("ok", Encoding.UTF8.GetBytes(output.Replace('‹', '<')), ThoughtCut: !direct);
             }
@@ -280,9 +280,9 @@ internal static class RelaisLlamaChecks
             }
             Set("_contextTokens", 4096);
             Returns("_setOutput", true);
-            if (failure == "memory")
+            if (failure is "memory" or "card")
             {
-                Set("_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
+                Set(failure == "card" ? "_cudaDevice" : "_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
                 Set("_candidates", Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, 0));
                 Set("_logits", Array.Empty<float>());
                 static void NoMemory(IntPtr device, out nuint free, out nuint total) { free = 0; total = 1u << 30; }
@@ -361,6 +361,8 @@ internal static class RelaisLlamaChecks
         var writing = Request(weights.Path, "test");
         Require(Engine("memory").Generate(writing, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 512L << 20 },
             "La mémoire insuffisante du modèle principal est un refus temporaire, qui dit ce qui manque.");
+        Require(Engine("card").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 1L << 30 },
+            "La carte NVIDIA trop pleine dit aussi ce qui manque, au lieu d’un arrêt sans cause.");
         const long kept = (512L + RelaisCudaRuntime.ReserveMiB + 900 + 500) << 20;
         foreach (var (room, pattern) in new (long, string?)[] { (190L, ""), (189L, RelaisLlamaNative.ExpertPattern(1)), (100L, RelaisLlamaNative.ExpertPattern(3)), (69L, null) })
         {

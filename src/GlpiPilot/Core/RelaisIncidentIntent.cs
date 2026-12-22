@@ -690,6 +690,7 @@ internal static class RelaisIncidentIntent
         return found with { Kept = found.Kept.Where(m => placed.TryGetValue(m.Key, out var score) && score >= RelaisThresholds.WordsScore).ToList() };
 
         bool Leads(Candidate ticket) => leading?.Contains(ticket.Mention.Key) == true;
+        static int Place(IEnumerable<string> keys, Candidate ticket) => keys.ToList().IndexOf(ticket.Mention.Key) is >= 0 and var at ? at : int.MaxValue;
 
         async Task<List<Candidate>> CandidatesAsync(IEnumerable<string> tickets, Dictionary<string, RelaisTicketMention>? placed = null)
         {
@@ -762,8 +763,8 @@ internal static class RelaisIncidentIntent
         async Task<float[]?> ScoresAsync(List<Candidate> tickets, IReadOnlyList<string>? evidence = null)
         {
             if (tickets.Count == 0) return null;
-            // The model then reads them in the order in which the meaning, and the words after it, found them.
-            if (rank is null) return [.. tickets.Select((_, index) => -(float)index)];
+            // The model then reads them by the better of their two places: what the words alone find must not wait behind all that the meaning finds.
+            if (rank is null) return [.. tickets.Select(ticket => -(float)Math.Min(Place(near, ticket), Place(found.Kept.Select(m => m.Key), ticket)))];
             if (await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
                 evidence ?? tickets.Select(p => ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
