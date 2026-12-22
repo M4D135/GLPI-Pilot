@@ -153,6 +153,15 @@ internal static class RelaisLlamaChecks
             && RelaisLocalModel.DirectPrompt == RelaisLocalModel.ChatTemplate + Rendered(RelaisLocalModel.DirectSuffix), "Template suffixes and resident suffixes differ.");
         Require(RelaisLlamaNative.ChatMl("S", "U") == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
             && RelaisLlamaNative.ChatMl("", "U") == "<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n", "The resident ChatML must follow the template of the application.");
+        // As the templates that Google and IBM publish render a request without tools nor thinking (chat_template.jinja, 09/07/2026 and 25/08/2026).
+        Require(RelaisLlamaNative.Gemma("S", "U") == "<|turn>system\nS<turn|>\n<|turn>user\nU<turn|>\n<|turn>model\n"
+            && RelaisLlamaNative.Gemma("", "U") == "<|turn>user\nU<turn|>\n<|turn>model\n"
+            && RelaisLocalModel.Suffix(RelaisPromptStyle.Gemma, draft: false) == "" && RelaisLocalModel.Suffix(RelaisPromptStyle.GemmaLarge, draft: false) == "<|channel>thought\n<channel|>"
+            && RelaisLocalModel.Suffix(RelaisPromptStyle.Granite, draft: false) == "<think></think>" && RelaisLocalModel.Suffix(RelaisPromptStyle.Gguf, draft: false) is null,
+            "Les tours de Gemma 4 et de Granite suivent leur gabarit publié.");
+        Require(RelaisLocalModel.Template(RelaisPromptStyle.Thinking, draft: true) == RelaisLocalModel.ThinkingPrompt && RelaisLocalModel.Template(RelaisPromptStyle.Direct, draft: false) == RelaisLocalModel.DirectPrompt
+            && RelaisLocalModel.Template(RelaisPromptStyle.GemmaLarge, draft: false).EndsWith("""{{ '<|turn>model\n' }}{{ '<|channel>thought\n<channel|>' }}{% endif %}""", StringComparison.Ordinal),
+            "Le processus court et le moteur résident écrivent la même demande.");
         // Sizes of llama_model_params, llama_context_params, llama_perf_context_data, llama_token_data,
         // llama_token_data_array and llama_chat_message on x64 (include/llama.h at b12921).
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "C# copies of the llama.cpp structures: " + string.Join(", ", RelaisLlamaNative.Sizes));

@@ -147,8 +147,22 @@ internal sealed class RelaisLocalModel
         + (effort is "off" or "low" or "high" or "xhigh" ? effort : "high") + ".<|im_end|>\n";
     internal static string Qwen4Template(string effort, bool draft) => "{{ '" + Qwen4Header(effort).Replace("\n", "\\n")
         + "' }}" + ChatTemplate + (draft ? "{{ '<think>' }}{% endif %}" : "{{ '<think></think>' }}{% endif %}");
-    private string? Suffix(bool draft) => _model.Style == RelaisPromptStyle.Gguf ? null : _model.Style == RelaisPromptStyle.Qwen4
-        ? draft ? "<think>" : "<think></think>" : draft ? ThinkingSuffix : DirectSuffix;
+    internal static bool GemmaTurns(RelaisPromptStyle style) => style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge;
+    private const string GemmaTemplate = """{% for m in messages %}{{ '<|turn>' + m.role + '\n' + m.content + '<turn|>\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|turn>model\n' }}""";
+    /// <summary>What opens the answer after the turns of the conversation; null leaves the whole prompt to the template of the weights.</summary>
+    internal static string? Suffix(RelaisPromptStyle style, bool draft) => style switch
+    {
+        RelaisPromptStyle.Gguf => null,
+        RelaisPromptStyle.Qwen4 => draft ? "<think>" : "<think></think>",
+        RelaisPromptStyle.Granite when !draft => "<think></think>",
+        RelaisPromptStyle.Gemma => "",
+        RelaisPromptStyle.GemmaLarge => "<|channel>thought\n<channel|>",
+        _ => draft ? ThinkingSuffix : DirectSuffix
+    };
+    /// <summary>The same prompt as a template, for the short process.</summary>
+    internal static string Template(RelaisPromptStyle style, bool draft) => (GemmaTurns(style) ? GemmaTemplate : ChatTemplate)
+        + "{{ '" + Suffix(style, draft)!.Replace("\n", "\\n") + "' }}{% endif %}";
+    private string? Suffix(bool draft) => Suffix(_model.Style, draft);
     private string? Effort(bool draft) => _model.Style == RelaisPromptStyle.Qwen4
         ? draft ? RelaisGenerationSettings.Capture(_model)?.Thinking is { } effort && effort != "off" ? effort : "high" : "off" : null;
     private static readonly JsonSerializerOptions CompactJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -258,7 +272,7 @@ internal sealed class RelaisLocalModel
             if (sampling is { Thinks: false } || sampling is null && reasoning == "fast")
                 return await RunOnceAsync(input, stable, instructions, schema, reasoning == "fast" ? Math.Min(tokens, 384) : tokens, weights, ct).ConfigureAwait(false);
             string review = instructions + " Vérifie le périmètre, les ambiguïtés et les références avant de valider ta réponse.";
-            if (_model.Style is RelaisPromptStyle.Thinking or RelaisPromptStyle.Qwen4)
+            if (_model.Style is RelaisPromptStyle.Thinking or RelaisPromptStyle.Qwen4 or RelaisPromptStyle.Granite)
             {
                 // In completion mode an immediately active JSON grammar prevents the model
                 // from thinking before its object. Bound a separate private generation with
@@ -368,7 +382,7 @@ internal sealed class RelaisLocalModel
             tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed,
             Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(thought > 0),
             Thought: thought, Close: thought == 0 ? "" : _model.Style == RelaisPromptStyle.Qwen4 ? "</think>" : "</think>\n\n",
-            Choices: writing.Grammar is not null && writing.Grammar == RelaisPrompts.SameProblem.Grammar ? ["oui", "non"] : null);
+            Choices: writing.Grammar is not null && writing.Grammar == RelaisPrompts.SameProblem.Grammar ? ["oui", "non"] : null, Gemma: GemmaTurns(_model.Style));
     }
 
     /// <summary>One text of the assistant, written under its constant instructions: freely, or under its own grammar. The resident
@@ -628,7 +642,7 @@ internal sealed class RelaisLocalModel
         // A draft has no schema: only a thinking model writes one.
         var request = new RelaisLlamaRequest(weights, instructions, prompt.EndsWith('\n') ? prompt[..^1] : prompt,
             Suffix(schema is null), grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable,
-            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(schema is null));
+            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(schema is null), Gemma: GemmaTurns(_model.Style));
         if (await AskResidentAsync(_packRoot, request, _model.GenerationLimit, ct).ConfigureAwait(false) is not { } reply) return null;
         // Same decoding and limit as the standard output of the short process.
         using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
@@ -803,7 +817,7 @@ internal sealed class RelaisLocalModel
         {
             start.ArgumentList.Add("--jinja"); start.ArgumentList.Add("--chat-template");
             bool draft = schema is null && writing is null;
-            start.ArgumentList.Add(_model.Style == RelaisPromptStyle.Qwen4 ? Qwen4Template(Effort(draft)!, draft) : draft ? ThinkingPrompt : DirectPrompt);
+            start.ArgumentList.Add(_model.Style == RelaisPromptStyle.Qwen4 ? Qwen4Template(Effort(draft)!, draft) : Template(_model.Style, draft));
         }
         if (writing is not null) { if (writing.Grammar is { } grammar) { start.ArgumentList.Add("--grammar"); start.ArgumentList.Add(grammar); } }
         else if (schema is not null) { start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(schema); }

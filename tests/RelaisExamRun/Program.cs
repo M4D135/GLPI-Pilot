@@ -9,7 +9,9 @@ using GlpiPilot.Runtime;
 // The assistant examined with real engines over the invented library: the same questions for every version and every model, asked at the
 // door of the Assistant page and marked the same way. The folders « wad » and « models » of a pack stand beside this program, as they
 // stand beside the application.
-//   RelaisExamRun --partie 1/6 --questions 60 --numero 1 --sortie examen-1.json [--modele id] [--raisonnement balanced] [--direct] [--sans-moteur]
+//   RelaisExamRun --partie 1/6 --questions 60 --numero 1 --sortie examen-1.json [--modele id] [--reglage fidele] [--raisonnement balanced] [--direct] [--sans-moteur]
+//     --modele : one of the catalogue, or a candidate of candidats.json ; its weights are fetched and checked when the pack has none.
+//     --reglage fidele : the most likely word every time, and none avoided because it was already written.
 //     --direct : the resident engine answers alone, without OpenCode.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
@@ -27,7 +29,10 @@ Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 var reasoning = Option("raisonnement", "balanced");
 var engines = !args.Contains("--sans-moteur");
 var direct = args.Contains("--direct");
-var model = Option("modele", RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
+var model = Option("modele", "") is { Length: > 0 } wished ? wished : RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
+var writing = Option("reglage", "publie");
+RelaisModelCatalog.ExamAdd(model);
+if (writing == "fidele") RelaisGenerationSettings.WritingTrial = profile => profile with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 };
 var clock = Stopwatch.StartNew();
 void Say(string text) => Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{clock.Elapsed.TotalSeconds,7:0.0}] {text}"));
 
@@ -47,7 +52,12 @@ await RelaisQualityChecks.FillAsync(app.ExamLibrary, new([.. RelaisQualityChecks
 Say("bibliothèque inventée prête");
 if (engines)
 {
-    if (!new RelaisLocalModel(RelaisModelCatalog.PackDirectory, model).Installed) throw new InvalidOperationException("Modèle absent : " + model);
+    if (!new RelaisLocalModel(RelaisModelCatalog.PackDirectory, model).Installed)
+    {
+        Say($"poids de {model} à prendre : {RelaisModelCatalog.Language(model).DownloadBytes / (double)(1L << 30):0.0} Gio");
+        await RelaisModelCatalog.InstallAsync(RelaisModelCatalog.PackDirectory, model, CancellationToken.None);
+        Say("poids vérifiés");
+    }
     await Call("relais.warm", new { useModel = false });
     var said = "";
     for (var waiting = Stopwatch.StartNew(); ; await Task.Delay(2000))
@@ -63,7 +73,7 @@ if (engines)
 }
 var set = await Call("relais.bench.exam", new { questions = asked, numero = paper });
 int count = set.GetProperty("count").GetInt32();
-Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {reasoning} · {(direct ? "moteur seul" : "OpenCode")}");
+Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(direct ? "moteur seul" : "OpenCode")}");
 var results = new List<JsonElement>();
 for (var index = part[0] - 1; index < count; index += part[1])
 {
@@ -83,7 +93,7 @@ for (var index = part[0] - 1; index < count; index += part[1])
     Console.WriteLine("    réponse  : " + ExamSummary.Line(journal.GetProperty("reponseComplete").GetString()));
     if (journal.GetProperty("erreurComplete").GetString() is { Length: > 0 } failed) Console.WriteLine("    erreur   : " + ExamSummary.Line(failed));
     // Written after each question: a job stopped by its limit still hands over what it measured.
-    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, raisonnement = reasoning, direct, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
+    await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { version = AppPaths.ApplicationVersion, modele = model, reglage = writing, raisonnement = reasoning, direct, epreuve = paper, questions = count, resultats = results }, ExamSummary.Plain), new UTF8Encoding(false));
 }
 Say(results.Count + " questions posées");
 
@@ -160,6 +170,31 @@ internal sealed class ExamHost : IPilotHost
     public Task<byte[]> CapturePngAsync() => throw new NotSupportedException();
     public Task PrintPdfAsync(string path) => throw new NotSupportedException();
     public Task<bool> NotifyAsync(string title, string message) => Task.FromResult(false);
+}
+
+namespace GlpiPilot.Core
+{
+    internal static partial class RelaisModelCatalog
+    {
+        private sealed record ExamCandidate(string Id, string Name, string Source, string Repository, string Revision, string Remote, string File, long Bytes, string Sha256,
+            string Generation, string Style, bool Reads, double MemoryGib, double Temperature, double TopP, int TopK);
+
+        /// <summary>A model that the catalogue does not offer takes the place of an entry this examination does not use, with the way of writing its
+        /// publisher advises.</summary>
+        internal static void ExamAdd(string id)
+        {
+            if (Models.Any(model => model.Id == id)) return;
+            using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "candidats.json"));
+            var known = JsonSerializer.Deserialize<ExamCandidate[]>(file, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            var chosen = known.FirstOrDefault(candidate => candidate.Id == id)
+                ?? throw new InvalidOperationException("Modèle inconnu du catalogue et des candidats : " + id);
+            Models[Array.FindIndex(Models, model => model.Id == ExpertId)] = new(id, chosen.Name, chosen.Source, chosen.Repository, chosen.Revision, chosen.Remote,
+                chosen.File, chosen.Bytes, chosen.Sha256, "", chosen.Generation, Enum.Parse<RelaisPromptStyle>(chosen.Style), Slow: true) { Reads = chosen.Reads };
+            MemoryNeeds[id] = (long)(chosen.MemoryGib * Gibibyte);
+            ChatIds[Array.IndexOf(ChatIds, Qwen4Iq2Id)] = id;
+            RelaisGenerationSettings.WritingTrial = profile => profile with { Temperature = chosen.Temperature, TopP = chosen.TopP, TopK = chosen.TopK, PresencePenalty = 0, RepeatPenalty = 1 };
+        }
+    }
 }
 
 namespace GlpiPilot.Runtime

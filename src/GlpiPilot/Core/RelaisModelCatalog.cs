@@ -15,8 +15,9 @@ internal sealed record RelaisModelOption(string Id, string Name, long DownloadBy
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
-/// before every answer, for a reasoning model whose thinking stays off.</summary>
-internal enum RelaisPromptStyle { Gguf, Thinking, Direct, Qwen4 }
+/// before every answer, for a reasoning model whose thinking stays off. Granite: ChatML whose empty block holds no line. Gemma: the turns
+/// of Gemma 4, answered at once; GemmaLarge: the same with the empty thought channel its larger weights expect.</summary>
+internal enum RelaisPromptStyle { Gguf, Thinking, Direct, Qwen4, Granite, Gemma, GemmaLarge }
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,

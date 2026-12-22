@@ -24,7 +24,9 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
     // Passages asks for the score of one question against each of them, with Weights as the reranker. Four bytes per score, in
     // the order of the passages: the reranker never writes.
     string? Question = null, string[]? Passages = null, int Thought = 0, string Close = "",
-    string[]? Choices = null);
+    string[]? Choices = null,
+    // The turns of Gemma 4 around the instructions and the request, in place of ChatML.
+    bool Gemma = false);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
 /// "context-full" or "token-limit" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),

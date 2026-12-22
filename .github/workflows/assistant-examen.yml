@@ -21,6 +21,18 @@ on:
         description: fast, balanced ou deep
         type: string
         default: balanced
+      modele:
+        description: Modèle du catalogue ou candidat de candidats.json ; vide pour celui du pack
+        type: string
+        default: ''
+      reglage:
+        description: publie, ou fidele pour écrire toujours le mot le plus probable
+        type: string
+        default: publie
+      parties:
+        description: Ordinateurs en parallèle, 6 ou 3 pour un modèle lourd
+        type: string
+        default: '6'
       direct:
         description: Le moteur du poste répond seul, sans OpenCode
         type: boolean
@@ -36,6 +48,9 @@ env:
   EXAMEN_QUESTIONS: ${{ inputs.questions || '60' }}
   EXAMEN_NUMERO: ${{ inputs.numero || '1' }}
   EXAMEN_RAISONNEMENT: ${{ inputs.raisonnement || 'balanced' }}
+  EXAMEN_MODELE: ${{ inputs.modele || '' }}
+  EXAMEN_REGLAGE: ${{ inputs.reglage || 'publie' }}
+  EXAMEN_PARTIES: ${{ inputs.parties || '6' }}
   EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
 
 jobs:
@@ -61,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partie: [1, 2, 3, 4, 5, 6]
+        partie: ${{ fromJSON(inputs.parties == '3' && '[1,2,3]' || '[1,2,3,4,5,6]') }}
     defaults:
       run:
         shell: pwsh
@@ -93,9 +108,13 @@ jobs:
       - name: Poser les questions
         run: |
           foreach ($value in $env:EXAMEN_QUESTIONS, $env:EXAMEN_NUMERO) { if ($value -cnotmatch '^[0-9]{1,4}$') { throw 'Nombre invalide.' } }
+          if ($env:EXAMEN_PARTIES -cnotin '3', '6') { throw 'Nombre d''ordinateurs invalide.' }
           if ($env:EXAMEN_RAISONNEMENT -cnotin 'fast', 'balanced', 'deep') { throw 'Mode de raisonnement inconnu.' }
-          $choices = @('--partie', '${{ matrix.partie }}/6', '--questions', $env:EXAMEN_QUESTIONS, '--numero', $env:EXAMEN_NUMERO,
-            '--raisonnement', $env:EXAMEN_RAISONNEMENT, '--sortie', 'resultats/examen-${{ matrix.partie }}.json')
+          if ($env:EXAMEN_REGLAGE -cnotin 'publie', 'fidele') { throw 'Réglage inconnu.' }
+          if ($env:EXAMEN_MODELE -cnotmatch '^[a-z0-9.-]{0,60}$') { throw 'Nom de modèle invalide.' }
+          $choices = @('--partie', "${{ matrix.partie }}/$env:EXAMEN_PARTIES", '--questions', $env:EXAMEN_QUESTIONS, '--numero', $env:EXAMEN_NUMERO,
+            '--raisonnement', $env:EXAMEN_RAISONNEMENT, '--reglage', $env:EXAMEN_REGLAGE, '--sortie', 'resultats/examen-${{ matrix.partie }}.json')
+          if ($env:EXAMEN_MODELE) { $choices += '--modele', $env:EXAMEN_MODELE }
           if ($env:EXAMEN_DIRECT) { $choices += '--direct' }
           & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') @choices
           if ($LASTEXITCODE) { throw "L’examen s’est arrêté (code $LASTEXITCODE)." }

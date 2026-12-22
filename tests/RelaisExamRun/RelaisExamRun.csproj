@@ -11,6 +11,7 @@
     <Compile Include="../../src/GlpiPilot/Runtime/*.cs" Link="Runtime/%(Filename)%(Extension)" />
     <Compile Include="../TicketResolutionChecks/RelaisInventedLibrary.cs" Link="RelaisInventedLibrary.cs" />
     <EmbeddedResource Include="../TicketResolutionChecks/fixtures/bibliotheque.json" LogicalName="bibliotheque.json" />
+    <None Update="candidats.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../src/GlpiPilot/Resources/fiches-generales.json" Link="Resources/fiches-generales.json" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/bridge.js" Link="BrowserScripts/bridge.js" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/native-export.js" Link="BrowserScripts/native-export.js" />

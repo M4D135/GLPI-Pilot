@@ -119,16 +119,19 @@ internal static class RelaisGenerationSettings
         // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
         var requested = settings.Thinking == "auto" && (measured || model.Style == RelaisPromptStyle.Qwen4) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
-        return measured && profile.Thinking == "off"
-            ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
+        if (measured && profile.Thinking == "off") profile = profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 };
+        return WritingTrial?.Invoke(profile) ?? profile;
     }
+
+    /// <summary>For measurements only: another way of writing than the one of the model.</summary>
+    internal static Func<RelaisSamplingProfile, RelaisSamplingProfile>? WritingTrial { get; set; }
 
     /// <summary>Published baseline, kept separate from measured application defaults so future sweeps still compare the original.</summary>
     internal static RelaisSamplingProfile Published(RelaisModelFile model, RelaisGenerationChoice settings, string reasoning = "balanced")
     {
         settings = Create(settings.Thinking, settings.Temperature);
         var thinking = settings.Thinking == "auto" ? Reasoning(reasoning) switch { "fast" => "off", "deep" => "high", _ => "low" } : settings.Thinking;
-        if (model.Style is RelaisPromptStyle.Gguf or RelaisPromptStyle.Direct) thinking = "off";
+        if (model.Style is not (RelaisPromptStyle.Thinking or RelaisPromptStyle.Qwen4 or RelaisPromptStyle.Granite)) thinking = "off";
         bool on = thinking != "off", qwen4 = model.Style == RelaisPromptStyle.Qwen4;
         // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
         if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))

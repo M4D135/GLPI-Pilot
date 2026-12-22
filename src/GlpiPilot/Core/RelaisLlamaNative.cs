@@ -579,9 +579,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     private byte[]? Prompt(RelaisLlamaRequest request)
     {
-        // The application's own template (with --jinja) renders ChatML, then the suffix of the reasoning mode.
-        if (request.Suffix is not null) return Encoding.UTF8.GetBytes(
-            (request.ReasoningEffort is { } effort ? RelaisLocalModel.Qwen4Header(effort) : "") + ChatMl(request.System, request.Prompt) + request.Suffix);
+        // The application's own template (with --jinja) renders the turns, then the suffix of the reasoning mode.
+        if (request.Suffix is not null) return Encoding.UTF8.GetBytes((request.ReasoningEffort is { } effort ? RelaisLocalModel.Qwen4Header(effort) : "")
+            + (request.Gemma ? Gemma(request.System, request.Prompt) : ChatMl(request.System, request.Prompt)) + request.Suffix);
         // Without --jinja, llama-completion formats the GGUF template with llama_chat_apply_template (common/chat.cpp).
         var template = _template(_model, IntPtr.Zero);
         var source = template == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(template);
@@ -605,6 +605,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     internal static string ChatMl(string system, string user) =>
         (system.Length > 0 ? "<|im_start|>system\n" + system + "<|im_end|>\n" : "") + "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
+
+    internal static string Gemma(string system, string user) =>
+        (system.Length > 0 ? "<|turn>system\n" + system + "<turn|>\n" : "") + "<|turn>user\n" + user + "<turn|>\n<|turn>model\n";
 
     private int[] Tokens(byte[] text, bool special)
     {
