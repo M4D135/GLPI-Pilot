@@ -35,4 +35,9 @@ module.exports = async ({ check, steps, assert }) => {
   await page.locator('.record-column-heading button', { hasText: 'Date d\'ouverture ↑' }).waitFor();
   assert.match(await page.locator('.tickets-source-list').innerText(), /1 sélectionnées/i);
  });
+ await check('A selection dropped by another search is said', async page => {
+  await steps.list(page); await page.getByLabel('Sélectionner la ligne 6', { exact: true }).check();
+  await page.getByLabel('Recherche du relevé', { exact: true }).fill('imprimante'); await page.waitForFunction(() => document.querySelector('.tickets-record-grid').dataset.total === '48');
+  assert.match(await steps.notices(page), /La recherche a changé : 1 ticket\(s\) ne sont plus sélectionnés/); assert.equal(await page.locator('.tickets-record-grid tbody input:checked').count(), 0);
+ });
 };

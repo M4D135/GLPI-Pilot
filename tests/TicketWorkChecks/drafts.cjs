@@ -49,4 +49,27 @@ module.exports = async ({ check, steps, assert }) => {
   await box.getByRole('button', { name: 'Annuler l’ajout', exact: true }).click(); await page.waitForFunction(() => [...host.dossiers.values()].find(p => p.id === '48305').followupDraft === 'Écrit à la main.');
   assert.equal(await draft.inputValue(), 'Écrit à la main.');
  });
+ await check('A note typed while GLPI is read again is still there when the fresh ticket is drawn', async page => {
+  await reader(page); await page.evaluate(() => host.holdNext('workplace.ticket.read', true));
+  await page.getByRole('button', { name: 'Actualiser la fiche', exact: true }).click(); await page.waitForFunction(() => host.ops('workplace.ticket.read').length > 0);
+  await steps.notes(page).evaluate(node => { node.value = 'Écrit pendant la lecture'; node.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.evaluate(() => { document.querySelector('.work-ticket-heading').dataset.before = ''; host.release(); });
+  await page.waitForFunction(() => document.querySelector('.work-ticket-heading') && !document.querySelector('.work-ticket-heading[data-before]'));
+  assert.equal(await steps.notes(page).inputValue(), 'Écrit pendant la lecture'); assert.equal(await stored(page, 'notes'), 'Écrit pendant la lecture');
+ }, { canRead: true });
+ await check('A note that can never be written is named, and closing again leaves without it', async page => {
+  await reader(page); await page.evaluate(() => { host.failSave = true; }); await steps.notes(page).fill('Note à garder');
+  await page.waitForFunction(() => document.querySelector('#notifications').textContent.includes('non enregistrées'));
+  await page.evaluate(() => host.emit('app.beforeClose', { token: 'un' })); await page.waitForFunction(() => host.ops('app.closeReady').length === 1);
+  assert.match(await steps.notices(page), /ticket 48305.*Le disque est plein.*Fermer de nouveau/s);
+  await page.evaluate(() => host.emit('app.beforeClose', { token: 'deux' })); await page.waitForFunction(() => host.ops('app.closeReady').length === 2);
+  assert.deepEqual(await page.evaluate(() => host.ops('app.closeReady').map(call => call.args.allow)), [false, true]);
+ });
+ await check('After a refused closing the ticket is still usable: what is typed next is saved', async page => {
+  await reader(page); await page.evaluate(() => { host.failSave = true; }); await steps.notes(page).fill('Note à garder');
+  await page.evaluate(() => host.emit('app.beforeClose', { token: 'un' })); await page.waitForFunction(() => host.ops('app.closeReady').length === 1); await page.waitForTimeout(300);
+  assert.match((await steps.shown(page))[0], /^#48305 /); assert.equal(await steps.notes(page).inputValue(), 'Note à garder');
+  await page.evaluate(() => { host.failSave = false; }); await steps.notes(page).fill('Note à garder, complétée');
+  await page.waitForFunction(() => [...host.dossiers.values()].find(p => p.id === '48305').notes === 'Note à garder, complétée');
+ });
 };

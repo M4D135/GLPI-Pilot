@@ -47,7 +47,7 @@ module.exports = async function install(page, options = {}) {
    if (!dossiers.has(key)) dossiers.set(key, { key, id, url: 'https://assistance.example/front/ticket.form.php?id=' + id, title: row[1], notes: '', checklist: [], pinned: false, queueOrder: null, offline: false, followupDraft: '', readingPosition: {} });
    return dossiers.get(key);
   };
-  const view = (p, rowIndex = null, listedNumber = '') => ({ revision, rowIndex, listedNumber, outsideList: !!listedNumber && rowIndex == null, personal: structuredClone(p), title: p.title, canRead: false, readReason: 'Lecture en ligne indisponible dans cet essai.', loaded: false, warnings: [], summary: [], sections: [], tabs: [] });
+  const view = (p, rowIndex = null, listedNumber = '') => ({ revision, rowIndex, listedNumber, outsideList: !!listedNumber && rowIndex == null, personal: structuredClone(p), title: p.title, canRead: !!options.canRead, readReason: options.canRead ? '' : 'Lecture en ligne indisponible dans cet essai.', loaded: false, warnings: [], summary: [], sections: [], tabs: [] });
   const quiet = ['app.ready', 'app.closeReady', 'host.editor', 'operations.cancel', 'workplace.ticket.position', 'workplace.actions.invalidate', 'app.appearance', 'automation.tick', 'workplace.reminders.check'];
   const replies = {
    'app.bootstrap': () => ({ version: '6.0.0', session: session(), settings, capabilities: [], deployment: { offer: { available: false } } }),
@@ -63,7 +63,7 @@ module.exports = async function install(page, options = {}) {
    'workplace.day.handover': args => {
     if (args.waitingFor !== undefined) return { saved: true };
     return { now: '2026-12-22T08:00:00+01:00', end: '2026-12-22T20:00:00+01:00', extractedAt: '2026-12-22T07:50:00+01:00', items: [
-     { ticketKey: 'ticket-48301', id: '48301', title: 'Imprimante bloquée au 2e étage', inferred: 'team', waitingFor: '', noNext: true, waiting: true, due: null, basis: 'Dernier suivi du demandeur', at: '2026-12-21T17:00:00+01:00' }] };
+     { ticketKey: 'ticket-48301', id: '48301', title: 'Imprimante bloquée au 2e étage', inferred: 'team', waitingFor: '', noNext: true, waiting: true, due: '2026-12-21T09:00:00+01:00', basis: 'Dernier suivi du demandeur', at: '2026-12-21T17:00:00+01:00' }] };
    },
    'workplace.day.outages': () => ({ revision, day: '22/12/2026', complete: true, groups: [{ service: 'Téléphonie', site: 'Annexe nord', timed: true, range: '08:05 – 08:40', terms: ['tonalité'], symptoms: [],
     tickets: [0, 5, 10].map(index => ({ id: String(48300 + index), title: subjects[0], rowIndex: index, time: '08:1' + index % 10 })) }] }),
@@ -108,15 +108,18 @@ module.exports = async function install(page, options = {}) {
    'workplace.ticket.read': args => view(dossiers.get(args.ticketKey))
   };
   replies['workplace.actions.inspect'] = args => replies['workplace.actions.get'](args);
-  api.call = async (op, args = {}) => {
+  api.call = async (op, args = {}, { signal } = {}) => {
    host.calls.push({ op, args: structuredClone(args) });
-   if (host.hold?.op === op) await host.hold.wait;
+   if (host.hold?.op === op) {
+    const hold = host.hold; if (hold.answered) { const reply = replies[op](args); await hold.wait; return reply; }
+    await Promise.race([hold.wait, new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new DOMException('Opération annulée.', 'AbortError')), { once: true }))]);
+   }
    if (quiet.includes(op)) return {};
    if (replies[op]) return replies[op](args);
    host.unexpected.push(op); throw new Error('Unexpected fixture operation ' + op);
   };
-  // Keeps the next answer of one operation waiting until the returned function is called.
-  host.holdNext = op => { let release; host.hold = { op, wait: new Promise(resolve => { release = resolve; }) }; host.release = () => { host.hold = null; release(); }; };
+  // Keeps one operation waiting until `host.release`. `answered`: the engine has already replied, the reply is on its way.
+  host.holdNext = (op, answered = false) => { let release; host.hold = { op, answered, wait: new Promise(resolve => { release = resolve; }) }; host.release = () => { host.hold = null; release(); }; };
   await window.importProduction('/web/js/app.js');
  }, options);
  await page.locator('body[data-ready=true]').waitFor();

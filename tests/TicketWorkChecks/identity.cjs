@@ -59,4 +59,13 @@ module.exports = async ({ check, steps, assert }) => {
   assert.equal(await page.evaluate(() => host.ops('workplace.ticket.open').length), 0);
   await page.keyboard.press('Enter'); await page.locator('.work-ticket-heading h2').waitFor(); assert.match((await steps.shown(page))[0], /^#48302 /);
  });
+ for (const [way, leave] of [
+  ['« Retour à la liste »', page => page.getByRole('button', { name: 'Retour à la liste', exact: true }).click()],
+  ['another page', page => page.evaluate(() => host.emit('app.navigate', { page: 'quality' }))]
+ ]) await check(`An opening that waits behind a long operation is left with ${way}`, async page => {
+  await steps.list(page); await page.evaluate(() => host.holdNext('workplace.ticket.open')); await steps.open(page, 48303);
+  await page.waitForFunction(() => host.ops('workplace.ticket.open').length === 1); await leave(page);
+  await page.locator('.tickets-opening').waitFor({ state: 'hidden' }); assert.deepEqual(await steps.shown(page), []);
+  await page.waitForTimeout(150); await page.evaluate(() => { host.unexpected.length = 0; });
+ });
 };

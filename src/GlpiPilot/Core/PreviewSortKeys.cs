@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
@@ -42,7 +43,7 @@ internal sealed class PreviewSortKeys
             var value = PreviewTransform.Cell(row, column);
             if (string.IsNullOrWhiteSpace(value)) continue;
             if (PreviewTransform.Numeric(value, culture, out _)) numbers++;
-            else if (value.Length <= 40 && PreviewTransform.Date(value, culture, out _)) dates++;
+            else if (FullDate(value, culture) is not null) dates++;
             if (++seen == 200) break;
         }
         // One odd value must not turn a date column into text; it goes last instead.
@@ -52,11 +53,17 @@ internal sealed class PreviewSortKeys
     /// <summary>A leading zero, a sign or more digits than Excel keeps mean a reference (phone, serial number), not a quantity.</summary>
     public static object? ExcelValue(string value, string type, CultureInfo culture)
     {
-        if (type == "date") return PreviewTransform.Date(value, culture, out var date) ? date : null;
+        if (type == "date") return FullDate(value, culture);
         if (type != "number" || !PreviewTransform.Numeric(value, culture, out var number)) return null;
         var text = value.Trim();
+        // « 12 34 56 » reads as a number once its spaces are gone; only groups of three digits are thousands.
+        if (!Regex.IsMatch(text, @"^-?(\d{1,3}([\s.,'’]\d{3})+|\d+)(" + Regex.Escape(culture.NumberFormat.NumberDecimalSeparator) + @"\d+)?$")) return null;
         return text.Count(char.IsAsciiDigit) > 15 || text.StartsWith('+') || text.Length > 1 && text[0] == '0' && char.IsAsciiDigit(text[1]) ? null : number;
     }
+
+    // .NET also reads « 10:30 » (a duration), « 2-10 » (a desk) or « 9.5.13 » (a version) as a day.
+    private static DateTime? FullDate(string value, CultureInfo culture) => value.Length <= 40
+        && Regex.IsMatch(value, @"^\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)") && PreviewTransform.Date(value, culture, out var date) ? date : null;
 
     private string Text(int row) => PreviewTransform.Cell(_source.Rows[row], _column);
     private static int Level(string value) => Array.IndexOf(Levels, SearchText.Fold(value.Trim()));

@@ -47,6 +47,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   for (const key of ['indices', 'rows', 'revision', 'mine', 'identityView', 'returnToSearch']) if (ctx.params?.[key] != null) listParams[key] = ctx.params[key];
   let listCleanup = null, readerCleanup = null, listRevision = null;
   let listPosition = { top: 0, left: 0 }, lastFocus = null, currentTicket = null, currentArgs = null;
+  let opener = null;
   let sequence = null, activeRow = null, disposed = false, queue = Promise.resolve(), showingDetail = false;
 
   // The shell scrolls its main area, not the page content inside it.
@@ -72,7 +73,8 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     const target = readerRoot.querySelector('.work-ticket-heading h2');
     if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
   };
-  const returnToList = () => { readerCleanup?.pauseLiveRead?.(); return perform(showList); };
+  // Opening can wait behind a long collection: leaving must not wait with it.
+  const returnToList = () => { opener?.abort(); readerCleanup?.pauseLiveRead?.(); return perform(showList); };
   const ticketTitle = () => `#${currentTicket.personal.id} · ${currentTicket.title || currentTicket.personal.title}`;
   function drawPath() {
     const position = sequence?.revision === ctx.state.session?.revision ? sequence.rows.indexOf(activeRow) : -1;
@@ -139,8 +141,9 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     currentArgs = { ...currentArgs, rowIndex: activeRow ?? undefined, revision: ctx.state.session?.revision };
     drawPath();
   }
-  async function mountReader(args) {
+  async function mountReader(args, openingSignal) {
     readerCleanup = await renderTicketReader({ ...ctx, root: readerRoot, params: args, navigate: readerNavigate }, {
+      openingSignal,
       onTicketOpened: (ticket, opened) => { currentTicket = ticket; currentArgs = opened; activeRow = opened.rowIndex ?? null; listCleanup?.updateCache?.(opened.rowIndex, ticket.cache, opened.revision); listCleanup?.highlight?.(activeRow, ticket.personal.id); drawPath(); drawResume(); },
       onTicketCacheChanged: (ticket, opened) => { currentTicket = ticket; listCleanup?.updateCache?.(opened?.rowIndex, ticket.cache, opened?.revision); drawPath(); drawResume(); },
       onSourceChanged: async () => { await followList(); updateLayout(); },
@@ -163,13 +166,14 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     // While the engine answers, no other ticket may stay under the reader's
     // eyes or hands: a note typed now would belong to the previous one.
     if (!reused) { readerRoot.hidden = true; opening.hidden = false; opening.textContent = `Ouverture · ${name.toLowerCase()}…`; drawPath(); }
-    let failure = null;
+    let failure = null; opener = new AbortController();
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, opener.signal]) : opener.signal;
     try {
-      if (!readerCleanup) await mountReader(args);
-      else if (!reused) await readerCleanup.openTicket(args);
+      if (!readerCleanup) await mountReader(args, signal);
+      else if (!reused) await readerCleanup.openTicket(args, signal);
       else readerCleanup.resumeLiveRead?.();
     } catch (error) { failure = error; }
-    if (disposed || ctx.signal?.aborted) return;
+    opener = null; if (disposed || ctx.signal?.aborted) return;
     opening.hidden = true;
     if (failure) {
       await showList();
@@ -209,7 +213,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   await showList();
   if (ctx.params?.rowIndex != null || ctx.params?.ticketKey || ctx.params?.ticketId) await showTicket({ ...ctx.params, rowIndex: ctx.params.rowIndex == null ? undefined : Number(ctx.params.rowIndex), revision: ctx.params.revision == null ? undefined : Number(ctx.params.revision) });
   else if (resumeActive || ctx.params?.resumeTicket) { const work = await ctx.api.call('workplace.get', {}, { signal: ctx.signal }); if (work.activeTicketKey) await showTicket({ ticketKey: work.activeTicketKey, section: ctx.params?.section }); }
-  const cleanup=async () => { releaseNavigation();readerCleanup?.pauseLiveRead?.(); await queue; await readerCleanup?.(); await listCleanup?.(); disposed = true;  if (ctx.root.dataset.workspace === 'records') delete ctx.root.dataset.workspace; };
+  const cleanup=async () => { releaseNavigation();opener?.abort();readerCleanup?.pauseLiveRead?.(); await queue; await readerCleanup?.(); await listCleanup?.(); disposed = true;  if (ctx.root.dataset.workspace === 'records') delete ctx.root.dataset.workspace; };
   // « Actualiser » and the end of a collection keep the page: search, sort, selection and open ticket.
   const kind = session => JSON.stringify([!!session?.loaded, isSimulation(session), isFileSource(session), !!session?.cachedSource, !!session?.historical]);
   const openedOn = kind(source);

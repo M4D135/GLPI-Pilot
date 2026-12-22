@@ -12,7 +12,7 @@ module.exports = async ({ check, steps, assert }) => {
  await check('The team handover opens from the home page and writes numbers, not names', async (page, capture) => {
   await tools(page); await page.getByRole('button', { name: 'Relève de l’équipe', exact: true }).click();
   const panel = page.locator('dialog[open]'); await panel.getByText('Nº 48301 · Imprimante bloquée au 2e étage').waitFor();
-  assert.match(await panel.innerText(), /Réponse attendue · Équipe/);
+  assert.match(await panel.innerText(), /Réponse attendue · Équipe — Échéance passée, en attente/); assert.doesNotMatch(await panel.innerText(), /En retard/);
   await panel.getByRole('checkbox', { name: 'Transmettre' }).check(); await capture('handover');
   const text = await panel.locator('textarea').inputValue(); assert.match(text, /nº 48301/); assert.doesNotMatch(text, /Imprimante/);
  });

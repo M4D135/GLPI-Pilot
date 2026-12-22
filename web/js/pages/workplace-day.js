@@ -19,7 +19,7 @@ export function renderHandover(ctx, body, revision) {
     function reason(i) {
       const owner = i.waitingFor || i.inferred;
       return [i.noNext && 'Prochaine action à préciser', (i.waiting || owner !== 'unknown') && 'Réponse attendue · ' + labels[owner],
-        i.due && (Date.parse(i.due) < Date.parse(data.now) ? 'En retard · ' : 'Échéance GLPI · ') + date(i.due)].filter(Boolean).join(' — ') || 'Point de situation';
+        i.due && (Date.parse(i.due) >= Date.parse(data.now) ? 'Échéance GLPI · ' : i.waiting ? 'Échéance passée, en attente · ' : 'En retard · ') + date(i.due)].filter(Boolean).join(' — ') || 'Point de situation';
     }
     // The exported text is built exclusively from numeric references, dates and fixed labels.
     function compose() {

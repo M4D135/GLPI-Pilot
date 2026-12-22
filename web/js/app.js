@@ -474,7 +474,9 @@ api.on('operation.progress',data=>{
 });
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
-api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
+api.on('app.beforeClose',async data=>{const here={page:current,params:{...params,...cleanup?.identityParams?.()}};try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});
+ // The page has already let go of its editors: draw it again, or the next words typed there would be lost.
+ if(!cleanup&&!cleanupPending&&current===here.page)await navigate(here.page,here.params,{preserveScroll:true});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
 // Said once, when an alert opens: not again at every collection while it stays open.
 api.on('alerts.changed',data=>{if(data.opened>0&&!conversationOnly())notify(data.opened>1?`${data.opened} nouvelles alertes à examiner dans l’Accueil.`:'Une nouvelle alerte à examiner dans l’Accueil.','warning');});
