@@ -98,8 +98,7 @@ public sealed partial class PilotApplication
         var run = job.Run;
         await TrialMayAskAsync(job).ConfigureAwait(false);
         TellTrial();
-        // The page refuses the model until its companion is ready: a trial started too early would judge the search alone.
-        var memory = await WaitForKbzaAsync("", ct).ConfigureAwait(false) ? "pret" : Kbza.Installed ? "preparation" : "absent";
+        var memory = KbzaReadyForUse() ? "pret" : Kbza.Installed ? "arret" : "absent";
         var library = await TicketLibrary.RelaisExamLibraryAsync(run.Installation, ct).ConfigureAwait(false);
         var (solved, newest) = await TicketLibrary.SolvedAsync(run.Installation, ct).ConfigureAwait(false);
         var items = await TrialPaper.DrawAsync(library, run.Length, TicketLibrary.RelaisExamTextsAsync, TrialAnswerable, ct).ConfigureAwait(false);

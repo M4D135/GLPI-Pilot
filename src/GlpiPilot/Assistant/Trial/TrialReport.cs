@@ -27,7 +27,7 @@ internal static class TrialReport
     private sealed record Rows(Group Row) : Field;
 
     private static readonly string[] Lengths = [TrialCodes.Short, TrialCodes.Full], Efforts = ["rapide", "equilibree", "approfondie"], Vectors = ["pret", "partiel", "preparation", "absent", "panne"],
-        Memories = ["pret", "preparation", "absent"], Powers = ["secteur", "batterie", "inconnue"], Amounts = ["0", "1-9", "10-59", "60-299", "300-999", "1000+"], Ages = ["0-1", "2-7", "8-30", "31+", "inconnue"],
+        Memories = ["pret", "arret", "absent"], Powers = ["secteur", "batterie", "inconnue"], Amounts = ["0", "1-9", "10-59", "60-299", "300-999", "1000+"], Ages = ["0-1", "2-7", "8-30", "31+", "inconnue"],
         Sizes = ["0-7", "8-15", "16-31", "32-63", "64+"], Processors = ["1-4", "5-8", "9-16", "17+"], States = [AnswerView.Settled, AnswerView.Close, AnswerView.Help, AnswerView.Nothing, AnswerView.Tried, AnswerView.Alert, Other],
         Writers = [ViewWork.Wrote, ViewWork.Failed, ViewWork.Absent, Other];
     private static readonly string[] ModelIds = [RelaisModelCatalog.DefaultId, RelaisModelCatalog.FastId, RelaisModelCatalog.PortableId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId,
