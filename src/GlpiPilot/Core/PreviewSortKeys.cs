@@ -49,6 +49,15 @@ internal sealed class PreviewSortKeys
         return seen == 0 ? "text" : numbers * 10 >= seen * 9 ? "number" : dates * 10 >= seen * 9 ? "date" : "text";
     }
 
+    /// <summary>A leading zero, a sign or more digits than Excel keeps mean a reference (phone, serial number), not a quantity.</summary>
+    public static object? ExcelValue(string value, string type, CultureInfo culture)
+    {
+        if (type == "date") return PreviewTransform.Date(value, culture, out var date) ? date : null;
+        if (type != "number" || !PreviewTransform.Numeric(value, culture, out var number)) return null;
+        var text = value.Trim();
+        return text.Count(char.IsAsciiDigit) > 15 || text.StartsWith('+') || text.Length > 1 && text[0] == '0' && char.IsAsciiDigit(text[1]) ? null : number;
+    }
+
     private string Text(int row) => PreviewTransform.Cell(_source.Rows[row], _column);
     private static int Level(string value) => Array.IndexOf(Levels, SearchText.Fold(value.Trim()));
 

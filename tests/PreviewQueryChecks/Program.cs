@@ -346,6 +346,9 @@ Test("Numbers, dates and priorities are sorted by what they mean", () =>
     Assert(Sorted(0, "number").SequenceEqual(new[] { 3, 4, 0, 1, 2 }) && Sorted(1, "date").SequenceEqual(new[] { 1, 3, 0, 4, 2 }));
     Assert(Sorted(2, "text").SequenceEqual(new[] { 3, 0, 4, 1, 2 }) && Sorted(2, "text", true).SequenceEqual(new[] { 1, 4, 0, 3, 2 }));
     Assert(new[] { 0, 1, 2 }.Select(column => PreviewSortKeys.DetectType(source, column, culture)).SequenceEqual(new[] { "number", "date", "text" }));
+    Assert(PreviewSortKeys.ExcelValue("1 234,5", "number", culture) is 1234.5m && PreviewSortKeys.ExcelValue("21/10/2026 10:30", "date", culture) is DateTime { Day: 21, Hour: 10 });
+    foreach (var reference in new[] { "0491123456", "+33491123456", "1234567890123456", "Poste 12" }) Assert(PreviewSortKeys.ExcelValue(reference, "number", culture) is null, reference);
+    Assert(PreviewSortKeys.ExcelValue("0", "number", culture) is 0m && PreviewSortKeys.ExcelValue("12", "text", culture) is null);
 });
 Test("A large list is searched and sorted without waiting", () =>
 {

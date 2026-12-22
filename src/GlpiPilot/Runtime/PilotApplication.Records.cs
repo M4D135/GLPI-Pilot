@@ -169,7 +169,7 @@ public sealed partial class PilotApplication
         var csv = Text(args, "format", 10, "xlsx") == "csv";
         var path = await Host.SaveFileAsync("Exporter le relevé", csv ? "CSV|*.csv" : "Classeur Excel|*.xlsx", "GLPI-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + (csv ? ".csv" : ".xlsx")).ConfigureAwait(false);
         if (path is null) return new { cancelled = true };
-        return csv ? ExportService.WriteCsv(export, path, ct) : ExportService.WriteXlsx(export, path, ct);
+        return csv ? ExportService.WriteCsv(export, path, ct) : ExportService.WriteXlsx(export, path, ct, RecordCellValues(export));
     }
     private Task<object?> CellAsync(JsonElement args, CancellationToken ct)
     {
@@ -181,7 +181,7 @@ public sealed partial class PilotApplication
     private object MappingState()
     {
         var data = Result; var settings = EffectiveSettings.Dashboard;
-        return new { revision = Revision, target = SourceMappingPolicy.Resolve(data, Settings, IsHistorical).ToString(), settings, headers = data?.Headers ?? new(), roles = DashboardService.ResolveColumns(data?.Headers ?? new(), settings), preview = MappingPreview(settings) };
+        return new { revision = Revision, dateCultures = DashboardService.DateCultures, maximumDueSoonHours = DashboardService.MaximumDueSoonHours, target = SourceMappingPolicy.Resolve(data, Settings, IsHistorical).ToString(), settings, headers = data?.Headers ?? new(), roles = DashboardService.ResolveColumns(data?.Headers ?? new(), settings), preview = MappingPreview(settings) };
     }
     private object MappingPreview(DashboardSettings settings)
     {

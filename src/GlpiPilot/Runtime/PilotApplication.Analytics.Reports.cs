@@ -168,7 +168,8 @@ public sealed partial class PilotApplication
                         DateMeasured("created") ? day.Created.Length : null, DateMeasured("resolved") ? day.Resolved.Length : null, DateMeasured("closed") ? day.Closed.Length : null })); break;
                 case "attention":
                     if (snapshot.Column("status")?.Index is null) { Missing("Une colonne Statut reconnue est nécessaire."); break; }
-                    Table("Tickets à examiner", new[] { "ID", "Titre", "Statut", "Priorité", "Groupe", "Âge (jours)", "Motifs" }, snapshot.Attention.Select(ticket => new object?[] { ticket.Id, ticket.Title, ticket.Status, ticket.Priority, ticket.Group, ticket.AgeDays, ticket.Reasons })); break;
+                    Table("Tickets à examiner", new[] { "ID", "Titre", "Statut", "Priorité", "Groupe", "Âge (jours)", "Motifs" }, snapshot.Attention.Take(50).Select(ticket => new object?[] { ticket.Id, ticket.Title, ticket.Status, ticket.Priority, ticket.Group, ticket.AgeDays, ticket.Reasons }));
+                    if (snapshot.Attention.Count > 50) Note($"50 premiers tickets sur {snapshot.Attention.Count:N0} à examiner."); break;
                 case "note": Note(widget.Note); break;
                 case "quality":
                     foreach (var warning in snapshot.Warnings) Note(warning);

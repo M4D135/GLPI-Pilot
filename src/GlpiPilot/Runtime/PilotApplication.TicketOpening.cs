@@ -57,6 +57,15 @@ public sealed partial class PilotApplication
         return types;
     }
 
+    /// <summary>Real dates and numbers for Excel, only in columns that hold them. A number that identifies something stays text.</summary>
+    private Func<int, string, object?> RecordCellValues(ExtractionResult data)
+    {
+        var settings = EffectiveSettings.Dashboard; var culture = System.Globalization.CultureInfo.GetCultureInfo(settings.DateCulture);
+        var types = Enumerable.Range(0, data.Headers.Count).Select(column => PreviewSortKeys.DetectType(data, column, culture)).ToArray();
+        var number = WorkNumberColumn(data);
+        return (column, value) => PreviewSortKeys.ExcelValue(value, column == number ? "text" : types[column], culture);
+    }
+
     /// <summary>Where the asked numbers are now, so that a selection follows its tickets after a collection.</summary>
     private Dictionary<string, int>? RecordNumberRows(JsonElement args, ExtractionResult data)
     {
