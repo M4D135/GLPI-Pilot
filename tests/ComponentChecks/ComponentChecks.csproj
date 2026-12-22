@@ -10,6 +10,5 @@
     <Compile Include="../../src/GlpiPilot/Core/AppPaths.cs" Link="Core/AppPaths.cs" />
     <Compile Include="../../src/GlpiPilot/Core/BrowserChannels.cs" Link="Core/BrowserChannels.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PackComponents.cs" Link="Core/PackComponents.cs" />
-    <Compile Include="../../src/GlpiPilot/Core/RelaisKbzaFileCopy.cs" Link="Core/RelaisKbzaFileCopy.cs" />
   </ItemGroup>
 </Project>

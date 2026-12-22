@@ -20,7 +20,7 @@ internal static partial class Program
 
         async Task OpenChat(LocalProfileWebView ui)
         {
-            await ui.App.PrepareHistoryWebFixtureAsync(pack, Path.Combine(_root, "kbza"), python);
+            ui.App.UseHistoryWebFixture(pack, Path.Combine(_root, "kbza"), python);
             await ClickNavigationAsync(ui.Page, "relais");
             await WaitForNavigationTargetAsync(ui.Page, "relais");
             await ui.Page.Locator("#assistant-input").WaitForAsync();
@@ -148,11 +148,6 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal async Task PrepareHistoryWebFixtureAsync(string pack, string directory, string? python)
-        {
-            RelaisKbzaTest = new(pack, directory, python);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            await RelaisKbzaTest.PrepareRuntimeAsync(timeout.Token);
-        }
+        internal void UseHistoryWebFixture(string pack, string directory, string? python) => RelaisKbzaTest = new(pack, directory, python);
     }
 }

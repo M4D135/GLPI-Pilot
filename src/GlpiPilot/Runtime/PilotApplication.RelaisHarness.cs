@@ -147,7 +147,7 @@ public sealed partial class PilotApplication
         if (!OpenCodeControlsChat) return null;
         if (_disposed || SessionLocked) return "La session n’est plus disponible.";
         if (RelaisFinalPassActive) return null;
-        if (!KbzaReadyForUse()) return KbzaPreparing ? "KBZA est en préparation." : "KBZA n’est pas opérationnel sur ce poste.";
+        if (!KbzaReadyForUse()) return "KBZA n’est pas opérationnel sur ce poste.";
         if (_relaisExecution.Value is not { KbzaConfirmed: true } turn)
             return "Le rappel KBZA n’a pas été confirmé pour cette demande. Vérifiez le rappel et le mode privé.";
         if (!turn.QuestionEmbedded || turn.Meaning.View.State == "fallback") return "La recherche BGE n’a pas pu préparer cette demande.";

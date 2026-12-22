@@ -1,5 +1,6 @@
 using System.Diagnostics;
-using System.ComponentModel;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,7 +13,7 @@ if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This 
 component = Path.GetFullPath(component); data = Path.GetFullPath(data); engine = Path.GetFullPath(engine); report = Path.GetFullPath(report);
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8));
 var ct = deadline.Token;
-var result = new Dictionary<string, object?> { ["schema"] = "glpi-kbza-real-windows/1", ["platform"] = "windows", ["vectorProjection"] = false, ["cancellation"] = false };
+var result = new Dictionary<string, object?> { ["schema"] = "glpi-kbza-real-windows/1", ["platform"] = "windows", ["vectorProjection"] = false, ["cancellation"] = false, ["legacyJournals"] = false };
 int embeddingCalls = 0, encodedTexts = 0;
 var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 bool suspend = false;
@@ -22,9 +23,8 @@ var simulation = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Simulation-kbza-wi
 try
 {
     using var isolated = AppPaths.EnterSimulation(simulation);
-    var host = new RelaisKbza(component, data);
-    var runtime = await host.PrepareRuntimeAsync(ct);
-    result["runtimeManifestSha256"] = runtime.ManifestSha256;
+    using var host = new RelaisKbza(component, data);
+    result["runtimeManifestSha256"] = RelaisKbzaWindows.ApprovedRuntimeManifestSha256; // The only one this host starts.
     stage = "bge-integrity";
     var model = RelaisModelCatalog.Meaning;
     var weights = RelaisModelCatalog.WeightsPath(engine, model) ?? throw new InvalidDataException("The bundled BGE weights are absent from the supplied inference pack.");
@@ -59,7 +59,7 @@ try
     stage = "native-projection";
     var projection = await Call("engine-run", new { operation_id = "bge-project-" + run });
     if (projection["state"]?.GetValue<string>() != "complete") throw new InvalidDataException("The real BGE projection did not complete.");
-    host = new RelaisKbza(component, data); // A new host process reads the durable KBZA/vector stores.
+    await host.StopAsync(); // Another process reads the durable KBZA/vector stores.
     stage = "durable-native-recall";
     var recalled = await Call("glpi-recall", new { query = "imprimante bloquée papier " + run });
     if (embeddingCalls < 2 || encodedTexts < 3 || recalled["backend"]?.GetValue<string>() != "local_native"
@@ -68,7 +68,7 @@ try
         throw new InvalidDataException("The native KBZA retrieval did not use the real BGE vectors after reopening.");
     result["vectorProjection"] = true;
     result["embeddingCalls"] = embeddingCalls; result["encodedTexts"] = encodedTexts;
-    var before = RuntimeProcesses(runtime.Python);
+    var interruptedProcess = host.ProcessId ?? throw new InvalidDataException("The resident process ended with its operation.");
     suspend = true;
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
     stage = "cancellation-at-embedding-callback";
@@ -92,16 +92,24 @@ try
     }
     stage = "recovery-after-cancellation";
     await Call("glpi-status", new { });
-    var exitWatch = Stopwatch.StartNew();
-    while (RuntimeProcesses(runtime.Python).Except(before).Any())
-    {
-        if (exitWatch.Elapsed > TimeSpan.FromSeconds(5)) throw new InvalidDataException("A private KBZA Python child survived cancellation and recovery.");
-        await Task.Delay(50, ct);
-    }
-    ct.ThrowIfCancellationRequested();
+    if (host.ProcessId == interruptedProcess || Process.GetProcesses().Any(process => process.Id == interruptedProcess))
+        throw new InvalidDataException("A private KBZA Python child survived cancellation and recovery.");
     result["cancellation"] = true; result["returnAfterCancelMs"] = Math.Round(stoppedMs, 1);
     result["cancellationPhase"] = "embedding-callback-wait";
-    Console.WriteLine("PASS Windows KBZA: real BGE projection, durable recall, cancellation and subsequent operation.");
+    stage = "journals-of-the-former-runtime";
+    await host.StopAsync();
+    var written = Contents(data);
+    foreach (var path in written.Keys) LeaveFormerRights(new FileInfo(path));
+    foreach (var folder in new DirectoryInfo(data).EnumerateDirectories("*", SearchOption.AllDirectories)) LeaveFormerRights(folder);
+    using (var reopened = new RelaisKbza(component, data))
+    {
+        var resumed = await reopened.CallAsync(scope, "glpi-conversation-read", new { conversation = "bge-fixture-" + run }, true, Callback, ct);
+        if (resumed["messages"]?.AsArray().Count != 2) throw new InvalidDataException("A journal of the former runtime was not read again.");
+    }
+    if (!written.OrderBy(item => item.Key).SequenceEqual(Contents(data).OrderBy(item => item.Key)))
+        throw new InvalidDataException("Giving a journal its private rights changed its content.");
+    result["legacyJournals"] = true;
+    Console.WriteLine("PASS Windows KBZA: real BGE projection, durable recall, cancellation, subsequent operation and journals of the former runtime.");
 }
 catch (Exception error)
 {
@@ -127,18 +135,17 @@ finally
     await File.WriteAllTextAsync(report, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }) + "\n");
 }
 
-static HashSet<int> RuntimeProcesses(string python)
+static Dictionary<string, string> Contents(string root) => new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories)
+    .ToDictionary(file => file.FullName, file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.FullName))));
+
+// Cygwin wrote its own explicit list on each entry: every right for the owner, reading of the attributes for the group and for everyone.
+static void LeaveFormerRights(FileSystemInfo item)
 {
-    var result = new HashSet<int>();
-    foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(python)))
-    using (process)
-    {
-        try
-        {
-            if (!process.HasExited && string.Equals(process.MainModule?.FileName, python, StringComparison.OrdinalIgnoreCase)) result.Add(process.Id);
-        }
-        catch (InvalidOperationException) { } // The process exited while its path was read.
-        catch (Win32Exception) when (process.HasExited) { }
-    }
-    return result;
+    if (!OperatingSystem.IsWindows()) return;
+    FileSystemSecurity acl = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
+    acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+    acl.AddAccessRule(new(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, AccessControlType.Allow));
+    foreach (var other in new[] { WellKnownSidType.BuiltinUsersSid, WellKnownSidType.WorldSid })
+        acl.AddAccessRule(new(new SecurityIdentifier(other, null), FileSystemRights.ReadAttributes | FileSystemRights.ReadPermissions | FileSystemRights.Synchronize, AccessControlType.Allow));
+    if (item is DirectoryInfo folder) folder.SetAccessControl((DirectorySecurity)acl); else ((FileInfo)item).SetAccessControl((FileSecurity)acl);
 }

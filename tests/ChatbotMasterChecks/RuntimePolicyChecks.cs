@@ -79,15 +79,14 @@ internal static class RuntimePolicyChecks
                     && state.GetProperty("active").GetProperty("context").GetString() == configuration.User.Context
                     && state.GetProperty("configuration").ValueKind == JsonValueKind.Null && !state.GetProperty("canConfigure").GetBoolean()
                     && !text.Contains(configuration.Technical.Context, StringComparison.Ordinal) && !text.Contains(configuration.Technical.Rules, StringComparison.Ordinal), "user status leaked private technical preprompt");
-                // The same native event boundary must wake user history after
-                // preparation ends, while technical component events stay private.
+                // The same native event boundary must tell a user that the exchange is
+                // kept, while technical component events stay private.
                 var before = events.Count;
                 var publish = typeof(PilotApplication).GetMethod("Publish", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                publish.Invoke(app, ["relais.kbza.ready", new { ready = true, message = "" }]);
-                publish.Invoke(app, ["relais.kbza.ready", new { ready = false, message = "La préparation privée de KBZA a échoué." }]);
+                publish.Invoke(app, ["relais.kbza.stored", new { turn = "one" }]);
                 publish.Invoke(app, ["relais.documents.progress", new { message = "TECHNICAL_EVENT_SENTINEL" }]);
-                MasterCheck.Require(events.Skip(before).SequenceEqual(["relais.kbza.ready", "relais.kbza.ready"]),
-                    "user history missed a terminal KBZA readiness signal or received a technical component event");
+                MasterCheck.Require(events.Skip(before).SequenceEqual(["relais.kbza.stored"]),
+                    "user history missed the receipt of a kept exchange or received a technical component event");
             });
             await MasterCheck.Run("direct user bridge calls cannot alter either profile or read the technical title index", async () =>
             {
