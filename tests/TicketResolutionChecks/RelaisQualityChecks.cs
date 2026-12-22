@@ -189,7 +189,7 @@ internal static partial class RelaisQualityChecks
         var (store, installation) = await OpenAsync(root, library);
         var recall = await RecallAsync(library, async q => (await RelaisSearch.RankAsync(store, installation, q.Texte, null, false, default)).Keys.ToList());
         Print("mots seuls (1er/3/5)", recall);
-        Require(recall["proche"].Three >= 45 && recall["paraphrase"].Three >= 17 && recall["parle"].Three >= 43 && recall["precise"].Three >= 45,
+        Require(recall["proche"].Three >= 46 && recall["paraphrase"].Three >= 32 && recall["parle"].Three >= 44 && recall["precise"].Three >= 45,
             "Le plein texte seul trouve moins de bons tickets qu’avant.");
     }
 

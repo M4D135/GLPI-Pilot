@@ -13,8 +13,8 @@ public sealed partial class TicketLibraryStore
     private const int WordsVersion = 1;
     private static readonly TimeSpan WordsBatch = TimeSpan.FromMilliseconds(200);
     // Made from the tickets, and outside the « ticket_library_ » names: it says nothing they do not, so the fingerprint of the library
-    // ignores it. A ticket is in relais_words_ticket only while it is solved, complete and current: leaving is immediate, entering waits
-    // for its document to be read.
+    // ignores it. A ticket is in relais_words_ticket only while it is solved, complete, current and confirmed: leaving is immediate, entering
+    // waits for its document to be read. This narrow table also spares the search by meaning the long rows of the tickets.
     private const string WordsSchemaSql = """
         CREATE TABLE IF NOT EXISTS relais_words_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL,ready INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS relais_words_dirty(ticket_key TEXT PRIMARY KEY);
@@ -24,9 +24,13 @@ public sealed partial class TicketLibraryStore
           content='',contentless_delete=1,tokenize='unicode61 remove_diacritics 2');
         CREATE TRIGGER IF NOT EXISTS relais_words_ticket_ad AFTER DELETE ON relais_words_ticket BEGIN
           DELETE FROM relais_words WHERE rowid=old.row_id; END;
-        CREATE TRIGGER IF NOT EXISTS relais_words_input_au AFTER UPDATE OF content_hash,status_code,details_current,detail_complete ON ticket_library_tickets
+        CREATE TRIGGER IF NOT EXISTS relais_words_input_au
+          AFTER UPDATE OF content_hash,status_code,details_current,detail_complete,document_json ON ticket_library_tickets
           WHEN old.content_hash<>new.content_hash OR old.status_code IS NOT new.status_code
-            OR old.details_current<>new.details_current OR old.detail_complete<>new.detail_complete BEGIN
+            OR old.details_current<>new.details_current OR old.detail_complete<>new.detail_complete
+            OR new.status_code IN (5,6) AND CASE WHEN json_valid(old.document_json) AND json_valid(new.document_json)
+              THEN json_extract(old.document_json,'$.confirmedContentHash','$.confirmationId','$.confirmationPending')
+                IS NOT json_extract(new.document_json,'$.confirmedContentHash','$.confirmationId','$.confirmationPending') ELSE 1 END BEGIN
           DELETE FROM relais_words_ticket WHERE ticket_key=new.ticket_key;
           INSERT INTO relais_words_dirty SELECT new.ticket_key WHERE new.status_code IN (5,6) ON CONFLICT DO NOTHING; END;
         CREATE TRIGGER IF NOT EXISTS relais_words_input_ad AFTER DELETE ON ticket_library_tickets BEGIN

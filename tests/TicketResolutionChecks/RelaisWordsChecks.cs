@@ -48,6 +48,7 @@ internal static class RelaisWordsChecks
         Require((await Found("lecteur de badge", existing)).SequenceEqual([Key("11"), Key("12")]) && (await Found("tournesol", existing)).Count == 0, "Une bibliothèque existante n’a pas les mêmes lignes qu’une nouvelle.");
 
         // Prepared from the tickets: the preview of a deletion does not change with it, and the deletion leaves no word behind.
+        using var administrator = AdministrationCapabilities.Enter("admin");
         var before = await LocalDatabaseMaintenance.PreviewAsync(store.DatabasePath, false);
         await SqlAsync(store, "UPDATE relais_words_state SET version=0");
         var again = await LocalDatabaseMaintenance.PreviewAsync(store.DatabasePath, false);

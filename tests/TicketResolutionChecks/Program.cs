@@ -46,6 +46,12 @@ try
         Environment.ExitCode = passed == total ? 0 : 1;
         return;
     }
+    if (args is ["--volume", var volume] && int.TryParse(volume, out var volumeTickets) && volumeTickets is >= 1000 and <= 200000)
+    {
+        await Check("Recherche sur une grande bibliothèque · tous les tickets résolus regardés, durée mesurée", () => RelaisVolumeChecks.RunAsync(Path.Combine(root, "volume"), volumeTickets));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
     if (args is ["--examen-seul"])
     {
         await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
