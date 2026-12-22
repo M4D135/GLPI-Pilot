@@ -1,0 +1,33 @@
+name: Essai jetable · suivi privé, rouge puis vert
+on:
+  push:
+    branches: [agent/claude-5922-prive]
+permissions:
+  contents: read
+jobs:
+  prive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 3 }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: Garder les seuls contrôles des tickets nommés et des dossiers
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('tests/TicketResolutionChecks/Program.cs'); s = p.read_text(encoding='utf-8')
+          mark = '{ total++; try { await action();'
+          assert s.count(mark) == 1
+          s = s.replace(mark, '{ if (!name.Contains("nommé", StringComparison.Ordinal) && !name.Contains("incidents ouverts", StringComparison.Ordinal)) return; total++; try { await action();')
+          p.write_text(s, encoding='utf-8')
+          PY
+      - name: Avec la correction
+        run: dotnet run --project tests/TicketResolutionChecks -c Release
+      - name: Sans la correction, les contrôles doivent échouer
+        run: |
+          git show HEAD~2:src/GlpiPilot/Core/RelaisNamedTickets.cs > src/GlpiPilot/Core/RelaisNamedTickets.cs
+          git show HEAD~2:src/GlpiPilot/Core/RelaisTicketRecord.cs > src/GlpiPilot/Core/RelaisTicketRecord.cs
+          git show HEAD~2:src/GlpiPilot/Core/RelaisIncidentIntent.cs > src/GlpiPilot/Core/RelaisIncidentIntent.cs
+          if dotnet run --project tests/TicketResolutionChecks -c Release; then echo "::error::Les contrôles passent sans la correction."; exit 1; fi
