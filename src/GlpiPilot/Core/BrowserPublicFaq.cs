@@ -93,8 +93,9 @@ public sealed partial class BrowserService
             var response=await page.GotoAsync(faq,new(){WaitUntil=WaitUntilState.DOMContentLoaded,Timeout=Math.Clamp(settings.ListTimeoutSeconds,3,45)*1000}).WaitAsync(ct);
             if(response is {Status:403 or 404})return [];
             await CheckIdentity(page,ct);
-            if(response is {Status:>=400} || page.Url!=faq)return [];
-            // From GLPI 11 on, the page brings its list by itself: it is asked for in the same way, with the rights of the same session.
+            if(response is {Status:>=400} || page.Url.Split('?','#')[0]!=faq)return [];
+            // From GLPI 11 on, the page brings its list by itself: it is asked for in the same way, with the rights of the same session. Version 12
+            // opens it on a first article, whose number follows the address.
             if(IsSupportHome(portal.Url,installation))
             {
                 var published=(await ListedArticlesAsync(page,query,ct)).Where(article=>article.Published).Take(PublishedOpened);

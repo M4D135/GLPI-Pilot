@@ -42,7 +42,7 @@ internal static class SupportLoginChecks
                 }
                 if(url==former && url!=home){await route.FulfillAsync(new(){Status=404,ContentType="text/html",Body="<h1>Page introuvable</h1>"});return;}
                 if(url!=staff && url!=home){await route.AbortAsync();return;}
-                await route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><div class='user-menu-dropdown-toggle'><div class='pe-2'>Assistance / Nord</div></div><a href='logout.php'>Quitter</a></div><h1>"+(url==home?"Portail assistance":"Espace technique")+"</h1>"});
+                await route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><div class='user-menu-dropdown-toggle'><div class='pe-2'>Assistance / Nord</div></div><a href='/glpi/front/logout.php'>Quitter</a></div><h1>"+(url==home?"Portail assistance":"Espace technique")+"</h1>"});
             });
             var unrelated=await context.NewPageAsync();await unrelated.GotoAsync(staff);
             var settings=new AppSettings{PortalUrl=front+"ticket.php",BrowserChannel="msedge",TimeoutSeconds=15,ListTimeoutSeconds=5};

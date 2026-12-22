@@ -162,7 +162,14 @@ public sealed partial class BrowserService
             if (await submit.CountAsync().WaitAsync(ct) != 1 || await submit.GetAttributeAsync("value").WaitAsync(ct) is string actual && actual != state.SubmitValue)
                 throw new InvalidOperationException("Le bouton de soumission a changé. Aucun envoi n’a été déclenché.");
             submitted = true; // From here any interruption is ambiguous and must never trigger an automatic retry.
-            await submit.ClickAsync(new() { Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000 }).WaitAsync(ct);
+            var patience = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000;
+            // The click only starts the submission. To leave the page before GLPI has answered could cut it on its way.
+            try
+            {
+                await pending.Page.RunAndWaitForResponseAsync(() => submit.ClickAsync(new() { Timeout = patience }), response => response.Request.Method == "POST"
+                    && Uri.TryCreate(response.Url, UriKind.Absolute, out var sent) && sent.AbsolutePath == state.ActionPath, new() { Timeout = patience }).WaitAsync(ct);
+            }
+            catch (TimeoutException) { /* What GLPI did with it is read just below. */ }
             await NavigateTicketAsync(pending.Page, pending.Ticket.Url, ct);
             await WaitForTicketAsync(pending.Page, pending.Ticket, settings, settings.TicketDetails, null, ct);
             var verified = false;

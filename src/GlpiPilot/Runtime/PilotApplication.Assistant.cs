@@ -244,9 +244,9 @@ public sealed partial class PilotApplication
         return words;
     }
 
-    // To go through every description, a small server that holds a large GLPI needs long seconds. This computer notices it once, and asks that
-    // GLPI for its titles alone from then on.
-    private static readonly TimeSpan SlowList = TimeSpan.FromSeconds(8);
+    // To go through every description of a large GLPI, its server needs from four to ten seconds. Past this time no other list is asked for: the
+    // answer goes on with what was found. A server that needs as long for one list is asked for its titles alone from then on.
+    private static readonly TimeSpan ListsTime = TimeSpan.FromSeconds(20);
     private volatile string _titlesOnly = "";
 
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on its words, wherever a
@@ -263,9 +263,10 @@ public sealed partial class PilotApplication
         var words = LivePieces(focus.Terms);
         RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
         Exception? unconfirmed = null;
+        var searching = System.Diagnostics.Stopwatch.StartNew();
         foreach (var (word, also) in LiveSearches(words))
         {
-            if (listed.Count >= LiveTickets || _titlesOnly == question.Installation) break;
+            if (listed.Count >= LiveTickets || searching.Elapsed > ListsTime || _titlesOnly == question.Installation) break;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try { Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word, Anywhere = true, Also = also }, ct).ConfigureAwait(false)); }
             // A GLPI that does not confirm such a search may still give its titles.
@@ -275,7 +276,7 @@ public sealed partial class PilotApplication
                 unconfirmed = error;
                 break;
             }
-            if (clock.Elapsed > SlowList) _titlesOnly = question.Installation;
+            if (clock.Elapsed > ListsTime) _titlesOnly = question.Installation;
         }
         if (unconfirmed is not null || _titlesOnly == question.Installation)
             foreach (var word in words)
