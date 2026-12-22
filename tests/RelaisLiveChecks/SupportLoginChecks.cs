@@ -62,7 +62,7 @@ internal static class SupportLoginChecks
             await idp.GetByRole(AriaRole.Link,new(){Name="Valider le SSO fictif"}).ClickAsync();
             if(!(await connection).GetProperty("available").GetBoolean())throw new Exception("Support login did not return to conversation.");
             var after=await Call("relais.agent.status");
-            if(!after.GetProperty("available").GetBoolean() || after.GetProperty("installation").GetString()!=ObjectIdentity.InstallationKey(home)
+            if(!after.GetProperty("available").GetBoolean() || after.GetProperty("installation").GetString()!=ObjectIdentity.InstallationKey(settings.PortalUrl)
                 || unrelated.Url!=staff || requests.Any(x=>x.Contains("/ticket.php")))throw new Exception("Staff data was requested or the support identity was not proved.");
             await idp.GotoAsync(staff);await idp.GotoAsync(home);
             if((await Call("relais.agent.status")).GetProperty("available").GetBoolean())throw new Exception("A stale portal navigation was retained as proof.");
