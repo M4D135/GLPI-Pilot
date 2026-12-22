@@ -1,42 +1,10 @@
-name: Examen de l’assistant
+name: Jetable · examen direct=1 reglage=fidele
 
 # Les vrais moteurs d'un pack publié répondent aux questions de la bibliothèque inventée, à la porte de la page Assistant.
 # La note compare deux versions ou deux modèles sur les mêmes questions ; les durées de ces ordinateurs varient trop pour être comparées.
 on:
-  workflow_dispatch:
-    inputs:
-      pack:
-        description: Version publiée dont le pack fournit les moteurs et les poids
-        type: string
-        default: v5.9.21
-      questions:
-        description: Nombre de questions, 60 au plus
-        type: string
-        default: '60'
-      numero:
-        description: Numéro de l’épreuve
-        type: string
-        default: '1'
-      raisonnement:
-        description: fast, balanced ou deep
-        type: string
-        default: balanced
-      modele:
-        description: Modèle du catalogue ou candidat de candidats.json ; vide pour celui du pack
-        type: string
-        default: ''
-      reglage:
-        description: publie, ou fidele pour écrire toujours le mot le plus probable
-        type: string
-        default: publie
-      parties:
-        description: Ordinateurs en parallèle, 6 ou 3 pour un modèle lourd
-        type: string
-        default: '6'
-      direct:
-        description: Le moteur du poste répond seul, sans OpenCode
-        type: boolean
-        default: false
+  push:
+    branches: [agent/claude-60-examen-fidele]
 
 permissions:
   contents: read
@@ -44,14 +12,14 @@ permissions:
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
-  EXAMEN_PACK: ${{ inputs.pack || 'v5.9.21' }}
-  EXAMEN_QUESTIONS: ${{ inputs.questions || '60' }}
-  EXAMEN_NUMERO: ${{ inputs.numero || '1' }}
-  EXAMEN_RAISONNEMENT: ${{ inputs.raisonnement || 'balanced' }}
-  EXAMEN_MODELE: ${{ inputs.modele || '' }}
-  EXAMEN_REGLAGE: ${{ inputs.reglage || 'publie' }}
-  EXAMEN_PARTIES: ${{ inputs.parties || '6' }}
-  EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
+  EXAMEN_PACK: 'v5.9.21'
+  EXAMEN_QUESTIONS: '60'
+  EXAMEN_NUMERO: '1'
+  EXAMEN_RAISONNEMENT: 'balanced'
+  EXAMEN_MODELE: ''
+  EXAMEN_REGLAGE: 'fidele'
+  EXAMEN_PARTIES: '6'
+  EXAMEN_DIRECT: '1'
 
 jobs:
   sans-moteur:
@@ -76,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partie: ${{ fromJSON(inputs.parties == '3' && '[1,2,3]' || '[1,2,3,4,5,6]') }}
+        partie: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         shell: pwsh
