@@ -17,7 +17,7 @@ public static class TeamWorkspaceCalendarProtocol
             || batch.ResolvesGroups is null || batch.ResolvesGroups.Count > 200 || batch.ResolvesGroups.Any(value => !Id(value)) || batch.ResolvesGroups.Distinct(StringComparer.Ordinal).Count() != batch.ResolvesGroups.Count)
             throw new InvalidDataException("Lot partagé du calendrier invalide.");
         long bytes = 0;
-        foreach (var value in batch.Mutations) { bytes += Encoding.UTF8.GetByteCount(TeamWorkspaceCodec.Write(value.Item)); if (bytes > TeamWorkspaceCodec.MaximumBatchBytes) throw new InvalidDataException("Lot du calendrier supérieur à 32 Mio."); }
+        foreach (var value in batch.Mutations) { TeamWorkspaceCodec.Accept(value.Item); bytes += Encoding.UTF8.GetByteCount(TeamWorkspaceCodec.Write(value.Item)); if (bytes > TeamWorkspaceCodec.MaximumBatchBytes) throw new InvalidDataException("Lot du calendrier supérieur à 32 Mio."); }
     }
     public static string RequestHash(TeamWorkspaceBatchMutation batch)
     {

@@ -111,7 +111,9 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested(); var envelope = SharedBusinessDocuments.Read(item); var hash = SharedBusinessDocuments.Hash(envelope.Data);
             if (state.Entries.TryGetValue(item.Id, out var marker) && marker.Hash == hash && existingIds.Contains(item.Id)) continue;
             var existing = await TeamWorkspace.GetAsync(item.Id, ct).ConfigureAwait(false);
-            if (item.Kind == "team-configuration" && (marker is null || marker.Hash == hash) && existing is null && SharedBusinessDocuments.IsDefaultConfiguration(Settings))
+            if (item.Kind == "team-configuration" && (marker is null || marker.Hash == hash) && existing is null
+                && (SharedBusinessDocuments.IsDefaultConfiguration(Settings) || DeploymentConfigurationInitializer.ReceivedSettings(_deploymentDirectory, AppPaths.DataRoot) is { } received
+                    && SharedBusinessDocuments.Hash(JsonSerializer.SerializeToElement(SharedBusinessDocuments.Configuration(received), SharedBusinessDocuments.Json)) == hash))
             { state.Entries[item.Id] = new() { Kind = item.Kind, Key = envelope.Key, Hash = hash }; continue; }
             if (existing is { Unreadable: true })
             { _sharedBusinessWarnings.Add(item.Title + " : la version commune vient d’un poste plus récent. Votre version reste sur ce poste jusqu’à la mise à jour."); continue; }

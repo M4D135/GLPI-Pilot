@@ -48,6 +48,7 @@ internal static class TerrainTourSearchChecks
         check((await BasketRows(app)).SequenceEqual(new[] { 149, 151 }), "search tour creation leaves the existing terrain basket intact");
 
         tour = await Call("terrain.tours.save", new { revision, draftVersion = Version(tour) });
+        check(!File.Exists(Path.Combine(root, "tour-drafts.json")), "a saved tour leaves no draft behind");
         var path = Path.Combine(root, "scheduled-tours.json");
         check(ScheduledTourStore.Load(path).Tours.Single().Tickets.Select(ticket => ticket.TicketId).SequenceEqual(expected),
             "search tour saves the actual exact ticket references through the production store");
@@ -116,9 +117,6 @@ internal static class TerrainTourSearchChecks
         var state = await Execute(app, "terrain.tours.state");
         check(state.GetProperty("dirty").GetBoolean() && state.GetProperty("recoveredAt").ValueKind == JsonValueKind.String && state.GetProperty("draft").GetProperty("tickets").GetInt32() == 120,
             "an unsaved tour is offered again after a restart");
-        await Execute(app, "terrain.tours.save", new { revision = app.Revision, draftVersion = state.GetProperty("draftVersion").GetInt32() });
-        await using var later = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings()); later.LoadFixture(Source());
-        check(!(await Execute(later, "terrain.tours.state")).GetProperty("dirty").GetBoolean(), "a saved tour leaves no draft behind");
     }
     private static async Task CheckLimit(Action<bool, string> check, Func<Func<Task>, string, Task> reject)
     {

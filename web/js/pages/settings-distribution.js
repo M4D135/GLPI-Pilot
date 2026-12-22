@@ -32,6 +32,8 @@ export function createDistribution(ctx, assistant) {
   const privateData = el('div', { class: 'notice warning', hidden: true },
     el('div', {}, el('p', { text: 'Cache privé non chiffré. Les titres, descriptions, suivis, tâches, solutions et leurs index BGE peuvent contenir des données personnelles. Le dossier temporaire et le pack final doivent rester dans un emplacement protégé.' }),
       field('Je confirme que les destinataires sont autorisés à lire ces tickets et leurs historiques.', authorize)));
+  const partsList = el('div', { class: 'pack-models' }), partsBox = el('fieldset', { class: 'pack-selection', hidden: true }, el('legend', { text: 'Réglages du service à joindre' }), partsList);
+  let parts = [];
   const notice = el('p', { role: 'status' });
   const meter = el('progress', { hidden: true, 'aria-label': 'Préparation du MasterPack' });
   const receipt = el('p', { role: 'status', hidden: true });
@@ -48,13 +50,25 @@ export function createDistribution(ctx, assistant) {
   stop.hidden = true;
   const element = card('MasterPack pour les collègues',
     el('p', { text: 'Copiez GLPI-Pilot ' + state.version + ' et ses composants hors ligne avec les modèles choisis. Le choix du modèle par défaut concerne la copie. Vos conversations et comptes restent sur ce poste.' }),
-    el('p', { class: 'help', text: 'Un profil neuf reçoit les réglages enregistrés de collecte, de lecture, d’apparence et le modèle par défaut. Les filtres personnels, chemins locaux, accès, textes de consigne et conversations sont exclus.' }),
+    el('p', { class: 'help', text: 'Un profil neuf reçoit les réglages enregistrés de collecte, de lecture, d’apparence et le modèle par défaut. Les filtres personnels, accès et conversations sont exclus.' }),
     toolbar(refresh, button('Gérer les modèles', () => ctx.navigate('settings', { section: 'assistant', setting: 'assistant-model' }), { icon: 'spark' })),
     el('fieldset', { class: 'pack-selection' }, el('legend', { text: 'Modèles de conversation installés' }), models, summary),
     field('Modèle par défaut dans la copie', primary),
-    field('Préconfigurer le portail GLPI', portal), portalInfo,
+    field('Préconfigurer le portail GLPI', portal), portalInfo, partsBox,
     field('Inclure les titres, les fiches GLPI confirmées et les passages BGE', include, 'La copie inclut les données déjà disponibles. L’indexation reprend sur le poste destinataire après validation du cache.'),
     cacheInfo, cacheBge.element, privateData, toolbar(exportPack, stop), meter, notice, receipt);
+  // What the service typed once: the colleague finds it ready, and the person who prepares the copy sees what leaves.
+  async function loadParts() {
+    try {
+      const kept = new Map(parts.map(part => [part.key, part.checkbox.checked]));
+      parts = (await api.call('deployment.parts', {}, { signal })).map(part => ({ ...part, checkbox: el('input', { type: 'checkbox', name: 'parts', value: part.key,
+        checked: part.count > 0 && (kept.get(part.key) ?? part.selected), disabled: !part.count }) }));
+    } catch (error) { if (signal.aborted) return; parts = []; }
+    partsBox.hidden = !parts.length;
+    partsList.replaceChildren(...parts.map(part => el('label', {}, part.checkbox, el('span', {}, part.label, el('br'), el('span', { class: 'help', text: part.detail })),
+      el('small', { text: !part.count ? 'aucun sur ce poste' : ['folder', 'updates', 'instructions'].includes(part.key) ? 'réglé' : formatNumber(part.count) }))));
+  }
+  const chosenParts = () => parts.filter(part => part.checkbox.checked);
   const selected = () => choices.filter(item => item.checkbox.checked).map(item => item.model);
   function paintCache() {
     const host = portalHost(), busy = copying || loading;
@@ -85,6 +99,7 @@ export function createDistribution(ctx, assistant) {
     const busy = loading || copying;
     for (const item of choices) item.checkbox.disabled = busy;
     primary.disabled = busy || !list.length;
+    for (const part of parts) part.checkbox.disabled = busy || !part.count;
     refresh.disabled = busy;
     summary.textContent = list.length ? count(list.length) + (bytes > 0 ? ' · ' + size(bytes) + ' de modèles, hors application et cache.' : '')
       : choices.length ? 'Cochez au moins un modèle.' : 'Installez un modèle complet du catalogue dans Réglages → Assistant.';
@@ -93,6 +108,7 @@ export function createDistribution(ctx, assistant) {
   async function load() {
     if (loading || copying || signal.aborted || !permitted()) return;
     loading = true;
+    await loadParts();
     const chosen = new Set(selected().map(model => model.id)), preferred = primary.value;
     include.checked = false;
     paintSelection();
@@ -126,7 +142,7 @@ export function createDistribution(ctx, assistant) {
     if (!first) return;
     if (!saved()) { notice.textContent = 'Enregistrez ou annulez les modifications ouvertes dans Réglages avant de préparer la copie.'; return; }
     const includeCache = include.checked, includePortal = portal.checked, before = ticketScope(state);
-    const revision = state.session.revision;
+    const revision = state.session.revision, joined = chosenParts();
     if (includeCache && (!authorize.checked || include.disabled)) return;
     if (scope !== before) { notice.textContent = 'La source a changé. Actualisez les modèles.'; return; }
     const totalModels = list.reduce((sum, item) => sum + item.downloadBytes, 0);
@@ -150,6 +166,7 @@ export function createDistribution(ctx, assistant) {
     try {
       const details = list.map(item => item.name + (item.id === first.id ? ' (par défaut)' : '')).join(', ') +
         '. ' + size(totalModels) + ' de modèles, hors application et cache. ' +
+        (joined.length ? 'Réglages joints · ' + joined.map(part => part.label.toLowerCase()).join(', ') + '. ' : 'Aucun réglage du service joint. ') +
         (includePortal ? 'Portail fourni · ' + portalHost() + '. ' : 'Portail à configurer sur le poste destinataire. ');
       const question = includeCache ? 'Confirmer la copie des données privées ?' : 'Préparer cette copie ?';
       const warning = includeCache
@@ -169,7 +186,7 @@ export function createDistribution(ctx, assistant) {
         progress(event.phase, event.done, event.total);
       });
       const result = await assistant.exportMaster({ configured: true, modelIds: list.map(model => model.id),
-        defaultModel: first.id, includeCache, confirmCache: includeCache, includePortal, revision }, bytes => {
+        defaultModel: first.id, includeCache, confirmCache: includeCache, includePortal, revision, parts: joined.map(part => part.key) }, bytes => {
         if (!stopping && stage === 'copy') progress('copy', bytes, totalBytes);
       });
       if (signal.aborted) return;

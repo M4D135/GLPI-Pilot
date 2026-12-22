@@ -32,9 +32,7 @@ Add("A preparation round-trips through the strict shared-document codec", () =>
 Add("A mismatched identity or ticket detail is rejected", async () =>
 {
     var item = FieldPreparationDocuments.ForPlan(Document(), "Test"); item.Id = Guid.NewGuid().ToString("N");
-    TeamWorkspaceCodec.Validate(item);
-    var written = FieldPreparationDocuments.ForPlan(FieldPreparationDocuments.ReadPlan(item), "Test"); Check(!written.Payload!.Value.GetRawText().Contains("privateDeployment"));
-    await Task.CompletedTask;
+    await Refuse(() => { TeamWorkspaceCodec.Validate(item); return Task.CompletedTask; });
     var d = Document(); d.Tickets[0] = d.Tickets[0] with { Key = "another-ticket" };
     await Refuse(() => { FieldPreparationDocuments.ForPlan(d, "Test"); return Task.CompletedTask; });
 });

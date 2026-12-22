@@ -112,7 +112,7 @@ public static class DeploymentConfigurationInitializer
             {
                 var imported = DeploymentConfigurationService.Read(seed, root);
                 DeploymentConfigurationService.Apply(imported.Configuration, new AppSettings(), root);
-                receipt.Status = "applied"; receipt.Message = "La configuration fournie a été appliquée au nouveau profil local."; receipt.AppliedAt = DateTimeOffset.UtcNow; receipt.CompleteOptionsApplied = true;
+                receipt.Status = "applied"; receipt.Message = "La configuration fournie a été appliquée au nouveau profil local." + DeploymentConfigurationService.NotesMessage(imported.Notes); receipt.AppliedAt = DateTimeOffset.UtcNow; receipt.CompleteOptionsApplied = true;
                 receipt.Choices.Add(new(imported.Sha256, version, "applied", receipt.AppliedAt.Value));
             }
             SaveReceipt(root, receipt);
@@ -124,6 +124,12 @@ public static class DeploymentConfigurationInitializer
             AppPaths.AppendLog(message);
         }
         return State(applicationDirectory, root, version);
+    }
+    /// <summary>What this profile received from its pack at its first launch. It is the choice of the person who prepared the pack, not work done here.</summary>
+    internal static AppSettings? ReceivedSettings(string applicationDirectory, string root)
+    {
+        try { return ReadReceipt(root).Status == "applied" && ResolveSeedPath(applicationDirectory) is var seed && EntryExists(seed) ? DeploymentConfigurationService.Read(seed, root).Configuration.Settings : null; }
+        catch (Exception error) when (DeploymentConfigurationService.StorageError(error)) { return null; }
     }
     public static DeploymentSeedState State(string applicationDirectory, string root, string version)
     {
@@ -139,7 +145,7 @@ public static class DeploymentConfigurationInitializer
             var imported = DeploymentConfigurationService.Read(seed, root);
             var decided = receipt.Choices.Any(choice => choice.Sha256 == imported.Sha256 && choice.Version == version);
             return new(DeploymentConfigurationService.FileName, seed, receipt.Status, receipt.Message, receipt.AppliedAt, false,
-                new(!decided, imported.Sha256, version, "Une configuration accompagne cette version. Examiner les différences avant remplacement des options, ou conserver le profil actuel."), defaultPath, defaultHash);
+                new(!decided, imported.Sha256, version, "Une configuration accompagne cette version. Examiner les différences avant remplacement des options, ou conserver le profil actuel." + DeploymentConfigurationService.NotesMessage(imported.Notes)), defaultPath, defaultHash);
         }
         catch (Exception error) when (DeploymentConfigurationService.StorageError(error))
         { return new(DeploymentConfigurationService.FileName, seed, "error", AppPaths.SafeError(error), null, false, new(false), defaultPath, defaultHash); }

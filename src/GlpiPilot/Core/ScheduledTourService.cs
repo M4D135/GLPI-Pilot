@@ -437,7 +437,7 @@ public sealed partial class ScheduledTourStore
     {
         // After a return to an older version, what the newer one wrote in this file stays there.
         if (!File.Exists(path)) return JsonSerializer.SerializeToUtf8Bytes(this, Options);
-        try { using var previous = JsonDocument.Parse(File.ReadAllBytes(path)); return JsonSerializer.SerializeToUtf8Bytes(SharedDocumentForward.Keep(previous.RootElement, this, Options), Options); }
+        try { using var previous = JsonDocument.Parse(File.ReadAllBytes(path)); return JsonSerializer.SerializeToUtf8Bytes(JsonForward.Keep(previous.RootElement, this, Options), Options); }
         catch (JsonException) { return JsonSerializer.SerializeToUtf8Bytes(this, Options); }
     }
     public void Save(string path)

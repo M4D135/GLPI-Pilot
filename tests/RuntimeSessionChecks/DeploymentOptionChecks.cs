@@ -56,7 +56,7 @@ public static class DeploymentOptionChecks
             Check(alerts.Rules.Single().Threshold == 3 && alerts.Incidents.Single().Detail == "RECIPIENT INCIDENT" && !alerts.Incidents[0].Active && alerts.Incidents[0].History.Count == 1 && alerts.Observations.Single().Value == 12);
             return Task.CompletedTask;
         });
-        Add("unknown, missing or invalid secondary settings fail before any recipient mutation", f =>
+        Add("invalid secondary settings fail before any recipient mutation, unknown or missing ones never apply", f =>
         {
             var target = Path.Combine(f.Root, "recipient"); Directory.CreateDirectory(target); File.WriteAllText(Path.Combine(target, "sentinel"), "unchanged");
             var original = JsonNode.Parse(DeploymentConfigurationService.Serialize(DeploymentConfigurationService.Capture(f.App.Settings, f.Root)))!;
@@ -66,10 +66,10 @@ public static class DeploymentOptionChecks
                 try { _ = DeploymentConfigurationService.Read(path, target); throw new Exception("Invalid deployment accepted"); } catch (InvalidDataException) { }
                 Check(Directory.GetFiles(target).Select(Path.GetFileName).SequenceEqual(new[] { "sentinel" }));
             }
-            Reject(n => n["Options"]!["Unknown"] = new JsonObject());
-            Reject(n => n["Options"]!.AsObject().Remove("Workplace"));
             Reject(n => n["Options"]!["TerrainServices"]!["RoutingEndpoint"] = "file:///invalid");
-            Reject(n => n["Options"]!["Workplace"]!["Tickets"] = new JsonArray());
+            var other = original.DeepClone(); other["Options"]!["Unknown"] = new JsonObject(); other["Options"]!["Workplace"]!["Tickets"] = new JsonArray("DONOR TICKET"); other["Options"]!.AsObject().Remove("Technicians");
+            var file = Path.Combine(f.Root, "other-version.json"); File.WriteAllText(file, other.ToJsonString()); var read = DeploymentConfigurationService.Read(file, target);
+            Check(read.Notes.Count == 3 && read.Configuration.Options.Count == 8 && !System.Text.Encoding.UTF8.GetString(DeploymentConfigurationService.Serialize(read.Configuration)).Contains("DONOR TICKET", StringComparison.Ordinal));
             Reject(n => n["Options"]!["TableColumns"]!["Profiles"]![new string('a', 64)] = JsonSerializer.SerializeToNode(new { Columns = new[] { new { SourceIndex = 0, DisplayIndex = 0, Visible = false, Width = 100 } } }));
             return Task.CompletedTask;
         });

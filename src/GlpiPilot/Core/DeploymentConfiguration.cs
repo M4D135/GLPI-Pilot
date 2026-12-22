@@ -21,7 +21,8 @@ public sealed class DeploymentConfiguration
     public Dictionary<string, JsonElement> Options { get; set; } = new(StringComparer.Ordinal);
 }
 
-public sealed record DeploymentConfigurationRead(DeploymentConfiguration Configuration, string Sha256);
+/// <param name="Notes">What the file had that this version ignores, or lacked and was completed.</param>
+public sealed record DeploymentConfigurationRead(DeploymentConfiguration Configuration, string Sha256, IReadOnlyList<string> Notes);
 
 /// <summary>A full configuration document, separate from limited team configuration and from user data.</summary>
 public static partial class DeploymentConfigurationService
@@ -80,16 +81,26 @@ public static partial class DeploymentConfigurationService
         try
         {
             using var parsed = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 }); ValidateKeys(parsed.RootElement);
-            var legacy = parsed.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(DeploymentConfiguration.UpdateRepository), StringComparison.OrdinalIgnoreCase));
-            RequireComplete<DeploymentConfiguration>(parsed.RootElement, legacy ? null : [nameof(DeploymentConfiguration.UpdateRepository)]);
-            var value = parsed.RootElement.Deserialize<DeploymentConfiguration>(Json) ?? throw new InvalidDataException("Configuration complète absente.");
+            var notes = new List<string>();
+            foreach (var section in new[] { nameof(DeploymentConfiguration.Schema), nameof(DeploymentConfiguration.SchemaVersion), nameof(DeploymentConfiguration.AppVersion),
+                nameof(DeploymentConfiguration.Settings), nameof(DeploymentConfiguration.Library), nameof(DeploymentConfiguration.Assistant), nameof(DeploymentConfiguration.Options) })
+                if (!parsed.RootElement.EnumerateObject().Any(p => p.Name.Equals(section, StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("Le fichier complet doit contenir chaque section. Utilisez l’export complet.");
+            var known = KeepKnown<DeploymentConfiguration>(parsed.RootElement, "", notes);
+            NoteMissing<DeploymentConfiguration>(known, "", notes, nameof(DeploymentConfiguration.UpdateRepository));
+            var value = known.Deserialize<DeploymentConfiguration>(Json) ?? throw new InvalidDataException("Configuration complète absente.");
             if (value.Schema != "glpi-pilot.deployment" || value.SchemaVersion != 1 || !Version.TryParse(value.AppVersion, out _)
                 || value.UpdateRepository is not (null or DeploymentConfiguration.LegacyUpdateRepository) || value.Settings is null || value.UpdatePolicy is null || value.Options is null)
                 throw new InvalidDataException("Le format de configuration complète n’est pas reconnu.");
             value.UpdateRepository = null;
-            var rawSettings = parsed.RootElement.EnumerateObject().SingleOrDefault(p => p.Name.Equals("Settings", StringComparison.OrdinalIgnoreCase)).Value;
-            RequireComplete<AppSettings>(rawSettings);
-            RequireComplete<UpdatePolicy>(parsed.RootElement.EnumerateObject().Single(p => p.Name.Equals("UpdatePolicy", StringComparison.OrdinalIgnoreCase)).Value);
+            var rawSettings = known.EnumerateObject().Single(p => p.Name.Equals("Settings", StringComparison.OrdinalIgnoreCase)).Value;
+            NoteMissing<AppSettings>(rawSettings, "Settings", notes);
+            if (known.EnumerateObject().FirstOrDefault(p => p.Name.Equals("UpdatePolicy", StringComparison.OrdinalIgnoreCase)).Value is { ValueKind: JsonValueKind.Object } policy)
+            {
+                NoteMissing<UpdatePolicy>(policy, "UpdatePolicy", notes);
+                // A guard on updates is never relaxed because a file forgot it.
+                if (notes.Any(note => note.StartsWith("UpdatePolicy." + nameof(UpdatePolicy.RequireSignature), StringComparison.Ordinal) || note.StartsWith("UpdatePolicy." + nameof(UpdatePolicy.TrustedPublisherSha256), StringComparison.Ordinal)))
+                    throw new InvalidDataException("Le contrôle des mises à jour est incomplet dans ce fichier. Utilisez l’export complet.");
+            }
             value.Settings = ConfigurationTransferService.ValidateDeployment(rawSettings);
             value.Settings.ExportFolder = Expand(value.Settings.ExportFolder, root);
             foreach (var source in value.Settings.Sources) source.ExportFolder = Expand(source.ExportFolder, root);
@@ -97,33 +108,26 @@ public static partial class DeploymentConfigurationService
             if (value.SharedUpdateFolder is null) throw new InvalidDataException("Dossier de diffusion absent.");
             if (value.SharedUpdateFolder.Length > 0) value.SharedUpdateFolder = SharedUpdateSource.ValidateFolder(value.SharedUpdateFolder);
             value.UpdatePolicy.Validate();
-            var library = ReadPublic<LibraryPreferences>(value.Library, LibrarySecrets); library.LocalFolder = Expand(library.LocalFolder, root); library.Validate();
+            var library = ReadPublic<LibraryPreferences>(value.Library, LibrarySecrets, "Library", notes); library.LocalFolder = Expand(library.LocalFolder, root); library.Validate();
             value.Library = WithoutSecrets(library, LibrarySecrets);
-            var assistant = ReadPublic<LanguageAssistantSettings>(value.Assistant, AssistantSecrets); assistant.Validate(); value.Assistant = WithoutSecrets(assistant, AssistantSecrets);
-            ValidateOptions(value);
+            var assistant = ReadPublic<LanguageAssistantSettings>(value.Assistant, AssistantSecrets, "Assistant", notes); assistant.Validate(); value.Assistant = WithoutSecrets(assistant, AssistantSecrets);
+            CompleteOptions(value, notes); ValidateOptions(value);
             if (JsonSerializer.SerializeToUtf8Bytes(value.Settings, Json).Length > 4 * 1024 * 1024) throw new InvalidDataException("Les options de l’application dépassent 4 Mio.");
-            return new(value, Digest(bytes));
+            return new(value, Digest(bytes), notes);
         }
-        catch (JsonException) { throw new InvalidDataException("Le fichier de configuration complète est invalide ou contient une option inconnue."); }
+        catch (JsonException) { throw new InvalidDataException("Le fichier de configuration complète est invalide."); }
     }
     internal static JsonElement WithoutSecrets<T>(T value, string[] secrets)
     {
         var values = JsonSerializer.SerializeToElement(value, Json).Deserialize<Dictionary<string, JsonElement>>(Json)!;
         foreach (var key in secrets) values.Remove(key); return JsonSerializer.SerializeToElement(values, Json);
     }
-    private static T ReadPublic<T>(JsonElement element, string[] excluded)
+    private static T ReadPublic<T>(JsonElement element, string[] excluded, string path, List<string> notes)
     {
         if (element.ValueKind != JsonValueKind.Object || element.EnumerateObject().Any(p => excluded.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
             throw new InvalidDataException("Le fichier complet contient un secret non transportable ou une section absente.");
-        RequireComplete<T>(element, excluded);
+        element = KeepKnown<T>(element, path, notes); NoteMissing<T>(element, path, notes, excluded);
         return element.Deserialize<T>(Json) ?? throw new InvalidDataException("Section de configuration absente.");
-    }
-    private static void RequireComplete<T>(JsonElement element, string[]? excluded = null)
-    {
-        var expected = typeof(T).GetProperties().Where(p => p.CanWrite && !(excluded?.Contains(p.Name, StringComparer.OrdinalIgnoreCase) ?? false))
-            .Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (element.ValueKind != JsonValueKind.Object || !expected.SetEquals(element.EnumerateObject().Select(p => p.Name)))
-            throw new InvalidDataException("Le fichier complet doit contenir toutes les options de chaque section. Utilisez l’export complet.");
     }
     private static string Expand(string value, string root) => value == ExportsToken ? AppPaths.DefaultExports
         : value == DataToken + "/Library" ? Path.Combine(root, "Library") : value;
@@ -158,6 +162,7 @@ public static partial class DeploymentConfigurationService
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
     static partial void CaptureOptions(DeploymentConfiguration configuration, string root);
+    static partial void CompleteOptions(DeploymentConfiguration configuration, List<string> notes);
     static partial void ValidateOptions(DeploymentConfiguration configuration);
     static partial void AddOptionFiles(DeploymentConfiguration configuration, string root, Dictionary<string, byte[]> files);
 }

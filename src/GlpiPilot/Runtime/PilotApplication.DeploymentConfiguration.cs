@@ -15,6 +15,7 @@ public sealed partial class PilotApplication
     private void RegisterDeploymentConfigurationOperations()
     {
         Register("deployment.state", (_, _) => Task.FromResult<object?>(DeploymentState()));
+        Register("deployment.parts", (_, _) => { RequireDeploymentReal(); return Task.FromResult<object?>(DistributionParts()); });
         Register("deployment.default.save", (a, ct) =>
         {
             RequireDeploymentReal();
@@ -97,16 +98,16 @@ public sealed partial class PilotApplication
         {
             "TerrainServices" => "Météo et itinéraires", "TicketActions" => "Formulaires GLPI", "Workplace" => "Lecture et rappels",
             "AlertRules" => "Règles d’alerte", "TableViews" => "Vues des tableaux", "TableColumns" => "Colonnes des tableaux",
-            "Technicians" => "Préférences des techniciens", "TourOrder" => "Ordre des tournées", _ => pair.Key
-        }, current.Options[pair.Key], pair.Value);
+            "Technicians" => "Préférences des techniciens", "TourOrder" => "Ordre des tournées", DeploymentConfigurationService.ChatContexts => "Consignes des chats", _ => pair.Key
+        }, current.Options.TryGetValue(pair.Key, out var now) ? now : JsonSerializer.SerializeToElement(RelaisChatPolicy.Load(RelaisChatFile), Json), pair.Value);
         var baseline = DeploymentConfigurationService.Fingerprint(Settings, AppPaths.DataRoot); ct.ThrowIfCancellationRequested();
         _deploymentDraft = new(Guid.NewGuid().ToString("N"), Path.GetFullPath(path), read.Sha256, baseline, read.Configuration, seed);
         return new
         {
             cancelled = false, token = _deploymentDraft.Token, fileName = Path.GetFileName(path), read.Sha256, sections,
-            warnings = new[] { "Toutes les options présentées seront remplacées après sauvegarde réimportable. Les chemins personnalisés doivent convenir à ce poste.",
+            warnings = read.Notes.Take(20).Concat(new[] { "Toutes les options présentées seront remplacées après sauvegarde réimportable. Les chemins personnalisés doivent convenir à ce poste.",
                 "Les bases, tickets, notes, interventions, cookies et sessions SSO ne sont pas transportés. Les secrets existants restent locaux et ne sont réutilisés que pour la même destination.",
-                "Les droits Administration dépendent de l’exécutable, jamais du fichier de configuration." }
+                "Les droits Administration dépendent de l’exécutable, jamais du fichier de configuration." })
         };
     }
 }

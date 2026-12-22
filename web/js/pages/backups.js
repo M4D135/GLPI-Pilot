@@ -29,7 +29,7 @@ export async function mountBackups(host,{call,notify}){
   const settings=el('input',{type:'checkbox'});
   dialog('Reprendre la sauvegarde du '+formatDate(copy.createdAt),el('div',{class:'stack backup-preview'},
    preview.hasWorkspace?[el('p',{text:`${plural(preview.same,'élément est identique','éléments sont identiques')} ici.`}),missing.node,deleted.node,changed.node,
-    preview.unknown?el('p',{class:'notice warning',text:`${plural(preview.unknown,'élément illisible','éléments illisibles')} par cette version, laissés dans la sauvegarde.`}):null]:el('p',{text:'Cette copie contient seulement des réglages.'}),
+    preview.unknown?el('p',{class:'notice warning',text:`${plural(preview.unknown,'élément illisible','éléments illisibles')} par cette version : rien n’en est repris, la sauvegarde les garde.`}):null]:el('p',{text:'Cette copie contient seulement des réglages.'}),
    preview.hasSettings?el('div',{class:'backup-group'},el('label',{},settings,el('strong',{text:'Les réglages et les notes personnelles'})),el('small',{text:'Repris à la prochaine ouverture. L’état actuel est sauvegardé avant.'})):null),
    [{label:'Annuler',action:close=>close()},{label:'Reprendre',primary:true,action:async close=>{
     let done=0;const wanted=missing.check.checked||deleted.check.checked||changed.check.checked;
