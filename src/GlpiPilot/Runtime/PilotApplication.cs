@@ -212,10 +212,9 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 EnsureSourceOperationAllowed(operation);
                 return await handler(arguments, cancellation.Token).ConfigureAwait(false);
             }
-            var admission = _lanes.EnterAsync(lane, stops, cancellation.Token);
             // The page says why nothing happens yet: this operation starts after the answer.
-            if (!admission.IsCompleted && lane == OperationLane.Exclusive && _currentQuestion.Length > 0) Publish("operation.waiting", new { operation });
-            await admission.ConfigureAwait(false); entered = true;
+            if (lane == OperationLane.Exclusive && _currentQuestion.Length > 0) Publish("operation.waiting", new { operation });
+            await _lanes.EnterAsync(lane, stops, cancellation.Token).ConfigureAwait(false); entered = true;
             // Two operations now run at once. Neither may hold the admission lock while its first synchronous part runs.
             if (lane != OperationLane.Exclusive) await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             // Cancellation may release the preceding operation's lane while it
