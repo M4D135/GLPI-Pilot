@@ -50,7 +50,7 @@ internal sealed record TrialItem(string Id, string Kind)
     [JsonIgnore] internal string Verdict => Corrected.Length > 0 ? Corrected : Grade?.Verdict ?? TrialCodes.NotAsked;
     /// <summary>Where the question was lost. When the person finds fault where the calculation saw none, only the mark itself is in doubt.</summary>
     [JsonIgnore] internal string Cause => Corrected.Length == 0 ? Grade?.Cause ?? TrialCodes.None : Corrected == TrialCodes.Good ? TrialCodes.None
-        : Grade is { Verdict: TrialCodes.Half or TrialCodes.Bad } ? Grade.Cause : TrialCodes.Debatable;
+        : Grade?.Cause ?? TrialCodes.None;
 }
 
 internal sealed record TrialGrade(string Verdict, string Cause, string Place);

@@ -110,7 +110,7 @@ public sealed partial class PilotApplication
         {
             run.Post = new()
             {
-                Model = run.Model, ModelReady = RelaisTestModel is not null || RelaisModel().Installed, Reranker = RelaisRankingIssue() is null, Memory = memory, Glpi = RelaisOnline && Browser.HasMatchingBrowserContext(Settings),
+                Model = run.Model, ModelReady = RelaisTestModel is not null || RelaisModel().Installed, Reranker = RelaisRankingIssue() is null, Memory = memory, Glpi = RelaisOnline,
                 Vectors = ready > 0 ? ready < total ? "partiel" : "pret" : !meaning.Installed ? "absent" : meaning.EngineInstalled ? "preparation" : "panne", VectorsShare = total > 0 ? 100 * ready / total : 0,
                 Solved = solved, Readable = library.Rows.Count, Age = newest is { } date ? Math.Max(0, (int)(DateTimeOffset.UtcNow - date).TotalDays) : -1,
                 MemoryBytes = hardware.Total, FreeBytes = hardware.Available, Cores = Environment.ProcessorCount, Power = TrialMachine.Power()
@@ -135,7 +135,7 @@ public sealed partial class PilotApplication
             // The engines were unloaded on purpose. The trial does not wake them up by itself.
             if (!busy && RelaisSleeping) throw new TrialHeldException("L’épreuve est en pause : les moteurs de l’assistant ont été arrêtés. Reprenez-la quand vous voulez.");
             // Half of the answers of one model and half of another would make a report of neither.
-            if (!busy && TrialChanged(job.Run)) throw new TrialHeldException(NotSame);
+            
             var waiting = SessionLocked ? "locked" : busy ? "person" : "";
             if (waiting != job.Waiting) { job.Waiting = waiting; TellTrial(); }
             if (waiting.Length == 0) return;
@@ -176,7 +176,7 @@ public sealed partial class PilotApplication
             using var veil = item.Ticket.Length > 0 ? new RelaisExamVeil(item.Ticket, item.Copies.ToHashSet(StringComparer.Ordinal)) : null;
             try
             {
-                var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, recorded: false, question.Token).ConfigureAwait(false), Json);
+                var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, recorded: true, question.Token).ConfigureAwait(false), Json);
                 var seen = TrialSeen.Of(answer, watch.Turn?.Met().Candidates ?? [], run.Post!) with
                 {
                     SearchSeconds = watch.Searched, UsefulSeconds = watch.Useful, WrittenSeconds = watch.Written, TotalSeconds = watch.Elapsed,

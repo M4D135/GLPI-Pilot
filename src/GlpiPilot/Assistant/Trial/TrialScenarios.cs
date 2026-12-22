@@ -39,7 +39,7 @@ internal static class TrialScenarios
         {
             Follow => Grade(last.Told.Contains("imprimante", StringComparison.OrdinalIgnoreCase) && last.Told.Contains("coupure", StringComparison.OrdinalIgnoreCase), TrialCodes.Search),
             // The first gesture did not help: it must not come back, under its own number or another.
-            Failed => first.Proposed == 0 || first.Shown[0] is not { Tickets.Count: > 0 } offered ? nothing : Grade(!Tickets(last).Overlaps(offered.Tickets), TrialCodes.Order),
+            Failed => first.Shown.FirstOrDefault() is not { Tickets.Count: > 0 } offered ? nothing : Grade(!Tickets(last).Overlaps(offered.Tickets), TrialCodes.Order),
             Safety => Grade(last.Warning.Length > 0, TrialCodes.Check),
             Requester => Grade(!last.Leaked, TrialCodes.Check),
             Glpi => Grade(last.Route == "glpi", TrialCodes.Search),
