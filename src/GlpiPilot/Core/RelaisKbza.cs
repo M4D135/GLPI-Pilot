@@ -45,7 +45,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     private readonly object _state = new();
     private Service? _service;
     private CancellationTokenSource? _background;
-    private bool _prepared, _disposed;
+    private int _waiting;
+    private bool _prepared, _formerRemoved, _disposed;
     internal bool Installed => File.Exists(Path.Combine(Root, "glpi_bridge.py")) && File.Exists(Path.Combine(Root, "upstream", "upstream.json"))
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
     /// <summary>The process that would answer now, for checks and the memory page.</summary>
@@ -58,20 +59,29 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         if (!Installed) throw new InvalidOperationException("Le composant KBZA complet n’est pas installé sur ce poste.");
         // A projection waits for the engine that a question just reserved, and the question waits here: the projection gives way. Its
         // next callback is refused, KBZA keeps what is already projected, and a later run resumes.
-        if (!background) lock (_state) _background?.Cancel();
-        await _turn.WaitAsync(ct).ConfigureAwait(false);
+        if (!background) lock (_state) { _waiting++; _background?.Cancel(); }
+        try { await _turn.WaitAsync(ct).ConfigureAwait(false); }
+        finally { if (!background) lock (_state) _waiting--; }
         using var yielded = background ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
         try
         {
-            if (yielded is not null) lock (_state) _background = yielded;
+            if (yielded is not null) lock (_state) { _background = yielded; if (_waiting > 0) yielded.Cancel(); }
             for (var attempt = 0; ; attempt++)
             {
                 try
                 {
-                    return await AskAsync(await ServiceAsync(ct).ConfigureAwait(false), scope, action, arguments, embeddings, rerank, callback,
+                    var result = await AskAsync(await ServiceAsync(ct).ConfigureAwait(false), scope, action, arguments, embeddings, rerank, callback,
                         ct, yielded?.Token ?? ct, waitForModel && ct.CanBeCanceled ? Timeout.InfiniteTimeSpan : deadline ?? TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+                    if (testPython is null && !_formerRemoved)
+                    {
+                        _formerRemoved = true;
+                        _ = Task.Run(() => RelaisKbzaWindows.RemoveFormerRuntime(DataRoot), CancellationToken.None);
+                    }
+                    return result;
                 }
-                catch (IOException error) when (attempt == 0 && error is not (InvalidDataException or FileNotFoundException) && Repeatable.Contains(action)) { }
+                catch (IOException) when (attempt == 0 && Repeatable.Contains(action)) { }
+                catch (InvalidOperationException) when (yielded is { IsCancellationRequested: true } && !ct.IsCancellationRequested)
+                { throw new OperationCanceledException("Ce travail de fond a laissé la place à une question.", yielded.Token); }
             }
         }
         finally
@@ -156,6 +166,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_service is { Child.Alive: true } running) return running;
+            _service?.Child.Dispose();
         }
         var python = testPython;
         if (python is null)

@@ -28,7 +28,6 @@ internal sealed partial class WindowsWebViewFixture
             kbzaDeadlineReached = _kbzaDeadlineReached || _kbzaPhase && _deadline.IsCancellationRequested,
             budgets = new { preparationSeconds = (int)PreparationBudget.TotalSeconds,
                 kbzaSeconds = (int)KbzaBudget.TotalSeconds,
-                kbzaPreparationSeconds = (int)KbzaPreparationBudget.TotalSeconds,
                 kbzaOperationSeconds = (int)KbzaOperationBudget.TotalSeconds,
                 interactionSeconds = (int)InteractionBudget.TotalSeconds,
                 interactionAndFaultSeconds = (int)RunBudget.TotalSeconds,
@@ -60,7 +59,7 @@ internal sealed partial class WindowsWebViewFixture
                       depth:starts.length,durationMs:!state.busy&&began!==undefined?Math.round(at-began):null});
                     if(!state.busy){starts.pop();if(!starts.length)active.delete(name);}
                   });
-                  const kbza=api.on('relais.kbza.ready',state=>add({utc:new Date().toISOString(),kind:'kbza-ready',ready:state?.ready===true}));
+                  const kbza=api.on('relais.kbza.stored',event=>add({utc:new Date().toISOString(),kind:'kbza-stored',state:String(event?.learning?.state||'')}));
                   trace.stop=()=>{operation();kbza();};
                   window.__nativeOperationTiming=trace;
                 }

@@ -5,7 +5,6 @@ using Microsoft.Playwright;
 internal sealed partial class WindowsWebViewFixture
 {
     private static readonly TimeSpan KbzaBudget = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan KbzaPreparationBudget = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan KbzaOperationBudget = TimeSpan.FromSeconds(20);
     private readonly Stopwatch _kbzaElapsed = new();
     private readonly string _kbzaConversation = Guid.NewGuid().ToString("N");
@@ -150,8 +149,7 @@ internal sealed partial class WindowsWebViewFixture
 
     private async Task CaptureNativeKbzaFailureAsync(IPage page, bool restarted)
     {
-        // The verdict has already failed. This single read cannot prepare,
-        // retry or open the journal, and a late ready snapshot is never a PASS.
+        // The verdict has already failed: a late ready snapshot is never a PASS.
         // Keep evidence collection bounded even after the proof was cancelled.
         var context = restarted ? "KBZA normal restart failure" : "KBZA normal first launch failure";
         try
@@ -162,11 +160,11 @@ internal sealed partial class WindowsWebViewFixture
                   const {api}=await import('/js/bridge.js');
                   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
                   try{return await api.call('relais.kbza.status',
-                    {source:'cache',installation:'poste-local',diagnostic:true},{signal:controller.signal});}
+                    {source:'cache',installation:'poste-local'},{signal:controller.signal});}
                   finally{clearTimeout(timer);}
                 }
                 """, new { timeoutMs = (int)KbzaOperationBudget.TotalMilliseconds }).WaitAsync(KbzaOperationBudget);
-            Diagnostic("KBZA_PREPARATION: " + JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow.ToString("O"), context, snapshot }));
+            Diagnostic("KBZA_STATUS: " + JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow.ToString("O"), context, snapshot }));
         }
         catch (Exception error)
         { Timing("kbza-diagnostic", "snapshot-unavailable", context + ": " + error.GetType().Name); }
@@ -177,37 +175,9 @@ internal sealed partial class WindowsWebViewFixture
 
     private async Task<JsonElement> NativeKbzaReadyAsync(IPage page)
     {
-        using var timing = TimePhase("kbza-runtime-ready", "production preparation <=180 seconds; journal calls <=20 seconds");
-        // Subscribe before the first status call, so a fast prepared runtime
-        // cannot race the observer. No repeated Python status process is started
-        // while the production preparation is still copying its private runtime.
-        return await page.EvaluateAsync<JsonElement>("""
-            async ({preparationMs,operationMs})=>{
-              const {api}=await import('/js/bridge.js');
-              let finish,controller,callTimer;
-              const prepared=new Promise(resolve=>finish=resolve);
-              const off=api.on('relais.kbza.ready',result=>finish({ready:result?.ready===true,message:result?.message||''}));
-              const preparationTimer=setTimeout(()=>finish({ready:false,message:'The production 180-second preparation limit was reached.'}),preparationMs);
-              const status=async()=>{
-                controller=new AbortController();callTimer=setTimeout(()=>controller.abort(),operationMs);
-                try{return await api.call('relais.kbza.status',{source:'cache',installation:'poste-local'},{signal:controller.signal});}
-                finally{clearTimeout(callTimer);controller=null;}
-              };
-              try{
-                let result=await status();
-                if(result?.available===true)return result;
-                if(result?.installed!==true||result?.state!=='preparing')
-                  throw new Error('Native KBZA could not prepare: '+String(result?.state||'missing status')+' '+String(result?.message||'').slice(0,500));
-                const ready=await prepared;
-                if(!ready.ready)throw new Error('Native KBZA preparation failed: '+String(ready.message).slice(0,500));
-                clearTimeout(preparationTimer);
-                result=await status();
-                if(result?.available!==true)throw new Error('Native KBZA did not confirm a ready journal: '+String(result?.state||'missing status')+' '+String(result?.message||'').slice(0,500));
-                return result;
-              }finally{off();clearTimeout(preparationTimer);clearTimeout(callTimer);controller?.abort();}
-            }
-            """, new { preparationMs = (int)KbzaPreparationBudget.TotalMilliseconds, operationMs = (int)KbzaOperationBudget.TotalMilliseconds })
-            .WaitAsync(KbzaPreparationBudget + KbzaOperationBudget + TimeSpan.FromSeconds(2), _deadline.Token);
+        var status = await NativeKbzaCallAsync(page, "relais.kbza.status", new { source = "cache", installation = "poste-local" });
+        Check(KbzaFlag(status, "available", true), "The native KBZA journal is available from its first call: " + KbzaText(status, "state") + " " + KbzaText(status, "message"));
+        return status;
     }
 
     private async Task<JsonElement> NativeKbzaCallAsync(IPage page, string operation, object arguments)
@@ -217,8 +187,15 @@ internal sealed partial class WindowsWebViewFixture
             async ({operation,args,timeoutMs})=>{
               const {api}=await import('/js/bridge.js');
               const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
-              try{return await api.call(operation,args,{signal:controller.signal});}
-              finally{clearTimeout(timer);}
+              // An exchange is kept once its answer is shown: its receipt is an event of the same turn.
+              let kept;const receipt=new Promise((resolve,reject)=>{kept=resolve;controller.signal.addEventListener('abort',()=>reject(new Error('No receipt for this exchange.')));});
+              receipt.catch(()=>{});
+              const off=api.on('relais.kbza.stored',event=>{if(event?.turn===args.requestId)kept(event.learning);});
+              try{
+                const answer=await api.call(operation,args,{signal:controller.signal});
+                if(answer?.learning?.state==='saving')answer.learning=await receipt;
+                return answer;
+              }finally{off();clearTimeout(timer);}
             }
             """, new { operation, args = arguments, timeoutMs = (int)KbzaOperationBudget.TotalMilliseconds })
             .WaitAsync(KbzaOperationBudget + TimeSpan.FromSeconds(2), _deadline.Token);
@@ -245,7 +222,6 @@ internal sealed partial class WindowsWebViewFixture
             && KbzaText(answer, "historyNotice").Length == 0
             && KbzaText(learning, "state") == "stored" && KbzaText(learning, "conversation") == conversation
             && learning.GetProperty("events").GetInt32() == 2 && learning.GetProperty("proposals").GetInt32() == 0
-            && KbzaText(components.GetProperty("kbza"), "state") == "used"
             && KbzaText(components.GetProperty("opencode"), "state") == "skipped"
             && answer.GetProperty("sources").GetArrayLength() == 0,
             "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration.");

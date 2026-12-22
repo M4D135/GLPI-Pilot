@@ -192,8 +192,6 @@ public sealed partial class PilotApplication
             bool measure = Flag(a, "measureRelease");
             if (measure) await RelaisLocalModel.UnloadAsync(ct);
             var tuning = RelaisBenchTuning(a);
-            // The page refuses the model until KBZA is ready: an examination started too early would judge the search alone.
-            if (!calibration && _relaisExam is not null && !Flag(a, "searchOnly")) await WaitForKbzaAsync("", ct);
             // The suffix keeps two runs started within the same second in separate journals.
             var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             UpdateService.EnsureNoLinks(folder);

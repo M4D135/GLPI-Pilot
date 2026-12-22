@@ -121,7 +121,6 @@ public sealed partial class PilotApplication
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
         var directClarification = IsDirectLiveClarification(args, live);
-        if (!directClarification) await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
         using var facts = new RelaisTurnFacts(reasoning) { Interactive = RelaisDirect || OpenCodeControlsChat, LiveQuestion = live };
         var requestId = Text(args, "requestId", 80);
         AttachOpenCodeActivity(facts, requestId, ct);

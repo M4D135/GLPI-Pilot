@@ -66,6 +66,7 @@ public sealed partial class PilotApplication
     {
         ClearRelaisFiles();
         CloseKbza();
+        _ = (RelaisKbzaTest ?? _relaisKbza)?.StopAsync();
         _lastInterrupted = null;
         lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
         _relaisMemory?.Close();

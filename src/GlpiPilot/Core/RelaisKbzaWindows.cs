@@ -1,170 +1,82 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
-using System.Text;
 using System.Text.Json;
 
 namespace GlpiPilot.Core;
 
-internal sealed record RelaisKbzaRuntime(string Python, string? Cygpath, string RuntimeRoot = "", string ManifestSha256 = "");
-
-/// <summary>Copy the verified Cygwin runtime into the current Windows account,
-/// close its NTFS ACL, and configure the private data mount. It never changes a
-/// machine installation, a service, the registry or the upstream source pack.</summary>
+/// <summary>Before the KBZA process starts: its official Python is the approved one, and the private folder belongs to this Windows
+/// account alone. The process then reads these rights again at every operation. Nothing is copied, installed or registered.</summary>
 internal static class RelaisKbzaWindows
 {
-    // Filled only from the independently reviewed runtime lock of this build.
-    // An absent pin fails closed; the bundle never approves its own manifest.
-    internal const string ApprovedRuntimeManifestSha256 = "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33";
-    private sealed record Entry(string Path, string Sha256, string Role);
+    // Written from build-tools/python_embarque.py. An absent or different pin fails closed; the bundle never approves its own manifest.
+    internal const string ApprovedRuntimeManifestSha256 = "2f14321ad067d249a3629e8b366d08046ca063141b09fe3c1a316f17ac4568dd";
+    // The deepest name KBZA writes under its folder is 167 characters long, and Windows stops at 259 without a system setting.
+    internal const int LongestDataRoot = 90;
+    private const string Python = "python";
+    private sealed record Entry(string Path, string Sha256);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>The Python to start. `verified` skips only the hashes this run of the application already checked.</summary>
     [SupportedOSPlatform("windows")]
-    internal static async Task<RelaisKbzaRuntime> PrepareAsync(string componentRoot, string dataRoot, CancellationToken ct,
-        RelaisKbzaPreparation progress)
+    internal static async Task<string> PrepareAsync(string componentRoot, string dataRoot, bool verified, CancellationToken ct)
     {
-        using var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        preparation.CancelAfter(TimeSpan.FromMinutes(3));
-        var token = preparation.Token;
-        componentRoot = Path.GetFullPath(componentRoot); dataRoot = Path.GetFullPath(dataRoot);
+        if (dataRoot.Length > LongestDataRoot)
+            throw new InvalidDataException("Le dossier de données est trop profond pour la mémoire KBZA (" + LongestDataRoot + " caractères au plus). Choisissez un dossier plus court.");
         var drive = new DriveInfo(Path.GetPathRoot(dataRoot) ?? throw new InvalidDataException("Racine privée KBZA absente."));
         if (drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("La mémoire KBZA demande un dossier local NTFS privé de ce compte.");
+        if (!verified) await VerifyRuntimeAsync(componentRoot, ct).ConfigureAwait(false);
         var sid = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("Le compte Windows de la mémoire n’est pas établi.");
-        var configuration = CheckedFile(componentRoot, "runtime.json");
-        if (new FileInfo(configuration).Length > 16384) throw new InvalidDataException("Configuration du runtime KBZA trop volumineuse.");
-        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(configuration, token).ConfigureAwait(false));
-        var settings = document.RootElement;
-        if (settings.GetProperty("schema").GetString() != "glpi-kbza-runtime/1" || settings.GetProperty("pathStyle").GetString() != "cygwin")
-            throw new InvalidDataException("Le pack ne déclare pas le runtime Windows KBZA attendu.");
-        var approved = settings.GetProperty("inventorySha256").GetString() ?? "";
-        if (!Hex(approved) || approved != ApprovedRuntimeManifestSha256)
-            throw new InvalidDataException("L’inventaire du runtime KBZA n’est pas celui approuvé pour cette version de l’application.");
-        var manifest = CheckedFile(componentRoot, "qualification-manifest.json");
-        if (new FileInfo(manifest).Length > 16 * 1024 * 1024 || await HashAsync(manifest, token).ConfigureAwait(false) != approved)
-            throw new InvalidDataException("L’inventaire du runtime KBZA ne correspond plus au pack approuvé.");
-        using var inventory = JsonDocument.Parse(await File.ReadAllTextAsync(manifest, token).ConfigureAwait(false));
-        if (inventory.RootElement.GetProperty("schema").GetInt32() != 1) throw new InvalidDataException("Inventaire du runtime KBZA inconnu.");
-        var entries = inventory.RootElement.GetProperty("files").Deserialize<List<Entry>>(Json) ?? [];
-        if (entries.Count is < 6 or > 50000 || entries.Any(entry => !Hex(entry.Sha256))
-            || entries.Select(entry => entry.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Count)
-            throw new InvalidDataException("L’inventaire du runtime KBZA est incomplet ou ambigu.");
-        progress.Inventory(entries.Count);
-        string Role(string role) => entries.Where(entry => entry.Role == role).Select(entry => entry.Path).SingleOrDefault()
-            ?? throw new InvalidDataException("Le runtime KBZA ne désigne pas son composant " + role + ".");
-        var python = Role("python"); var cygpath = Role("cygpath"); var identity = Role("id");
-        _ = Role("cygwin"); _ = Role("git");
-        if (settings.GetProperty("python").GetString() != "cygwin/" + python || settings.GetProperty("cygpath").GetString() != "cygwin/" + cygpath)
-            throw new InvalidDataException("Le lanceur ne désigne pas les exécutables épinglés du runtime.");
-        var source = Path.Combine(componentRoot, "cygwin");
-        // Different data roots need separate mount tables. The usual installed
-        // application creates one copy per account and runtime inventory.
-        var parent = dataRoot.TrimEnd(Path.DirectorySeparatorChar) + "-runtime";
-        PrivateDirectory(parent, sid);
         PrivateDirectory(dataRoot, sid);
-        var target = Path.Combine(parent, approved);
-        progress.Phase("lock");
-        using var locked = await LockAsync(Path.Combine(parent, "prepare.lock"), token).ConfigureAwait(false);
-        progress.Phase("current-check", resetFiles: true);
-        if (!await CurrentAsync(target, entries, approved, sid.Value, token, progress).ConfigureAwait(false))
-        {
-            progress.Phase("copy", resetFiles: true);
-            var stage = Path.Combine(parent, "preparation-" + Guid.NewGuid().ToString("N"));
-            PrivateDirectory(stage, sid);
-            try
-            {
-                var copies = new List<(Entry File, string Destination)>(entries.Count);
-                var directories = new HashSet<string>(StringComparer.Ordinal) { stage };
-                foreach (var entry in entries)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var destination = Relative(stage, entry.Path);
-                    var directory = Path.GetDirectoryName(destination)!;
-                    if (directories.Add(directory)) Directory.CreateDirectory(directory);
-                    copies.Add((entry, destination));
-                }
-                await Parallel.ForEachAsync(copies, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (copy, copyToken) =>
-                {
-                    copyToken.ThrowIfCancellationRequested();
-                    var from = CheckedFile(source, copy.File.Path);
-                    var copiedBytes = await RelaisKbzaFileCopy.CopyVerifiedAsync(from, copy.Destination, copy.File.Sha256, copyToken).ConfigureAwait(false);
-                    progress.FileCompleted(copiedBytes);
-                }).ConfigureAwait(false);
-                // All workers have finished before either publication or stage cleanup.
-                token.ThrowIfCancellationRequested();
-                if (Directory.Exists(target))
-                {
-                    RefuseLink(target);
-                    Directory.Move(target, target + ".invalide-" + Guid.NewGuid().ToString("N"));
-                }
-                Directory.Move(stage, target);
-            }
-            finally { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); }
-        }
-        PrivateDirectory(target, sid);
-        var runtimePython = CheckedFile(target, python);
-        var runtimeCygpath = CheckedFile(target, cygpath);
-        progress.Phase("identity");
-        var account = (await RunAsync(CheckedFile(target, identity), ["-un"], target, token).ConfigureAwait(false)).Trim();
-        if (account.Length is 0 or > 256 || account is "." or ".." || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || account.Contains('\n') || account.Contains('\r'))
-            throw new InvalidDataException("Le nom du compte Cygwin ne permet pas de préparer son montage privé.");
-        var fstab = Path.Combine(target, "etc", "fstab.d");
-        Directory.CreateDirectory(fstab);
-        RefuseLink(fstab);
-        var mountFile = Path.Combine(fstab, account);
-        if (File.Exists(mountFile)) RefuseLink(mountFile);
-        var mount = dataRoot.Replace('\\', '/').Replace(" ", "\\040", StringComparison.Ordinal).Replace("\t", "\\011", StringComparison.Ordinal)
-            + " /kbza-home ntfs binary,acl,user 0 0\n";
-        await File.WriteAllTextAsync(mountFile, mount, new UTF8Encoding(false), token).ConfigureAwait(false);
-        progress.Phase("cygpath");
-        var converted = (await RunAsync(runtimeCygpath, ["-a", "-u", dataRoot], target, token).ConfigureAwait(false)).Trim();
-        if (converted != "/kbza-home") throw new InvalidDataException("Le runtime du compte n’a pas confirmé le montage privé KBZA.");
-        const string initialize = "import os,stat,sys; assert sys.platform.startswith('cygwin'); os.chmod('/',0o700); os.chmod('/kbza-home',0o700); os.makedirs('/kbza-home/tmp',mode=0o700,exist_ok=True); os.chmod('/kbza-home/tmp',0o700); "
-            + "assert os.stat('/kbza-home',follow_symlinks=False).st_uid==os.getuid(); assert stat.S_IMODE(os.stat('/kbza-home',follow_symlinks=False).st_mode)==0o700; "
-            + "fd=os.open('/kbza-home',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW); os.close(fd); print('private_mount_ready')";
-        progress.Phase("initialize");
-        if ((await RunAsync(runtimePython, ["-I", "-B", "-c", initialize], target, token).ConfigureAwait(false)).Trim() != "private_mount_ready")
-            throw new InvalidDataException("Le runtime n’a pas confirmé les protections privées de la mémoire.");
-        await File.WriteAllTextAsync(Path.Combine(target, ".glpi-private-runtime.json"), JsonSerializer.Serialize(new {
-            schema = 1, manifestSha256 = approved, userSid = sid.Value, mountFile = "etc/fstab.d/" + account }), new UTF8Encoding(false), token).ConfigureAwait(false);
-        return new(runtimePython, runtimeCygpath, target, approved);
+        CloseContents(dataRoot, sid, ct);
+        return CheckedFile(componentRoot, Python + "/python.exe");
     }
 
-    private static bool Hex(string value) => value.Length == 64 && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
-    private static string Relative(string root, string name)
+    private static async Task VerifyRuntimeAsync(string componentRoot, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Contains('\\') || name.Contains(':') || Path.IsPathRooted(name)
-            || name.Split('/').Any(part => part is "" or "." or ".." || part.EndsWith('.') || part.EndsWith(' ')))
-            throw new InvalidDataException("Chemin non relatif dans le runtime KBZA.");
-        var target = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
-        if (!target.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Chemin hors du runtime KBZA.");
-        return target;
+        using var settings = JsonDocument.Parse(await ReadAsync(CheckedFile(componentRoot, "runtime.json"), ct).ConfigureAwait(false));
+        var launcher = settings.RootElement;
+        if (launcher.GetProperty("schema").GetString() != "glpi-kbza-runtime/2" || launcher.GetProperty("pathStyle").GetString() != "windows"
+            || launcher.GetProperty("python").GetString() != Python + "/python.exe" || launcher.GetProperty("inventorySha256").GetString() != ApprovedRuntimeManifestSha256)
+            throw new InvalidDataException("Le moteur KBZA du pack n’est pas celui approuvé pour cette version de l’application.");
+        var manifest = await ReadAsync(CheckedFile(componentRoot, "qualification-manifest.json"), ct).ConfigureAwait(false);
+        if (Hex(SHA256.HashData(manifest)) != ApprovedRuntimeManifestSha256)
+            throw new InvalidDataException("L’inventaire du moteur KBZA ne correspond plus au pack approuvé.");
+        using var inventory = JsonDocument.Parse(manifest);
+        var entries = inventory.RootElement.GetProperty("files").Deserialize<List<Entry>>(Json) ?? [];
+        // Python loads any library it finds beside itself: the folder must hold these files and no other.
+        if (Directory.EnumerateFileSystemEntries(Path.Combine(componentRoot, Python)).Count() != entries.Count)
+            throw new InvalidDataException("Le dossier du moteur KBZA contient un fichier inattendu. Réparez le pack.");
+        foreach (var entry in entries)
+        {
+            await using var stream = new FileStream(CheckedFile(componentRoot, Python + "/" + entry.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (Hex(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)) != entry.Sha256)
+                throw new InvalidDataException("Un fichier du moteur KBZA a changé. Réparez le pack.");
+        }
     }
+
+    private static string Hex(byte[] hash) => Convert.ToHexString(hash).ToLowerInvariant();
+    private static async Task<byte[]> ReadAsync(string path, CancellationToken ct) =>
+        new FileInfo(path).Length <= 64 * 1024 ? await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)
+            : throw new InvalidDataException("Un fichier de réglage du moteur KBZA est trop volumineux.");
+
     private static string CheckedFile(string root, string name)
     {
-        var path = Relative(root, name);
-        if (!File.Exists(path)) throw new InvalidDataException("Un fichier du runtime KBZA manque.");
-        for (var current = path; current.Length >= root.Length; current = Path.GetDirectoryName(current) ?? "")
-        {
-            RefuseLink(current);
-            if (current.Equals(root, StringComparison.OrdinalIgnoreCase)) break;
-        }
+        var path = Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path)) throw new InvalidDataException("Un fichier du moteur KBZA manque. Réparez le pack.");
+        RefuseLink(path); RefuseLink(Path.GetDirectoryName(path)!); RefuseLink(root);
         return path;
     }
+
     private static void RefuseLink(string path)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("Un lien de fichiers ne peut pas remplacer un dossier privé KBZA.");
     }
-    private static void RefuseAncestorLinks(string path)
-    {
-        for (var current = Path.GetFullPath(path); current.Length > 0; current = Path.GetDirectoryName(current) ?? "")
-            if (File.Exists(current) || Directory.Exists(current)) RefuseLink(current);
-    }
+
     [SupportedOSPlatform("windows")]
     private static void PrivateDirectory(string path, SecurityIdentifier sid)
     {
@@ -178,98 +90,59 @@ internal static class RelaisKbzaWindows
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(path).SetAccessControl(acl);
     }
-    private static async Task<FileStream> LockAsync(string path, CancellationToken ct)
+
+    private static void RefuseAncestorLinks(string path)
     {
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (File.Exists(path)) RefuseLink(path);
-            try { return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) { await Task.Delay(150, ct).ConfigureAwait(false); }
-        }
+        for (var current = Path.GetFullPath(path); current.Length > 0; current = Path.GetDirectoryName(current) ?? "")
+            if (File.Exists(current) || Directory.Exists(current)) RefuseLink(current);
     }
-    private static async Task<string> HashAsync(string path, CancellationToken ct)
+
+    /// <summary>Journals written by the former Cygwin runtime carry their own list of rights. Each file is given back the rights of its
+    /// folder, without reading, copying or rewriting its content. A file that already has them is left alone.</summary>
+    [SupportedOSPlatform("windows")]
+    private static void CloseContents(string root, SecurityIdentifier sid, CancellationToken ct)
     {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)).ToLowerInvariant();
-    }
-    private static async Task<bool> CurrentAsync(string root, IReadOnlyList<Entry> entries, string manifestHash, string sid, CancellationToken ct,
-        RelaisKbzaPreparation progress)
-    {
-        if (!Directory.Exists(root)) return false;
-        RefuseAncestorLinks(root);
-        var expected = entries.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var receipt = Path.Combine(root, ".glpi-private-runtime.json");
-        if (File.Exists(receipt))
-        {
-            RefuseLink(receipt);
-            if (new FileInfo(receipt).Length > 4096) return false;
-            try
+        var folders = new Stack<DirectoryInfo>([new(root)]);
+        while (folders.TryPop(out var folder))
+            foreach (var item in folder.EnumerateFileSystemInfos())
             {
-                using var stamp = JsonDocument.Parse(await File.ReadAllTextAsync(receipt, ct).ConfigureAwait(false));
-                if (stamp.RootElement.GetProperty("schema").GetInt32() != 1 || stamp.RootElement.GetProperty("manifestSha256").GetString() != manifestHash
-                    || stamp.RootElement.GetProperty("userSid").GetString() != sid) return false;
-                var mount = stamp.RootElement.GetProperty("mountFile").GetString() ?? "";
-                if (!mount.StartsWith("etc/fstab.d/", StringComparison.Ordinal) || mount["etc/fstab.d/".Length..].IndexOfAny(['/', '\\']) >= 0) return false;
-                _ = Relative(root, mount);
-                expected.Add(mount); expected.Add(".glpi-private-runtime.json");
+                ct.ThrowIfCancellationRequested();
+                RefuseLink(item.FullName);
+                const AccessControlSections parts = AccessControlSections.Access | AccessControlSections.Owner;
+                if (item is DirectoryInfo directory)
+                {
+                    if (!Closed(directory.GetAccessControl(parts), sid)) directory.SetAccessControl(Inherited(new DirectorySecurity(), sid));
+                    folders.Push(directory);
+                }
+                else if (item is FileInfo file && !Closed(file.GetAccessControl(parts), sid)) file.SetAccessControl(Inherited(new FileSecurity(), sid));
             }
-            catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or InvalidDataException)
-            { return false; }
-        }
-        var directories = new Stack<string>(); directories.Push(root);
-        while (directories.TryPop(out var directory))
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-            {
-                ct.ThrowIfCancellationRequested(); RefuseLink(entry);
-                if (Directory.Exists(entry)) directories.Push(entry);
-                else if (!expected.Contains(Path.GetRelativePath(root, entry).Replace('\\', '/'))) return false;
-            }
-        foreach (var entry in entries)
-        {
-            var target = Relative(root, entry.Path);
-            if (!File.Exists(target)) return false;
-            target = CheckedFile(root, entry.Path);
-            if (await HashAsync(target, ct).ConfigureAwait(false) != entry.Sha256) return false;
-            progress.FileCompleted();
-        }
-        return true;
     }
-    private static async Task<string> RunAsync(string executable, string[] arguments, string root, CancellationToken ct)
+
+    [SupportedOSPlatform("windows")]
+    private static bool Closed(FileSystemSecurity acl, SecurityIdentifier sid) =>
+        !acl.AreAccessRulesProtected && sid.Equals(acl.GetOwner(typeof(SecurityIdentifier)))
+        && acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)) is { Count: > 0 } rules
+        && rules.Cast<FileSystemAccessRule>().All(rule => rule.IsInherited && rule.AccessControlType == AccessControlType.Allow && sid.Equals(rule.IdentityReference));
+
+    [SupportedOSPlatform("windows")]
+    private static T Inherited<T>(T acl, SecurityIdentifier sid) where T : FileSystemSecurity
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        var start = new ProcessStartInfo(executable) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase)
-            || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase) || key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
-        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1"; start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
-        start.Environment["GIT_TERMINAL_PROMPT"] = "0"; start.Environment["GIT_NO_LAZY_FETCH"] = "1";
-        start.Environment["PATH"] = Path.Combine(root, "bin") + Path.PathSeparator + Environment.GetFolderPath(Environment.SpecialFolder.System);
-        using var process = Process.Start(start) ?? throw new IOException("Le runtime privé KBZA n’a pas démarré.");
-        using var killed = timeout.Token.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { } });
+        acl.SetOwner(sid);
+        acl.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+        return acl;
+    }
+
+    /// <summary>The former runtime copied 1.3 GB beside the memory. It is only removed once the memory has been read without it.</summary>
+    internal static void RemoveFormerRuntime(string dataRoot)
+    {
+        var former = dataRoot.TrimEnd(Path.DirectorySeparatorChar) + "-runtime";
         try
         {
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-            var result = new StringBuilder(); var buffer = new char[512]; int count;
-            while ((count = await process.StandardOutput.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
-            {
-                result.Append(buffer, 0, count);
-                if (result.Length > 8192) throw new InvalidDataException("Réponse de préparation KBZA trop volumineuse.");
-            }
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); await errors.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new InvalidOperationException("La préparation du runtime privé KBZA n’a pas été confirmée.");
-            return result.ToString();
+            if (!Directory.Exists(former) || (File.GetAttributes(former) & FileAttributes.ReparsePoint) != 0) return;
+            foreach (var file in new DirectoryInfo(former).EnumerateFiles("*", SearchOption.AllDirectories))
+                if (file.IsReadOnly) file.IsReadOnly = false;
+            Directory.Delete(former, recursive: true);
         }
-        finally
-        {
-            try
-            {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-            }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
-        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // The next start tries again.
     }
 }

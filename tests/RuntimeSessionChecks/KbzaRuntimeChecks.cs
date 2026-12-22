@@ -6,7 +6,7 @@ using GlpiPilot.Runtime;
 internal static class KbzaRuntimeChecks
 {
     private static string Pack => Environment.GetEnvironmentVariable("GLPI_KBZA_PACK") is { Length: > 0 } path && Directory.Exists(path)
-        ? path : throw new InvalidOperationException("GLPI_KBZA_PACK must name the verified private source-only pack. No skipped KBZA check is a passing qualification.");
+        ? path : throw new InvalidOperationException("GLPI_KBZA_PACK must name the verified private component. No skipped KBZA check is a passing qualification.");
     private static string? Python => OperatingSystem.IsWindows() ? null : Environment.GetEnvironmentVariable("GLPI_KBZA_PYTHON") ?? "/usr/bin/python3";
     private static void Check(bool yes, string message) { if (!yes) throw new InvalidOperationException(message); }
     private static async Task Refuse(Func<Task> work)
@@ -43,7 +43,7 @@ internal static class KbzaRuntimeChecks
         ("KBZA: actual isolated Python pipe captures and reopens exact history without a model", async () =>
         {
             await using var f = new SessionFixture();
-            var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza"), Python);
+            using var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza"), Python);
             var scope = RelaisKbzaScope.Of("", false, "");
             Task<object?> Callback(string action, JsonElement value, CancellationToken _) => action == "visible"
                 ? Task.FromResult<object?>(value.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray())
@@ -52,85 +52,23 @@ internal static class KbzaRuntimeChecks
                 question = "Je préfère examiner les journaux de diagnostic avant de redémarrer les services.", answer = "Proposition : comparer les journaux.",
                 model = "sans-modele", sources = Array.Empty<object>(), learn = false }, false, Callback, default);
             Check(receipt["receipt"]?["stored"]?.GetValue<int>() == 2, receipt.ToJsonString());
-            host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza"), Python);
+            await host.StopAsync(); // The journal is read again by another process.
             var recalled = await host.CallAsync(scope, "glpi-conversation-search", new { query = "journaux diagnostic" }, false, Callback, default);
             Check(recalled["matches"]?.AsArray().Count > 0 && recalled["backend"]?.GetValue<string>() == "lexical", recalled.ToJsonString());
             var status = await host.CallAsync(scope, "glpi-status", new { }, false, Callback, default);
             Check(status["learning"]?["proposals"]?.GetValue<int>() == 0, "History with learning disabled produced a knowledge proposal.");
         }),
+        ("KBZA: one process serves every call, dies with a cancelled one and is replaced without losing or repeating a write", ResidentProcessAsync),
         ("KBZA: runtime keeps a stable history id across ephemeral chats and distinguishes history from learning", async () =>
         {
-            if (OperatingSystem.IsWindows()) await PreparationUnwindsAsync();
             await using var f = new SessionFixture();
-            var dataRoot = Path.Combine(f.Root, "kbza");
-            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, dataRoot, Python);
-            var background = OperatingSystem.IsWindows() ? new BackgroundProbe(f.App) : null;
-            Task<JsonElement> Diagnostic() => f.Call("relais.kbza.status", new
-                { source = "cache", installation = "poste-local", diagnostic = true, retry = true });
-            if (OperatingSystem.IsWindows())
-            {
-                var idle = (await Diagnostic()).GetProperty("diagnostic");
-                Check(idle.GetProperty("taskState").GetString() == "idle"
-                    && idle.GetProperty("taskStatus").GetString() == "NotStarted"
-                    && idle.GetProperty("preparation").GetProperty("state").GetString() == "idle"
-                    && !idle.GetProperty("runtimeReady").GetBoolean()
-                    && !Directory.Exists(dataRoot) && !Directory.Exists(dataRoot + "-runtime"),
-                    "A diagnostic read, even with retry, must not start preparation or create private directories: " + idle.GetRawText());
-                // Hold the real preparation lock to observe the first-start
-                // fallback deterministically. No fake RuntimeReady or Python
-                // executable bypasses the production Windows bootstrap.
-                Directory.CreateDirectory(dataRoot + "-runtime");
-                using (var prepareLock = new FileStream(Path.Combine(dataRoot + "-runtime", "prepare.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-                {
-                    var watch = System.Diagnostics.Stopwatch.StartNew();
-                    var preparing = await f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local" });
-                    Check(watch.Elapsed < TimeSpan.FromSeconds(5) && preparing.GetProperty("state").GetString() == "preparing"
-                        && !preparing.GetProperty("available").GetBoolean(), preparing.GetRawText());
-                    using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    JsonElement locked;
-                    do
-                    {
-                        locked = (await Diagnostic().WaitAsync(observation.Token)).GetProperty("diagnostic");
-                        if (locked.GetProperty("taskState").GetString() == "running"
-                            && locked.GetProperty("preparation").GetProperty("state").GetString() == "running"
-                            && locked.GetProperty("preparation").GetProperty("phase").GetString() == "lock") break;
-                        await Task.Delay(25, observation.Token);
-                    } while (true);
-                    var repeated = (await Diagnostic().WaitAsync(observation.Token)).GetProperty("diagnostic");
-                    var progress = repeated.GetProperty("preparation");
-                    Check(repeated.GetProperty("taskState").GetString() == "running" && !repeated.GetProperty("runtimeReady").GetBoolean()
-                        && progress.GetProperty("state").GetString() == "running" && progress.GetProperty("phase").GetString() == "lock"
-                        && progress.GetProperty("elapsedMs").GetInt64() >= locked.GetProperty("preparation").GetProperty("elapsedMs").GetInt64()
-                        && progress.GetProperty("completedFiles").GetInt32() == 0 && progress.GetProperty("copiedBytes").GetInt64() == 0
-                        && !Directory.EnumerateDirectories(dataRoot + "-runtime").Any(),
-                        "Diagnostics must observe the same blocked preparation without restarting it or passing its real lock: " + repeated.GetRawText());
-                    background!.Index.Wake(); // The delayed built-in-sheet pass becomes wanted during bootstrap.
-                    background.Held(f.App, 1);
-                    using (f.App.QuietKbzaFixture()) background.Held(f.App, 2);
-                    background.Held(f.App, 1);
-                    var pending = await f.Call("library.relais.ask", new { question = "Question synthétique pendant la préparation.", installation = "",
-                        useModel = false, memory = false, learn = false, history = true, sheets = false, historyConversationId = "not-yet-retained" });
-                    Check(pending.GetProperty("learning").GetProperty("state").GetString() == "preparing"
-                        && pending.GetProperty("learning").GetProperty("message").GetString()!.Contains("n’est pas conservé", StringComparison.Ordinal),
-                        "Preparing must never claim that this turn was stored: " + pending.GetRawText());
-                    background.Held(f.App, 1);
-                }
-            }
-            await f.App.PrepareKbzaFixture();
-            if (OperatingSystem.IsWindows())
-            {
-                await f.App.QueuedKbzaFixture().WaitAsync(TimeSpan.FromSeconds(10));
-                var ready = (await Diagnostic()).GetProperty("diagnostic");
-                Check(ready.GetProperty("runtimeReady").GetBoolean()
-                    && ready.GetProperty("preparation").GetProperty("state").GetString() == "ready",
-                    "After releasing the real lock and preparing the runtime, diagnostics must report its actual readiness: " + ready.GetRawText());
-                await background!.ResumedAsync(f.App);
-            }
+            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
             var empty = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
-            Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A preparation fallback must not invent a stored conversation.");
+            Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A new journal must not invent a stored conversation.");
             var first = await f.Call("library.relais.ask", new { question = "La recherche ne retourne aucun ticket, que faut-il contrôler ?", installation = "",
                 useModel = false, memory = false, learn = false, history = true, sheets = false, conversationId = "volatile-1", historyConversationId = "stable-history", requestId = Guid.NewGuid().ToString("N") });
-            Check(first.GetProperty("learning").GetProperty("state").GetString() == "stored", first.GetRawText());
+            Check(first.GetProperty("learning").GetProperty("state").GetString() == "saving", "The answer must be shown before its exchange is kept: " + first.GetRawText());
+            Check((await KeptAsync(f, first)).GetProperty("state").GetString() == "stored", "The exchange was not confirmed after its display.");
             Check(first.GetProperty("historyConversationId").GetString() == "stable-history", "Stable history id was lost.");
             await f.Call("library.relais.ask", new { question = "Vérifions ensuite les journaux de diagnostic.", installation = "",
                 useModel = false, memory = false, learn = false, history = true, sheets = false, conversationId = "volatile-2", historyConversationId = "stable-history", requestId = Guid.NewGuid().ToString("N") });
@@ -149,7 +87,6 @@ internal static class KbzaRuntimeChecks
             await ForegroundHistoryPriorityAsync();
             await using var f = new SessionFixture();
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
-            await f.App.PrepareKbzaFixture();
             await f.Call("library.relais.ask", new { question = "Notre copieur de test conserve le papier dans sa file.", installation = "",
                 useModel = false, memory = true, learn = true, history = true, sheets = false, historyConversationId = "archive-1" });
             var scope = JsonSerializer.SerializeToElement(new { installation = "poste-local", memory = true });
@@ -161,7 +98,7 @@ internal static class KbzaRuntimeChecks
             Check(window.Count > 0 && window.Count <= 8 && window.Any(item => item.Role == "user"), "Read must open the relevant bounded conversation window.");
             var answer = await f.Call("library.relais.ask", new { question = "Retrouve ce qu’on s’était dit sur le copieur et le papier.", installation = "",
                 useModel = false, memory = true, learn = false, history = true, sheets = false, historyConversationId = "archive-recalled" });
-            Check(answer.GetProperty("points").GetArrayLength() > 0 && answer.GetProperty("learning").GetProperty("state").GetString() == "stored", answer.GetRawText());
+            Check(answer.GetProperty("points").GetArrayLength() > 0 && (await KeptAsync(f, answer)).GetProperty("state").GetString() == "stored", answer.GetRawText());
             var reopened = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversation-read",
                 arguments = new { conversation = "archive-recalled" } });
             var kept = reopened.GetProperty("messages").EnumerateArray().Single(row => row.GetProperty("role").GetString() == "assistant").GetProperty("content").GetString()!;
@@ -187,8 +124,7 @@ internal static class KbzaRuntimeChecks
         await using var f = new SessionFixture(loadResult: false);
         f.App.SealRelaisMemoryFixture();
         var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza-ranking"), Python);
-        f.App.UsePreparedKbzaFixture(host);
-        await host.PrepareRuntimeAsync(default);
+        f.App.UseKbzaFixture(host);
         var scope = RelaisKbzaScope.Of("", false, "");
         foreach (var (conversation, question) in new[]
         {
@@ -251,7 +187,7 @@ internal static class KbzaRuntimeChecks
         await using var f = new SessionFixture(loadResult: false);
         f.App.SealRelaisMemoryFixture();
         var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza-priority"), Python);
-        f.App.UsePreparedKbzaFixture(host);
+        f.App.UseKbzaFixture(host);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -267,7 +203,6 @@ internal static class KbzaRuntimeChecks
             resumed.TrySetResult();
             return texts.Select(_ => new byte[] { 1, 2, 3 }).ToArray();
         });
-        await host.PrepareRuntimeAsync(default);
         await host.CallAsync(RelaisKbzaScope.Of("", false, ""), "glpi-capture", new
         {
             conversation = "foreground-priority", turn = "one", question = "Bonjour, priorité à la recherche dans l’historique.",
@@ -342,81 +277,74 @@ internal static class KbzaRuntimeChecks
         Check(!index.Paused && f.App.KbzaDocumentPausesFixture == 0, "Cancelling history left background work paused.");
     }
 
-    private sealed class BackgroundProbe
+    private static async Task<JsonElement> KeptAsync(SessionFixture f, JsonElement answer)
     {
-        private readonly TaskCompletionSource _embedded = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _calls;
-        internal RelaisVectorIndex Index { get; }
-        internal BackgroundProbe(PilotApplication app) => Index = app.UseKbzaBackgroundFixture((texts, ct) =>
-        {
-            ct.ThrowIfCancellationRequested();
-            Interlocked.Increment(ref _calls);
-            _embedded.TrySetResult();
-            return Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 1, 2, 3 }).ToArray());
-        });
-        internal void Held(PilotApplication app, int pauses) => Check(Index.Paused && !Index.Working
-            && Volatile.Read(ref _calls) == 0 && app.KbzaDocumentPausesFixture == pauses,
-            "Bootstrap must hold the wanted sheet embeddings and document work, including across nested foreground pauses.");
-        internal async Task ResumedAsync(PilotApplication app)
-        {
-            using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _embedded.Task.WaitAsync(observation.Token);
-            while (Index.Working) await Task.Delay(10, observation.Token);
-            Check(!Index.Paused && Index.Observed && Index.Total == 0 && Index.Problem == ""
-                && Volatile.Read(ref _calls) == 1 && app.KbzaDocumentPausesFixture == 0,
-                "The pending built-in-sheet batch must resume once after the last pause, even with zero tickets.");
-        }
+        var learning = answer.GetProperty("learning");
+        if (learning.GetProperty("state").GetString() != "saving") return learning;
+        await f.App.KeptKbzaFixture();
+        var turn = learning.GetProperty("turn").GetString();
+        return f.Events.Where(item => item.Name == "relais.kbza.stored").Select(item => JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json))
+            .Single(item => item.GetProperty("turn").GetString() == turn).GetProperty("learning");
     }
 
-    private static async Task PreparationUnwindsAsync()
+    private static async Task ResidentProcessAsync()
     {
-        foreach (var cancel in new[] { false, true })
+        await using var f = new SessionFixture(loadResult: false);
+        using var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza-resident"), Python);
+        var scope = RelaisKbzaScope.Of("", false, "");
+        static object Visible(JsonElement value) => value.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
+        Task<object?> Plain(string name, JsonElement value, CancellationToken _) => name == "visible" ? Task.FromResult<object?>(Visible(value))
+            : throw new InvalidOperationException("This fixture uses no model.");
+        Task<JsonObject> Capture(string turn) => host.CallAsync(scope, "glpi-capture", new { conversation = "resident", turn,
+            question = "Le télécopieur de l’étage essai refuse le papier recyclé, passage " + turn + ".", answer = "Observation conservée.",
+            model = "sans-modele", sources = Array.Empty<object>(), learn = false }, true, Plain, default);
+        async Task<int> Messages() => (await host.CallAsync(scope, "glpi-conversation-read", new { conversation = "resident" }, false, Plain, default))["messages"]!.AsArray().Count;
+
+        await Capture("one");
+        var process = host.ProcessId ?? throw new InvalidOperationException("No process stayed after the first call.");
+        Check(await Messages() == 2 && host.ProcessId == process, "Each call started another process.");
+
+        // Killed from outside between two calls, then during one: the reading is asked again and the capture is not doubled.
+        System.Diagnostics.Process.GetProcessById(process).Kill();
+        await Capture("two"); await Capture("two");
+        Check(await Messages() == 4 && host.ProcessId is { } second && second != process, "A dead process lost or repeated an exchange.");
+        var killed = 0;
+        var found = await host.CallAsync(scope, "glpi-conversation-search", new { query = "télécopieur papier recyclé" }, false, async (name, value, step) =>
         {
-            await using var f = new SessionFixture();
-            var component = Path.Combine(f.Root, "incomplete-component");
-            Directory.CreateDirectory(Path.Combine(component, "upstream"));
-            // Keep the real approved inventory, but omit every runtime file so
-            // releasing the lock fails before any Cygwin executable can start.
-            foreach (var name in new[] { "runtime.json", "qualification-manifest.json" })
-                File.Copy(Path.Combine(Pack, name), Path.Combine(component, name));
-            File.WriteAllText(Path.Combine(component, "glpi_bridge.py"), "");
-            File.WriteAllText(Path.Combine(component, "upstream", "upstream.json"), "{}");
-            var dataRoot = Path.Combine(f.Root, "kbza");
-            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(component, dataRoot, null);
-            var background = new BackgroundProbe(f.App);
-            Directory.CreateDirectory(dataRoot + "-runtime");
-            using var prepareLock = new FileStream(Path.Combine(dataRoot + "-runtime", "prepare.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            var preparing = await f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local" });
-            Check(preparing.GetProperty("state").GetString() == "preparing", preparing.GetRawText());
-            using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (f.App.KbzaDiagnosticFixture().GetProperty("preparation").GetProperty("phase").GetString() != "lock")
-                await Task.Delay(25, observation.Token);
-            background.Index.Wake();
-            background.Held(f.App, 1);
-            using (f.App.QuietKbzaFixture())
+            if (name == "visible" && killed++ == 0)
             {
-                background.Held(f.App, 2);
-                if (cancel) await f.App.DisposeAsync().AsTask().WaitAsync(observation.Token);
-                else
-                {
-                    prepareLock.Dispose();
-                    await f.App.QueuedKbzaFixture().WaitAsync(observation.Token);
-                }
-                var terminal = f.App.KbzaDiagnosticFixture();
-                var progress = terminal.GetProperty("preparation");
-                Check(terminal.GetProperty("taskState").GetString() == (cancel ? "cancelled" : "failed")
-                    && !terminal.GetProperty("runtimeReady").GetBoolean()
-                    && progress.GetProperty("state").GetString() == (cancel ? "cancelled" : "failed")
-                    && progress.GetProperty("phase").GetString() == (cancel ? "lock" : "copy")
-                    && (cancel || terminal.GetProperty("errorType").GetString() == nameof(InvalidDataException)),
-                    "The real blocked preparation must reach the intended cancellation or missing-file failure: " + terminal.GetRawText());
-                background.Held(f.App, 1); // Bootstrap released only its own pause.
+                using var victim = System.Diagnostics.Process.GetProcessById(host.ProcessId!.Value);
+                victim.Kill(); await victim.WaitForExitAsync(step);
             }
-            if (cancel)
-                Check(!background.Index.Paused && !background.Index.Working && f.App.KbzaDocumentPausesFixture == 0,
-                    "Shutdown cancellation leaked a background pause or an index worker.");
-            else await background.ResumedAsync(f.App);
-        }
+            return Visible(value);
+        }, default);
+        Check(killed > 1 && found["matches"]!.AsArray().Count > 0, "A process that died while reading did not answer after its replacement.");
+
+        // A question never waits for the vectors of the background: they give way and their process stays.
+        var projecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var projection = host.CallAsync(scope, "engine-run", new { operation_id = "resident-background" }, true, async (name, _, step) =>
+        {
+            Check(name == "embed", "The projection asked for something else than vectors.");
+            projecting.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, step);
+            return null;
+        }, default, TimeSpan.FromMinutes(2), background: true);
+        Check(await Task.WhenAny(projecting.Task, projection).WaitAsync(TimeSpan.FromSeconds(20)) == projecting.Task, "The projection requested no vector.");
+        process = host.ProcessId!.Value;
+        Check(await Messages().WaitAsync(TimeSpan.FromSeconds(20)) == 4 && host.ProcessId == process, "A question waited for the background or lost its process.");
+        try { await projection; throw new InvalidOperationException("An interrupted projection was reported as done."); }
+        catch (OperationCanceledException) { }
+
+        // Stopping an operation stops its process; the next one starts another and still finds everything.
+        using var stop = new CancellationTokenSource();
+        var asked = host.CallAsync(scope, "glpi-conversation-search", new { query = "télécopieur" }, false, async (_, _, step) =>
+        { stop.Cancel(); await Task.Delay(Timeout.InfiniteTimeSpan, step); return null; }, stop.Token);
+        try { await asked; throw new InvalidOperationException("The search ignored its cancellation."); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        Check(host.ProcessId is null && await Messages() == 4, "A cancelled call left its process or damaged the journal.");
+        await host.StopAsync();
+        Check(host.ProcessId is null, "Sleep must free the process.");
+        Check(await Messages() == 4, "The process did not come back after sleep.");
     }
 
     private static async Task MemoryCardsAsync(SessionFixture f)
@@ -527,10 +455,8 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void UseKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
-        internal void UsePreparedKbzaFixture(RelaisKbza component) => RelaisKbzaTest = component;
-        internal Task<RelaisKbzaRuntime> PrepareKbzaFixture() => Kbza.PrepareRuntimeAsync(default);
-        internal Task QueuedKbzaFixture() { lock (_kbzaPreparationGate) return _kbzaPreparation ?? throw new InvalidOperationException("Bootstrap was not queued."); }
-        internal JsonElement KbzaDiagnosticFixture() => JsonSerializer.SerializeToElement(KbzaPreparationDiagnostic(), Json);
+        internal void UseKbzaFixture(RelaisKbza component) => RelaisKbzaTest = component;
+        internal Task KeptKbzaFixture() { lock (_kbzaGate) return _kbzaCapture; }
         internal IDisposable QuietKbzaFixture() => QuietRelais();
         internal int KbzaDocumentPausesFixture { get { lock (_relaisDocumentsGate) return _relaisDocumentPauses; } }
         internal RelaisVectorIndex UseKbzaBackgroundFixture(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
