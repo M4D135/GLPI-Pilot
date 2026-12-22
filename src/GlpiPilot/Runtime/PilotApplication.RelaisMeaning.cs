@@ -247,11 +247,19 @@ public sealed partial class PilotApplication
 
     private RelaisThread? RelaisThreadOf(JsonElement args)
     {
-        if (_relaisHistoryThread.Value is { } history) return history;
-        if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return null;
-        List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
+        var history = _relaisHistoryThread.Value;
+        if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return history;
+        List<string> Keys(string name, JsonElement? holder = null) => (holder ?? thread).TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
-        return new(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
-            { Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")) };
+        var read = new RelaisThread(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
+        {
+            Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")),
+            Problem = thread.TryGetProperty("problem", out var problem) && problem.ValueKind == JsonValueKind.Object
+                ? new(Text(problem, "told", RelaisProblem.ToldCharacters), Text(problem, "asked", RelaisProblem.AskedCharacters), Keys("offered", problem), Keys("tried", problem)) : null
+        };
+        if (history is null) return read;
+        // The history gives the words back. Only the page knows what this conversation proposed, and it is believed for the same exchange alone.
+        var length = Math.Min(60, Math.Min(history.Question.Length, read.Question.Length));
+        return length > 0 && string.CompareOrdinal(history.Question, 0, read.Question, 0, length) == 0 ? history with { Problem = read.Problem } : history;
     }
 }

@@ -34,6 +34,8 @@ public sealed partial class PilotApplication
         var asked = JsonSerializer.SerializeToNode(args)!.AsObject();
         if (Text(args, "installation", 3000).Length == 0) asked["installation"] = await AssistantInstallationAsync(ct).ConfigureAwait(false);
         asked["useModel"] = Flag(args, "useModel", true);
+        // A technician who asks as a requester reads what a requester would: nothing of what the service keeps for itself.
+        if (!RelaisPublic && Text(args, "mode", 16) == Access.RequesterMode) asked["memory"] = false;
         // The enclosing calls read the way too: each question keeps its own, whatever runs beside it.
         _turnWay.Value = AnswerWay.Assistant;
         return await AskWithChatPolicyAsync(JsonSerializer.SerializeToElement(asked), live: false, async (kept, token) => await AskRelaisLibraryAsync(kept, token).ConfigureAwait(false), ct).ConfigureAwait(false);
@@ -74,37 +76,67 @@ public sealed partial class PilotApplication
     private async Task<RelaisLocalAnswer> AnswerAssistantAsync(JsonElement args, TicketLibraryStore store, string installation, RelaisTalk talk, string reasoning, Action<string>? progress, CancellationToken ct)
     {
         var message = Text(args, "question", LongestMessage);
-        if (RelaisMessage.Alone(message) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
         var thread = talk.Thread is { IsOpen: false } ongoing ? ongoing : null;
-        var failed = thread is not null && LiveRetryFeedback(message);
-        // What the message before said is only useful to one that says little itself.
-        var before = thread is not null && (failed || RelaisMessage.Read(message, thread.Text).Kind == RelaisMessage.FollowUp) ? thread : null;
+        var turn = Continuation.Read(message, thread);
+        if ((turn.Solved ? "thanks" : RelaisMessage.Alone(message)) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
+        var before = turn.Continues ? thread : null;
+        // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
+        var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         if (before is null && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2)
-            return new("describe", RelaisPrompts.Vague, []) { Talk = "describe" };
+            return new("describe", RelaisPrompts.Vague, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, RelaisPrompts.Vague, []) };
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
+        var requestId = Text(args, "requestId", 80);
+        void Step(InquiryStep step)
+        {
+            progress?.Invoke(step.Label);
+            if (requestId.Length > 0) Publish("assistant.step", new { requestId, step.Stage, step.Label, step.Count, step.Total, step.Ticket });
+        }
+        // What was proposed and did not help, with what the memory knows to have failed. An instruction of the service holds all the same.
+        IReadOnlyCollection<string> tried = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[], .. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
+        var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
+            .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, message, access)
         {
-            Before = before is null ? "" : before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question,
-            Answered = before?.Answer ?? "", Meant = talk.Recall?.Widened ?? [], Worked = talk.Recall?.Worked ?? [],
-            Tried = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[], .. failed ? thread!.Cited.Concat(thread.Said) : []]
+            Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
+            Adds = problem is null ? null : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
+            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? []
         };
+        // A technician who asks as a requester is answered in the words that the service wrote for its requesters.
+        var asRequester = access.PublishedOnly && !ConversationOnly;
         var tools = new AssistantTools
         {
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
             Rank = talk.Rank is null ? null : (asked, passages, token) => talk.Rank(asked, passages, token),
-            Write = talk.Write, Early = talk.Early, Written = talk.Written, Progress = progress, Sheets = talk.Sheets, Meaning = talk.Meaning,
-            Service = AssistantPrompts.Service(RelaisChatPolicy.Current), Note = RelaisJournal.Note,
+            Write = talk.Write, Early = talk.Early, Written = talk.Written, Progress = Step, Sheets = talk.Sheets, Meaning = talk.Meaning,
+            Drawn = requestId.Length == 0 ? null : view => Publish("assistant.view", new { requestId, view }), Note = RelaisJournal.Note,
+            Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || ConversationOnly || !ReferenceEquals(store, TicketLibrary) || !RelaisOnline || installation != ObjectIdentity.Installation(Settings.PortalUrl) ? null
-                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, progress, token),
-            Published = ConversationOnly && RelaisOnline ? SearchPublishedHelpAsync : null
+                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, token),
+            Published = ConversationOnly ? SearchPublishedHelpAsync : null
         };
-        return (await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false)).Answer;
+        var reply = await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false);
+        // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
+        var proposed = reply.Answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey));
+        var refused = reply.Found.Dropped.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).Concat(question.Offered.Take(1).Where(key => !RelaisAnswer.IsTicket(key)));
+        var added = RelaisVectors.Cut(question.Adds ?? message, RelaisProblem.ToldCharacters / 2);
+        var told = problem is null ? added : string.Join('\n', new[] { RelaisVectors.Cut(problem.Told, RelaisProblem.ToldCharacters - added.Length - 1), added }.Where(part => part.Length > 0));
+        return reply.Answer with
+        {
+            Notice = string.Join('\n', new[] { reply.Answer.Notice, asRequester ? "Vu comme un demandeur : l’aide publiée dans GLPI ne se lit que depuis un compte demandeur, seules les fiches générales ont servi ici." : "" }.Where(text => text.Length > 0)),
+            View = reply.View, Thread = RelaisThread.After(before, before is { Subject.Length: > 0 } ? before.Subject : message, message, reply.Answer.Message, proposed)
+                with
+                {
+                    Shown = RelaisThread.ShownKeys(reply.Answer.Similar.Select(item => item.Key)),
+                    Problem = new(told, RelaisVectors.Cut(reply.View.Question, RelaisProblem.AskedCharacters), reply.View.Gestures.Select(gesture => gesture.Key).ToList(),
+                        [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)])
+                }
+        };
     }
 
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on the titles, then the
     /// closest ones, one after the other. What is read is kept for the next questions. The rights are those of the session, checked again at the end.</summary>
-    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<string>? progress, CancellationToken ct)
+    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
@@ -128,15 +160,21 @@ public sealed partial class PilotApplication
         var chosen = titles.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => item.Hit).ToList();
         var read = new List<TicketLibraryDocument>();
         Exception? refused = null;
+        // A ticket read for a former question, and not changed since, is not read again. GLPI has just said that it is the same.
+        async Task<TicketDetailResult?> Remembered(RelaisLiveHit hit, string seen, CancellationToken token)
+        {
+            try { return await TicketLibrary.ReadRelaisObservedAsync(question.Installation, seen, hit, token).ConfigureAwait(false); }
+            catch (Exception error) when (OptionalIndexFailure(error)) { token.ThrowIfCancellationRequested(); return null; }
+        }
         foreach (var (hit, index) in chosen.Select((hit, index) => (hit, index)))
         {
-            progress?.Invoke($"Je lis dans GLPI le ticket {hit.Id} ({index + 1} sur {chosen.Count})");
+            progress(new(InquiryStep.Live, $"Je lis dans GLPI le ticket {hit.Id} ({index + 1} sur {chosen.Count})") { Count = index + 1, Total = chosen.Count, Ticket = hit.Id });
             try
             {
-                var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, scope, ct, null, LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
+                var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, scope, ct, Remembered, LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
                 read.Add(ticket);
-                if (detail.StableScope.Length > 0 && detail.StableScope == stable)
+                if (!detail.Reused && detail.StableScope.Length > 0 && detail.StableScope == stable)
                     try { await TicketLibrary.ObserveRelaisDetailAsync(question.Installation, stable, detail.Hit ?? hit, document, ct).ConfigureAwait(false); }
                     catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); }
             }
@@ -157,6 +195,6 @@ public sealed partial class PilotApplication
     {
         var terms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(question.Searched));
         if (terms.Length == 0) return [];
-        return (await Browser.SearchPublicFaqAsync(Settings.Copy(), terms, ct).ConfigureAwait(false)).Select(article => new Guide(article.Url, article.Title, article.Text) { Url = article.Url }).ToList();
+        return (await Browser.SearchPublicFaqAsync(Settings.Copy(), terms, ct).ConfigureAwait(false)).Select(article => new Guide(RelaisSheet.Prefix + article.Url, article.Title, article.Text) { Url = article.Url }).ToList();
     }
 }

@@ -2,7 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Assistant;
 
-/// <summary>What a message says was already tried. To propose it again is the surest way to lose the person who asks.</summary>
+/// <summary>What a message says was already tried, and the remedies that did not help here. To propose them again, even as a general advice, is the
+/// surest way to lose the person who asks.</summary>
 internal sealed class Attempts
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
@@ -21,7 +22,7 @@ internal sealed class Attempts
     private const double Known = .8;
     private readonly List<HashSet<string>> _tried = [];
 
-    internal Attempts(string message)
+    internal Attempts(string message, IEnumerable<string>? refused = null)
     {
         foreach (var clause in Clause.Split(message.Replace('\u00a0', ' ')))
             if (Tried.IsMatch(WordRoots.Plain(clause)) && WordRoots.In(clause) is { Count: > 0 } roots)
@@ -29,9 +30,17 @@ internal sealed class Attempts
                 roots.ExceptWith(Common);
                 if (roots.Count > 0) _tried.Add(roots);
             }
+        _tried.AddRange((refused ?? []).Select(WordRoots.In).Where(roots => roots.Count > 0));
     }
 
     internal bool Any => _tried.Count > 0;
+
+    /// <summary>What was said to be tried is told with the words of this gesture: « le badge a été réencodé » names « Réencodage du badge depuis l'accueil ».</summary>
+    internal bool Names(string gesture)
+    {
+        var roots = WordRoots.In(gesture);
+        return _tried.Any(tried => 2 * tried.Count(roots.Contains) > tried.Count);
+    }
 
     /// <summary>All that this gesture asks for was said to be tried. « Redémarrez le spouleur » is not: the message only speaks of the computer.</summary>
     internal bool Covers(string gesture)

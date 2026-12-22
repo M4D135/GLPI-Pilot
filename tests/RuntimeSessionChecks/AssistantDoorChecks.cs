@@ -40,9 +40,28 @@ internal static class AssistantDoorChecks
             Require(Labels(f, "essai-1").FirstOrDefault() == "Je cherche dans les tickets résolus" && f.Events.Any(item => item.Name == "relais.answer.text" && Seen(item).GetProperty("requestId").GetString() == "essai-1"),
                 "La recherche puis le texte sont montrés au fil de l'eau : " + string.Join(" ‖ ", Labels(f, "essai-1")));
             Require(f.App.Way == AnswerWay.OpenCode, "La voie ne change que pour cette question.");
-            // What the first answer said was tried: only the other remedy is left.
+            var steps = Sent(f, "assistant.step", "essai-1").Select(item => item.GetProperty("stage").GetString()).ToList();
+            var views = Sent(f, "assistant.view", "essai-1").Select(item => item.GetProperty("view")).ToList();
+            Require(steps.FirstOrDefault() == "search" && steps.Contains("read") && steps.LastOrDefault() == "write" && views.Count >= 2 && views.All(view => view.GetProperty("draft").GetBoolean())
+                && answer.GetProperty("view") is var final && final.GetProperty("state").GetString() == "settled" && final.GetProperty("gestures").GetArrayLength() == 2 && !final.GetProperty("draft").GetBoolean(), string.Join(" ", steps) + " ‖ " + answer.GetRawText());
+            // The gesture that the person names is set aside. The other one is still worth trying.
             var again = await f.Call("assistant.ask", new { question = "Ça ne marche toujours pas, le badge a déjà été réencodé", requestId = "essai-2", memory = false, history = false, thread = answer.GetProperty("thread") });
-            Require(!again.GetProperty("message").GetString()!.Contains("Réencodez", StringComparison.Ordinal), again.GetRawText());
+            Require(again.GetProperty("message").GetString()! is var next && !next.Contains("Réencodez", StringComparison.Ordinal) && next.Contains("Orion", StringComparison.Ordinal), again.GetRawText());
+            Require(asked[^1].Contains("AVANT CE MESSAGE", StringComparison.Ordinal) && !asked[^1].Contains("Réencodage du badge", StringComparison.Ordinal), asked[^1]);
+            var last = await f.Call("assistant.ask", new { question = "Toujours pareil", requestId = "essai-2b", memory = false, history = false, thread = again.GetProperty("thread") });
+            Require(last.GetProperty("message").GetString()! is var end && end.Contains("vous l’avez déjà essayé", StringComparison.Ordinal) && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal) && last.GetProperty("view").GetProperty("state").GetString() == "tried"
+                && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
+        }),
+        ("Assistant: a technician who asks as a requester gets nothing of the tickets", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : aucun\nCONSEIL : Présentez le badge à plat devant le lecteur.\nQUESTION : Le voyant s’allume-t-il ?"; });
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", mode = "requester", requestId = "essai-6", history = false });
+            Require(answer.GetProperty("sources").GetArrayLength() == 0 && !(answer.GetRawText() + string.Join(' ', asked)).Contains("Réencodage", StringComparison.Ordinal) && browser.Events.Count == 0
+                && answer.GetProperty("message").GetString()!.Contains("à plat", StringComparison.Ordinal) && answer.GetProperty("notice").GetString()!.Contains("comme un demandeur", StringComparison.Ordinal), answer.GetRawText());
         }),
         ("Assistant: what this computer does not know is read in GLPI, and a ticket read is kept for the next question", async () =>
         {
@@ -90,8 +109,8 @@ internal static class AssistantDoorChecks
     ];
 
     private static JsonElement Seen((string Name, object? Data) item) => JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json);
-    private static List<string> Labels(SessionFixture f, string request) => f.Events.Where(item => item.Name == "relais.agent.progress").Select(Seen)
-        .Where(item => item.GetProperty("requestId").GetString() == request).Select(item => item.GetProperty("label").GetString()!).ToList();
+    private static List<JsonElement> Sent(SessionFixture f, string name, string request) => f.Events.Where(item => item.Name == name).Select(Seen).Where(item => item.GetProperty("requestId").GetString() == request).ToList();
+    private static List<string> Labels(SessionFixture f, string request) => Sent(f, "relais.agent.progress", request).Select(item => item.GetProperty("label").GetString()!).ToList();
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
 }
 

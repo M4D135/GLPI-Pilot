@@ -111,6 +111,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<RelaisMemoryNote> Memory { get; init; } = [];
     /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
     public RelaisSheetSource? Sheet { get; init; }
+    /// <summary>The same answer in parts, for a page that draws it. Only the assistant of version 6 makes them.</summary>
+    public object? View { get; init; }
 }
 
 /// <summary>The conversation around a question: the previous exchange, given to the local model only and never stored.</summary>

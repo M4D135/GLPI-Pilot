@@ -22,6 +22,27 @@ internal static class LibraryInquiry
     internal static async Task<Findings> SearchAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
         var searched = RelaisVectors.Cut(question.Searched, SearchedCharacters);
+        var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
+        // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
+        var found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, searched, vector, tools, ct).ConfigureAwait(false);
+
+        var guides = new List<Guide>();
+        var unreachable = found.Unreachable;
+        bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
+        if (tools.Published is not null)
+        {
+            try { guides.AddRange((await tools.Published(question, ct).ConfigureAwait(false)).Where(guide => Untried(guide.Key)).Take(MostGuides)); }
+            catch (Exception) when (!ct.IsCancellationRequested) { unreachable = true; }
+            tools.Note?.Invoke("recherche", () => new { ou = "aide publiée", trouves = guides.Select(guide => guide.Title), echec = unreachable });
+        }
+        if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+            guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
+                .Where(item => item.Closeness is null or >= RelaisThresholds.Sheet).Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
+        return found with { Guides = guides, Unreachable = unreachable };
+    }
+
+    private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    {
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         var order = new List<string>();
         void Add(IEnumerable<string> keys, double weight)
@@ -35,39 +56,37 @@ internal static class LibraryInquiry
         }
 
         var match = TicketLibraryResolutionService.RelaisFts(searched);
-        var byWords = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(question.Installation, match, ct, question.PublishedOnly, Depth).ConfigureAwait(false);
+        var byWords = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(question.Installation, match, ct, false, Depth).ConfigureAwait(false);
         Add(byWords, WordsWeight);
-        var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
         List<string> byMeaning = [], byProblem = [], exact = [];
         if (vector is not null)
         {
-            var close = await store.RelaisClosestAsync(question.Installation, RelaisVectors.Model, vector, ct, question.PublishedOnly).ConfigureAwait(false);
+            var close = await store.RelaisClosestAsync(question.Installation, RelaisVectors.Model, vector, ct, false).ConfigureAwait(false);
             tools.Meaning.Tickets(close.Select(item => item.Key));
             byMeaning = close.Take(Depth).Select(item => item.Key).ToList();
             // What the requester described is compared alone too: a remedy speaks of the cause, and a question of the symptom.
-            if (!question.PublishedOnly)
-                byProblem = await store.RelaisClosestDescriptionsAsync(question.Installation, RelaisVectors.Model, vector, [5, 6], Depth, ct).ConfigureAwait(false);
+            byProblem = await store.RelaisClosestDescriptionsAsync(question.Installation, RelaisVectors.Model, vector, [5, 6], Depth, ct).ConfigureAwait(false);
         }
         Add(byMeaning, MeaningWeight);
         Add(byProblem, ProblemWeight);
         foreach (var code in RelaisSearch.PreciseQueries(searched))
         {
-            var holders = await store.RelaisCandidateKeysAsync(question.Installation, code, ct, question.PublishedOnly, ExactHolders + 1).ConfigureAwait(false);
+            var holders = await store.RelaisCandidateKeysAsync(question.Installation, code, ct, false, ExactHolders + 1).ConfigureAwait(false);
             if (holders.Count <= ExactHolders) exact.AddRange(holders);
         }
         Add(exact.Distinct(StringComparer.Ordinal), ExactWeight);
+        // Opened whatever the search brings back: this message speaks of them.
+        Add(question.Offered.Where(RelaisAnswer.IsTicket), ExactWeight);
         // A stable sort: equal scores keep the order in which they were proposed.
         var keys = order.OrderByDescending(key => scores[key]).ToList();
 
         var closures = await store.RelaisClosuresAsync(question.Installation, ct).ConfigureAwait(false);
-        var cases = new List<SolvedCase>();
-        var silent = new List<RelaisTicketMention>();
-        var opened = 0;
+        var (cases, silent, opened) = (new List<SolvedCase>(), new List<RelaisTicketMention>(), 0);
         void Open(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, List<SolvedCase> into)
         {
             opened++;
-            if (Read(document, solutions, closures, question.PublishedOnly) is { } solved) into.Add(solved);
-            else if (!question.PublishedOnly) silent.Add(new(document.Key, document.Seed.Ticket, document.Seed.Title, document.Seed.LastModifiedAt));
+            if (Read(document, solutions, closures) is { } solved) into.Add(solved);
+            else silent.Add(new(document.Key, document.Seed.Ticket, document.Seed.Title, document.Seed.LastModifiedAt));
         }
         foreach (var part in keys.Chunk(12))
         {
@@ -75,14 +94,15 @@ internal static class LibraryInquiry
             if (cases.Count >= Opened) break;
         }
         cases = cases.Take(Opened).ToList();
-        var remedies = await OrderAsync(Group(cases), question, tools, ct).ConfigureAwait(false);
+        tools.Progress?.Invoke(new(InquiryStep.Read, opened == 0 ? "Aucun ticket proche sur ce poste" : opened == 1 ? "J’ai lu 1 ticket résolu" : "J’ai lu " + opened.ToString(System.Globalization.CultureInfo.InvariantCulture) + " tickets résolus") { Count = opened, Total = closures.Tickets });
+        var (remedies, dropped) = await OrderAsync(Group(cases), question, tools, ct).ConfigureAwait(false);
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
         // What this computer holds may be old, or miss this problem: GLPI is asked when nothing here is close enough.
-        int live = 0; var unreachable = false;
-        if (tools.Elsewhere is not null && !question.PublishedOnly && !Enough(remedies))
+        var (live, unreachable) = (0, false);
+        if (tools.Elsewhere is not null && !Enough(remedies))
         {
-            tools.Progress?.Invoke(remedies.Count == 0 ? "Rien de sûr sur ce poste : je cherche dans GLPI" : "Je cherche aussi dans GLPI");
+            tools.Progress?.Invoke(new(InquiryStep.Live, remedies.Count == 0 ? "Rien de sûr sur ce poste : je cherche dans GLPI" : "Je cherche aussi dans GLPI"));
             try
             {
                 var fresh = new List<SolvedCase>();
@@ -92,42 +112,30 @@ internal static class LibraryInquiry
                     Open(document, TicketLibrarySearch.Chunks(document).Where(part => part.IsSolution || part.IsAdministrativeClosure).ToList(), fresh);
                 }
                 // A ticket just read stands before the same one kept here.
-                if (fresh.Count > 0) remedies = await OrderAsync(Group(fresh.Concat(cases).DistinctBy(item => item.Key)), question, tools, ct).ConfigureAwait(false);
+                if (fresh.Count > 0) (remedies, dropped) = await OrderAsync(Group(fresh.Concat(cases).DistinctBy(item => item.Key)), question, tools, ct).ConfigureAwait(false);
             }
             catch (Exception) when (!ct.IsCancellationRequested) { unreachable = true; }
             tools.Note?.Invoke("recherche", () => new { ou = "glpi", lus = live, remedes = remedies.Count, echec = unreachable });
         }
         tools.Retained?.Invoke(remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Id));
-
-        var guides = new List<Guide>();
-        if (tools.Published is not null)
-        {
-            tools.Progress?.Invoke("Je cherche dans l’aide publiée");
-            try { guides.AddRange((await tools.Published(question, ct).ConfigureAwait(false)).Take(MostGuides)); }
-            catch (Exception) when (!ct.IsCancellationRequested) { unreachable = true; }
-            tools.Note?.Invoke("recherche", () => new { ou = "aide publiée", trouves = guides.Select(guide => guide.Title), echec = unreachable });
-        }
-        if (guides.Count < MostGuides && tools.Sheets.Count > 0)
-            guides.AddRange((await RelaisSheets.RankAsync(store, tools.Sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is null or >= RelaisThresholds.Sheet).Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
-        return new(remedies, guides, silent, opened) { Live = live, Unreachable = unreachable };
+        return new(remedies, [], silent, opened) { Live = live, Unreachable = unreachable, Dropped = dropped };
     }
 
     /// <summary>The reranker is confident in one of them; without a reranker, there are several to compare.</summary>
     private static bool Enough(IReadOnlyList<KnownRemedy> remedies) => remedies.Any(remedy => remedy.Score is not null) ? remedies.Any(remedy => remedy.Score >= Confident) : remedies.Count >= Several;
 
     /// <summary>How a ticket was settled, in the words of the ticket. Null when it does not say.</summary>
-    internal static SolvedCase? Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures, bool publishedOnly)
+    internal static SolvedCase? Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures)
     {
-        var view = RelaisTicketView.Read(document, solutions, closures, publishedOnly);
+        var view = RelaisTicketView.Read(document, solutions, closures, publicOnly: false);
         // A ticket reopened after a refused solution holds several: the last one is the one that held.
         var written = view.Solutions.Where(row => row.Documented && row.Citation.IsSolution).Select(row => (Row: row, Text: Text(document, row), At: Date(document, row.Citation)))
             .Where(item => item.Text.Length > 0).OrderBy(item => item.At ?? DateTime.MinValue).ToList();
-        var problem = publishedOnly ? "" : RelaisExam.Told(RelaisTicketView.Description(document)).Trim();
+        var problem = RelaisExam.Told(RelaisTicketView.Description(document)).Trim();
         SolvedCase Case(string remedy, RemedyProof proof, string section) => new(document, problem, remedy, proof, section,
             TicketLibraryResolutionService.RelaisContentWords(remedy).Where(word => !closures.Lexicon.Contains(word)).ToHashSet(StringComparer.Ordinal));
         if (written.Count > 0) return Case(written[^1].Text, RemedyProof.Solution, "Solution") with { Citation = written[^1].Row.Citation };
-        return publishedOnly || Done(document) is not { } done ? null : Case(done.Text, RemedyProof.FollowUp, done.Section);
+        return Done(document) is { } done ? Case(done.Text, RemedyProof.FollowUp, done.Section) : null;
     }
 
     // Many technicians write « Résolu » as the solution, and what they did in the follow-up just before. An intention, a question or an
@@ -172,12 +180,16 @@ internal static class LibraryInquiry
 
     /// <summary>What worked for such a question comes first, what the person says to have tried comes last, whatever their notes. A remedy that was
     /// proposed here and did not help goes away with every ticket that tells it.</summary>
-    private static async Task<List<KnownRemedy>> OrderAsync(List<KnownRemedy> remedies, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
+    private static async Task<(List<KnownRemedy> Kept, List<KnownRemedy> Dropped)> OrderAsync(List<KnownRemedy> remedies, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
-        bool Told(KnownRemedy remedy, IReadOnlyCollection<string> keys) => keys.Count > 0 && remedy.Also.Prepend(remedy.Case).Any(item => keys.Contains(item.Key));
-        remedies = await JudgedAsync(remedies.Where(remedy => !Told(remedy, question.Tried)).ToList(), question, tools, ct).ConfigureAwait(false);
         var attempts = new Attempts(question.Searched);
-        return remedies.OrderBy(remedy => attempts.Covers(remedy.Case.Remedy) ? 2 : Told(remedy, question.Worked) ? 0 : 1).ToList();
+        // « Ça ne marche pas » speaks of the gesture that the message names, else of the first one proposed: the others are still worth trying.
+        var said = new Attempts(question.Message);
+        var named = question.Offered.Count == 0 ? [] : remedies.Where(remedy => remedy.ToldBy(question.Offered) && said.Names(remedy.Case.Remedy)).ToList();
+        bool Refused(KnownRemedy remedy) => remedy.ToldBy(question.Tried) || (named.Count > 0 ? named.Contains(remedy) : question.Offered.Count > 0 && remedy.ToldBy([question.Offered[0]]));
+        var dropped = remedies.Where(Refused).ToList();
+        var kept = await JudgedAsync(remedies.Where(remedy => !Refused(remedy)).ToList(), question, tools, ct).ConfigureAwait(false);
+        return (kept.OrderBy(remedy => attempts.Covers(remedy.Case.Remedy) ? 2 : remedy.ToldBy(question.Worked) ? 0 : 1).ToList(), dropped);
     }
 
     /// <summary>The order of the search and the order of the reranker correct each other. Without the reranker, the first one stays.</summary>
@@ -185,10 +197,11 @@ internal static class LibraryInquiry
     {
         if (tools.Rank is null || remedies.Count == 0) return remedies;
         var pool = remedies.Take(Ranked).ToList();
+        tools.Progress?.Invoke(new(InquiryStep.Compare, pool.Count == 1 ? "Je compare 1 remède avec le message" : "Je compare " + pool.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " remèdes avec le message") { Count = pool.Count });
         float[]? scores;
         try
         {
-            scores = await tools.Rank(RelaisVectors.Cut(question.Searched, SearchedCharacters), pool.Select(remedy => Passage(remedy.Case, question.PublishedOnly)).ToList(), ct).ConfigureAwait(false);
+            scores = await tools.Rank(RelaisVectors.Cut(question.Searched, SearchedCharacters), pool.Select(remedy => Passage(remedy.Case)).ToList(), ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return remedies; }
         if (scores is null || scores.Length != pool.Count || scores.Any(score => !float.IsFinite(score))) return remedies;
@@ -199,6 +212,5 @@ internal static class LibraryInquiry
         return [.. ordered, .. remedies.Skip(Ranked)];
     }
 
-    private static string Passage(SolvedCase item, bool publishedOnly) => publishedOnly ? RelaisVectors.Cut(item.Remedy, RankedProblem + RankedRemedy)
-        : item.Title + "\n" + (item.Problem.Length > 0 ? RelaisVectors.Cut(item.Problem, RankedProblem) + "\n" : "") + RelaisVectors.Cut(item.Remedy, RankedRemedy);
+    private static string Passage(SolvedCase item) => item.Title + "\n" + (item.Problem.Length > 0 ? RelaisVectors.Cut(item.Problem, RankedProblem) + "\n" : "") + RelaisVectors.Cut(item.Remedy, RankedRemedy);
 }

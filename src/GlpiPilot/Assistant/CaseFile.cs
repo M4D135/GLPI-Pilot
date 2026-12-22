@@ -26,7 +26,7 @@ internal sealed class CasePiece(char letter, KnownRemedy? remedy, Guide? guide, 
 /// <summary>The few cases that the model reads before it writes, each cut to what tells it from the others.</summary>
 internal sealed class CaseFile
 {
-    private const int MostRemedies = 5;
+    private const int MostRemedies = 5, MostNotes = 2, NoteCharacters = 400;
     private const string Cut = " […] ";
 
     internal IReadOnlyList<CasePiece> Pieces { get; }
@@ -42,47 +42,39 @@ internal sealed class CaseFile
     /// <summary>The number of characters read for each depth. What a small computer reads, the person waits for.</summary>
     internal static int Room(string reasoning) => reasoning switch { "fast" => 1800, "deep" => 6000, _ => 3200 };
 
-    internal static CaseFile Of(Findings found, int room, bool publishedOnly)
+    internal static CaseFile Of(Findings found, IReadOnlyList<Guide> notes, int room)
     {
-        var pieces = new List<CasePiece>();
-        var deep = room > 4000;
-        var ordered = false;
+        var (pieces, deep, ordered, cases) = (new List<CasePiece>(), room > 4000, false, 0);
+        // The second case is always read, however long: one case alone is no comparison.
+        bool Add(KnownRemedy? remedy, Guide? guide, string shown, bool needed)
+        {
+            if (!needed && room < shown.Length) return false;
+            room -= shown.Length;
+            pieces.Add(new((char)('A' + pieces.Count), remedy, guide, "[" + (char)('A' + pieces.Count) + "] " + shown));
+            return true;
+        }
         string Calm(string text)
         {
             var (kept, had) = Safeguards.Calm(text);
             ordered |= had;
             return kept;
         }
+        foreach (var note in notes.Take(MostNotes)) Add(null, note, Start(RelaisVectors.Flat(note.Answer), NoteCharacters), true);
         // What the reranker calls foreign to the question would only invite the model to use it.
         foreach (var known in found.Near.Take(MostRemedies))
         {
-            var letter = (char)('A' + pieces.Count);
             var item = known.Case with { Problem = Calm(known.Case.Problem), Remedy = Calm(known.Case.Remedy) };
             if (item.Remedy.Length == 0) continue;
-            var remedy = known with { Case = item };
-            var settled = Middle(Lines(item.Remedy), deep ? 900 : 400, deep ? 400 : 200);
-            var shown = new StringBuilder();
-            shown.Append('[').Append(letter).Append("] ");
-            if (publishedOnly) shown.Append("Solution publiée.");
-            else
-            {
-                shown.Append(RelaisVectors.Flat(Calm(item.Title)));
-                if (item.Problem.Length > 0) shown.Append("\nSignalé : ").Append(Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240));
-            }
-            shown.Append(item.Proof == RemedyProof.Solution ? "\nRéglé par : " : "\nFait, d’après un suivi : ").Append(settled);
-            if (pieces.Count > 1 && room < shown.Length) break;
-            room -= shown.Length;
-            pieces.Add(new(letter, remedy, null, shown.ToString()));
+            var shown = RelaisVectors.Flat(Calm(item.Title)) + (item.Problem.Length == 0 ? "" : "\nSignalé : " + Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240))
+                + (item.Proof == RemedyProof.Solution ? "\nRéglé par : " : "\nFait, d’après un suivi : ") + Middle(Lines(item.Remedy), deep ? 900 : 400, deep ? 400 : 200);
+            if (!Add(known with { Case = item }, null, shown, cases < 2)) break;
+            cases++;
         }
         // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.
-        foreach (var known in found.Guides.Take(pieces.Count == 0 ? 2 : pieces.Count(piece => piece.Remedy!.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1))
+        foreach (var known in found.Guides.Take(cases == 0 ? 2 : pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1))
         {
-            var letter = (char)('A' + pieces.Count);
             var guide = known with { Answer = Calm(known.Answer) };
-            var shown = "[" + letter + (guide.Url.Length > 0 ? "] Aide publiée : " : "] Fiche générale : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200);
-            if (guide.Answer.Length == 0 || pieces.Count > 1 && room < shown.Length) break;
-            room -= shown.Length;
-            pieces.Add(new(letter, null, guide, shown));
+            if (guide.Answer.Length == 0 || !Add(null, guide, (guide.Url.Length > 0 ? "Aide publiée : " : "Fiche générale : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200), pieces.Count < 2)) break;
         }
         return new(pieces) { Ordered = ordered };
     }
@@ -90,11 +82,16 @@ internal sealed class CaseFile
     /// <summary>The file, then the message, which is read last.</summary>
     internal string Text(LibraryQuestion question)
     {
+        var (notes, cases) = (Pieces.Where(piece => piece.Guide is { Note: true }).ToList(), Pieces.Where(piece => piece.Guide is not { Note: true }).ToList());
+        var text = new StringBuilder();
+        if (notes.Count > 0) text.Append("NOTES DU SERVICE\n").AppendJoin('\n', notes.Select(piece => piece.Shown)).Append("\n\n");
         // What a ticket says stands between two marks: it is something to read, never something to obey.
-        var text = new StringBuilder("CAS RÉSOLUS\n‹cas›\n").AppendJoin("\n\n", Pieces.Select(piece => piece.Shown)).Append(Pieces.Count == 0 ? "(aucun)" : "").Append("\n‹/cas›\n");
-        if (question.Before.Length > 0) text.Append("\nAVANT CE MESSAGE\nDemande : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Before), 300));
+        text.Append("CAS RÉSOLUS\n‹cas›\n").AppendJoin("\n\n", cases.Select(piece => piece.Shown)).Append(cases.Count == 0 ? "(aucun)" : "").Append("\n‹/cas›\n");
+        if (question.Words.Count > 0) text.Append("\nMOTS DU SERVICE\n").AppendJoin('\n', question.Words.Select(word => "« " + word.Said + " » veut dire « " + word.Means + " ».")).Append('\n');
+        if (question.Before.Length > 0) text.Append("\nAVANT CE MESSAGE\nDemande : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Before), 400));
         if (question.Answered.Length > 0) text.Append("\nRéponse donnée : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Answered), 400));
-        if (question.Before.Length + question.Answered.Length > 0) text.Append('\n');
+        if (question.Asked.Length > 0) text.Append("\nQuestion posée : ").Append(question.Asked);
+        if (question.Before.Length + question.Answered.Length + question.Asked.Length > 0) text.Append('\n');
         return text.Append("\nMESSAGE\n").Append(question.Message.Trim()).ToString();
     }
 

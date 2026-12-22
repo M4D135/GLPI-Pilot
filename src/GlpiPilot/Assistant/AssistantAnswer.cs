@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
@@ -16,7 +15,7 @@ internal static class AssistantAnswer
     // it: neither the model nor the person sees it as close. On the invented library, the questions that have a precedent reach the first, and
     // those that have none stay under the second.
     internal const float Sure = 0f, Close = -3.6f;
-    private const int Quoted = 600, Listed = 5, ComposedRemedies = 3, Forgotten = 2;
+    private const int Quoted = 600, Listed = 5, Composed = 3, Forgotten = 2;
     // What follows another line, once it is alone or first.
     private static readonly Regex Following = new(@"^(?:(?:si|quand) (?:cela|ça|rien|le problème|la panne|l['’]erreur|le défaut)\b[^,]{0,60},|sinon,?|ensuite,?|puis,?|enfin,?|de plus,?|aussi,?|également,?|en dernier recours,?)\s+",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -28,22 +27,20 @@ internal static class AssistantAnswer
         var alert = Safeguards.Alert(question.Message, question.Access);
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
         if (alert.Length > 0 && question.PublishedOnly)
-            return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, Findings.None);
+            return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
 
-        tools.Progress?.Invoke("Je cherche dans les tickets résolus");
+        tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
-        var attempts = new Attempts(question.Searched);
-        var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
-        var sure = near.Where(remedy => remedy.Score >= Sure).ToList();
-        if (near.Count > 0)
-            tools.Early?.Invoke((sure.Count > 0 ? "Déjà réglé ainsi, en attendant la réponse :\n" : "Cas proches, à comparer avec le vôtre, en attendant la réponse :\n") + List((sure.Count > 0 ? sure : near).Take(ComposedRemedies).Select(remedy => One(remedy, question.PublishedOnly))));
+        var attempts = new Attempts(question.Searched, found.Dropped.Select(remedy => remedy.Case.Remedy));
+        var file = CaseFile.Of(found, question.Notes, CaseFile.Room(reasoning));
+        Preview(file, attempts, tools);
 
-        var file = CaseFile.Of(found, CaseFile.Room(reasoning), question.PublishedOnly);
         AnswerCheck? read = null;
         var failed = false;
         if (tools.Write is not null)
         {
-            tools.Progress?.Invoke(file.Pieces.Count == 0 ? "Je rédige" : "Je rédige à partir de " + Count(file.Pieces.Count, "cas proche", "cas proches"));
+            var cases = file.Pieces.Count(piece => piece.Remedy is not null);
+            tools.Progress?.Invoke(new(InquiryStep.Write, cases == 0 ? "Je rédige" : "Je rédige à partir de " + Count(cases, "cas proche", "cas proches")) { Count = cases });
             try { read = await WriteAsync(file, question, attempts, tools, ct).ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or Win32Exception or TimeoutException)
             {
@@ -52,35 +49,60 @@ internal static class AssistantAnswer
                 tools.Note?.Invoke("echec", () => new { ou = "redaction", erreur = error.GetType().Name });
             }
         }
-        var answer = Compose(question, found, file, read, near, attempts);
+        var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
+        var parts = Warned(question, Compose(question, found, file, read, near.Count, attempts));
+        var cited = parts.Cited;
+        // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
+        var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
         var steps = new List<RelaisLocalStep> { new($"Recherche : {Count(found.Opened, "ticket résolu lu", "tickets résolus lus")}{(found.Live > 0 ? ", dont " + found.Live.ToString(French) + " dans GLPI à l’instant" : "")}, {Count(found.Remedies.Count, "remède distinct", "remèdes distincts")}.") };
         if (read is not null)
             steps.Add(new("Rédaction : " + Count(read.Lines.Count, "ligne gardée", "lignes gardées") + (read.Refused.Count == 0 ? "." : ", " + Count(read.Refused.Count, "passage retiré", "passages retirés") + " après contrôle.")));
         else if (failed) steps.Add(new("Le modèle n’a pas pu rédiger : les remèdes sont montrés tels que les tickets les racontent."));
         var notices = new[]
         {
-            alert, found.Unreachable ? "GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste." : "",
+            alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste.",
             file.Ordered ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
-        tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, remedes = Shown(answer) });
-        return new(answer with
+        var (sources, points) = Sourced(cited);
+        var answer = new RelaisLocalAnswer(parts.Gestures.Count > 0 ? "written" : "advice", Text(parts), sources)
         {
-            Notice = string.Join('\n', notices.Where(notice => notice.Length > 0)), Steps = steps, Examined = found.Opened,
-            StopReason = answer.Points.Count > 0 ? "Réponse appuyée sur " + Count(answer.Points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
-        }, found);
+            Points = points, Similar = others.Select(remedy => Mention(remedy.Case)).ToList(), SimilarCount = others.Count, Steps = steps, Examined = found.Opened,
+            Mark = parts.Advice.Count > 0 ? "Conseil général du modèle, à vérifier : aucun ticket ne le confirme." : "", Notice = string.Join('\n', notices.Where(notice => notice.Length > 0)),
+            StopReason = points.Count > 0 ? "Réponse appuyée sur " + Count(points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
+        };
+        tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
+        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Work = Work(found, file, read, failed, attempts) }, found);
     }
 
     /// <summary>The tickets in the order in which the page shows their remedies: those of the answer, then the others.</summary>
     private static List<string> Shown(RelaisLocalAnswer answer) =>
         [.. answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey)).Concat(answer.Similar.Select(item => item.Key)).Distinct(StringComparer.Ordinal).Select(key => key[(key.LastIndexOf(':') + 1)..])];
 
+    /// <summary>What the tickets already say, before a word is written.</summary>
+    private static void Preview(CaseFile file, Attempts attempts, AssistantTools tools)
+    {
+        var open = file.Pieces.Where(piece => piece.Remedy is not null && !attempts.Covers(piece.Answer)).ToList();
+        if (open.Count == 0) return;
+        var sure = open.Where(piece => piece.Remedy!.Score >= Sure).ToList();
+        var parts = sure.Count > 0 ? new AnswerParts(AnswerView.Settled, "Déjà réglé ainsi, en attendant la réponse :", Told(sure.Take(Composed)))
+            : new(AnswerView.Close, "Cas proches, à comparer avec le vôtre, en attendant la réponse :", Told(open.Take(Composed)));
+        tools.Early?.Invoke(Text(parts));
+        tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
+    }
+
     private static async Task<AnswerCheck> WriteAsync(CaseFile file, LibraryQuestion question, Attempts attempts, AssistantTools tools, CancellationToken ct)
     {
         var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count);
-        var said = string.Join('\n', new[] { question.Before, question.Answered, question.Message }.Where(part => part.Length > 0));
+        var said = string.Join('\n', new[] { question.Before, question.Answered, question.Asked, question.Message, string.Join(", ", question.Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
         var coming = new AnswerCheck(file, said, question.Access, attempts);
-        void Show(string text) { if (coming.Read(text)) tools.Written?.Invoke(Text(Ways(coming, file, [], question.PublishedOnly), file, Asked(coming), question.PublishedOnly)); }
-        var text = await tools.Write!(instructions, file.Text(question), ct, tools.Written is null ? null : Show).ConfigureAwait(false);
+        void Show(string text)
+        {
+            if (!coming.Read(text)) return;
+            var parts = Warned(question, Written(question, coming, file, []));
+            tools.Written?.Invoke(Text(parts));
+            tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
+        }
+        var text = await tools.Write!(instructions, file.Text(question), ct, tools.Written is null && tools.Drawn is null ? null : Show).ConfigureAwait(false);
         // What is kept is judged on the whole text, whatever came piece by piece.
         var read = new AnswerCheck(file, said, question.Access, attempts);
         read.Read(text, over: true);
@@ -92,120 +114,135 @@ internal static class AssistantAnswer
         return read;
     }
 
-    private static RelaisLocalAnswer Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, List<KnownRemedy> near, Attempts attempts)
+    /// <summary>What is answered: what the model wrote and its cases prove, else what the tickets say, else what to check and what to tell.</summary>
+    private static AnswerParts Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, int near, Attempts attempts)
     {
         if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy))
         {
             var told = read.Lines.SelectMany(line => line.Letters).ToHashSet();
-            var forgotten = file.Pieces.Where(piece => piece.Remedy?.Score >= Sure && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer)).OrderByDescending(piece => piece.Remedy!.Score).Take(Forgotten).ToList();
-            var ways = Ways(read, file, forgotten, question.PublishedOnly);
-            return Sourced(Text(ways, file, Asked(read), question.PublishedOnly), Cited(ways).Select(letter => file[letter]!).ToList());
+            return Written(question, read, file, file.Pieces.Where(piece => piece.Remedy?.Score >= Sure && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer)).OrderByDescending(piece => piece.Remedy!.Score).Take(Forgotten).ToList());
         }
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
         var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
-        var chosen = open.Where(piece => read?.Useful.Contains(piece.Letter) == true).OrderBy(piece => read!.Useful.ToList().IndexOf(piece.Letter)).ToList();
-        if (chosen.Count == 0 && read is null)
-            chosen = open.Where(piece => piece.Remedy is null || near.Any(remedy => remedy.Case.Key == piece.Key)).Take(ComposedRemedies).ToList();
+        var chosen = read is null ? open.Take(Composed).ToList() : open.Where(piece => read.Useful.Contains(piece.Letter)).OrderBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
         // It kept none where the reranker is sure of one: the case is shown for what it is, the closest.
-        var closest = chosen.Count == 0 && open.FirstOrDefault(piece => piece.Remedy?.Score >= Sure) is { } sure ? sure : null;
+        var closest = chosen.Count == 0 ? open.FirstOrDefault(piece => piece.Remedy?.Score >= Sure) : null;
         if (closest is not null) chosen = [closest];
         if (chosen.Count > 0)
         {
-            // Close by their words is all that is known of cases that no engine has read.
-            var heading = chosen.All(piece => piece.Guide is not null) ? "Ce que dit l’aide sur ce sujet :" : closest is not null ? "Le cas le plus proche déjà réglé, à comparer avec le vôtre :"
-                : read is null && !found.Judged ? chosen.Count > 1 ? "Cas proches, à comparer avec le vôtre :" : "Cas proche, à comparer avec le vôtre :"
-                : chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :";
-            return Sourced(heading + "\n" + Quote(chosen, question.PublishedOnly), chosen);
+            var (state, heading) = chosen.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted) : chosen.All(piece => piece.Guide is not null) ? (AnswerView.Help, "Ce que dit l’aide sur ce sujet :")
+                : closest is not null ? (AnswerView.Close, "Le cas le plus proche déjà réglé, à comparer avec le vôtre :")
+                // Close by their words is all that is known of cases that no engine has read.
+                : read is null && !found.Judged ? (AnswerView.Close, chosen.Count > 1 ? "Cas proches, à comparer avec le vôtre :" : "Cas proche, à comparer avec le vôtre :")
+                : (chosen.Any(piece => piece.Remedy?.Score >= Sure) ? AnswerView.Settled : AnswerView.Close, chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :");
+            return new(state, heading, Told(chosen));
         }
-        var advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [];
-        var asked = read is null ? "" : Asked(read);
-        var known = found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
-        var text = new StringBuilder(known ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : question.PublishedOnly ? "Je n’ai pas trouvé d’aide publiée pour ce problème." : "Aucun ticket résolu ne décrit ce problème.");
-        if (near.Count > 0 && !question.PublishedOnly) text.Append(" Les plus proches sont listés dessous.");
-        if (advice.Count > 0) text.Append("\n\nÀ vérifier").Append(advice.Count > 1 ? ", du plus rapide au plus long :\n" : " :\n").Append(List(advice));
-        text.Append(Cautions(string.Join('\n', advice)));
-        text.Append("\n\n").Append(asked.Length > 0 ? asked : "Quel est le message exact affiché, et depuis quand ?");
-        return new("advice", text.ToString(), []) { Mark = advice.Count > 0 ? "Conseil général du modèle, à vérifier : aucun ticket ne le confirme." : "", Similar = Others(null), SimilarCount = Others(null).Count };
-
-        string Cautions(string gestures) => question.PublishedOnly || Safeguards.Cautions(question.Message, gestures) is not { Count: > 0 } said ? "" : "\n\n**Avant d’agir** : " + string.Join(' ', said);
-
-        RelaisLocalAnswer Sourced(string message, IReadOnlyList<CasePiece> pieces)
+        var tried = question.Tried.Count + question.Offered.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
+        var missing = question.PublishedOnly ? tried ? "Ce que l’aide propose pour ce problème, vous l’avez déjà essayé." : "Je n’ai pas trouvé d’aide publiée pour ce problème."
+            : tried ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : "Aucun ticket résolu ne décrit ce problème.";
+        return new(tried ? AnswerView.Tried : AnswerView.Nothing, missing + (near > 0 ? " Les plus proches sont listés dessous." : ""), [])
         {
-            var sources = new List<RelaisSolutionSource>();
-            var points = new List<RelaisLocalPoint>();
-            foreach (var piece in pieces)
-            {
-                if (piece.Guide is { } guide) { points.Add(new(guide.Key, "", []) { Sheet = new(guide.Title, guide.Answer) { Url = guide.Url } }); continue; }
-                var remedy = piece.Remedy!;
-                var also = question.PublishedOnly ? [] : remedy.Also.Take(4).ToList();
-                sources.AddRange(also.Prepend(remedy.Case).Select(item => Source(item, points.Count, question.PublishedOnly)));
-                points.Add(new(remedy.Case.Key, "", also.Select(item => item.Key).ToList()));
-            }
-            var others = Others(points.Select(point => point.SourceKey).ToHashSet(StringComparer.Ordinal));
-            return new("written", message + Cautions(message), sources) { Points = points, Similar = others, SimilarCount = others.Count };
-        }
-
-        // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
-        List<RelaisTicketMention> Others(HashSet<string>? cited) => question.PublishedOnly ? []
-            : near.Where(remedy => cited?.Contains(remedy.Case.Key) != true).Take(Listed).Select(remedy => Mention(remedy.Case)).ToList();
+            Advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [],
+            Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : "Quel est le message exact affiché, et depuis quand ?"
+        };
     }
+
+    private const string Noted = "Ce que le service a noté :";
+
+    /// <summary>What the model wrote. A case that the reranker is sure of, and that the model left out or wrote badly, is told as its ticket tells it:
+    /// at its rank when the model had named it useful, at the end otherwise.</summary>
+    private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten)
+    {
+        var gestures = new List<Gesture>();
+        foreach (var line in read.Lines.Where(line => line.Kind == LineKind.Remedy))
+        {
+            var from = line.Letters.Select(letter => file[letter]!).ToList();
+            // The lines that follow one another on the same case are the steps of one remedy.
+            if (gestures.Count > 0 && gestures[^1].From.SequenceEqual(from)) gestures[^1] = gestures[^1] with { Steps = [.. gestures[^1].Steps, line.Text] };
+            else gestures.Add(new(from, [gestures.Count == 0 ? Alone(line.Text) : line.Text], true));
+        }
+        foreach (var gesture in Told(forgotten))
+        {
+            var before = read.Useful.Contains(gesture.From[0].Letter) ? gestures.FindIndex(other => other.Score < gesture.Score) : -1;
+            gestures.Insert(before < 0 ? gestures.Count : before, gesture);
+        }
+        var pieces = gestures.SelectMany(gesture => gesture.From).ToList();
+        var several = gestures.Count > 1;
+        // « Déjà réglé » is said of a case that the reranker recognized, or that nothing has judged. Of the others, only that they are close.
+        var (state, heading) = gestures.Count == 0 ? (AnswerView.Nothing, "")
+            : question.PublishedOnly ? (AnswerView.Help, several ? "Ce que vous pouvez essayer, dans l’ordre :" : "")
+            : pieces.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted)
+            : pieces.All(piece => piece.Guide is not null) ? (AnswerView.Help, "Aucun ticket résolu ne décrit ce problème. Ce que dit l’aide générale :")
+            : !pieces.Any(piece => piece.Remedy is { Score: null or >= Sure }) ? (AnswerView.Close, several ? "Pistes tirées de cas proches, à comparer avec le vôtre :" : "Piste tirée d’un cas proche, à comparer avec le vôtre :")
+            : (AnswerView.Settled, several ? "Déjà réglé de plusieurs façons, de la plus probable à la moins probable :" : "");
+        return new(state, heading, gestures) { Question = Asked(read) };
+    }
+
+    /// <summary>Each piece in the words of its ticket.</summary>
+    private static List<Gesture> Told(IEnumerable<CasePiece> pieces) => pieces.Select(piece => new Gesture([piece], [Start(piece.Answer)], false)).ToList();
+    private static string Asked(AnswerCheck read) => read.Lines.FirstOrDefault(line => line.Kind == LineKind.Question)?.Text ?? "";
+
+    /// <summary>The same answer, with what a technician must know before doing what it says.</summary>
+    private static AnswerParts Warned(LibraryQuestion question, AnswerParts parts) => question.PublishedOnly ? parts
+        : parts with { Cautions = Safeguards.Cautions(question.Message, string.Join('\n', parts.Gestures.SelectMany(gesture => gesture.Steps).Concat(parts.Advice))) };
+
+    /// <summary>The parts as one text, each gesture followed by the numbers of its sources.</summary>
+    private static string Text(AnswerParts parts)
+    {
+        var cited = parts.Cited;
+        string Marks(Gesture gesture) => string.Concat(gesture.From.Select(piece => " [" + (cited.IndexOf(piece) + 1).ToString(CultureInfo.InvariantCulture) + "]"));
+        string Line(Gesture gesture) => (gesture.Written ? string.Join(' ', gesture.Steps) : Quote(gesture)) + Marks(gesture);
+        var gestures = parts.Gestures is [{ Written: true } only] ? (only.Steps.Count == 1 ? only.Steps[0] : List(only.Steps)) + Marks(only) : List(parts.Gestures.Select(Line));
+        return string.Join("\n\n", new[]
+        {
+            string.Join('\n', new[] { parts.Heading, gestures }.Where(part => part.Length > 0)),
+            parts.Advice.Count == 0 ? "" : (parts.Advice.Count > 1 ? "À vérifier, du plus rapide au plus long :\n" : "À vérifier :\n") + List(parts.Advice),
+            parts.Cautions.Count == 0 ? "" : "**Avant d’agir** : " + string.Join(' ', parts.Cautions), parts.Question
+        }.Where(part => part.Length > 0));
+    }
+
+    private static string Quote(Gesture gesture)
+    {
+        var piece = gesture.From[0];
+        return "« " + RelaisVectors.Flat(piece.Remedy?.Case.Title ?? piece.Guide!.Title) + " » : " + RelaisVectors.Flat(gesture.Steps[0]) + (piece.Remedy is { Times: > 1 and var times } ? " (" + times.ToString(French) + " tickets)" : "");
+    }
+
+    private static (List<RelaisSolutionSource> Sources, List<RelaisLocalPoint> Points) Sourced(IReadOnlyList<CasePiece> pieces)
+    {
+        var sources = new List<RelaisSolutionSource>();
+        var points = new List<RelaisLocalPoint>();
+        foreach (var piece in pieces)
+        {
+            if (piece.Guide is { } guide) { points.Add(new(guide.Key, "", []) { Sheet = new(guide.Title, guide.Answer) { Url = guide.Url } }); continue; }
+            var also = piece.Remedy!.Also.Take(4).ToList();
+            sources.AddRange(also.Prepend(piece.Remedy.Case).Select(item => Source(item, points.Count)));
+            points.Add(new(piece.Remedy.Case.Key, "", also.Select(item => item.Key).ToList()));
+        }
+        return (sources, points);
+    }
+
+    private static RelaisSolutionSource Source(SolvedCase item, int group) => new(item.Key, item.Document.Seed.Ticket, item.Title, item.Section, item.Document.ReadAt ?? item.Document.Seed.ObservedAt,
+        item.Citation?.ChunkKey ?? "", item.Document.ContentHash, RelaisVectors.Cut(item.Remedy, BrowserService.RelaisEvidenceCharacters)) { SolvedAt = item.Date, Group = group };
 
     private static RelaisTicketMention Mention(SolvedCase item) => new(item.Key, item.Document.Seed.Ticket, item.Title, item.Date)
         { Passages = [new(item.Section == "Solution" ? "Rubrique Solution" : item.Section, RelaisVectors.Cut(item.Remedy, Quoted))] };
 
-    private static RelaisSolutionSource Source(SolvedCase item, int group, bool publishedOnly) => new(item.Key, item.Document.Seed.Ticket, publishedOnly ? "Solution publiée" : item.Title,
-        item.Section, item.Document.ReadAt ?? item.Document.Seed.ObservedAt, item.Citation?.ChunkKey ?? "", item.Document.ContentHash, RelaisVectors.Cut(item.Remedy, BrowserService.RelaisEvidenceCharacters)) { SolvedAt = item.Date, Group = group };
-
-    /// <summary>One way to settle the problem, as it is shown: what the model wrote of it, or the words of its ticket.</summary>
-    private sealed record Way(IReadOnlyList<char> Letters, IReadOnlyList<string> Steps, float Score);
-
-    private static List<Way> Ways(AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten, bool publishedOnly)
+    /// <summary>What was done to answer: what was read, what was set aside and why, what was taken out of the text of the model.</summary>
+    private static ViewWork Work(Findings found, CaseFile file, AnswerCheck? read, bool failed, Attempts attempts)
     {
-        var ways = new List<Way>();
-        foreach (var line in read.Lines.Where(line => line.Kind == LineKind.Remedy))
-            // The lines that follow one another on the same case are the steps of one remedy.
-            if (ways.Count > 0 && ways[^1].Letters.SequenceEqual(line.Letters)) ways[^1] = ways[^1] with { Steps = [.. ways[^1].Steps, line.Text] };
-            else ways.Add(new(line.Letters, [ways.Count == 0 ? Alone(line.Text) : line.Text], line.Letters.Max(letter => file[letter]!.Remedy?.Score ?? float.MinValue)));
-        // A case that the reranker is sure of, and that the model left out or wrote badly, is told as its ticket tells it: at its rank when the
-        // model had named it useful, at the end otherwise.
-        foreach (var piece in forgotten)
+        static IEnumerable<ViewAside> Aside(IEnumerable<KnownRemedy> remedies, string reason) => remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => new ViewAside(item.Id, item.Title, item.Document.Seed.Ticket.Url, reason));
+        var near = found.Near;
+        return new(found.Opened, found.Live, found.Remedies.Count)
         {
-            var before = read.Useful.Contains(piece.Letter) ? ways.FindIndex(way => way.Score < piece.Remedy!.Score) : -1;
-            ways.Insert(before < 0 ? ways.Count : before, new([piece.Letter], [One(piece.Remedy!, publishedOnly)], piece.Remedy!.Score!.Value));
-        }
-        return ways;
-    }
-
-    /// <summary>The letters cited, in the order in which the text cites them: the first is source 1.</summary>
-    private static List<char> Cited(IReadOnlyList<Way> ways) => ways.SelectMany(way => way.Letters).Distinct().ToList();
-    private static string Asked(AnswerCheck read) => read.Lines.FirstOrDefault(line => line.Kind == LineKind.Question)?.Text ?? "";
-
-    private static string Text(IReadOnlyList<Way> ways, CaseFile file, string asked, bool publishedOnly)
-    {
-        var letters = Cited(ways);
-        string Marks(Way way) => string.Concat(way.Letters.Select(letter => " [" + (letters.IndexOf(letter) + 1).ToString(CultureInfo.InvariantCulture) + "]"));
-        var remedies = letters.Select(letter => file[letter]!.Remedy).OfType<KnownRemedy>().ToList();
-        // « Déjà réglé » is said of a case that the reranker recognized, or that nothing has judged. Of the others, only that they are close.
-        var heading = ways.Count == 0 ? "" : publishedOnly ? ways.Count > 1 ? "Ce que vous pouvez essayer, dans l’ordre :" : ""
-            : remedies.Count == 0 ? "Aucun ticket résolu ne décrit ce problème. Ce que dit l’aide générale :"
-            : !remedies.Any(remedy => remedy.Score is null or >= Sure) ? ways.Count > 1 ? "Pistes tirées de cas proches, à comparer avec le vôtre :" : "Piste tirée d’un cas proche, à comparer avec le vôtre :"
-            : ways.Count > 1 ? "Déjà réglé de plusieurs façons, de la plus probable à la moins probable :" : "";
-        var text = new StringBuilder(heading).Append(heading.Length > 0 ? "\n" : "");
-        if (ways.Count == 1) text.Append(ways[0].Steps.Count == 1 ? ways[0].Steps[0] : List(ways[0].Steps)).Append(Marks(ways[0]));
-        else if (ways.Count > 1) text.Append(List(ways.Select(way => string.Join(' ', way.Steps) + Marks(way))));
-        return text.Append(text.Length > 0 && asked.Length > 0 ? "\n\n" : "").Append(asked).ToString();
+            Model = read is not null ? ViewWork.Wrote : failed ? ViewWork.Failed : ViewWork.Absent, Unreachable = found.Unreachable, Ordered = file.Ordered,
+            Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy)), ViewAside.Far),
+                .. found.Silent.Select(item => new ViewAside(item.Ticket.Id, item.Title, item.Ticket.Url, ViewAside.Silent))],
+            Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? []
+        };
     }
 
     private static string Alone(string line) => Following.Match(line) is { Success: true } match && match.Length < line.Length ? char.ToUpper(line[match.Length], French) + line[(match.Length + 1)..] : line;
-
     private static string List(IEnumerable<string> items) => string.Join('\n', items.Select((item, index) => (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + item));
-
-    // The remedies as their tickets tell them, numbered as their sources are.
-    private static string Quote(IReadOnlyList<CasePiece> pieces, bool publishedOnly) => List(pieces.Select((piece, index) =>
-        (piece.Remedy is { } remedy ? One(remedy, publishedOnly) : "« " + piece.Guide!.Title + " » : " + RelaisVectors.Flat(Start(piece.Answer))) + " [" + (index + 1).ToString(CultureInfo.InvariantCulture) + "]"));
-    private static string One(KnownRemedy remedy, bool publishedOnly) => (publishedOnly ? "" : "« " + RelaisVectors.Flat(remedy.Case.Title) + " » : ") + RelaisVectors.Flat(Start(remedy.Case.Remedy))
-        + (remedy.Times > 1 && !publishedOnly ? " (" + remedy.Times.ToString(French) + " tickets)" : "");
     private static string Start(string text) => text.Length <= Quoted ? text : RelaisVectors.Cut(text, Quoted).TrimEnd() + "…";
-
     private static string Count(int count, string one, string many) => count.ToString(French) + " " + (count > 1 ? many : one);
 }

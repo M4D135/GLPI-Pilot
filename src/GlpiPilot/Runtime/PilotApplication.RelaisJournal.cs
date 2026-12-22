@@ -212,7 +212,7 @@ public sealed partial class PilotApplication
             var elapsed = journal.ElapsedMs;
             var told = action ?? answer?.DeepClone().AsObject();
             // The exchange given back to the page repeats the question and the answer.
-            foreach (var name in new[] { "thread", "learning", "generation", "chat" }) told?.Remove(name);
+            foreach (var name in new[] { "thread", "learning", "generation", "chat", "view" }) told?.Remove(name);
             var installation = live ? RelaisJournalInstallation() : Said("installation");
             run.Question(installation, new JsonObject
             {

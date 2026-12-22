@@ -24,6 +24,8 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
     public IReadOnlyList<string> Shown { get; init; } = [];
+    /// <summary>What the assistant of version 6 knows of the problem in hand.</summary>
+    public RelaisProblem? Problem { get; init; }
 
     internal static IReadOnlyList<string> ShownKeys(IEnumerable<string> keys)
     {
@@ -52,6 +54,13 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     }
     /// <summary>The exchange as the model reads it.</summary>
     internal string Text => (Subject.Length > 0 ? "Sujet : " + Subject + "\n" : "") + "Question : " + Question + "\nRéponse : " + Answer;
+}
+
+/// <summary>A problem in hand, from one message to the next: what the person told of it, the question that the last answer ended with, the gestures it
+/// proposed, the first one first, and those that did not help.</summary>
+public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<string> Offered, IReadOnlyList<string> Tried)
+{
+    internal const int ToldCharacters = 900, AskedCharacters = 240;
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>

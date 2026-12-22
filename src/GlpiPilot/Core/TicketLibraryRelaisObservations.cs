@@ -136,8 +136,20 @@ public sealed partial class TicketLibraryStore
         return TicketLibraryRules.Seal(document);
     }
 
-    /// <summary>A ticket just read in GLPI, in the form of the kept ones, without the events that GLPI keeps private.</summary>
-    internal static TicketLibraryDocument? ObservedTicket(string installation, RelaisLiveHit hit, TicketDetailResult read) => ObservedDocument(ObservedSeed(installation, hit, read.ReadAt), read);
+    /// <summary>A ticket just read in GLPI, in the form of the kept ones, without the events that GLPI keeps private. It serves the question in
+    /// progress and is not stored: what GLPI shows now is its present state, whether or not the list said when it last changed, and whatever another
+    /// tab failed to give. Only a treatment that was cut short proves nothing.</summary>
+    internal static TicketLibraryDocument? ObservedTicket(string installation, RelaisLiveHit hit, TicketDetailResult read)
+    {
+        if (ObservedDocument(ObservedSeed(installation, hit, read.ReadAt), read) is not { Detail: { } detail } document) return null;
+        detail.Sections.RemoveAll(section => !section.Data.Complete);
+        detail.Tabs.RemoveAll(tab => !tab.Loaded);
+        if (detail.Sections.Count == 0) return null;
+        document.Coverage = new() { TabsDiscovered = detail.Tabs.Count, TabsLoaded = detail.Tabs.Count, Complete = true };
+        document.ConfirmationId = document.ConfirmedContentHash = "";
+        document.DetailComplete = document.DetailsCurrent = true;
+        return TicketLibraryRules.Seal(document);
+    }
 
     private static TicketLibraryDocument? ObservedBody(SqliteConnection c, SqliteTransaction? tx, string installation,
         string scope, string key)

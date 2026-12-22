@@ -13,7 +13,7 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Terms(); Sentences(); Rights(); Tries(); Alerts(); Orders();
+Words(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes();
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
@@ -49,7 +49,7 @@ void Terms()
 
 // ── What the model wrote ───────────────────────────────────────────────────
 
-static CaseFile Cases(params (string Title, string Problem, string Remedy)[] cases) => CaseFile.Of(new(cases.Select((item, index) => new KnownRemedy(Solved((index + 1).ToString(), item.Title, item.Problem, item.Remedy), [])).ToList(), [], [], cases.Length), 6000, false);
+static CaseFile Cases(params (string Title, string Problem, string Remedy)[] cases) => CaseFile.Of(new(cases.Select((item, index) => new KnownRemedy(Solved((index + 1).ToString(), item.Title, item.Problem, item.Remedy), [])).ToList(), [], [], cases.Length), [], 6000);
 static SolvedCase Solved(string id, string title, string problem, string remedy) => new(new() { Key = "essai:" + id, Seed = new() { Ticket = new(id, "https://assistance.example/" + id), Title = title } }, problem, remedy, RemedyProof.Solution, "Solution", new HashSet<string>());
 
 void Sentences()
@@ -116,6 +116,41 @@ void Tries()
         ("J'ai redémarré le PC.", "Redémarrez le service spouleur.", false), ("Depuis hier, l'imprimante est déjà arrivée en panne deux fois.", "Redémarrez l'imprimante.", false), ("L'imprimante ne marche plus.", "Redémarrez l'imprimante.", false),
         ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false)
     }) Check($"« {gesture} » après « {message} »", new Attempts(message).Covers(gesture) == covered);
+    const string badge = "Réencodage du badge du gardien depuis le poste d’accueil.", reader = "Remplacement du lecteur de badge du portillon par le fournisseur Orion.";
+    Check("le geste dont la personne parle est reconnu, pas son voisin", new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(badge) && !new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(reader));
+}
+
+// What a message does with the answer before it: C goes on, F says that it did not help, E that nothing did, S that it is settled, N is another problem.
+void Turns()
+{
+    static RelaisThread After(string question, string answer, string asked) => new(question, question, answer, [], []) { Root = question, Problem = new(question, asked, ["a", "b"], []) };
+    var printer = After("L'imprimante de l'accueil n'imprime plus", "Redémarrez le spouleur. Remplacez le toner.", "Cela a-t-il suffi ?");
+    var badge = After("Le badge du gardien est refusé au portillon", "Réencodez le badge depuis le poste d'accueil. Faites remplacer le lecteur.", "Le badge a-t-il été changé récemment ?");
+    foreach (var (thread, message, expected) in new[]
+    {
+        (printer, "Ça ne marche toujours pas", "CF"), (printer, "ça marche pas", "CF"), (printer, "Non", "CF"), (printer, "Oui", "CS"), (printer, "Oui, merci !", "CS"), (printer, "Toujours pareil", "CF"), (printer, "J'ai essayé, rien ne change", "CF"),
+        (printer, "Non, toujours le même message", "CF"), (printer, "Rien n'y fait", "CF"), (printer, "J'ai tout essayé, ça n'a rien donné", "CFE"), (printer, "Aucune de ces solutions ne marche", "CFE"), (printer, "Les deux n'ont rien changé", "CFE"),
+        (printer, "Aucun des deux", "CFE"), (printer, "Aucune ne marche", "CFE"), (printer, "Une autre piste ?", "CF"), (printer, "L'erreur affichée est 0x80070005", "C"), (printer, "Non, c'est bon", "CS"), (printer, "Ça marche maintenant", "CS"), (printer, "Le spouleur est bien démarré", "C"), (printer, "Comment redémarrer le spouleur ?", "C"), (printer, "Pourquoi ?", "C"), (printer, "Le voyant clignote en rouge", "C"), (printer, "C'est aussi le cas pour l'imprimante du quai", "C"),
+        (printer, "Outlook ne s'ouvre plus", "N"), (printer, "Comment créer une boîte partagée ?", "N"), (printer, "Autre question : le Wi-Fi est lent", "N"), (printer, "Mon VPN se coupe toutes les cinq minutes", "N"), (printer, "Créer une boîte partagée", "N"),
+        (badge, "Non", "C"), (badge, "Oui, la semaine dernière", "C"), (badge, "Ça ne marche toujours pas, le badge a déjà été réencodé", "CF"), (badge, "Le badge est neuf", "C"), (badge, "Je ne sais pas", "C"), (badge, "Le portillon ne s'ouvre toujours pas", "CF")
+    })
+    {
+        var read = Continuation.Read(message, thread);
+        var seen = !read.Continues ? "N" : "C" + (read.Failed ? "F" : "") + (read.Everything ? "E" : "") + (read.Solved ? "S" : "");
+        Check($"« {message} » après « {thread.Question} » : {expected}", seen == expected, seen);
+    }
+    Check("sans échange avant lui, un message est une nouvelle demande", !Continuation.Read("Ça ne marche pas", null).Continues);
+}
+
+void Notes()
+{
+    var note = new Guide("kbza:7", "Note du service", "Les badges se réencodent uniquement au poste d’accueil du siège.") { Note = true };
+    var file = CaseFile.Of(new([new(Solved("1", "Badge refusé", "Refusé au portillon.", "Réencodage du badge."), [])], [new("fiche:3", "Badges", "Présenter le badge à plat.")], [], 1), [note], 3200);
+    var text = file.Text(new("", "Le badge « tourniquet » est refusé", Access.Technician) { Words = [("tourniquet", "portillon")], Before = "Badge refusé", Answered = "Réencodez le badge.", Asked = "Cela a-t-il suffi ?" });
+    Check("une note du service est lue avant les cas, hors de leurs marques", text.StartsWith("NOTES DU SERVICE\n[A] Les badges", StringComparison.Ordinal) && text.IndexOf("[A]", StringComparison.Ordinal) < text.IndexOf("‹cas›", StringComparison.Ordinal) && text.Contains("‹cas›\n[B] Badge refusé", StringComparison.Ordinal), text);
+    Check("les mots de la maison et la question posée sont dits au modèle", text.Contains("« tourniquet » veut dire « portillon »", StringComparison.Ordinal) && text.Contains("Question posée : Cela a-t-il suffi ?", StringComparison.Ordinal) && text.TrimEnd().EndsWith("est refusé", StringComparison.Ordinal), text);
+    var check = new AnswerCheck(file, "Le badge est refusé", Access.Technician, new("")); check.Read("UTILES : B, A\nRéencodez le badge au poste d’accueil du siège. [A]", over: true);
+    Check("une note du service se cite comme un cas", check.Lines is [{ Letters: ['A'] }], string.Join(" / ", check.Refused.Select(item => item.Reason)));
 }
 
 void Alerts()
@@ -173,6 +208,9 @@ async Task SearchAsync()
     var first = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician), new(), CancellationToken.None);
     var again = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Tried = [first.Remedies[0].Case.Key] }, new(), CancellationToken.None);
     Check("un ticket déjà essayé ne revient pas", again.Remedies.All(remedy => remedy.Also.Prepend(remedy.Case).All(item => item.Key != first.Remedies[0].Case.Key)));
+    var offered = await LibraryInquiry.SearchAsync(store, new(installation, "Ça ne marche pas", Access.Technician) { Before = one.Texte, Adds = "", Offered = first.Remedies.Take(3).Select(remedy => remedy.Case.Key).ToList() }, new(), CancellationToken.None);
+    Check("après « ça ne marche pas », seul le premier geste proposé est écarté", offered.Dropped is [var refused] && refused.Case.Key == first.Remedies[0].Case.Key && offered.Remedies.Any(remedy => remedy.Case.Key == first.Remedies[1].Case.Key),
+        string.Join(", ", offered.Dropped.Select(remedy => remedy.Case.Key)));
     var praised = first.Remedies[^1].Case.Key;
     var worked = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Worked = [praised] }, new(), CancellationToken.None);
     Check("une solution notée « a réglé » passe devant", worked.Remedies[0].Also.Prepend(worked.Remedies[0].Case).Any(item => item.Key == praised), worked.Remedies[0].Case.Key + " / " + praised);
@@ -192,11 +230,12 @@ async Task AnswersAsync()
     var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "reponses"), library);
     var asked = library.Questions.First(item => item.Genre == "proche" && item.Attendus.Length > 0).Texte;
     string seenPrompt = "", seenText = "";
+    var drawn = new List<AnswerView>();
     async Task<AssistantReply> Ask(Func<string, string>? writer, string? message = null, Action<string>? written = null, Action<string>? early = null, bool requester = false)
     {
         return await AssistantAnswer.AskAsync(store, new(installation, message ?? asked, requester ? Access.Requester : Access.Technician), new()
         {
-            Early = early, Written = written, Sheets = RelaisSheets.All, Write = writer is null ? null : (writing, text, token, show) =>
+            Early = early, Written = written, Drawn = drawn.Add, Sheets = RelaisSheets.All, Write = writer is null ? null : (writing, text, token, show) =>
             {
                 token.ThrowIfCancellationRequested(); (seenPrompt, seenText) = (writing.Instructions, text);
                 var said = writer(text); show?.Invoke(said + "\n"); return Task.FromResult(said);
@@ -212,17 +251,26 @@ async Task AnswersAsync()
     Check("une réponse prouvée cite sa source", good.Answer.Mode == "written" && good.Answer.Points.Count == 1 && good.Answer.Sources.Count >= 1 && Numbered(good.Answer), good.Answer.Message);
     Check("les remèdes connus s'affichent avant l'écriture, et le texte contrôlé au fil de l'eau", preview.Length > 40 && live == good.Answer.Message, live);
     Check("la consigne est entière et le message est lu en dernier", seenPrompt.StartsWith("Tu es l'assistant d'un technicien", StringComparison.Ordinal) && seenText.TrimEnd().EndsWith(asked.Trim(), StringComparison.Ordinal));
+    Check("la page reçoit d'abord les cas, puis ce qui s'écrit, et enfin la même réponse", drawn is [{ Draft: true, Gestures: [{ Written: false }, ..] }, .., { Draft: true, Gestures: [{ Written: true }] }] && !good.View.Draft
+        && drawn[^1].Gestures[0].Steps.SequenceEqual(good.View.Gestures[0].Steps), string.Join(" / ", drawn.Select(view => view.Draft + ":" + view.Gestures.Count)));
+    Check("le travail est dit : tickets lus, modèle, ce qui n'est pas proposé", good.View is { State: AnswerView.Settled, Work: { Model: ViewWork.Wrote, Read: > 0, Remedies: > 0, Unreachable: false } } && good.View.Others.Count == good.Answer.Similar.Count);
     Check("les autres remèdes restent consultables", good.Answer.Similar.Count > 0 && good.Answer.Similar.All(item => item.Passages.Count == 1 && item.Key != good.Answer.Points[0].SourceKey));
 
     var none = await Ask(_ => "UTILES : aucun\nCONSEIL : Notez l'heure exacte de la panne, puis comparez avec un autre poste.\nQUESTION : D'autres personnes sont-elles touchées ?");
     Check("sans cas utile, la réponse le dit et marque son conseil", none.Answer is { Mode: "advice", Sources.Count: 0, Mark.Length: > 0 } && none.Answer.Message.Contains("Aucun ticket résolu", StringComparison.Ordinal) && none.Answer.Message.Contains("D'autres personnes", StringComparison.Ordinal), none.Answer.Message);
+    Check("sans cas utile, la page le sait aussi", none.View is { State: AnswerView.Nothing, Gestures.Count: 0, Advice.Count: 1, Question.Length: > 0 }, none.View.ToString());
     foreach (var (name, writer) in new (string, Func<string, string>?)[]
     {
         ("le modèle est absent", null), ("le modèle rend un texte vide", _ => ""), ("le modèle tombe en panne", _ => throw new IOException("moteur arrêté")), ("le modèle n'écrit que des inventions", _ => "UTILES : A, B\nLancez xyz.exe /reset. [A]\nAppelez le 0 800 000 000. [B]"),
         ("le modèle recopie sa consigne", _ => "UTILES : A\nPREMIÈRE LIGNE\nUTILES : A, C\nEXEMPLE")
     })
     {
-        var answer = (await Ask(writer)).Answer;
+        var told = await Ask(writer);
+        var answer = told.Answer;
+        // The text and what the page draws are two forms of the same parts.
+        var parts = told.View.Gestures.SelectMany(gesture => gesture.Steps).Concat(told.View.Advice).Concat(told.View.Cautions).Append(told.View.Question).Select(RelaisVectors.Flat);
+        Check("la page dessine ce que dit le texte quand " + name, parts.All(part => RelaisVectors.Flat(answer.Message).Contains(part, StringComparison.Ordinal))
+            && told.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Key).Distinct().SequenceEqual(answer.Points.Select(point => point.SourceKey)) && told.View.Work!.Model == (writer is null ? ViewWork.Absent : name.Contains("panne", StringComparison.Ordinal) ? ViewWork.Failed : ViewWork.Wrote), told.View.ToString());
         Check("jamais vide quand " + name, answer.Message.Length > 30 && Numbered(answer) && !answer.Message.Contains("xyz", StringComparison.Ordinal), answer.Mode + " · " + answer.Message);
     }
     var unknown = await Ask(null, "zzz qqq xyzzy");
@@ -262,21 +310,21 @@ async Task AnswersAsync()
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
     var requester = await Ask(First, requester: true);
     var titles = library.Tickets.Select(ticket => ticket.Titre).Where(title => title.Length > 12).ToList();
-    Check("un demandeur ne voit ni titre, ni numéro, ni texte d'un ticket", requester.Found.Remedies.Count == 0 && requester.Answer.Similar.Count == 0 && requester.Answer.Sources.Count == 0
+    Check("un demandeur ne voit ni titre, ni numéro, ni texte d'un ticket", requester.Found is { Opened: 0, Remedies.Count: 0, Silent.Count: 0 } && requester.View.Others.Count == 0 && requester.Answer.Similar.Count == 0 && requester.Answer.Sources.Count == 0
         && !titles.Any(title => (requester.Answer.Message + seenText).Contains(title, StringComparison.OrdinalIgnoreCase)), requester.Answer.Message);
     Check("un demandeur a sa propre consigne", seenPrompt.StartsWith("Tu es l'assistant du service informatique.", StringComparison.Ordinal));
 }
 
 // ── A ticket as GLPI shows it ──────────────────────────────────────────────
 
-static (RelaisLiveHit Hit, TicketDetailResult Detail) Shown(string id, string title, string solution, params (string Text, string Mark)[] follows)
+static (RelaisLiveHit Hit, TicketDetailResult Detail) Shown(string id, string title, string solution, (string Text, string Mark)[] follows, bool dated = true)
 {
     var date = new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.Zero);
     var url = Site.Url + "/front/ticket.form.php?id=" + id;
     var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur", "L'imprimante du quai n'imprime plus aucune étiquette.", "", "" } };
     rows.AddRange(follows.Select(follow => new[] { "Suivi", "", "Technicien", follow.Text, "", follow.Mark }));
     rows.Add(["Solution", "", "Technicien", solution, "", ""]);
-    return (new(id, title, "Clos", url) { LastModifiedRaw = "2026-03-02 09:00:00", LastModifiedAt = date }, new() { Ticket = new(id, url), Title = title, ReadAt = date, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+    return (new(id, title, "Clos", url) { LastModifiedRaw = dated ? "2026-03-02 09:00:00" : "", LastModifiedAt = dated ? date : null }, new() { Ticket = new(id, url), Title = title, ReadAt = date, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
         Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }] });
 }
 
@@ -294,12 +342,19 @@ async Task ElsewhereAsync()
     var found = await AssistantAnswer.AskAsync(store, question, Tools(() => [Fresh("905", "Imprimante du quai muette", "Tambour remplacé."), Fresh("906", "Imprimante du quai", "Résolu.", ("Le mot de passe d'administration a été changé.", "Privée"))]), "balanced", CancellationToken.None);
     Check("un ticket lu dans GLPI répond quand le poste ne sait rien", asked == 1 && found.Found is { Live: 2, Unreachable: false } && found.Answer.Sources is [{ Ticket.Id: "905" }] && found.Answer.Message.Contains("Tambour", StringComparison.Ordinal), found.Answer.Message);
     Check("un suivi privé lu dans GLPI n'est jamais montré", !(found.Answer.Message + string.Join(' ', found.Answer.Similar.SelectMany(item => item.Passages).Select(passage => passage.Texte))).Contains("administration", StringComparison.Ordinal));
+    // The list of GLPI may show no date, and a ticket often holds a private follow-up beside its solution.
+    var (bare, unread) = Shown("907", "Imprimante du quai muette", "Tambour remplacé.", [("Le mot de passe d'administration a été changé.", "Privée")], dated: false);
+    var mixed = await AssistantAnswer.AskAsync(store, question, Tools(() => [TicketLibraryStore.ObservedTicket(installation, bare, unread)!]), "balanced", CancellationToken.None);
+    Check("un ticket lu sans date, avec un suivi privé, donne sa solution et tait le reste", mixed.Answer.Sources is [{ Ticket.Id: "907" }] && mixed.Answer.Message.Contains("Tambour", StringComparison.Ordinal)
+        && !System.Text.Json.JsonSerializer.Serialize(mixed.View).Contains("administration", StringComparison.Ordinal), mixed.Answer.Message);
     var cut = await AssistantAnswer.AskAsync(store, question, Tools(() => throw new InvalidOperationException("session fermée")), "balanced", CancellationToken.None);
     Check("GLPI illisible : la réponse le dit et n'est pas vide", cut.Found.Unreachable && cut.Answer.Notice.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal) && cut.Answer.Message.Length > 30, cut.Answer.Notice);
     asked = 0;
     await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, Tools(() => [Fresh("905", "Imprimante du quai muette", "Tambour remplacé.")]), "balanced", CancellationToken.None);
     Check("la question d'un demandeur ne fait lire aucun ticket", asked == 0);
     var helped = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, new() { Published = (_, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante dix secondes, puis rallumez-la.") { Url = Site.Url + "/front/helpdesk.faq.php?id=3" }]) }, "balanced", CancellationToken.None);
+    var second = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester, Offered = ["faq"] }, new() { Published = (_, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante."), new("papier", "Bac vide", "Rechargez le papier.")]) }, "balanced", CancellationToken.None);
+    Check("l'aide déjà essayée ne revient pas", second.Answer.Points is [{ SourceKey: "papier" }], second.Answer.Message);
     Check("un demandeur reçoit l'aide publiée, avec son adresse", helped.Answer.Points is [{ Sheet.Url.Length: > 0 }] && helped.Answer.Message.Contains("dix secondes", StringComparison.Ordinal), helped.Answer.Message);
 }
 

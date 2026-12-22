@@ -1,0 +1,103 @@
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Assistant;
+
+/// <summary>One way to settle the problem, as it is told: what the model wrote of it, or the words of its ticket.</summary>
+internal sealed record Gesture(IReadOnlyList<CasePiece> From, IReadOnlyList<string> Steps, bool Written)
+{
+    internal float Score => From.Max(piece => piece.Remedy?.Score ?? float.MinValue);
+}
+
+/// <summary>An answer in parts. The text of the message and what the page draws are both made from them, and so never say two different things.</summary>
+internal sealed record AnswerParts(string State, string Heading, IReadOnlyList<Gesture> Gestures)
+{
+    internal IReadOnlyList<string> Advice { get; init; } = [];
+    internal IReadOnlyList<string> Cautions { get; init; } = [];
+    internal string Question { get; init; } = "";
+    /// <summary>The pieces cited, in the order in which the text cites them: the first is source 1.</summary>
+    internal List<CasePiece> Cited => Gestures.SelectMany(gesture => gesture.From).Distinct().ToList();
+}
+
+/// <summary>What the page draws of an answer, and of the work behind it: facts, in a fixed vocabulary. The words around them belong to the page.</summary>
+internal sealed record AnswerView(string State)
+{
+    /// <summary>Settled before in this way; close cases only; a text of help; nothing known; all that is known was already tried; a security alert.</summary>
+    internal const string Settled = "settled", Close = "close", Help = "help", Nothing = "nothing", Tried = "tried", Alert = "alert";
+
+    public IReadOnlyList<ViewGesture> Gestures { get; init; } = [];
+    /// <summary>What the model advises by itself: no ticket proves it.</summary>
+    public IReadOnlyList<string> Advice { get; init; } = [];
+    public IReadOnlyList<string> Cautions { get; init; } = [];
+    public string Question { get; init; } = "";
+    public string Warning { get; init; } = "";
+    /// <summary>The close cases that the answer does not cite, each with its remedy.</summary>
+    public IReadOnlyList<ViewSource> Others { get; init; } = [];
+    /// <summary>What the tickets already say, shown while the model reads and writes.</summary>
+    public bool Draft { get; init; }
+    public ViewWork? Work { get; init; }
+
+    /// <summary>The parts of an answer as the page draws them.</summary>
+    internal static AnswerView Of(AnswerParts parts, bool draft = false) => new(parts.State)
+    {
+        Gestures = parts.Gestures.Select(gesture => new ViewGesture(gesture.From[0].Key, gesture.Steps, gesture.From.Select(ViewSource.Of).ToList())
+        { Written = gesture.Written, Sure = gesture.Score >= AssistantAnswer.Sure, Times = gesture.From.Sum(piece => piece.Remedy?.Times ?? 0) }).ToList(),
+        Advice = parts.Advice, Cautions = parts.Cautions, Question = parts.Question, Draft = draft
+    };
+}
+
+/// <summary>One gesture. The key is the one under which the memory keeps that it worked, or did not. Sure: the reranker recognized the problem.</summary>
+internal sealed record ViewGesture(string Key, IReadOnlyList<string> Steps, IReadOnlyList<ViewSource> Sources)
+{
+    public int Times { get; init; }
+    public bool Sure { get; init; }
+    public bool Written { get; init; }
+}
+
+/// <summary>Where a gesture comes from, with the exact text it was read in.</summary>
+internal sealed record ViewSource(string Key, string Kind, string Title, string Text)
+{
+    /// <summary>The solution of a ticket; a follow-up that tells what was done; an article of the portal; a sheet of the application; a note of the service.</summary>
+    internal const string Solution = "solution", FollowUp = "followup", Article = "article", Sheet = "sheet", Note = "note";
+    private const int Longest = 1200;
+
+    public string Ticket { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string Problem { get; init; } = "";
+    public DateTimeOffset? Date { get; init; }
+    /// <summary>The other tickets settled in the same way.</summary>
+    public IReadOnlyList<ViewTicket> Also { get; init; } = [];
+
+    internal static ViewSource Of(CasePiece piece) => piece.Remedy is { } remedy ? Of(remedy)
+        : new(piece.Key, piece.Guide!.Note ? Note : piece.Guide.Url.Length > 0 ? Article : Sheet, piece.Guide.Title, RelaisVectors.Cut(piece.Guide.Answer, Longest)) { Url = piece.Guide.Url, Date = piece.Guide.Date };
+
+    internal static ViewSource Of(KnownRemedy remedy) => new(remedy.Case.Key, remedy.Case.Proof == RemedyProof.Solution ? Solution : FollowUp, remedy.Case.Title, RelaisVectors.Cut(remedy.Case.Remedy, Longest))
+    {
+        Ticket = remedy.Case.Id, Url = remedy.Case.Document.Seed.Ticket.Url, Problem = RelaisVectors.Cut(remedy.Case.Problem, Longest), Date = remedy.Case.Date,
+        Also = remedy.Also.Select(item => new ViewTicket(item.Id, item.Title, item.Document.Seed.Ticket.Url)).ToList()
+    };
+}
+
+internal sealed record ViewTicket(string Ticket, string Title, string Url);
+
+/// <summary>The work behind an answer: what was read, what was set aside and why, and what was taken out of the text of the model.</summary>
+internal sealed record ViewWork(int Read, int Live, int Remedies)
+{
+    /// <summary>The model wrote it; it failed; there is none.</summary>
+    internal const string Wrote = "wrote", Failed = "failed", Absent = "absent";
+
+    public string Model { get; init; } = Absent;
+    public IReadOnlyList<ViewAside> Aside { get; init; } = [];
+    public IReadOnlyList<ViewRemoved> Removed { get; init; } = [];
+    /// <summary>GLPI could not be read when it was needed.</summary>
+    public bool Unreachable { get; init; }
+    /// <summary>A ticket held a sentence that spoke to the assistant. It was not followed.</summary>
+    public bool Ordered { get; init; }
+}
+
+/// <summary>A ticket that was read and is not proposed: it does not say how it was settled, it speaks of something else, or its remedy was already tried.</summary>
+internal sealed record ViewAside(string Ticket, string Title, string Url, string Reason)
+{
+    internal const string Silent = "silent", Far = "far", Tried = "tried";
+}
+
+internal sealed record ViewRemoved(string Text, string Reason);

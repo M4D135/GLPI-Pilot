@@ -10,16 +10,24 @@ namespace GlpiPilot.Assistant;
 internal sealed record LibraryQuestion(string Installation, string Message, Access Access)
 {
     internal bool PublishedOnly => Access.PublishedOnly;
-    /// <summary>What the person already said of the problem in this conversation, which widens the search, and what was answered, which only the
-    /// model reads. Neither gives a right.</summary>
+    /// <summary>What the person already said of the problem in this conversation, which widens the search, then what was answered and the question
+    /// it ended with, which only the model reads. None of them gives a right.</summary>
     internal string Before { get; init; } = "";
     internal string Answered { get; init; } = "";
-    /// <summary>What the words of the house in this message mean, from what the service taught the memory.</summary>
-    internal IReadOnlyList<string> Meant { get; init; } = [];
+    internal string Asked { get; init; } = "";
+    /// <summary>What this message adds to the problem, when it is not the message itself: nothing for « ça ne marche pas », the question and its
+    /// answer for a « oui ».</summary>
+    internal string? Adds { get; init; }
+    /// <summary>The words of the house in this message, each with its usual name, from what the service taught the memory.</summary>
+    internal IReadOnlyList<(string Said, string Means)> Words { get; init; } = [];
+    /// <summary>What a person of the service wrote for the assistant to keep, and that concerns this message.</summary>
+    internal IReadOnlyList<Guide> Notes { get; init; } = [];
+    /// <summary>The gestures of the last answer, the first one first, when this message says that it did not help.</summary>
+    internal IReadOnlyList<string> Offered { get; init; } = [];
     /// <summary>The tickets whose remedy was tried here without success, and those whose remedy worked for such a question.</summary>
     internal IReadOnlyCollection<string> Tried { get; init; } = [];
     internal IReadOnlyCollection<string> Worked { get; init; } = [];
-    internal string Searched => string.Join('\n', new[] { Before, Message, string.Join(", ", Meant) }.Where(part => part.Length > 0));
+    internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
 }
 
 /// <summary>Where a ticket says how it was settled: in its solution, or in a follow-up or a task that tells what was done.</summary>
@@ -42,13 +50,17 @@ internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Al
 {
     internal float? Score { get; init; }
     internal int Times => 1 + Also.Count;
+    /// <summary>One of these tickets tells this remedy.</summary>
+    internal bool ToldBy(IReadOnlyCollection<string> keys) => keys.Count > 0 && Also.Prepend(Case).Any(item => keys.Contains(item.Key));
 }
 
-/// <summary>A text written to help, which speaks of no particular ticket: a general sheet of the application, or an article that the helpdesk
-/// published in GLPI, with its address.</summary>
+/// <summary>A text written to help, which speaks of no particular ticket: a general sheet of the application, an article that the helpdesk
+/// published in GLPI, with its address, or what a person of the service asked to keep.</summary>
 internal sealed record Guide(string Key, string Title, string Answer)
 {
     internal string Url { get; init; } = "";
+    internal bool Note { get; init; }
+    internal DateTimeOffset? Date { get; init; }
     internal static Guide Of(RelaisSheet sheet) => new(sheet.Key, sheet.Title, sheet.Answer);
 }
 
@@ -59,6 +71,8 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     /// <summary>The tickets read in GLPI during this question, and whether GLPI could be read when it was needed.</summary>
     internal int Live { get; init; }
     internal bool Unreachable { get; init; }
+    /// <summary>The remedies that were tried here without success. They are not proposed again.</summary>
+    internal IReadOnlyList<KnownRemedy> Dropped { get; init; } = [];
     /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
     /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to read.</summary>
@@ -78,8 +92,9 @@ internal sealed record AssistantTools
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>
     internal Action<string>? Written { get; init; }
-    /// <summary>The step in progress, in the words of the page.</summary>
-    internal Action<string>? Progress { get; init; }
+    /// <summary>What the page draws, each time a line is complete: first what the tickets say, then what the model writes.</summary>
+    internal Action<AnswerView>? Drawn { get; init; }
+    internal Action<InquiryStep>? Progress { get; init; }
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     internal RelaisMeaningRun Meaning { get; init; } = new();
     /// <summary>Goes and reads in GLPI the solved tickets of this problem that this computer does not hold. The keys it holds already are
@@ -95,5 +110,14 @@ internal sealed record AssistantTools
     internal Action<IEnumerable<string>>? Retained { get; init; }
 }
 
-/// <summary>The answer as the page shows it, and all that the search found, in the order it was found.</summary>
-internal sealed record AssistantReply(RelaisLocalAnswer Answer, Findings Found);
+/// <summary>The step in progress: its place in the inquiry, the same in words, and how far it went.</summary>
+internal sealed record InquiryStep(string Stage, string Label)
+{
+    internal const string Search = "search", Read = "read", Live = "live", Compare = "compare", Write = "write";
+    public int Count { get; init; }
+    public int Total { get; init; }
+    public string Ticket { get; init; } = "";
+}
+
+/// <summary>The answer as a text with its sources, the same as the page draws it, and all that the search found, in the order it was found.</summary>
+internal sealed record AssistantReply(RelaisLocalAnswer Answer, AnswerView View, Findings Found);

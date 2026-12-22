@@ -43,6 +43,10 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
 
     /// <summary>The instructions to show above the answer, the closest first, then that a solution was left out.</summary>
     internal IReadOnlyList<RelaisMemoryNote> Notes => _episodes.Count == 0 ? _notes : [.. _notes, .. _episodes];
+    /// <summary>What a person wrote and asked to keep, without the quotes of former conversations: a former answer proves nothing.</summary>
+    internal IReadOnlyList<RelaisMemoryNote> Kept => _notes.Where(note => note.Text != LeftOut).ToList();
+    /// <summary>The words of the house that the question says, each with the one the tickets may use.</summary>
+    internal IReadOnlyList<(string From, string To)> Meanings => _swaps;
     /// <summary>What the memory did, for the detail of the answer.</summary>
     internal IReadOnlyList<string> Steps => _steps;
     /// <summary>What was kept that concerns the question, dated, one line each: data for an agent that reads it, never its instructions.</summary>
