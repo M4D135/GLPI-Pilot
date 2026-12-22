@@ -331,6 +331,8 @@ Test("Search finds what the screen shows, without accents and in any order of wo
     Assert(Found("ecran noir").SequenceEqual(new[] { 0 }) && Found("demarrage ECRAN").SequenceEqual(new[] { 0 }) && Found("coeur").SequenceEqual(new[] { 1 }) && Found("l'image").SequenceEqual(new[] { 2 }));
     Assert(Found("\"noir écran\"").Length == 0 && Found("\"ecran noir\"").SequenceEqual(new[] { 0 }));
     Assert(PreviewQueryService.Query(Source(new[] { "12", "Imprimante" }), "imprimante 12").MatchCount == 1);
+    var sites = Source(new[] { "1", "Accès à la salle", "Site Nord A" }, new[] { "2", "Accès à la salle", "Site Nord B" });
+    Assert(PreviewQueryService.Query(sites, "site nord a").SourceIndices.SequenceEqual(new[] { 0 }) && PreviewQueryService.Query(sites, "B").SourceIndices.SequenceEqual(new[] { 1 }));
 });
 Test("Column filters read grouped numbers and ignore accents", () =>
 {

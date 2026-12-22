@@ -23,7 +23,7 @@ public sealed class SearchText : IDisposable
         if (quoted) term = term[1..^1].Trim();
         if (term.Length > 0 && !char.IsAsciiDigit(term[0]) && TicketNumber.TryParse(term, out var number)) _words = [number];
         else if (quoted || term.Contains('\n')) _words = [Fold(term)];
-        else _words = Fold(term).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(WithoutHash).Distinct(StringComparer.Ordinal).ToArray();
+        else _words = Words(Fold(term)).Distinct(StringComparer.Ordinal).ToArray();
         _found = new bool[_words.Length];
     }
 
@@ -68,6 +68,15 @@ public sealed class SearchText : IDisposable
     {
         ArrayPool<char>.Shared.Return(_buffer);
         _buffer = [];
+    }
+
+    /// <summary>A lone letter or digit is found in every row: it stays with the word before it (« Site A », « Bâtiment 2 »).</summary>
+    private static List<string> Words(string folded)
+    {
+        var words = new List<string>();
+        foreach (var word in folded.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(WithoutHash))
+            if (word.Length == 1 && words.Count > 0) words[^1] += " " + word; else words.Add(word);
+        return words;
     }
 
     private static string WithoutHash(string word) => word.Length > 1 && word[0] == '#' && char.IsAsciiDigit(word[1]) ? word[1..] : word;

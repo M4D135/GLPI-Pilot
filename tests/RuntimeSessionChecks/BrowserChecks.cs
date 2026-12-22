@@ -160,7 +160,7 @@ public static class SessionBrowserChecks
             finally { Directory.Delete(store); await File.WriteAllBytesAsync(store, previous); }
             await draft.FillAsync("Dernier texte enregistré après correction de l’emplacement.");
             await page.GetByRole(AriaRole.Button, new() { Name = "Enregistrer maintenant", Exact = true }).ClickAsync();
-            await page.GetByText("Brouillon enregistré sur ce poste.", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("Enregistré sur ce poste à").WaitForAsync();
             var retained = await f.Call("workplace.ticket.open", new { ticketKey = ticket.GetProperty("personal").GetProperty("key").GetString() });
             Check(retained.GetProperty("personal").GetProperty("followupDraft").GetString() == "Dernier texte enregistré après correction de l’emplacement.");
             await page.EvaluateAsync("async()=>await sessionCleanup()"); Check(errors.Count == 0); return;
