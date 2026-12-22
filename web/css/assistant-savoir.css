@@ -1,0 +1,54 @@
+/* Savoir : les fiches que l'application propose, ce qu'elle étudie et ce qu'elle a retrouvé. */
+.savoir { display: grid; gap: var(--space); max-width: 1180px; }
+.savoir-head h1 { margin: 0 0 4px; }
+.savoir-head p { margin: 0; }
+.savoir-now { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.savoir-now > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.savoir-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+.savoir-dot.working { background: var(--accent); }
+.savoir-message { margin: 0; color: var(--success); }
+.savoir-message:empty { display: none; }
+.savoir-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: var(--space); align-items: start; }
+.savoir-body[hidden] { display: none; }
+.savoir-card { margin: 0; }
+/* Ce qui attend une personne prend la colonne large, sur toute la hauteur. */
+.savoir-card:nth-child(1) { grid-row: 1 / span 2; }
+.savoir-review + .savoir-review { border-top: 1px solid var(--border); }
+.savoir-review > summary { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; cursor: pointer; list-style: none; }
+.savoir-review > summary::-webkit-details-marker { display: none; }
+.savoir-review > summary strong::before { content: '›'; display: inline-block; width: 1em; color: var(--muted); }
+.savoir-review[open] > summary strong::before { transform: rotate(90deg); }
+.savoir-review > summary .help { padding-left: 1em; }
+.savoir-content { padding: 0 0 14px 1em; }
+.savoir-part h4 { margin: 12px 0 4px; color: var(--muted); font-size: .85rem; font-weight: 600; }
+.savoir-part :is(ol, ul) { margin: 0; padding-left: 1.3em; }
+.savoir-part li { margin: 4px 0; }
+.savoir-text { overflow-wrap: anywhere; margin-right: 8px; }
+.savoir-proof { display: inline; color: var(--muted); font-size: .85rem; }
+.savoir-proof > summary { display: inline; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.savoir-proof > span { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.savoir-ticket { border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; background: var(--surface-2); color: var(--accent); font: inherit; cursor: pointer; }
+.savoir-ticket:hover { background: var(--surface-hover); }
+.savoir-exam { margin: 14px 0 0; color: var(--muted); }
+.savoir-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.savoir-correct { display: grid; gap: 12px; }
+.savoir-correct textarea { width: 100%; resize: vertical; }
+.savoir-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.savoir-next p { margin: 2px 0 0; }
+.savoir-ask { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 16px 0; }
+.savoir-ask .field { flex: 1 1 200px; margin: 0; }
+.savoir-rest { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.savoir-rest input { flex: none; margin-top: 3px; }
+.savoir-rest .help { display: block; }
+.savoir-topics { margin: 0; padding: 0; list-style: none; }
+.savoir-topics > li + li { border-top: 1px solid var(--border); }
+.savoir-topic, .savoir-topics summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; }
+.savoir-topics summary { cursor: pointer; }
+.savoir-topics .help { flex-basis: 100%; }
+.savoir-figure { margin: 0; font-size: 1.1rem; }
+.savoir-figure strong { font-size: 1.6rem; }
+.savoir-last p { margin: 0 0 6px; }
+@media (max-width: 900px) {
+  .savoir-body { grid-template-columns: minmax(0, 1fr); }
+  .savoir-card:nth-child(1) { grid-row: auto; }
+}

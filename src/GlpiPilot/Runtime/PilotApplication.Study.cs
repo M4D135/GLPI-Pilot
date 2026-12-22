@@ -323,7 +323,7 @@ public sealed partial class PilotApplication
         var current = await store.CurrentAsync(installation, false, ct).ConfigureAwait(false);
         return new
         {
-            available = true, address = installation + "/front/ticket.form.php?id=", now = StudyProgress(), atRest = new { allowed, waits = StudyWaits(asked: false, allowed) },
+            available = true, tickets = ObjectIdentity.InstallationKey(installation) + ":ticket:", now = StudyProgress(), atRest = new { allowed, waits = StudyWaits(asked: false, allowed) },
             cards = cards.Where(card => card.Status == StudyCardRow.Proposed).Select(card => new { card = View(card), reason = topics.FirstOrDefault(topic => topic.Id == card.TopicId)?.Reason ?? "", exam = Exam(card.TopicId) }),
             next = current is not null ? new { current.Subject, current.Reason, begun = current.Stage != StudyTopic.Waiting } : next is null ? null : new { next.Subject, next.Reason, begun = false },
             full = cards.Count(card => card.Status == StudyCardRow.Proposed) >= StudyTopics.Waiting,

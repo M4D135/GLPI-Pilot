@@ -113,6 +113,8 @@ internal static class StudyOperationChecks
 
     private const string Subject = "badge refusé au portillon";
     private const int Tickets = 6;
+    // The same solution everywhere would be taken for a habit of the house, which documents nothing.
+    private static readonly string[] Doors = ["Orvane", "Belmor", "Cadrin", "Dorsal", "Estival", "Falguier"];
 
     private static async Task<SessionFixture> OpenAsync()
     {
@@ -120,7 +122,7 @@ internal static class StudyOperationChecks
         f.App.UseStudyAudience("tech");
         for (var index = 0; index < Tickets; index++)
             await f.App.SeedRelaisComposedFixtureAsync((101 + 50 * index).ToString(System.Globalization.CultureInfo.InvariantCulture), "Badge du gardien refusé au portillon " + (index % 2 == 0 ? "nord" : "sud"),
-                index % 3 == 2 ? "Remplacement du lecteur de badge du portillon par le fournisseur Orion. Test de passage concluant." : "Réencodage du badge du gardien depuis le poste d’accueil. Test de passage concluant.");
+                (index % 3 == 2 ? "Remplacement du lecteur de badge du portillon par le fournisseur Orion." : "Réencodage du badge du gardien depuis le poste d’accueil.") + " Test de passage concluant à l’entrée " + Doors[index] + ".");
         f.App.UseStudyModel((_, _) => Task.FromResult(""));
         return f;
     }
