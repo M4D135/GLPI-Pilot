@@ -1,26 +1,10 @@
-name: Examen de l’assistant
+name: Jetable · examen réel
 
 # Les vrais moteurs d'un pack publié répondent aux questions de la bibliothèque inventée, à la porte de la page Assistant.
 # La note compare deux versions ou deux modèles sur les mêmes questions ; les durées de ces ordinateurs varient trop pour être comparées.
 on:
-  workflow_dispatch:
-    inputs:
-      pack:
-        description: Version publiée dont le pack fournit les moteurs et les poids
-        type: string
-        default: v5.9.21
-      questions:
-        description: Nombre de questions, 60 au plus
-        type: string
-        default: '60'
-      numero:
-        description: Numéro de l’épreuve
-        type: string
-        default: '1'
-      raisonnement:
-        description: fast, balanced ou deep
-        type: string
-        default: balanced
+  push:
+    branches: [agent/claude-60-examen-reel]
 
 permissions:
   contents: read
