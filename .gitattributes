@@ -15,7 +15,6 @@ src/GlpiPilot/Resources/fiches-generales.json -text
 tools/kbza/upstream.json -text
 tools/kbza/*.py -text
 tools/kbza/NOTICE-KBZA.txt -text
-build-tools/kbza-cygwin.lock.json -text
 
 # Preserve the raw Windows benchmark receipt, including its original CRLF bytes.
 docs/benchmarks/2026-12-09-generation-9b-windows.json -text whitespace=cr-at-eol

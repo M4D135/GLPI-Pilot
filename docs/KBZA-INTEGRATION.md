@@ -1,24 +1,31 @@
-# KBZA dans GLPI Pilot 5.9 — intégration et qualification
+# KBZA dans GLPI Pilot 6.0 — intégration et qualification
 
 ## Origine et périmètre exacts
 
-L’adaptateur utilise les sources du dépôt privé KBZA sur Forgejo, épinglées à `bf935df0529b652a433dbb0ce19b6c58f1072ed7` (KBZA 2.36.14), produit `0.1.0a101`. L’inventaire autorisé comprend **125 fichiers du produit** (`product/src/kbza` et `product/src/kbza_core`, ressources comprises) et **10 fichiers du connecteur vectoriel client**, soit **135 fichiers et 2 502 760 octets** à cet état. `tools/kbza/upstream.json` porte leurs SHA256 et empreintes Git. Son SHA256 épinglé est `b442a10e0428fdf486ece0bdda47ac33ed914ee7ff83a1c6fa5b56954d7efb07`.
+Le composant porte KBZA 2.36.16 (commit `1b553e8c8ede001b24e7371fd9442e1df656a889` du dépôt privé), soit **94 fichiers** listés dans `tools/kbza/upstream.json` avec leur identifiant Git et l’empreinte du fichier livré. Il contient toute la mémoire : journal, sujets, apprentissage, consolidation, corrections, oubli, rappel par les mots et par le sens, reclassement, sauvegardes. L’outillage de la flotte (agents, hôtes de développement, synchronisation, services) n’y est plus : l’application ne l’a jamais appelé.
 
-**GLPI Pilot 5.9.8 et KBZA 2.36.14.** Depuis `0ea89846`, huit fichiers ont changé à périmètre constant. Le journal ouvre ses bases SQLite avec des chemins POSIX encodés et le filtre de secrets traite davantage de formats avant la conservation des échanges. Le connecteur diffère plusieurs imports, libère les lots de vecteurs traités et contrôle plus strictement les profils, les dates de réussite et les résultats des modèles. Les modèles de recherche et de reclassement restent ceux de GLPI Pilot. Aucun client de flotte ni service supplémentaire n’est livré.
+Trois commentaires ou listes de mots du noyau nommaient une personne ou un projet interne. `prepare.py` les remplace à la construction par une formule neutre et inscrit l’empreinte du fichier livré ; aucun autre octet du noyau ne change.
+
+## Aucun souvenir livré
+
+Une nouvelle installation ne sait rien. `tools/kbza/no_memories.py` lit chaque fichier du composant et **arrête la construction** au premier écart :
+
+1. la liste des fichiers est fermée ; un nom de plus ou de moins est refusé ;
+2. aucune base, aucun poids de modèle, aucune archive, aucun lien, quel que soit son nom ;
+3. aucune adresse, aucun chemin personnel, aucune clé, aucun identifiant de souvenir, aucun nom de la liste privée. Le message dit la catégorie et le fichier, jamais la valeur ;
+4. un premier démarrage répond zéro conversation, zéro proposition, zéro passage (`test_a_first_start_knows_nothing`).
+
+La liste privée des noms n’est pas dans ce dépôt. Sans elle, la construction s’arrête aussi.
 
 Dans la recherche de conversations, un passage retrouvé à la fois par la demande et par une abréviation locale compte une seule fois après vérification de sa révision et de son empreinte. Pour un message long, l’extrait garde au plus 2 400 caractères contigus de l’original autour des termes retrouvés. Si aucun terme ne correspond, il montre le début. La référence conserve l’empreinte du message entier.
 
 Le pont et l’hôte limitent chaque ligne à 2 Mio en UTF-8, saut de ligne compris. L’hôte lit par blocs et conserve les données de la ligne suivante. Les deux côtés refusent les propriétés JSON en double et contrôlent les numéros d’appel. Un score de reclassement invalide laisse l’ordre de fusion intact. La qualification Windows de cette version reste à faire.
 
-**Mise à niveau du noyau (14 décembre 2026).** Le noyau passe de `eb47675` à KBZA 2.36.11. Sept fichiers de l’inventaire changent, aucun ne s’ajoute : le découpage des mots collés à un nombre, les noms de versions écrits avec ou sans « v », et le lancement anticipé des modèles d’un rappel. Le pont n’emploie aucun de ces chemins : l’application ne change pas de comportement. Les autres améliorations récentes du rappel de KBZA sont dans son moteur de notes, que GLPI n’embarque pas. Celles qui servent à la recherche de tickets y sont portées à part ; voir « Ce que la recherche de tickets reprend de KBZA ». Les 47 contrôles du pont et les cinq contrôles KBZA de l’hôte passent sur le Mac avec ces sources. La qualification Windows privée reste à rejouer sur ce commit avant toute livraison.
-
-**Mise à niveau du noyau (10 décembre 2026, branche 5.9).** Le noyau qualifié avec la 5.8 était épinglé à `01dd0682aec02d75b2daf6be92910b8eada50c0e` (134 fichiers). Depuis ce commit, le seul changement amont dans l’inventaire est la reconnaissance de l’hôte Antigravity : un fichier ajouté, `product/src/kbza_core/transcript_antigravity.py`, et sept fichiers modifiés (registre des hôtes, import et observation des transcripts, description de l’API de conversation, atelier). GLPI ne configure aucun import de transcripts : aucun comportement de l’application ne change. Les 40 contrôles locaux passent contre ces sources. La qualification Windows privée (runtime Cygwin épinglé, BGE réel, second compte) reste celle de `01dd0682` : elle doit être rejouée sur ce commit avant toute livraison, et la copie `M4D135/kbza` doit contenir ce commit pour que l’origine citée reste vérifiable. Le 12 décembre 2026, elle ne l’a toujours pas : ce commit est sur le Forgejo de David. Ses sources y ont été prises en lecture seule, et les contrôles du pont et de l’hôte passent avec elles sur le Mac (cahier du lot R).
-
 Les sources privées restent hors de l’index Git public GLPI. `prepare.py` ne copie que cet inventaire, le pont GLPI et la notice de licence ; il ne parcourt pas une bibliothèque de souvenirs et ne découvre aucun transcript. Les fichiers personnels, dont `MEMORY.md`, configurations, journaux, notes, conversations, dépôts de savoir, vault et espaces de pairs, ne sont pas inclus. Aucun poids de modèle de conversation n’est nécessaire au composant.
 
 **Diffusion publique autorisée.** Le titulaire des droits sur KBZA autorise la diffusion publique des packs GLPI Pilot qui contiennent ce noyau : décision du 17 décembre 2026, confirmée le 19 décembre 2026. Elle couvre les packs 5.9 déjà publiés. Ce n’est pas une licence libre : les autres droits restent réservés et les sources du noyau restent hors de ce dépôt.
 
-La notice `NOTICE-KBZA.txt` jointe aux packs est antérieure à cette décision. Elle dit encore **Private alpha for evaluation** et n’accorde aucun droit de redistribution publique ; elle est à remplacer à la prochaine mise à niveau du composant. L’accès au dépôt privé ne vaut pas licence de publication. L’autorisation de diffusion est indépendante des essais techniques et des licences Python, Git et Cygwin. Le code du pont, les inventaires d’empreintes et les tests synthétiques peuvent être examinés sans distribuer le noyau privé.
+La notice `NOTICE-KBZA.txt` jointe au composant dit cette autorisation et ses limites. L’accès au dépôt privé ne vaut pas licence de publication.
 
 ## Les trois réglages de conversation
 
@@ -36,6 +43,7 @@ Historique désactivé implique absence de source durable de ce tour et donc abs
 | --- | --- | --- | --- | --- |
 | Journal durable | `Journal.append_batch`, original et reçu atomiques, réessai idempotent | Capture des deux routes du chat | Oui | Capture, réouverture et conflit d’identifiant testés contre le vrai noyau. |
 | Historique et sujets | Métadonnées de sessions du noyau, événements exacts paginés | Liste, recherche, renommer, ouvrir, continuer | Oui | Identifiant stable indépendant de la session live ; curseurs avant/après liés au scope et au fil, ouverture autour du passage retrouvé. |
+| Apprentissage avec le modèle | `GlpiLearner` : une fenêtre de messages à la fois, trois essais au plus sur une réponse illisible, chaque fiche citée mot pour mot et gardée à part | Aucun : `glpi-learn-run` est refusé par l’application tant que l’écran de tri et l’annulation n’existent pas | Non | Une réponse de l’assistant seule n’enseigne rien ; un tour exclu ou oublié n’est jamais montré au modèle (`test_learning.py`). |
 | Extraction | `Learner`, règles lexicales KBZA, filtres de bruit et déduplication exacte | Apprentissage par tour et commande de rattrapage | Oui | Extraits de messages utilisateur seulement. Les propositions ne deviennent pas des faits établis. |
 | Consolidation | `ConversationWorkflows.consolidation_plan/apply` | Préparer, vérifier les citations, appliquer ; plans et fiches par catégorie | Oui | Révision de session, graphe de corrections et citations exactes revérifiés. Les propositions restent privées. |
 | Classes de mémoire | Vues KBZA épisode, connaissance, procédure, préférence, action, état technique, question, incident, contrainte et référent | Vue des dix catégories ; préparation simple des catégories sans métadonnées de preuve supplémentaires | Oui | Les métadonnées d’action, incident et observation restent obligatoires via les API natives ; la vue ne les invente pas. |
@@ -46,7 +54,7 @@ Historique désactivé implique absence de source durable de ce tour et donc abs
 | Reclassement | `E5Connector` reçoit un reclasseur injecté : le pont demande les scores au processus GLPI (`rerank`, profil `glpi-bge-reranker-v2-m3/1`), qui appelle le moteur résident avec BGE reranker v2 M3 Q8_0 | Case « Reclasser les souvenirs, tickets et documents » dans Réglages › Assistant, cochée par défaut ; `--rerank` seulement avec ce choix, les poids installés et le résident disponible | Oui, avec le reclasseur et le moteur résident | Raccordé pour les souvenirs et les conversations. La même case ordonne aussi les tickets et les documents de la réponse dans GLPI (lot R3b), sans passer par le pont. L’hôte contrôle le profil et les bornes, refuse un appel sans drapeau et exige un score fini par texte. Un refus ou une réponse de classement inutilisable conserve l’ordre de fusion de KBZA. Les contrôles à score figé ne mesurent pas la qualité ; le contrôle Windows avec les vrais poids reste à exécuter. |
 | Fouille des conversations | Recherche KBZA puis fenêtre de huit messages autour d’un événement retrouvé | `chercher_conversations`, `lire_conversation` ; références distinctes `conversation:` / repères C | Oui pour recherche déterministe | Rôle, date, hash, révision, graphe, sources et droits revérifiés ; un extrait de conversation ne prouve pas une résolution GLPI. |
 | Traçabilité | `ConversationTrace` | Voir la provenance | Oui | Identifiants et étapes message / index / propositions / usage ; aucune vérité inférée. |
-| Oubli | `Forgetting.plan/apply` avec extension de dépendances propres à GLPI | Oubli ciblé et suppression d’une conversation | Oui | Efface aussi les copies connues dans des échanges ultérieurs, titres dérivés, index et sauvegardes gérées. Les liens canoniques de correction/consolidation restent des blocages explicites. |
+| Oubli | `Forgetting.plan/apply` avec extension de dépendances propres à GLPI | Oubli ciblé et suppression d’une conversation | Oui | Efface aussi les copies connues dans des échanges ultérieurs, titres dérivés, index et sauvegardes gérées. Une fiche consolidée part avec la conversation dont elle vient, et l’aperçu l’annonce. Un lien de correction reste un blocage explicite. |
 | Effacement d’espace | Plan et clôture durable de l’espace par le pont, puis suppression des seuls répertoires privés du scope | Action distincte « Effacer tout cet espace », aperçu et confirmation séparée | Oui | Fonctionne aussi après consolidation/correction. Conserve les autres scopes. Une interruption suspend rappel/capture et demande une reprise explicite ; les empreintes des anciens identifiants empêchent leur réapparition. |
 | Reconstruction | `Engine.purge_native/run` depuis le journal actuel | Reconstruire, puis poursuivre par lots | Oui, BGE requis pour vecteurs | Le journal est conservé ; un passage oublié n’est pas repris depuis un ancien index ou une sauvegarde gérée. |
 | Stockage vectoriel | `VectorStorage.status/plan/apply` natif | Diagnostic et API de maintenance | Oui | La migration concerne les anciens index E5 ; un index BGE actuel répond « migration non nécessaire », sans simuler une compaction. |
@@ -91,7 +99,7 @@ La réponse conservée comprend le texte réellement affiché et les passages de
 
 Un oubli du parent entraîne l’oubli des événements ultérieurs connus qui le recitent, puis des propositions qui en dépendent. Le noyau recalcule les chaînes et empreintes. Les index natifs et les sauvegardes privées gérées du scope sont purgés pour ne pas conserver une copie de résurrection. Les exports ou copies extérieurs au composant ne sont pas modifiés. Si une purge échoue, l’application annonce une opération incomplète ; elle ne prétend pas avoir achevé l’oubli.
 
-Le noyau refuse un oubli qui casserait une correction, une consolidation appliquée, une preuve ou un autre lien canonique. L’interface conserve alors le fil et explique les liens bloquants. Une consolidation appliquée n’a pas d’opération amont d’annulation. Fermer une prévisualisation laisse le plan sans application ; ce n’est pas une annulation de fiches déjà conservées. La suppression atomique d’un fil gère jusqu’à 1 000 événements et leur fermeture de dépendances bornée ; au-delà, elle refuse explicitement plutôt que de supprimer les cinquante premiers messages et de déclarer le fil entier effacé.
+Une fiche consolidée ne survit pas à la conversation dont elle vient : l’aperçu en donne le nombre et l’oubli l’emporte. Le noyau refuse un oubli qui casserait une correction ou une preuve. L’interface conserve alors le fil et explique les liens bloquants. Une consolidation appliquée n’a pas d’opération amont d’annulation. Fermer une prévisualisation laisse le plan sans application ; ce n’est pas une annulation de fiches déjà conservées. La suppression atomique d’un fil gère jusqu’à 1 000 événements et leur fermeture de dépendances bornée ; au-delà, elle refuse explicitement plutôt que de supprimer les cinquante premiers messages et de déclarer le fil entier effacé.
 
 Lorsque ces liens empêchent l’oubli ciblé, une **action distincte** permet d’effacer tout l’espace sélectionné. Le plan énumère les nombres de conversations, messages, propositions, fiches consolidées, corrections, sauvegardes et fichiers concernés, avec l’installation et le profil établis côté serveur. Un changement périme l’aperçu. La confirmation porte explicitement sur tous les fils et savoirs de cet espace ; supprimer un seul fil ne déclenche jamais cette opération. Le pont prend un verrou exclusif commun aux opérations du host, écrit une clôture durable avant le premier effacement, retire journal/index/sauvegardes/état privé du scope, puis garde uniquement des empreintes d’identifiants oubliés. Les autres installations et profils ne sont pas touchés. Si le processus est interrompu, la clôture empêche tout rappel ou capture de ce scope jusqu’à la reprise explicitement confirmée. Ce mécanisme ne prétend pas effacer des copies extérieures au composant ni les traces physiques récupérables du support.
 
@@ -99,39 +107,39 @@ Lorsque ces liens empêchent l’oubli ciblé, une **action distincte** permet d
 
 Le scope est calculé côté serveur à partir de **profil + propriétaire prouvé + installation**. Le profil Utilisateur requiert l’identité GLPI prouvée ; aucun owner arbitraire fourni par l’interface n’est accepté. Le profil technique reste dans l’espace du compte Windows actuel avec owner vide : les anciens souvenirs techniques ne disparaissent pas après une migration d’identité. Le mode documentaire seul et le chat local vide emploient `poste-local`. Aucune requête de tickets vide n’élargit implicitement l’accès à toutes les installations.
 
-L’historique KBZA est un journal privé POSIX/SQLite ; **le noyau ne chiffre pas ce journal**. Le chiffrement DPAPI des anciennes notes manuelles ne doit pas être attribué à KBZA. Les contrôles du noyau exigent propriétaires et permissions, absence de liens symboliques, verrous et identité de scope. Les sources GLPI/documentaires restent revérifiées au rappel ; un index vectoriel n’accorde aucun nouveau droit.
+L’historique KBZA est un journal privé SQLite ; **le noyau ne chiffre pas ce journal**. Le chiffrement DPAPI des anciennes notes manuelles ne doit pas être attribué à KBZA. Le noyau exige le bon propriétaire, des droits privés, l’absence de lien, des verrous et l’identité de l’espace. Les sources GLPI et les documents restent revérifiés au rappel ; un index vectoriel n’accorde aucun nouveau droit.
 
-## Bundle Windows et premier lancement
+## Moteur Windows
 
-Disposition du composant : `wad/components/kbza`. Le bundle contient `glpi_bridge.py`, `upstream/upstream.json`, les 135 fichiers source explicitement autorisés, la notice, `component.json`, `runtime.json`, `qualification-manifest.json` et `cygwin/`. Le produit utilise Python ≥ 3.10 et SQLite/FTS5 de la bibliothèque standard ; Git appartient au runtime privé. Les embeddings GGUF arrivent par le processus GLPI : aucun NumPy, PyTorch ou poids de conversation n’est requis par ce pont.
+Disposition du composant, dans `wad/components/kbza` : le pont (`glpi_bridge.py`), l’oubli en cascade (`glpi_forgetting.py`), l’apprentissage (`glpi_learning.py`), la couche Windows (`windows_layer.py`), `upstream/`, la notice, les manifestes et `python/`. Ce dernier dossier est le Python 3.14.11 officiel de python.org : `build-tools/python_embarque.py` porte l’adresse, l’empreinte de l’archive et la liste des 27 fichiers gardés. Le réseau, OpenSSL et l’installateur n’y sont pas. Rien n’est installé, copié ni inscrit sur le poste.
 
-`stage.py` vérifie les empreintes source et celles du runtime contre un manifeste approuvé fourni séparément, refuse tout fichier supplémentaire, puis copie uniquement les chemins explicitement autorisés et revérifie la copie. Les licences et la fourniture des sources des dépendances doivent être inventoriées. Un fichier de base de données personnelle ou un GGUF dans cette arborescence fait échouer le staging.
+| | Avant (Cygwin) | Maintenant |
+| --- | --- | --- |
+| Dans le pack, compressé | 836 Mo, 7 384 fichiers | 12 Mo, 130 fichiers |
+| Copie privée au premier lancement | 1 281 Mo | aucune |
+| Premier appel | 9,1 s | 0,4 s |
+| Lire une conversation | 570 ms | 25 ms |
+| Chercher | 812 ms | 118 ms |
+| Rappeler | 897 ms | 145 ms |
+| Conserver un échange | 920 ms | 170 ms |
 
-Le bootstrap de production `RelaisKbzaWindows` prépare automatiquement une copie de Cygwin privée au compte, ferme son ACL NTFS et crée le montage utilisateur `/kbza-home` vers le dossier de données. Il obtient le nom du compte avec le `id -un` épinglé, écrit son seul `fstab.d`, vérifie la conversion avec son `cygpath`, puis demande à son Python les modes POSIX et les ouvertures privées. Aucun réglage manuel, service ou installation machine n’est demandé à l’utilisateur. Aucune option `noacl`, aucun faux UID et aucun affaiblissement du journal ne sont autorisés.
+Durées médianes d’une même course sur une machine Windows de GitHub, avec les mêmes conversations inventées (course 51184452664). Un poste chargé ou un antivirus les allonge.
 
-Le SHA du manifeste runtime est épinglé indépendamment dans le code/lock de la version, pas accepté sur la foi du fichier fourni par le bundle. Le premier lancement a un délai de préparation distinct ; les requêtes ordinaires ne recopient pas le runtime à chaque tour.
+**La couche Windows.** Le noyau attend quelques appels de POSIX. `windows_layer.py` les rend au-dessus de Windows sans modifier le noyau : verrous réels (`LockFileEx`), dossiers ouverts sans suivre un lien, et propriétaire lu dans les droits NTFS à chaque opération. Une entrée ouverte à un autre compte apparaît au noyau comme une permission trop large, qu’il refuse avec ses propres erreurs. Aucune permission n’est simulée.
 
-Pour cette version, le manifeste approuvé vaut `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`. La préparation est unique et bornée à trois minutes ; le chat continue avec une notice explicite lorsqu’un échange ne peut pas encore être conservé. Le bouton Vérifier / réessayer relance une préparation échouée sans supprimer les conversations. Le host ferme puis rejoint les processus et attend ses tâches avant de rendre les dossiers de test supprimables. Les variables Git héritées, configurations Git globales et hooks sont neutralisés dans le processus privé.
+**Avant le premier appel**, `RelaisKbzaWindows` compare les 27 fichiers de Python à l’empreinte approuvée dans l’application, ferme le dossier de données au seul compte Windows et rend privés les fichiers écrits par l’ancien moteur, sans toucher à leur contenu. Après la première réponse, il supprime l’ancienne copie `kbza-runtime`.
 
-Le chemin de qualification du bootstrap est :
+**Un seul processus.** Il reste ouvert et reçoit une demande à la fois ; deux écritures ne se croisent donc jamais. S’il tombe, un autre le remplace et la lecture en cours est reposée ; une capture reposée n’est écrite qu’une fois. Arrêter une recherche arrête son processus. Un travail de fond laisse la place à une question. La veille et la fermeture attendent la fin d’une conservation, puis libèrent le processus.
 
-```text
-dotnet run --project tests/RuntimeSessionChecks -- --kbza-windows-prepare PACK DATA
-```
-
-Cette commande fonctionne seulement sous Windows et écrit un JSON de chemins `python`, `cygpath`, `runtimeRoot`, `dataRoot`, `home` et `manifestSha256`. Les essais suivants doivent utiliser ces exécutables privés, `TMPDIR=/kbza-home/tmp`, les sources synthétiques et le même inventaire approuvé.
+**La conservation suit l’affichage.** La réponse arrive avec « Conservation de l’échange en cours. », puis l’évènement `relais.kbza.stored` apporte le reçu. La question suivante attend cette écriture : elle retrouve toujours l’échange précédent.
 
 ## Qualification et limites de preuve
 
-Les contrôles Python du pont s’exécutent contre les sources exactes, avec conversations synthétiques. Les **47 contrôles locaux** (39 de conformité du pont et huit de staging) couvrent persistance, extraction utilisateur, idempotence, filtre de secrets, scopes, droits retirés y compris les vues canoniques, historique sans apprentissage, consolidation source/plan périmé/citation falsifiée, correction, oubli et copies dérivées, effacement d’espace après consolidation, reprise après interruption, backup, trace, reconstruction, recherche française naturelle sans modèle, ouverture du 80e événement d’un fil de 100 et fragmentation Unicode. Un encodeur synthétique est explicitement utilisé pour les contrôles de protocole vectoriel ; il ne remplace pas un essai BGE réel.
-
 ```bash
-GLPI_KBZA_SOURCE=/chemin/source-audit python3 -m unittest discover -s tools/kbza -p 'test_*.py' -v
-GLPI_KBZA_PACK=/chemin/composant-prive dotnet run --project tests/RuntimeSessionChecks -- --kbza-only
+GLPI_KBZA_SOURCE=/chemin/sources python3 -m unittest discover -s tools/kbza -p 'test_*.py' -v
+GLPI_KBZA_PACK=/chemin/composant dotnet run --project tests/RuntimeSessionChecks -- --kbza-only
 ```
 
-Les contrôles .NET utilisent les vrais processus Python et le vrai noyau. Sous Windows ils doivent prendre la branche bootstrap de production ; la substitution `/usr/bin/python3` est réservée au banc Linux. Un environnement KBZA absent ne devient pas un test réussi.
+La première commande demande les sources privées, la seconde un composant construit. Sous Windows, voir [le mode d’emploi de la qualification](../tools/kbza/windows/README.md). Un KBZA absent ne devient jamais un essai réussi.
 
-La qualification Windows doit encore établir, sur le runtime réellement épinglé : capture/réouverture après redémarrage, scopes, correction et consolidation, oubli sans résurrection, BGE réel, annulation de l’arbre de processus, fermeture des dépendances, ainsi que le refus de lecture/écriture par un second compte Windows. Le probe de `tools/kbza/windows` décrit précisément les primitives testées et ce qu’elles ne prouvent pas.
-
-`boundedKbzaSearch` reste **false sous Cygwin**. Le noyau épinglé ne reconnaît que Linux/macOS dans sa mesure de l’espace virtuel ; une limite Windows de mémoire engagée ne démontre pas la borne de réservation virtuelle attendue. Capture, historique et rappel ordinaire ont leurs propres capacités. Un timeout ne remplace pas cette preuve et ne doit jamais être présenté comme une limite mémoire qualifiée.
+Les essais à encodeur synthétique prouvent le protocole, pas la qualité du sens. `boundedKbzaSearch` reste **false** : le noyau ne mesure sa borne de mémoire que sous Linux et macOS. La restauration d’une sauvegarde n’existe pas dans cette version (`backupRestore=false`).

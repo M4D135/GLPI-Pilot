@@ -40,10 +40,8 @@ def file(root, name):
     return target
 
 
-def runtime_files(root, runtime_manifest_sha256):
+def runtime_files(root):
     """The official Python files, each with the hash pinned in this repository."""
-    if runtime_manifest_sha256 != python_embarque.manifest_sha256():
-        raise ValueError("The runtime manifest is not the approved one")
     if (file(root, "qualification-manifest.json").read_bytes() != python_embarque.inventory()
             or file(root, "runtime.json").read_bytes() != python_embarque.launcher()):
         raise ValueError("The runtime launcher inventory does not match the approved manifest")
@@ -66,6 +64,8 @@ def qualified(report, runtime_manifest_sha256, metadata):
 
 def verify(component_root, runtime_manifest_sha256, qualification_path=None, require_windows_qualified=False):
     """Return the complete, hash-checked relative copy list; no side effects."""
+    if runtime_manifest_sha256 != python_embarque.manifest_sha256():
+        raise ValueError("The runtime is not the independently approved one")
     root = Path(component_root).absolute()
     if file(root, "upstream/upstream.json").read_bytes() != (HERE / "upstream.json").read_bytes():
         raise ValueError("KBZA source allowlist does not match the pinned inventory")
@@ -86,7 +86,7 @@ def verify(component_root, runtime_manifest_sha256, qualification_path=None, req
             or metadata.get("programs") != {name: sha(HERE / name) for name in prepare.PROGRAMS}
             or metadata.get("containsUserData") is not False or metadata.get("containsChatWeights") is not False):
         raise ValueError("The component receipt is invalid")
-    files.extend(runtime_files(root, runtime_manifest_sha256))
+    files.extend(runtime_files(root))
     # Refuse unexpected code/data instead of copying an arbitrary tree. Reports
     # may remain outside the component and are never copied as memory content.
     actual = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file() or path.is_symlink()}
