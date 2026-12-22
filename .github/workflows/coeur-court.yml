@@ -1,0 +1,67 @@
+name: Essai jetable · cœur 6.0
+on:
+  push:
+    branches: [agent/claude-60-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-60-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/AssistantChecks -c Release
+  examen-sans-moteur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          dotnet build tests/RelaisExamRun -c Release
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --questions 60 --sortie ancien/sans-moteur.json > /dev/null
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions 60 --sortie coeur/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan coeur --temoin ancien
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: sans-moteur, path: coeur, retention-days: 7, if-no-files-found: ignore }
+  application-windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - run: dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+  examen-ancien:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/TicketResolutionChecks -c Release -- --examen-seul
+  porte:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RuntimeSessionChecks -c Release
+      - run: dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --assistant-only
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --relais-actions-only
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --relais-memory-only
