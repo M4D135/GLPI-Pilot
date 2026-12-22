@@ -49,7 +49,7 @@ internal static class ForwardChecks
             var second = Share("kinds-second"); await TeamWorkspaceSyncService.SynchronizeAsync(store, Team(second, "kinds-second"));
             var moved = (await Team(second, "kinds-third").ChangesAsync(0, 50)).ToDictionary(change => change.Item.Id, change => change.Item);
             foreach (var item in new[] { future, format, state })
-                Require(moved.TryGetValue(item.Id, out var copy) && JsonElement.DeepEquals(copy.Payload ?? default, item.Payload ?? default) && copy.Format == item.Format && copy.Kind == item.Kind && copy.Status == item.Status, "Unchanged through this computer: " + item.Title);
+                Require(moved.TryGetValue(item.Id, out var copy) && TeamWorkspaceCodec.ContentHash(copy) == TeamWorkspaceCodec.ContentHash(item) && copy.Unreadable, "Unchanged through this computer: " + item.Title);
         });
         await check("Knowing fewer fields than the shared document is not a change", async () =>
         {
