@@ -77,10 +77,11 @@ export function previousQuestions(ctx) {
     onNew: () => { ctx.fresh(); modal.close(); },
     onOpen: value => {
       newTalk();
-      Object.assign(talk, { state: 'resumed', title: value.title, messages: value.messages, ...(value.restorable ? { id: value.id } : {}) });
+      Object.assign(talk, { state: 'resumed', title: value.title, messages: value.messages, ...(value.restorable ? { id: value.id } : { passing: true }) });
       modal.close(); shown.page?.paint(); shown.page?.focus('input');
     } });
   const modal = dialog(words.history, el('div', { class: 'as-history' }, list.node));
+  void list.refresh();
   const leave = () => modal.close();
   ctx.signal.addEventListener('abort', leave, { once: true });
   modal.element.addEventListener('pilot:closed', () => { list.dispose?.(); ctx.signal.removeEventListener('abort', leave); }, { once: true });

@@ -13,7 +13,9 @@ internal static class AssistantDoorChecks
                 "Mon VPN se coupe toutes les 5 minutes, que faire ?", "Comment créer une signature Outlook ?", "Supprimer un profil Windows corrompu", "Créer une boîte partagée",
                 "J'ai 3 imprimantes qui ne répondent plus à l'accueil", "Que veut dire l'erreur 0x80070005 ?", "Combien de temps faut-il laisser le copieur éteint ?", "Affiche un message d'erreur au démarrage",
                 "Donne-moi la procédure pour changer un toner", "Mes demandes d'impression restent bloquées", "Le ticket de caisse ne s'imprime plus", "Mettre à jour le BIOS d'un portable", "Outlook ne s'ouvre plus depuis hier",
-                "L'erreur #1045 revient à chaque connexion", "Le scanner de l'accueil est lent", "Ça ne marche toujours pas"
+                "L'erreur #1045 revient à chaque connexion", "Le scanner de l'accueil est lent", "Ça ne marche toujours pas",
+                // Written by the page itself: mots.js, exhaustedAsked and anotherAsked, then its two buttons.
+                "Aucune de ces pistes n’a marché", "Une autre piste", "Oui", "Non"
             }) Require(PilotApplication.AssistantAnswers(question), "À traiter avec les cas résolus : " + question);
             foreach (var question in new[]
             {

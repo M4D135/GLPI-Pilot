@@ -11,10 +11,10 @@ const USUAL = 'glpi-pilot:assistant:durees';
 export const shown = { page: null };
 const fresh = () => ({
   state: 'empty', id: crypto.randomUUID(), title: '', told: [], thread: null, asked: null, pending: null, view: null, message: '', memory: null, notice: '',
-  error: '', facts: [], thought: '', stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', written: null, requested: false
+  error: '', facts: [], thought: '', stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', passing: false, dropped: false, written: null, requested: false
 });
 // The words typed and the mode belong to the person, not to the question.
-export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, typed: '' };
+export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, installation: '', typed: '' };
 
 /** A new question starts without a ticket: a follow-up must never reach the ticket of the former one. */
 export function newTalk({ mode = talk.mode, ticket = null } = {}) {
@@ -47,54 +47,91 @@ function withKeys(view, points = []) {
   return { ...view, gestures: (view.gestures || []).map(gesture => ({ ...gesture,
     also: points.filter(point => gesture.sources.some(source => source.key === point.sourceKey)).flatMap(point => point.also || []) })) };
 }
-/** What was tried leaves what was offered: the host then looks elsewhere instead of telling it again. */
-function carried() {
-  if (!talk.thread) return null;
-  const problem = talk.thread.problem || { told: talk.title, asked: '', offered: [], tried: [] };
-  return { ...talk.thread, problem: { ...problem, offered: (problem.offered || []).filter(key => !talk.tried.has(key)), tried: [...new Set([...(problem.tried || []), ...talk.tried])].slice(-24) } };
+const cut = (text, most) => String(text || '').slice(0, most);
+/** The exchange that the next question continues, in the lengths that the host accepts. What was tried leaves what was offered, and what was asked
+ * without an answer, stopped or broken, is told: the host never answered it, and so knows nothing of it. */
+function carried({ again = false } = {}) {
+  const open = !again && ['working', 'stopped', 'failed'].includes(talk.state) ? talk.asked : null, silent = open?.said || '', known = open?.thread || talk.thread;
+  if (!known && !silent && !talk.tried.size) return null;
+  const subject = talk.title, thread = known || { subject: cut(subject, 140), question: cut(subject, 200), answer: '', cited: [], said: [], root: cut(subject, 200), shown: [] };
+  const problem = thread.problem || { told: known ? cut(subject, 900) : '', asked: '', offered: [], tried: [], ticket: ticketHere() };
+  const added = cut(silent, 450), told = added ? [cut(problem.told, 899 - added.length), added].filter(Boolean).join('\n') : problem.told;
+  return { ...thread, problem: { ...problem, told, offered: (problem.offered || []).filter(key => !talk.tried.has(key)), tried: [...new Set([...(problem.tried || []), ...talk.tried])].slice(-24) } };
+}
+const host = url => { try { return new URL(url).host; } catch { return ''; } };
+/** The number of the ticket in hand. Empty when it belongs to another GLPI than the open one, where the same number is another ticket. */
+export function ticketHere(installation = talk.installation) {
+  const { id = '', url = '' } = talk.ticket || {};
+  return host(url) && host(installation) && host(url) !== host(installation) ? '' : id;
+}
+/** What the host adds to an answer, without what the page draws in its own words. */
+function added(result) {
+  const said = String(result.notice || ''), warning = result.view?.warning || '';
+  return [(warning ? said.replace(warning, '') : said).replace(talk.mode === 'tech' && result.view?.work?.unreachable ? /GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste\./ : '', '').trim(),
+    result.historyNotice ? words.notices.forgotten : ''].filter(Boolean).join('\n');
 }
 
+/** The request that was sent belongs to the former problem. One that was only written stays, with what is told since. */
+function another() { Object.assign(talk, { written: null, requested: false }); shown.page?.renewed(); }
+
 /** Sends one message. <code>told</code> is what the page adds under the title; without a title, the message is the title. */
-export async function ask(env, message, { told = '', lead = '' } = {}) {
+export async function ask(env, message, { told = '', lead = '', again = false } = {}) {
   let text = String(message || '').trim();
   if (!text) return;
+  talk.installation = env.installation;
   const interrupted = talk.pending;
+  let thread;
   if (interrupted) {
-    // A precision given while the assistant works joins the question in progress, which starts again with it.
     interrupted.replaced = true; interrupted.controller.abort();
-    text = interrupted.message + '\n' + text;
+    // A precision given while the assistant works joins the question in progress, which starts again with it.
+    const both = interrupted.message + '\n' + text;
+    if (both.length <= LONGEST) { text = both; thread = interrupted.thread; }
   }
-  const thread = interrupted ? interrupted.thread : carried(), root = talk.thread?.root || '';
+  if (thread === undefined) thread = carried({ again });
+  const root = talk.thread?.root || '';
   // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
-  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  // A request that GLPI already has, and that nobody searched for, is over: what follows is another one.
+  if (talk.requested && !talk.thread) { talk.passing = true; another(); }
+  // A greeting, or a conversation that is only read again, is not the title of what follows.
+  if (talk.passing) Object.assign(talk, { title: '', told: [], passing: false });
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
   const { api } = env, scope = sessionScope(env.state.session);
-  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, lead });
+  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   const watch = watching(api, pending, scope, current);
   shown.page?.paint(); shown.page?.announce(words.announce.search); showActivity('working');
   const requester = talk.mode === 'user', preview = requester && !env.user;
   const recall = !preview && readPreference('memory') === 'on', history = !preview && readPreference('history') === 'on';
+  // A conversation that goes on already says which ticket it speaks of. One that the host could not read then is not named again: it would start another.
+  const number = !requester && (!thread?.problem || thread.problem.ticket === ticketHere()) ? ticketHere() : '';
   try {
     const result = await api.call('assistant.ask', {
       question: text, requestId: pending.requestId, conversationId: talk.id, historyConversationId: talk.id, thread, memory: recall, rerank: true, history, learn: history && readPreference('learning') === 'on',
       sheets: readPreference('sheets') === 'on', documents: !requester && readPreference('documents') === 'on', ...readGenerationPreference(), ...(env.user ? {} : { reasoning: readPreference('reasoning') }),
-      ...(preview ? { mode: 'requester' } : {}), ...(talk.ticket && !requester ? { ticket: talk.ticket.id } : {})
+      ...(preview ? { mode: 'requester' } : {}), ...(number ? { ticket: number } : {})
     }, { signal: controller.signal });
     if (!current()) return;
     talk.took = performance.now() - pending.started;
     if (result?.route === 'glpi') { Object.assign(talk, before, { handed: text }); return; }
-    if (root && result.thread?.root && result.thread.root !== root) Object.assign(talk, { title: text, told: [], notes: [], results: new Map(), tried: new Set(), sheets: new Map() });
+    // « Merci » is answered in a word: the answer stays, and the word enters neither the title nor what is written in GLPI.
+    if (result.mode === 'chat' && before.view) { Object.assign(talk, before, { notice: result.message || '', decided: true }); return; }
+    if (root && result.thread?.root && result.thread.root !== root) {
+      // Another problem: neither the results nor the ticket of the former one are its own.
+      Object.assign(talk, { title: text, told: [], notes: [], results: new Map(), tried: new Set(), sheets: new Map(), ticket: null });
+      if (talk.requested) another();
+    }
+    if (result.view?.about) talk.ticket = { id: result.view.about.ticket, title: result.view.about.title, url: result.view.about.url };
     if (result.thread) talk.thread = result.thread;
     if (result.view) measured(talk.took);
     Object.assign(talk, { state: result.view ? 'answer' : 'said', view: withKeys(result.view, result.points), message: result.message || '', memory: result.mode === 'memory' ? result : null,
-      notice: result.historyNotice || '', components: result.components || talk.components });
+      notice: added(result), passing: result.mode === 'chat', components: result.components || talk.components });
   } catch (error) {
     if (talk.pending !== pending || pending.replaced) return;
     // The host may drop a question by itself, on a lock or a new model: it is stopped, not broken.
     const stopped = controller.signal.aborted || error?.name === 'AbortError' || error?.code === 'CANCELLED';
-    Object.assign(talk, { state: stopped ? 'stopped' : 'failed', error: stopped ? '' : error?.message || '', took: performance.now() - pending.started });
+    Object.assign(talk, { state: stopped ? 'stopped' : 'failed', dropped: stopped && !pending.stopped, error: stopped ? '' : error?.message || '', took: performance.now() - pending.started });
   } finally {
     watch();
     if (talk.pending === pending) {
@@ -136,13 +173,13 @@ export function retire() {
   clearAssistantContext();
   if (had) { talk.notice = words.notices.changed; shown.page?.paint(); }
 }
-export function stop() { talk.pending?.controller.abort(); }
+export function stop() { if (talk.pending) { talk.pending.stopped = true; talk.pending.controller.abort(); } }
 /** The same question again: after a stop, a failure, or while GLPI did not answer. */
 export function again(env) {
   if (!talk.asked) return;
-  const { message, thread } = talk.asked;
-  if (thread) talk.thread = thread;
-  return ask(env, message);
+  const { message, thread, lead } = talk.asked;
+  talk.thread = thread;
+  return ask(env, message, { lead, again: true });
 }
 
 export const gestures = () => talk.view?.gestures || [];
@@ -168,7 +205,7 @@ export function undo(key) {
   const [note] = talk.notes.splice(index, 1);
   talk.results.delete(key); talk.chosen = '';
   for (const old of note.keys) if (!talk.notes.some(other => other.verdict === 'failed' && other.keys.includes(old))) talk.tried.delete(old);
-  if (talk.thread?.problem) talk.thread.problem.tried = (talk.thread.problem.tried || []).filter(old => !note.keys.includes(old));
+  for (const thread of [talk.thread, talk.asked?.thread]) if (thread?.problem) thread.problem.tried = (thread.problem.tried || []).filter(old => !note.keys.includes(old));
   return note;
 }
 export const exhausted = () => gestures().length > 0 && gestures().every(gesture => talk.results.get(gesture.key) === 'failed');
