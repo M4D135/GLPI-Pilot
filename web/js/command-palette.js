@@ -1,5 +1,6 @@
 import {el, button, icon, input, select, field, dialog, formatDate} from './ui.js';
 import {openLibraryTicket} from './library-ticket.js';
+import {ticketNumber} from './ticket-number.js';
 
 const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').trim();
 const score = (command, query) => {
@@ -48,7 +49,8 @@ export function createCommandPalette({api, getCommands, navigate, getPageSignal,
     const rank = (commands, query, limit) => commands.map((command, index) => ({command, index, rank: score(command, query)}))
       .filter(item => item.rank > 0).sort((a, b) => b.rank - a.rank || a.index - b.index)
       .slice(0, query ? limit : undefined).map(item => item.command);
-    const cacheQuery = () => search.value.trim();
+    // « 48 391 » and « #48391 » are the number the local index knows as 48391.
+    const cacheQuery = () => ticketNumber(search.value) || search.value.trim();
     const canSearch = text => text.length >= 2 || /^[0-9]$/.test(text);
     function syncSelection(scroll = true) {
       const options = [...results.querySelectorAll('[role=option]')];
@@ -62,8 +64,10 @@ export function createCommandPalette({api, getCommands, navigate, getPageSignal,
     function paint(reset = false) {
       if (active !== current) return;
       const previous = reset ? '' : items[selected]?.id, query = fold(search.value);
-      const commands = getCommands();
+      const commands = getCommands(), number = ticketLookup ? ticketNumber(search.value) : '';
       const groups = [
+        {label: 'Ticket', values: number ? [{id: `open:${number}`, icon: 'ticket', label: `Ouvrir le ticket ${number}`,
+          hint: 'Dans la liste actuelle', run: () => navigate('records', {ticketId: number})}] : []},
         {label: 'Écrans', values: rank(commands.pages || [], query, 8)},
         {label: 'Actions', values: rank(commands.actions || [], query, 6)},
         {label: 'Tickets conservés', values: rows.map(row => ({

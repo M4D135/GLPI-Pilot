@@ -351,7 +351,7 @@ async function navigate(id,nextParams={},options={}){
  try{await flushCurrentPage();}catch(error){if(error.name!=='AbortError')notify('La sauvegarde n’a pas abouti : '+error.message,'danger');return;}if(request!==navRequest)return;controller?.abort();dirtyEditor=false;reportEditor();cleanup=null;controller=new AbortController();const signal=controller.signal;const local=++revision;current=id;params=nextParams;const page=registry.get(id);closeNavigation(true);buildNavigation();pageTitle.textContent=navigationLabel(page);updatePageContext();document.title=`${page.title} · GLPI-AIPilot`;content.setAttribute('aria-busy','true');
  const pageRoot=el('div',{class:`page-content${options.preserveScroll?'':' page-enter'}`,dataset:{page:id,workspace:id}});content.replaceChildren(pageRoot);if(!options.preserveScroll)document.querySelector('.workspace').scrollTop=0;document.scrollingElement.scrollTop=0;
  try{
-  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
+  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,collect:()=>collectLive(),refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
   const done=await pending;if(rendering===pending)rendering=null;if(signal.aborted){if(typeof done==='function')await done();return;}cleanup=done;
  }
  catch(error){if(!signal.aborted&&error.name!=='AbortError')showError(pageRoot,error);}
@@ -429,7 +429,7 @@ async function start(){
   el('option',{value:'csv',text:'CSV / Excel'}),
   el('option',{value:'simulation',text:'Démonstration'}));
  sourceSelector.addEventListener('change',async()=>{const requested=sourceSelector.value;await selectDataSource(requested);sessionChanged();});
- refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
+ refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
  const assistantTrigger=el('button',{
    type:'button',class:'button assistant-trigger','aria-label':'Assistant','aria-describedby':'assistant-activity',
    'data-hint':'Ouvrir l’assistant',onClick:()=>navigate('relais')

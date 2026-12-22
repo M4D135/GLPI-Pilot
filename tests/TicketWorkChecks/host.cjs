@@ -66,6 +66,7 @@ module.exports = async function install(page, options = {}) {
    'records.list': args => {
     current(args); const found = query(args), offset = args.offset || 0, limit = args.limit || 100;
     return { rows: structuredClone(found.slice(offset, offset + limit)), headers, total: found.length, sourceTotal: rows.length, revision, offset, limit, columnTypes: ['number', 'text', 'text', 'text', 'date', 'text', 'text'],
+     numberRows: args.numbers ? Object.fromEntries(args.numbers.map(number => [number, host.rowOf(number)]).filter(([, index]) => index >= 0)) : null,
      focusPosition: args.locateRow != null ? found.findIndex(row => row.index === args.locateRow) : null, columns: headers.map((_, sourceIndex) => ({ sourceIndex, displayIndex: sourceIndex, visible: true, width: 160 })), session: session() };
    },
    'records.export': () => host.exportReply || { path: 'essai.xlsx', rows: 2, truncatedCells: 0 },

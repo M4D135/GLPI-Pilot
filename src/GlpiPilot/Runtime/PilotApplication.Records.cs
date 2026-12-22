@@ -149,7 +149,7 @@ public sealed partial class PilotApplication
         var locations = Flag(args, "includeLocations") ? TerrainLocations(ct).Matches.ToDictionary(match => match.RowIndex) : null;
         var pageRows = query.SourceIndices.Skip(offset).Take(limit).ToArray();
         var caches = await WorkRecordCacheStatusAsync(pageRows, ct).ConfigureAwait(false);
-        return new { locationsAvailable = locations is not null, correctionAllowed = TerrainCorrectionReadOnlyReason.Length == 0, focusPosition, revision = Revision, headers = data.Headers, rows = pageRows.Select(i => new { index = i, key = keys(i), cache = caches[i], location = locations?.GetValueOrDefault(i) is { } match
+        return new { columnTypes = RecordColumnTypes(data, settings.DateCulture), numberRows = RecordNumberRows(args, data), locationsAvailable = locations is not null, correctionAllowed = TerrainCorrectionReadOnlyReason.Length == 0, focusPosition, revision = Revision, headers = data.Headers, rows = pageRows.Select(i => new { index = i, key = keys(i), cache = caches[i], location = locations?.GetValueOrDefault(i) is { } match
             ? new { label = match.SiteName.Length > 0 ? match.SiteName : !string.IsNullOrWhiteSpace(match.CityName) ? match.CityName : match.State == CityMatchState.Ambiguous ? "Localisation ambiguë" : "Lieu non reconnu", isOverride = match.IsOverride } : null, cells = data.Rows[i].Select(cell => cell.Length > 2000 ? cell[..2000] + "…" : cell).ToArray() }), total = query.MatchCount, sourceTotal = data.Rows.Count, offset, limit, complete = data.Complete, columns = PreviewViewPreferences.Load(DataPath("preview-view.json"), data.Headers), session = SessionState() };
     }
     private async Task<object?> ExportRecordsAsync(JsonElement args, CancellationToken ct)

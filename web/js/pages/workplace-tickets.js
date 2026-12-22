@@ -384,10 +384,17 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
     try { await record.ready; } catch (error) { content.replaceChildren(empty('Cet outil n’a pas pu être chargé', error.message)); throw error; }
   }
   if (ctx.params?.rowIndex != null) await open({ ...ctx.params, rowIndex: Number(ctx.params.rowIndex), revision: Number(ctx.params.revision) });
-  else if (ctx.params?.ticketKey) await open({ ...ctx.params });
+  else if (ctx.params?.ticketKey || ctx.params?.ticketId) await open({ ...ctx.params });
   const cleanup = async () => { readSuspended = true; cancelLocalLookup(); liveRead.dispose(); window.removeEventListener('pilot:editor', pauseForEditor); await closeTool(); await personal?.dispose(); personal = null; mapController?.dispose?.(); mapController = null; disposed = true; version++; };
   cleanup.openTicket = open;
   cleanup.ticketKey = () => current?.personal.key;
+  cleanup.followSource = async rowIndex => {
+    if (!current) return;
+    const key = current.personal.key, row = await readSource({ rowIndex });
+    if (disposed || current?.personal.key !== key) return;
+    source = row; opened = { ...opened, rowIndex: rowIndex ?? undefined, revision: ctx.state.session?.revision };
+    reader.querySelector('.tickets-source-facts')?.replaceWith(sourceFacts(current));
+  };
   cleanup.pauseLiveRead = () => { readSuspended = true; cancelLocalLookup(); liveRead.cancel(); showReadStatus('paused'); };
   cleanup.resumeLiveRead = () => { readSuspended = false; resumeLiveRead(); };
   return cleanup;

@@ -46,6 +46,29 @@ public sealed partial class PilotApplication
             : DashboardService.ResolveColumns(data.Headers, settings.Dashboard).FirstOrDefault(c => c.Role == "id")?.Index ?? -1;
     }
 
+    private (ExtractionResult Data, string Culture, string[] Types)? _recordColumnTypes;
+
+    private string[] RecordColumnTypes(ExtractionResult data, string culture)
+    {
+        if (_recordColumnTypes is { } known && ReferenceEquals(known.Data, data) && known.Culture == culture) return known.Types;
+        var info = System.Globalization.CultureInfo.GetCultureInfo(culture);
+        var types = Enumerable.Range(0, data.Headers.Count).Select(column => PreviewSortKeys.DetectType(data, column, info)).ToArray();
+        _recordColumnTypes = (data, culture, types);
+        return types;
+    }
+
+    /// <summary>Where the asked numbers are now, so that a selection follows its tickets after a collection.</summary>
+    private Dictionary<string, int>? RecordNumberRows(JsonElement args, ExtractionResult data)
+    {
+        if (!args.TryGetProperty("numbers", out var asked)) return null;
+        var wanted = Read<string[]>(asked).ToHashSet(StringComparer.Ordinal); var column = WorkNumberColumn(data);
+        var found = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (wanted.Count == 0 || column < 0) return found;
+        for (var index = 0; index < data.Rows.Count; index++)
+            if (column < data.Rows[index].Length && TicketNumber.TryParse(data.Rows[index][column], out var number) && wanted.Contains(number)) found.TryAdd(number, index);
+        return found;
+    }
+
     private int? WorkRowOf(string number, int column, int hint)
     {
         var rows = RequireResult().Rows;

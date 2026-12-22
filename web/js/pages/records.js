@@ -16,18 +16,22 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  let revision=state.session.revision;
  if(ctx.params.revision!=null&&ctx.params.revision!==revision)throw new Error('Le relevé a changé. Rouvrez cette sélection depuis son écran d’origine.');
  const returned=(ctx.params.returnToSearch||!ctx.params.indices&&!ctx.params.rows&&ctx.params.mine==null&&!ctx.params.identityView)?ticketSearchContext(state):null;
- let indices=ctx.params.indices||ctx.params.rows||returned?.query.indices;const stateKey=JSON.stringify([workspaceContextKey(state),revision,indices||null]);
+ let indices=ctx.params.indices||ctx.params.rows||returned?.query.indices;const session=state.session;
+ // A search outlives the collection it was typed on. Only an explicit list of rows belongs to one collection.
+ const stateKey=JSON.stringify([workspaceContextKey(state),session.sourceKind,!!session.cachedSource,session.fileSource?session.title:'',state.settings?.activeSourceId||'',indices?[revision,indices]:null]);
  const shared=indices?{focusKeys:[],technicianKeys:[]}:currentScope(state);
  const resumed=ctx.params.identityView||{};
- const view=savedStates.get(stateKey)||{search:'',transform:{filters:[],sorts:[]},offset:0,limit:100,basketOnly:false,mode:'compact',...shared,...returned?.query,...resumed,selected:new Set(returned?.selectedRows||[]),mine:ctx.params.mine===true};
+ const view=savedStates.get(stateKey)||{search:'',transform:{filters:[],sorts:[]},offset:0,limit:100,basketOnly:false,mode:'compact',...shared,...returned?.query,...resumed,selected:new Set(returned?.selectedRows||[]),numbers:new Map(),mine:ctx.params.mine===true};
  if(returned){const changed=Object.entries(returned.query).some(([key,value])=>key!=='revision'&&key!=='indices'&&JSON.stringify(view[key])!==JSON.stringify(value));Object.assign(view,returned.query,{selected:new Set(returned.selectedRows||[]),locationScope:returned.locationScope});if(changed){view.offset=0;view.scrollTop=0;view.scrollLeft=0;}}
  savedStates.set(stateKey,view);if(savedStates.size>8)savedStates.delete(savedStates.keys().next().value);
- const scopeArgs=()=>({...view,selected:undefined,locationScope:undefined,indices,revision,includeLocations:true});
+ const scopeArgs=()=>({...view,selected:undefined,numbers:undefined,headers:undefined,locationScope:undefined,indices,revision,includeLocations:true});
  const toolNav=ticketToolNavigation({...ctx,beforeTicketToolNavigate:flushQuery});
  let latestRead=Promise.resolve();const columnDrafts=new Map();
  let committedArgs=null;
+ // What decides which tickets are listed. Order, page and scrolling do not, so they keep the selection.
+ const scopeOf=args=>JSON.stringify(Object.entries({...args,offset:0,limit:0,mode:0,scrollTop:0,scrollLeft:0,transform:args.transform?.filters}).filter(([,value])=>value!==undefined).sort(([a],[b])=>a<b?-1:1));
  const publish=()=>{if(!data||!committedArgs)return;const labels=[...(view.statusScope&&view.statusScope!=='all'?[statusScopes.find(s=>s.value===view.statusScope)?.label]:[]),...(view.mine?['Tickets attribués']:[]),...(view.focusKeys?.length?[`${view.focusKeys.length} équipe(s)`]:[]),...(view.technicianKeys?.length?[`${view.technicianKeys.length} technicien(s)`]:[]),...(view.basketOnly?['Panier']:[]),...(view.transform.filters||[]).map(f=>`${data.headers[f.column]} ${operators.find(o=>o.value===f.operator)?.label||f.operator} ${f.value||''}`)];publishTicketSearch(state,committedArgs,data.total,[...view.selected],[...labels,...(view.locationScope?.places||[]).map(place=>`Lieu : ${place.label}`)],view.locationScope);toolNav.refresh();};
- let data,serial=0,lastCell=null,suspended=false,pendingPaint=false,activeRow=returned?.locationScope?.focusedRow??null,searchDelay,columnDelay,readController=null,scopeInfo=null;
+ let data,serial=0,lastCell=null,suspended=false,pendingPaint=false,activeRow=returned?.locationScope?.focusedRow??null,activeNumber='',searchDelay,columnDelay,readController=null,scopeInfo=null;
  const workScope=el('div',{class:'tickets-work-scope toolbar'});
  const grid=el('div',{class:'tickets-record-grid'}),filters=el('div',{class:'tickets-query-pills'}),summary=el('div'),pages=el('div'),schemaNotice=el('div');
  const search=input(view.search,{placeholder:'ID, titre, personne, catégorie…','aria-label':'Recherche du relevé',maxLength:4000});
@@ -35,6 +39,11 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  const statusScope=select(statusScopes,view.statusScope||'all');
  statusScope.setAttribute('aria-label','Périmètre des tickets');
  statusScope.addEventListener('change',()=>{view.statusScope=statusScope.value;view.offset=0;void load().catch(error=>notify(error.message,'error'));});
+ // Typing a number is asking for that ticket, whether or not the current filters show it.
+ const numberHost=el('div',{class:'tickets-open-number',role:'status'});
+ const openNumber=()=>{const ticketId=ticketNumber(search.value);if(ticketId)return onOpenTicket?onOpenTicket({ticketId}):navigate('tickets',{ticketId});};
+ const paintNumber=()=>{const number=state.session.fileSource?'':ticketNumber(search.value);numberHost.replaceChildren(...(number?[button(`Ouvrir le ticket ${number}`,openNumber,{icon:'ticket',primary:true}),el('span',{class:'help',text:'ou touche Entrée'})]:[]));};
+ search.addEventListener('keydown',event=>{if(event.key!=='Enter'||event.isComposing||state.session.fileSource||!ticketNumber(search.value))return;event.preventDefault();Promise.resolve(openNumber()).catch(error=>{if(error?.name!=='AbortError')notify(error.message,'danger');});});
  const statusFilter=input('',{placeholder:'Tous les statuts','aria-label':'Filtrer Statut',maxLength:2000});
  const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr').replace(/[^a-z0-9]+/g,' ').trim();
  const column=(role,names)=>{const configured=state.settings.dashboard?.columnMappings?.[role];let found=configured?data.headers.indexOf(configured):-1;return found>=0?found:data.headers.findIndex(name=>names.some(alias=>normalize(alias)===normalize(name)));};
@@ -42,10 +51,10 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  const cell=(row,index)=>index<0?'':row.cells[index]||'';
  const persistGrid=()=>{const scroller=grid.querySelector('.table-scroll');if(scroller&&scroller.getClientRects().length){view.scrollTop=scroller.scrollTop;view.scrollLeft=scroller.scrollLeft;}};
  const openTicket=(row,focusKey)=>{if(state.session.fileSource)return inspectRow(row);persistGrid();const args={rowIndex:row.index,revision,ticketId:ticketNumber(cell(row,fields().id))};return onOpenTicket?onOpenTicket(args,{rows:data.rows.map(value=>value.index),offset:data.offset,total:data.total,revision},focusKey):navigate('tickets',args);};
- const highlight=index=>{activeRow=index;for(const row of grid.querySelectorAll('tbody tr')){const current=row.dataset.focusKey===`row-${index}`;row.classList.toggle('tickets-current-row',current);if(current)row.setAttribute('aria-current','true');else row.removeAttribute('aria-current');}};
+ const highlight=(index,number='')=>{activeRow=index;activeNumber=index==null?'':ticketNumber(number)||view.numbers.get(index)||'';for(const row of grid.querySelectorAll('tbody tr')){const current=row.dataset.focusKey===`row-${index}`;row.classList.toggle('tickets-current-row',current);if(current)row.setAttribute('aria-current','true');else row.removeAttribute('aria-current');}};
  const positionFrozen=()=>{const element=grid.querySelector('.table-scroll');if(!element||!data)return;const count=view.mode==='columns'?Math.min(state.settings.interface.frozenColumns||0,data.columns.filter(c=>c.visible).length):0;let left=0;for(let i=0;i<=count;i++){for(const row of element.querySelectorAll('tr')){const cell=row.children[i];if(cell){cell.classList.add('sticky');cell.style.left=`${left}px`;}}left+=element.querySelector('thead tr')?.children[i]?.getBoundingClientRect().width||0;}};
  const resize=new ResizeObserver(positionFrozen);resize.observe(grid);
- async function sortColumn(column,event={}){const previous=view.transform.sorts.find(s=>s.column===column),type=previous?.type||(/^(id|identifiant|n[°o])$/i.test(data.headers[column])?'number':'text'),next={column,descending:previous?!previous.descending:false,type};if(event.shiftKey){if(!previous&&view.transform.sorts.length>=4)throw new Error('Quatre critères de tri au maximum.');view.transform.sorts=view.transform.sorts.filter(s=>s.column!==column);view.transform.sorts.push(next);}else view.transform.sorts=[next];view.offset=0;await load();}
+ async function sortColumn(column,event={}){const previous=view.transform.sorts.find(s=>s.column===column),type=previous?.type||data.columnTypes?.[column]||(/^(id|identifiant|n[°o])$/i.test(data.headers[column])?'number':'text'),next={column,descending:previous?!previous.descending:false,type};if(event.shiftKey){if(!previous&&view.transform.sorts.length>=4)throw new Error('Quatre critères de tri au maximum.');view.transform.sorts=view.transform.sorts.filter(s=>s.column!==column);view.transform.sorts.push(next);}else view.transform.sorts=[next];view.offset=0;await load();}
  const sortLabel=column=>{const sort=view.transform.sorts.find(s=>s.column===column);return data.headers[column]+(sort?` ${sort.descending?'↓':'↑'} ${view.transform.sorts.indexOf(sort)+1}`:'');};
  function applyColumnDrafts(){const changed=columnDrafts.size>0;for(const [index,value] of columnDrafts){if(index<0)continue;view.transform.filters=view.transform.filters.filter(f=>!(f.column===index&&f.operator==='contains'));if(value)view.transform.filters.push({column:index,operator:'contains',value});}columnDrafts.clear();if(changed)view.offset=0;return changed;}
  function queueColumnFilter(index,value){columnDrafts.set(index,value);clearTimeout(columnDelay);columnDelay=setTimeout(()=>{if(applyColumnDrafts())load().catch(error=>{if(error.name!=='AbortError')notify(error.message,'danger');});},250);}
@@ -56,7 +65,21 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
   changed=applyColumnDrafts()||changed;
   if(changed){view.offset=0;await load();}else await latestRead;
  }
- async function read(){readController?.abort();readController=new AbortController();const args=structuredClone(scopeArgs()),generation=++serial,next=await api.call('records.list',args,{signal:AbortSignal.any([signal,readController.signal])});if(signal.aborted||generation!==serial)return;if(args.offset>0&&args.offset>=next.total){view.offset=next.total?Math.floor((next.total-1)/view.limit)*view.limit:0;return read();}if(committedArgs&&JSON.stringify({...committedArgs,offset:0,limit:0,mode:undefined,scrollTop:0,scrollLeft:0})!==JSON.stringify({...args,offset:0,limit:0,mode:undefined,scrollTop:0,scrollLeft:0}))view.selected.clear();committedArgs=args;data=next;publish();onRows?.({rows:data.rows.map(value=>value.index),offset:data.offset,total:data.total,revision});const status=fields().status;statusFilter.disabled=status<0;statusFilter.value=view.transform.filters.find(f=>f.column===status&&f.operator==='contains')?.value||'';if(suspended){pendingPaint=true;return;}paint();}
+ // Rows move at every collection; numbers and column names do not. Carry the search, the sort and the
+ // selection over to the new rows, and say when a choice could not follow.
+ async function followCollection(){
+  const next=state.session.revision,chosen=[...view.selected].map(index=>view.numbers.get(index)).filter(Boolean),active=activeNumber;
+  const probe=await api.call('records.list',{limit:1,revision:next,numbers:[...new Set([...chosen,...(active?[active]:[])])]},{signal});
+  const headers=view.headers||probe.headers,follow=rule=>({...rule,column:probe.headers.indexOf(headers[rule.column])});
+  view.transform={filters:view.transform.filters.map(follow).filter(rule=>rule.column>=0),sorts:view.transform.sorts.map(follow).filter(rule=>rule.column>=0)};
+  const found=probe.numberRows||{},lost=[...view.selected].length-chosen.filter(number=>found[number]!=null).length;
+  view.selected=new Set(chosen.map(number=>found[number]).filter(index=>index!=null));view.numbers=new Map(chosen.filter(number=>found[number]!=null).map(number=>[found[number],number]));
+  activeRow=active?found[active]??null:null;lastCell=null;columnDrafts.clear();
+  if(indices){indices=null;view.locationScope=null;notify('La liste a été actualisée. Elle montre de nouveau tous les tickets.','info');}
+  else if(lost)notify(`${formatNumber(lost)} ticket(s) sélectionné(s) ne sont plus dans la liste.`,'warning');
+  revision=view.revision=next;committedArgs=null;
+ }
+ async function read(){if(state.session.revision!==(view.revision??revision)||state.session.revision!==revision)await followCollection();readController?.abort();readController=new AbortController();const args=structuredClone(scopeArgs()),generation=++serial,next=await api.call('records.list',args,{signal:AbortSignal.any([signal,readController.signal])});if(signal.aborted||generation!==serial)return;if(args.offset>0&&args.offset>=next.total){view.offset=next.total?Math.floor((next.total-1)/view.limit)*view.limit:0;return read();}if(committedArgs&&scopeOf(committedArgs)!==scopeOf(args))view.selected.clear();committedArgs=args;data=next;view.headers=next.headers;view.revision=revision;for(const row of data.rows)view.numbers.set(row.index,ticketNumber(cell(row,fields().id)));publish();onRows?.({rows:data.rows.map(value=>value.index),offset:data.offset,total:data.total,revision});const status=fields().status;statusFilter.disabled=status<0;statusFilter.value=view.transform.filters.find(f=>f.column===status&&f.operator==='contains')?.value||'';if(suspended){pendingPaint=true;return;}paint();}
  async function changeScope(change){Object.assign(view,change);view.offset=0;view.selected.clear();rememberScope(state,view);paintScope();await load();}
  function paintScope(){
   if(!scopeInfo)return;
@@ -72,7 +95,7 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  async function correctLocations(rows){
   try{await flushQuery();await locationTools.open({revision,rows,onApplied:async result=>{
    // This acknowledged local correction keeps source row identities; arbitrary source changes do not.
-   revision=result.revision;state.session.revision=revision;
+   revision=view.revision=result.revision;state.session.revision=revision;
    if(view.locationScope){
     const model=await api.call('maps.workspace.get',{ticketSearch:{...scopeArgs(),indices:view.locationScope.baseIndices,revision}},{signal});
     const location=await api.call('maps.workspace.search',{token:model.token,placeKeys:view.locationScope.places.map(place=>place.key)},{signal});
@@ -111,10 +134,10 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
   action('Exporter la vue',()=>exportDialog(ctx,scopeArgs(),true),{icon:'download'}),action('Exporter toutes les données',()=>exportDialog(ctx,{revision},false)),action('Exporter la sélection',()=>{if(!view.selected.size)throw new Error('Sélectionnez au moins une ligne.');return exportDialog(ctx,{...scopeArgs(),indices:[...view.selected]},true);}),
   action('Ajouter au panier',async()=>{if(!view.selected.size)throw new Error('Sélectionnez des objets GLPI identifiables.');const result=await api.call('records.basket',{revision,rows:[...view.selected]});notify(`${result.count} objet(s) mémorisé(s) dans le panier.`);}),action(view.basketOnly?'Quitter le panier':'Voir le panier',async()=>{view.basketOnly=!view.basketOnly;view.offset=0;await load();}),
   action('Vider le panier',async()=>{if(await confirm('Vider le panier ?','Les objets mémorisés seront retirés du panier.')){await api.call('records.basket',{clear:true});await load();}}),action('Correspondance des colonnes',()=>navigate('mapping')),action('Qualité du relevé',()=>navigate('quality'))));}
- search.addEventListener('input',()=>{clearTimeout(searchDelay);searchDelay=setTimeout(()=>{view.search=search.value;view.offset=0;load().catch(error=>{if(error.name!=='AbortError')notify(error.message,'danger');});},250);});
+ paintNumber();search.addEventListener('input',()=>{paintNumber();clearTimeout(searchDelay);searchDelay=setTimeout(()=>{view.search=search.value;view.offset=0;load().catch(error=>{if(error.name!=='AbortError')notify(error.message,'danger');});},250);});
  statusFilter.addEventListener('input',()=>queueColumnFilter(fields().status,statusFilter.value));
  const count=select([50,100,250,500].map(n=>({value:n,label:`${n} lignes par page`})),view.limit);count.addEventListener('change',async()=>{view.limit=Number(count.value);view.offset=0;await load();});
- root.append(toolNav,el('section',{class:'tickets-source-list'},workScope,el('div',{class:'tickets-search-rail'},search,statusScope,statusFilter,(!state.session.fileSource && !isSimulation(state.session)) ? button('Chercher dans les fiches',()=>navigate('data',{panel:'library',text:search.value}),{icon:'search',title:'Recherche dans les descriptions, les suivis et les solutions conservés'}) : null,button('Filtres et tri',()=>editFilters(ctx,data,view,load),{icon:'search'}),button('Outils du tableau',toolsMenu,{icon:'settings'})),summary,filters,schemaNotice,grid,el('div',{class:'tickets-list-footer'},count,pages)));
+ root.append(toolNav,el('section',{class:'tickets-source-list'},workScope,el('div',{class:'tickets-search-rail'},search,statusScope,statusFilter,(!state.session.fileSource && !isSimulation(state.session)) ? button('Chercher dans les fiches',()=>navigate('data',{panel:'library',text:search.value}),{icon:'search',title:'Recherche dans les descriptions, les suivis et les solutions conservés'}) : null,button('Filtres et tri',()=>editFilters(ctx,data,view,load),{icon:'search'}),button('Outils du tableau',toolsMenu,{icon:'settings'})),numberHost,summary,filters,schemaNotice,grid,el('div',{class:'tickets-list-footer'},count,pages)));
  await load();
  scopeInfo=await api.call('workplace.scope',{}, {signal});if(!signal.aborted){const normalized=teamScopeSelection(teamScopeCatalog(scopeInfo.profile?.focus||[],scopeInfo.profile?.groups||[]),view.focusKeys||[]).keys;if(JSON.stringify(normalized)!==JSON.stringify(view.focusKeys||[])){view.focusKeys=normalized;await load();}paintScope();}
  const schema=await api.call('records.schema',{}, {signal});
@@ -136,6 +159,7 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  };
  cleanup.ticketAt=async position=>{if(position<0||position>=data.total)return null;const offset=Math.floor(position/view.limit)*view.limit;if(offset!==view.offset){view.offset=offset;await load();}const row=data.rows[position-offset];return row?{rowIndex:row.index,revision,ticketId:ticketNumber(cell(row,fields().id))}:null;};
  if(activeRow!=null)await cleanup.reveal(activeRow);
+ cleanup.refresh=async()=>{clearTimeout(searchDelay);clearTimeout(columnDelay);view.search=search.value;applyColumnDrafts();await load();return{revision,activeRow};};
  cleanup.currentRow=()=>activeRow;cleanup.remember=persistGrid;cleanup.suspend=()=>{persistGrid();suspended=true;};cleanup.highlight=highlight;
  cleanup.updateCache=(index,cache,sourceRevision)=>{
   if(index==null||sourceRevision!==revision||cache===undefined)return;
