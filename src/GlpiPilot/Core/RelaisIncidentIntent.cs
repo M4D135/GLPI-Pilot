@@ -586,7 +586,8 @@ internal static class RelaisIncidentIntent
         var asked = Terms(request.Text);
         var keys = asked.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var joined = RelaisIncidentDescriptions.Joined(asked);
-        if (rank is null || meaning is null) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
+        // Without the reranker, only the model can judge what the meaning finds.
+        if (meaning is null || rank is null && confirm is null) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
         if (await WordsAsync(null).ConfigureAwait(false) is not { } found) return null;
         IReadOnlyList<string> near;
         List<Candidate> pool;
@@ -760,7 +761,10 @@ internal static class RelaisIncidentIntent
 
         async Task<float[]?> ScoresAsync(List<Candidate> tickets, IReadOnlyList<string>? evidence = null)
         {
-            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
+            if (tickets.Count == 0) return null;
+            // The model then reads them in the order in which the meaning, and the words after it, found them.
+            if (rank is null) return [.. tickets.Select((_, index) => -(float)index)];
+            if (await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
                 evidence ?? tickets.Select(p => ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
             RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)

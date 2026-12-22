@@ -535,6 +535,12 @@ internal static class RelaisIncidentIntentChecks
         Check(lower==partial,"Une autre note ne remplace pas un oui.");
         Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)==" 1",
             "Sans reclasseur, seul un oui valide confirme le ticket.");
+        // The reranker turned off or absent: the meaning still finds a ticket worded otherwise, and the model still judges it.
+        foreach (var (says,expected) in new (Func<string,bool,string>,string)[]{(Projector,"9486"),((_,_)=>"non","")})
+        {
+            var unranked=await TicketLibraryRelaisAssistant.AskAsync(store,installation,beamer,"",default,talk:new RelaisTalk { Write=Reader(says), Vectors=Seen });
+            Check(string.Join(",",unranked.Similar.Select(m=>m.Ticket.Id))==expected,"Sans reclasseur, le sens propose et le modèle décide : "+string.Join(",",unranked.Similar.Select(m=>m.Ticket.Id)));
+        }
         // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
         const string fuse="Le fusible de la commande du rideau a été remplacé, puis la course recalibrée.";
         await Add(site,"9521",5,"Rideau de scène bloqué","Le rideau motorisé de la scène reste coincé à mi-hauteur.",fuse);
