@@ -32,8 +32,11 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     /// <summary>The ticket whose problem is asked about, when there is one.</summary>
     internal TicketInHand? Ticket { get; init; }
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
-    /// <summary>What was tried: what the person says of it, what the ticket in hand says of it, and the remedies that did not help.</summary>
-    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched + "\n" + Ticket?.Since, (Ticket?.Refused ?? []).Concat(refused ?? []));
+    /// <summary>What was tried: what the person says of it, what the ticket in hand says of it, and the remedies that did not help. What a settled ticket
+    /// tells is what settled it.</summary>
+    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched, refused, Ticket is { Solved: false } open ? open.Steps : null, Ticket?.Refused);
+    /// <summary>What the person typed, now and before: a ticket is written by anybody, and proves no address, no command and no number to call.</summary>
+    internal string? Typed { get; init; }
 }
 
 /// <summary>Where a ticket says how it was settled: in its solution, or in a follow-up or a task that tells what was done.</summary>

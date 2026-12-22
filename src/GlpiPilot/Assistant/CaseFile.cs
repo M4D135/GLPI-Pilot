@@ -95,6 +95,9 @@ internal sealed class CaseFile
         if (question.Answered.Length > 0) text.Append("\nRéponse donnée : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Answered), 400));
         if (question.Asked.Length > 0) text.Append("\nQuestion posée : ").Append(question.Asked);
         if (question.Before.Length + question.Answered.Length + question.Asked.Length > 0) text.Append('\n');
+        // The ticket in hand is written by anybody too. What the person adds to it comes after the mark.
+        if (question.Ticket is { } ticket && question.Message.StartsWith(ticket.Text, StringComparison.Ordinal))
+            return text.Append("\nMESSAGE\nComment régler le problème de ce ticket ?\n‹ticket›\n").Append(ticket.Text.Trim()).Append("\n‹/ticket›\n").Append(question.Message[ticket.Text.Length..].Trim()).ToString().TrimEnd();
         return text.Append("\nMESSAGE\n").Append(question.Message.Trim()).ToString();
     }
 

@@ -13,6 +13,13 @@ internal sealed class Attempts
         + @"|\b(?:n'a|ne|n'ont|n'y) (?:\w+ )?(?:rien (?:change|donne|fait)|change rien|fait rien|donne rien|fait)\b|\bmalgre\b|\bmeme apres\b|\bapres (?:avoir|un|une|le|la|les)\b"
         + @"|\b(?:j'ai|on a|nous avons|ils ont|il a|elle a) (?:\w+ ){0,2}(?:re(?:demarr|install|lanc|branch|connect|mis|creer|cree|configur|initialis|par)|desinstall|vid|purg|chang|remplac|debranch|nettoy|coup|eteint|ferm|desactiv|activ|mis a jour|supprim|modifi|verifi)\w*",
         Options);
+    // What is still to be done, or was not done, is no attempt: « il faudra remplacer la carte », « le câble n'a pas été changé ».
+    private static readonly Regex Ahead = new(@"\b(?:faudra|faudrait|prevu|prevoit|pas encore|voir (?:avec|pour|si)|n'a pas ete|n'ont pas ete|reste a)\b", Options);
+    // In what somebody else wrote in the ticket, also what is asked, proposed or only supposed.
+    private static readonly Regex Supposed = new(@"\b(?:a (?:remplacer|changer|faire|prevoir|tester|reinstaller|verifier)|propose|passerons|allons|irons|pourra|sera|seront|si (?:le|la|les|cela|ca|rien)|pas ete)\b", Options);
+    // « J'ai changé le tambour, impression correcte » tells a remedy that holds: it is worth proposing.
+    private static readonly Regex Worked = new(@"\b(?:ok|corrects?|correctes?|remarchent?|refonctionnent?|resolue?s?|regles?|fonctionnent? (?:a nouveau|de nouveau|bien|mieux|maintenant|correctement|normalement)|(?:c'est|tout est) (?:bon|ok|regle|resolu)|plus (?:de|d') ?\w+ (?:depuis|ensuite)|rentre dans l'ordre)\b(?! (?:apres|avant))|, plus (?:de|d'|aucune?) ?\w+$", Options);
+    private static readonly Regex Sentence = new(@"(?<=[.!?])\s+|\n+", Options);
     // Said of anything: alone, these words name no gesture.
     private static readonly HashSet<string> Common = new((
         "vérifier contrôler tester essayer effectuer procéder aller rendre utiliser suivre appliquer permettre fonctionner marcher résoudre régler corriger confirmer regarder"
@@ -22,16 +29,28 @@ internal sealed class Attempts
     private const double Known = .8;
     private readonly List<HashSet<string>> _tried = [];
 
-    internal Attempts(string message, IEnumerable<string>? refused = null)
+    /// <param name="steps">What the follow-ups of the ticket in hand tell, one by one.</param>
+    /// <param name="rejected">The solutions that its requester refused.</param>
+    internal Attempts(string message, IEnumerable<string>? refused = null, IEnumerable<string>? steps = null, IEnumerable<string>? rejected = null)
     {
-        foreach (var clause in Clause.Split(message.Replace('\u00a0', ' ')))
-            if (Tried.IsMatch(WordRoots.Plain(clause)) && WordRoots.In(clause) is { Count: > 0 } roots)
-            {
-                roots.ExceptWith(Common);
-                if (roots.Count > 0) _tried.Add(roots);
-            }
+        void Read(string text)
+        {
+            foreach (var clause in Clause.Split(text.Replace('\u00a0', ' ')))
+                if (WordRoots.Plain(clause) is var plain && Tried.IsMatch(plain) && !Ahead.IsMatch(plain) && WordRoots.In(clause) is { Count: > 0 } roots)
+                {
+                    roots.ExceptWith(Common);
+                    if (roots.Count > 0) _tried.Add(roots);
+                }
+        }
+        Read(message);
+        foreach (var done in (steps ?? []).SelectMany(Done)) Read(done);
+        foreach (var done in (rejected ?? []).SelectMany(Done))
+            if (WordRoots.In(done) is { Count: > 0 } roots && roots.Any(root => !Common.Contains(root))) _tried.Add(roots);
         _tried.AddRange((refused ?? []).Select(WordRoots.In).Where(roots => roots.Count > 0));
     }
+
+    private static IEnumerable<string> Done(string text) => Sentence.Split(text.Replace('\u00a0', ' ')).Where(sentence => sentence.Trim() is { Length: > 0 } said && !said.EndsWith('?')
+        && WordRoots.Plain(said).TrimEnd('.', '!', ' ') is var plain && !Ahead.IsMatch(plain) && !Supposed.IsMatch(plain) && !Worked.IsMatch(plain));
 
     internal bool Any => _tried.Count > 0;
 

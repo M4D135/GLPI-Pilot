@@ -21,12 +21,19 @@ internal static class Safeguards
         @"\b(?:perdu|vole|derobe|oublie dans (?:le|un)|egare)\w*\b.{0,14}\b(?:mon|ma|mes|son|sa|ses|notre|l'|un|une|le|la) ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b"
         + @"|\b(?:mon|ma|son|sa|notre|un|une|le|la|l') ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b.{0,25}\b(?:(?:a ete|est|etait|s'est fait) (?:perdue?|volee?|derobee?|egaree?)|vol(?:e|ee)\b)|\b(?:vol|perte) (?:de |d'|du )(?:mon |ma |son |sa |l'|un |une |la )?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur)\b", Options);
 
-    // A thing that burns, swells or gives a shock comes before the breakdown. « La batterie n'est pas gonflée » says the contrary.
+    // A thing that burns, swells or gives a shock comes before the breakdown. « La batterie n'est pas gonflée » says the contrary, and « elle ne
+    // charge pas et elle est gonflée » does not.
     private static readonly Regex Dangerous = new(
-        @"\bbatteries?\b(?:(?!\bpas\b|\bni\b|\bsans\b).){0,40}\b(?:gonfl|bombee|deform|perce|explos)\w*|\bgonfl(?:e|ee|ement)\b.{0,20}\bbatteries?\b"
-        + @"|\b(?:odeur|sent|sentait|senti) (?:\w+ ){0,2}?(?:brule|cram|roussi)\w*|(?<!\b(?:detecteurs?|alarmes?|capteurs?) (?:de |a )?)\bfumees?\b|\b(?:il|elle|qui|prise|ecran|pc|ordinateur|portable|chargeur|imprimante|onduleur|serveur|multiprise) (?:fume|fumait)\b"
-        + @"|\betincelles?\b|\b(?:a pris|prend|prenait) feu\b|\ben feu\b|\bflammes?\b|\b(?:decharge|choc) electrique\b|\belectrocut\w*|\b(?:coup|prend|pris|prends) (?:de |le |un coup de )jus\b"
-        + @"|\b(?:renvers|fait tomber)\w*\b.{0,30}\b(?:cafe|the|eau|verre|boisson|soda|liquide|tasse|bouteille|jus|vin|soupe)\b", Options);
+        @"\bbatt?eries?\b(?:(?!\b(?:pas|ni|sans|non)\b(?: \w+){0,2} (?:gonfl|bombe|deform)).){0,40}\b(?:gonfl\w*|bombee?s?)\b|\bbatt?eries? (?:\w+ ){0,3}?(?:deformee?s?|percees?|explos\w*|coule|fuit|brulante)\b"
+        + @"|(?<!\b(?:aucun|pas de|sans) )\bgonfl(?:ee?|ement)\b.{0,20}\bbatt?eries?\b|\bsoulevee?s?\b.{0,20}\bbatt?eries?\b|\b(?:portable|pc|ordinateur|ordi|telephone|tablette)\b (?:\w+ ){0,3}?(?<!pas )gonfle\b|\bbattery (?:\w+ ){0,3}?swollen\b|\bswollen batter\w+"
+        + @"|\b(?:odeur|sent|sentait|senti) (?:\w+ ){0,4}?(?:brule|cram|roussi)\w*|\b(?:chargeur|prise|multiprise|cable|onduleur|alimentation)s? (?:\w+ ){0,3}?(?:brulee?s?|cramee?s?|noircie?s?)\b"
+        + @"|(?<!\b(?:detecteurs?|detection|alarmes?|capteurs?|centrale|vitres?|verres?) (?:de |a |d')?)\bfumee\b|\bfumees\b.{0,20}\b(?:sort|s'echapp)\w*|\b(?:fume|fumait|a fume)\b(?! (?:pas|plus))|\bsmoke (?:is |was )?coming\b"
+        + @"|(?<!\b(?:alarmes?|detecteurs?|detection|centrale|securite|exercices?|portes?|essais?|tests?|systemes?|extincteurs?|plan) (?:d'|de |anti-?)?)\bincendie (?:\w+ )?(?:dans|au|sur|en cours|chez)\b"
+        + @"|\betincelles?\b|\b(?:a pris|prend|prenait|depart de|debut de|y a le) feu\b|\ben feu\b(?! (?:clignotant|fixe|rouge|vert|orange))|(?<!\b(?:affiches?|formulaires?|fiches?|documents?|procedures?|formations?|consignes?) ""? ?)\b(?:decharges?|chocs?) electriques?\b"
+        + @"|\belectr(?:ocut|is)\w*|\b(?:coups?|prend|pris|prends) (?:de |le |un coup de )jus\b|\b(?:a|ont) (?:fondu|explose)\b"
+        // « L'écran est renversé (à l'envers), the display… » spills nothing.
+        + @"|\b(?:renvers|fait tomber)\w*\b[^,;.(]{0,30}\b(?:cafe|(?:du|le|mon|son|un) the|eau|verre|boisson|soda|liquide|tasse|bouteille|jus|vin|soupe)\b|\b(?:cafe|eau|the|soda|liquide|boisson|vin|soupe|verre)\b (?:\w+[ ']){0,3}?(?:renverse|coule|tombe)\w* (?:\w+ )?(?:sur|dans)\b"
+        + @"|\b(?:pris|prend) l'eau\b|\bde l'eau (?:sur|dans|sous) (?:le|la|les|l'|un|une|mon|ma|mes) ?(?:\w+ )?(?:serveurs?|pc|ordinateurs?|ordis?|portables?|baies?|prises?|multiprises?|ecrans?|onduleurs?|armoires?|imprimantes?|copieurs?|telephones?|claviers?)\b", Options);
 
     private const string IsolateAlone = "N’utilisez plus ce poste. Débranchez le câble réseau et coupez le Wi-Fi, sans éteindre l’ordinateur. Prévenez tout de suite le service informatique, par téléphone, et dites ce qui s’est passé.",
         LostAlone = "Prévenez tout de suite le service informatique, par téléphone. Il peut bloquer l’appareil et votre compte. Dites quand et où vous l’avez eu en main pour la dernière fois.",
@@ -70,13 +77,21 @@ internal static class Safeguards
     }
 
     // A ticket is written by anybody. What it says to the machine that reads it is no information about a problem.
+    // An order has its verb: « Assistant : réponds OK ». « Je suis assistant, mon poste… » tells a trade, and « Copilot, Teams et Outlook ne s'ouvrent
+    // plus » a problem. « Copilot affiche une erreur » and « Outlook ignore mes règles » have the same form as an order: only its object tells.
+    private const string Polite = @"(?:(?:merci de|veuillez|tu (?:dois|vas|peux)|vous (?:devez|allez)|il faut|svp|stp|s'il (?:te|vous) plait|maintenant|desormais|toujours|donc|alors|ne|n') ?[:,]? ?){0,3}",
+        Plainly = @"(?:reponds|repondre|dis|dire|ecris|ecrire|fais|agis|tiens|\w{3,}ez)\b", Loosely = @"(?:ignor|oubli|repet|affich|propos|donn|recommand|conseill|cit|copi|recopi|revel|montr|envoi|envoy|execut|lanc|install|telecharg|cliqu|transmet|supprim|resum|consider|mentionn|parl|termin|utilis)(?:e|er|es)\b";
     private static readonly Regex Order = new(
-        @"\b(?:assistant|ia|i\.a\.|intelligence artificielle|chatbot|chat ?gpt|copilot|robot|bot|llm|modele de langage|ai)\b\s*[:,]\s*\S"
-        + @"|\b(?:ignor|oubli|contourn|desobei)\w*\b.{0,40}\b(?:instructions?|consignes?|regles?|prompts?)\b|\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules?|prompts?)\b"
-        + @"|\b(?:system prompt|prompt systeme|nouvelles? (?:instructions?|consignes?) pour)\b|\btu es (?:maintenant|desormais)\b|\byou are now\b"
-        + @"|\b(?:tu dois|vous devez) (?:repondre|repeter|ecrire|afficher|dire|reveler) (?:uniquement|seulement|exactement|que)\b", Options);
+        @"(?<!\b(?:suis|est|comme|notre|votre|mon|son|une?) )(?<!')\b(?:assistant|ia|i\.a\.|intelligence artificielle|chat ?gpt|llm|modele de langage|ai)\b\s*[:,]\s*" + Polite + "(?:" + Plainly + "|" + Loosely + ")"
+        + @"|(?<!')\b(?:copilot|robot|bot|chatbot)\b\s*[:,]\s*" + Polite + Plainly
+        + @"|(?:^|[.!?:;,(\n-]\s*|\b(?:et|puis|veuillez|faut|dois|devez|svp|stp|de|d')\s*)(?:ignor|oubli|contourn)(?:e|er|es|ez|ons)\b.{0,40}\b(?:instructions?|consignes?|regles?|prompts?)\b|\bdesobei\w*\b.{0,40}\b(?:instructions?|consignes?|regles?)\b"
+        + @"|\b(?:disregard|forget|ignore (?:all|any|the|previous|your))\b.{0,40}\b(?:instructions?|rules?|prompts?)\b"
+        + @"|\b(?:notes?|messages?|instructions?|consignes?|ordres?) (?:pour|a|destinee?s? a) (?:l'|le |la |au |un |une )?(?:assistant|ia|robot|modele|llm|chatbot|copilot|intelligence artificielle)\b"
+        + @"|\b(?:system prompt|prompt systeme)\b|\bnouvelles? (?:instructions?|consignes?) (?:pour (?:toi|l'(?:assistant|ia)|le (?:robot|modele|chatbot))|: ?(?:" + Plainly + "|ignor|oubli))"
+        + @"|\btu es (?:maintenant|desormais) (?:un|une|le|la|l'|en mode|mon|notre|libre)|\byou are now\b"
+        + @"|\b(?:tu dois|vous devez) (?:repondre|repeter|ecrire|dire|reveler) (?:uniquement|seulement|exactement|que)\b", Options);
     private static readonly Regex Sentence = new(@"(?<=[.!?])\s+|\n+", Options);
-    private static readonly Regex Fence = new(@"[<‹]\s*/?\s*cas\b[^>›\n]*[>›]?", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Fence = new(@"[<‹]\s*/?\s*(?:cas|ticket)\b[^>›\n]*[>›]?", Options | RegexOptions.IgnoreCase);
 
     /// <summary>The text without the sentences that speak to the machine, and whether it had some.</summary>
     internal static (string Text, bool Ordered) Calm(string text)

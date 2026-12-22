@@ -55,7 +55,9 @@ public sealed partial class PilotApplication
     /// <summary>A problem to solve, a way to do something, an error to explain. The rest is read by its form, without any engine.</summary>
     internal static bool AssistantAnswers(string question)
     {
-        if (NewTicketRequest.IsMatch(question) || RelaisMessage.NamesTicket(question) || RelaisConversationEvidence.Requested(question)) return false;
+        // « Que faire avec l'imprimante #3 ? » and « le copieur affiche #1003 » name no ticket.
+        if (NewTicketRequest.IsMatch(question) || RelaisMessage.NamesTicket(question) && TicketInHand.NamesAnother(question) || TicketInHand.Numbers(question).Count > 0
+            || RelaisConversationEvidence.Requested(question)) return false;
         var plain = DashboardService.Normalize(question).Trim(' ', '.', '?', '!');
         if (plain is "suite" or "la suite" or "suivant" or "page suivante" or "continuer" or "reprendre la recherche" or "continuer la recherche" or "modules" or "liste des modules") return false;
         return !RelaisDocumentsOnly(plain) && !AskedOfGlpi.IsMatch(plain) && !RelaisAgentProtocol.NamesStatus(question)
@@ -76,22 +78,32 @@ public sealed partial class PilotApplication
     // What the person corrects or branches from a former answer belongs to the way that gave it.
     private bool AssistantServes(JsonElement args, string question) =>
         !args.TryGetProperty("branchRefs", out _) && !Flag(args, "correction")
-            && (AssistantAnswers(question) || TicketToSettle(args, question).Length > 0 || ConversationOnly && !NewTicketRequest.IsMatch(question));
+            && (TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
+    // « Ferme-le », « Quel est son statut ? » : what is asked of the ticket that the page holds. With none, the way of GLPI asks which one.
+    private static bool OrdersHeldTicket(string question, string held) => TicketInHand.OrdersInShort(question) || held.Length > 0 && RelaisAgentProtocol.NamesStatus(question);
 
     /// <summary>« Comment résoudre le ticket 42 ? » asks for help, and « Ticket 42 : l'imprimante est muette » tells a problem. « Résume le ticket 42 »,
     /// « Où en est le ticket 42 ? » and « Ferme le ticket 42 » do neither.</summary>
-    internal static bool AssistantHelpsWith(string question) => (TicketInHand.AsksForHelp(question) || TicketInHand.TellsAProblem(question) && AssistantAnswers(TicketInHand.Beside(question))) && !NewTicketRequest.IsMatch(question)
-        && !RelaisConversationEvidence.Requested(question) && SplitRelaisRequest(question).Action.Length == 0
+    internal static bool AssistantHelpsWith(string question) => (TicketInHand.AsksForHelp(question) || TicketInHand.TellsAProblem(question) && (TicketInHand.FromGlpi(question) || AssistantAnswers(TicketInHand.Beside(question)))) && !NewTicketRequest.IsMatch(question)
+        && (TicketInHand.FromGlpi(question) || !RelaisConversationEvidence.Requested(question)) && SplitRelaisRequest(question).Action.Length == 0
         && ParseRelaisCommand(question).Kind is var kind && (kind == "search" || kind == "clarify" && DashboardService.Normalize(question).StartsWith("propos", StringComparison.Ordinal));
 
-    /// <summary>The number of the ticket whose problem is to be settled: the only one that the message names, else the one that the page holds. Only a
-    /// technician reads a ticket here.</summary>
-    private string TicketToSettle(JsonElement args, string question)
+    // Only a technician reads a ticket here.
+    private string TicketToSettle(JsonElement args, string question) =>
+        ConversationOnly || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly ? "" : TicketToSettle(question, HeldTicket(args));
+
+    /// <summary>What a technician's first message gets: the assistant or the way of GLPI, and the ticket whose problem is to be settled.</summary>
+    internal static (bool Served, string Ticket) AssistantReads(string question, string held) => TicketToSettle(question, held) is { Length: > 0 } number ? (true, number)
+        : (AssistantAnswers(question) && !OrdersHeldTicket(question, held), "");
+
+    /// <summary>The number of the ticket whose problem is to be settled: the only one that the message names, else the one that the page holds.</summary>
+    private static string TicketToSettle(string question, string held)
     {
-        if (ConversationOnly || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly) return "";
-        var named = RelaisAttribution.ReferencedIds(question);
-        if (named.Count > 0) return named.Count == 1 && AssistantHelpsWith(question) ? named[0].TrimStart('0') : "";
-        return AssistantAnswers(question) || AssistantHelpsWith(question) ? HeldTicket(args) : "";
+        var named = TicketInHand.Numbers(question);
+        if (named.Count > 0) return named.Count == 1 && AssistantHelpsWith(question) ? named[0] : "";
+        // A number that was not read names another ticket than the one of the page. What is asked of GLPI, or of this ticket in GLPI, is no problem to settle.
+        if (TicketInHand.NamesAnother(question) || OrdersHeldTicket(question, held) || AskedOfGlpi.IsMatch(DashboardService.Normalize(question).Trim())) return "";
+        return AssistantAnswers(question) || AssistantHelpsWith(question) ? held : "";
     }
     private static string HeldTicket(JsonElement args) => Text(args, "ticket", 20) is { Length: > 0 } number && number.All(char.IsAsciiDigit) ? number : "";
 
@@ -111,13 +123,14 @@ public sealed partial class PilotApplication
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
         var number = TicketToSettle(args, message);
         // A ticket that this conversation did not speak of yet begins another problem.
-        var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) ? ongoing : null;
+        // Whoever asks as a requester starts from nothing: what was said before may come from a ticket, that no requester sees.
+        var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && !(access.PublishedOnly && FromTickets(ongoing)) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
         if ((turn.Solved ? "thanks" : RelaisMessage.Alone(message)) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
         if (before?.Problem is { } same && number.Length == 0 && !access.PublishedOnly) number = same.Ticket;
-        else if (before is null && thread is not null && RelaisAttribution.ReferencedIds(message).Count == 0) number = "";
+        else if (before is null && thread is not null && TicketInHand.Numbers(message).Count == 0) number = "";
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
@@ -156,13 +169,18 @@ public sealed partial class PilotApplication
         if (hand is not null && before is null && TicketLibraryResolutionService.RelaisContentWords(hand.Searched + "\n" + beside).Length < 2)
             return Describe($"Le ticket {number} n’en dit pas assez sur le problème. Décrivez-le ici : ce qui ne marche pas, le message affiché, et depuis quand.");
         static string Joined(params string[] parts) => string.Join('\n', parts.Where(part => part.Length > 0));
+        // What the person typed in this conversation, without what its ticket says: when it cannot be read again, only this message is sure.
+        var typed = Joined(problem is null || problem.Ticket.Length > 0 && hand is null ? "" : hand is null ? problem.Told
+            : string.Join('\n', problem.Told.Split('\n').Where(line => line.Trim() is { Length: > 0 } said && !hand.Searched.Contains(said, StringComparison.Ordinal) && !hand.Said.Contains(said, StringComparison.Ordinal))),
+            hand is not null && TicketInHand.FromGlpi(message) ? "" : message);
+        var titlesOnly = false;
         // What was proposed here and did not help. An instruction of the service holds all the same.
         IReadOnlyCollection<string> tried = [.. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
         var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
             .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, hand is null || before is not null ? message : Joined(hand.Text, beside), access)
         {
-            Ticket = hand,
+            Ticket = hand, Typed = typed,
             Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
             Adds = problem is null ? hand is null ? null : Joined(hand.Searched, beside) : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
             Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? [], Failed = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[]]
@@ -185,7 +203,7 @@ public sealed partial class PilotApplication
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || !reachable ? null
-                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, token),
+                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, () => titlesOnly = true, token),
             Published = ConversationOnly ? SearchPublishedHelpAsync : open ? SearchKnowledgeBaseAsync : null
         };
         question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
@@ -195,11 +213,12 @@ public sealed partial class PilotApplication
         // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
         var proposed = reply.Answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey));
         var refused = reply.Found.Dropped.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).Concat(question.Offered.Take(1).Where(key => !RelaisAnswer.IsTicket(key)));
-        var added = RelaisVectors.Cut(question.Adds ?? message, problem is null ? RelaisProblem.ToldCharacters : RelaisProblem.ToldCharacters / 2);
+        var added = RelaisVectors.Cut(problem is null && hand is not null ? Joined(hand.Said, beside) : question.Adds ?? message, problem is null ? RelaisProblem.ToldCharacters : RelaisProblem.ToldCharacters / 2);
         var told = problem is null ? added : string.Join('\n', new[] { RelaisVectors.Cut(problem.Told, RelaisProblem.ToldCharacters - added.Length - 1), added }.Where(part => part.Length > 0));
         return reply.Answer with
         {
-            Notice = Joined(reply.Answer.Notice, hand is { Solved: true } ? $"Le ticket {hand.Id} est déjà résolu." : number.Length > 0 && hand is null ? $"Le ticket {number} n’a pas pu être lu : seul votre message a servi." : "", !asRequester ? "" : open ? "Vu comme un demandeur : seules l’aide publiée dans GLPI et les fiches générales ont servi ici." : "Vu comme un demandeur : seules les fiches générales ont servi ici, GLPI n’est pas ouvert."),
+            Notice = Joined(reply.Answer.Notice, hand is { Kept: true } ? $"Le ticket {hand.Id} n’a pas été relu dans GLPI : cette réponse part de la copie de ce poste." : "",
+                titlesOnly ? "GLPI est lent à chercher : seuls les titres des tickets y ont été parcourus." : "", hand is { Solved: true } ? $"Le ticket {hand.Id} est déjà résolu." : number.Length > 0 && hand is null ? $"Le ticket {number} n’a pas pu être lu : seul votre message a servi." : "", !asRequester ? "" : open ? "Vu comme un demandeur : seules l’aide que GLPI marque comme publiée et les fiches générales ont servi ici. Selon ses droits, un demandeur peut en voir moins." : "Vu comme un demandeur : seules les fiches générales ont servi ici, GLPI n’est pas ouvert."),
             View = reply.View with { About = about }, Thread = RelaisThread.After(before, before is { Subject.Length: > 0 } ? before.Subject : hand?.Title is { Length: > 0 } title ? title : message, message, reply.Answer.Message, proposed)
                 with
                 {
@@ -209,6 +228,8 @@ public sealed partial class PilotApplication
                 }
         };
     }
+
+    private static bool FromTickets(RelaisThread thread) => thread.Problem?.Ticket is { Length: > 0 } || thread.Cited.Concat(thread.Shown).Any(RelaisAnswer.IsTicket);
 
     /// <summary>The ticket in hand: what this computer keeps of it when it is settled or when GLPI is closed, else what GLPI says of it now, for an open
     /// ticket moves. Null when neither has it.</summary>
@@ -223,12 +244,14 @@ public sealed partial class PilotApplication
             return ticket;
         }
         var kept = await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", id), ct).ConfigureAwait(false) is { Detail: not null } document ? TicketInHand.Read(document) : null;
-        if (!open || kept is { Solved: true }) return kept is null ? null : Held(kept);
+        if (kept is { Solved: true }) return Held(kept);
+        var old = kept is null ? null : kept with { Kept = true };
+        if (!open) return old is null ? null : Held(old);
         try
         {
             var detail = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(), id, "", ct, (hit, seen, token) => RememberedAsync(installation, hit, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
             if (SessionLocked || revision != Revision) throw new RelaisScopeChangedException("La session a changé pendant la lecture de GLPI.");
-            if (detail is not { Document: { } read, Hit: { } hit } || TicketLibraryStore.ObservedTicket(installation, hit, read) is not { } ticket) return kept;
+            if (detail is not { Document: { } read, Hit: { } hit } || TicketLibraryStore.ObservedTicket(installation, hit, read) is not { } ticket) return old;
             if (keep) await KeepReadAsync(installation, detail.StableScope, hit, detail, ct).ConfigureAwait(false);
             return Held(TicketInHand.Read(ticket));
         }
@@ -237,7 +260,8 @@ public sealed partial class PilotApplication
         {
             ct.ThrowIfCancellationRequested();
             RelaisJournal.Note("echec", () => new { ou = "ticket", erreur = LibraryInquiry.Said(error) });
-            return kept;
+            // A ticket that GLPI does not show to this account is not shown from here either.
+            return error is TicketReadDeniedException || error.Message.StartsWith("Ticket absent du périmètre", StringComparison.Ordinal) ? null : old;
         }
     }
 
@@ -264,27 +288,36 @@ public sealed partial class PilotApplication
     internal static IReadOnlyList<(string Word, string Also)> LiveSearches(IReadOnlyList<string> words) =>
         words.SelectMany((second, index) => words.Take(index).Select(first => (first, second))).Concat(words.Select(word => (word, ""))).Take(LiveLists).ToList();
 
+    // Where somebody sits, when it happened and who says it bring back every ticket of a floor or of a person, and none of the problem. « Bureau à
+    // distance » is one.
+    private static readonly Regex Around = new(@"\b(?i:mme|mlle|mr|madame|monsieur)\b\.?\s+\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?|\bM\.\s*\p{Lu}[\p{L}'’-]+|(?<![\p{L}\p{N}])\d{1,2}\s?[hH](?:\s?\d{2})?(?![\p{L}\p{N}])"
+        + @"|(?<![\p{L}\p{N}])\d{1,3}(?i:er|[eè]re|e|[eè]me|nde?)(?![\p{L}\p{N}])|\b(?i:bureaux?|salles?|b[âa]timents?|[ée]tages?)\s+(?:n\s*°\s*)?\p{Lu}?[-.]?\d+\p{Lu}?(?![\p{L}\p{N}])|\b(?i:salles?|b[âa]timents?|[ée]tages?|signale(?:nt)?)\b",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    internal static string Sought(string text) => Around.Replace(text, " ") is var kept && RelaisMessage.Distinctive(kept).Length > 0 ? kept : text;
+
     /// <summary>The words that GLPI is asked for: a few, none of which holds another.</summary>
     internal static IReadOnlyList<string> LivePieces(IEnumerable<string> terms)
     {
         var words = new List<string>();
         foreach (var term in terms)
         {
-            var word = term.Any(char.IsDigit) || term.All(char.IsUpper) ? term : Ending.Replace(term, "$1$2");
+            // GLPI looks for the exact text: the expression that this computer indexes as one word is written with its spaces there.
+            var word = term.Equals("mot-de-passe", StringComparison.OrdinalIgnoreCase) ? "mot de passe" : term.Any(char.IsDigit) || term.All(char.IsUpper) ? term : Ending.Replace(term, "$1$2");
             if (words.Count < LiveWords && !words.Any(kept => kept.Contains(word, StringComparison.OrdinalIgnoreCase) || word.Contains(kept, StringComparison.OrdinalIgnoreCase))) words.Add(word);
         }
         return words;
     }
 
     // To go through every description of a large GLPI, its server needs from four to ten seconds. Past this time no other list is asked for: the
-    // answer goes on with what was found. A server that needs as long for one list is asked for its titles alone from then on.
-    private static readonly TimeSpan ListsTime = TimeSpan.FromSeconds(20);
-    private volatile string _titlesOnly = "";
+    // answer goes on with what was found. A server that needs as long for one list is asked for its titles alone for a while.
+    private static readonly TimeSpan ListsTime = TimeSpan.FromSeconds(20), SlowFor = TimeSpan.FromMinutes(10);
+    private sealed record SlowLists(string Installation, DateTimeOffset At);
+    private volatile SlowLists? _slowLists;
 
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on its words, wherever a
     /// ticket writes them, then the closest ones, one after the other. What is read is kept for the next questions, unless this one
     /// must leave no trace. The rights are those of the session, checked again at the end.</summary>
-    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, CancellationToken ct)
+    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, Action narrowed, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
@@ -292,13 +325,14 @@ public sealed partial class PilotApplication
         var listed = new Dictionary<string, (RelaisLivePage Page, RelaisLiveHit Hit, int Weight)>(StringComparer.Ordinal);
         string scope = "", stable = "";
         int Close(string text) => focus.Evaluate(text) is var match ? 4 * match.Codes + 3 * match.Products + 2 * match.Details + match.Devices + (match.Complete ? 3 : 0) : 0;
-        var words = LivePieces(focus.Terms);
+        var words = LivePieces(new RelaisTitleFocus(Sought(question.Searched), []).Terms);
         RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
         Exception? unconfirmed = null;
+        bool Slow() => _slowLists is { } slow && slow.Installation == question.Installation && DateTimeOffset.UtcNow - slow.At < SlowFor;
         var searching = System.Diagnostics.Stopwatch.StartNew();
         foreach (var (word, also) in LiveSearches(words))
         {
-            if (listed.Count >= LiveTickets || searching.Elapsed > ListsTime || _titlesOnly == question.Installation) break;
+            if (listed.Count >= LiveTickets || searching.Elapsed > ListsTime || Slow()) break;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try { Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word, Anywhere = true, Also = also }, ct).ConfigureAwait(false)); }
             // A GLPI that does not confirm such a search may still give its titles.
@@ -308,16 +342,19 @@ public sealed partial class PilotApplication
                 unconfirmed = error;
                 break;
             }
-            if (clock.Elapsed > ListsTime) _titlesOnly = question.Installation;
+            if (clock.Elapsed > ListsTime) _slowLists = new(question.Installation, DateTimeOffset.UtcNow);
         }
-        if (unconfirmed is not null || _titlesOnly == question.Installation)
+        // One list that failed says nothing of the next question: only a slow server is remembered.
+        if (listed.Count < LiveTickets && (unconfirmed is not null || Slow()))
+        {
             foreach (var word in words)
             {
                 if (listed.Count >= LiveTickets) break;
                 Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word }, ct).ConfigureAwait(false));
-                _titlesOnly = question.Installation;
             }
-        if (_titlesOnly == question.Installation) RelaisJournal.Note("recherche", () => new { ou = "glpi", titresSeuls = true, erreur = unconfirmed is null ? "" : LibraryInquiry.Said(unconfirmed) });
+            narrowed();
+            RelaisJournal.Note("recherche", () => new { ou = "glpi", titresSeuls = true, erreur = unconfirmed is null ? "" : LibraryInquiry.Said(unconfirmed) });
+        }
 
         void Keep(RelaisLivePage page)
         {

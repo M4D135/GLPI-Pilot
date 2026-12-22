@@ -34,6 +34,20 @@ internal static class AssistantDoorChecks
             }) Require(!PilotApplication.AssistantHelpsWith(question), "À laisser au chemin de GLPI : " + question);
             return Task.CompletedTask;
         }),
+        ("Assistant: what people write reaches the right way, with the right ticket", () =>
+        {
+            AssistantReadingTable.Check();
+            foreach (var (told, kept, gone) in new[]
+            {
+                ("L'imprimante du 2ème étage sort des pages blanches depuis 8h30", "blanches", "2ème 8h30 étage"), ("Mme Durand (bureau B204) signale que son écran reste noir au démarrage", "noir", "Durand B204 signale Mme"),
+                ("Plus de réseau au 3ème étage depuis 10h15", "réseau", "3ème 10h15 étage"), ("Le bureau à distance ne se connecte plus", "bureau", "")
+            })
+            {
+                var sought = PilotApplication.Sought(told);
+                Require(sought.Contains(kept, StringComparison.Ordinal) && gone.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => !sought.Contains(word, StringComparison.Ordinal)), $"Mots cherchés dans GLPI pour « {told} » : {sought}");
+            }
+            return Task.CompletedTask;
+        }),
         ("Assistant: the door answers from the solved tickets, shows its steps, and leaves out what was already tried", async () =>
         {
             var browser = new RelaisResponseBrowser();

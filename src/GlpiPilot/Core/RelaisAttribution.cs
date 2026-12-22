@@ -18,7 +18,9 @@ internal sealed record RelaisAttributionChoice(IReadOnlyList<int> Evidence, IRea
 
 internal static class RelaisAttribution
 {
-    private static readonly Regex TicketIds = new(@"(?:\b(?:tickets?|dossiers?|incidents?)\s*(?:n[o°º]\s*)?\s*#?\s*|#)(?<id>[0-9]{1,20})\b(?:\s*(?:,|et|ou)\s*#?\s*(?<id>[0-9]{1,20})\b)*", RegexOptions.CultureInvariant);
+    // « ticket 4 512 » is the ticket 4512, and not the ticket 4. « ticket 4512, 3 postes sont touchés » names one ticket.
+    private const string TicketId = @"(?<id>[0-9]{1,3}(?:[ \u00A0\u202F.][0-9]{3})+|[0-9]{1,20})\b";
+    private static readonly Regex TicketIds = new(@"(?:\b(?:tickets?|dossiers?|incidents?|demandes?|fiches?|interventions?)\s*(?:glpi\s*)?(?:n[o°º]?\s*|numero\s*)?\s*#?\s*|#)" + TicketId + @"(?:\s*(?:,|et|ou)\s*#?\s*(?![0-9]{1,2}\s+[a-z]{4,})" + TicketId + ")*", RegexOptions.CultureInvariant);
     private static readonly Regex QualifiedCode = new(@"\b(?:codes?(?:\s+d['’]erreurs?)?|erreurs?)\s*(?:n[o°º]\s*)?[:=]?\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex ExcludedReference = new(@"\b(?:pas|ni|sauf|hormis|hors|except[ée]?|exclu(?:re|s|e|es|ant|ons|ez|ent)?)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
     private const string Omission = @"(?:oubli\w*|ignor\w*|ecart\w*|exclu\w*|omet\w*)";
@@ -103,7 +105,7 @@ internal static class RelaisAttribution
                 var end = capture.Index + capture.Length;
                 // A list separator does not turn the beginning of another numeric value into a ticket.
                 if (!numbers.Any(number => capture.Index < number.Index + number.Length && end > number.Index)
-                    && capture.Value.TrimStart('0') is { Length: > 0 } id)
+                    && string.Concat(capture.Value.Where(char.IsAsciiDigit)).TrimStart('0') is { Length: > 0 } id)
                     references.Add(new(id, start, end - start, excluded));
                 start = end;
             }

@@ -99,7 +99,7 @@ internal static class AssistantAnswer
         var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought };
         // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
         var said = question.Searched + "\n" + question.Message;
-        var coming = new AnswerCheck(file, said, question.Access, attempts);
+        var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
         void Show(string text)
         {
             if (!coming.Read(text)) return;
@@ -111,7 +111,7 @@ internal static class AssistantAnswer
         // A model that hands back nothing did not judge that nothing fits: it failed, and the tickets speak for themselves.
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Le modèle n’a rien écrit.");
         // What is kept is judged on the whole text, whatever came piece by piece.
-        var read = new AnswerCheck(file, said, question.Access, attempts);
+        var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
         read.Read(text, over: true);
         tools.Note?.Invoke("controle", () => new
         {

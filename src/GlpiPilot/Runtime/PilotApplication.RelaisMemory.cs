@@ -155,7 +155,7 @@ public sealed partial class PilotApplication
         _relaisRecall.Value = recall;
         try
         {
-            var question = Text(args, "question", 2000).Trim();
+            var question = RelaisVectors.Cut(Text(args, "question", LongestMessage).Trim(), 2000);
             if (!published && chat is not null && LiveRetryFeedback(question) && LiveIncidentForRetry(chat).Length > 0)
                 question = RetryQuestion(chat);
             if (question.Length > 0)
@@ -248,7 +248,7 @@ public sealed partial class PilotApplication
 
     private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, string owner, CancellationToken ct)
     {
-        var question = Text(args, "question", 2000).Trim();
+        var question = RelaisVectors.Cut(Text(args, "question", LongestMessage).Trim(), 2000);
         if (RelaisMemoryCommand.Read(question) is not { } command) return null;
         var conversation = Text(args, "conversationId", 64);
         object Reply(string message, object? card) => new

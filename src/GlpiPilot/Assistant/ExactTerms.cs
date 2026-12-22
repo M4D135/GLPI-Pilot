@@ -28,9 +28,18 @@ internal static class ExactTerms
     {
         var found = Quoted.Matches(text).Select(match => match.Groups.Values.Skip(1).First(group => group.Success).Value).ToList();
         found.AddRange(Technical.Matches(text).Select(match => match.Value.TrimEnd('.', ':', '-', '/')).Where(term => term.Length > 0));
+        // Cut at its spaces, a number to call would only be a few digits that any text holds.
+        found.AddRange(Telephone.Matches(text).Select(match => match.Value).Where(Leads));
         foreach (Match menu in Menu.Matches(text)) found.AddRange([menu.Groups[1].Value, menu.Groups[2].Value]);
         return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    // A site, a mail, a shared folder, a program to run, a number to call. A code of error leads nowhere.
+    private static readonly Regex Leading = new(@"://|@|^\\\\|\.\p{L}{2,}(?:$|[/:])|^(?!\d{1,3}(?:\.\d{1,3}){3}$|\d{4}-\d{2}-\d{2})[+]?\d(?:[\s./-]?\d){7,}$", Options);
+    private static readonly Regex Telephone = new(@"(?<![\p{L}\p{N}+])[+]?\d(?:[ \u00A0\u202F./-]?\d){7,14}(?![\p{L}\p{N}])", Options);
+
+    /// <summary>Whoever follows this term goes somewhere, runs something or calls somebody.</summary>
+    internal static bool Leads(string term) => Leading.IsMatch(term);
 
     /// <summary>The names of a text: words with a capital that no sentence starts with, and words written in capitals.</summary>
     internal static List<string> Names(string text)

@@ -254,7 +254,7 @@ internal static class RelaisMessage
     internal static bool NamesTicket(string text) => TicketNumber.IsMatch(ErrorNumber.Replace(text, match => match.Value.Replace('#', ' ')));
     // Hash-prefixed error codes are search values, not ticket references.
     private static readonly Regex ErrorNumber = new(@"\b(?:code|erreur)s?\s*(?:n°|no\b|numéro|numero)?\s*[:=]?\s*#\s*\d+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no\b|numéro|numero)?\s*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:glpi\s*)?(?:n°|no\b|numéro|numero|n(?=\d))?\s*(?!\d+\s*(?:mm|cm)\b)\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Nature(string?[] kinds)
     {

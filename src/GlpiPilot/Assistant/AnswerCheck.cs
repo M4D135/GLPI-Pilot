@@ -10,7 +10,7 @@ internal sealed record CheckedLine(LineKind Kind, string Text, IReadOnlyList<cha
 
 /// <summary>Reads what the model wrote, line by line as it comes, and keeps what its pieces prove. A line that does not hold loses the
 /// sentence at fault, or goes away: it is never moved elsewhere as a general advice, and it never takes the rest of the answer with it.</summary>
-internal sealed class AnswerCheck(CaseFile file, string message, Access access, Attempts attempts)
+internal sealed class AnswerCheck(CaseFile file, string message, Access access, Attempts attempts, string? typed = null)
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private static readonly Regex Marker = new(@"^\s*(?:[-•*–—]|\d{1,2}\s?[.)])\s+", Options);
@@ -46,7 +46,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private const double Enough = .5;
     private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
 
-    private readonly Evidence _message = new(message);
+    private readonly Evidence _message = new(message), _typed = new(typed ?? message);
     private readonly List<char> _useful = [];
     private readonly List<CheckedLine> _lines = [];
     private readonly List<(string Text, string Reason)> _refused = [];
@@ -179,7 +179,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     {
         if (pieces.Count == 0) return "aucun cas cité";
         foreach (var term in ExactTerms.In(text))
-            if (!_message.Holds(term) && !pieces.Any(piece => piece.Whole.Holds(term))) return "absent du cas : " + term;
+            if (!Told(term) && !pieces.Any(piece => piece.Whole.Holds(term))) return "absent du cas : " + term;
         foreach (var name in ExactTerms.Names(text))
             if (!Says(_message, name) && !pieces.Any(piece => Says(piece.Whole, name))) return "nom absent du cas : " + name;
         if (access.PublishedOnly && Reserved.IsMatch(text)) return "réservé au technicien";
@@ -198,12 +198,15 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         return known < Enough * added.Count ? $"{known} mots sur {added.Count} dans le cas" : "";
     }
 
+    /// <summary>The message says it. Where a term leads somebody somewhere, only the person who asks is believed: the ticket in hand is written by anybody.</summary>
+    private bool Told(string term) => _message.Holds(term) && (!ExactTerms.Leads(term) || _typed.Holds(term));
+
     private static bool Says(Evidence evidence, string name) => evidence.Holds(name) || evidence.Roots.Contains(WordRoots.Of(name));
 
     private void Advise(string line)
     {
         if (_lines.Count(kept => kept.Kind == LineKind.Advice) >= MostAdvice || line.Length > LongestAdvice) return;
-        var fault = Copied(line) ? "recopié de l'exemple" : ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term)) is { } term ? "sans preuve : " + term
+        var fault = Copied(line) ? "recopié de l'exemple" : ExactTerms.In(line).FirstOrDefault(term => !Told(term)) is { } term ? "sans preuve : " + term
             : Reported.IsMatch(line) ? "se donne pour un cas" : access.PublishedOnly && Reserved.IsMatch(line) ? "réservé au technicien" : attempts.Covers(line) ? "déjà essayé" : "";
         if (fault.Length > 0) _refused.Add((line, fault)); else _lines.Add(new(LineKind.Advice, line, []));
     }
@@ -217,7 +220,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (end >= 0) line = line[..(end + 1)];
         if (line.Length is < 6 or > LongestQuestion || _lines.Any(kept => kept.Kind == LineKind.Question)) return;
         var everything = file.Everything;
-        if (ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
+        if (ExactTerms.In(line).FirstOrDefault(term => !Told(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
         if (Copied(line)) { _refused.Add((line, "recopié de l'exemple")); return; }
         _lines.Add(new(LineKind.Question, Letters.Replace(line, "").Trim(), []));
     }
