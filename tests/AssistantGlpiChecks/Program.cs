@@ -25,21 +25,18 @@ await using var helpdesk = await InventedHelpdesk.WriteAsync(url);
 using var playwright = await Playwright.CreateAsync();
 await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = string.IsNullOrWhiteSpace(executable) ? null : executable, Headless = true, Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
 
-var scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-AssistantGlpi-" + Guid.NewGuid().ToString("N"))).FullName;
 Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1");
-try
-{
-    await TechnicianAsync();
-    await RequesterAsync();
-}
-finally { try { Directory.Delete(scratch, true); } catch (IOException) { } }
+// One journey that breaks says so, and the other one is still told.
+foreach (var (who, journey) in new (string, Func<Task>)[] { ("technicien", TechnicianAsync), ("demandeur", RequesterAsync) })
+    try { await journey(); }
+    catch (Exception error) { Check(who + " : le parcours va jusqu’au bout", false, error.ToString()); }
 Console.WriteLine($"{passed} contrôles réussis, {failed} en échec.");
 return failed == 0 ? 0 : 1;
 
 async Task TechnicianAsync()
 {
     await using var session = await SignInAsync("tech", "tech");
-    await using var pilot = new Pilot(session, url, Path.Combine(scratch, "technicien"));
+    await using var pilot = new Pilot(session, url);
     await pilot.CallAsync("profile.select", new { audience = "tech" });
     var article = url + "/front/knowbaseitem.form.php?id=";
     // Somebody was looking for something else in the knowledge base, in another tab of the same session.
@@ -71,7 +68,7 @@ async Task TechnicianAsync()
 async Task RequesterAsync()
 {
     await using var session = await SignInAsync("post-only", "postonly");
-    await using var pilot = new Pilot(session, url, Path.Combine(scratch, "demandeur"));
+    await using var pilot = new Pilot(session, url);
     await pilot.CallAsync("profile.select", new { audience = "user" });
     try { await pilot.CallAsync("relais.agent.connect", new { }); }
     catch (Exception error) { Check("demandeur : sa session GLPI est reconnue", false, error.GetType().Name + " · " + error.Message + " · " + string.Join(" ", session.Pages.Select(page => page.Url))); return; }
@@ -128,9 +125,10 @@ internal sealed class Pilot : IAsyncDisposable
 {
     internal ConcurrentQueue<object> Events { get; } = new();
     private readonly PilotApplication _app;
-    internal Pilot(IBrowserContext session, string url, string root)
+    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-AssistantGlpi-" + Guid.NewGuid().ToString("N"))).FullName;
+    internal Pilot(IBrowserContext session, string url)
     {
-        Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", Directory.CreateDirectory(root).FullName);
+        Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", _root);
         var portal = url + "/front/ticket.php";
         var service = new BrowserService();
         service.AttachForTesting(session, portal);
@@ -138,7 +136,7 @@ internal sealed class Pilot : IAsyncDisposable
     }
     internal async Task<JsonElement> CallAsync(string operation, object input) =>
         JsonSerializer.SerializeToElement(await _app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(input, PilotApplication.Json)), PilotApplication.Json);
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public async ValueTask DisposeAsync() { await _app.DisposeAsync(); try { Directory.Delete(_root, true); } catch (IOException) { } }
 
     private sealed class Silent : IPilotHost
     {
