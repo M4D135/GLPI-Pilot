@@ -1,0 +1,135 @@
+name: Essai jetable · surete
+on:
+  push:
+    branches: [agent/claude-60-surete-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  canari:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { GLPI_TEST_CHROMIUM: "/usr/bin/google-chrome" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: "tests/CanaryChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/CanaryChecks -c Release
+      - name: "tests/AssistantChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/AssistantChecks -c Release
+      - name: "tests/CanaryChecks -c Release > m.txt\ngrep -A1 '^FAIL' m.txt | cut -c1"
+        if: always()
+        run: |
+          set +e
+          sed -i 's/asked\["memory"\] = false/asked["memory"] = true/' src/GlpiPilot/Runtime/PilotApplication.Assistant.cs
+          git diff --quiet && { echo 'mutation sans effet'; exit 1; }
+          dotnet run --project tests/CanaryChecks -c Release > m.txt
+          grep -A1 '^FAIL' m.txt | cut -c1-300
+          git checkout -q .
+          grep -q '^FAIL Porte : le technicien qui demande' m.txt
+      - name: "tests/CanaryChecks -c Release > m.txt\ngrep -A1 '^FAIL' m.txt | cut -c1"
+        if: always()
+        run: |
+          set +e
+          sed -i 's/(!access.PublishedOnly || (ongoing.Problem?.Published ?? .*IsTicket)))/true/' src/GlpiPilot/Runtime/PilotApplication.Assistant.cs
+          git diff --quiet && { echo 'mutation sans effet'; exit 1; }
+          dotnet run --project tests/CanaryChecks -c Release > m.txt
+          grep -A1 '^FAIL' m.txt | cut -c1-300
+          git checkout -q .
+          grep -q '^FAIL Porte : le technicien qui demande' m.txt
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { GLPI_TEST_CHROMIUM: "/usr/bin/google-chrome" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: "tests/RuntimeSessionChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/RuntimeSessionChecks -c Release
+      - name: "tests/TicketResolutionChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/TicketResolutionChecks -c Release
+      - name: "tests/ComponentChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/ComponentChecks -c Release
+  navigateur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { GLPI_TEST_CHROMIUM: "/usr/bin/google-chrome" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: "dotnet build tests/TicketDetailChecks -c Release"
+        if: always()
+        run: |
+          dotnet build tests/TicketDetailChecks -c Release
+      - name: "pwsh tests/TicketDetailChecks/bin/Release/net10.0/playwright.ps1 insta"
+        if: always()
+        run: |
+          pwsh tests/TicketDetailChecks/bin/Release/net10.0/playwright.ps1 install firefox
+      - name: "tests/TicketDetailChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/TicketDetailChecks -c Release
+        env: { GLPI_TEST_FIREFOX: '1' }
+      - name: "tests/RelaisLiveChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/RelaisLiveChecks -c Release
+      - name: "tests/WorkplaceBridgeChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/WorkplaceBridgeChecks -c Release
+      - name: "tests/TerrainBridgeChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/TerrainBridgeChecks -c Release
+      - name: "GLPI_TEST_PLAYWRIGHT_MODULE=$PWD/tests/TicketDetailChecks/bin/Release/"
+        if: always()
+        run: |
+          GLPI_TEST_PLAYWRIGHT_MODULE=$PWD/tests/TicketDetailChecks/bin/Release/net10.0/.playwright/package node tests/TerrainWebChecks/run.cjs
+      - name: "GLPI_TEST_PLAYWRIGHT_MODULE=$PWD/tests/TicketDetailChecks/bin/Release/"
+        if: always()
+        run: |
+          GLPI_TEST_PLAYWRIGHT_MODULE=$PWD/tests/TicketDetailChecks/bin/Release/net10.0/.playwright/package node tests/ErgonomicsChecks/run.cjs
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env: { GLPI_TEST_CHROMIUM: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: "dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release"
+        if: always()
+        run: |
+          dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+      - name: "tests/UpdateChecks -c Release"
+        if: always()
+        run: |
+          dotnet run --project tests/UpdateChecks -c Release
+      - name: "dotnet build tests/WebViewChecks -c Release -p:PlaywrightPlatform=win"
+        if: always()
+        run: |
+          dotnet build tests/WebViewChecks -c Release -p:PlaywrightPlatform=win
+      - name: "tests/CanaryChecks -c Release -p:PlaywrightPlatform=win"
+        if: always()
+        run: |
+          dotnet run --project tests/CanaryChecks -c Release -p:PlaywrightPlatform=win
