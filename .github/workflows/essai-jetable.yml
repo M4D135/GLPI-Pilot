@@ -1,0 +1,211 @@
+name: Essai jetable · assistant sur de vrais GLPI
+on:
+  push:
+    branches: [agent/claude-60-connaissances-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/AssistantChecks -c Release
+      - if: success() || failure()
+        run: |
+          dotnet build tests/RelaisExamRun -c Release
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --questions 60 --sortie ancien/sans-moteur.json > /dev/null
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions 60 --sortie coeur/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan coeur --temoin ancien
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: sans-moteur, path: coeur, retention-days: 7, if-no-files-found: ignore }
+  porte:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RuntimeSessionChecks -c Release
+      - run: dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --assistant-only
+  fiche:
+    name: fiche ${{ matrix.source }}
+    strategy:
+      fail-fast: false
+      matrix: { source: [essai, base] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: "${{ matrix.source == 'base' && 'c235e4d2a437d98bc4cfd37ce74b512b9f845b33' || github.sha }}" }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          set -euo pipefail
+          dotnet build tests/TicketDetailChecks -c Release -p:PlaywrightPlatform=linux
+          sortie=$(ls -d tests/TicketDetailChecks/bin/Release/net10.0*)
+          pwsh "$sortie/playwright.ps1" install --with-deps chromium > /dev/null
+          export GLPI_TEST_CHROMIUM=$(find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          echo "$GLPI_TEST_CHROMIUM"
+          dotnet run --no-build --project tests/TicketDetailChecks -c Release
+  lecteurs:
+    name: lecteurs ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: RelaisLiveChecks, options: '--only-support-login' }
+          - { suite: RelaisLiveChecks, options: '--only-faq' }
+          - { suite: RelaisLiveChecks, options: '--only-agent' }
+          - { suite: TicketLibraryAcquisitionChecks, options: '' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          set -euo pipefail
+          dotnet build tests/${{ matrix.suite }} -c Release -p:PlaywrightPlatform=linux
+          sortie=$(ls -d tests/${{ matrix.suite }}/bin/Release/net10.0*)
+          pwsh "$sortie/playwright.ps1" install --with-deps chromium > /dev/null
+          export GLPI_TEST_CHROMIUM=$(find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          dotnet run --no-build --project tests/${{ matrix.suite }} -c Release -- ${{ matrix.options }}
+  glpi:
+    name: GLPI ${{ matrix.glpi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { glpi: 9.5.13, php: '7.4', serveur: '-t .' }
+          - { glpi: 10.0.18, php: '8.2', serveur: '-t .' }
+          - { glpi: 11.0.14, php: '8.4', serveur: '-t public public/index.php' }
+          - { glpi: 12.0.3, php: '8.4', serveur: '-t public public/index.php' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: shivammathur/setup-php@c541c155eee45413f5b09a52248675b1a2575231
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, gd, intl, xml, zip, bz2, exif, mbstring, curl, bcmath, sodium
+          ini-values: memory_limit=512M, session.cookie_httponly=1
+          tools: none
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: Installer un GLPI jetable
+        env: { GLPI: '${{ matrix.glpi }}', SERVEUR: '${{ matrix.serveur }}' }
+        run: |
+          set -euo pipefail
+          docker run -d --name db -p 3306:3306 -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=glpi -e MARIADB_USER=glpi -e MARIADB_PASSWORD=glpi mariadb:10.11
+          mkdir ../banc && cd ../banc
+          curl -fsSL "https://github.com/glpi-project/glpi/releases/download/$GLPI/glpi-$GLPI.tgz" | tar xz
+          for i in $(seq 1 60); do docker exec db mariadb -uglpi -pglpi -e 'select 1' glpi >/dev/null 2>&1 && break; sleep 2; done
+          cd glpi
+          php bin/console db:install --db-host=127.0.0.1 --db-name=glpi --db-user=glpi --db-password=glpi --default-language=fr_FR --no-interaction --force
+          rm -f install/install.php
+          docker exec db mariadb -uglpi -pglpi glpi -e "update glpi_configs set value='1' where name in ('enable_api','enable_api_login_credentials'); update glpi_configs set value='http://127.0.0.1:8080' where name='url_base'; update glpi_configs set value='http://127.0.0.1:8080/apirest.php' where name='url_base_api';"
+          php bin/console cache:clear --no-interaction || true
+          PHP_CLI_SERVER_WORKERS=8 nohup php -S 127.0.0.1:8080 $SERVEUR > ../php.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8080/index.php && break; sleep 1; done
+          curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/index.php
+      - name: L’assistant devant ce GLPI
+        run: |
+          set -euo pipefail
+          dotnet build tests/AssistantGlpiChecks -c Release -p:PlaywrightPlatform=linux
+          pwsh tests/AssistantGlpiChecks/bin/Release/net10.0/playwright.ps1 install --with-deps chromium > /dev/null
+          dotnet run --no-build --project tests/AssistantGlpiChecks -c Release -- http://127.0.0.1:8080 captures
+      - name: Journaux de GLPI
+        if: always()
+        run: |
+          mkdir -p captures && cp ../banc/php.log captures/ || true
+          cp -r ../banc/glpi/files/_log captures/journaux-glpi || true
+          tail -5 ../banc/php.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: 'glpi-${{ matrix.glpi }}', path: captures, retention-days: 7, if-no-files-found: ignore }
+  ampleur:
+    name: ampleur GLPI ${{ matrix.glpi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { glpi: 9.5.13, php: '7.4', serveur: '-t .' }
+          - { glpi: 10.0.18, php: '8.2', serveur: '-t .' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: shivammathur/setup-php@c541c155eee45413f5b09a52248675b1a2575231
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, gd, intl, xml, zip, bz2, exif, mbstring, curl, bcmath, sodium
+          ini-values: memory_limit=512M, session.cookie_httponly=1
+          tools: none
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: Installer un GLPI jetable
+        env: { GLPI: '${{ matrix.glpi }}', SERVEUR: '${{ matrix.serveur }}' }
+        run: |
+          set -euo pipefail
+          docker run -d --name db -p 3306:3306 -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=glpi -e MARIADB_USER=glpi -e MARIADB_PASSWORD=glpi mariadb:10.11
+          mkdir ../banc && cd ../banc
+          curl -fsSL "https://github.com/glpi-project/glpi/releases/download/$GLPI/glpi-$GLPI.tgz" | tar xz
+          for i in $(seq 1 60); do docker exec db mariadb -uglpi -pglpi -e 'select 1' glpi >/dev/null 2>&1 && break; sleep 2; done
+          cd glpi
+          php bin/console db:install --db-host=127.0.0.1 --db-name=glpi --db-user=glpi --db-password=glpi --default-language=fr_FR --no-interaction --force
+          rm -f install/install.php
+          docker exec db mariadb -uglpi -pglpi glpi -e "update glpi_configs set value='1' where name in ('enable_api','enable_api_login_credentials'); update glpi_configs set value='http://127.0.0.1:8080' where name='url_base'; update glpi_configs set value='http://127.0.0.1:8080/apirest.php' where name='url_base_api';"
+          php bin/console cache:clear --no-interaction || true
+          PHP_CLI_SERVER_WORKERS=8 nohup php -S 127.0.0.1:8080 $SERVEUR > ../php.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8080/index.php && break; sleep 1; done
+          curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/index.php
+      - name: Remplir ce GLPI de 180 000 tickets inventés
+        run: |
+          set -euo pipefail
+          cat > remplir.sql <<'SQL'
+          INSERT INTO glpi_tickets (entities_id,name,date,date_creation,date_mod,solvedate,closedate,status,users_id_recipient,requesttypes_id,content,urgency,impact,priority,type)
+          SELECT 0, CONCAT(ELT(1+MOD(seq,12),'Imprimante','Badge','Messagerie','Téléphone','Session Windows','Accès dossier','Application paie','Écran','VPN','Clavier','Scanner','Réseau'),' ',
+            ELT(1+MOD(seq DIV 12,8),'en panne','bloqué','lent','à remplacer','message d’erreur','ne répond plus','demande','à configurer'),' site ',MOD(seq,97)),
+            d, d, DATE_ADD(d, INTERVAL 2 DAY), DATE_ADD(d, INTERVAL 1 DAY), DATE_ADD(d, INTERVAL 2 DAY), IF(MOD(seq,50)=0,2,6), 0, 1,
+            CONCAT('&lt;p&gt;Bonjour, ', REPEAT(CONCAT(ELT(1+MOD(seq*7,9),'merci de votre retour ','le poste est au premier étage ','depuis ce matin rien ne va ','le collègue a le même souci ','je reste joignable au bureau ','cordialement le service achats ','la personne est absente demain ','le message revient toujours ','voir la copie du courriel '), MOD(seq,1000), ' '), IF(MOD(seq,15)=0, 400, 10+MOD(seq,40))), '&lt;/p&gt;'), 3, 3, 3, 1
+          FROM (SELECT seq, DATE_SUB('2026-12-01 10:00:00', INTERVAL seq*20 MINUTE) AS d FROM seq_1_to_180000) s;
+          INSERT INTO glpi_itilsolutions (itemtype,items_id,content,date_creation,date_mod,date_approval,users_id,status)
+          SELECT 'Ticket', id, CONCAT('&lt;p&gt;', ELT(1+MOD(id*5,9),'Redémarrage du poste','Remplacement du matériel','Réinitialisation du mot de passe','Mise à jour du pilote','Ticket clos','Droits ajoutés au groupe','Câble changé','Appel de la personne','Remise en service'), ' le lendemain, vu avec la personne.&lt;/p&gt;'), solvedate, solvedate, solvedate, 0, 3 FROM glpi_tickets WHERE status=6;
+          INSERT INTO glpi_tickets_users (tickets_id,users_id,type) SELECT id, 5, 1 FROM glpi_tickets;
+          INSERT INTO glpi_tickets_users (tickets_id,users_id,type) SELECT id, 4, 2 FROM glpi_tickets;
+          ANALYZE TABLE glpi_tickets, glpi_itilsolutions, glpi_tickets_users;
+          SELECT COUNT(*) AS tickets, ROUND(AVG(LENGTH(content))) AS moyenne, MAX(LENGTH(content)) AS plus_long FROM glpi_tickets;
+          SQL
+          time docker exec -i db mariadb --default-character-set=utf8mb4 -uglpi -pglpi glpi < remplir.sql
+      - name: Mesurer, mémoire de base par défaut puis large
+        run: |
+          set -euo pipefail
+          dotnet build tests/AssistantGlpiChecks -c Release -p:PlaywrightPlatform=linux
+          pwsh tests/AssistantGlpiChecks/bin/Release/net10.0/playwright.ps1 install --with-deps chromium > /dev/null
+          echo "== 128 Mo"
+          dotnet run --no-build --project tests/AssistantGlpiChecks -c Release -- http://127.0.0.1:8080 captures ampleur
+          docker exec db mariadb -uroot -proot -e 'set global innodb_buffer_pool_size=1610612736'
+          sleep 5
+          echo "== 1,5 Go"
+          dotnet run --no-build --project tests/AssistantGlpiChecks -c Release -- http://127.0.0.1:8080 captures ampleur
+      - name: Journaux de GLPI
+        if: always()
+        run: |
+          mkdir -p captures && cp ../banc/php.log captures/ || true
+          cp -r ../banc/glpi/files/_log captures/journaux-glpi || true
+          tail -5 ../banc/php.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: 'ampleur-${{ matrix.glpi }}', path: captures, retention-days: 7, if-no-files-found: ignore }
