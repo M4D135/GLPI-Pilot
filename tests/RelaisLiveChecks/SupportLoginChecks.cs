@@ -7,7 +7,7 @@ using Microsoft.Playwright;
 internal static class SupportLoginChecks
 {
     // GLPI 11 and 12 answer the former address of the portal with another one. That one alone is accepted, and never a page that looks like it.
-    internal static async Task ModernAsync(IBrowser browser)
+    private static async Task ModernAsync(IBrowser browser)
     {
         const string root="https://support-modern.invalid/glpi";
         foreach(var (landing,accepted) in new[]{("/Helpdesk",true),("/Helpdesk/Autre",false),("/helpdesk",false),("/Central",false)})
@@ -79,6 +79,7 @@ internal static class SupportLoginChecks
                 || unrelated.Url!=staff || requests.Any(x=>x.Contains("/ticket.php")))throw new Exception("Staff data was requested or the support identity was not proved.");
             await idp.GotoAsync(staff);await idp.GotoAsync(home);
             if((await Call("relais.agent.status")).GetProperty("available").GetBoolean())throw new Exception("A stale portal navigation was retained as proof.");
+            await ModernAsync(browser);
             Console.WriteLine("PASS Fresh self-service SSO returns to the user conversation without ticket inventory and invalidates a changed portal.");
         }
         finally

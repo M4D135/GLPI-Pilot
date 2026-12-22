@@ -8,24 +8,33 @@ namespace GlpiPilot.Core;
 public sealed partial class BrowserService
 {
     // What the text of a ticket can load by itself. The scripts of GLPI and the pages of a sign-in are not concerned.
-    private static readonly string[] EmbeddedKinds = ["Document", "Stylesheet", "Image", "Media", "Font", "TextTrack", "Prefetch", "Other"];
+    private static readonly string[] EmbeddedKinds = ["Document", "Stylesheet", "Image", "Media", "Font", "Other"];
     private readonly ConcurrentDictionary<IPage, byte> _quietPages = new();
 
-    /// <summary>The preferences of the Firefox of the pack. 3 refuses the images of other sites, in the browser itself.</summary>
-    internal static Dictionary<string, object> FirefoxPreferences(bool background)
-    {
-        var preferences = new Dictionary<string, object> { ["permissions.default.image"] = 3 };
-        if (background) preferences["browser.tabs.loadInBackground"] = true;
-        return preferences;
-    }
+    // Firefox has no such session. The page of GLPI receives a rule of its own before its content: it covers all that GLPI adds to it
+    // afterwards, as it does for the messages. Firefox may still ask in advance for an image written in the first HTML of the page.
+    private const string FirefoxRule = """
+        glpi => {
+          if (location.origin !== glpi || !document.documentElement) return;
+          const head = document.documentElement.appendChild(document.createElement('head')), rule = document.createElement('meta');
+          rule.httpEquiv = 'Content-Security-Policy';
+          rule.content = "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' data: blob:";
+          head.append(rule); head.remove();
+        }
+        """;
 
     /// <summary>While this page shows GLPI, nothing written in it reaches another site. A sign-in on another site keeps all it needs.</summary>
     private async Task QuietAsync(IPage page, string address, CancellationToken ct)
     {
-        if (_channel == BrowserChannels.Firefox || !_quietPages.TryAdd(page, 0)) return;
+        if (!_quietPages.TryAdd(page, 0)) return;
         page.Close += (_, _) => _quietPages.TryRemove(page, out _);
         try
         {
+            if (_channel == BrowserChannels.Firefox)
+            {
+                await page.AddInitScriptAsync("(" + FirefoxRule + ")(" + JsonSerializer.Serialize(Origin(address)) + ")").WaitAsync(ct);
+                return;
+            }
             // Not RouteAsync: it turns off the cache, and each ticket would load the whole of GLPI again.
             var session = await page.Context.NewCDPSessionAsync(page).WaitAsync(ct);
             var frames = await session.SendAsync("Page.getFrameTree").WaitAsync(ct);

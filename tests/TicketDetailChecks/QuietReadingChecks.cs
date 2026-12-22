@@ -13,7 +13,7 @@ internal static class QuietReadingChecks
     {
         yield return ("Lecture : aucun autre site n’est prévenu par les images, cadres et médias d’un message", () => Quiet(browser, html));
         yield return ("Lecture : la connexion sur un autre site garde ses images, puis la fiche redevient muette", () => SignedInElsewhere(browser, html));
-        yield return ("Lecture : le Firefox du pack refuse les images des autres sites", () => FirefoxRefuses());
+        yield return ("Lecture : le Firefox du pack refuse les images des autres sites", () => FirefoxRefuses(html));
     }
 
     private static async Task Quiet(IBrowser browser, string html)
@@ -46,32 +46,34 @@ internal static class QuietReadingChecks
         Require(other.Visits.All(path => path is SignIn or SignInPicture), "Autre site prévenu après la connexion : " + string.Join(", ", other.Visits));
     }
 
-    private static async Task FirefoxRefuses()
+    // As GLPI does, the messages come after the page. The pack ships Firefox; the machine of the checks may not have it.
+    private static async Task FirefoxRefuses(string html)
     {
-        Require(BrowserService.FirefoxPreferences(false)["permissions.default.image"] is 3, "Firefox charge les images des autres sites.");
-        // The real browser, when the machine has it.
-        if (Environment.GetEnvironmentVariable("GLPI_TEST_FIREFOX") != "1") return;
+        if (Environment.GetEnvironmentVariable("GLPI_TEST_FIREFOX") != "1") { Console.WriteLine("SKIP Firefox absent : GLPI_TEST_FIREFOX=1 lance cet essai."); return; }
         using var other = new Site(_ => (200, "image/gif", ""));
-        using var glpi = new Site(path => path == Icon ? (200, "image/gif", "") : (200, "text/html", $"<!doctype html><title>Essai</title><img src='{Icon}'><img src='{other.Origin.Replace("127.0.0.1", "localhost")}{Pixel}'>"));
+        using var glpi = new Site(path => Ticket(path, html, other.Origin, late: true));
         using var playwright = await Playwright.CreateAsync();
-        var profile = Path.Combine(Path.GetTempPath(), "glpi-firefox-" + Guid.NewGuid().ToString("N"));
-        await using (var context = await playwright.Firefox.LaunchPersistentContextAsync(profile, new() { Headless = true, FirefoxUserPrefs = BrowserService.FirefoxPreferences(true) }))
-        {
-            await (await context.NewPageAsync()).GotoAsync(glpi.Origin); await glpi.VisitedAsync(Icon); await Task.Delay(500);
-        }
-        Directory.Delete(profile, true);
+        await using var browser = await playwright.Firefox.LaunchAsync();
+        await using var context = await browser.NewContextAsync();
+        var plain = await context.NewPageAsync(); await plain.GotoAsync(glpi.Origin + "/glpi/front/ticket.form.php?id=42"); await other.VisitedAsync(Pixel);
+        await plain.CloseAsync(); other.Visits.Clear(); glpi.Visits.Clear();
+        await ReadAsync(context, glpi.Origin, BrowserChannels.Firefox);
         Require(other.Visits.IsEmpty, "Firefox a prévenu l’autre site : " + string.Join(", ", other.Visits));
+        Require(glpi.Visits.Contains("/glpi/front/ticket.form.php?id=42"), "La fiche n’a pas été ouverte.");
     }
 
-    private static (int, string, string) Ticket(string path, string html, string other) => path == Icon ? (200, "image/gif", "")
+    private static (int, string, string) Ticket(string path, string html, string other, bool late = false) => path == Icon ? (200, "image/gif", "")
         : path.StartsWith("/glpi/front/ticket.form.php", StringComparison.Ordinal) ? (200, "text/html", html.Replace("<section id=\"timeline\">",
-            $"<img src='{Icon}'><img src='{other}{Pixel}'><iframe src='{other}/cadre'></iframe><video src='{other}/film.mp4' preload='auto'></video><p style=\"background-image:url('{other}/fond.gif')\">Message</p><section id=\"timeline\">", StringComparison.Ordinal))
+            (late ? "<div id='message'></div><script>document.querySelector('#message').innerHTML=atob('" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Message(other))) + "')</script>" : Message(other)) + "<section id=\"timeline\">", StringComparison.Ordinal))
         : (200, "text/html", "<!doctype html><title>GLPI</title>");
 
-    private static async Task ReadAsync(IBrowserContext context, string origin)
+    private static string Message(string other) =>
+        $"<img src='{Icon}'><img src='{other}{Pixel}'><iframe src='{other}/cadre'></iframe><video src='{other}/film.mp4' preload='auto'></video><p style=\"background-image:url('{other}/fond.gif')\">Message</p>";
+
+    private static async Task ReadAsync(IBrowserContext context, string origin, string channel = "msedge")
     {
-        await using var service = new BrowserService(); service.AttachForTesting(context, origin + "/glpi/front/ticket.php");
-        var settings = new AppSettings { PortalUrl = origin + "/glpi/front/ticket.php", TimeoutSeconds = 7, DetailTimeoutSeconds = 8, TicketDetails = new() };
+        await using var service = new BrowserService(); service.AttachForTesting(context, origin + "/glpi/front/ticket.php", channel);
+        var settings = new AppSettings { PortalUrl = origin + "/glpi/front/ticket.php", BrowserChannel = channel, TimeoutSeconds = 7, DetailTimeoutSeconds = 8, TicketDetails = new() };
         var detail = await service.ReadTicketDetailsAsync(new("42", origin + "/glpi/front/ticket.form.php?id=42"), settings, null, CancellationToken.None);
         Require(detail.Sections.Count > 0, "La fiche n’a pas été lue.");
         await Task.Delay(500); // A late image would arrive now.
@@ -90,7 +92,7 @@ internal static class QuietReadingChecks
         {
             var free = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); free.Start(); var port = ((IPEndPoint)free.LocalEndpoint).Port; free.Stop();
             Origin = "http://127.0.0.1:" + port;
-            listener.Prefixes.Add(Origin + "/"); listener.Prefixes.Add("http://localhost:" + port + "/"); listener.Start();
+            listener.Prefixes.Add(Origin + "/"); listener.Start();
             _ = Task.Run(async () =>
             {
                 while (listener.IsListening)
