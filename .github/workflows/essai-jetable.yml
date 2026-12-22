@@ -1,0 +1,56 @@
+name: Essai jetable · le clic dans Edge et Chrome, fenêtre réduite
+on:
+  push:
+    branches: [agent/claude-60-connaissances-b-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  clic:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - shell: bash
+        run: |
+          mkdir sonde && cd sonde && npm init -y > /dev/null && npm i playwright-core@1.63.0 --no-audit --no-fund > /dev/null
+          cat > sonde.cjs <<'JS'
+          const { chromium } = require('playwright-core'), http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
+          let envois = 0;
+          const page42 = `<!doctype html><title>Ticket 42</title><form id="f" method="post" action="/ticket?id=42"><select name="priority" id="p"><option value="3" selected>Moyenne</option><option value="5">Haute</option></select><button type="submit" name="update" value="1">Enregistrer</button></form>`;
+          const serveur = http.createServer((q, r) => { if (q.method === 'POST') { envois++; q.resume(); r.writeHead(303, { location: '/ticket?id=42' }); r.end(); return; } r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(page42); });
+          const attendre = ms => new Promise(f => setTimeout(f, ms));
+          const images = p => p.evaluate(() => new Promise(f => { let n = 0, fini = false; const image = () => { n++; if (!fini) requestAnimationFrame(image); }; requestAnimationFrame(image); setTimeout(() => { fini = true; f([n, document.visibilityState, document.hasFocus()].join(' ')); }, 1000); }));
+          async function onglet(c, navigateur, fond) {
+            if (!fond) return c.newPage();
+            const marque = 'about:blank#g' + Math.random(), s = await navigateur.newBrowserCDPSession(), vient = new Promise(f => c.on('page', function guet(p) { if (p.url() === marque) { c.off('page', guet); f(p); } }));
+            await s.send('Target.createTarget', { url: marque, background: true });
+            const p = await Promise.race([vient, attendre(4000)]); await s.detach(); if (!p) throw new Error('onglet non trouvé'); return p;
+          }
+          (async () => {
+            await new Promise(f => serveur.listen(0, '127.0.0.1', f)); const url = 'http://127.0.0.1:' + serveur.address().port + '/ticket?id=42';
+            for (const channel of ['msedge', 'chrome']) for (const reduite of [false, true]) for (const fond of [true, false]) {
+              const nom = [channel, reduite ? 'réduite' : 'normale', fond ? 'onglet en fond' : 'onglet devant'].join(' · ');
+              const c = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'sonde-')), { channel, headless: false, chromiumSandbox: true, viewport: null, args: reduite ? ['--start-minimized', '--window-size=1280,900'] : ['--start-maximized'] });
+              try {
+                const premiere = c.pages()[0] ?? await c.newPage();
+                if (reduite) { const s = await c.newCDPSession(premiere); const { windowId } = await s.send('Browser.getWindowForTarget'); await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } }); await s.detach(); }
+                const fiche = await onglet(c, c.browser(), fond); await fiche.goto(url);
+                if (reduite && !fond) { const s = await c.newCDPSession(fiche); const { windowId } = await s.send('Browser.getWindowForTarget'); await s.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } }); await s.detach(); }
+                const avant = await images(fiche);
+                const relue = await onglet(c, c.browser(), fond); await relue.goto(url); await relue.close();
+                const apres = await images(fiche);
+                await fiche.locator('#p').selectOption('5');
+                const deja = envois, depart = Date.now(); let clic = 'parti';
+                try { await fiche.locator('button').click({ timeout: 6000 }); } catch (e) { clic = 'PERDU'; }
+                const duree = Date.now() - depart; await attendre(500); const parClic = envois - deja;
+                let parPage = '-'; if (!parClic) { await fiche.evaluate(() => document.querySelector('button').click()); await attendre(1500); parPage = envois - deja; }
+                console.log('SONDE ' + nom + ' | images avant : ' + avant + ' | après : ' + apres + ' | clic ' + clic + ' en ' + duree + ' ms, envois ' + parClic + ' | par la page : ' + parPage);
+              } catch (e) { console.log('SONDE ' + nom + ' | erreur ' + String(e).split('\n')[0]); }
+              finally { await Promise.race([c.close(), attendre(8000)]); }
+            }
+            process.exit(0);
+          })();
+          JS
+          timeout 420 node sonde.cjs
