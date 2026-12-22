@@ -123,8 +123,7 @@ public sealed partial class PilotApplication
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
         var number = TicketToSettle(args, message);
         // A ticket that this conversation did not speak of yet begins another problem.
-        // Whoever asks as a requester starts from nothing: what was said before may come from a ticket, that no requester sees.
-        var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && !(access.PublishedOnly && FromTickets(ongoing)) ? ongoing : null;
+        var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
         if ((turn.Solved ? "thanks" : RelaisMessage.Alone(message)) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
@@ -224,12 +223,15 @@ public sealed partial class PilotApplication
                 {
                     Shown = RelaisThread.ShownKeys(reply.Answer.Similar.Select(item => item.Key)),
                     Problem = new(told, RelaisVectors.Cut(reply.View.Question, RelaisProblem.AskedCharacters), reply.View.Gestures.Select(gesture => gesture.Key).ToList(),
-                        [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)]) { Ticket = hand is null ? "" : number }
+                        [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)]) { Ticket = hand is null ? "" : number, Published = access.PublishedOnly }
                 }
         };
     }
 
-    private static bool FromTickets(RelaisThread thread) => thread.Problem?.Ticket is { Length: > 0 } || thread.Cited.Concat(thread.Shown).Any(RelaisAnswer.IsTicket);
+    /// <summary>What was said from the tickets, or from an article of the service, stays with those who may read them, even when the page sends it back.</summary>
+    private bool MayContinue(RelaisThread thread, Access access) => !access.PublishedOnly || thread.Problem is not { Ticket.Length: > 0 }
+        && (thread.Problem?.Published ?? (ConversationOnly || thread.Answer.Length == 0 || thread.Subject == RelaisPrompts.VagueSubject))
+        && !thread.Cited.Concat(thread.Said).Concat(thread.Shown).Concat(thread.Problem?.Offered ?? []).Any(RelaisAnswer.IsTicket);
 
     /// <summary>The ticket in hand: what this computer keeps of it when it is settled or when GLPI is closed, else what GLPI says of it now, for an open
     /// ticket moves. Null when neither has it.</summary>

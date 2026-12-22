@@ -18,6 +18,8 @@ internal sealed class RelaisResponseBrowser
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
     /// <summary>The tickets of the list that are not settled yet, each with the lines that GLPI shows of it.</summary>
     internal Dictionary<string, string[][]> Pending { get; } = new(StringComparer.Ordinal);
+    /// <summary>The whole treatment of a ticket, where its solution alone is not enough.</summary>
+    internal Dictionary<string, ExtractionResult> Timelines { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
     /// <summary>GLPI hides tickets from this account by a filter that it may not lift.</summary>
@@ -41,6 +43,7 @@ internal sealed class RelaisResponseBrowser
                 "get_Pages" => (true, _pages.Where(page => !page.IsClosed).ToArray()),
                 "get_Browser" => (true, null),
                 nameof(IBrowserContext.NewPageAsync) => (true, Task.FromResult(NewPage())),
+                nameof(IBrowserContext.NewCDPSessionAsync) => (true, Task.FromException<ICDPSession>(new PlaywrightException("No browser behind this page."))),
                 nameof(IBrowserContext.SetDefaultTimeout) or nameof(IBrowserContext.SetDefaultNavigationTimeout) => (true, null),
                 nameof(IBrowserContext.CloseAsync) => (true, Task.WhenAll(_pages.Select(page => page.CloseAsync()))),
                 _ => throw new InvalidOperationException("Unexpected context call: " + method.Name)
@@ -196,8 +199,9 @@ internal sealed class RelaisResponseBrowser
             }
             else if (script.Contains("window.__glpiPilotTicket.read", StringComparison.Ordinal))
             {
-                var lines = Pending.GetValueOrDefault(TicketId(address)) ?? [Row(Tickets[TicketId(address)].Solution)];
-                payload = new { found = true, matches = 1, totalRows = lines.Length, headers = Headers, rows = lines };
+                var id = TicketId(address);
+                var lines = Timelines.TryGetValue(id, out var told) ? told.Rows.ToArray() : Pending.GetValueOrDefault(id) ?? [Row(Tickets[id].Solution)];
+                payload = new { found = true, matches = 1, totalRows = lines.Length, headers = told?.Headers.ToArray() ?? Headers, rows = lines };
             }
             else if (script.Contains("window.__glpiPilotTicket.observe", StringComparison.Ordinal)) payload = Array.Empty<object>();
             else throw new InvalidOperationException("Unexpected JSON observation.");

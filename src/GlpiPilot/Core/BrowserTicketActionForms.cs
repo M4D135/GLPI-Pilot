@@ -19,6 +19,7 @@ public sealed partial class BrowserService
         public string Structure { get; set; } = "";
         public string Snapshot { get; set; } = "";
         public string OtherFields { get; set; } = "";
+        public string Visibility { get; set; } = "";
         public string EditorId { get; set; } = "";
         public bool HiddenSelectWidget { get; set; }
         public List<TicketActionChoice> Choices { get; set; } = new();
@@ -81,6 +82,9 @@ public sealed partial class BrowserService
           || statusRadios.some(e=>e.type!=='radio'|| !e.closest('.x-split-button .x-button-drop-menu') || e.checked!==e.defaultChecked))) continue;
         if(publicFields.some(e=>['_sol_to_kb','_fup_to_kb','_task_to_kb','kb_linked_id','pending'].includes(e.name)
           && (!['checkbox','radio'].includes(e.type) || e.checked) && !['','0'].includes(e.value))) continue;
+        // GLPI sends a hidden 0, then the ticked box: the last value sent is the one it keeps.
+        const privacy=publicFields.filter(e=>e.name==='is_private'), sent=privacy.filter(e=>!['checkbox','radio'].includes(e.type) || e.checked).map(e=>e.value).at(-1);
+        const visibility=!privacy.length ? '' : sent==='1' ? 'private' : sent===undefined || sent==='0' ? 'public' : '';
         const isSelect=e=>e.tagName==='SELECT' && !e.multiple;
         const actors=publicFields.filter(e=>actorFields.includes(e.name) && isSelect(e));
         const primary=formKind==='ticket' ? publicFields.filter(e=>['status','priority'].includes(e.name) && isSelect(e)).concat(actors.length===1 ? actors : [])
@@ -108,7 +112,7 @@ public sealed partial class BrowserService
           const snapshot=JSON.stringify(publicFields.map(e=>[e.name,value(e)]));
           const other=publicFields.filter(e=>e!==input && !['id','tickets_id','items_id','itemtype','type'].includes(e.name)).map(e=>e.name+' : '+(e.tagName==='SELECT'?norm(e.selectedOptions[0]?.textContent):value(e))).join('\n') || 'Aucun autre champ métier.';
           if(other.length>18000 || value(input).length>20000) continue;
-          result.push({selector:css(form),kind,actionPath:url.pathname,submitSelector:css(submit[0]),fieldSelector:css(input),fieldName:input.name,submitName:submit[0].name,submitValue:submit[0].value,current:value(input),structure,snapshot,otherFields:other,editorId,hiddenSelectWidget,choices});
+          result.push({selector:css(form),kind,actionPath:url.pathname,submitSelector:css(submit[0]),fieldSelector:css(input),fieldName:input.name,submitName:submit[0].name,submitValue:submit[0].value,current:value(input),structure,snapshot,otherFields:other,visibility,editorId,hiddenSelectWidget,choices});
         }
       }
       return JSON.stringify(result);

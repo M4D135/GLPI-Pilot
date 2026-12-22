@@ -44,7 +44,7 @@ public sealed class UpdatePackageMetadata
 }
 public sealed record UpdateSignature(string Status, string Publisher, string CertificateSha256)
 {
-    public string Description => Status == "Valid" ? "Signature Authenticode valide : " + Publisher : Status == "NotSigned" ? "Exécutable non signé ; provenance vérifiée par l’empreinte attendue et le commit." : "Signature non vérifiable sur ce système : " + Status;
+    public string Description => Status == "Valid" ? "Signature Authenticode valide : " + Publisher : Status == "NotSigned" ? "Programme non signé." : "Signature non vérifiable sur ce système : " + Status;
 }
 public sealed class PreparedUpdate
 {
@@ -63,6 +63,9 @@ public sealed class PreparedUpdate
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public string State { get; set; } = "prepared";
     public bool IsRollback { get; set; }
+    /// <summary>Whether something else than the folder of the pack says where it comes from: a hash that a person typed, a backup made here,
+    /// or the certificate of the approved publisher. Whoever writes in a shared folder writes its hash too.</summary>
+    [JsonIgnore] public bool OriginProven { get; set; }
     public string CurrentExecutable { get; set; } = "GLPI-Pilot.exe";
     public string LaunchExecutable { get; set; } = "GLPI-Pilot.exe";
     [JsonIgnore] public string StageRoot => Path.Combine(WorkRoot, "payload");

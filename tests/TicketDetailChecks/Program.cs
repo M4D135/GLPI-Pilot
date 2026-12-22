@@ -64,10 +64,12 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Actions : choix fermé ou retiré et refus de la transition au serveur", AssistedStatusRefusals),
     ("Actions : un formulaire que GLPI retient est annoncé non envoyé", AssistedNothingSent),
     ("Actions : installation identité structure et aperçu périmé refusés", AssistedRejectsUnsafeAndStale),
+    ("Actions : l’aperçu dit si le demandeur verra le message", AssistedAudience),
     ("Actions : résultat ambigu sans aucune relance automatique", AssistedAmbiguousNeverRetries),
     ("Documents : téléchargement explicite authentifié et refus du HTML SSO", AuthenticatedDocumentDownload)
 };
 checks.AddRange(ColdTicketChecks.Cases(browser, modern, listUrl, detailUrl));
+checks.AddRange(QuietReadingChecks.Cases(browser, modern));
 var filter = Environment.GetEnvironmentVariable("GLPI_TEST_FILTER");
 if (!string.IsNullOrWhiteSpace(filter)) checks = checks.Where(check => check.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 int failed = 0;
@@ -643,6 +645,8 @@ async Task AssistedPreviewAndOneWrite()
         Require(!JsonSerializer.Serialize(candidates).Contains("NEVER_ACTION_CSRF", StringComparison.Ordinal), "Jeton exposé dans l’adaptateur appris.");
         var value = kind == "assignment" ? "8" : "Constat synthétique\nProchaine action explicite";
         var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidates[0].Adapter, value, value), session.Settings, CancellationToken.None);
+        Require(preview.Audience == kind switch { "assignment" => "", "solution" => "Visible par le demandeur", _ => "Privé : le demandeur ne verra pas ce message" }
+            && (kind == "assignment" || preview.Text.StartsWith(preview.Audience, StringComparison.Ordinal)), "L’aperçu ne dit pas d’abord qui verra le message : " + kind);
         Require(submissions == 0 && (kind == "assignment" ? await session.Service.TicketPage!.Locator("#actor").InputValueAsync() == "7" : await session.Service.TicketPage!.Locator("#action-content").InputValueAsync() == ""), "Prévisualiser a modifié ou soumis un champ.");
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, false, session.Settings, CancellationToken.None), "confirmation explicite");
         Require(submissions == 0, "Envoi sans confirmation.");
@@ -784,6 +788,25 @@ async Task AssistedRejectsUnsafeAndStale()
         await session.Service.TicketPage.Locator("#action-content").EvaluateAsync("e=>e.addEventListener('input',()=>document.getElementById('privacy').checked=false)");
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, CancellationToken.None), "autre champ a changé");
         Require(!session.Requests.Any(request => request.Method == "POST"), "Effet secondaire d’un champ non annoncé soumis.");
+    }
+}
+
+async Task AssistedAudience()
+{
+    const string box = "<label for='privacy'>Privé</label><input id='privacy' type='checkbox' name='is_private' value='1' checked>";
+    foreach (var (fields, expected) in new[]
+    {
+        (box.Replace(" checked", ""), "Visible par le demandeur"),
+        ("<input type='hidden' name='is_private' value='0'>" + box, "Privé : le demandeur ne verra pas ce message"),
+        ("<input type='hidden' name='is_private' value='0'>" + box.Replace(" checked", ""), "Visible par le demandeur"),
+        ("", "GLPI n’indique pas qui verra ce message : écrivez-le comme si le demandeur allait le lire")
+    })
+    {
+        await using var session = await Setup(ActionFixture("followup").Replace(box, fields));
+        await Read(session); var ticket = new TicketReference("42", detailUrl);
+        var candidate = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, CancellationToken.None)).Single();
+        var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidate.Adapter, "Test", "Test"), session.Settings, CancellationToken.None);
+        Require(preview.Audience == expected && preview.Text.StartsWith(expected, StringComparison.Ordinal), "Destinataire annoncé : " + preview.Audience);
     }
 }
 

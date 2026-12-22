@@ -344,7 +344,7 @@ internal sealed class RelaisLocalModel
 
     // Data opens no special token of the template, all of which start with "<", and what the model quotes of it gets its own sign
     // back. ">" stays as it is: the menus and the categories are written with it.
-    internal static string Sealed(string text) => text.ReplaceLineEndings("\n").Replace('<', '‹').Replace("\0", "").Replace("\u001A", "");
+    internal static string Sealed(string text) => HiddenCharacters.Removed(text).ReplaceLineEndings("\n").Replace('<', '‹').Replace("\0", "").Replace("\u001A", "");
     internal static string Unsealed(string text) => text.Replace('‹', '<');
 
     // What the model wrote, whichever engine answered: without the mark and the line endings the short process prints, nor a

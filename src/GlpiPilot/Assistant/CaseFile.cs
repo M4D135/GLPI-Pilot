@@ -62,17 +62,17 @@ internal sealed class CaseFile
         string Told(Guide guide) => (guide.Url.Length == 0 ? "Fiche générale : " : guide.Internal ? "Article du service : " : "Aide publiée : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200);
         foreach (var note in notes.Take(MostNotes)) Add(null, note, Start(RelaisVectors.Flat(note.Answer), NoteCharacters), true);
         // What the service wrote on this very subject keeps its place, however many cases there are.
-        var guides = found.Guides.Select(guide => guide with { Answer = Calm(guide.Answer) }).Where(guide => guide.Answer.Length > 0).ToList();
+        var guides = found.Guides.Select(guide => guide with { Title = Calm(guide.Title), Answer = Calm(guide.Answer) }).Where(guide => guide.Answer.Length > 0).ToList();
         var article = guides.FirstOrDefault(guide => guide.Url.Length > 0);
         if (article is not null) room -= Told(article).Length;
         // What the reranker calls foreign to the question would only invite the model to use it.
         foreach (var known in found.Near.Take(MostRemedies))
         {
-            var item = known.Case with { Problem = Calm(known.Case.Problem), Remedy = Calm(known.Case.Remedy) };
-            if (item.Remedy.Length == 0) continue;
-            var shown = RelaisVectors.Flat(Calm(item.Title)) + (item.Problem.Length == 0 ? "" : "\nSignalé : " + Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240))
+            var item = known.Case;
+            ordered |= item.Ordered;
+            var shown = RelaisVectors.Flat(item.Title) + (item.Problem.Length == 0 ? "" : "\nSignalé : " + Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240))
                 + (item.Proof == RemedyProof.Solution ? "\nRéglé par : " : "\nFait, d’après un suivi : ") + Middle(Lines(item.Remedy), deep ? 900 : 400, deep ? 400 : 200);
-            if (!Add(known with { Case = item }, null, shown, cases < 2)) break;
+            if (!Add(known, null, shown, cases < 2)) break;
             cases++;
         }
         // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.

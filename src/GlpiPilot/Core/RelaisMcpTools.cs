@@ -5,8 +5,13 @@ using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
-/// <summary>A souvenir as it is recalled: what the person typed, when, and the ticket it is about if any.</summary>
-internal sealed record RelaisRecalled(string Id, string Kind, string Text, DateTimeOffset Date, string Ticket = "");
+/// <summary>A souvenir as it is recalled: what the person typed or what was said, when, and the ticket it is about if any.</summary>
+internal sealed record RelaisRecalled(string Id, string Kind, string Text, DateTimeOffset Date, string Ticket = "")
+{
+    /// <summary>The kind of an earlier exchange: nobody asked to keep it, and it may quote a ticket.</summary>
+    internal const string Exchange = "échange passé, non vérifié";
+    internal bool Asked => Kind != Exchange;
+}
 
 /// <summary>What was kept about a subject: dated, and only what the session still sees. Keeping something is never a tool: the application reads
 /// « retiens que … » itself, and asks the person.</summary>
@@ -60,7 +65,7 @@ internal static class RelaisTools
         Tool(Read, "Lit un ticket : problème, suivis, solution.", """{"ticket":{"type":"string","description":"numéro du ticket"}}""", "ticket"),
         Tool(Count, "Compte les tickets. Les dates sont calculées par l’application.", """{"categorie":{"type":"string","description":"un mot de la catégorie"},"periode":{"type":"string","enum":""" + JsonSerializer.Serialize(Periods)
             + """},"par":{"type":"string","enum":""" + JsonSerializer.Serialize(Groups) + """},"mes":{"type":"boolean","description":"seulement les tickets de la personne"}}"""),
-        Tool(Recall, "Retrouve ce que la personne a demandé de retenir.", """{"question":{"type":"string"}}""", "question"),
+        Tool(Recall, "Retrouve ce que la personne a demandé de retenir et les échanges passés, qui ne sont pas vérifiés.", """{"question":{"type":"string"}}""", "question"),
         Tool(Prepare, "Prépare l’aperçu d’une action sur un ticket, que la personne confirmera. Seulement si elle la demande.", """{"demande":{"type":"string","description":"par exemple : Ferme le ticket #42"}}""", "demande"),
         Tool(SearchDocuments, "Cherche dans les documents explicitement importés et activés sur ce poste. Rend des passages originaux citables par leur repère D1, D2 ; aucune lecture libre de fichier.", """{"question":{"type":"string","description":"le sujet ou le détail demandé"}}""", "question"),
         Tool(ReadDocument, "Relit un passage de document trouvé par chercher_documents. Accepte uniquement son repère D1, D2 ; aucun chemin ou URL.", """{"source":{"type":"string","description":"repère documentaire déjà trouvé, par exemple D1"}}""", "source"),
@@ -369,7 +374,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
                 var recalled = recalling is null ? [] : await recalling(call.Text, ct).ConfigureAwait(false);
                 foreach (var souvenir in recalled.Where(r => Recalled.All(k => k.Id != r.Id))) Recalled.Add(souvenir);
                 return new(recalled.Count == 0 ? "Rien n’a été retenu à ce sujet."
-                    : string.Join('\n', recalled.Select(r => "Retenu le " + RelaisTools.Day(DateOnly.FromDateTime(r.Date.LocalDateTime)) + " (" + r.Kind + ")" + (r.Ticket.Length > 0 ? ", ticket [" + r.Ticket + "]" : "") + " : " + RelaisTools.Line(r.Text, 300))));
+                    : string.Join('\n', recalled.Select(r => (r.Asked ? "Retenu le " : "Dit le ") + RelaisTools.Day(DateOnly.FromDateTime(r.Date.LocalDateTime)) + " (" + r.Kind + ")" + (r.Ticket.Length > 0 ? ", ticket [" + r.Ticket + "]" : "") + " : " + RelaisTools.Line(r.Text, 300))));
             default:
                 if (Action is not null) return new("Un aperçu attend déjà la confirmation de la personne.", Failed: true);
                 (Action, var message) = await PrepareAsync(call.Text, ct).ConfigureAwait(false);

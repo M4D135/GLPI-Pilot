@@ -532,6 +532,7 @@ public sealed partial class BrowserService
         {
             if (!HasMatchingBrowserContext(settings) || _context is null) throw new InvalidOperationException("La session GLPI a changé.");
             page = await LiveNewPageAsync(_context, ct); OwnTicketPage(page);
+            await QuietAsync(page, ticket.Url, ct);
             await LiveGotoAsync(page, FormTabUrl(ticket.Url), settings, ct); EnsureTicketPageIdentity(page, ticket);
             await CheckLiveScopeAsync(page, uri, result.Scope, ct);
             var limited = settings.Copy(); limited.TimeoutSeconds = Math.Clamp(settings.DetailTimeoutSeconds, 5, 45);

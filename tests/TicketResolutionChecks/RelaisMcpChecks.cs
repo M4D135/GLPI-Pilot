@@ -40,6 +40,7 @@ internal static class RelaisMcpChecks
         var big = (await Ask("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"x"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""")).GetProperty("result");
         var text = big.GetProperty("content")[0].GetProperty("text").GetString()!;
         Require(text.Length == RelaisMcpServer.MaximumOutput && !text.Contains('<') && !big.GetProperty("isError").GetBoolean() && calls[0].Session == "ses_1", "sortie bornée, sans jeton spécial");
+        Require(big.GetProperty("content")[1].GetProperty("text").GetString() == RelaisMcpServer.Provenance, "un résultat dit qu’il est une donnée non vérifiée");
         Require((await Ask("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"echoue"}}}""")).GetProperty("result").GetProperty("isError").GetBoolean() && calls[1].Session.Length == 0, "échec dit");
         var broken = (await Ask("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"casse"}}}""")).GetProperty("result");
         Require(broken.GetProperty("isError").GetBoolean() && !broken.GetRawText().Contains("SECRET", StringComparison.Ordinal), "erreur tue");

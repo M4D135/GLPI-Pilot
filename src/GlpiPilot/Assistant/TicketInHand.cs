@@ -44,7 +44,8 @@ internal sealed record TicketInHand(TicketLibraryDocument Document, string Title
         }
         var rows = (document.Detail?.Sections.Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows) ?? []).Where(row => row.Length > 3 && !TicketLibrarySearch.IsWithheld(row)).ToList();
         static DateTime At(string[] row) => TicketReadingService.TryDate(row[1], out var date) ? date : DateTime.MinValue;
-        var since = rows.Where(row => row[0] is "Suivi" or "Tâche").OrderBy(At).TakeLast(Told).Select(row => RelaisVectors.Cut(Calm(row[3]), ToldCharacters)).Where(text => text.Length > 0).ToList();
+        // An old copy has no column that says who may read a follow-up: nothing is known of it.
+        var since = rows.Where(row => row.Length > 5 && row[0] is ("Suivi" or "Tâche")).OrderBy(At).TakeLast(Told).Select(row => RelaisVectors.Cut(Calm(row[3]), ToldCharacters)).Where(text => text.Length > 0).ToList();
         var refused = rows.Where(row => row[0] == "Solution" && row.Length > 4 && BrowserService.Dispute("Solution", "", row[4]).Length > 0).Select(row => row[3].Trim()).Where(text => text.Length > 0).ToList();
         var seed = document.Seed;
         var (title, problem) = (Forwarded.Replace(RelaisVectors.Flat(seed.Title), ""), Description(RelaisTicketView.Description(document)));

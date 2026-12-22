@@ -341,7 +341,7 @@ public sealed partial class PilotApplication
         // Perform the first native search through the *same* MCP toolbox as the
         // model. It runs under the GLPI budget, outside the LLM's silence timer.
         // The results and their evidence are available even if generation stalls.
-        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept);
+        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept, past: turn.Talk.Recall?.Past);
         if (OpenCodeControlsChat && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
@@ -656,7 +656,7 @@ public sealed partial class PilotApplication
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
         var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited))
             { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports };
-        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
+        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept, past: talk.Recall?.Past), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);
             if (label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) steps.Add(new(label));

@@ -63,6 +63,8 @@ public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<stri
     internal const int ToldCharacters = 900, AskedCharacters = 240;
     /// <summary>The number of the ticket whose problem this is, when there is one.</summary>
     public string Ticket { get; init; } = "";
+    /// <summary>Answered with what is published for everybody, or from the tickets: a requester never continues that one. Null before any answer.</summary>
+    public bool? Published { get; init; }
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>

@@ -21,7 +21,7 @@ public sealed partial class PilotApplication
         var previous = RelaisHarnessAnswer.Previous(chat.PreviousAnswer, []);
         var known = string.Join('\n', kept.Prepend(chat.PreviousQuestion).Prepend(turn.Question));
         var tools = new RelaisUserTools(this, turn, prior);
-        var result = await AskRelaisHarnessAsync(modelId, "fast", RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept),
+        var result = await AskRelaisHarnessAsync(modelId, "fast", RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept, past: turn.Talk.Recall?.Past),
             known + "\n" + previous, tools, label =>
             {
                 turn.Stage(label);

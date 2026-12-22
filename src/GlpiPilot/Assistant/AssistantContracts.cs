@@ -47,10 +47,13 @@ internal sealed record SolvedCase(TicketLibraryDocument Document, string Problem
 {
     internal string Key => Document.Key;
     internal string Id => Document.Seed.Ticket.Id;
-    internal string Title => Document.Seed.Title;
+    /// <summary>The title without what it says to the machine that reads it, as the problem and the remedy are.</summary>
+    internal string Title { get; init; } = Safeguards.Title(Document.Seed).Text;
     internal DateTimeOffset? Date => RelaisTicketView.Solved(Document);
     /// <summary>The indexed passage of the solution, by which the page finds it again. None for a follow-up.</summary>
     internal TicketLibraryCitation? Citation { get; init; }
+    /// <summary>This ticket held a sentence written for the machine that reads it. It was taken out.</summary>
+    internal bool Ordered { get; init; }
 }
 
 /// <summary>One way this problem was settled: the closest ticket that says it, the others that say the same, and what the reranker thought

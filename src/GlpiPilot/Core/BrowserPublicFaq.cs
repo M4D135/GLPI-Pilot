@@ -114,6 +114,7 @@ public sealed partial class BrowserService
             if(page.Url!=search||await ReadSearch(page,ct)!=query)return [];
             var rows=await page.EvaluateAsync<string[][]>(FaqRows,faq).WaitAsync(ct);
             var hits=new List<RelaisPublicFaqHit>();
+            await QuietAsync(page,faq,ct);
             foreach(var row in rows)
             {
                 ct.ThrowIfCancellationRequested();

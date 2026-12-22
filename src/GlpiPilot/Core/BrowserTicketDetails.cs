@@ -332,6 +332,7 @@ public sealed partial class BrowserService
     {
         ct.ThrowIfCancellationRequested();
         await LibraryCollectionPacer.BeforeNavigationAsync(ct).ConfigureAwait(false);
+        await QuietAsync(page, url, ct);
         try
         {
             var response = await page.GotoAsync(url, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _ticketDetailTimeoutMilliseconds }).WaitAsync(ct);

@@ -39,7 +39,7 @@ public sealed partial class PilotApplication
     private static object TerrainPreparedReview(PreparedUpdate value) => new
     {
         token = value.Id, version = value.Package.Version, edition = value.Package.Edition, commit = value.Package.SourceCommit,
-        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, value.IsRollback,
+        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, value.IsRollback, value.OriginProven,
         signature = new { value.Signature.Status, value.Signature.Publisher, value.Signature.CertificateSha256, value.Signature.Description },
         backup = value.BackupRoot,
         impact = UpdateService.InspectImpact(value),
@@ -60,6 +60,7 @@ public sealed partial class PilotApplication
         var policy = UpdatePolicy.Load(DataPath("update-policy.json")); _terrainPreparedUpdate = null;
         Publish("update.progress", new { message = "Vérification du pack local, de sa provenance et de tous ses fichiers…" });
         var prepared = await UpdateService.PrepareAsync(path, hash, commit, TerrainInstallRoot, TerrainUpdatesRoot, AppPaths.ApplicationVersion, policy, ct: ct);
+        prepared.OriginProven = true; // The person typed the hash and the commit, read in the publication.
         ct.ThrowIfCancellationRequested(); _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(policy);
         return TerrainPreparedReview(prepared);
     }
@@ -69,7 +70,7 @@ public sealed partial class PilotApplication
         _terrainPreparedUpdate = null; Publish("update.progress", new { message = "Vérification de la sauvegarde des binaires de cette installation…" });
         var installed = UpdateService.FindRollback(TerrainUpdatesRoot, TerrainInstallRoot) ?? throw new InvalidOperationException("Aucune version antérieure vérifiée n’est conservée pour cette installation.");
         var prepared = UpdateService.PrepareRollback(installed, TerrainUpdatesRoot, ct); ct.ThrowIfCancellationRequested();
-        _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
+        prepared.OriginProven = true; _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
         return Task.FromResult<object?>(TerrainPreparedReview(prepared));
     }
     private async Task<object?> TerrainInstallUpdateAsync(JsonElement args, CancellationToken ct)
@@ -77,6 +78,8 @@ public sealed partial class PilotApplication
         var prepared = _terrainPreparedUpdate ?? throw new InvalidOperationException("Vérifiez un pack avant de lancer son installation.");
         if (!Flag(args, "confirmed") || Text(args, "token", 40) != prepared.Id || Text(args, "version", 32) != prepared.Package.Version)
             throw new InvalidDataException("Confirmez la fermeture et l’installation de la version vérifiée affichée.");
+        if (!prepared.OriginProven && !Flag(args, "unprovenOrigin"))
+            throw new InvalidOperationException("L’origine de ce pack n’est pas prouvée : son empreinte vient du même dossier que lui. Confirmez que vous l’avez comparée à la publication officielle.");
         if (_terrainPreparedPolicy != TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json"))))
             throw new InvalidOperationException("La politique de confiance a changé. Vérifiez de nouveau le pack avant installation.");
         if (_terrainTourDirty || _terrainCityDraft is not null && TerrainDigest(_terrainCityDraft) != _terrainCityBaseline)

@@ -25,7 +25,9 @@ public sealed record TicketActionCandidate(TicketActionAdapter Adapter, IReadOnl
 public sealed record TicketActionRequest(TicketActionAdapter Adapter, string Value, string DisplayValue);
 public sealed record TicketActionPreview(string Token, TicketReference Ticket, string Operation, string Before, string After, string OtherFields, DateTimeOffset ExpiresAt)
 {
-    public string Text => $"Ticket {Ticket.Id}\n{Ticket.Url}\n\n{Operation}\nValeur actuelle : {Before}\n\nValeur à envoyer :\n{After}\n\nAutres champs du formulaire :\n{OtherFields}\n\nCette confirmation autorise une seule soumission du formulaire GLPI. Validité : {ExpiresAt.LocalDateTime:HH:mm:ss}.";
+    /// <summary>Who will read the message, in words. Empty for a change that is no message.</summary>
+    public string Audience { get; init; } = "";
+    public string Text => (Audience.Length == 0 ? "" : Audience + "\n\n") + $"Ticket {Ticket.Id}\n{Ticket.Url}\n\n{Operation}\nValeur actuelle : {Before}\n\nValeur à envoyer :\n{After}\n\nAutres champs du formulaire :\n{OtherFields}\n\nCette confirmation autorise une seule soumission du formulaire GLPI. Validité : {ExpiresAt.LocalDateTime:HH:mm:ss}.";
 }
 public sealed record TicketActionOutcome(bool Verified, string Message);
 
@@ -61,6 +63,11 @@ public static class TicketActionService
     public static bool UsesChoices(string kind) => kind is "assignment" or "status" or "priority";
     public static string Operation(string kind) => kind switch { "assignment" => "Affectation GLPI", "task" => "Ajouter une tâche GLPI", "status" => "Modifier le statut GLPI",
         "priority" => "Modifier la priorité GLPI", "solution" => "Ajouter une solution GLPI", "followup" => "Ajouter un suivi GLPI", _ => throw new InvalidDataException("Opération GLPI inconnue.") };
+    public const string AudienceRequester = "Visible par le demandeur", AudiencePrivate = "Privé : le demandeur ne verra pas ce message",
+        AudienceUnknown = "GLPI n’indique pas qui verra ce message : écrivez-le comme si le demandeur allait le lire";
+    /// <summary>What the « is_private » field of the form will send. A solution has none: the requester always reads it.</summary>
+    public static string Audience(string kind, string visibility) => UsesChoices(kind) ? "" : kind == "solution" || visibility == "public" ? AudienceRequester
+        : visibility == "private" ? AudiencePrivate : AudienceUnknown;
     public static string ValidateValue(string kind, string value)
     {
         value = (value ?? "").Replace("\r\n", "\n").Trim();

@@ -166,7 +166,10 @@ internal static class RelaisActionChecks
                 catch (InvalidDataException) { }
                 Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisLocalModel.PackWrites == 0, "An import must stop the resident engine first, then let it start again.");
                 var prepared = f.App.PreparedUpdateFixture("9.9.9");
-                try { await f.Call("update.install", new { confirmed = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidOperationException("An absent transaction was installed."); }
+                try { await f.Call("update.install", new { confirmed = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidDataException("A pack of unproven origin was installed without its own confirmation."); }
+                catch (InvalidOperationException error) when (error.Message.Contains("origine", StringComparison.Ordinal)) { }
+                Require(RelaisLocalModel.Unloads == unloads + 1, "A refused update must leave the engine alone.");
+                try { await f.Call("update.install", new { confirmed = true, unprovenOrigin = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidOperationException("An absent transaction was installed."); }
                 catch (FileNotFoundException error) when (OperatingSystem.IsWindows() && error.FileName == prepared.TransactionPath) { }
                 catch (PlatformNotSupportedException) when (!OperatingSystem.IsWindows()) { }
                 Require(RelaisLocalModel.Unloads == unloads + 2, "An update must stop the resident engine before its updater starts.");

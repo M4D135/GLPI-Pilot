@@ -137,7 +137,7 @@ internal static class LibraryInquiry
         {
             opened++;
             if (Read(document, solutions, closures) is { } solved) into.Add(solved);
-            else silent.Add(new(document.Key, document.Seed.Ticket, document.Seed.Title, document.Seed.LastModifiedAt));
+            else silent.Add(new(document.Key, document.Seed.Ticket, Safeguards.Title(document.Seed).Text, document.Seed.LastModifiedAt));
         }
         if (hand is { Solved: true } && Read(hand.Document, Solutions(hand.Document), closures) is { } own) { cases.Add(own); opened++; }
         foreach (var part in keys.Chunk(12))
@@ -184,31 +184,40 @@ internal static class LibraryInquiry
     /// <summary>The reranker is confident in one of them; without a reranker, there are several to compare.</summary>
     private static bool Enough(IReadOnlyList<KnownRemedy> remedies) => remedies.Any(remedy => remedy.Score is not null) ? remedies.Any(remedy => remedy.Score >= Confident) : remedies.Count >= Several;
 
-    /// <summary>How a ticket was settled, in the words of the ticket. Null when it does not say.</summary>
+    /// <summary>How a ticket was settled, in the words of the ticket. Null when it does not say. What the ticket says to the machine that reads it is
+    /// taken out here, once: neither the reranker, nor the model, nor the page, nor the next message receives it.</summary>
     internal static SolvedCase? Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures)
     {
+        var ordered = Safeguards.Title(document.Seed).Ordered;
+        string Calm(string text)
+        {
+            var (kept, had) = Safeguards.Calm(text);
+            ordered |= had;
+            return kept.Trim();
+        }
         var view = RelaisTicketView.Read(document, solutions, closures, publicOnly: false);
         // A ticket reopened after a refused solution holds several: the last one is the one that held. Two of them may bear the same minute, and GLPI
         // shows a ticket from its first event or from its last one, as each person prefers.
         var latestFirst = LatestFirst(document);
-        var written = view.Solutions.Where(row => row.Documented && row.Citation.IsSolution && !Refused(document, row.Citation)).Select(row => (Row: row, Text: Text(document, row), At: Date(document, row.Citation)))
+        bool Withheld(TicketLibraryCitation citation) => TicketLibrarySearch.TimelineRow(document, citation) is { } line && TicketLibrarySearch.IsWithheld(line);
+        var written = view.Solutions.Where(row => row.Documented && row.Citation.IsSolution && !Refused(document, row.Citation) && !Withheld(row.Citation)).Select(row => (Row: row, Text: Calm(Text(document, row)), At: Date(document, row.Citation)))
             .Where(item => item.Text.Length > 0).OrderBy(item => item.At ?? DateTime.MinValue).ThenBy(item => latestFirst ? -item.Row.Citation.Row : item.Row.Citation.Row).ToList();
-        var problem = RelaisExam.Told(RelaisTicketView.Description(document)).Trim();
+        var problem = Calm(RelaisExam.Told(RelaisTicketView.Description(document)));
         SolvedCase Case(string remedy, RemedyProof proof, string section) => new(document, problem, remedy, proof, section,
-            TicketLibraryResolutionService.RelaisContentWords(remedy).Where(word => !closures.Lexicon.Contains(word)).ToHashSet(StringComparer.Ordinal));
+            TicketLibraryResolutionService.RelaisContentWords(remedy).Where(word => !closures.Lexicon.Contains(word)).ToHashSet(StringComparer.Ordinal)) { Ordered = ordered };
         if (written.Count > 0) return Case(written[^1].Text, RemedyProof.Solution, "Solution") with { Citation = written[^1].Row.Citation };
-        return Done(document) is { } done ? Case(done.Text, RemedyProof.FollowUp, done.Section) : null;
+        return Done(document) is { } done && Calm(done.Text) is { Length: > 0 } text ? Case(text, RemedyProof.FollowUp, done.Section) : null;
     }
 
     // Many technicians write « Résolu » as the solution, and what they did in the follow-up just before. An intention, a question or an
-    // attempt that failed is not what was done, and what GLPI keeps private is never repeated.
+    // attempt that failed is not what was done, and what GLPI keeps private is never repeated. An old copy has no column for that: nothing is known of it.
     private static (string Text, string Section)? Done(TicketLibraryDocument document)
     {
         (string Text, string Section, DateTime? At)? last = null;
         foreach (var section in document.Detail?.Sections.Where(section => section.Kind == "timeline") ?? [])
             foreach (var row in section.Data.Rows)
             {
-                if (row.Length <= 3 || row[0] is not ("Suivi" or "Tâche") || TicketLibrarySearch.IsWithheld(row) || !RelaisHistoryProof.Completed(row[3])) continue;
+                if (row.Length <= 5 || row[0] is not ("Suivi" or "Tâche") || TicketLibrarySearch.IsWithheld(row) || !RelaisHistoryProof.Completed(row[3])) continue;
                 DateTime? at = TicketReadingService.TryDate(row[1], out var date) ? date : null;
                 if (last is null || at is null || last.Value.At is null || at >= last.Value.At) last = (row[3].Trim(), row[0], at);
             }
