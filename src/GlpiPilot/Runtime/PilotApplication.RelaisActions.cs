@@ -78,8 +78,13 @@ public sealed partial class PilotApplication
             return new { state = "clarify", message = "La cible du formulaire a changé. Indiquez à nouveau le numéro du ticket." };
         var installation = Text(args, "installation", 2048);
         var target = await VerifyRelaisActionTicketAsync(id, installation, scope, ct);
-        var doc = WorkDocument().Copy();
-        var ticketKey = WorkplaceStore.Remember(doc, target.Ticket, target.Title, open: false).Key; WorkSave(doc);
+        string ticketKey;
+        // The person may be writing a note on another ticket of the same document: each takes its turn, and neither is lost.
+        using (await _lanes.JoinAsync(ct).ConfigureAwait(false))
+        {
+            var doc = WorkDocument().Copy();
+            ticketKey = WorkplaceStore.Remember(doc, target.Ticket, target.Title, open: false).Key; WorkSave(doc);
+        }
         var input = JsonSerializer.SerializeToElement(new { ticketKey, openTicket = !Flag(args, "inspectOpen") });
         await InspectWorkFormsAsync(input, ct, Flag(args, "inspectOpen") ? "" : command.Kind);
         var candidates = _workplaceCandidates.Values.Where(c => c.Adapter.Kind == command.Kind).ToArray();

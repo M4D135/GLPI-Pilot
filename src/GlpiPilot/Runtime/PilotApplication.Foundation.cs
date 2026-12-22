@@ -26,9 +26,9 @@ public sealed partial class PilotApplication
         Register("app.diagnostic", (_, _) => Task.FromResult<object?>(new { text = DiagnosticReport.Create(Settings, Result, string.Join(Environment.NewLine, _logs)), operations = _journal.Entries }));
         Register("app.copy", async (a, ct) => { await Host.SetClipboardAsync(Text(a, "text", 2_000_000)); return new { copied = true }; });
         Register("app.close", async (_, _) => { await Host.CloseAsync(); return new { closing = true }; });
-        Register("app.appearance", (a, ct) => { if (a.TryGetProperty("theme", out _)) { Settings.Theme = Text(a, "theme", 10); if (!a.TryGetProperty("preferences", out _)) { Settings.Interface.FollowWindowsTheme = false; Settings.Interface.ContrastTheme = false; } } if (a.TryGetProperty("zoom", out _)) Settings.InterfaceZoomPercent = Number(a, "zoom", 100, 75, 150); if (a.TryGetProperty("preferences", out var preferences)) Settings.Interface = Read<InterfacePreferences>(preferences); SaveSettings(); return Task.FromResult<object?>(Settings); });
+        Register("app.appearance", (a, _) => Task.FromResult<object?>(SaveAppearance(a)));
         Register("settings.get", (_, _) => Task.FromResult<object?>(Settings));
-        Register("settings.save", (a, ct) => { CheckRevision(a); var next = Read<AppSettings>(a.GetProperty("settings")); ValidateSettingsInput(next); var profile = next.Sources.SingleOrDefault(s => s.Id == next.ActiveSourceId); if (profile is null || SnapshotStore.SourceKey(profile.Url) != SnapshotStore.SourceKey(next.PortalUrl)) next.ActiveSourceId = ""; CommitSettings(next); return Task.FromResult<object?>(new { settings = Settings, revision = Revision, session = SessionState() }); });
+        Register("settings.save", (a, ct) => { CheckRevision(a); var next = Read<AppSettings>(a.GetProperty("settings")); ValidateSettingsInput(next); ForgetOtherSource(next); CommitSettings(next); return Task.FromResult<object?>(new { settings = Settings, revision = Revision, session = SessionState() }); });
         Register("settings.folder", async (_, _) => { var path = await Host.PickFolderAsync("Choisir le dossier des exports"); if (path is not null) { Settings.ExportFolder = path; SaveSettings(); } return new { path }; });
         Register("settings.backups", (_, _) => Task.FromResult<object?>(SettingsRecovery.List(AppPaths.SettingsFile)));
         Register("sources.save", (a, ct) => { CheckRevision(a); var source = Read<SourceProfile>(a.GetProperty("source")); source.Normalize(); if (source.Name.Length == 0 || source.Url.Length == 0) throw new InvalidDataException("Renseignez le nom et l’adresse de la source."); TargetUrlPolicy.PersistedTarget(source.Url); var next = Settings.Copy(); var current = next.Sources.FindIndex(s => s.Id == source.Id); if (current >= 0) next.Sources[current] = source; else { if (next.Sources.Count >= 100) throw new InvalidDataException("Cent sources au maximum."); next.Sources.Add(source); } if (next.ActiveSourceId == source.Id) source.ApplyTo(next); CommitSettings(next); return Task.FromResult<object?>(source); });
@@ -68,6 +68,18 @@ public sealed partial class PilotApplication
         Register("operations.cancel", (_, _) => Task.FromResult<object?>(CancelOperations()));
         RegisterCollectionOperations(); RegisterAutomationOperations(); RegisterLibraryOperations();
     }
+    private AppSettings SaveAppearance(JsonElement args)
+    {
+        var next = Settings.Copy(); var preferences = args.TryGetProperty("preferences", out var chosen);
+        if (args.TryGetProperty("theme", out _))
+        {
+            next.Theme = Text(args, "theme", 10);
+            if (!preferences) { next.Interface.FollowWindowsTheme = false; next.Interface.ContrastTheme = false; }
+        }
+        if (args.TryGetProperty("zoom", out _)) next.InterfaceZoomPercent = Number(args, "zoom", 100, 75, 150);
+        if (preferences) next.Interface = Read<InterfacePreferences>(chosen);
+        ApplySavedSettings(StoreSettings(next)); return Settings;
+    }
     private SourceProfile CaptureSource(JsonElement args)
     {
         CheckRevision(args); _ = TargetUrlPolicy.Validate(Settings.PortalUrl);
@@ -106,8 +118,7 @@ public sealed partial class PilotApplication
     }
     private void CommitSettings(AppSettings next)
     {
-        ValidateSettingsInput(next); var previous = Settings;
-        try { Settings = next; SaveSettings(); } catch { Settings = previous; throw; }
+        ValidateSettingsInput(next); ApplySavedSettings(StoreSettings(next));
     }
     private static void ValidateSettingsInput(AppSettings settings)
     {
