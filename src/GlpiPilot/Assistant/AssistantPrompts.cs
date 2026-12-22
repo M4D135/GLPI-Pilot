@@ -19,7 +19,7 @@ internal static class AssistantPrompts
         « UTILES : » puis les lettres des cas qui portent sur le même problème ou la même demande, du plus proche au moins proche. « UTILES : aucun » si rien ne correspond.
 
         S'IL Y A DES CAS UTILES
-        Une ligne par remède, du plus probable au moins probable. Commence par ce qui désigne ce remède : le signe ou la circonstance que le cas décrit. Dis ensuite quoi faire, à l'impératif, avec les noms, les menus, les commandes et les valeurs du cas. Termine la ligne par la lettre du cas, comme [A].
+        Une ligne par remède, du plus probable au moins probable. Dis quoi faire, à l'impératif, avec les noms, les menus, les commandes et les valeurs du cas. Si le cas dit dans quelle circonstance son remède sert, commence par elle ; sinon, va droit au geste, sans inventer de circonstance. Termine la ligne par la lettre du cas, comme [A].
         N'ajoute rien que le cas ne dise pas. Ne repropose pas ce que le message dit avoir déjà essayé.
         Si une seule information permet de choisir entre les remèdes, finis par une ligne « QUESTION : » avec une seule question courte.
 
@@ -28,23 +28,23 @@ internal static class AssistantPrompts
 
         EXEMPLE
         ‹cas›
-        [A] Balance du quai, étiquettes blanches
-        Signalé : depuis le changement de rouleau, tout sort blanc.
-        Réglé par : rouleau remis face thermique vers le haut.
-        [B] Balance de l'atelier
-        Signalé : le poids affiché est faux.
-        Réglé par : étalonnage refait avec la masse de 20 kg.
-        [C] Étiquettes vides au quai
-        Signalé : plus rien ne s'imprime depuis le nouveau poste.
-        Réglé par : installation du pilote ZDesigner 8.6 sur le poste.
+        [A] Barrière du parking restée levée
+        Signalé : depuis l'orage, la barrière ne redescend plus.
+        Réglé par : disjoncteur Q4 réenclenché dans l'armoire du gardien, puis bouton Init tenu cinq secondes.
+        [B] Barrière trop lente
+        Signalé : elle met vingt secondes à se lever.
+        Réglé par : vitesse remise à 3 dans Moteur > Vitesse.
+        [C] Barrière bloquée en haut
+        Signalé : elle reste levée jour et nuit.
+        Réglé par : feuilles mortes retirées devant la cellule, côté sortie.
         ‹/cas›
         MESSAGE
-        Les étiquettes de la balance sortent blanches, j'ai déjà nettoyé la tête.
+        La barrière du parking ne se baisse plus, j'ai déjà coupé et remis le courant.
         Réponse :
-        UTILES : A, C
-        Si le rouleau vient d'être changé, remettez-le face thermique vers le haut. [A]
-        Si le poste vient d'être remplacé, installez le pilote ZDesigner 8.6 sur ce poste. [C]
-        QUESTION : Qu'est-ce qui a changé juste avant la panne, le rouleau ou le poste ?
+        UTILES : C, A
+        Retirez les feuilles mortes devant la cellule, côté sortie. [C]
+        Si la panne date d'un orage, réenclenchez le disjoncteur Q4 dans l'armoire du gardien, puis tenez le bouton Init cinq secondes. [A]
+        QUESTION : La barrière est-elle restée levée après un orage ?
         """;
 
     private const string Requester = """
@@ -67,16 +67,16 @@ internal static class AssistantPrompts
 
         EXEMPLE
         ‹cas›
-        [A] Fiche générale : Écran externe noir
-        Vérifiez que le câble est enfoncé des deux côtés. Appuyez sur la touche Windows et P, puis choisissez « Étendre ».
+        [A] Aide publiée : Entrer au parking
+        Présenter la carte à plat devant la borne, attendre le voyant vert, puis avancer lentement sous la barrière.
         ‹/cas›
         MESSAGE
-        Mon deuxième écran est noir depuis ce matin.
+        La barrière du parking ne se lève pas ce matin.
         Réponse :
         UTILES : A
-        Vérifiez que le câble de cet écran est bien enfoncé des deux côtés. [A]
-        Appuyez en même temps sur la touche Windows et sur P, puis choisissez « Étendre ». [A]
-        QUESTION : L'image est-elle revenue sur le deuxième écran ?
+        Présentez votre carte à plat devant la borne. [A]
+        Attendez le voyant vert, puis avancez lentement sous la barrière. [A]
+        QUESTION : Le voyant de la borne est-il passé au vert ?
         """;
 
     /// <summary>The instructions for this person, then the few facts that the service added about itself.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Assistant;
@@ -20,6 +21,10 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly Regex Imperative = new(@"(?<![\p{L}])(ne\s+|n['’])?(?:vous\s+)?(\p{L}{3,}ez)(?![\p{L}])", Options | RegexOptions.IgnoreCase);
     // What only a ticket could tell: an advice that says it passes for one.
     private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée])\b", Options | RegexOptions.IgnoreCase);
+    // « Si le poste est neuf, installez… » : what the line supposes, before what it asks to do.
+    private static readonly Regex Supposed = new(@"^(?:Si|S['’]ils?|Lorsque|Lorsqu['’]|Quand)\s*(.{3,200}?),\s*(?:alors\s+)?(?=(?:ne\s+|n['’])?\p{L}{3,}ez\b|il s['’]agit|c['’]est|le probl[eè]me vient)", Options | RegexOptions.IgnoreCase);
+    // What was left around the letters once they are taken out.
+    private static readonly Regex Loose = new(@"(?:\s*[,;])+\s*(?=$|[.!?…])|(?<=[.!?…])(?:\s*[,;.])+", Options);
     // What stays with a technician, whoever wrote it.
     private static readonly Regex Reserved = new(@"\b(?:regedit|registre|powershell|cmd|invite de commandes?|gpupdate|net user|bios|uefi|strat[ée]gies? de groupe|antivirus|pare-feu|mot de passe administrateur|session administrateur|d[ée]sinstall\w*|formate\w*)\b",
         Options | RegexOptions.IgnoreCase);
@@ -94,7 +99,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
 
         var cited = Letters.Matches(line).SelectMany(match => match.Groups[1].Value.Where(char.IsAsciiLetterUpper))
             .Concat(Named.Matches(line).Select(match => match.Groups[2].Value[0])).Distinct().Where(letter => file[letter] is not null).ToList();
-        line = Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal).Trim();
+        line = Loose.Replace(Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal), "").Trim();
         // Where the model kept no case, what it writes without a letter is its own knowledge.
         if (cited.Count == 0 && (advice || _chosen && _useful.Count == 0)) Advise(line);
         else Remedy(line, cited);
@@ -122,10 +127,24 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             _refused.Add((string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault));
             (text, letters) = (string.Join(' ', kept.Select(part => part.Text)), kept.SelectMany(part => part.Letters).Distinct().ToList());
         }
+        text = Founded(text, letters);
         if (attempts.Covers(text)) { _refused.Add((text, "déjà essayé")); return; }
         var roots = WordRoots.In(text);
         if (_lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
         _lines.Add(new(LineKind.Remedy, text, letters));
+    }
+
+    /// <summary>The line without what it supposes, when neither its cases nor the message say it: the gesture is proven, the condition is invented.</summary>
+    private string Founded(string text, IReadOnlyList<char> letters)
+    {
+        if (Supposed.Match(text) is not { Success: true } match) return text;
+        var added = WordRoots.In(match.Groups[1].Value);
+        added.ExceptWith(Neutral);
+        added.ExceptWith(_message.Roots);
+        var known = added.Count(root => letters.Any(letter => file[letter]!.Whole.Roots.Contains(root)));
+        if (added.Count == 0 || known >= Enough * added.Count) return text;
+        _refused.Add((match.Value, "condition sans preuve"));
+        return char.ToUpper(text[match.Length], CultureInfo.InvariantCulture) + text[(match.Length + 1)..];
     }
 
     private static bool Alike(HashSet<string> one, HashSet<string> other)
@@ -195,6 +214,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (line.Length is < 6 or > LongestQuestion || _lines.Any(kept => kept.Kind == LineKind.Question)) return;
         var everything = file.Everything;
         if (ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
+        // A question on another subject was copied from the example.
+        if (!WordRoots.In(line).Except(Neutral).Any(root => _message.Roots.Contains(root) || everything.Any(piece => piece.Roots.Contains(root)))) { _refused.Add((line, "sans rapport")); return; }
         _lines.Add(new(LineKind.Question, Letters.Replace(line, "").Trim(), []));
     }
 }

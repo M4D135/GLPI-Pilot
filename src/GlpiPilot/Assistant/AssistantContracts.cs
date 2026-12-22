@@ -61,6 +61,8 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     internal bool Unreachable { get; init; }
     /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
+    /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to read.</summary>
+    internal IReadOnlyList<KnownRemedy> Near => Judged ? Remedies.Where(remedy => remedy.Score >= AssistantAnswer.Close).ToList() : Remedies;
     internal static readonly Findings None = new([], [], [], 0);
 }
 

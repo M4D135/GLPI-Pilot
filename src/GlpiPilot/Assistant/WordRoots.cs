@@ -24,7 +24,9 @@ internal static class WordRoots
         + " connex=connect reconnex=reconnect deconnex=deconnect ouvert=ouvr rouvert=rouvr fermet=ferm reconstruct=reconstru reconstruis=reconstru redirect=redirig execu=execut"
         + " reduct=redu reduis=redu retrait=retir saisi=sais attribut=attribu reattribut=reattribu resolut=resolu pris=pren prend=pren prendr=pren repris=repren reprend=repren reprendr=repren"
         + " refair=refait eteint=eteindr eteign=eteindr extinct=eteindr extens=etend etendu=etend etendr=etend insert=inser choix=chois choi=chois essai=essai essa=essai"
-        + " envoi=envoi envo=envoi renvoi=renvoi renvo=renvoi appui=appui appu=appui")
+        + " envoi=envoi envo=envoi renvoi=renvoi renvo=renvoi appui=appui appu=appui"
+        // The same thing under another word.
+        + " neuf=nouveau neuv=nouveau nouvel=nouveau remplac=chang effac=supprim")
         .Split(' ').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1], StringComparer.Ordinal);
     // Words that carry no meaning of their own.
     private static readonly HashSet<string> Empty = new((

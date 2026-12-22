@@ -53,7 +53,8 @@ internal sealed class CaseFile
             ordered |= had;
             return kept;
         }
-        foreach (var known in found.Remedies.Take(MostRemedies))
+        // What the reranker calls foreign to the question would only invite the model to use it.
+        foreach (var known in found.Near.Take(MostRemedies))
         {
             var letter = (char)('A' + pieces.Count);
             var item = known.Case with { Problem = Calm(known.Case.Problem), Remedy = Calm(known.Case.Remedy) };
@@ -73,7 +74,8 @@ internal sealed class CaseFile
             room -= shown.Length;
             pieces.Add(new(letter, remedy, null, shown.ToString()));
         }
-        foreach (var known in found.Guides.Take(pieces.Count == 0 ? 2 : 1))
+        // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.
+        foreach (var known in found.Guides.Take(pieces.Count == 0 ? 2 : pieces.Count(piece => piece.Remedy!.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1))
         {
             var letter = (char)('A' + pieces.Count);
             var guide = known with { Answer = Calm(known.Answer) };

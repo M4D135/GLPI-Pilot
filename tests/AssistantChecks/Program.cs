@@ -75,6 +75,12 @@ void Sentences()
     }) { var check = Read("UTILES : A\n" + line); Check("refusé : " + name, check.Lines.Count == 0 && check.Refused.Count == 1, Seen(check)); }
     var half = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut. Mettez ensuite à jour le micrologiciel en version 4.2. [A]");
     Check("seule la phrase sans preuve est retirée", half.Lines is [{ Text: "Remettez le rouleau face thermique vers le haut." }] && half.Refused.Count == 1, Seen(half));
+    var supposed = Read("UTILES : A, B\nSi la balance est ancienne ou déplacée, remettez le rouleau face thermique vers le haut. [A]\nSi le poste est nouveau, installez le pilote ZDesigner 8.6. [B]");
+    Check("une circonstance inventée est retirée, le geste prouvé reste", supposed.Lines is [{ Text: "Remettez le rouleau face thermique vers le haut." }, { Text: "Si le poste est nouveau, installez le pilote ZDesigner 8.6." }], Seen(supposed));
+    var several = Read("UTILES : A, B\nRemettez le rouleau face thermique vers le haut., [A], [B]");
+    Check("les lettres retirées ne laissent pas de virgule", several.Lines is [{ Text: "Remettez le rouleau face thermique vers le haut." }], Seen(several));
+    var copied = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut. [A]\nQUESTION : La barrière est-elle restée levée après un orage ?");
+    Check("une question recopiée de l'exemple n'est pas posée", copied.Lines.Count == 1 && copied.Refused is [{ Reason: "sans rapport" }], Seen(copied));
     var advice = Read("UTILES : aucun\nCONSEIL : Imprimez une page de test : si elle sort blanche, la tête est en cause.\nCONSEIL : Lancez sfc /scannow en administrateur.\nCONSEIL : Chez vous, la dernière fois, c'était le câble.");
     Check("un conseil simple est gardé, une commande ou un faux souvenir non", advice.Lines is [{ Kind: LineKind.Advice }] && advice.Refused.Count == 2, Seen(advice));
     var stranger = Read("UTILES : Z\nRemettez le rouleau face thermique vers le haut. [Z]");
@@ -227,6 +233,25 @@ async Task AnswersAsync()
     // Without any engine that read them, close cases are not called solutions.
     var unread = (await Ask(null)).Answer;
     Check("sans modèle ni reclasseur, les cas sont dits proches et rien de plus", unread.Message.StartsWith("Cas proche", StringComparison.Ordinal), unread.Message);
+    // What the reranker is sure of is shown, whatever the model did with it. What it calls foreign is not read by the model.
+    async Task<(RelaisLocalAnswer Answer, string Read)> Ranked(Func<string, string> writer, params float[] scores)
+    {
+        var read = "";
+        var reply = await AssistantAnswer.AskAsync(store, new(installation, asked, Access.Technician), new()
+        {
+            Sheets = RelaisSheets.All, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => index < scores.Length ? scores[index] : -9f).ToArray()), Write = (_, text, _, _) => { read = text; return Task.FromResult(writer(text)); }
+        }, "balanced", CancellationToken.None);
+        return (reply.Answer, read);
+    }
+    static int Pieces(string text) => Regex.Matches(text, @"^\[[A-Z]\] ", RegexOptions.Multiline).Count;
+    static string Second(string text) => "UTILES : A, B\n" + Regex.Match(text, @"\[B\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Groups[1].Value + " [B]";
+    var omitted = await Ranked(Second, 5, 1, -8);
+    Check("un cas sûr oublié par le modèle est montré à sa place, dans les mots du ticket", omitted.Answer.Points.Count == 2 && Numbered(omitted.Answer) && Regex.IsMatch(omitted.Answer.Message, @"^Déjà réglé de plusieurs façons[^\n]*\n1\. « .+ » : .+ \[1\]\n2\. .+ \[2\]"), omitted.Answer.Message);
+    Check("le modèle ne lit pas ce que le reclasseur juge étranger, ni la fiche générale quand deux cas sont sûrs", Pieces(omitted.Read) == 2 && !omitted.Read.Contains("Fiche générale", StringComparison.Ordinal), omitted.Read);
+    var doubtful = await Ranked(First, -1, -2);
+    Check("un cas dont le reclasseur doute n'est pas dit réglé", doubtful.Answer.Message.StartsWith("Piste tirée d’un cas proche", StringComparison.Ordinal), doubtful.Answer.Message);
+    var foreign = await Ranked(_ => "UTILES : aucun\nCONSEIL : Comparez avec un autre poste.", -9);
+    Check("sans aucun cas proche, aucun ticket n'est lu ni montré", foreign.Answer is { Mode: "advice", Sources.Count: 0, Similar.Count: 0 } && !foreign.Read.Contains("Réglé par", StringComparison.Ordinal), foreign.Answer.Message + " ‖ " + foreign.Read);
     var victim = await Ask(First, "J'ai cliqué sur un lien suspect et j'ai donné mon mot de passe", requester: true);
     Check("un demandeur en danger reçoit une consigne fixe, tout de suite", victim.Answer is { Mode: "advice", Mark.Length: > 0 } && victim.Found.Opened == 0 && victim.Answer.Message.Contains("service informatique", StringComparison.Ordinal), victim.Answer.Message);
     var warned = await Ask(First, "Une personne a cliqué sur un lien suspect : " + asked);
@@ -266,7 +291,7 @@ async Task ElsewhereAsync()
     AssistantTools Tools(Func<IReadOnlyList<TicketLibraryDocument>> read) => new() { Elsewhere = (_, _, _) => { asked++; return Task.FromResult(read()); } };
     var found = await AssistantAnswer.AskAsync(store, question, Tools(() => [Fresh("905", "Imprimante du quai muette", "Tambour remplacé."), Fresh("906", "Imprimante du quai", "Résolu.", ("Le mot de passe d'administration a été changé.", "Privée"))]), "balanced", CancellationToken.None);
     Check("un ticket lu dans GLPI répond quand le poste ne sait rien", asked == 1 && found.Found is { Live: 2, Unreachable: false } && found.Answer.Sources is [{ Ticket.Id: "905" }] && found.Answer.Message.Contains("Tambour", StringComparison.Ordinal), found.Answer.Message);
-    Check("un suivi privé lu dans GLPI n'est jamais montré", !(found.Answer.Message + string.Join(' ', found.Answer.Similar.SelectMany(item => item.Passages).Select(passage => passage.Text))).Contains("administration", StringComparison.Ordinal));
+    Check("un suivi privé lu dans GLPI n'est jamais montré", !(found.Answer.Message + string.Join(' ', found.Answer.Similar.SelectMany(item => item.Passages).Select(passage => passage.Texte))).Contains("administration", StringComparison.Ordinal));
     var cut = await AssistantAnswer.AskAsync(store, question, Tools(() => throw new InvalidOperationException("session fermée")), "balanced", CancellationToken.None);
     Check("GLPI illisible : la réponse le dit et n'est pas vide", cut.Found.Unreachable && cut.Answer.Notice.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal) && cut.Answer.Message.Length > 30, cut.Answer.Notice);
     asked = 0;
