@@ -57,6 +57,8 @@ def install(system):
     """Replace the calls in this dedicated process; `system` reads the rights and holds the locks."""
     raw = types.SimpleNamespace(**{name: getattr(os, name) for name in (
         "open", "close", "stat", "lstat", "fstat", "mkdir", "scandir", "listdir", "fsync")})
+    # A rollback file that another process is deleting refuses even to be described, then is gone.
+    raw.open, raw.stat, raw.lstat = map(_patient, (raw.open, raw.stat, raw.lstat))
     unlink, rmdir, replace, rename = map(_patient, (os.unlink, os.rmdir, os.replace, os.rename))
     directories = {}  # A directory descriptor is a placeholder; its path is checked again at each use.
 
@@ -267,7 +269,11 @@ class WindowsSystem:
     def _closed(self, read, target, kind):
         """Owned by this account, and no entry for any other one."""
         owner, rights, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
-        code = read(target, kind, 1 | 4, ctypes.byref(owner), None, ctypes.byref(rights), None, ctypes.byref(descriptor))
+        for pause in (0.02, 0.05, 0.1, 0.2, 0):  # As in _patient: refused for an instant, or for good.
+            code = read(target, kind, 1 | 4, ctypes.byref(owner), None, ctypes.byref(rights), None, ctypes.byref(descriptor))
+            if code not in (5, 32):
+                break
+            time.sleep(pause)
         if code in (2, 3):
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
         if code:

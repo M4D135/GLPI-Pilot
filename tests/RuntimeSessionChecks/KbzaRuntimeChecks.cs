@@ -378,13 +378,15 @@ internal static class KbzaRuntimeChecks
             && messages[1].Contains("non confirmée", StringComparison.Ordinal)
             && !reopened.GetRawText().Contains(token, StringComparison.Ordinal) && !reopened.GetRawText().Contains("memoryCard", StringComparison.Ordinal),
             "The exact request must reopen as an unconfirmed observation without an action or confirmation token: " + reopened.GetRawText());
-        var restored = await f.App.KbzaHistoryThreadFixture(JsonSerializer.SerializeToElement(new
+        Task<RelaisThread?> Thread(bool memory) => f.App.KbzaHistoryThreadFixture(JsonSerializer.SerializeToElement(new
         {
-            installation = "poste-local", history = true, memory = false, historyConversationId = "unconfirmed-memory"
+            installation = "poste-local", history = true, memory, historyConversationId = "unconfirmed-memory"
         }), false);
+        Check(await Thread(memory: false) is null, "A question asked without memory must not reopen the previous exchange.");
+        var restored = await Thread(memory: true);
         Check(restored is not null && restored.Question == request && restored.Answer.Contains("non confirmée", StringComparison.Ordinal)
             && restored.Cited.Count == 0 && restored.Said.Count == 0 && restored.ConversationSources.Count == 2,
-            "Server-side reopening must restore only attributed conversation text, even with transversal memory disabled.");
+            "Server-side reopening must restore only attributed conversation text.");
         var explicitMemory = await f.Call("relais.memory.list");
         Check(explicitMemory.GetProperty("items").GetArrayLength() == 0 && explicitMemory.GetProperty("pending").GetArrayLength() == 1,
             "History retention must not confirm an explicit instruction.");

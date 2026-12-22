@@ -109,7 +109,11 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal void UseUserHelpKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
+        internal void UseUserHelpKbzaFixture(string pack, string data, string? python) 
+        {
+            RelaisKbzaTest = new(pack, data, python);
+            Way = AnswerWay.Engine; // Without a model, this way keeps the answer of the search; the other one refuses the turn.
+        }
         internal Task KeptUserHelpFixture() { lock (_kbzaGate) return _kbzaCapture; }
         internal async Task ClearUserHelpKbzaFixture()
         {

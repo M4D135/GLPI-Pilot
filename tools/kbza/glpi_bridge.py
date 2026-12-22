@@ -1529,7 +1529,17 @@ def answer(api, home, wire, request):
             or type(request["embeddings"]) is not bool or type(request["rerank"]) is not bool):
         raise ValueError("invalid_bridge_request")
     adapter = GlpiAdapter(home, request["scope"], wire, request["embeddings"], request["rerank"])
-    return Bridge(adapter, api).operate({"action": request["action"], "arguments": request["arguments"]})
+    operation = {"action": request["action"], "arguments": request["arguments"]}
+    if request["action"] == "glpi-capture":
+        # A second window may be creating the same journal: a turn sent again is stored once.
+        for pause in (0.05, 0.3):
+            try:
+                return Bridge(adapter, api).operate(operation)
+            except ValueError as error:
+                if str(error) != "journal_storage_unavailable":
+                    raise
+                time.sleep(pause)
+    return Bridge(adapter, api).operate(operation)
 
 
 def failure(error):
