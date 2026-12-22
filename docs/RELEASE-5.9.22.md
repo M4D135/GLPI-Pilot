@@ -27,6 +27,8 @@ Le temps de rédaction est limité, sans compter le démarrage du modèle. En ca
 ## Autres corrections
 
 - Sur un ordinateur équipé d’un processeur Intel Xeon récent (calcul matriciel AMX), le modèle local ne s’arrête plus lorsqu’un modèle est libéré.
+- Un suivi privé gardé dans la bibliothèque n’est plus repris dans une réponse. L’Assistant dit seulement qu’il existe et qu’il se lit dans GLPI.
+- Avec GLPI 12, un suivi privé est maintenant reconnu comme privé.
 - `Assembler.cmd` fonctionne aussi lorsqu’il est lancé depuis PowerShell 7.
 
 Les contrôles portent sur des tickets fictifs et un portail simulé. Ils ne mesurent ni la couverture réelle de votre cache ni la durée d’une demande sur votre poste.

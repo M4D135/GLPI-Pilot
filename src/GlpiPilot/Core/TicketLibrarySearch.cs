@@ -103,6 +103,15 @@ public static class TicketLibrarySearch
     internal static bool IsExplicitlyPublicHistory(IReadOnlyList<string> headers, IReadOnlyList<string> row) =>
         row.Count > 0 && row[0] is ("Suivi" or "Tâche") && IsExplicitlyPublic(headers, row);
 
+    /// <summary>An event that GLPI marks as private, or whose audience its reader could not tell. The assistant never repeats its text.
+    /// False does not prove that an event is public.</summary>
+    internal static bool IsWithheld(IReadOnlyList<string> row)
+    {
+        static bool Private(string mark) => DashboardService.Normalize(mark) is "prive" or "privee" or "private" or "internal";
+        return row.Count > 5 && (Private(row[5]) || DashboardService.Normalize(row[5]) == "ambigue")
+            || row.Count > 4 && row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(Private);
+    }
+
     private static bool IsExplicitlyPublic(IReadOnlyList<string> headers, IReadOnlyList<string> row)
     {
         // The native GLPI timeline reader owns this column. Old captures have no audience

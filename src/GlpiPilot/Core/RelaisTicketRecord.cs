@@ -66,7 +66,7 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
             var kind = "Description";
             if (text.Length == 0)
             {
-                if (section.Kind != "timeline" || row.Length <= 3) continue;
+                if (section.Kind != "timeline" || row.Length <= 3 || TicketLibrarySearch.IsWithheld(row)) continue;
                 if (TicketReadingService.Contains(row[0], "Suivi")) kind = "Suivi";
                 else if (TicketReadingService.Contains(row[0], "Tâche")) kind = "Tâche";
                 else if (row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase)) kind = "Solution";

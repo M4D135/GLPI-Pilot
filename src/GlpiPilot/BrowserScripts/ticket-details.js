@@ -316,8 +316,9 @@
       const details = metadata && visible(metadata) ? textOf(metadata) : '';
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
-      const privacy = [...content.querySelectorAll('.private,.is_private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
-        || item.classList.contains('is_private') || item.classList.contains('private') ? 'Privé' : '';
+      // GLPI marks what is private, never what is public. Since GLPI 12 the icon is hidden from screen readers: the mark itself is read, not its icon.
+      const privacy = [...content.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
+        || ['private', 'is_private', 'private-item'].some(name => item.classList.contains(name)) ? 'Privé' : '';
       // Only structural attributes on the timeline item can grant visibility.
       // The rich text and footer can contain arbitrary words supplied by the author.
       const visibility = (item.getAttribute('data-visibility') || '').trim().toLowerCase();

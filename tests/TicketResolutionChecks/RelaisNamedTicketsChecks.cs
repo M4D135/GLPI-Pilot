@@ -37,6 +37,7 @@ internal static class RelaisNamedTicketsChecks
         await Add("6104", "Perceuse bloquée", 6, "Clos", Row("Description initiale", "", "Le mandrin de la perceuse reste bloqué."), Row("Solution", "", "Le mandrin a été nettoyé puis graissé."));
 
         var drafts = 0;
+        var sent = new List<string>();
         async Task<(RelaisLocalAnswer Answer, RelaisJournal Journal)> Ask(string question, RelaisThread? thread = null, bool publicOnly = false, bool quotes = true)
         {
             var journal = new RelaisJournal();
@@ -44,8 +45,9 @@ internal static class RelaisNamedTicketsChecks
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, talk: new()
             {
                 Quotes = quotes, Thread = thread,
-                Write = (writing, _, _, _) =>
+                Write = (writing, text, _, _) =>
                 {
+                    sent.Add(text);
                     if (!RelaisPrompts.Decides(writing)) drafts++;
                     return Task.FromResult(writing.Instructions == RelaisPrompts.SameTicket.Instructions ? "oui"
                         : RelaisPrompts.IsUnderstanding(writing) ? """{"objet":"atelier","genre":"recherche","recherche":"atelier"}""" : "non");
@@ -123,6 +125,37 @@ internal static class RelaisNamedTicketsChecks
             Require(limited.Message == "Aucune solution publiée ne correspond à cette demande." && limited.Similar.Count == 0 && limited.Sources.Count == 0
                 && !PrivateText(limited) && log.Steps().All(step => (string?)step!["etape"] != "dossier"), "La clôture privée ne se déduit pas de la réponse publique : " + limited.Message);
         }
+
+        // A private note kept in the library is counted, never repeated: not on the card, not to the model, not in the journal.
+        static string[] Marked(string kind, string date, string text, string infos, string audience) => [kind, date, "Technicien synthétique", text, infos, audience];
+        await Add("6107", "Étau desserré", 2, "En cours (Attribué)", Row("Description initiale", "01/03/2026 09:00", "L’étau de l’atelier se desserre."),
+            Row("Suivi", "01/03/2026 10:00", "La vis de serrage est commandée."),
+            Marked("Suivi", "02/03/2026 08:00", "Témoin un : le devis de l’étau est refusé.", "", "Privée"),
+            Marked("Tâche", "02/03/2026 09:00", "Témoin deux : le devis attend le chef.", "", "Ambiguë"),
+            Marked("Suivi", "02/03/2026 10:00", "Témoin trois : le devis est toujours refusé.", "Privé", ""));
+        await Add("6108", "Lampe cassée", 2, "En cours (Attribué)", Row("Description initiale", "01/03/2026 09:00", "La lampe de l’établi est cassée."),
+            Marked("Suivi", "02/03/2026 08:00", "Témoin quatre : lampe interdite.", "", "Privée"));
+        var readable = new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        foreach (var question in new[] { "Où en est le ticket #6107 ?", "Le devis demandé dans #6107 a-t-il bien été refusé ?" })
+        {
+            sent.Clear();
+            var (kept, log) = await Ask(question);
+            Require(kept.Similar.Single() is { Ticket.Id: "6107" } card && card.Passages.Select(p => p.Section).SequenceEqual(["Description du ticket", "Suivi du 01/03/2026"]),
+                "Le dernier suivi montré est le dernier suivi public : " + question + " " + string.Join(" | ", kept.Similar.SelectMany(t => t.Passages).Select(p => p.Section + " " + p.Texte)));
+            var everything = System.Text.Json.JsonSerializer.Serialize(kept, readable) + "\n" + System.Text.Json.JsonSerializer.Serialize(log.Steps(), readable) + "\n" + string.Join('\n', sent);
+            Require(everything.Contains("L’étau de l’atelier se desserre.", StringComparison.Ordinal) && !everything.Contains("Témoin", StringComparison.Ordinal),
+                "Une note interne ne sort ni dans la réponse, ni dans le journal, ni vers le modèle : " + question);
+        }
+        Require((await Ask("Où en est le ticket #6107 ?")).Answer.Message == "Au relevé du 03/03/2026, le ticket #6107 n’est pas résolu : il est « En cours (Attribué) ». "
+            + "3 suivis internes ou de visibilité incertaine ne sont pas repris ici : lisez-les dans GLPI."
+            && (await Ask("Où en est le ticket #6108 ?")).Answer.Message.EndsWith(". Un suivi interne ou de visibilité incertaine n’est pas repris ici : lisez-le dans GLPI.", StringComparison.Ordinal),
+            "Le technicien sait que des notes internes existent, et où les lire.");
+        var guarded = (await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", "6107"), default))!;
+        Require(RelaisIncidentIntent.TicketText(guarded) == "Étau desserré\nL’étau de l’atelier se desserre.\nSuivi : La vis de serrage est commandée.",
+            "Le dossier lu par le modèle s’arrête aux suivis publics : " + RelaisIncidentIntent.TicketText(guarded));
+        var listed = RelaisNamedTickets.Mention(guarded, new HashSet<string>(StringComparer.Ordinal) { "devis" }, new("Description du ticket", "L’étau de l’atelier se desserre."));
+        Require(listed.Passages.Select(p => p.Texte).SequenceEqual(["L’étau de l’atelier se desserre.", "La vis de serrage est commandée."]),
+            "Un incident listé ne montre pas non plus de note interne : " + string.Join(" | ", listed.Passages.Select(p => p.Texte)));
 
         var key = ObjectIdentity.Key(installation, "Ticket", "6101");
         var changed = (await store.GetAsync(key, default))!.Seed;
