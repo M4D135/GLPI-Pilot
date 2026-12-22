@@ -94,9 +94,11 @@ internal static class AssistantDoorChecks
 
             browser.Events.Clear(); asked.Clear();
             f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : A\nSonnez au portillon et présentez le badge visiteur du gardien. [A]\nQUESTION : Le portillon s’est-il ouvert ?"; });
-            var shown = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", mode = "requester", requestId = "essai-9", history = false });
-            Require(!(shown.GetRawText() + string.Join(' ', asked)).Contains("CR2032", StringComparison.Ordinal) && !(shown.GetRawText() + string.Join(' ', asked)).Contains("tournevis", StringComparison.Ordinal)
-                && !browser.Events.Contains("article:7", StringComparer.Ordinal) && browser.Events.Contains("article:8", StringComparer.Ordinal), shown.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+            var hidden = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", mode = "requester", requestId = "essai-9", history = false });
+            Require(!(hidden.GetRawText() + string.Join(' ', asked)).Contains("CR2032", StringComparison.Ordinal) && !(hidden.GetRawText() + string.Join(' ', asked)).Contains("tournevis", StringComparison.Ordinal)
+                && browser.Events.SequenceEqual(["articles"]), hidden.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+            var shown = await f.Call("assistant.ask", new { question = "Badge oublié, comment entrer au portillon ?", mode = "requester", requestId = "essai-11", history = false });
+            Require(shown.GetProperty("message").GetString()!.Contains("badge visiteur", StringComparison.Ordinal) && browser.Events.Contains("article:8", StringComparer.Ordinal), shown.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
 
             browser.ArticleFailure = new TimeoutException("GLPI ne répond pas.");
             await f.App.SeedRelaisComposedFixtureAsync("101", "Pile du badge du gardien vide", "Remplacement de la pile du badge.");

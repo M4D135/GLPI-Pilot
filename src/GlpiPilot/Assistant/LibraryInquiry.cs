@@ -39,8 +39,12 @@ internal static class LibraryInquiry
         bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
         var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
         if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+        {
+            var asked = TicketLibraryResolutionService.RelaisContentWords(searched);
             guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is null or >= RelaisThresholds.Sheet).Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
+                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
+                .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
+        }
         return found with { Guides = guides, Unreachable = unreachable };
     }
 
@@ -56,11 +60,18 @@ internal static class LibraryInquiry
         return (articles, missed);
     }
 
-    /// <summary>GLPI brings back whatever shares one word with the message. What speaks of the same thing is kept: by its meaning, or, without an
-    /// engine to tell it, when it holds at least two words of the message or half of them.</summary>
+    /// <summary>Without an engine to compare what two texts mean, one speaks of the message when it holds two of its words, or half of them: a word
+    /// alone, such as « badge », brings back whatever names the object. Zero when it does not.</summary>
+    private static double Shared(IReadOnlyCollection<string> asked, Func<string, bool> holds)
+    {
+        var shared = asked.Count(holds);
+        return shared >= 2 || shared > 0 && shared * 2 >= asked.Count ? (double)shared / asked.Count : 0;
+    }
+
+    /// <summary>GLPI brings back whatever shares one word with the message. What speaks of the same thing is kept, the closest first.</summary>
     private static async Task<IReadOnlyList<Guide>> CloseAsync(IReadOnlyList<Guide> listed, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
     {
-        var asked = TicketLibraryResolutionService.RelaisContentWords(searched).Distinct(StringComparer.Ordinal).ToList();
+        var asked = TicketLibraryResolutionService.RelaisContentWords(searched);
         var close = new List<(Guide Guide, double Closeness)>();
         foreach (var guide in listed)
         {
@@ -70,9 +81,7 @@ internal static class LibraryInquiry
                 if (RelaisVectors.Cosine(vector, read) is >= RelaisThresholds.Sheet and var closeness) close.Add((guide, closeness));
                 continue;
             }
-            var words = TicketLibraryResolutionService.RelaisContentWords(text).ToHashSet(StringComparer.Ordinal);
-            var shared = asked.Count(words.Contains);
-            if (shared >= 2 || shared > 0 && shared * 2 >= asked.Count) close.Add((guide, (double)shared / asked.Count));
+            if (Shared(asked, TicketLibraryResolutionService.RelaisContentWords(text).ToHashSet(StringComparer.Ordinal).Contains) is > 0 and var share) close.Add((guide, share));
         }
         return close.OrderByDescending(item => item.Closeness).Select(item => item.Guide).ToList();
     }

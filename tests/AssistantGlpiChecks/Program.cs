@@ -1,0 +1,154 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+using Microsoft.Playwright;
+
+// The assistant in front of a real GLPI, installed for the occasion and filled with invented data. No engine: what is checked here is what it finds,
+// what it shows and what it keeps silent, for a technician and for a requester. Arguments: address, folder of the captures.
+if (args.Length < 2) { Console.Error.WriteLine("Usage : <adresse> <dossier>"); return 2; }
+var (url, folder) = (args[0].TrimEnd('/'), Directory.CreateDirectory(args[1]).FullName);
+var executable = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
+var readable = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+var (passed, failed) = (0, 0);
+void Check(string label, bool ok, string seen = "")
+{
+    if (ok) { passed++; Console.WriteLine("PASS " + label); return; }
+    failed++;
+    Console.WriteLine("FAIL " + label + (seen.Length == 0 ? "" : "\n     " + seen.ReplaceLineEndings(" ")[..Math.Min(seen.Length, 1600)]));
+}
+
+await using var helpdesk = await InventedHelpdesk.WriteAsync(url);
+using var playwright = await Playwright.CreateAsync();
+await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = string.IsNullOrWhiteSpace(executable) ? null : executable, Headless = true, Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
+
+var scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-AssistantGlpi-" + Guid.NewGuid().ToString("N"))).FullName;
+Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1");
+try
+{
+    await TechnicianAsync();
+    await RequesterAsync();
+}
+finally { try { Directory.Delete(scratch, true); } catch (IOException) { } }
+Console.WriteLine($"{passed} contrôles réussis, {failed} en échec.");
+return failed == 0 ? 0 : 1;
+
+async Task TechnicianAsync()
+{
+    await using var session = await SignInAsync("tech", "tech");
+    await using var pilot = new Pilot(session, url, Path.Combine(scratch, "technicien"));
+    await pilot.CallAsync("profile.select", new { audience = "tech" });
+    var article = url + "/front/knowbaseitem.form.php?id=";
+    // Somebody was looking for something else in the knowledge base, in another tab of the same session.
+    await SearchedAsync(session, "clavier");
+
+    var badge = await AskAsync(pilot, "ticket", "Le badge du gardien est refusé au portillon");
+    Check("technicien : le remède est trouvé dans un ticket résolu de GLPI", badge.Message.Contains("Réencodage du badge", StringComparison.Ordinal) && badge.Everything.Contains("ticket.form.php?id=" + helpdesk.Badge, StringComparison.Ordinal), badge.Everything);
+    Check("technicien : un suivi privé n’est jamais montré", !badge.Everything.Contains(InventedHelpdesk.Private, StringComparison.Ordinal));
+
+    var battery = await AskAsync(pilot, "article", "Comment remplacer la pile d’un badge ?");
+    Check("technicien : la procédure interne est lue dans la base de connaissances", battery.Message.Contains("tournevis T5", StringComparison.Ordinal) && battery.Everything.Contains(article + helpdesk.Battery, StringComparison.Ordinal), battery.Everything);
+    Check("technicien : les étapes de la procédure restent dans l’ordre", battery.Everything.IndexOf("tournevis T5", StringComparison.Ordinal) is >= 0 and var first && battery.Everything.IndexOf("le + vers vous", first, StringComparison.Ordinal) > first, battery.Message);
+    Check("technicien : un brouillon et un article réservé à d’autres restent invisibles", !battery.Everything.Contains(InventedHelpdesk.Draft, StringComparison.Ordinal) && !battery.Everything.Contains(InventedHelpdesk.Reserved, StringComparison.Ordinal), battery.Everything);
+    Check("technicien : la recherche déjà tapée dans GLPI est remise en place", await SearchedAsync(session, null) == "clavier", await SearchedAsync(session, null));
+    Check("technicien : seuls les articles utiles sont ouverts", await helpdesk.ViewsAsync(helpdesk.Battery) > 0 && await helpdesk.ViewsAsync(helpdesk.Room) == 0, $"{await helpdesk.ViewsAsync(helpdesk.Battery)} / {await helpdesk.ViewsAsync(helpdesk.Room)}");
+
+    var printer = await AskAsync(pilot, "refus", "L’étiqueteuse du quai n’imprime plus");
+    Check("technicien : la solution qui a tenu est proposée, pas celle que le demandeur a refusée", printer.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !printer.Message.Contains("Redémarrage", StringComparison.Ordinal), printer.Everything);
+
+    var shown = await AskAsync(pilot, "vu-comme-demandeur", "Badge oublié, comment entrer au portillon ?", "requester");
+    Check("vu comme un demandeur : l’aide publiée répond", shown.Message.Contains("badge visiteur", StringComparison.Ordinal), shown.Everything);
+    var hidden = await AskAsync(pilot, "vu-comme-demandeur-interne", "Comment remplacer la pile d’un badge ?", "requester");
+    Check("vu comme un demandeur : ni ticket, ni procédure interne", !(shown.Everything + hidden.Everything).Contains("Réencodage", StringComparison.Ordinal) && !(shown.Everything + hidden.Everything).Contains("tournevis", StringComparison.Ordinal)
+        && !(shown.Everything + hidden.Everything).Contains("ticket.form.php", StringComparison.Ordinal), shown.Everything + hidden.Everything);
+    Check("technicien : aucune page de travail ne reste ouverte", session.Pages.Count == 1, string.Join(" ", session.Pages.Select(page => page.Url)));
+}
+
+async Task RequesterAsync()
+{
+    await using var session = await SignInAsync("post-only", "postonly");
+    await using var pilot = new Pilot(session, url, Path.Combine(scratch, "demandeur"));
+    await pilot.CallAsync("profile.select", new { audience = "user" });
+    try { await pilot.CallAsync("relais.agent.connect", new { }); }
+    catch (Exception error) { Check("demandeur : sa session GLPI est reconnue", false, error.GetType().Name + " · " + error.Message + " · " + string.Join(" ", session.Pages.Select(page => page.Url))); return; }
+    Check("demandeur : sa session GLPI est reconnue", true);
+    var forgotten = await AskAsync(pilot, "demandeur", "Badge oublié, comment entrer au portillon ?");
+    Check("demandeur : l’aide publiée répond", forgotten.Message.Contains("badge visiteur", StringComparison.Ordinal), forgotten.Everything);
+    var badge = await AskAsync(pilot, "demandeur-ticket", "Le badge du gardien est refusé au portillon");
+    Check("demandeur : rien des tickets d’autrui, ni des procédures internes", !(forgotten.Everything + badge.Everything).Contains("Réencodage", StringComparison.Ordinal) && !(forgotten.Everything + badge.Everything).Contains("ticket.form.php", StringComparison.Ordinal)
+        && !(forgotten.Everything + badge.Everything).Contains("tournevis", StringComparison.Ordinal) && !(forgotten.Everything + badge.Everything).Contains(InventedHelpdesk.Private, StringComparison.Ordinal), forgotten.Everything + badge.Everything);
+}
+
+async Task<(string Message, string Everything)> AskAsync(Pilot pilot, string name, string question, string mode = "")
+{
+    pilot.Events.Clear();
+    var clock = Stopwatch.StartNew();
+    JsonElement answer;
+    try { answer = await pilot.CallAsync("assistant.ask", new { question, mode, requestId = name, memory = false, history = false, useModel = false }); }
+    catch (Exception error) { answer = JsonSerializer.SerializeToElement(new { message = "", refused = error.GetType().Name + " · " + error.Message }); }
+    // What the person could see, the steps shown while it works included.
+    var everything = JsonSerializer.Serialize(new { answer, events = pilot.Events.ToArray() }, readable);
+    await File.WriteAllTextAsync(Path.Combine(folder, name + ".json"), everything);
+    var message = answer.TryGetProperty("message", out var written) ? written.GetString() ?? "" : "";
+    Console.WriteLine($"     {name} · {clock.Elapsed.TotalSeconds:0.0} s · {message.ReplaceLineEndings(" ⏎ ")}");
+    return (message, everything);
+}
+
+async Task<IBrowserContext> SignInAsync(string login, string password)
+{
+    var context = await browser.NewContextAsync(new() { Locale = "fr-FR", ViewportSize = new() { Width = 1440, Height = 1000 } });
+    var page = await context.NewPageAsync();
+    await page.GotoAsync(url + "/index.php");
+    await page.FillAsync("#login_name", login);
+    await page.FillAsync("#login_password", password);
+    await page.ClickAsync("[name=submit]");
+    try { await page.WaitForSelectorAsync("a[href*='logout.php']", new() { State = WaitForSelectorState.Attached, Timeout = 60000 }); }
+    finally { await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "session-" + login + ".png") }); await File.WriteAllTextAsync(Path.Combine(folder, "session-" + login + ".html"), await page.ContentAsync()); }
+    await page.GotoAsync(url + "/front/ticket.php");
+    return context;
+}
+
+// What GLPI remembers of the last search of this session in the knowledge base, after a new one when there is one.
+async Task<string?> SearchedAsync(IBrowserContext session, string? search) => await session.Pages[0].EvaluateAsync<string?>("""
+    async search=>{
+      const url=new URL('/ajax/common.tabs.php',location.origin);
+      const asked={_target:'/front/knowbaseitem.php',_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(search===null?{}:{contains:search})};
+      for(const [key,value] of Object.entries(asked))url.searchParams.set(key,value);
+      const page=new DOMParser().parseFromString(await (await fetch(url)).text(),'text/html');
+      return page.querySelector('input[name=contains]')?.getAttribute('value')??null;
+    }
+    """, search);
+
+/// <summary>The application, on the session of one person.</summary>
+internal sealed class Pilot : IAsyncDisposable
+{
+    internal ConcurrentQueue<object> Events { get; } = new();
+    private readonly PilotApplication _app;
+    internal Pilot(IBrowserContext session, string url, string root)
+    {
+        Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", Directory.CreateDirectory(root).FullName);
+        var portal = url + "/front/ticket.php";
+        var service = new BrowserService();
+        service.AttachForTesting(session, portal);
+        _app = new(new Silent(), (name, data) => Events.Enqueue(new { name, data = JsonSerializer.SerializeToElement(data, PilotApplication.Json) }), new() { PortalUrl = portal, ListTimeoutSeconds = 30, DetailTimeoutSeconds = 30 }, service);
+    }
+    internal async Task<JsonElement> CallAsync(string operation, object input) =>
+        JsonSerializer.SerializeToElement(await _app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(input, PilotApplication.Json)), PilotApplication.Json);
+    public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    private sealed class Silent : IPilotHost
+    {
+        public Task<string?> OpenFileAsync(string title, string filter) => Task.FromResult<string?>(null);
+        public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => Task.FromResult<string?>(null);
+        public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+        public Task SetClipboardAsync(string text) => Task.CompletedTask;
+        public Task OpenExternalAsync(string url) => throw new InvalidOperationException("Rien ne s’ouvre hors de l’application pendant l’essai.");
+        public Task CloseAsync() => Task.CompletedTask;
+        public Task<byte[]> CapturePngAsync() => throw new NotSupportedException();
+        public Task PrintPdfAsync(string path) => throw new NotSupportedException();
+        public Task<bool> NotifyAsync(string title, string message) => Task.FromResult(false);
+    }
+}
