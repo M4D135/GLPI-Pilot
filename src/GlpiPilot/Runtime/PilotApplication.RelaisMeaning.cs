@@ -73,8 +73,30 @@ public sealed partial class PilotApplication
 
     private void WakeRelaisIndex()
     {
-        if (RelaisSleeping || IsSimulationInstance || SessionLocked || !RelaisMeaningInstalled || !File.Exists(LibrarySettings.DatabasePath)) return;
-        RelaisIndexForWork().Wake();
+        if (RelaisSleeping || IsSimulationInstance || SessionLocked || !File.Exists(LibrarySettings.DatabasePath)) return;
+        FillRelaisWords();
+        if (RelaisMeaningInstalled) RelaisIndexForWork().Wake();
+    }
+
+    // The search by words needs no engine: its rows are prepared on every computer. A question goes first.
+    private Task _relaisWords = Task.CompletedTask;
+    private void FillRelaisWords()
+    {
+        lock (_relaisBackground)
+        {
+            if (!_relaisWords.IsCompleted) return;
+            var stop = RelaisBackgroundToken;
+            _relaisWords = Task.Run(async () =>
+            {
+                try
+                {
+                    do await Task.Delay(RelaisIndexForWork().Paused ? 500 : 20, stop).ConfigureAwait(false);
+                    while (!SessionLocked && (RelaisIndexForWork().Paused || await TicketLibrary.FillWordsAsync(stop).ConfigureAwait(false)));
+                }
+                // The next wake goes on from the tickets still waiting.
+                catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException or IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { }
+            });
+        }
     }
 
     // Creating the holder does no I/O. A first question must be able to pause it before the delayed first wake creates any work.

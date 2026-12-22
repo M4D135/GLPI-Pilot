@@ -101,7 +101,7 @@ internal static class LibraryInquiry
             }
         }
 
-        var match = TicketLibraryResolutionService.RelaisFts(searched);
+        var match = TicketLibraryResolutionService.RelaisFts(await store.RelaisSpelledAsync(searched, ct).ConfigureAwait(false));
         var byWords = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(question.Installation, match, ct, false, Depth).ConfigureAwait(false);
         Add(byWords, WordsWeight);
         List<string> byMeaning = [], byProblem = [], exact = [];

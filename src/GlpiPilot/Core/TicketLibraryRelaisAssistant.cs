@@ -170,11 +170,13 @@ public sealed partial class TicketLibraryStore
         return command.ExecuteScalar() is not null;
     }, ct);
 
-    // FTS ranks individual fragments: a ticket is worth what its fragments are together. Bound the evidence window before
-    // deserializing documents, keeping even a common term on a large installation a disk query.
+    // An audience limited to published solutions, and a library whose rows are not ready, are searched by fragments: a ticket is worth
+    // what its fragments are together. Bound the evidence window before deserializing documents, keeping even a common term on a large
+    // installation a disk query.
     internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string match, CancellationToken ct, bool publicOnly = false, int limit = 60) => Run(c =>
     {
-        using var command = Command(c, null, $"""
+        using var command = !publicOnly && WordsReady(c) ? Command(c, null, WordsSql + RelaisExamVeil.Filter("w.ticket_key") + WordsOrder,
+            ("$query", match), ("$installation", installation), ("$limit", limit)) : Command(c, null, $"""
             WITH hits AS MATERIALIZED (
               SELECT c.ticket_key, f.rank AS score
               FROM ticket_library_fts f JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
@@ -782,7 +784,7 @@ public static class TicketLibraryRelaisAssistant
         var excerpt = view.Excerpt.Length > 0 ? view.Excerpt : Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters);
         var section = citation.IsAdministrativeClosure ? "Clôture administrative" : citation.ResolutionOrigin ?? citation.Section;
         return new(view.Document.Key, view.Document.Seed.Ticket, publicOnly ? "Solution publiée" : view.Document.Seed.Title, section, citation.ObservedAt,
-            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = view.Date, Group = group };
+            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = RelaisTicketView.Solved(view.Document), Group = group };
     }
 
     internal static RelaisTicketMention Mention(RelaisTicketView view) => new(view.Document.Key, view.Document.Seed.Ticket, view.Document.Seed.Title, view.Date);

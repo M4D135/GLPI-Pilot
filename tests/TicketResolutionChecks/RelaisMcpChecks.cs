@@ -203,7 +203,7 @@ internal static class RelaisMcpChecks
         Require((await Run(RelaisTools.Search, """{"question":"zzzxq"}""")).Text == "Aucun ticket proche de cette recherche.", "mot absent : rien");
         var ticket = library.Tickets[0];
         var read = await Run(RelaisTools.Read, "{\"ticket\":\"" + ticket.Id + "\"}");
-        Require(!read.Failed && read.Text.StartsWith("[" + ticket.Id + "]", StringComparison.Ordinal) && read.Text.Contains(ticket.Solution[..30], StringComparison.Ordinal) && read.Text.Contains("Suivis : ", StringComparison.Ordinal) && !read.Text.Contains("Technicien synthétique", StringComparison.Ordinal), "lecture : " + read.Text);
+        Require(!read.Failed && read.Text.StartsWith("[" + ticket.Id + "]", StringComparison.Ordinal) && read.Text.Contains(ticket.Solution[..30], StringComparison.Ordinal) && read.Text.Contains("Suivis : " + ticket.Suivis[0][..20], StringComparison.Ordinal) && !read.Text.Contains("Technicien synthétique", StringComparison.Ordinal), "lecture : " + read.Text);
         Require((await Run(RelaisTools.Read, """{"ticket":"99999999"}""")).Failed, "ticket inconnu");
         var total = await Run(RelaisTools.Count, "{}");
         Require(total.Text == "Total : " + library.Tickets.Length + " tickets conservés sur ce poste.", "compte : " + total.Text);

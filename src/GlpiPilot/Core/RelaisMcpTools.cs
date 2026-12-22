@@ -489,7 +489,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
 
     // Only the reported symptom can come from this row. It cannot certify
     // another action or make a disputed solution eligible.
-    private static string PublicReport(TicketLibraryDocument document, RelaisRemedyFit fit)
+    private static string SharedReport(TicketLibraryDocument document, RelaisRemedyFit fit)
     {
         if (fit.DiagnosticTerm.Length == 0 || !TicketLibraryResolutionService.Eligible(document) ||
             document.Conflicts != 0 || document.Detail is not { } detail) return "";
@@ -497,7 +497,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         foreach (var row in section.Data.Rows)
         {
             if (row.Length <= 4 || row[0] != "Suivi" || row[3].Length is 0 or > BrowserService.RelaisEvidenceCharacters ||
-                !TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row) || !fit.MatchesDiagnostic(row[3]) ||
+                !TicketLibrarySearch.IsSharedHistory(section.Data.Headers, row) || !fit.MatchesDiagnostic(row[3]) ||
                 RelaisAdministrativeClosure.Only(row[3]) || BrowserService.Dispute(row[0], row[3], row[4]).Length > 0) continue;
             return DiagnosticLine(fit, row[3]);
         }
@@ -525,7 +525,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         var resolved = cases.Where(found => found.Ticket.Best is { } best && !RelaisAdministrativeClosure.Only(best))
             .Where(found => scope is not { StatusCodes.Count: > 0 }
             || found.Ticket.Document.Seed.StatusCode is int code && scope.StatusCodes.Contains(code))
-            .Select(found => (View: found.Ticket, Report: PublicReport(found.Ticket.Document, fit)))
+            .Select(found => (View: found.Ticket, Report: SharedReport(found.Ticket.Document, fit)))
             .Where(item => namedIds.Contains(item.View.Document.Seed.Ticket.Id) || !fit.Conflicts(item.View.Excerpt) &&
                 (fit.DiagnosticTerm.Length == 0 || fit.MatchesDiagnostic(item.View.Document.Seed.Title,
                     RelaisTicketView.Description(item.View.Document), item.View.Excerpt, item.Report)))
@@ -557,7 +557,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         if (!Allowed(document)) return null;
         var view = RelaisTicketView.Read(document, solutions, await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false), publicOnly: false);
         var fit = new RelaisRemedyFit(OriginalQuestion);
-        var report = PublicReport(document, fit);
+        var report = SharedReport(document, fit);
         var namedTicket = RelaisAttribution.ReferencedIds(OriginalQuestion).Contains(ticket);
         view.Best = view.Solutions.Where(s => !s.Citation.IsAdministrativeClosure && !RelaisAdministrativeClosure.Only(s) &&
             (namedTicket || !fit.Conflicts(string.Concat(s.Parts.Select(p => p.Excerpt))) &&
@@ -576,11 +576,11 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
             if (row[0] == "Solution" && history && RelaisAdministrativeClosure.Only(row[3]))
                 problem += " Clôture administrative : " + row[3];
             if (row[0] is not ("Suivi" or "Tâche")) continue;
-            if (!TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row)) { withheld = true; continue; }
+            if (!TicketLibrarySearch.IsSharedHistory(section.Data.Headers, row)) { withheld = true; continue; }
             if (row[3] != solution && (history || !RelaisAdministrativeClosure.Only(row[3]))) follow.Add(row[3].Trim());
         }
         if (follow.Count > 0) problem += " Suivis : " + string.Join(" / ", follow);
-        else if (withheld) problem += " Suivis : visibilité publique non confirmée.";
+        else if (withheld) problem += " Suivis : privés ou de visibilité incertaine, non repris.";
         var result = Ticket(view, solution, report);
         return result with { Problem = result.Problem.Length > 0 ? result.Problem + "\n" + problem : problem };
     }
@@ -598,7 +598,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
         var source = view.Best is null ? null : TicketLibraryRelaisAssistant.Source(view, 0, publicOnly: false);
         if (report.Length > 0 && source is not null && DiagnosticReports is not null)
             DiagnosticReports[(source.Key, source.ChunkKey, source.ContentHash)] = report;
-        return new(seed.Ticket.Id, seed.Ticket.Url, seed.Title, seed.Category, seed.Status, view.Date, solution, report)
+        return new(seed.Ticket.Id, seed.Ticket.Url, seed.Title, seed.Category, seed.Status, RelaisTicketView.Solved(view.Document), solution, report)
         {
             Source = source,
             ResolutionOrigin = view.Best?.Citation.ResolutionOrigin ?? "", Hash = view.Document.ContentHash

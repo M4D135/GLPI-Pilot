@@ -114,5 +114,6 @@ public sealed partial class TicketLibraryStore
             ON CONFLICT(ticket_key) DO UPDATE SET content_hash=excluded.content_hash,version=excluded.version;
             DELETE FROM knowledge_pending WHERE ticket_key=$key;
             """, ("$key", document.Key), ("$hash", document.ContentHash), ("$version", TicketLibraryKnowledge.Version));
+        WriteWords(connection, tx, document);
     }
 }

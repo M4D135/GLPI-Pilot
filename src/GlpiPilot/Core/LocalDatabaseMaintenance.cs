@@ -96,6 +96,7 @@ public static class LocalDatabaseMaintenance
         }
         if (tables.Contains("ticket_library_relais_observed"))
             TicketLibraryStore.RebuildRelaisObservedIndex(db, transaction);
+        TicketLibraryStore.ClearWords(db, transaction);
         if (expected.IncludeTeam)
         {
             await using var metadata = db.CreateCommand(); metadata.Transaction = transaction;

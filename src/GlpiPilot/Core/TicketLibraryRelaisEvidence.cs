@@ -149,6 +149,20 @@ internal sealed class RelaisTicketView
     public HashSet<string> SolutionWords { get; } = new(StringComparer.Ordinal);
     public DateTimeOffset? Date => Document.Seed.LastModifiedAt;
     public DateTimeOffset? RankingDate => Date ?? Document.ReadAt;
+    /// <summary>When the ticket was solved, or its last modification when GLPI did not show it: a ticket is often modified long after.</summary>
+    internal static DateTimeOffset? Solved(TicketLibraryDocument document)
+    {
+        var modified = document.Seed.LastModifiedAt;
+        // A date after the last modification is one whose day and month were exchanged.
+        DateTimeOffset? Latest(IEnumerable<string> written) => written
+            .Select(text => TicketReadingService.TryDate(text, out var date) ? new DateTimeOffset(date) : (DateTimeOffset?)null)
+            .Where(date => date is not null && !(date > modified?.AddDays(1))).Max();
+        // The column of the GLPI list, when it is displayed; else the last solution written, since the earlier ones were refused.
+        return Latest(document.Seed.Fields.Where(field => SolvedColumns.Contains(field.Key)).Select(field => field.Value))
+            ?? Latest((document.Detail?.Sections ?? []).Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows)
+                .Where(row => row.Length > 3 && row[0] == "Solution").Select(row => row[1])) ?? modified;
+    }
+    private static readonly HashSet<string> SolvedColumns = new(DashboardService.Roles.Single(role => role.Key == "resolved").Aliases, StringComparer.OrdinalIgnoreCase);
     public int Score { get; set; }
     public int Coverage { get; set; }
     public RelaisSolutionRow? Best { get; set; }

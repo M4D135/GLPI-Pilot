@@ -46,6 +46,12 @@ try
         Environment.ExitCode = passed == total ? 0 : 1;
         return;
     }
+    if (args is ["--volume", var volume] && int.TryParse(volume, out var volumeTickets) && volumeTickets is >= 1000 and <= 200000)
+    {
+        await Check("Recherche sur une grande bibliothèque · tous les tickets résolus regardés, durée mesurée", () => RelaisVolumeChecks.RunAsync(Path.Combine(root, "volume"), volumeTickets));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
     if (args is ["--examen-seul"])
     {
         await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
@@ -231,6 +237,7 @@ try
     await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
+    await Check("Recherche par les mots · une ligne par ticket résolu, bibliothèque existante remplie en fond, sortie immédiate, texte privé et effacement", () => RelaisWordsChecks.RunAsync(Path.Combine(root, "mots-par-ticket")));
     await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
@@ -263,6 +270,7 @@ try
         var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", default);
         Require(technical.Sources.Any(s => s.Ticket.Id != "310"));
     });
+    await Check("Tickets d’un GLPI ordinaire · solution et suivi sans marque lus par un technicien, privé jamais, date de résolution réelle", () => RelaisOrdinaryGlpiChecks.RunAsync(Path.Combine(root, "glpi-ordinaire")));
     await Check("Relais local · paraphrase française, sujet demandé et code de diagnostic", async () =>
     {
         var store = Store("relais-sujets");

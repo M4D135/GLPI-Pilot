@@ -166,7 +166,8 @@ internal static class PublicFaqChecks
             }
             if (withHistory) await UserHelpHistoryChecks.RunAsync(app, Call, value => mode = value, scratch,
                 () => requests.Count(url => url.StartsWith("/glpi/front/helpdesk.faq.php", StringComparison.Ordinal)));
-            await UserHelpChecks.RunAsync(app, Call, value => mode = value, value => who = value, scratch, () => requests.Count, withHarness);
+            await UserHelpChecks.RunAsync(app, Call, value => mode = value, value => who = value, scratch, () => requests.Count,
+                () => requests.Count(url => url.Contains("/ticket", StringComparison.Ordinal)), withHarness);
             Require(unexpected == 0, "les outils Utilisateur et reçus n’ouvrent aucune route arbitraire et n’effectuent aucune écriture");
         }
         finally
