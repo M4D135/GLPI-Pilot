@@ -1,0 +1,112 @@
+name: Essai jetable · index
+on:
+  push:
+    branches: [agent/claude-60-index-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sessions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RuntimeSessionChecks -c Release
+      - if: success() || failure()
+        run: GLPI_TEST_CHROMIUM=/usr/bin/google-chrome dotnet run --no-build --project tests/RuntimeSessionChecks -c Release
+      - if: success() || failure()
+        run: dotnet build tests/TicketDetailChecks -c Release
+      - if: success() || failure()
+        run: GLPI_TEST_CHROMIUM=/usr/bin/google-chrome dotnet run --no-build --project tests/TicketDetailChecks -c Release
+  sessionsavant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: c235e4d2a437d98bc4cfd37ce74b512b9f845b33 }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RuntimeSessionChecks -c Release
+      - if: success() || failure()
+        run: GLPI_TEST_CHROMIUM=/usr/bin/google-chrome dotnet run --no-build --project tests/RuntimeSessionChecks -c Release
+      - if: success() || failure()
+        run: dotnet build tests/TicketDetailChecks -c Release
+      - if: success() || failure()
+        run: GLPI_TEST_CHROMIUM=/usr/bin/google-chrome dotnet run --no-build --project tests/TicketDetailChecks -c Release
+  demandeur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RelaisLiveChecks -c Release
+      - if: success() || failure()
+        run: pwsh tests/RelaisLiveChecks/bin/Release/net10.0/playwright.ps1 install chromium
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-user-harness
+  precedents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/RelaisLiveChecks -c Release
+      - if: success() || failure()
+        run: pwsh tests/RelaisLiveChecks/bin/Release/net10.0/playwright.ps1 install chromium
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-precedents
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+  examen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          dotnet build tests/RelaisExamRun -c Release
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions 60 --sortie coeur/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan coeur
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: examen, path: coeur, retention-days: 7, if-no-files-found: ignore }
+  resolution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/TicketResolutionChecks -c Release
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/TicketResolutionChecks -c Release
+  coeur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/AssistantChecks -c Release
+      - if: success() || failure()
+        run: dotnet run --no-build --project tests/AssistantChecks -c Release
