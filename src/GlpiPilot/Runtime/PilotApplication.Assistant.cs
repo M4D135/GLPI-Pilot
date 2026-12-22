@@ -78,7 +78,7 @@ public sealed partial class PilotApplication
         var message = Text(args, "question", LongestMessage);
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
         // What was said from the tickets stays with those who may read them, even when the page sends it back.
-        var thread = talk.Thread is { IsOpen: false } ongoing && (!access.PublishedOnly || (ongoing.Problem?.Published ?? !ongoing.Cited.Concat(ongoing.Said).Any(RelaisAnswer.IsTicket))) ? ongoing : null;
+        var thread = talk.Thread is { IsOpen: false } ongoing && (!access.PublishedOnly || (ongoing.Problem?.Published ?? !ongoing.Cited.Concat(ongoing.Said).Concat(ongoing.Problem?.Offered ?? []).Any(RelaisAnswer.IsTicket))) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
         if ((turn.Solved ? "thanks" : RelaisMessage.Alone(message)) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
