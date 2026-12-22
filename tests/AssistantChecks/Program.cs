@@ -273,6 +273,18 @@ async Task AnswersAsync()
             && told.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Key).Distinct().SequenceEqual(answer.Points.Select(point => point.SourceKey)) && told.View.Work!.Model == (writer is null ? ViewWork.Absent : name.Contains("panne", StringComparison.Ordinal) ? ViewWork.Failed : ViewWork.Wrote), told.View.ToString());
         Check("jamais vide quand " + name, answer.Message.Length > 30 && Numbered(answer) && !answer.Message.Contains("xyz", StringComparison.Ordinal), answer.Mode + " · " + answer.Message);
     }
+    // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
+    const string Former = "Faites remplacer la carte réseau par le prestataire Orion.";
+    var next = new LibraryQuestion(installation, "Ça ne marche toujours pas", Access.Technician) { Before = asked, Adds = "", Answered = Former };
+    var echoed = await AssistantAnswer.AskAsync(store, next, new() { Sheets = RelaisSheets.All, Write = (_, _, _, _) => Task.FromResult("UTILES : A, B\n" + Former + " [A]\n" + Former + " [B]") }, "balanced", CancellationToken.None);
+    Check("la réponse précédente ne prouve rien de la suivante", !echoed.Answer.Message.Contains("Orion", StringComparison.Ordinal) && echoed.View.Work!.Removed.Count == 2, echoed.Answer.Message);
+    // Every case tried, only the general help is left: the answer says so, and does not pretend that nobody met this problem.
+    var all = (await LibraryInquiry.SearchAsync(store, next, new(), CancellationToken.None)).Remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).ToList();
+    foreach (var write in new RelaisWriter?[] { null, (_, text, _, _) => Task.FromResult("UTILES : A\n" + Regex.Match(text, @"\[A\] Fiche générale : [^\n]+\n([^.\n]+\.)").Groups[1].Value + " [A]") })
+    {
+        var spent = await AssistantAnswer.AskAsync(store, next with { Tried = all }, new() { Sheets = [new(1, "Réseau", [asked], "Notez le nom de la prise murale. Essayez une autre prise.")], Write = write }, "balanced", CancellationToken.None);
+        Check("quand tout a été essayé, l'aide générale est donnée pour ce qu'elle est" + (write is null ? "" : ", par le modèle aussi"), spent.View is { State: AnswerView.Tried, Gestures: [{ Sources: [{ Kind: ViewSource.Sheet }] }] } && spent.Answer.Message.StartsWith("Ce qui avait réglé les cas proches, vous l’avez déjà essayé. Ce que dit l’aide", StringComparison.Ordinal), spent.View.State + " · " + spent.Answer.Message);
+    }
     var unknown = await Ask(null, "zzz qqq xyzzy");
     Check("jamais vide quand la bibliothèque ne sait rien", unknown.Answer is { Mode: "advice", Sources.Count: 0 } && unknown.Answer.Message.Length > 30, unknown.Answer.Message);
     using var stop = new CancellationTokenSource(); stop.Cancel();

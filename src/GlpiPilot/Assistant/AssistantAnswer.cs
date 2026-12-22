@@ -32,6 +32,7 @@ internal static class AssistantAnswer
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
         var attempts = new Attempts(question.Searched, found.Dropped.Select(remedy => remedy.Case.Remedy));
+        var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
         var file = CaseFile.Of(found, question.Notes, CaseFile.Room(reasoning));
         Preview(file, attempts, tools);
 
@@ -41,7 +42,7 @@ internal static class AssistantAnswer
         {
             var cases = file.Pieces.Count(piece => piece.Remedy is not null);
             tools.Progress?.Invoke(new(InquiryStep.Write, cases == 0 ? "Je rédige" : "Je rédige à partir de " + Count(cases, "cas proche", "cas proches")) { Count = cases });
-            try { read = await WriteAsync(file, question, attempts, tools, ct).ConfigureAwait(false); }
+            try { read = await WriteAsync(file, question, attempts, tried, tools, ct).ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or Win32Exception or TimeoutException)
             {
                 ct.ThrowIfCancellationRequested();
@@ -50,7 +51,7 @@ internal static class AssistantAnswer
             }
         }
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
-        var parts = Warned(question, Compose(question, found, file, read, near.Count, attempts));
+        var parts = Warned(question, Compose(question, found, file, read, near.Count, attempts, tried));
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
@@ -90,15 +91,16 @@ internal static class AssistantAnswer
         tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
     }
 
-    private static async Task<AnswerCheck> WriteAsync(CaseFile file, LibraryQuestion question, Attempts attempts, AssistantTools tools, CancellationToken ct)
+    private static async Task<AnswerCheck> WriteAsync(CaseFile file, LibraryQuestion question, Attempts attempts, bool tried, AssistantTools tools, CancellationToken ct)
     {
         var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count);
-        var said = string.Join('\n', new[] { question.Before, question.Answered, question.Asked, question.Message, string.Join(", ", question.Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
+        // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
+        var said = question.Searched + "\n" + question.Message;
         var coming = new AnswerCheck(file, said, question.Access, attempts);
         void Show(string text)
         {
             if (!coming.Read(text)) return;
-            var parts = Warned(question, Written(question, coming, file, []));
+            var parts = Warned(question, Written(question, coming, file, [], tried));
             tools.Written?.Invoke(Text(parts));
             tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
         }
@@ -115,12 +117,12 @@ internal static class AssistantAnswer
     }
 
     /// <summary>What is answered: what the model wrote and its cases prove, else what the tickets say, else what to check and what to tell.</summary>
-    private static AnswerParts Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, int near, Attempts attempts)
+    private static AnswerParts Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, int near, Attempts attempts, bool tried)
     {
         if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy))
         {
             var told = read.Lines.SelectMany(line => line.Letters).ToHashSet();
-            return Written(question, read, file, file.Pieces.Where(piece => piece.Remedy?.Score >= Sure && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer)).OrderByDescending(piece => piece.Remedy!.Score).Take(Forgotten).ToList());
+            return Written(question, read, file, file.Pieces.Where(piece => piece.Remedy?.Score >= Sure && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer)).OrderByDescending(piece => piece.Remedy!.Score).Take(Forgotten).ToList(), tried);
         }
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
         var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
@@ -130,17 +132,14 @@ internal static class AssistantAnswer
         if (closest is not null) chosen = [closest];
         if (chosen.Count > 0)
         {
-            var (state, heading) = chosen.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted) : chosen.All(piece => piece.Guide is not null) ? (AnswerView.Help, "Ce que dit l’aide sur ce sujet :")
+            var (state, heading) = chosen.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted) : chosen.All(piece => piece.Guide is not null) ? tried && !question.PublishedOnly ? (AnswerView.Tried, Missing(question, tried) + " Ce que dit l’aide sur ce sujet :") : (AnswerView.Help, "Ce que dit l’aide sur ce sujet :")
                 : closest is not null ? (AnswerView.Close, "Le cas le plus proche déjà réglé, à comparer avec le vôtre :")
                 // Close by their words is all that is known of cases that no engine has read.
                 : read is null && !found.Judged ? (AnswerView.Close, chosen.Count > 1 ? "Cas proches, à comparer avec le vôtre :" : "Cas proche, à comparer avec le vôtre :")
                 : (chosen.Any(piece => piece.Remedy?.Score >= Sure) ? AnswerView.Settled : AnswerView.Close, chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :");
             return new(state, heading, Told(chosen));
         }
-        var tried = question.Tried.Count + question.Offered.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
-        var missing = question.PublishedOnly ? tried ? "Ce que l’aide propose pour ce problème, vous l’avez déjà essayé." : "Je n’ai pas trouvé d’aide publiée pour ce problème."
-            : tried ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : "Aucun ticket résolu ne décrit ce problème.";
-        return new(tried ? AnswerView.Tried : AnswerView.Nothing, missing + (near > 0 ? " Les plus proches sont listés dessous." : ""), [])
+        return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near > 0 ? " Les plus proches sont listés dessous." : ""), [])
         {
             Advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [],
             Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : "Quel est le message exact affiché, et depuis quand ?"
@@ -149,9 +148,13 @@ internal static class AssistantAnswer
 
     private const string Noted = "Ce que le service a noté :";
 
+    /// <summary>Why nothing is proposed from what was settled before: nobody told this problem, or what they told was tried here.</summary>
+    private static string Missing(LibraryQuestion question, bool tried) => question.PublishedOnly ? tried ? "Ce que l’aide propose pour ce problème, vous l’avez déjà essayé." : "Je n’ai pas trouvé d’aide publiée pour ce problème."
+        : tried ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : "Aucun ticket résolu ne décrit ce problème.";
+
     /// <summary>What the model wrote. A case that the reranker is sure of, and that the model left out or wrote badly, is told as its ticket tells it:
     /// at its rank when the model had named it useful, at the end otherwise.</summary>
-    private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten)
+    private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten, bool tried)
     {
         var gestures = new List<Gesture>();
         foreach (var line in read.Lines.Where(line => line.Kind == LineKind.Remedy))
@@ -172,7 +175,7 @@ internal static class AssistantAnswer
         var (state, heading) = gestures.Count == 0 ? (AnswerView.Nothing, "")
             : question.PublishedOnly ? (AnswerView.Help, several ? "Ce que vous pouvez essayer, dans l’ordre :" : "")
             : pieces.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted)
-            : pieces.All(piece => piece.Guide is not null) ? (AnswerView.Help, "Aucun ticket résolu ne décrit ce problème. Ce que dit l’aide générale :")
+            : pieces.All(piece => piece.Guide is not null) ? (tried ? AnswerView.Tried : AnswerView.Help, Missing(question, tried) + " Ce que dit l’aide générale :")
             : !pieces.Any(piece => piece.Remedy is { Score: null or >= Sure }) ? (AnswerView.Close, several ? "Pistes tirées de cas proches, à comparer avec le vôtre :" : "Piste tirée d’un cas proche, à comparer avec le vôtre :")
             : (AnswerView.Settled, several ? "Déjà réglé de plusieurs façons, de la plus probable à la moins probable :" : "");
         return new(state, heading, gestures) { Question = Asked(read) };
