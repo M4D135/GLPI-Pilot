@@ -39,7 +39,7 @@ internal sealed record SolvedCase(TicketLibraryDocument Document, string Problem
     internal string Key => Document.Key;
     internal string Id => Document.Seed.Ticket.Id;
     internal string Title => Document.Seed.Title;
-    internal DateTimeOffset? Date => Document.Seed.LastModifiedAt;
+    internal DateTimeOffset? Date => RelaisTicketView.Solved(Document);
     /// <summary>The indexed passage of the solution, by which the page finds it again. None for a follow-up.</summary>
     internal TicketLibraryCitation? Citation { get; init; }
 }

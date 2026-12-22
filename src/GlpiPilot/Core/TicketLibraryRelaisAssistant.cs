@@ -784,7 +784,7 @@ public static class TicketLibraryRelaisAssistant
         var excerpt = view.Excerpt.Length > 0 ? view.Excerpt : Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters);
         var section = citation.IsAdministrativeClosure ? "Clôture administrative" : citation.ResolutionOrigin ?? citation.Section;
         return new(view.Document.Key, view.Document.Seed.Ticket, publicOnly ? "Solution publiée" : view.Document.Seed.Title, section, citation.ObservedAt,
-            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = view.Date, Group = group };
+            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = RelaisTicketView.Solved(view.Document), Group = group };
     }
 
     internal static RelaisTicketMention Mention(RelaisTicketView view) => new(view.Document.Key, view.Document.Seed.Ticket, view.Document.Seed.Title, view.Date);
