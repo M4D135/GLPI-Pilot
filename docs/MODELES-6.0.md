@@ -27,7 +27,9 @@ Dépôt, révision, taille et empreinte ont été relus le 22 décembre 2026 dan
 | Gemma 4 12B QAT | 7 Go | 8,2 Gio | Rival du 9B | Lent sur un processeur |
 | Gemma 4 E4B QAT | 5,2 Go | 5,8 Gio | Rival du 4B | Aucune comparaison publiée avec un 9B en français |
 
-Chaque Qwen4 en deux fichiers garde sa propre table. Installer IQ3_S puis IQ2_S télécharge donc deux fois 21,8 Go.
+Les Qwen4 IQ3_S et IQ2_S lisent la même table de 21,8 Go que le modèle livré (même empreinte). Si elle est déjà sur le poste, l'application la recopie : il ne reste à télécharger que 16,6 Go ou 13,4 Go. Chaque modèle garde sa copie, et la place sur le disque est donc prise à chaque fois.
+
+Pour une carte de 16 Go, Qwen3.8-27B UD-IQ3_XXS, déjà au catalogue, tient lui aussi entier (calculé). C'est le premier rival à mesurer sur NVIDIA.
 
 ## Ce que fait le moteur
 

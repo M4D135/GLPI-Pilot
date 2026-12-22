@@ -450,7 +450,9 @@ internal static partial class RelaisModelCatalog
             if (verified.Contains(part.FileName))
             { completed += part.Bytes; received?.Report(completed); continue; }
             var offset = completed;
-            var partial = await PrepareFileAsync(destination, part, http, ct, received is null ? null : new BytesProgress(value => received.Report(offset + value))).ConfigureAwait(false);
+            var progress = new BytesProgress(value => received?.Report(offset + value));
+            if (destination != target) await CopyCompanionAsync(destination, part, BundledWeightsDirectories(packRoot, model).Prepend(directory), progress, ct).ConfigureAwait(false);
+            var partial = await PrepareFileAsync(destination, part, http, ct, progress).ConfigureAwait(false);
             prepared.Add((partial, destination));
             completed += part.Bytes;
         }
@@ -475,6 +477,29 @@ internal static partial class RelaisModelCatalog
     {
         UpdateService.EnsureNoLinks(path);
         return File.Exists(path) && new FileInfo(path).Length <= maximum ? new FileInfo(path).Length : 0;
+    }
+
+    // The compressions of Qwen4 share one table, and each keeps its own copy: the one that is already here is copied, not received again.
+    private static async Task CopyCompanionAsync(string target, RelaisModelFile part, IEnumerable<string> directories, IProgress<long> progress, CancellationToken ct)
+    {
+        var partial = target + ".partial";
+        if (PartialBytes(partial, part.Bytes) > 0) return;
+        foreach (var twin in directories.Where(Directory.Exists).SelectMany(folder => new DirectoryInfo(folder).GetFiles("*.gguf"))
+            .Where(file => file.Length == part.Bytes && file.FullName != Path.GetFullPath(target)).ToList())
+        {
+            var same = false;
+            try
+            {
+                UpdateService.EnsureNoLinks(twin.FullName);
+                await using var source = twin.OpenRead();
+                await using var copy = File.Create(partial);
+                same = Convert.ToHexString(await HashAndCopyAsync(source, copy, 0, progress, ct).ConfigureAwait(false)).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase);
+            }
+            // A twin that cannot be read changes nothing: the file is received as usual.
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            finally { if (!same) File.Delete(partial); }
+            if (same) return;
+        }
     }
 
     private static async Task<string> PrepareFileAsync(string target, RelaisModelFile model, HttpClient http, CancellationToken ct, IProgress<long>? received)
