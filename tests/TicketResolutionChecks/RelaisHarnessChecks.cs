@@ -661,7 +661,8 @@ internal static class RelaisHarnessChecks
             var prompt = Of(question);
             // As the application asks: the numbers the person wrote may be read and named before any tool shows them, and the question is
             // what the answer is checked against. Apart, the application does not see what the tools gave: what the person names stands for it.
-            var box = new RelaisHarnessFakes.Tools(named: pipe ? new(question, []) : new("42", []));
+            RelaisNamed named = pipe ? new(question, []) : new("42", []);
+            var box = fake ? new RelaisHarnessFakes.Tools(named: named) : new RelaisHarnessFakes.Tools(named: named) { Total = "Total : 1 ticket dans GLPI." };
             string told = "";
             try
             {

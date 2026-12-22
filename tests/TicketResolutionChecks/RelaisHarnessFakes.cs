@@ -600,6 +600,8 @@ internal static class RelaisHarnessFakes
         internal override IReadOnlyList<string> AllowedNames => DraftPositions is null ? base.AllowedNames : [];
         internal List<string> Asked { get; } = [];
         internal bool Current { get; init; } = true;
+        /// <summary>Oversized to check the cut with the invented engine. A real model reads it one token per digit, slower than its reading limit.</summary>
+        internal string Total { get; init; } = new('9', 400_000);
         internal override Task<bool> CurrentAsync(CancellationToken ct) => Task.FromResult(Current);
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
@@ -616,7 +618,7 @@ internal static class RelaisHarnessFakes
             "77" => new("77", "https://assistance.example/glpi/front/ticket.form.php?id=77", new string('t', 400_000), "", "", null, new string('s', 400_000), new string('p', 400_000)),
             _ => null
         });
-        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult(new string('9', 400_000));
+        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult(Total);
         protected override Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>(request.StartsWith("Ferme", StringComparison.Ordinal) ? (new { state = "preview" }, "") : (null, "Précisez l’action."));
     }
 
