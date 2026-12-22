@@ -217,6 +217,7 @@ public sealed partial class PilotApplication
         RelaisHarnessResult result;
         var preparing = false;
         var startupNoted = false;
+        long startupMs = 0;
         var startWatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -226,12 +227,19 @@ public sealed partial class PilotApplication
                 preparing |= label == RelaisHarness.Preparing;
                 if (!startupNoted && label == RelaisHarness.Thinking)
                 {
-                    startupNoted = true;
+                    (startupNoted, startupMs) = (true, startWatch.ElapsedMilliseconds);
                     RelaisJournal.Note("demarrage", () => new { passeFinale = finalPass, preparation = preparing, duree = startWatch.ElapsedMilliseconds });
                 }
                 ReportRelaisComponent("opencode", "working", label, tools.Calls);
                 stage(label);
             }, RelaisChatPolicy.StrictEvidence ? null : written, ct, reasoning).ConfigureAwait(false);
+        }
+        // The bounded final pass ends here too: what it spent starting and writing is still told.
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            RelaisTurnFacts.Current?.RecordPhase(startupNoted ? "draft" : "start", startWatch.ElapsedMilliseconds - startupMs);
+            if (startupNoted) RelaisTurnFacts.Current?.RecordPhase("start", startupMs);
+            throw;
         }
         // It counts as a failure too: a component that changed is not read again at every question.
         catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
@@ -239,7 +247,7 @@ public sealed partial class PilotApplication
         // Also report the native tool execution supplied to the initial prompt.
         result = result with { Calls = Math.Max(tools.Calls, result.Calls) };
         if (result.StartMs > 0) RelaisTurnFacts.Current?.RecordPhase("start", (long)Math.Round(result.StartMs));
-        var draftMs = Math.Max(0, result.TotalMs - result.StartMs);
+        var draftMs = Math.Max(0, result.TotalMs - result.StartMs - result.ToolMs);
         if (draftMs > 0) RelaisTurnFacts.Current?.RecordPhase("draft", (long)Math.Round(draftMs));
         if (result.Answered) RelaisTurnFacts.Current?.MarkFirstUseful();
         RelaisJournal.Note("redaction", () => new

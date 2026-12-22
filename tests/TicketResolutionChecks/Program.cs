@@ -216,6 +216,7 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Lectures GLPI observées · textes d’une ancienne règle de lecture effacés une seule fois, titres gardés", () => RelaisObservationChecks.EarlierReaderAsync(Path.Combine(root, "lectures-observees")));
     await Check("Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids", RelaisVectorChecks.Numbers);
     await Check("Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports", () => RelaisVectorChecks.KeptAsync(Path.Combine(root, "sens-vecteurs")));
     await Check("Recherche par le sens · lecture en arrière-plan interrompue par une question, reprise ensuite, sans poids ni moteur", () => RelaisVectorChecks.BackgroundAsync(Path.Combine(root, "sens-fond")));

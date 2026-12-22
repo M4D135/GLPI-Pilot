@@ -99,6 +99,7 @@ export function relaisMemory({ env, control }) {
 
   // ----- Under an answer -----
   /** « Ça a marché », « Ça n’a pas marché » and « Retenir », for the sources an answer shows. */
+  const Passed = 'Cette réponse ne peut plus être corrigée : elle n’est plus la dernière, ou la conversation a expiré. Posez de nouveau la question.';
   function row({ sources, question, answer, place, revise, current }) {
     const box = el('div', { class: 'assistant-memory' }), panel = el('div', { class: 'assistant-memory-panel' }), note = focusable(status());
     const close = () => { panel.replaceChildren(); };
@@ -120,10 +121,10 @@ export function relaisMemory({ env, control }) {
       choice.focus();
     }
     function keep() {
-      const fields = memoryFields(), linked = [{ label: 'Aucune source', key: '' }, ...sources];
-      const about = select(linked.map((source, index) => ({ value: String(index), label: source.label })), sources.length ? '1' : '0');
+      const fields = memoryFields(), linked = [{ label: 'Aucune source', key: '' }, ...sources.filter(source => source.linkable)];
+      const about = select(linked.map((source, index) => ({ value: String(index), label: source.label })), linked.length > 1 ? '1' : '0');
       panel.replaceChildren(fields.element,
-        sources.length ? field('À propos de', about, env.user ? '' : 'Lié à un ticket, le souvenir n’est rappelé que si ce ticket reste visible. Réglages › Assistant › Mémoire le montre toujours.') : '',
+        linked.length > 1 ? field('À propos de', about, env.user ? '' : 'Lié à un ticket, le souvenir n’est rappelé que si ce ticket reste visible. Réglages › Assistant › Mémoire le montre toujours.') : '',
         el('div', { class: 'assistant-row' }, keeping(again => env.api.call('relais.memory.save',
           { ...place, ...fields.value(), ...named(linked[Number(about.value)]), answer, cited: sources.map(item => item.key), ...again, confirmed: true }),
         saved => { close(); note.replaceChildren(saved.known ? 'C’était déjà retenu. ' : 'Retenu. ', settings() || ''); note.focus(); }), control('Annuler', close)));
@@ -137,11 +138,11 @@ export function relaisMemory({ env, control }) {
         { value: 'essai', label: 'Déjà essayé sans succès' }], '');
       const fields = memoryFields({ kind: 'correction', text }, { fixed: true });
       const context = el('input', { type: 'text', maxLength: 180, placeholder: 'Ex. VPN connecté sans accès aux ressources' });
-      const sourcesToLink = [{ key: '', label: 'Aucun lien' }, ...sources.filter(source => source.key)];
+      const sourcesToLink = [{ key: '', label: 'Aucun lien' }, ...sources.filter(source => source.key && source.linkable)];
       const link = picker(sourcesToLink);
       const detail = focusable(status());
       function validation(forMemory) {
-        if (!current()) throw new Error('Cette réponse n’est plus la dernière. Corrigez la réponse du fil actuel.');
+        if (!current()) throw new Error(Passed);
         const value = fields.value().text, scope = context.value.trim();
         if (forMemory && (!value || !scope)) throw new Error('Indiquez la correction et le contexte dans lequel elle doit être réutilisée.');
         return { value, scope };
@@ -180,7 +181,7 @@ export function relaisMemory({ env, control }) {
     const chip = (label, run) => control(label, run, { attributes: { class: 'assistant-chip' } });
     box.append(el('div', { class: 'assistant-memory-row', role: 'group', 'aria-label': 'Mémoire' },
       solutions.length ? chip('Ça a marché', () => ask(true)) : null, solutions.length ? chip('Ça n’a pas marché', () => ask(false)) : null, chip('Retenir…', keep)),
-      el('div', { class: 'assistant-row' }, chip('Corriger cette réponse…', () => correct())), panel, note);
+      el('div', { class: 'assistant-row' }, chip('Corriger cette réponse…', () => { if (!correct()) throw new Error(Passed); })), panel, note);
     return { box, correct };
   }
   function learning(report, place = {}) {

@@ -309,6 +309,8 @@ internal static class RelaisPrompts
     internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
     /// <summary>Said above the closest tickets when none is close enough to be quoted.</summary>
     internal const string Near = "J’ai trouvé des tickets proches. Vous pouvez les consulter ci-dessous. Je n’ai pas pu confirmer de solution pour cette demande.";
+    /// <summary>Said above what the model draws from tickets whose outcome was never confirmed.</summary>
+    internal const string LeadsOnly = "Les tickets lus ne confirment aucune solution. Voici des pistes à vérifier avant toute intervention.";
     internal const string NearApplication = "Les tickets proches ne permettent pas de confirmer une solution pour cette application.";
     private const string Same = "Avec cette précision, la piste reste la même :";
     /// <summary>An answer made of the words of the one before, said to be so.</summary>

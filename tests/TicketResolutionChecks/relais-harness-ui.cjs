@@ -282,6 +282,23 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.doesNotMatch(restartedClock, /38 min/, 'Une relance remet le compteur UI à zéro.');
     await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+    // Trente secondes passées dans une autre rubrique : les deux horloges ont avancé ensemble, le poste n’a pas dormi.
+    await page.evaluate(() => {
+      H.pendingAsk = null; H.perfOffset = 0;
+      const now = performance.now.bind(performance);
+      performance.now = () => now() + H.perfOffset;
+      H.restorePerf = () => { delete performance.now; };
+      Date.now = () => H.realDateNow() + H.wallOffset;
+    });
+    await input.fill('attends autre rubrique'); await input.press('Enter');
+    await page.waitForFunction(() => !!H.pendingAsk);
+    await page.evaluate(async () => { H.leave(); H.wallOffset = 30000; H.perfOffset = 30000; await H.resume(); });
+    reply = replies.last();
+    await page.waitForFunction(() => /\b3\d s/.test([...document.querySelectorAll('.assistant-elapsed')].at(-1)?.textContent || ''));
+    assert.doesNotMatch(await reply.locator('.assistant-elapsed').textContent(), /reprise après pause/, 'Changer de rubrique n’est pas une mise en veille.');
+    await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+    await page.evaluate(() => { Date.now = H.realDateNow; H.wallOffset = 0; H.perfOffset = 0; H.restorePerf(); H.pendingAsk = null; });
     await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
     reply = await ask('mon VPN coupe');
     if (process.env.GLPI_TEST_SCREENSHOTS) {

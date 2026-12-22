@@ -86,6 +86,40 @@ internal static class RelaisMemoryChecks
         Require((await Recall("Le VPN se connecte, aucun accès à l’intranet")).Notes.Any(n => n.Id == editedContext.Id && n.Text.Contains("suffixe interne")), "L’édition du contexte met immédiatement à jour la portée.");
         Require(await Forget(restarted, editedContext.Id) == 2 && (await Recall("Le VPN se connecte, aucun accès à l’intranet")).Notes.Count == 0, "La correction éditée puis oubliée ne doit plus servir.");
         Require(await Forget(restarted, saved[0].Id) == 2 && (await Recall(context)).Notes.Count == 0, "Une correction oubliée ne doit plus servir.");
+        await DeniedAsync(root);
+    }
+
+    // What a sentence denies counts, not the presence of a negation: the usual words of a report keep the correction, and the opposite
+    // incident never gets it.
+    private static async Task DeniedAsync(string root)
+    {
+        (string Context, string[] Same, string[] Other)[] cases =
+        [
+            ("VPN connecté sans accès aux ressources",
+                ["Le VPN est connecté mais mon poste n’a pas accès aux ressources", "VPN connecté, je n’ai plus accès aux ressources", "VPN connecté, impossible d’accéder aux ressources"],
+                ["Mon VPN ne se connecte pas, aucun accès aux ressources", "Impossible de se connecter au VPN, aucun accès aux ressources", "Je n’arrive pas à me connecter au VPN, aucun accès aux ressources",
+                    "Le VPN refuse la connexion, aucun accès aux ressources", "La connexion VPN échoue, sans accès aux ressources", "VPN connecté, accès aux ressources lent"]),
+            ("Imprimante bourrage bac manuel",
+                ["Mon imprimante ne marche pas, bourrage bac manuel", "En plus l’imprimante fait un bourrage bac manuel", "Je ne sais pas quoi faire, imprimante bourrage bac manuel",
+                    "Je n’arrive plus à imprimer, bourrage bac manuel sur l’imprimante", "Non, l’imprimante a un bourrage bac manuel", "L’imprimante est plus lente, bourrage bac manuel"], []),
+            ("VPN connecté mais n’accède pas aux partages", ["Le VPN est connecté mais mon poste n’accède pas aux partages"], []),
+            ("VPN refuse la connexion", ["Le VPN refuse la connexion", "VPN connexion refusée"], ["Le VPN est connecté mais refuse l’accès aux ressources"])
+        ];
+        var wrong = new List<string>();
+        foreach (var (context, same, other) in cases)
+        {
+            var store = Store(Path.Combine(root, "nie-" + RelaisMemoryRules.Fingerprint(context)[..8]), Cipher());
+            var (saved, _) = await store.AddAsync(Note("Consigne retenue pour ce cas.", RelaisMemoryItem.Correction) with { Context = context }, null, default);
+            foreach (var (question, expected) in same.Select(text => (text, true)).Concat(other.Select(text => (text, false))))
+            {
+                var recall = new RelaisRecall(store) { Owner = "" };
+                await recall.OpenAsync(Site, false, question, default);
+                await recall.FindAsync(null, default);
+                if (recall.Notes.Any(note => note.Id == saved.Id) != expected) wrong.Add((expected ? "non rappelée : " : "rappelée à tort : ") + context + " | " + question);
+            }
+            store.Close();
+        }
+        Require(wrong.Count == 0, "Négations de la mémoire :\n" + string.Join("\n", wrong));
     }
 
     /// <summary>Secrets are refused, and what only speaks of them is not.</summary>

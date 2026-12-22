@@ -404,7 +404,7 @@ public sealed partial class PilotApplication
         if (proposed is null)
         {
             // A source that was chosen and is not known any more is said, never dropped: the sentence would be shown for everything.
-            if (Text(args, "key", 3000).Length > 0 && !origin.Found) throw new InvalidOperationException(GoneSource + " « Aucune source » retient la phrase sans lien.");
+            if (Text(args, "key", 3000).Length > 0 && !origin.Found) throw new InvalidOperationException(GoneSource + " Sans lien choisi, la phrase peut être retenue seule.");
             item = item with { Ticket = origin.Ticket, Passage = origin.Passage };
         }
         // The message a card came from is not kept when the card was made to say something else.

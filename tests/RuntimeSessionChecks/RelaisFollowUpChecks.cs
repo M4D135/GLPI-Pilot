@@ -22,6 +22,15 @@ internal static class RelaisFollowUpChecks
             Require(!PilotApplication.ConnectionFixture(blocked, "Déconnexion VPN puis impossible de se reconnecter").Unrelated &&
                 PilotApplication.ConnectionFixture(blocked + ", erreur de conformité", "Connexion VPN impossible").Terms[0] == "conformité",
                 "Préserver les incidents mixtes et la priorité du diagnostic explicite.");
+            foreach (var refused in new[] { "Le VPN ne se connecte pas, mais le réseau fonctionne", "Impossible de se connecter au VPN, mais le réseau local fonctionne",
+                "Je n’arrive pas à me connecter au VPN mais le réseau marche", "Le VPN refuse de se connecter mais le réseau fonctionne" })
+                Require(!PilotApplication.ConnectionFixture(refused, "Connexion VPN impossible").Unrelated &&
+                    PilotApplication.ConnectionFixture(refused, "VPN connecté mais sans accès aux ressources").Unrelated,
+                    "Un refus de connexion n’est pas une connexion sans accès : " + refused);
+            foreach (var connected in new[] { "Le VPN se connecte mais aucun accès aux ressources", "Le tunnel VPN est monté mais sans accès réseau" })
+                Require(!PilotApplication.ConnectionFixture(connected, "VPN connecté mais sans accès aux ressources").Unrelated &&
+                    PilotApplication.ConnectionFixture(connected, "Connexion VPN impossible").Unrelated,
+                    "Une connexion sans accès n’est pas un refus : " + connected);
             return Task.CompletedTask;
         }),
         ("Relais actions: le fil restauré conserve les tickets montrés et la recherche connectée utilise le titre", async () =>

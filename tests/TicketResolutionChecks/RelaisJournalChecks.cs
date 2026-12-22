@@ -541,6 +541,10 @@ internal static class RelaisJournalChecks
         var etapes = phasedReport["questions"]![0]!["etapes"]!;
         Require((double)etapes["demarrage"]! == 3.0 && (double)etapes["reclassement"]! == 2.0 && (double)etapes["redaction"]! == 6.0 && (double)etapes["autre"]! == 0.5,
             "La ventilation par phase distingue démarrage, reclassement, rédaction et autre : " + etapes.ToJsonString());
+        const string lead = "Le profil doit être remplacé.", ask = "Quel message voyez-vous à la connexion ?";
+        Require(RelaisDraftRequest.Reserved(lead, true, 0, 1) == RelaisPrompts.LeadsOnly + "\n" + lead && RelaisDraftRequest.Reserved(ask, true, 0, 1) == ask
+            && RelaisDraftRequest.Reserved(lead, true, 1, 1) == lead && RelaisDraftRequest.Reserved(lead, false, 0, 1) == lead,
+            "Des pistes seules portent leur réserve dans le texte ; une question, une solution lue et une autre conversation ne la portent pas.");
         Require(RelaisDraftRequest.FinalPassBudget("fast") == TimeSpan.FromSeconds(35)
             && RelaisDraftRequest.FinalPassBudget("balanced") == TimeSpan.FromSeconds(55)
             && RelaisDraftRequest.FinalPassBudget("deep") == TimeSpan.FromSeconds(90),

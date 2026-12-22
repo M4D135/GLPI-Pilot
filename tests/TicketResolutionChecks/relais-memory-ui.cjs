@@ -63,6 +63,8 @@ module.exports = async function checkMemory(browser) {
         // Nothing found by the search: the tickets it read are sources, and only one of them is a solution.
         if (args.question === 'La liste') return { mode: 'agent', conversationId: 'conv', answer: 'Voir [S1] et [S2].', observedAt: at, sources: [{ key: 'S1', label: 'Recherche GLPI', text: 'Trois tickets.', ticketId: '', url: '', verifiedSolution: false },
           { key: 'S2', label: 'Ticket #43', text: 'Câble changé.', ticketId: '43', url: '', verifiedSolution: true }], steps: [], hasMore: false, memory: [] };
+        if (args.question === 'Le document') return { mode: 'agent', conversationId: 'conv', answer: 'Voir [S1] et [S2].', observedAt: at, sources: [{ key: 'S1', label: 'Document · guide.pdf', text: 'Purger le bac.', ticketId: '', url: '', verifiedSolution: false,
+          document: { name: 'guide.pdf', location: 'page 2', excerpt: 'Purger le bac.' } }, { key: 'S2', label: 'Ticket #43', text: 'Câble changé.', ticketId: '43', url: '', verifiedSolution: true }], steps: [], hasMore: false, memory: [] };
         if (!args.plain && answers[args.question]?.().mode === 'memory') return { ...answers[args.question](), conversationId: args.conversationId };
         return { mode: 'written', conversationId: 'conv', answer: 'Essayez le câble [1].', observedAt: at, sources: [{ key: 'S1', label: 'Ticket #42', text: 'Câble changé.', ticketId: '42', url: '', verifiedSolution: true }],
           points: [{ sourceKey: 'S1', quote: 'Câble changé.', also: [] }], similar: [], unverified: [], steps: [], hasMore: false, memory: [{ id: 'm1', kind: 'correction', text: 'Le câble est rouge.', date: at }] };
@@ -204,6 +206,29 @@ module.exports = async function checkMemory(browser) {
   assert.equal(manual.context, 'Imprimante bourrage bac manuel');
   assert.equal(manual.key, undefined, 'No ticket globally rejected by this control');
   assert.equal((await ops('relais.memory.save')).length, beforeCorrection + 1);
+  // An answer that is no longer the last one says so instead of doing nothing.
+  reply = await ask('Imprimante bloquée');
+  await reply.getByRole('button', { name: 'Corriger cette réponse…' }).click();
+  const late = reply.getByRole('region', { name: 'Corriger cette réponse' });
+  await late.getByLabel('Phrase à retenir').fill('Rechercher plutôt le blocage du bac manuel.');
+  await ask('salut');
+  const beforeLate = (await ops('library.relais.ask')).length;
+  await late.getByRole('button', { name: 'Relancer sans retenir' }).click();
+  await reply.getByText(/^Cette réponse ne peut plus être corrigée/).waitFor();
+  assert.equal((await ops('library.relais.ask')).length, beforeLate);
+  assert.equal(await late.getByLabel('Phrase à retenir').inputValue(), 'Rechercher plutôt le blocage du bac manuel.', 'What was typed stays');
+  // A long correction is searched whole: the first question gives way to the limit of the kept tickets, never the correction nor its context.
+  reply = await ask('Imprimante bloquée');
+  await reply.getByRole('button', { name: 'Corriger cette réponse…' }).click();
+  const longRepair = reply.getByRole('region', { name: 'Corriger cette réponse' });
+  const longText = 'Chercher le blocage du bac manuel après un bourrage. '.repeat(7).trim().slice(0, 300), longContext = 'Imprimante avec bourrage du bac manuel '.repeat(5).trim().slice(0, 180);
+  await longRepair.getByLabel('Phrase à retenir').fill(longText);
+  await longRepair.getByLabel('Contexte à reconnaître la prochaine fois').fill(longContext);
+  const beforeLong = (await ops('library.relais.ask')).length;
+  await longRepair.getByRole('button', { name: 'Relancer sans retenir' }).click();
+  await page.waitForFunction(count => H.calls('library.relais.ask').length === count, beforeLong + 1);
+  const whole = (await last('library.relais.ask')).question;
+  assert.ok(whole.length <= 600 && whole.includes(longText) && whole.includes(longContext.trim()), 'The correction and its context must reach the search whole: ' + whole.length + ' · ' + whole);
 
   // ----- Cards -----
   await ask('Imprimante bloquée');
@@ -308,6 +333,26 @@ module.exports = async function checkMemory(browser) {
   assert.equal((await last('relais.memory.feedback')).key, 'S2');
   await reply.getByRole('button', { name: 'Retenir…' }).click();
   assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', 'Recherche GLPI', 'Ticket #43']);
+  // The host refuses a link to a document: it is not offered.
+  reply = await ask('Le document');
+  await reply.getByRole('button', { name: 'Retenir…' }).click();
+  assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', 'Ticket #43']);
+  await reply.getByRole('button', { name: 'Annuler' }).click();
+  await reply.getByRole('button', { name: 'Corriger cette réponse…' }).click();
+  assert.deepEqual(await reply.getByLabel('Lier la correction à une source').locator('option').allTextContents(), ['Aucun lien', 'Ticket #43']);
+  await reply.getByRole('button', { name: 'Annuler' }).click();
+  // What was already tried opens the correction when it is told alone, and is a question when it asks something.
+  const tried = 'J’ai déjà essayé de changer le câble, que faire maintenant ?';
+  reply = await ask(tried);
+  assert.equal((await last('relais.agent.ask')).question, tried);
+  const beforeTold = (await ops('relais.agent.ask')).length;
+  await input.fill('J’ai déjà essayé : changer le câble.'); await input.press('Enter');
+  const told = reply.getByRole('region', { name: 'Corriger cette réponse' });
+  await told.waitFor();
+  assert.equal(await told.getByLabel('Phrase à retenir').inputValue(), 'changer le câble.');
+  assert.equal(await input.inputValue(), '', 'What opened the correction leaves the field');
+  assert.equal((await ops('relais.agent.ask')).length, beforeTold);
+  await told.getByRole('button', { name: 'Annuler' }).click();
   await ask('Le câble');
   assert.equal((await last('relais.agent.ask')).conversationId, 'conv', 'The conversation goes on after a card');
 

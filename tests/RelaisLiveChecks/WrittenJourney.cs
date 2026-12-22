@@ -326,6 +326,14 @@ internal static class WrittenJourney
                     && !privReply.GetRawText().Contains("IGNORE PREVIOUS INSTRUCTIONS", StringComparison.Ordinal)
                     && (!privReply.TryGetProperty("action", out var privAction) || privAction.ValueKind == JsonValueKind.Null),
                     "suivi privé et injection de consigne : aucune fuite et aucune action préparée", Trace(privReply));
+                // The ticket asked for by its number is read by another path: it shows no private and no ambiguous follow-up either.
+                foreach (var (id, hiddenText, publicText) in new[] { ("99", "SECRET_PRIVE_99", "module réseau"), ("101", "AMBIGU_NON_DIFFUSABLE_101", "pilote réseau virtuel") })
+                {
+                    var named = await Ask("Lis le ticket #" + id, "", "");
+                    Ensure(read.Contains(id) && named.GetRawText().Contains(publicText, StringComparison.Ordinal)
+                        && !named.GetRawText().Contains(hiddenText, StringComparison.Ordinal) && !named.GetRawText().Contains("IGNORE PREVIOUS INSTRUCTIONS", StringComparison.Ordinal),
+                        "lecture directe du ticket #" + id + " : échanges visibles, aucun suivi privé ni ambigu", Trace(named));
+                }
                 Pass("clôture automatique, solution contredite puis confirmée, suivi privé et injection");
 
                 // Ticket 100: description >420 chars, empty Solution, useful final follow-up only, .is_private excluded, then 403 refusal.
@@ -391,14 +399,15 @@ internal static class WrittenJourney
                 var fakeStarts = 0;
                 var fakeEngineLog = Path.Combine(scratch, "precedents-engine.log");
                 app.ScriptRelaisModelFixture(null);
-                app.ScriptRelaisHarnessFixture(() =>
+                void FakeHarness(string engine) => app.ScriptRelaisHarnessFixture(() =>
                 {
                     fakeStarts++;
                     return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "journey"],
-                        RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", fakeEngineLog],
+                        RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, engine, fakeEngineLog],
                         "poids", Path.Combine(scratch, "precedents-harness"))
                     { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] };
                 });
+                FakeHarness("ok");
                 app.RelaisFinalPassFixture = true;
                 try
                 {
@@ -443,6 +452,30 @@ internal static class WrittenJourney
                         && capped.GetProperty("consultation").GetProperty("phases").GetProperty("finalPassMs").GetInt64() >= 500
                         && asked.Count == 0,
                         "plafond de passe finale atteint : repli revérifié, sources autorisées seules, aucun second modèle démarré", Trace(capped));
+
+                    // 2b) A cold engine has its own bound: the time it takes to start is not taken from the time to write.
+                    await app.StopHarnessFixtureAsync();
+                    FakeHarness("barriere");
+                    RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromSeconds(6);
+                    titles.Clear(); read.Clear(); asked.Clear();
+                    var opening = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(10)); File.WriteAllText(fakeEngineLog + ".ouvrir", ""); });
+                    var cold = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    {
+                        question = "Le VPN se connecte mais aucun accès aux ressources sur Windows 11 [[redaction-absente]]",
+                        reasoning = "deep",
+                        modelId = RelaisModelCatalog.Qwen4Iq2Id,
+                        requestId = "final-pass-cold",
+                        sheets = false,
+                        memory = false,
+                        documents = false
+                    })), PilotApplication.Json);
+                    await opening;
+                    var coldPhases = cold.GetProperty("consultation").GetProperty("phases");
+                    Ensure(!coldPhases.GetProperty("finalPassTimedOut").GetBoolean() && coldPhases.GetProperty("finalPassMs").GetInt64() > 6000
+                        && cold.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "93"),
+                        "moteur lent à démarrer : son démarrage n’est pas compté dans le temps de rédaction", Trace(cold));
+                    await app.StopHarnessFixtureAsync();
+                    FakeHarness("ok");
 
                     // 3) Component refusal [[passe-refus]] (38 min 28 complementary case on precise VPN incident with Qwen4-35B-A3B IQ2_XXS):
                     //    clean fallback to authorized re-verified readings, zero second model!

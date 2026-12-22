@@ -12,8 +12,14 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
 
     // Bound the optional final pass, not the discovery or the first reading.
     internal static TimeSpan? FinalPassBudgetOverride { get; set; }
+    /// <summary>The engine and the component may start again before the final pass, which counts its time from their readiness.</summary>
+    internal static readonly TimeSpan FinalPassStart = TimeSpan.FromMinutes(2);
     internal static TimeSpan FinalPassBudget(string reasoning) =>
         TimeSpan.FromSeconds(reasoning switch { "deep" => 90, "fast" => 35, _ => 55 });
+
+    /// <summary>Leads alone confirm nothing. The host says so in the text itself, which stays with the thread and with KBZA.</summary>
+    internal static string Reserved(string text, bool incident, int passages, int leads) =>
+        incident && passages == 0 && leads > 0 && !RelaisHarnessText.Clarification(text) ? RelaisPrompts.LeadsOnly + "\n" + text : text;
 
     internal static RelaisDraftRequest Create(string question, string audience,
         IReadOnlyList<(int Position, string Text, string Problem)> passages, string[] leads, string original,

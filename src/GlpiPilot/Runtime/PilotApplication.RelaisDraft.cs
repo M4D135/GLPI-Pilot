@@ -69,24 +69,28 @@ public sealed partial class PilotApplication
             else if (live && ConversationOnly && audience == "user" && chat is { Audience: "user" })
             {
                 // End-user fallback exposes only published FAQ articles re-verified under the live self-service identity.
-                await RequireRelaisUserTurnAsync(chat, ct, fresh: true).ConfigureAwait(false);
-                Check();
-                var userScope = RelaisKbzaScope.Of(chat.Installation, true, RelaisMemoryRules.Fingerprint(chat.SupportIdentity));
+                var articles = Items(answer["sources"]).Where(source => source["verifiedSolution"]?.GetValue<bool>() == true
+                    && Read(source, "ticketId").Length == 0 && Read(source, "url").Length == 0
+                    && Read(source, "label").StartsWith("FAQ GLPI · ", StringComparison.Ordinal)).ToArray();
                 var faq = new List<JsonNode>();
-                foreach (var source in Items(answer["sources"]))
+                // Nothing to show is nothing to verify: a prepared request or a notice opens no GLPI page.
+                if (articles.Length > 0)
                 {
-                    if (source["verifiedSolution"]?.GetValue<bool>() != true || Read(source, "ticketId").Length > 0
-                        || Read(source, "url").Length > 0 || !Read(source, "label").StartsWith("FAQ GLPI · ", StringComparison.Ordinal))
-                        continue;
-                    var key = Read(source, "key");
-                    var piece = chat.HelpPieces.TryGetValue(key, out var found) ? found
-                        : chat.Cited.FirstOrDefault(p => p.Source.Key == key);
-                    if (piece?.HelpReceipt is not { Kind: "faq" } receipt) continue;
-                    if (await RelaisHelpVisibleAsync(userScope, receipt, live: true, ct).ConfigureAwait(false))
-                        faq.Add(source.DeepClone());
-                    if (faq.Count >= 4) break;
+                    await RequireRelaisUserTurnAsync(chat, ct, fresh: true).ConfigureAwait(false);
+                    Check();
+                    var userScope = RelaisKbzaScope.Of(chat.Installation, true, RelaisMemoryRules.Fingerprint(chat.SupportIdentity));
+                    foreach (var source in articles)
+                    {
+                        var key = Read(source, "key");
+                        var piece = chat.HelpPieces.TryGetValue(key, out var found) ? found
+                            : chat.Cited.FirstOrDefault(p => p.Source.Key == key);
+                        if (piece?.HelpReceipt is not { Kind: "faq" } receipt) continue;
+                        if (await RelaisHelpVisibleAsync(userScope, receipt, live: true, ct).ConfigureAwait(false))
+                            faq.Add(source.DeepClone());
+                        if (faq.Count >= 4) break;
+                    }
+                    Check();
                 }
-                Check();
                 answer["sources"] = new JsonArray(faq.ToArray());
                 answer["similar"] = new JsonArray();
                 answer["points"] = new JsonArray();
@@ -211,9 +215,11 @@ public sealed partial class PilotApplication
         // This is a second, optional writing pass over already checked facts.
         // Do not spend another whole interactive turn on it after the search.
         // On expiry the same verified readings remain available, never the draft.
+        // Starting the engine has its own bound: a cold start must not use up the time to write.
         var reasoning = RelaisReasoningOf(args);
+        var budget = RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning);
         using var writing = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        writing.CancelAfter(RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning));
+        writing.CancelAfter(budget + RelaisDraftRequest.FinalPassStart);
         var finalWatch = System.Diagnostics.Stopwatch.StartNew();
         RelaisHarnessResult draft;
         try
@@ -221,6 +227,7 @@ public sealed partial class PilotApplication
             draft = await AskRelaisHarnessAsync(model, reasoning, request.Prompt,
                 request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident && ordered.Length > 0 }, label =>
                 {
+                    if (label == RelaisHarness.Thinking) writing.CancelAfter(budget);
                     if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
                 }, null, writing.Token, finalPass: true).ConfigureAwait(false);
         }
@@ -252,6 +259,7 @@ public sealed partial class PilotApplication
         var numbered = RelaisHarnessText.NumberDraft(text, positions, points.Length != 0);
         if (numbered is null) { await Unavailable("La réponse mentionne une source qui n’a pas été relue."); return; }
         text = numbered;
+        text = RelaisDraftRequest.Reserved(text, run.PreparedIncident, ordered.Length, leads.Length);
         if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
         Check();
         if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }

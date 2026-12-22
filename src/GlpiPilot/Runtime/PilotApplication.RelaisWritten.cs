@@ -249,8 +249,9 @@ public sealed partial class PilotApplication
             var word = DashboardService.Normalize(term);
             return SignIn.IsMatch(word) || Drops.IsMatch(word);
         }
+        // « Le VPN ne se connecte pas, mais le réseau fonctionne » reports a refusal, not a connection without access.
         private static readonly Regex AfterConnection = new(
-            @"\b(?:(?:se )?connect\w*|tunnel (?:vpn )?(?:monte|etabli))\b.{0,50}\b(?:mais|puis|sans)\b.{0,45}\b(?:ressources?|lecteurs?|intranet|acces|reseau|partages?)\b|\b(?:apres connexion|une fois connect\w*)\b.{0,45}\b(?:ressources?|lecteurs?|intranet|acces|reseau|partages?)\b",
+            @"\b(?:(?:se )?(?<!\b(?:ne|n|impossible de|(?:pas|plus|jamais) (?:a|de)|(?:peut|peux|peuvent|pouvons|pouvez) (?:pas|plus)|refus\w* de|echou\w* a) (?:(?:se|s|me|m|nous|vous) )?)connect\w*(?! (?:pas|plus|jamais)\b(?! de? ))|tunnel (?:vpn )?(?:est (?:bien )?)?(?:monte|etabli))\b.{0,50}\b(?:mais|puis|sans)\b.{0,45}\b(?:ressources?|lecteurs?|intranet|acces|reseau|partages?)\b|\b(?:apres connexion|une fois connect\w*)\b.{0,45}\b(?:ressources?|lecteurs?|intranet|acces|reseau|partages?)\b",
             RegexOptions.CultureInvariant);
         private readonly bool _signIn, _blocked, _drops, _afterConnection;
         internal const int SameFailure = 4;
@@ -517,6 +518,7 @@ public sealed partial class PilotApplication
             (string Titles, string History)? checkedScopes = null;
             var contentIds = new List<string>();
             var historyLeads = new List<string>();
+            var recalled = new HashSet<string>(StringComparer.Ordinal);
             bool Fresh(string id) => !chat.CompletedReads.Contains(id) &&
                 !Known(RelaisTicketKey(id, chat.Installation + "/front/ticket.form.php?id=" + id));
             var preferRecent = intent.Incident && !turn.Listing && requested.Count == 0 &&
@@ -706,7 +708,11 @@ public sealed partial class PilotApplication
                 // Its passage never bypasses the fresh detail/scope validation.
                 foreach (var (detail, _) in RelaisKbzaSolutions)
                 {
-                    if (detail.Hit is not { } remembered || !Fresh(remembered.Id) || !UsefulTitle(remembered)) continue;
+                    if (detail.Hit is not { } remembered || !Fresh(remembered.Id)) continue;
+                    // Many titles say nothing (« Demande d’assistance »): the description names the fault.
+                    var report = remembered.Title + " " + detail.Problem;
+                    if (!intent.UsefulTitle(focus.Evaluate(report), report)) continue;
+                    recalled.Add(remembered.Id);
                     if (hits.TryAdd(remembered.Id, new(remembered.Id, "", "", remembered.Url)))
                         historyLeads.Add(remembered.Id);
                 }
@@ -781,12 +787,13 @@ public sealed partial class PilotApplication
                     .Union(ranking.Where(describedIds.Contains).Take(1)).Union(ranking.DistinctBy(TitleKey)).Union(ranking).Take(12).ToArray();
                 candidates = await RankRelaisCandidatesAsync(turn.Talk, original, candidates, id => hits[id].Title, ct,
                     id => requested.Contains(id));
-                // Preserve reranker order within each evidence tier. A historical ticket gets
-                // a place only when it matches the request. Named tickets always come first.
+                // Preserve reranker order within each evidence tier: only the wide recency window may
+                // precede it, never the exact date. A historical ticket gets a place only when it
+                // matches the request. Named tickets always come first.
                 var ordered = candidates.Where(id => !requested.Contains(id)).OrderByDescending(Priority).ThenByDescending(Relevant)
                     .ThenByDescending(id => matches[id].Codes).ThenByDescending(id => symptoms[id])
-                    .ThenByDescending(id => matches[id].Complete)
-                    .ThenByDescending(RecentWindow).ThenByDescending(Recency).ToArray();
+                    .ThenByDescending(id => matches[id].Complete).ThenByDescending(id => matches[id].Details)
+                    .ThenByDescending(RecentWindow).ToArray();
                 var previous = ordered.Where(Precedent).ToArray();
                 return requested.Where(matches.ContainsKey)
                     .Union(ordered.Where(id => Priority(id) > 0).OrderByDescending(Priority)
@@ -995,7 +1002,10 @@ public sealed partial class PilotApplication
             {
                 double? close = closeness is null ? null : RelaisVectors.Cosine(turn.Vector, closeness[i]);
                 var exact = requested.Contains(read[i].Piece.Source.TicketId);
-                if ((exact || turn.Ranking.Reads(close, turn.Asked.Failed)) && pieces.Count < RelaisThresholds.Tickets) pieces.Add(read[i].Piece with { Closeness = close, Precise = exact });
+                if (!(exact || turn.Ranking.Reads(close, turn.Asked.Failed)) || pieces.Count >= RelaisThresholds.Tickets) continue;
+                pieces.Add(read[i].Piece with { Closeness = close, Precise = exact });
+                if (read[i].Piece.Source.VerifiedSolution && recalled.Contains(read[i].Piece.Source.TicketId))
+                    RelaisTurnFacts.Current?.KnowledgeMatch();
             }
         }
     }

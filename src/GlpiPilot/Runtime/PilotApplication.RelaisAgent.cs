@@ -520,7 +520,7 @@ public sealed partial class PilotApplication
             ? RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) ?? RelaisAgentProtocol.StatusList(question) : null;
         if (!resume && !retry && requestedAction.Length == 0 && statusList is null && !correcting && !NewTicketRequest.IsMatch(original)
             && !(chat.SupportIssue.Length > 0 && FailedSupportAttempt(original))
-            && (audience == "user" || RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) is null)
+            && (audience == "user" || !LiveRetryFeedback(original) && RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) is null)
             && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0,
                 diagnoseVpn: audience != "user") is { } directClarification)
         {

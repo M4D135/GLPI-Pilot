@@ -192,7 +192,7 @@ public sealed partial class PilotApplication
         var cited = 0;
         var intent = incident.Length > 0 ? new RelaisIncidentFocus(incident, true) : null;
         var title = RelaisConfirmedTitle(detail, "");
-        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && !e.Visibility.Equals("Ambiguë", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
+        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && e.Visibility is not ("Privée" or "Ambiguë")).OrderByDescending(e => e.VerifiedRemedy).Take(12))
         {
             if (intent is not null && (evidence.AdministrativeClosure ||
                 evidence.VerifiedRemedy && (intent.Unrelated(title, detail) || !intent.Applicable(title, detail, evidence)))) continue;

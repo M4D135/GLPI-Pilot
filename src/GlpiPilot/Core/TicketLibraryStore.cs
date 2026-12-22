@@ -408,7 +408,7 @@ public sealed partial class TicketLibraryStore
             {
                 Execute(c, tx, SchemaSql); Execute(c, tx, CaptureSchemaSql); Execute(c, tx, SearchIndexSchemaSql); Execute(c, tx, HistorySchemaSql); Execute(c, tx, HistoryDetailsSchemaSql);
                 InitializeHistoryPassages(c, tx);
-                Execute(c, tx, RelaisObservationSchemaSql);
+                InitializeRelaisObservations(c, tx);
                 Execute(c, tx, RelaisGenerationSchemaSql);
                 Interruptible(c, ct, () => { InitializeKnowledge(c, tx); return true; });
                 InitializeRelaisVectors(c, tx);

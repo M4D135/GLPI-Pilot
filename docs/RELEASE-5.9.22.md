@@ -22,7 +22,7 @@ Une demande comme « Problème de VPN » reçoit d’abord une question. Votre r
 
 ## Quand la rédaction échoue
 
-Le temps de rédaction est limité. En cas d’échec, l’Assistant montre les passages vérifiés comme des pistes, sans lancer un autre modèle. Le détail de la réponse indique le temps passé à chaque étape.
+Le temps de rédaction est limité, sans compter le démarrage du modèle. En cas d’échec, l’Assistant montre les passages vérifiés comme des pistes, sans lancer un autre modèle. Le détail de la réponse indique le temps passé à chaque étape.
 
 ## Autres corrections
 

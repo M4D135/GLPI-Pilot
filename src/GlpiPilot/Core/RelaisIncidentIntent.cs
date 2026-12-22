@@ -117,8 +117,8 @@ internal static class RelaisIncidentIntent
         // A detail filling the requested discriminator; a new request is not
         // merged just because a previous conversation asked a question.
         if (reply.Length <= 200 && (Regex.IsMatch(text,
-            @"^(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:il |le vpn |ca |cela |je |j )?(?:refuse|bloque|se connecte|connecte|coupe|n arrive pas|ne me connecte pas|n ai (?:aucun|pas d) acces|n accede a rien|ai le message|ai l erreur)\b")
-            || Regex.IsMatch(text, @"^(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:refus(?: de connexion|e)?|connexion refusee|echec(?: de)? (?:connexion|authentification)|impossible de se connecter|pas de connexion|erreur d authentification|authentification refusee|certificat expire|(?:aucun|pas d|sans) acces\b|(?:ressources?|intranet|partages?|lecteurs?(?: reseau)?|reseau) (?:inaccessibles?|introuvables?)|coupures?\b|deconnexions?\b)")
+            @"^(?:(?:oui|non) )?(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:il |le vpn |ca |cela |je |j )?(?:refuse|bloque|se connecte|connecte|coupe|n arrive pas|ne (?:se |me )?connecte (?:pas|plus|jamais)|n ai (?:aucun|pas d) acces|n accede a rien|ai le message|ai l erreur)\b")
+            || Regex.IsMatch(text, @"^(?:(?:oui|non) )?(?:(?:sur|sous) (?:windows|macos|mac|linux|ubuntu|poste)[\w .,-]{0,24} )?(?:refus(?: de connexion|e)?|(?:la )?connexion (?:est )?(?:refusee|impossible)|echec(?: de)? (?:connexion|authentification)|impossible de (?:se |me )?connecter|pas de connexion|erreur d authentification|authentification refusee|certificat expire|(?:aucun|pas d|sans) acces\b|(?:ressources?|intranet|partages?|lecteurs?(?: reseau)?|reseau) (?:inaccessibles?|introuvables?)|coupures?\b|deconnexions?\b)")
             || Regex.IsMatch(text, @"^(?:message|erreur|code)\s*[:=-]?\s*(?:[a-z]*\d+[a-z0-9]*(?: |$)|(?:certificat|authentification|connexion|acces|delai|timeout|refus)\b)")))
             return thread.Question + " — " + reply.Trim();
         return null;
@@ -134,6 +134,8 @@ internal static class RelaisIncidentIntent
         var generic = words.Any(word => Symptom.Contains(word) || Relapse.Contains(word)) && words.All(Vague.Contains);
         var vpn = diagnoseVpn && words.Contains("vpn") && words.Any(word => Symptom.Contains(word) || Relapse.Contains(word) || word is "hs" or "ko" or "problemes" or "pannes")
             && words.All(word => Vague.Contains(word) || VpnVague.Contains(word))
+            // « Y a-t-il une panne VPN aujourd’hui ? » asks for current incidents, not for help with one.
+            && !Regex.IsMatch(DashboardService.Normalize(question), @"\by a t il\b")
             && new RelaisRemedyFit(question).DiagnosticTerm.Length == 0;
         if (!generic && !vpn) return null;
         var prompt = vpn ? VpnClarification
