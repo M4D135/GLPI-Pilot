@@ -197,10 +197,10 @@ export async function renderSettingsWorkspace(ctx) {
   }, { icon: 'monitor' });
   screenButton.dataset.setting = 'screen';
   const optional = form([
-    { key: 'assistant', label: 'Assistant de langage', type: 'checkbox', help: 'À activer lorsqu’un service de langage est configuré.' },
+    { key: 'language', label: 'Assistant de langage', type: 'checkbox', help: 'À activer lorsqu’un service de langage est configuré.' },
     { key: 'enrichment', label: 'Lectures ciblées', type: 'checkbox', help: 'Compléter une sélection depuis Données.' },
     { key: 'populations', label: 'Effectifs des sites', type: 'checkbox', help: 'Utiliser les effectifs datés dans Terrain.' }
-  ], Object.fromEntries(['assistant', 'enrichment', 'populations'].map(key => [key, navigationVisible(key, settings.interface)])));
+  ], Object.fromEntries(['language', 'enrichment', 'populations'].map(key => [key, navigationVisible(key, settings.interface)])));
   optional.element.dataset.setting = 'optional';
   const menuButton = button('Organiser le menu', () => openNavigationEditor({ pages: ctx.pages, preferences: state.settings.interface,
     save: async preferences => { await api.call('app.appearance', { preferences: { ...state.settings.interface, ...preferences } }); notify('Menu enregistré.'); } }), { icon: 'layers' });

@@ -40,7 +40,7 @@ export async function renderQueries(ctx) {
   ctx.root.append(toolbar(command(ctx, '+ Requête', () => switchTo(freshQuery()), { primary: true }),
     command(ctx, 'Packs métier', () => packsDialog()), command(ctx, 'Importer un pack', async () => previewPack(await call(ctx, 'queries.import.preview'))),
     command(ctx, 'Exporter la bibliothèque', async () => { const r = await call(ctx, 'queries.export'); if (!r.cancelled) ctx.notify(`Pack enregistré : ${r.path}`); }),
-    navigationVisible('assistant', ctx.state.settings?.interface) ? command(ctx, 'Assistant de langage', () => ctx.navigate('assistant', { operation: 'query' })) : null),
+    navigationVisible('language', ctx.state.settings?.interface) ? command(ctx, 'Assistant de langage', () => ctx.navigate('language', { operation: 'query' })) : null),
     el('div', { class: 'analytics-query-workspace' }, side, editor), results);
   listLibrary();
   if (ctx.params?.assistantDraft) {

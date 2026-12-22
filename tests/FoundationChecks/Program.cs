@@ -220,7 +220,7 @@ Check("Navigation: only six workspace destinations and optional tools survive no
     };
     preferences.Normalize();
     Assert(preferences.NavigationOrder.SequenceEqual(new[] { "data", "home" }));
-    Assert(preferences.HiddenNavigation.SequenceEqual(new[] { "records", "assistant" }));
+    Assert(preferences.HiddenNavigation.SequenceEqual(new[] { "records", "language" }));
     Assert(preferences.PinnedNavigation.SequenceEqual(new[] { "pilot", "settings" }));
     Equal(0, preferences.NavigationGroupOrder.Count); Equal(0, preferences.NavigationGroups.Count);
     var missing = JsonSerializer.Deserialize<InterfacePreferences>("{\"NavigationOrder\":null,\"HiddenNavigation\":null,\"PinnedNavigation\":null,\"NavigationGroupOrder\":null,\"NavigationGroups\":null}")!;
@@ -256,16 +256,16 @@ Check("Appearance: recorded fixed, system and contrast choices survive migration
 Check("Navigation: old groups migrate once into spaces without hiding a whole space for one hidden tool", () =>
 {
     var fresh = SettingsRecovery.Load(FilePath());
-    Equal(3, fresh.Interface.NavigationDefaultsVersion);
-    Assert(fresh.Interface.HiddenNavigation.SequenceEqual(new[] { "assistant", "enrichment", "populations" }));
+    Equal(4, fresh.Interface.NavigationDefaultsVersion);
+    Assert(fresh.Interface.HiddenNavigation.SequenceEqual(new[] { "language", "enrichment", "populations" }));
     var path = FilePath();
     File.WriteAllText(path, """
         {"Interface":{"Density":"compact","NavigationOrder":["tickets","home"],"HiddenNavigation":["queries","assistant","records","tickets","terrain-map"],
           "PinnedNavigation":["library","assistant"],"NavigationGroupOrder":["work","workspace"],"NavigationGroups":{"library":"work"}}}
         """);
     var original = File.ReadAllText(path); var migrated = SettingsRecovery.Read(path);
-    Equal(3, migrated.Interface.NavigationDefaultsVersion); Equal("compact", migrated.Interface.Density);
-    Assert(migrated.Interface.HiddenNavigation.SequenceEqual(new[] { "assistant", "enrichment", "populations", "records" }));
+    Equal(4, migrated.Interface.NavigationDefaultsVersion); Equal("compact", migrated.Interface.Density);
+    Assert(migrated.Interface.HiddenNavigation.SequenceEqual(new[] { "language", "enrichment", "populations", "records" }));
     Assert(!migrated.Interface.HiddenNavigation.Contains("pilot") && !migrated.Interface.HiddenNavigation.Contains("terrain-map"));
     Assert(migrated.Interface.NavigationOrder.Count == 6 && migrated.Interface.NavigationOrder.Distinct().Count() == 6);
     Assert(migrated.Interface.NavigationOrder.IndexOf("records") < migrated.Interface.NavigationOrder.IndexOf("home"));
@@ -273,19 +273,19 @@ Check("Navigation: old groups migrate once into spaces without hiding a whole sp
     Equal(0, migrated.Interface.NavigationGroupOrder.Count); Equal(0, migrated.Interface.NavigationGroups.Count); Equal(original, File.ReadAllText(path));
     migrated.Normalize(); Equal(4, migrated.Interface.HiddenNavigation.Count);
     SettingsRecovery.Save(path, migrated); var reopened = SettingsRecovery.Read(path);
-    Equal(3, reopened.Interface.NavigationDefaultsVersion); Assert(reopened.Interface.HiddenNavigation.SequenceEqual(migrated.Interface.HiddenNavigation));
+    Equal(4, reopened.Interface.NavigationDefaultsVersion); Assert(reopened.Interface.HiddenNavigation.SequenceEqual(migrated.Interface.HiddenNavigation));
     var versions = SettingsRecovery.List(path).Count; SettingsRecovery.Save(path, reopened); Equal(versions, SettingsRecovery.List(path).Count);
 });
 Check("Navigation: explicit space and optional-tool reveals survive copy persistence and future-version normalization", () =>
 {
     var settings = Settings(); settings.Interface.HiddenNavigation.Clear();
-    var copy = settings.Copy(); Equal(3, copy.Interface.NavigationDefaultsVersion); Equal(0, copy.Interface.HiddenNavigation.Count);
+    var copy = settings.Copy(); Equal(4, copy.Interface.NavigationDefaultsVersion); Equal(0, copy.Interface.HiddenNavigation.Count);
     copy.Interface.HiddenNavigation.Add("data"); Equal(0, settings.Interface.HiddenNavigation.Count);
     settings.Normalize(); Equal(0, settings.Interface.HiddenNavigation.Count);
     var path = FilePath(); SettingsRecovery.Save(path, settings); var reopened = SettingsRecovery.Read(path);
-    Equal(3, reopened.Interface.NavigationDefaultsVersion); Equal(0, reopened.Interface.HiddenNavigation.Count);
-    reopened.Interface.NavigationDefaultsVersion = 4; reopened.Normalize();
     Equal(4, reopened.Interface.NavigationDefaultsVersion); Equal(0, reopened.Interface.HiddenNavigation.Count);
+    reopened.Interface.NavigationDefaultsVersion = 5; reopened.Normalize();
+    Equal(5, reopened.Interface.NavigationDefaultsVersion); Equal(0, reopened.Interface.HiddenNavigation.Count);
 });
 Check("Navigation: v2 terrain preferences migrate once to interventions without inventing roles", () =>
 {
@@ -293,9 +293,22 @@ Check("Navigation: v2 terrain preferences migrate once to interventions without 
         NavigationOrder = ["home", "terrain-map", "records", "pilot"], PinnedNavigation = ["terrain-map"], HiddenNavigation = ["terrain-map", "assistant"] };
     preferences.Normalize();
     Assert(preferences.NavigationOrder.SequenceEqual(new[]{"home","interventions","records","pilot"}));
-    Assert(preferences.PinnedNavigation.SequenceEqual(new[]{"interventions"}) && preferences.HiddenNavigation.SequenceEqual(new[]{"interventions","assistant"}));
+    Assert(preferences.PinnedNavigation.SequenceEqual(new[]{"interventions"}) && preferences.HiddenNavigation.SequenceEqual(new[]{"interventions","language"}));
     var json = JsonSerializer.Serialize(preferences); preferences.Normalize(); Equal(json, JsonSerializer.Serialize(preferences));
     Assert(!json.Contains("WorkContext", StringComparison.Ordinal));
+});
+Check("Navigation: the assistant of version 6 shows in every saved menu, beside the former conversation", () =>
+{
+    // The language tool was hidden from the start under the name that the page now bears: it must not hide the page.
+    var usual = new InterfacePreferences { NavigationDefaultsVersion = 3, HiddenNavigation = ["assistant", "enrichment", "populations"],
+        NavigationOrder = ["relais", "home", "records"], PinnedNavigation = ["relais"] };
+    usual.Normalize();
+    Assert(usual.HiddenNavigation.SequenceEqual(new[] { "language", "enrichment", "populations" }));
+    Assert(usual.NavigationOrder.SequenceEqual(new[] { "assistant", "relais", "home", "records" }) && usual.PinnedNavigation.SequenceEqual(new[] { "assistant" }));
+    var json = JsonSerializer.Serialize(usual); usual.Normalize(); Equal(json, JsonSerializer.Serialize(usual));
+    // Whoever had hidden the conversation finds neither of them back in the menu.
+    var without = new InterfacePreferences { NavigationDefaultsVersion = 3, HiddenNavigation = ["relais"] };
+    without.Normalize(); Assert(without.HiddenNavigation.SequenceEqual(new[] { "assistant", "relais" }));
 });
 Check("Navigation: local workspace order survives copy restart and recovery without entering shared configuration", () =>
 {

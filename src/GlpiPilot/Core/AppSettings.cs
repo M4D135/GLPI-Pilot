@@ -298,12 +298,12 @@ public sealed class AutomationRecipeStep
 
 public sealed class InterfacePreferences
 {
-    public const int CurrentNavigationDefaultsVersion = 3;
+    public const int CurrentNavigationDefaultsVersion = 4;
     // Stable route/group keys only. Labels and group organization belong to the UI.
     private static readonly HashSet<string> NavigationIds = new(StringComparer.Ordinal)
     {
         "home", "collect", "sources", "operations", "library", "records", "quality", "mapping",
-        "dashboard", "queries", "history", "populations", "assistant", "day", "tickets", "enrichment",
+        "dashboard", "queries", "history", "populations", "language", "assistant", "day", "tickets", "enrichment",
         "technicians", "planning", "terrain-reference", "terrain-review", "tours", "updates",
         "automation", "alerts", "settings", "help", "pilot-weather", "pilot-summary", "pilot-groups", "pilot-categories",
         "pilot-oldest", "pilot-followup", "pilot-participants", "pilot-sites", "pilot-settings", "pilot", "data", "terrain-map", "interventions", "relais"
@@ -355,12 +355,21 @@ public sealed class InterfacePreferences
         if (ColorVision is not ("standard" or "deuteranopia" or "protanopia" or "tritanopia")) ColorVision = "standard";
         PreferredMonitor ??= "";
         if (WindowPixelBounds == null || WindowPixelBounds.Length != 4 || WindowPixelBounds.Any(v => !double.IsFinite(v)) || WindowPixelBounds[2] <= 0 || WindowPixelBounds[3] <= 0) WindowPixelBounds = Array.Empty<double>();
+        // Until version 4, "assistant" was the language tool of the analyses. It now names the page that solves a problem, and the former
+        // conversation keeps its own route: a saved menu shows both where it showed one.
+        var single = NavigationDefaultsVersion < 4;
+        if (single)
+        {
+            static List<string> Renamed(List<string>? routes) => (routes ?? new()).Select(route => route == "assistant" ? "language" : route).ToList();
+            (NavigationOrder, HiddenNavigation, PinnedNavigation) = (Renamed(NavigationOrder), Renamed(HiddenNavigation), Renamed(PinnedNavigation));
+            if (NavigationGroups?.Remove("assistant", out var group) == true) NavigationGroups["language"] = group;
+        }
         NavigationOrder = NavigationList(NavigationOrder);
         HiddenNavigation = NavigationList(HiddenNavigation).Where(value => value is not ("home" or "settings")).ToList();
         // Retain the explicit optional-tool preferences introduced in version 1.
         if (NavigationDefaultsVersion < 1)
         {
-            foreach (var route in new[] { "assistant", "enrichment", "populations" })
+            foreach (var route in new[] { "language", "enrichment", "populations" })
                 if (!HiddenNavigation.Contains(route, StringComparer.Ordinal)) HiddenNavigation.Add(route);
         }
         PinnedNavigation = NavigationList(PinnedNavigation);
@@ -373,7 +382,13 @@ public sealed class InterfacePreferences
         NavigationOrder = NavigationOrder.Select(NavigationSpace).Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         PinnedNavigation = PinnedNavigation.Select(NavigationSpace).Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         HiddenNavigation = HiddenNavigation.Select(value => value == "terrain-map" ? "interventions" : value)
-            .Where(value => value is "pilot" or "records" or "interventions" or "relais" or "data" or "assistant" or "enrichment" or "populations").Distinct(StringComparer.Ordinal).ToList();
+            .Where(value => value is "pilot" or "records" or "interventions" or "assistant" or "relais" or "data" or "language" or "enrichment" or "populations").Distinct(StringComparer.Ordinal).ToList();
+        if (single)
+        {
+            static List<string> Split(List<string> routes) => routes.SelectMany(route => route == "relais" ? new[] { "assistant", "relais" } : [route]).ToList();
+            (NavigationOrder, HiddenNavigation) = (Split(NavigationOrder), Split(HiddenNavigation));
+            PinnedNavigation = PinnedNavigation.Select(route => route == "relais" ? "assistant" : route).ToList();
+        }
         if (NavigationDefaultsVersion < CurrentNavigationDefaultsVersion) NavigationDefaultsVersion = CurrentNavigationDefaultsVersion;
         NavigationGroupOrder.Clear(); NavigationGroups.Clear();
         FrozenColumns = Math.Clamp(FrozenColumns, 0, 8);
@@ -389,9 +404,9 @@ public sealed class InterfacePreferences
         "home" or "day" or "alerts" => "home",
         "records" or "tickets" => "records",
         "pilot" or "pilot-weather" or "pilot-summary" or "pilot-groups" or "pilot-categories" or "pilot-oldest" or "pilot-followup" or "pilot-participants"
-            or "dashboard" or "queries" or "history" or "technicians" or "planning" or "assistant" => "pilot",
+            or "dashboard" or "queries" or "history" or "technicians" or "planning" or "language" => "pilot",
         "interventions" or "terrain-map" or "pilot-sites" or "terrain-reference" or "terrain-review" or "populations" or "tours" => "interventions",
-        "relais" => "relais",
+        "assistant" or "relais" => route,
         "data" or "collect" or "sources" or "library" or "quality" or "mapping" or "enrichment" => "data",
         "settings" or "automation" or "updates" or "help" or "operations" or "pilot-settings" => "settings",
         _ => ""
@@ -405,7 +420,7 @@ public sealed class InterfacePreferences
             ("pinned", Array.Empty<string>()), ("workspace", ["home", "day", "alerts"]),
             ("pilot", ["pilot-weather", "pilot-summary", "pilot-groups", "pilot-categories", "pilot-oldest", "pilot-followup", "pilot-participants", "pilot-sites", "pilot-settings"]),
             ("collect", ["collect", "sources", "records", "quality", "mapping"]),
-            ("analyze", ["dashboard", "queries", "history", "populations", "assistant"]),
+            ("analyze", ["dashboard", "queries", "history", "populations", "language"]),
             ("work", ["tickets", "enrichment", "library", "technicians", "planning"]),
             ("terrain", ["terrain-map", "terrain-reference", "terrain-review", "tours"]),
             ("admin", ["settings", "automation", "updates", "operations", "help"])
@@ -426,7 +441,7 @@ public sealed class InterfacePreferences
                 .Select(NavigationSpace).Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         }
         var hidden = HiddenNavigation.ToHashSet(StringComparer.Ordinal);
-        var converted = HiddenNavigation.Where(value => value is "assistant" or "enrichment" or "populations").ToList();
+        var converted = HiddenNavigation.Where(value => value is "language" or "enrichment" or "populations").ToList();
         foreach (var (space, core) in new (string Space, string[] Core)[]
         {
             ("pilot", ["pilot-weather", "pilot-summary", "pilot-groups", "dashboard", "history"]),

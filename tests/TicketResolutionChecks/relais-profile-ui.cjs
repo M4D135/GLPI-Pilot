@@ -100,6 +100,14 @@ module.exports = async function checkProfiles(browser) {
     await page.keyboard.press('Control+k');
     await page.evaluate(()=>window.hostEvent('app.navigate',{page:'data',params:{panel:'library'}}));
     assert.equal(await page.getByRole('dialog').count(),0);
+    // Version 6 opens on the guided screen. The conversation that follows the person's own requests is one click away, whole.
+    await page.getByRole('heading',{name:'Bonjour. Que se passe-t-il ?'}).waitFor();
+    assert.equal(await page.getByRole('group',{name:'Mode de l’assistant'}).count(),0);
+    await page.getByRole('button',{name:'Me connecter à GLPI'}).waitFor();
+    await page.getByRole('button',{name:'Autres outils de l’assistant'}).click();
+    await page.getByRole('menuitem',{name:'Conversation et suivi de mes demandes'}).click();
+    await page.locator('section.assistant').waitFor();
+    assert.equal(await page.getByRole('button',{name:'Revenir à l’assistant'}).count(),1);
     const question=page.getByLabel('Décrire le problème',{exact:true}), send=page.getByRole('button',{name:'Envoyer',exact:true});
     assert.equal(await question.isVisible(),false);
     assert.equal(await page.locator('.assistant-state').innerText(),'Connexion requise');
@@ -171,7 +179,7 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(active,'tech');
     // The Assistant is a page of the main navigation, not a window.
     const chat=page.locator('section.assistant'), field=chat.getByLabel('Question à l’assistant',{exact:true});
-    const open=async()=>{await navigation.locator('.nav-item[data-page=relais]').click();await chat.waitFor();assert.equal(await page.locator('#breadcrumb-page').innerText(),'Assistant');};
+    const open=async()=>{await navigation.locator('.nav-item[data-page=relais]').click();await chat.waitFor();assert.equal(await page.locator('#breadcrumb-page').innerText(),'Atelier');};
     await open();
     assert.equal(await page.getByRole('dialog').count(),0);
     await field.fill('Demande fictive');await field.press('Enter');
@@ -184,11 +192,21 @@ module.exports = async function checkProfiles(browser) {
     await open();
     await chat.locator('.assistant-msg.is-operator',{hasText:'Demande fictive'}).waitFor();
     assert.equal(await chat.locator('.assistant-msg').count(),2);
-    // The links of 5.3 to the assistant panel of Données open the page.
+    // The links of 5.3 to the assistant panel of Données open the assistant of version 6.
     await navigation.locator('.nav-item[data-page=home]').click();
     await page.waitForFunction(()=>!document.querySelector('section.assistant'));
     await page.evaluate(()=>window.hostEvent('app.navigate',{page:'data',params:{panel:'relais'}}));
-    await chat.waitFor();assert.equal(await chat.locator('.assistant-msg').count(),2);
+    await page.locator('.as-page[data-mode=tech]').waitFor();
+    assert.equal(await page.locator('#breadcrumb-page').innerText(),'Assistant');
+    await open();assert.equal(await chat.locator('.assistant-msg').count(),2);
+    // What the assistant hands over is asked at once in the workshop, and says so.
+    await navigation.locator('.nav-item[data-page=home]').click();await chat.waitFor({state:'detached'});
+    const handedOver=askCount('relais.agent.ask');
+    await page.evaluate(()=>window.hostEvent('app.navigate',{page:'relais',params:{question:'Combien de tickets sont ouverts ?'}}));
+    await chat.getByText('Demande transmise par l’assistant.').waitFor();
+    await chat.locator('.assistant-msg.is-operator',{hasText:'Combien de tickets sont ouverts ?'}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('.assistant-msg.is-pending'));
+    assert.equal(askCount('relais.agent.ask'),handedOver+1);
     // Supplement the SQLite 180k check with production navigation while a synthetic bridge is
     // delivering pages and the question is open. Do not mix the two clocks in the output.
     const addPage = pageNo => {

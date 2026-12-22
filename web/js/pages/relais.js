@@ -1900,6 +1900,16 @@ export async function renderRelais(ctx) {
     chat.pending?.viewer?.refresh();
     settle(chat.thread.lastElementChild);
   });
+  const handed = ctx.params?.question;
+  if (handed) {
+    // The assistant's page passes on what GLPI itself must answer. It is read once: a refresh must not ask it again.
+    delete ctx.params.question;
+    if (!chat.pending && !chat.sending && ready()) {
+      append(el('p', { class: 'assistant-divider', text: 'Demande transmise par l’assistant.' }));
+      if (!send(handed)) input.value = handed;
+    } else input.value = handed;
+    fit();
+  }
   if (returning) return leave;
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
@@ -1927,4 +1937,4 @@ function adoptSources({ refresh = false } = {}) {
   chat.source = preference === 'live' || preference === 'cache' ? preference : env.agent?.available ? 'live' : 'cache';
 }
 
-export const pages = [{ id: 'relais', title: 'Assistant', icon: 'spark', group: 'Espaces', render: renderRelais }];
+export const pages = [{ id: 'relais', title: 'Atelier', icon: 'layers', group: 'Espaces', render: renderRelais }];
