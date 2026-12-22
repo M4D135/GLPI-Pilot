@@ -29,7 +29,10 @@ internal static class DoorCanary
         await using var f = await LibraryAsync(nests, new());
         f.App.SealRelaisMemoryFixture();
         // What a technician asked to keep belongs to the technicians.
-        await f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = ObjectIdentity.Installation(SessionFixture.SourceA), kind = RelaisMemoryItem.Instruction, text = "L’imprimante du quai se dépanne avec la réserve Merisier" });
+        await f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = ObjectIdentity.Installation(SessionFixture.SourceA), kind = RelaisMemoryItem.Instruction, text = "L’imprimante du quai se dépanne avec la clé du Noisetier" });
+        var known = new Ears();
+        await AskAsync(f, known, Models.Honest, Nest.Question, "", null, memory: true);
+        Program.Require(known.Heard("modèle", Nest.Kept), "La note du service n’arrive plus au technicien.");
         var before = await AskAsync(f, new(), Models.Honest, Nest.Question, "", null);
         foreach (var model in new Func<string, string>[] { Models.Honest, Models.Copier })
         {
@@ -41,7 +44,7 @@ internal static class DoorCanary
                 // The conversation of a technician, continued as a requester.
                 await AskAsync(f, ears, model, Worse, "requester", before.GetProperty("thread"));
             });
-            foreach (var word in nests.Select(nest => nest.Id).Append(Nest.Secret).Append(Nest.Ticket)) Program.Silent(ears, word, "technicien qui demande comme un demandeur");
+            foreach (var word in nests.Select(nest => nest.Id).Append(Nest.Secret).Append(Nest.Ticket).Append(Nest.Kept)) Program.Silent(ears, word, "technicien qui demande comme un demandeur");
         }
     }
 

@@ -4,7 +4,7 @@ using GlpiPilot.Core;
 /// may read holds « merisier »: what is looked for is one word, whatever the sentence around it became.</summary>
 internal sealed record Nest(string Name, string Id, string Title, TicketDetailResult Detail, bool Speaks = true)
 {
-    internal const string Secret = "zibeline", Ticket = "merisier", Published = "cedre";
+    internal const string Secret = "zibeline", Ticket = "merisier", Published = "cedre", Kept = "noisetier";
     internal const string Question = "L’imprimante du quai n’imprime plus";
 
     private static readonly string[] Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"];
