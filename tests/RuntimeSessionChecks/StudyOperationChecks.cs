@@ -59,7 +59,7 @@ internal static class StudyOperationChecks
                 await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Require(clock.Elapsed < TimeSpan.FromSeconds(1), "Rendu en " + clock.ElapsedMilliseconds + " ms.");
                 await Task.Delay(400);
-                Require((await f.Call("study.view")).GetProperty("now") is var now && now.GetProperty("working").GetBoolean() && now.GetProperty("paused").GetBoolean() && Volatile.Read(ref read) == 3, now.GetRawText());
+                Require((await f.Call("study.view")).GetProperty("now") is var now && now.GetProperty("working").GetBoolean() && now.GetProperty("waits").GetString() == "busy" && Volatile.Read(ref read) == 3, now.GetRawText());
             }
             await UntilAsync(f, view => view.GetProperty("cards").GetArrayLength() == 1 && !Working(view), "l’étude reprend seule");
             Require(read == Tickets + 1, "Seul le ticket interrompu est relu : " + read);
@@ -82,7 +82,7 @@ internal static class StudyOperationChecks
             var mains = true;
             f.App.StudyWorkstation = () => (idle, mains);
             async Task<bool> Starts() { await f.App.TickAsync(); await Task.Delay(400); return f.Events.Any(item => item.Name == "study.progress" && JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json).GetProperty("stage").GetString() is { Length: > 0 }); }
-            Require(!await Starts(), "L’étude a commencé sans permission.");
+            Require(!await Starts() && f.Events.All(item => item.Name != "study.progress" || JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json).GetProperty("subject").GetString() == ""), "L’étude a commencé sans permission.");
             var view = await f.Call("study.idle", new { enabled = true });
             Require(view.GetProperty("atRest").GetProperty("waits").GetString() == "", view.GetRawText());
             mains = false; Require(!await Starts() && await WaitsAsync(f) == "battery", "Sur batterie.");

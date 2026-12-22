@@ -50,9 +50,11 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     private string Stamp => Now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
     private static DateTimeOffset Date(string stamp) => DateTimeOffset.Parse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
-    private Task<T> Run<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct) => library.Run(c =>
+    // A reading waits for no writing: the page and a question are not held by a collection that fills the library.
+    private Task<T> Look<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct) => Run(work, ct, deferred: _ready);
+    private Task<T> Run<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct, bool deferred = false) => library.Run(c =>
     {
-        using var tx = c.BeginTransaction();
+        using var tx = c.BeginTransaction(deferred);
         if (!_ready) TicketLibraryStore.Execute(c, tx, Schema);
         var result = work(c, tx);
         ct.ThrowIfCancellationRequested();
@@ -61,6 +63,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         return result;
     }, ct);
     private Task Do(string sql, CancellationToken ct, params (string, object?)[] values) => Run((c, tx) => TicketLibraryStore.Execute(c, tx, sql, values), ct);
+    private static bool Exists(SqliteConnection c, SqliteTransaction tx, string table) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$name", ("$name", table)) > 0;
     private static List<T> All<T>(SqliteConnection c, SqliteTransaction tx, Func<SqliteDataReader, T> read, string sql, params (string, object?)[] values)
     {
         using var command = TicketLibraryStore.Command(c, tx, sql, values);
@@ -71,7 +74,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     }
 
     /// <summary>What changes each time a solved ticket of this installation does.</summary>
-    internal Task<string> StampAsync(string installation, CancellationToken ct) => Run((c, tx) =>
+    internal Task<string> StampAsync(string installation, CancellationToken ct) => Look((c, tx) =>
         All(c, tx, row => row.GetString(0), "SELECT stamp FROM relais_learning_generation WHERE installation=$site", ("$site", installation)).FirstOrDefault() ?? "", ct);
 
     // ── The subjects ─────────────────────────────────────────────────────────
@@ -94,10 +97,10 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     }, ct);
 
     /// <summary>The study in progress. What a person asked for goes first, then what was already begun.</summary>
-    internal Task<StudyTopic?> CurrentAsync(string installation, bool asked, CancellationToken ct) => Run((c, tx) => All(c, tx, Topic,
+    internal Task<StudyTopic?> CurrentAsync(string installation, bool asked, CancellationToken ct) => Look((c, tx) => All(c, tx, Topic,
         TopicColumns + "WHERE installation=$site AND stage<>'done' AND refused=0" + (asked ? " AND origin='person'" : "") + " ORDER BY origin='person' DESC, stage='waiting', at LIMIT 1", ("$site", installation)).FirstOrDefault(), ct);
 
-    internal Task<List<StudyTopic>> TopicsAsync(string installation, CancellationToken ct) => Run((c, tx) => All(c, tx, Topic, TopicColumns + "WHERE installation=$site ORDER BY at DESC", ("$site", installation)), ct);
+    internal Task<List<StudyTopic>> TopicsAsync(string installation, CancellationToken ct) => Look((c, tx) => All(c, tx, Topic, TopicColumns + "WHERE installation=$site ORDER BY at DESC", ("$site", installation)), ct);
 
     internal Task ForAPersonAsync(StudyTopic topic, CancellationToken ct) => Do("UPDATE study_topics SET origin='person' WHERE id=$id", ct, ("$id", topic.Id));
 
@@ -120,7 +123,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         return TicketLibraryStore.Execute(c, tx, "UPDATE study_topics SET stage='read' WHERE id=$id", ("$id", topic.Id));
     }, ct);
 
-    internal Task<List<(string Key, string Hash, StudyNote? Note)>> NotesAsync(StudyTopic topic, CancellationToken ct) => Run((c, tx) => All(c, tx,
+    internal Task<List<(string Key, string Hash, StudyNote? Note)>> NotesAsync(StudyTopic topic, CancellationToken ct) => Look((c, tx) => All(c, tx,
         row => (row.GetString(0), row.GetString(1), row.IsDBNull(2) ? null : JsonSerializer.Deserialize<StudyNote>(row.GetString(2), Json)), "SELECT ticket_key,content_hash,note FROM study_notes WHERE topic_id=$id ORDER BY place", ("$id", topic.Id)), ct);
 
     internal Task NotedAsync(StudyTopic topic, string key, string hash, StudyNote? note, CancellationToken ct) => note is null
@@ -156,7 +159,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     internal Task<List<StudyCardRow>> ServedAsync(string installation, CancellationToken ct) => library.Run(c =>
     {
         using var tx = c.BeginTransaction(deferred: true);
-        return TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='study_sources'") == 0 ? []
+        return !Exists(c, tx, "study_sources") ? []
             : All(c, tx, Card, CardColumns + "WHERE installation=$site AND status='kept' AND NOT " + Stale, ("$site", installation));
     }, ct);
 
@@ -187,7 +190,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         return 0;
     }, ct);
 
-    internal Task<StudyCardRow?> CardAsync(string id, CancellationToken ct) => Run((c, tx) =>
+    internal Task<StudyCardRow?> CardAsync(string id, CancellationToken ct) => Look((c, tx) =>
         All(c, tx, Card, CardColumns + "WHERE id=$id", ("$id", id)).FirstOrDefault(), ct);
 
     /// <summary>A technician followed the card and said that it did not help. The second time, it is no longer served.</summary>
@@ -197,13 +200,13 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
 
     // ── The examination ──────────────────────────────────────────────────────
 
-    internal Task<List<(string Key, string? Alone)>> QuestionsAsync(StudyTopic topic, CancellationToken ct) => Run((c, tx) => All(c, tx, row => (row.GetString(0), row.IsDBNull(1) ? null : row.GetString(1)),
+    internal Task<List<(string Key, string? Alone)>> QuestionsAsync(StudyTopic topic, CancellationToken ct) => Look((c, tx) => All(c, tx, row => (row.GetString(0), row.IsDBNull(1) ? null : row.GetString(1)),
         "SELECT ticket_key,alone FROM study_exams WHERE topic_id=$id ORDER BY place", ("$id", topic.Id)), ct);
 
     internal Task MarkedAsync(StudyTopic topic, string key, string alone, string carded, CancellationToken ct) => Do("UPDATE study_exams SET alone=$alone, carded=$carded, at=$at WHERE topic_id=$id AND ticket_key=$key",
         ct, ("$alone", alone), ("$carded", carded), ("$at", Stamp), ("$id", topic.Id), ("$key", key));
 
-    internal Task<List<StudyMark>> MarksAsync(string installation, CancellationToken ct) => Run((c, tx) => All(c, tx, row => new StudyMark(row.GetString(0), row.GetString(1), row.GetString(2), Date(row.GetString(3))),
+    internal Task<List<StudyMark>> MarksAsync(string installation, CancellationToken ct) => Look((c, tx) => All(c, tx, row => new StudyMark(row.GetString(0), row.GetString(1), row.GetString(2), Date(row.GetString(3))),
         "SELECT e.topic_id,e.alone,e.carded,e.at FROM study_exams e JOIN study_topics t ON t.id=e.topic_id WHERE t.installation=$site AND e.alone IS NOT NULL ORDER BY e.at", ("$site", installation)), ct);
 
     // ── What the assistant could not answer ──────────────────────────────────
@@ -216,7 +219,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
             ("$site", installation), ("$text", text), ("$at", Stamp));
     }, ct);
 
-    internal Task<List<(long Id, string Text)>> UnansweredAsync(string installation, CancellationToken ct) => Run((c, tx) =>
+    internal Task<List<(long Id, string Text)>> UnansweredAsync(string installation, CancellationToken ct) => Look((c, tx) =>
         All(c, tx, row => (row.GetInt64(0), row.GetString(1)), "SELECT id,text FROM study_questions WHERE installation=$site ORDER BY id DESC", ("$site", installation)), ct);
 
     /// <summary>These questions gave their subject: they have done their work.</summary>
@@ -225,6 +228,10 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
     // ── The choice of the person ─────────────────────────────────────────────
 
     /// <summary>Whether a person allowed the work at rest. It is off until somebody does.</summary>
-    internal Task<bool> AtRestAsync(CancellationToken ct) => Run((c, tx) => TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_settings WHERE name='at_rest' AND value='1'") > 0, ct);
+    internal Task<bool> AtRestAsync(CancellationToken ct) => library.Run(c =>
+    {
+        using var tx = c.BeginTransaction(deferred: true);
+        return Exists(c, tx, "study_settings") && TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM study_settings WHERE name='at_rest' AND value='1'") > 0;
+    }, ct);
     internal Task AllowAtRestAsync(bool allowed, CancellationToken ct) => Do("INSERT INTO study_settings VALUES('at_rest',$value) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ct, ("$value", allowed ? "1" : "0"));
 }

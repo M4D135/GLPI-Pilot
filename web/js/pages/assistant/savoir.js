@@ -14,6 +14,7 @@ const WAITS = {
   account: 'Ce compte n’étudie pas les tickets.', locked: 'En attente : la session est verrouillée.', asleep: 'En attente : les moteurs sont déchargés.',
   battery: 'En attente : le poste n’est pas sur secteur.', used: 'En attente : le poste est utilisé.', busy: 'En attente : une question ou une collecte est en cours.',
 };
+const PAUSES = { busy: 'une question passe avant', locked: 'la session est verrouillée', asleep: 'les moteurs sont déchargés' };
 const STATES = { proposed: ['À relire', 'info'], kept: ['Servie à l’assistant', 'success'], wrong: ['Jugée fausse', 'warning'] };
 const WITHDRAWN = {
   changed: 'Retirée : un de ses tickets a changé', refuted: 'Retirée : deux fois sans effet', replaced: 'Remplacée', refused: 'Sujet écarté',
@@ -43,7 +44,7 @@ export function renderSavoir(ctx) {
   ask.append(go);
   const allowed = el('input', { type: 'checkbox', id: 'savoir-libre', onChange: async () => {
     allowed.disabled = true;
-    try { show(await api.call('study.idle', { enabled: allowed.checked }, { signal })); }
+    try { show(await api.call('study.idle', { enabled: allowed.checked }, { signal }), true); }
     catch (error) { allowed.checked = !allowed.checked; showError(root, error); }
     finally { allowed.disabled = false; }
   } });
@@ -64,7 +65,7 @@ export function renderSavoir(ctx) {
 
   function drawNow(state) {
     if (!state?.working) return replaceChildren(now, el('span', { class: 'savoir-dot' }), el('span', { text: 'Aucune étude en cours.' }));
-    const doing = state.paused ? 'En pause, une question passe avant. L’étude reprendra seule.' : state.subject ? `J’étudie « ${state.subject} » : ${(STAGES[state.stage] || STAGES.search)(state)}.` : 'L’étude commence.';
+    const doing = PAUSES[state.waits] ? `En pause : ${PAUSES[state.waits]}. L’étude reprendra seule.` : state.subject ? `J’étudie « ${state.subject} » : ${(STAGES[state.stage] || STAGES.search)(state)}.` : 'L’étude commence.';
     const text = el('span', { text: doing });
     if (now.dataset.working === 'true' && now.children.length === 3) { now.children[1].replaceWith(text); return; }
     replaceChildren(now, el('span', { class: 'savoir-dot working' }), text, button('Arrêter', async () => {
@@ -162,9 +163,11 @@ export function renderSavoir(ctx) {
       : el('p', { class: 'help', text: 'Aucun examen pour le moment. Il suit chaque étude.' }));
   }
 
-  function show(fresh) {
+  function show(fresh, settled = false) {
     if (signal.aborted) return;
     view = fresh;
+    // Ce qui vient d'aboutir remplace le refus précédent.
+    if (settled) root.querySelectorAll('.notice.danger').forEach(notice => notice.remove());
     body.hidden = !view.available;
     if (!view.available) { replaceChildren(now, icon('database'), el('span', { text: view.message })); delete now.dataset.working; return; }
     drawNow(view.now); now.dataset.working = String(view.now.working);

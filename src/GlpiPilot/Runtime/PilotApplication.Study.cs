@@ -15,6 +15,8 @@ public sealed partial class PilotApplication
     private StudyRun? _studyRun;
     private StudyStep? _studyStep;
     private (StudyStore Store, StudyEngine Engine)? _study;
+    // Whether a person allowed the work at rest, as it was last read. Null until it has been.
+    private bool? _studyAllowed;
 
     private sealed class StudyRun(bool asked, CancellationToken closing)
     {
@@ -40,6 +42,7 @@ public sealed partial class PilotApplication
                 {
                     var store = new StudyStore(TicketLibrary);
                     _study = study = (store, new(store, StudyTools));
+                    _studyAllowed = null;
                 }
                 return study;
             }
@@ -54,6 +57,8 @@ public sealed partial class PilotApplication
         Register("study.start", async (args, ct) =>
         {
             RequireStudy();
+            // Asked by hand, it wakes the engines as a question does.
+            ResumeRelais();
             var topic = await Study.Engine.AskAsync(await StudyInstallationAsync(ct).ConfigureAwait(false), Text(args, "subject", 120).Trim(), ct).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Aucun sujet à étudier pour le moment. Donnez un sujet, ou relisez d’abord les fiches en attente.");
             StartStudy(asked: true);
@@ -70,6 +75,7 @@ public sealed partial class PilotApplication
         {
             RequireStudy();
             await Study.Store.AllowAtRestAsync(Flag(args, "enabled"), ct).ConfigureAwait(false);
+            _studyAllowed = Flag(args, "enabled");
             // What it had begun by itself stops with the permission. What a person asked for goes on.
             StudyRun? run;
             lock (_studyGate) run = _studyRun;
@@ -154,7 +160,7 @@ public sealed partial class PilotApplication
     /// <summary>Called by the clock of the application. Nothing is opened nor read until the computer has been free for a while.</summary>
     private void StudyAtRest()
     {
-        if (!_disposed && StudyPossible && StudyWaits(asked: false, allowed: true).Length == 0) StartStudy(asked: false);
+        if (!_disposed && _studyAllowed != false && StudyPossible && StudyWaits(asked: false, allowed: true).Length == 0) StartStudy(asked: false);
     }
 
     private void StartStudy(bool asked)
@@ -184,7 +190,9 @@ public sealed partial class PilotApplication
             await before.ConfigureAwait(false);
             var installation = await AssistantInstallationAsync(ct).ConfigureAwait(false);
             var (store, engine) = Study;
-            if (installation.Length == 0 || !run.Asked && !await store.AtRestAsync(ct).ConfigureAwait(false)) return;
+            if (!run.Asked) _studyAllowed = await store.AtRestAsync(ct).ConfigureAwait(false);
+            if (installation.Length == 0 || !run.Asked && _studyAllowed != true) return;
+            var waited = false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -192,9 +200,12 @@ public sealed partial class PilotApplication
                 {
                     if (!run.Asked) return;
                     // The question comes first, however long it is.
+                    if (!waited) Publish("study.progress", StudyProgress());
+                    waited = true;
                     await Task.Delay(StudyLook, ct).ConfigureAwait(false);
                     continue;
                 }
+                waited = false;
                 if (await StudyStepAsync(run, engine, installation, ct).ConfigureAwait(false)) continue;
                 lock (_studyGate)
                 {
@@ -301,9 +312,9 @@ public sealed partial class PilotApplication
 
     private object StudyProgress()
     {
-        StudyRun? run; StudyStep? step; bool paused;
-        lock (_studyGate) (run, step, paused) = (_studyRun, _studyStep, _studyPauses > 0);
-        return new { working = run is not null, asked = run?.Asked ?? false, paused, subject = step?.Topic.Subject ?? "", stage = step?.Stage ?? "", done = step?.Done ?? 0, total = step?.Total ?? 0 };
+        StudyRun? run; StudyStep? step;
+        lock (_studyGate) (run, step) = (_studyRun, _studyStep);
+        return new { working = run is not null, asked = run?.Asked ?? false, waits = run is null ? "" : StudyWaits(run.Asked, true), subject = step?.Topic.Subject ?? "", stage = step?.Stage ?? "", done = step?.Done ?? 0, total = step?.Total ?? 0 };
     }
 
     private async Task<object> StudyViewAsync(CancellationToken ct)
@@ -319,6 +330,7 @@ public sealed partial class PilotApplication
             ? new { alone = asked.Count(mark => mark.Alone == RelaisExam.Found), carded = asked.Count(mark => mark.Carded == RelaisExam.Found), total = asked.Count, at = asked.Max(mark => mark.At) } : null;
         object View(StudyCardRow row) => new { row.Id, row.Status, row.Reason, row.At, row.Reviewed, row.Card };
         var allowed = await store.AtRestAsync(ct).ConfigureAwait(false);
+        _studyAllowed = allowed;
         var next = await engine.NextAsync(installation, ct).ConfigureAwait(false);
         var current = await store.CurrentAsync(installation, false, ct).ConfigureAwait(false);
         return new

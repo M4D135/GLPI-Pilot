@@ -8,16 +8,16 @@
 .savoir-dot.working { background: var(--accent); }
 .savoir-message { margin: 0; color: var(--success); }
 .savoir-message:empty { display: none; }
-.savoir-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: var(--space); align-items: start; }
+.savoir-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); grid-template-rows: auto auto 1fr; gap: var(--space); align-items: start; }
 .savoir-body[hidden] { display: none; }
 .savoir-card { margin: 0; }
 /* Ce qui attend une personne prend la colonne large, sur toute la hauteur. */
-.savoir-card:nth-child(1) { grid-row: 1 / span 2; }
+.savoir-card:nth-child(1) { grid-row: 1 / span 3; }
 .savoir-review + .savoir-review { border-top: 1px solid var(--border); }
 .savoir-review > summary { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; cursor: pointer; list-style: none; }
 .savoir-review > summary::-webkit-details-marker { display: none; }
 .savoir-review > summary strong::before { content: '›'; display: inline-block; width: 1em; color: var(--muted); }
-.savoir-review[open] > summary strong::before { transform: rotate(90deg); }
+.savoir-review[open] > summary strong::before { content: "⌄"; }
 .savoir-review > summary .help { padding-left: 1em; }
 .savoir-content { padding: 0 0 14px 1em; }
 .savoir-part h4 { margin: 12px 0 4px; color: var(--muted); font-size: .85rem; font-weight: 600; }

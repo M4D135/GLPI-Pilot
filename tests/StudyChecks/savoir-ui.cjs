@@ -29,21 +29,21 @@ module.exports = async function checkStudyPage(browser, captures) {
       subject, tickets: 9, signs: [line('Le voyant du lecteur reste rouge.', '101', '151')], causes: [line('Le badge était désactivé dans le contrôleur d’accès.', '101')],
       gestures: [line('Réencodage du badge depuis le poste d’accueil.', '101', '151', '251', '301'), line('Remplacement du lecteur mural <b>par</b> un modèle neuf.', '201')], controls: [line('Test de passage concluant.', '101')] } });
     const H = window.H = { ops: [], listeners: {}, refuse: '', view: {
-      available: true, tickets: 'essai:ticket:', now: { working: false, asked: false, paused: false, subject: '', stage: '', done: 0, total: 0 }, atRest: { allowed: false, waits: 'off' }, full: false,
+      available: true, tickets: 'essai:ticket:', now: { working: false, asked: false, waits: '', subject: '', stage: '', done: 0, total: 0 }, atRest: { allowed: false, waits: 'off' }, full: false,
       cards: [{ card: card('f1', 'Badge refusé au portillon'), reason: '3 questions sur ce sujet sont restées sans réponse sûre.', exam: { alone: 12, carded: 16, total: 20, at } },
         { card: card('f2', 'Imprimante bloquée'), reason: '14 tickets résolus parlent de ce sujet, dont 5 sur les trois derniers mois.', exam: null }],
       next: { subject: 'Boîte partagée invisible', reason: '8 tickets résolus parlent de ce sujet.', begun: false },
       topics: [{ id: 't1', subject: 'Connexion à distance coupée', reason: '', at, stage: 'done', outcome: '', refused: false, exam: { alone: 3, carded: 1, total: 4, at }, card: card('f0', 'Connexion à distance coupée', 'kept') },
         { id: 't2', subject: 'Scanner du comptoir', reason: '', at, stage: 'done', outcome: 'few', refused: false, exam: null, card: null }, { id: 't3', subject: 'Badge perdu', reason: '', at, stage: 'done', outcome: '', refused: true, exam: null, card: null }],
       last: { subject: 'Connexion à distance coupée', exam: { alone: 3, carded: 1, total: 4, at } } } };
-    H.emit = (name, data) => (H.listeners[name] || []).forEach(handler => handler(data));
+    H.progress = state => { H.view.now = { ...H.view.now, asked: false, waits: '', ...state }; (H.listeners['study.progress'] || []).forEach(handler => handler(structuredClone(H.view.now))); };
     const api = {
       call: async (op, args = {}) => {
         H.ops.push([op, structuredClone(args)]);
         if (H.refuse && op !== 'study.view') { const text = H.refuse; H.refuse = ''; throw new Error(text); }
         if (op === 'study.idle') H.view.atRest = { allowed: args.enabled, waits: args.enabled ? 'used' : 'off' };
         if (op === 'study.review') H.view.cards = H.view.cards.filter(item => item.card.id !== args.id);
-        if (op === 'study.start') H.view.now = { working: true, asked: true, paused: false, subject: args.subject || H.view.next.subject, stage: 'read', done: 3, total: 9 };
+        if (op === 'study.start') H.view.now = { working: true, asked: true, waits: '', subject: args.subject || H.view.next.subject, stage: 'read', done: 3, total: 9 };
         if (op === 'study.stop') H.view.now = { ...H.view.now, working: false };
         return structuredClone(H.view);
       },
@@ -75,7 +75,7 @@ module.exports = async function checkStudyPage(browser, captures) {
   await press('À corriger');
   const gestures = page.getByLabel('Gestes, du plus fréquent au moins fréquent');
   await gestures.fill('Réencodage du badge depuis le poste d’accueil.\n\nEssai au portillon avec la personne.');
-  await page.evaluate(() => window.H.emit('study.progress', { working: true, asked: false, paused: false, subject: 'Imprimante bloquée', stage: 'exam', done: 4, total: 12 }));
+  await page.evaluate(() => window.H.progress({ working: true, subject: 'Imprimante bloquée', stage: 'exam', done: 4, total: 12 }));
   await page.waitForFunction(() => document.querySelector('.savoir-now').textContent.includes('question 4 sur 12'));
   assert.ok((await gestures.inputValue()).includes('Essai au portillon'), 'La correction en cours est gardée.');
   await shot('savoir-correction');
@@ -85,6 +85,7 @@ module.exports = async function checkStudyPage(browser, captures) {
   assert.ok((await gestures.inputValue()).includes('Essai au portillon'), 'Un refus ne perd pas la correction.');
   await press('Enregistrer la correction');
   await page.waitForFunction(() => document.querySelectorAll('.savoir-review').length === 1);
+  assert.equal(await page.locator('[role=alert]').count(), 0, 'Le refus disparaît une fois la fiche enregistrée.');
   assert.deepEqual((await ops('study.review')).at(-1), { id: 'f1', verdict: 'corrected', signs: ['Le voyant du lecteur reste rouge.'], causes: ['Le badge était désactivé dans le contrôleur d’accès.'],
     gestures: ['Réencodage du badge depuis le poste d’accueil.', 'Essai au portillon avec la personne.'], controls: ['Test de passage concluant.'] });
   await press('Fausse');
@@ -92,13 +93,13 @@ module.exports = async function checkStudyPage(browser, captures) {
   assert.equal((await ops('study.review')).at(-1).verdict, 'wrong');
 
   // Ce qui se passe est dit, et s'arrête d'un geste.
-  await page.evaluate(() => { window.H.view.now.working = false; window.H.emit('study.progress', { working: false }); });
+  await page.evaluate(() => { window.H.progress({ working: false }); });
   await page.getByLabel('Donner un sujet').fill('scanner muet');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.savoir-now').textContent.includes('« scanner muet » : je lis le ticket 3 sur 9'));
   assert.deepEqual((await ops('study.start')).at(-1), { subject: 'scanner muet' });
   await shot('savoir-etude');
-  await page.evaluate(() => window.H.emit('study.progress', { working: true, paused: true, subject: 'scanner muet', stage: 'read', done: 3, total: 9 }));
+  await page.evaluate(() => window.H.progress({ working: true, waits: 'busy', subject: 'scanner muet', stage: 'read', done: 3, total: 9 }));
   assert.ok((await text('.savoir-now')).includes('une question passe avant'), await text('.savoir-now'));
   await press('Arrêter');
   await page.waitForFunction(() => document.querySelector('.savoir-now').textContent.includes('Aucune étude en cours.'));
