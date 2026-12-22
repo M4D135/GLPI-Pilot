@@ -15,7 +15,8 @@ public sealed partial class BrowserService
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.UserInfo.Length != 0) return false;
         string path = u.GetLeftPart(UriPartial.Path);
-        return path == installation + "/front/helpdesk.public.php" || path == installation + "/front/helpdesk.faq.php";
+        // GLPI 11 and 12 send the first address to the second one, and refuse both to an account with the full interface.
+        return path == installation + "/front/helpdesk.public.php" || path == installation + "/Helpdesk" || path == installation + "/front/helpdesk.faq.php";
     }
 
     public bool HasRelaisSupportSession(AppSettings settings) =>
@@ -38,7 +39,8 @@ public sealed partial class BrowserService
         var signature = await page.EvaluateAsync<string>("""
             base => {
               const u=new URL(location.href), expected=new URL(base);
-              if(u.username||u.password||u.origin!==expected.origin || !u.pathname.startsWith(expected.pathname.replace(/\/$/,'')+'/front/'))return '';
+              const root=expected.pathname.replace(/\/$/,'');
+              if(u.username||u.password||u.origin!==expected.origin || !u.pathname.startsWith(root+'/front/')&&u.pathname!==root+'/Helpdesk')return '';
               const shown=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
               if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(shown))return '';
               const logout=[...document.querySelectorAll('a[href*="logout.php"]')].some(a=>{

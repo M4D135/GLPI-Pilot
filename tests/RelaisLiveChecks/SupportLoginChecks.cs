@@ -6,6 +6,28 @@ using Microsoft.Playwright;
 
 internal static class SupportLoginChecks
 {
+    // GLPI 11 and 12 answer the former address of the portal with another one. That one alone is accepted, and never a page that looks like it.
+    internal static async Task ModernAsync(IBrowser browser)
+    {
+        const string root="https://support-modern.invalid/glpi";
+        foreach(var (landing,accepted) in new[]{("/Helpdesk",true),("/Helpdesk/Autre",false),("/helpdesk",false),("/Central",false)})
+        {
+            await using var context=await browser.NewContextAsync();
+            await context.RouteAsync("**/*",route=>route.Request.Url==root+"/front/helpdesk.public.php"
+                ? route.FulfillAsync(new(){ContentType="text/html",Body="<script>location.replace('"+root+landing+"')</script>"})
+                : route.Request.Url==root+landing ? route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><a href='/glpi/front/logout.php?noAUTO=1'>Quitter</a></div>"})
+                : route.AbortAsync());
+            await context.NewPageAsync();
+            await using var service=new BrowserService(_=>Task.FromResult(context));
+            var settings=new AppSettings{PortalUrl=root+"/front/ticket.php",BrowserChannel="msedge",TimeoutSeconds=5,ListTimeoutSeconds=5};
+            try{await service.ConnectRelaisSupportAsync(settings,default);}
+            catch(TimeoutException)when(!accepted){}
+            if(service.HasRelaisSupportSession(settings)!=accepted)throw new Exception("Portail « "+landing+" » : "+(accepted?"refusé":"accepté")+" à tort.");
+            if(accepted)await service.VerifyRelaisSupportIdentityAsync(settings,service.RequireRelaisSupportIdentity(settings),default);
+        }
+        Console.WriteLine("PASS The portal of GLPI 11 and 12 opens the user mode, and no other page does.");
+    }
+
     internal static async Task RunAsync(IBrowser browser)
     {
         const string front="https://support-login.invalid/glpi/front/";
