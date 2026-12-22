@@ -50,7 +50,8 @@ def private_folder(path):
     system = os.path.join(os.environ["SystemRoot"], "System32")
     row = next(csv.reader([subprocess.run([os.path.join(system, "whoami.exe"), "/user", "/fo", "csv", "/nh"], check=True, capture_output=True, text=True).stdout]))
     path.mkdir()
-    for arguments in (("/setowner", "*" + row[1]), ("/inheritance:r", "/grant:r", "*" + row[1] + ":(OI)(CI)F")):
+    for arguments in (("/setowner", "*" + row[1]), ("/grant:r", "*" + row[1] + ":(OI)(CI)F"), ("/inheritance:r",),
+                      ("/remove:g", "*S-1-5-18", "*S-1-5-32-544")):  # SYSTEM and Administrators
         subprocess.run([os.path.join(system, "icacls.exe"), str(path), *arguments], check=True, capture_output=True)
 
 
