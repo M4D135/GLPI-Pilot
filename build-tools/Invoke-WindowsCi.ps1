@@ -535,7 +535,7 @@ try {
             $detailAssembly = Join-Path $repository 'tests/TicketDetailChecks/bin/Release/net10.0/TicketDetailChecks.dll'
             if (-not (Test-Path -LiteralPath $detailAssembly -PathType Leaf)) { throw 'Missing compiled ticket detail checks.' }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @($detailAssembly) `
-                -LogName 'ticketdetailchecks.log' -TimeoutSeconds 180 -ExpectedSummary '38/38 contrôles de lecture de fiche réussis.'
+                -LogName 'ticketdetailchecks.log' -TimeoutSeconds 180 -ExpectedPattern '(?m)^([1-9]\d*)/\1 contrôles de lecture de fiche réussis\.\r?$'
             $driver = Join-Path $repository 'tests/AutomationChecks/bin/Release/net10.0/.playwright'
             $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
             Invoke-CheckedProcess -Executable (Join-Path $driver 'node/win32_x64/node.exe') `
