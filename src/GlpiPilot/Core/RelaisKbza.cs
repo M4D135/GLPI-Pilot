@@ -183,7 +183,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         RelaisHarnessChild child;
         try
         {
-            child = RelaisHarnessChild.Start(python, ["-I", "-B", Path.Combine(Root, "glpi_bridge.py"), "--upstream", Path.Combine(Root, "upstream"), "--home", DataRoot],
+            child = RelaisHarnessChild.Start(python, ["-I", "-B", Path.Combine(Root, "glpi_bridge.py"), "--upstream", Path.Combine(Root, "upstream"),
+                "--home", testPython is null ? RelaisKbzaWindows.Whole(DataRoot) : DataRoot],
                 Root, environment);
         }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)

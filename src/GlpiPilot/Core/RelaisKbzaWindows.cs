@@ -13,8 +13,6 @@ internal static class RelaisKbzaWindows
 {
     // Written from build-tools/python_embarque.py. An absent or different pin fails closed; the bundle never approves its own manifest.
     internal const string ApprovedRuntimeManifestSha256 = "2f14321ad067d249a3629e8b366d08046ca063141b09fe3c1a316f17ac4568dd";
-    // The deepest name KBZA writes under its folder is 167 characters long, and Windows stops at 259 without a system setting.
-    internal const int LongestDataRoot = 90;
     private const string Python = "python";
     private sealed record Entry(string Path, string Sha256);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
@@ -23,17 +21,19 @@ internal static class RelaisKbzaWindows
     [SupportedOSPlatform("windows")]
     internal static async Task<string> PrepareAsync(string componentRoot, string dataRoot, bool verified, CancellationToken ct)
     {
-        if (dataRoot.Length > LongestDataRoot)
-            throw new InvalidDataException("Le dossier de données est trop profond pour la mémoire KBZA (" + LongestDataRoot + " caractères au plus). Choisissez un dossier plus court.");
         var drive = new DriveInfo(Path.GetPathRoot(dataRoot) ?? throw new InvalidDataException("Racine privée KBZA absente."));
         if (drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("La mémoire KBZA demande un dossier local NTFS privé de ce compte.");
         if (!verified) await VerifyRuntimeAsync(componentRoot, ct).ConfigureAwait(false);
         var sid = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("Le compte Windows de la mémoire n’est pas établi.");
-        PrivateDirectory(dataRoot, sid);
-        CloseContents(dataRoot, sid, ct);
+        PrivateDirectory(Whole(dataRoot), sid);
+        CloseContents(Whole(dataRoot), sid, ct);
         return CheckedFile(componentRoot, Python + "/python.exe");
     }
+
+    /// <summary>The form of a local path that has no length limit: KBZA writes names of 167 characters under this folder, and Windows stops
+    /// at 259 without a setting of the computer.</summary>
+    internal static string Whole(string path) => @"\\?\" + path;
 
     private static async Task VerifyRuntimeAsync(string componentRoot, CancellationToken ct)
     {

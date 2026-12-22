@@ -1,6 +1,7 @@
 """The Windows layer against the real NTFS rights and locks; run by qualify.py only."""
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -118,14 +119,16 @@ class PrivateFolder(unittest.TestCase):
                 finally:
                     os.close(descriptor)
 
-    def test_the_longest_accepted_folder_works_with_accents(self):
-        # The application refuses a longer one: the deepest name of the journal must stay under 260.
-        name = "Données « réseau » "
-        self.home = self.home / (name + "é" * (90 - len(str(self.home)) - len(name)))
+    def test_a_folder_deeper_than_the_windows_limit_works_with_accents(self):
+        # The application names its folder this way: the limit of 259 characters is a setting of each computer.
+        self.home = Path("\\\\?\\" + os.path.realpath(self.home)) / ("Données « réseau » " + "é" * 180)
         self.home.mkdir()
+        self.addCleanup(shutil.rmtree, self.home)
         self.capture(self.host())
         self.host().operate({"action": "recovery-backup", "arguments": {"operation_id": "chemin"}})
-        self.assertLess(max(len(str(path)) for path in self.home.rglob("*")), 260)
+        self.assertGreater(max(len(str(path)) for path in self.home.rglob("*")), 300)
+        found = self.host().operate({"action": "glpi-conversation-search", "arguments": {"query": "phrase inventée"}})
+        self.assertEqual(found["matches"][0]["conversation"], "c1")
 
     def test_the_program_depends_on_its_own_folder_only(self):
         output = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys, sqlite3, ctypes, json; print(json.dumps([sys.path, sys.prefix]))"],

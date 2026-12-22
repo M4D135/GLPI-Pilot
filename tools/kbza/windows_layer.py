@@ -166,6 +166,8 @@ def install(system):
         # pathlib imports the whole HTTP client for this; the runtime has no network module.
         if not self.is_absolute():
             raise ValueError("relative path can't be expressed as a file URI")
+        if str(self).startswith("\\\\?\\"):  # SQLite accepts this form, with its own backslashes.
+            return "file:///" + quote(str(self), safe=":")
         path = self.as_posix()
         return ("file:" if path.startswith("//") else "file:///") + quote(os.fsencode(path), safe="/:")
 

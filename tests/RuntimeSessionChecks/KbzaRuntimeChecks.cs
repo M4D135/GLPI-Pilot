@@ -321,6 +321,7 @@ internal static class KbzaRuntimeChecks
         Check(killed > 1 && found["matches"]!.AsArray().Count > 0, "A process that died while reading did not answer after its replacement.");
 
         // A question never waits for the vectors of the background: they give way and their process stays.
+        await Capture("three"); // The searches above ran without vectors: a capture selects them again.
         var projecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var projection = host.CallAsync(scope, "engine-run", new { operation_id = "resident-background" }, true, async (name, _, step) =>
         {
@@ -331,7 +332,7 @@ internal static class KbzaRuntimeChecks
         }, default, TimeSpan.FromMinutes(2), background: true);
         Check(await Task.WhenAny(projecting.Task, projection).WaitAsync(TimeSpan.FromSeconds(20)) == projecting.Task, "The projection requested no vector.");
         process = host.ProcessId!.Value;
-        Check(await Messages().WaitAsync(TimeSpan.FromSeconds(20)) == 4 && host.ProcessId == process, "A question waited for the background or lost its process.");
+        Check(await Messages().WaitAsync(TimeSpan.FromSeconds(20)) == 6 && host.ProcessId == process, "A question waited for the background or lost its process.");
         try { await projection; throw new InvalidOperationException("An interrupted projection was reported as done."); }
         catch (OperationCanceledException) { }
 
@@ -341,10 +342,10 @@ internal static class KbzaRuntimeChecks
         { stop.Cancel(); await Task.Delay(Timeout.InfiniteTimeSpan, step); return null; }, stop.Token);
         try { await asked; throw new InvalidOperationException("The search ignored its cancellation."); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        Check(host.ProcessId is null && await Messages() == 4, "A cancelled call left its process or damaged the journal.");
+        Check(host.ProcessId is null && await Messages() == 6, "A cancelled call left its process or damaged the journal.");
         await host.StopAsync();
         Check(host.ProcessId is null, "Sleep must free the process.");
-        Check(await Messages() == 4, "The process did not come back after sleep.");
+        Check(await Messages() == 6, "The process did not come back after sleep.");
     }
 
     private static async Task MemoryCardsAsync(SessionFixture f)
