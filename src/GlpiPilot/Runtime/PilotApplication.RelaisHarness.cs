@@ -12,8 +12,10 @@ namespace GlpiPilot.Runtime;
 public sealed partial class PilotApplication
 {
     private bool RelaisFinalPassActive => RelaisFinalPassFixture && AppPaths.TestDataRoot is not null && RelaisTestHarness is not null;
+    /// <summary>The resident engine answers alone, without the component, through the same page. The examination puts the same questions to both.</summary>
+    internal bool RelaisDirect { get; set; }
     // Only controlled fixtures and engine calibration may use the raw model interface.
-    private bool OpenCodeControlsChat => !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
+    private bool OpenCodeControlsChat => !RelaisDirect && !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
         RelaisLocalModel.Tuning is null && !RelaisLocalModel.ShortProcessOnly && RelaisTurnFacts.Current?.Measuring != true;
     internal bool RelaisFinalPassFixture { get; set; }
     private readonly object _relaisHarnessGate = new();
@@ -135,7 +137,7 @@ public sealed partial class PilotApplication
 
     private bool RelaisHarnessServes(string modelId)
     {
-        if (_disposed || SessionLocked || RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly) return false;
+        if (RelaisDirect || _disposed || SessionLocked || RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly) return false;
         if (RelaisTestHarness is not null) return true;
         return !IsSimulationInstance && RelaisTestModel is null && RelaisHarnessComponent.Available && RelaisHarnessComponent.Enabled && RelaisHarnessComponent.IsInstalled
             && File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)) && RelaisHarnessWeights(modelId) is not null;

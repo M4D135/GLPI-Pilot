@@ -21,6 +21,10 @@ on:
         description: fast, balanced ou deep
         type: string
         default: balanced
+      direct:
+        description: Le moteur du poste répond seul, sans OpenCode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +36,7 @@ env:
   EXAMEN_QUESTIONS: ${{ inputs.questions || '60' }}
   EXAMEN_NUMERO: ${{ inputs.numero || '1' }}
   EXAMEN_RAISONNEMENT: ${{ inputs.raisonnement || 'balanced' }}
+  EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
 
 jobs:
   sans-moteur:
@@ -89,7 +94,10 @@ jobs:
         run: |
           foreach ($value in $env:EXAMEN_QUESTIONS, $env:EXAMEN_NUMERO) { if ($value -cnotmatch '^[0-9]{1,4}$') { throw 'Nombre invalide.' } }
           if ($env:EXAMEN_RAISONNEMENT -cnotin 'fast', 'balanced', 'deep') { throw 'Mode de raisonnement inconnu.' }
-          & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') --partie '${{ matrix.partie }}/6' --questions $env:EXAMEN_QUESTIONS --numero $env:EXAMEN_NUMERO --raisonnement $env:EXAMEN_RAISONNEMENT --sortie resultats/examen-${{ matrix.partie }}.json
+          $choices = @('--partie', '${{ matrix.partie }}/6', '--questions', $env:EXAMEN_QUESTIONS, '--numero', $env:EXAMEN_NUMERO,
+            '--raisonnement', $env:EXAMEN_RAISONNEMENT, '--sortie', 'resultats/examen-${{ matrix.partie }}.json')
+          if ($env:EXAMEN_DIRECT) { $choices += '--direct' }
+          & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') @choices
           if ($LASTEXITCODE) { throw "L’examen s’est arrêté (code $LASTEXITCODE)." }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
