@@ -8,7 +8,7 @@ import { searchForTools, searchToolParams } from '../ticket-search-context.js';
 import { createTicketLiveRead } from './ticket-live-read.js';
 import { ticketCacheIndicator, ticketCacheDates } from './ticket-cache-ui.js';
 import { ticketNumber, sameTicketNumber } from '../ticket-number.js';
-const personalDrafts = new Map();
+import { autosave, forgetPersonal, pendingPersonal, rememberPersonal, savedAt } from '../ticket-drafts.js';
 
 export async function renderTickets(ctx) {
   const { renderTicketsWorkspace } = await import('./tickets-workspace.js');
@@ -272,7 +272,8 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
           button(simulation ? 'Afficher la fiche simulée' : 'Afficher dans GLPI', run(ctx, async () => { await call(ctx, 'workplace.ticket.browser', { ticketKey: ticket.personal.key }); if (simulation) await refresh(); }), { disabled: !ticket.canRead }))),
       ticket.outsideList ? note('Ce ticket n’est pas dans la liste affichée.') : null, unread(ticket), !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
       el('div', { class: 'tickets-actionbar' }, button('Planifier', () => ctx.navigate('interventions', {plan:true,ticketKey:ticket.personal.key}), {icon:'calendar'}), button('Notes et rappels', focusPersonal, { icon: 'log' }),
-        button('Brouillon de suivi', () => openTool('draft'), { icon: 'log', attributes: { 'aria-haspopup': 'dialog' } }), button('Actions assistées', () => openTool('actions'), { icon: 'check', primary: true, disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Les actions GLPI nécessitent une connexion ; les brouillons et notes restent disponibles.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
+        button('Brouillon de suivi', () => openTool('draft'), { icon: 'log', attributes: { 'aria-haspopup': 'dialog' } }), button('Répondre', () => openTool('reply'), { icon: 'arrow', primary: true, disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Répondre nécessite une connexion à GLPI ; le brouillon reste disponible.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
+        button('Actions assistées', () => openTool('actions'), { icon: 'check', disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Les actions GLPI nécessitent une connexion ; les brouillons et notes restent disponibles.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
         button('Autres outils', moreTools, { icon: 'settings' }),
         button('Comparer les incidents', run(ctx, () => compareIncidents(ticket)), { disabled: !ticket.loaded }),
         button('Voir sur la carte', run(ctx, async () => {
@@ -321,10 +322,10 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
   }
   async function openTool(kind) {
     if (!current) return;
-    if (kind === 'actions' && ctx.state.session?.cachedSource) { ctx.notify('Les actions GLPI nécessitent une connexion. Les contenus conservés, brouillons et notes restent disponibles.', 'info'); return; }
+    if (['actions', 'reply'].includes(kind) && ctx.state.session?.cachedSource) { ctx.notify('Les actions GLPI nécessitent une connexion. Les contenus conservés, brouillons et notes restent disponibles.', 'info'); return; }
     if (kind === 'personal') { focusPersonal(); return; }
     personal?.remember(); await closeTool();
-    const ticket = current, titles = { reader: 'Observations du ticket', summary: 'Synthèse du ticket', search: 'Rechercher dans le ticket', handover: 'Passation du ticket', intelligence: 'Rapprochements', insights: 'Planification et relations', draft: 'Brouillon de suivi', actions: 'Actions assistées' };
+    const ticket = current, titles = { reader: 'Observations du ticket', summary: 'Synthèse du ticket', search: 'Rechercher dans le ticket', handover: 'Passation du ticket', intelligence: 'Rapprochements', insights: 'Planification et relations', draft: 'Brouillon de suivi', actions: 'Actions assistées', reply: 'Répondre au ticket ' + ticket.personal.id };
     if (!titles[kind]) return;
     // A tool may contain edits. Never let a delayed/background refresh replace
     // the ticket beneath it; resume only after the same ticket's tool closes.
@@ -362,12 +363,12 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
         if (current?.personal.key === ticket.personal.key) { current = updated; await closeTool(); await personal?.dispose(); await draw(); if (current?.personal.key === ticket.personal.key) onTicketCacheChanged?.(updated, opened); }
       }, row => personal?.promise(row));
       else if (kind === 'draft') record.cleanup = await renderDraft(ctx, content, ticket);
-      else if (kind === 'actions') record.cleanup = await renderActions(ctx, content, ticket, async updated => {
+      else if (kind === 'actions' || kind === 'reply') record.cleanup = await renderActions(ctx, content, ticket, async updated => {
         if (disposed || current?.personal.key !== updated.personal.key) return;
         current = updated; await onSourceChanged?.(updated); source = await readSource(opened);
         const facts = reader.querySelector('.tickets-source-facts'); if (facts) facts.replaceWith(sourceFacts(updated));
         paintCache();
-      });
+      }, { reply: kind === 'reply' });
       else if (kind === 'insights') await renderInsights(ctx, content, ticket);
       else if (kind === 'intelligence') await renderIntelligence(ctx, content, ticket, persist);
       else if (kind === 'summary') content.replaceChildren(dataTable((ticket.summary || []).map(row => ({ label: row[0], value: row[1] })), [{ key: 'label', label: 'Élément' }, { key: 'value', label: 'Observation', render: row => pre(row.value) }]));
@@ -401,26 +402,28 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
 }
 
 function ticketPersonalEditor(ctx, personal, templates, onSaved, onRemoved) {
-  const simulation = isSimulation(ctx.state.session), draftKey = JSON.stringify([simulation ? ctx.state.settings.exportFolder : 'normal', personal.key]);
-  const draft = personalDrafts.get(draftKey), notes = textArea(draft?.notes ?? personal.notes, 8000, 4);
+  const simulation = isSimulation(ctx.state.session);
+  const draft = pendingPersonal(ctx.state, personal.key), notes = textArea(draft?.notes ?? personal.notes, 8000, 4);
   const pinned = checkbox(draft?.pinned ?? personal.pinned, 'Épingler ce ticket'), queued = checkbox(draft?.queued ?? personal.queueOrder != null, 'Dans la file personnelle'), offline = checkbox(draft?.offline ?? personal.offline, 'Conserver les rubriques lues hors connexion');
   const reminder = input(toLocalInput(draft?.reminderAt ?? personal.reminderAt), { type: 'datetime-local' }), snooze = input(toLocalInput(draft?.snoozedUntil ?? personal.snoozedUntil), { type: 'datetime-local' }), reason = input(draft?.snoozeReason ?? personal.snoozeReason ?? '', { maxLength: 1200 });
-  const checklist = (draft?.checklist || personal.checklist || []).map(item => ({ ...item })), list = el('div', { class: 'work-checklist' }), status = el('span', { class: 'tickets-save-status', text: draft ? 'Brouillon personnel · à enregistrer' : simulation ? 'Notes privées de simulation' : 'Notes privées sur ce poste' });
+  const checklist = (draft?.checklist || personal.checklist || []).map(item => ({ ...item })), list = el('div', { class: 'work-checklist' }), status = el('span', { class: 'tickets-save-status', text: draft ? 'Non enregistré · nouvel essai à la prochaine frappe' : simulation ? 'Notes privées de simulation' : 'Notes privées sur ce poste' });
   let dirty = !!draft, disposed = false, saving = Promise.resolve();
   const patch = () => ({ ticketKey: personal.key, notes: notes.value, pinned: pinned.control.checked, queued: queued.control.checked, offline: offline.control.checked, checklist: checklist.filter(item => item.text.trim()), reminderAt: toIso(reminder.value), snoozedUntil: toIso(snooze.value), snoozeReason: reason.value });
-  const remember = () => { if (dirty) { personalDrafts.set(draftKey, structuredClone(patch())); while (personalDrafts.size > 24) personalDrafts.delete(personalDrafts.keys().next().value); } else personalDrafts.delete(draftKey); };
+  const remember = () => dirty ? rememberPersonal(ctx.state, patch()) : forgetPersonal(ctx.state, personal.key);
   const save = (announce = false) => {
-    saving = saving.catch(() => {}).then(async () => {
+    timer.cancel(); saving = saving.catch(() => {}).then(async () => {
       if (!dirty && !announce) return;
       const value = patch(), signature = JSON.stringify(value); const result = await ctx.api.call('workplace.personal.save', value);
       if (signature === JSON.stringify(patch())) dirty = false;
       remember();
-      onSaved?.(result); if (!disposed) status.textContent = dirty ? 'Modifications en cours…' : simulation ? 'Enregistré dans la simulation' : 'Enregistré sur ce poste';
+      onSaved?.(result); if (!disposed) status.textContent = dirty ? 'Modifications en cours…' : savedAt(ctx.state);
       if (announce) ctx.notify(simulation ? 'Travail personnel enregistré dans la simulation.' : 'Travail personnel enregistré.', 'success');
     });
     return saving;
   };
-  const changed = () => { if (disposed) return; dirty = true; status.textContent = 'Brouillon personnel · à enregistrer'; remember(); };
+  const refused = error => { remember(); if (!disposed) status.textContent = 'Non enregistré : ' + error.message; ctx.notify('Notes du ticket ' + personal.id + ' non enregistrées : ' + error.message + ' Le texte est gardé.', 'danger'); };
+  const timer = autosave(ctx, save, refused);
+  const changed = () => { if (disposed) return; dirty = true; status.textContent = 'Modification en attente d’enregistrement…'; remember(); timer.schedule(); };
   const renderList = () => list.replaceChildren(...checklist.map((item, index) => {
     const done = checkbox(item.done, ''); done.control.setAttribute('aria-label', `Terminé : ${item.text}`); const text = input(item.text, { maxLength: 500, 'aria-label': 'Action personnelle' });
     done.control.addEventListener('change', () => { item.done = done.control.checked; changed(); }); text.addEventListener('input', () => { item.text = text.value; changed(); });
@@ -458,12 +461,17 @@ function ticketPersonalEditor(ctx, personal, templates, onSaved, onRemoved) {
       button('Reprendre le modèle', () => { checklist.splice(0, checklist.length, ...(templates[template.value] || []).map(text => ({ text, done: false }))); renderList(); changed(); })),
     field('Rappel personnel', reminder), savedContact, field('Reporter jusqu’au', snooze), field('Motif du report', reason), offline.element,
     button('Rappel traité', run(ctx, async () => { await call(ctx, 'workplace.personal.save', { ticketKey: personal.key, acknowledge: true }); ctx.notify('Rappel marqué comme traité.'); })),
-    button('Retirer le dossier conservé…', run(ctx, async () => { if (!await confirm('Retirer ce dossier ?', 'Les notes, le brouillon, la liste et la copie hors connexion de ce dossier seront retirés. Les reçus d’actions restent conservés.', 'Retirer le dossier')) return; await saving; await call(ctx, 'workplace.personal.remove', { ticketKey: personal.key, confirmed: true }); dirty = false; personalDrafts.delete(draftKey); onRemoved?.(); await ctx.navigate('records'); }), { danger: true }));
+    button('Retirer le dossier conservé…', run(ctx, async () => { if (!await confirm('Retirer ce dossier ?', 'Les notes, le brouillon, la liste et la copie hors connexion de ce dossier seront retirés. Les reçus d’actions restent conservés.', 'Retirer le dossier')) return; await saving; await call(ctx, 'workplace.personal.remove', { ticketKey: personal.key, confirmed: true }); timer.cancel(); dirty = false; forgetPersonal(ctx.state, personal.key); onRemoved?.(); await ctx.navigate('records'); }), { danger: true }));
   const element = el('section', { class: 'tickets-personal' }, el('div', { class: 'tickets-panel-section-title' }, el('h3', { text: 'Suivi personnel' }), status),
     toolbar(pinned.element, queued.element), field('Notes personnelles', notes), advanced,
     toolbar(button('Enregistrer', () => save(true), { primary: true, icon: 'check' }), button('Enregistrer et partager la note', run(ctx, async () => { await save(); await publishSharedOperation(ctx, 'workspace.publishPersonalNote', { ticketKey: personal.key }); }), { icon: 'users' }), button('Voir le travail partagé', () => ctx.navigate('library', { view: 'team' }))));
   for (const control of [notes, pinned.control, queued.control, offline.control, reminder, snooze, reason]) { control.addEventListener('input', changed); control.addEventListener('change', changed); }
-  return { element, save, remember, promise, async dispose() { await saving; remember(); disposed = true; } };
+  return { element, save, remember, promise, async dispose() {
+    timer.cancel(); await saving.catch(() => {});
+    // A refused save does not lock the person on this ticket: the text waits in memory.
+    if (dirty) await save().catch(refused);
+    disposed = true;
+  } };
 }
 
 async function renderSections(ctx, root, ticket, state, savePosition, replaceTicket, promise) {

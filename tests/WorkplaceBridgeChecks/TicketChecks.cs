@@ -61,6 +61,21 @@ public static class WorkTicketChecks
             await f.Open(3); var saved = await f.Call("workplace.ticket.list", new { saved = true, search = "etat personnalise" }); Check(I(saved, "total") == 1);
             Check(I(await f.Call("workplace.ticket.list", new { saved = true, search = "#45" }), "total") == 1);
         });
+        Test("Composing adds under the text already written and never replaces it", async f =>
+        {
+            var key = await f.Key(); await f.Call("workplace.draft.save", new { ticketKey = key, text = "Écrit à la main." });
+            var text = S(await f.Call("workplace.draft.compose", new { ticketKey = key, findings = "Constat ajouté" }), "text");
+            Check(text.StartsWith("Écrit à la main.\n\n", StringComparison.Ordinal) && text.Contains("Constat ajouté", StringComparison.Ordinal));
+            await f.Call("workplace.draft.save", new { ticketKey = key, text = new string('a', 19990) });
+            await Refuse(() => f.Call("workplace.draft.compose", new { ticketKey = key, findings = "Constat ajouté" }), "Rien n’a été ajouté");
+            Check(WorkplaceStore.Load(Path.Combine(f.Folder, "workplace.json")).Tickets.Single(t => t.Key == key).FollowupDraft.Length == 19990);
+        });
+        Test("A draft leaves only when GLPI showed the very same text", _ =>
+        {
+            const string marker = "\n\n[Référence GLPI Pilot : 0123456789ab]";
+            Check(PilotApplication.SentDraft("Bonjour,\r\nposte remplacé." + marker, "Bonjour,\nposte remplacé. ") && PilotApplication.SentDraft("Bonjour", "Bonjour"));
+            Check(!PilotApplication.SentDraft("Bonjour" + marker, "Bonjour Madame") && !PilotApplication.SentDraft("Résolu (identifiant 5)", "Bonjour") && !PilotApplication.SentDraft("", "")); return Task.CompletedTask;
+        });
         Test("Using the list leaves the synchronisation running", _ =>
         {
             foreach (var reading in new[] { "records.list", "records.cell", "records.export", "records.columns", "records.views", "records.saveView", "records.schema", "records.basket", "records.quality" }) Check(!PilotApplication.StopsSynchronisation(reading), reading);

@@ -87,6 +87,9 @@ public sealed partial class PilotApplication
         if (selected.Any(i => i < 0 || i >= summary.Count)) throw new InvalidDataException("Le contexte sélectionné a changé ; relisez la synthèse.");
         foreach (var index in selected.Distinct()) text += "\n\n" + summary[index][0] + "\n" + summary[index][1];
         if (text.Length > 20000) throw new InvalidDataException("Le brouillon dépasse 20 000 caractères. Réduisez le contexte inclus.");
+        // A composition is added under what the person already wrote. It never replaces a sentence.
+        if (!string.IsNullOrWhiteSpace(p.FollowupDraft)) text = p.FollowupDraft.TrimEnd() + "\n\n" + text;
+        if (text.Length > 20000) throw new InvalidDataException("Le brouillon et cet ajout dépassent 20 000 caractères. Rien n’a été ajouté.");
         var doc = WorkDocument().Copy(); doc.Tickets.Single(t => t.Key == p.Key).FollowupDraft = text; WorkSave(doc);
         // Validation normalizes line endings. Return the persisted text so the
         // editor, subsequent copy and reopening all use exactly the same draft.
@@ -124,7 +127,8 @@ public sealed partial class PilotApplication
     }
     private Task<object?> WorkInspectActionsAsync(JsonElement a, CancellationToken ct)
     {
-        RequireCurrentResult(); return InspectWorkFormsAsync(a, ct);
+        // Naming the action lets the page unfold its own form; nothing is filled in or submitted.
+        RequireCurrentResult(); return InspectWorkFormsAsync(a, ct, Text(a, "kind", 20));
     }
     private async Task<object?> InspectWorkFormsAsync(JsonElement a, CancellationToken ct, string revealKind = "")
     {
@@ -194,11 +198,20 @@ public sealed partial class PilotApplication
             receipt.State = "notSent"; receipt.Message = "Aucune soumission déclenchée. " + AppPaths.SafeError(error);
         }
         receipt.FinishedAt = DateTimeOffset.Now; WorkWriteReceipts(receipts);
-        var after = WorkDocument().Copy(); after.Tickets.Single(t => t.Key == p.Key).LastActionReceipt = WorkClip(preview.Text + "\n\n" + receipt.Message, 39000); WorkSave(after);
+        var after = WorkDocument().Copy(); var sent = after.Tickets.Single(t => t.Key == p.Key); sent.LastActionReceipt = WorkClip(preview.Text + "\n\n" + receipt.Message, 39000);
+        // Once GLPI shows this very text, keeping it as a draft would invite sending it twice.
+        if (receipt.State == "verified" && WorkSentDraft(preview.After, sent.FollowupDraft)) sent.FollowupDraft = "";
+        WorkSave(after);
         _workplaceDetails.Remove(p.Key); _workplaceChanges.Remove(p.Key);
         Publish("workplace.actions.stage", new { ticketKey = p.Key, stage = receipt.State, receiptId = token });
         Log("Action GLPI : " + (receipt.State == "verified" ? "résultat vérifié après relecture." : "résultat conservé dans le reçu local ; aucun renvoi automatique."));
         return receipt;
+    }
+    private static bool WorkSentDraft(string sent, string draft)
+    {
+        static string Plain(string value) => value.ReplaceLineEndings("\n").Trim();
+        var text = Plain(sent); var marker = text.LastIndexOf("\n\n[Référence GLPI Pilot : ", StringComparison.Ordinal);
+        return draft.Length > 0 && Plain(marker < 0 ? text : text[..marker]) == Plain(draft);
     }
     private async Task<object?> WorkRecheckReceiptAsync(JsonElement a, CancellationToken ct)
     {

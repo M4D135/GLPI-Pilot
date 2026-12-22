@@ -92,13 +92,13 @@ module.exports = async function install(page, options = {}) {
    },
    'workplace.draft.get': args => ({ text: dossiers.get(args.ticketKey).followupDraft, templates: [] }),
    'workplace.draft.save': args => { if (host.failSave) throw new Error('Le disque est plein.'); dossiers.get(args.ticketKey).followupDraft = args.text; return { saved: true }; },
-   'workplace.draft.compose': args => ({ text: 'Bonjour,\n\nConstat : ' + (args.findings || 'à préciser'), saved: false }),
-   'workplace.actions.get': () => ({ canWrite: true, candidates: [{ key: 'suivi', name: 'Suivi', kind: 'followup', choices: [], otherFields: 'Visibilité : publique' }, { key: 'solution', name: 'Solution', kind: 'solution', choices: [] }], adapters: [], receipts: [], legacyReceipt: '' }),
-   'workplace.actions.preview': args => { host.preview = args; return { token: 'essai-1', ticket: { id: dossiers.get(args.ticketKey).id, url: dossiers.get(args.ticketKey).url }, operation: 'Ajouter un suivi', before: '(vide)', after: args.value, otherFields: 'Visibilité : publique', expiresAt: new Date(Date.now() + 120000).toISOString() }; },
+   'workplace.draft.compose': args => { const p = dossiers.get(args.ticketKey), text = 'Constat : ' + (args.findings || 'à préciser'); p.followupDraft = p.followupDraft ? p.followupDraft + '\n\n' + text : text; return { text: p.followupDraft, saved: true }; },
+   'workplace.actions.get': () => ({ canWrite: true, candidates: host.noForms ? [] : [{ key: 'suivi', name: 'Suivi', kind: 'followup', choices: [], otherFields: 'Visibilité : publique' }, { key: 'solution', name: 'Solution', kind: 'solution', choices: [] }], adapters: [], receipts: [], legacyReceipt: '' }),
+   'workplace.actions.preview': args => { host.preview = args; return { token: 'essai-1', ticket: { id: host.previewId || dossiers.get(args.ticketKey).id, url: dossiers.get(args.ticketKey).url }, operation: 'Ajouter un suivi', before: '(vide)', after: args.value, otherFields: 'Visibilité : publique', expiresAt: new Date(Date.now() + 120000).toISOString() }; },
    'workplace.actions.confirm': args => { const p = dossiers.get(args.ticketKey); host.sent.push({ ticket: p.id, text: host.preview.value }); if (p.followupDraft.trim() === host.preview.value.trim()) p.followupDraft = ''; return { id: args.token, state: 'verified', operation: 'Ajouter un suivi', requestedAt: new Date().toISOString(), before: '', after: host.preview.value, otherFields: '', message: 'Suivi relu dans GLPI.' }; },
    'workplace.ticket.read': args => view(dossiers.get(args.ticketKey))
   };
-  replies['workplace.actions.inspect'] = replies['workplace.actions.get'];
+  replies['workplace.actions.inspect'] = args => replies['workplace.actions.get'](args);
   api.call = async (op, args = {}) => {
    host.calls.push({ op, args: structuredClone(args) });
    if (host.hold?.op === op) await host.hold.wait;

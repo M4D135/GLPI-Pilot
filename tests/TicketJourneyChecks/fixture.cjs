@@ -59,6 +59,7 @@ module.exports = async function install(page) {
    if(op==='records.cell'){const r=records.find(row=>row.index===args.row);return{header:headers[args.column],raw:r?.cells[args.column]||'',value:r?.cells[args.column]||'',text:r?.cells[args.column]||'',interpretations:[]};}
    if(op==='workplace.scope')return{technicians:[],profile:{},personalTechnician:''};
    if(op==='workplace.get')return{checklistTemplates:{},tabs:[]};
+   if(op==='workplace.personal.save')return{key:args.ticketKey,notes:args.notes};
    if(op==='workplace.ticket.open'){
     const index=args.rowIndex??Number((args.ticketKey||'demo-0').replace('demo-','')),row=records[index];
     return{personal:{key:row.key,id:row.cells[0],title:row.cells[1],notes:'',checklist:[],readingPosition:{}},title:row.cells[1],canRead:false,readReason:'Données de démonstration : aucune lecture de votre portail GLPI.',loaded:false,warnings:[]};

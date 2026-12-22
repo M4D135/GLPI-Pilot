@@ -24,6 +24,7 @@ import {openIdentityPicker} from './identity-picker.js';
 import {offerDeploymentConfiguration} from './pages/settings-deployment.js';
 import {themes,themePreference,resolvedTheme,themeChange,themeQueries} from './theme.js';
 import {workspaceContextKey,readWorkspaceView,saveWorkspaceView} from './work-context.js';
+import {savePendingPersonal} from './ticket-drafts.js';
 
 const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...relaisPages];
 const registry=new Map(pages.map(page=>[page.id,page]));
@@ -473,7 +474,7 @@ api.on('operation.progress',data=>{
 });
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
-api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
+api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
 api.on('workplace.reminders.due',data=>{const day=navigation?.querySelector('[data-page=home]');if(day)day.title=data.count>0?`Accueil · ${data.count} rappel(s) à consulter`:'Accueil';});
 window.addEventListener('pilot:calendar-editor',event=>{calendarEditor=!!event.detail?.open||!!event.detail?.dirty;reportEditor();});

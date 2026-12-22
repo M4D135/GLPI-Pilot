@@ -6,6 +6,7 @@ public sealed partial class PilotApplication
 {
     public void LoadFixture(ExtractionResult data, SnapshotDocument? historical = null) => SetResult(data, historical: historical);
     public void ReadFixture(TicketDetailResult detail) => WorkAcceptDetail(detail);
+    public static bool SentDraft(string sent, string draft) => WorkSentDraft(sent, draft);
     public static bool StopsSynchronisation(string operation) => HistoryNeedsExclusiveAccess(operation);
 }
 

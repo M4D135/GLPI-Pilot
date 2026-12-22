@@ -159,7 +159,7 @@ export async function renderRecordList(ctx,{onOpenTicket,onRows}={}) {
  };
  cleanup.ticketAt=async position=>{if(position<0||position>=data.total)return null;const offset=Math.floor(position/view.limit)*view.limit;if(offset!==view.offset){view.offset=offset;await load();}const row=data.rows[position-offset];return row?{rowIndex:row.index,revision,ticketId:ticketNumber(cell(row,fields().id))}:null;};
  if(activeRow!=null)await cleanup.reveal(activeRow);
- cleanup.refresh=async()=>{clearTimeout(searchDelay);clearTimeout(columnDelay);view.search=search.value;applyColumnDrafts();await load();return{revision,activeRow};};
+ cleanup.refresh=async()=>{clearTimeout(searchDelay);clearTimeout(columnDelay);view.search=search.value;applyColumnDrafts();await load();if(pendingPaint){pendingPaint=false;paint();}return{revision,activeRow};};
  cleanup.currentRow=()=>activeRow;cleanup.remember=persistGrid;cleanup.suspend=()=>{persistGrid();suspended=true;};cleanup.highlight=highlight;
  cleanup.updateCache=(index,cache,sourceRevision)=>{
   if(index==null||sourceRevision!==revision||cache===undefined)return;
