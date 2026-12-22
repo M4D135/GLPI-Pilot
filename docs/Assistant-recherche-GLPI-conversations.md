@@ -1,6 +1,6 @@
 # Assistant GLPI : chercher dans les conversations avant de répondre
 
-**Statut :** cahier des charges pour les prochaines modifications. Ce document ne décrit pas une fonctionnalité livrée et ne bloque pas la qualification déjà engagée de la 5.9.21.
+**Statut :** cahier des charges suivi pour la 5.9.22. Tout ce qui est décrit ici n’est pas livré : les [notes de la 5.9.22](RELEASE-5.9.22.md) disent ce que fait l’application.
 
 ## Le problème à corriger
 
