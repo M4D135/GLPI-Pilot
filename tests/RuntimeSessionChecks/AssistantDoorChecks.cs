@@ -24,12 +24,13 @@ internal static class AssistantDoorChecks
             foreach (var question in new[]
             {
                 "Comment résoudre le ticket 4512 ?", "Que faire pour le ticket #4512 ?", "Aide-moi sur le ticket 4512", "Une piste pour l'incident 4512 ?", "Propose-moi une solution pour le ticket 4512",
-                "A-t-on déjà vu un cas comme le ticket 4512 ?", "Des tickets semblables au ticket 4512 ?", "Le câble a été changé, que faire du ticket 4512 ?"
+                "A-t-on déjà vu un cas comme le ticket 4512 ?", "Des tickets semblables au ticket 4512 ?", "Le câble a été changé, que faire du ticket 4512 ?",
+                "Ticket 4512 : l'imprimante du quai n'imprime plus", "L'imprimante du quai n'imprime plus (ticket 4512)", "[GLPI #0004512] Nouveau ticket Imprimante du quai muette"
             }) Require(PilotApplication.AssistantHelpsWith(question), "À traiter à partir du ticket : " + question);
             foreach (var question in new[]
             {
                 "Résume le ticket 4512", "Où en est le ticket 4512 ?", "Quelle est la solution du ticket 4512 ?", "Ouvre le ticket 4512", "Résous le ticket 4512", "Ajoute une solution au ticket 4512", "Ferme le ticket 4512",
-                "Ajoute un suivi au ticket 4512 : comment faire pour la suite ?", "Crée un ticket pour savoir comment réparer l'imprimante"
+                "Ajoute un suivi au ticket 4512 : comment faire pour la suite ?", "Ticket 4512 : ajoute un suivi, câble du quai remplacé", "Ticket 4512 : passe la priorité à haute", "Quel matériel est associé au ticket 4512 ?", "Crée un ticket pour savoir comment réparer l'imprimante"
             }) Require(!PilotApplication.AssistantHelpsWith(question), "À laisser au chemin de GLPI : " + question);
             return Task.CompletedTask;
         }),
@@ -102,8 +103,10 @@ internal static class AssistantDoorChecks
             Require(described.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && described.GetProperty("notice").GetString()!.Contains("ticket 999", StringComparison.Ordinal), described.GetRawText());
             // A requester, or a technician who asks as one, never has a ticket read for them.
             browser.Events.Clear();
+            var told = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (told) told.Add(input); return "CONSEIL : Notez le message affiché."; });
             var requester = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 101 ?", mode = "requester", requestId = "essai-16", history = false });
-            Require(!browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)) && !requester.GetRawText().Contains("Réencod", StringComparison.Ordinal), requester.GetRawText());
+            Require(!browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)) && !(requester.GetRawText() + string.Join(' ', told)).Contains("encodage", StringComparison.Ordinal), requester.GetRawText() + " ‖ " + string.Join(" ‖ ", told));
         }),
         ("Assistant: a technician who asks as a requester gets nothing of the tickets", async () =>
         {

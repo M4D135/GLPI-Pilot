@@ -30,10 +30,13 @@ internal static class AssistantAnswer
             return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
-        var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
-        var attempts = question.AllTried(found.Dropped.Select(remedy => remedy.Case.Remedy));
+        CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
+        Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
+        // GLPI takes seconds to read: what this computer knows is shown meanwhile.
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        var attempts = Tried(found);
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
-        var file = CaseFile.Of(found, question.Notes, CaseFile.Room(reasoning));
+        var file = Pieces(found);
         Preview(file, attempts, tools);
 
         AnswerCheck? read = null;

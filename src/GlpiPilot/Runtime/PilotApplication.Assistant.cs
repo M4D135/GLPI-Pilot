@@ -71,8 +71,9 @@ public sealed partial class PilotApplication
         !args.TryGetProperty("branchRefs", out _) && !Flag(args, "correction")
             && (AssistantAnswers(question) || TicketToSettle(args, question).Length > 0 || ConversationOnly && !NewTicketRequest.IsMatch(question));
 
-    /// <summary>« Comment résoudre le ticket 42 ? » asks for help. « Résume le ticket 42 », « Où en est le ticket 42 ? » and « Ferme le ticket 42 » do not.</summary>
-    internal static bool AssistantHelpsWith(string question) => TicketInHand.AsksForHelp(question) && !NewTicketRequest.IsMatch(question)
+    /// <summary>« Comment résoudre le ticket 42 ? » asks for help, and « Ticket 42 : l'imprimante est muette » tells a problem. « Résume le ticket 42 »,
+    /// « Où en est le ticket 42 ? » and « Ferme le ticket 42 » do neither.</summary>
+    internal static bool AssistantHelpsWith(string question) => (TicketInHand.AsksForHelp(question) || TicketInHand.TellsAProblem(question) && AssistantAnswers(TicketInHand.Beside(question))) && !NewTicketRequest.IsMatch(question)
         && !RelaisConversationEvidence.Requested(question) && SplitRelaisRequest(question).Action.Length == 0
         && ParseRelaisCommand(question).Kind is var kind && (kind == "search" || kind == "clarify" && DashboardService.Normalize(question).StartsWith("propos", StringComparison.Ordinal));
 
@@ -82,7 +83,7 @@ public sealed partial class PilotApplication
     {
         if (ConversationOnly || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly) return "";
         var named = RelaisAttribution.ReferencedIds(question);
-        if (named.Count > 0) return named.Count == 1 && AssistantHelpsWith(question) ? named[0] : "";
+        if (named.Count > 0) return named.Count == 1 && AssistantHelpsWith(question) ? named[0].TrimStart('0') : "";
         return AssistantAnswers(question) || AssistantHelpsWith(question) ? HeldTicket(args) : "";
     }
     private static string HeldTicket(JsonElement args) => Text(args, "ticket", 20) is { Length: > 0 } number && number.All(char.IsAsciiDigit) ? number : "";
@@ -128,6 +129,7 @@ public sealed partial class PilotApplication
         if (number.Length > 0 && hand is null && before is null && beside.Length == 0)
             return Describe(open ? $"Je n’ai pas pu lire le ticket {number} : il n’existe pas, votre compte n’y a pas accès, ou GLPI n’a pas répondu. Décrivez le problème ici : ce qui ne marche pas, le message affiché, et depuis quand."
                 : $"Le ticket {number} n’est pas sur ce poste, et GLPI n’est pas ouvert. Ouvrez votre session GLPI, ou décrivez le problème ici : ce qui ne marche pas, le message affiché, et depuis quand.");
+        if (hand is not null && TicketInHand.FromGlpi(message)) beside = "";
         if (hand is not null && before is null && TicketLibraryResolutionService.RelaisContentWords(hand.Searched + "\n" + beside).Length < 2)
             return Describe($"Le ticket {number} n’en dit pas assez sur le problème. Décrivez-le ici : ce qui ne marche pas, le message affiché, et depuis quand.");
         static string Joined(params string[] parts) => string.Join('\n', parts.Where(part => part.Length > 0));

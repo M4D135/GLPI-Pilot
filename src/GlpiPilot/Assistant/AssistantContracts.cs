@@ -97,6 +97,8 @@ internal sealed record AssistantTools
     /// <summary>One score for each passage, for a question. Null keeps the order of the search.</summary>
     internal Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? Rank { get; init; }
     internal RelaisWriter? Write { get; init; }
+    /// <summary>What this computer found, before GLPI is read.</summary>
+    internal Action<Findings>? Known { get; init; }
     /// <summary>The remedies found, before a word is written.</summary>
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>

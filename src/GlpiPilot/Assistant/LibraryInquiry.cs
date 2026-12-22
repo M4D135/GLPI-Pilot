@@ -153,6 +153,7 @@ internal static class LibraryInquiry
         var (live, unreachable, why) = (0, false, "");
         if (tools.Elsewhere is not null && !Enough(remedies))
         {
+            tools.Known?.Invoke(new(remedies, [], silent, opened) { Dropped = dropped });
             tools.Progress?.Invoke(new(InquiryStep.Live, remedies.Count == 0 ? "Rien de sûr sur ce poste : je cherche dans GLPI" : "Je cherche aussi dans GLPI"));
             try
             {

@@ -153,13 +153,14 @@ internal sealed class Pilot : IAsyncDisposable
 {
     internal ConcurrentQueue<object> Events { get; } = new();
     private readonly PilotApplication _app;
-    private readonly BrowserService _service = new();
+    private readonly BrowserService _service;
     private readonly AppSettings _settings;
     private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-AssistantGlpi-" + Guid.NewGuid().ToString("N"))).FullName;
     internal Pilot(IBrowserContext session, string url)
     {
         Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", _root);
         var portal = url + "/front/ticket.php";
+        _service = new();
         _service.AttachForTesting(session, portal);
         _settings = new() { PortalUrl = portal, ListTimeoutSeconds = 30, DetailTimeoutSeconds = 30 };
         _app = new(new Silent(), (name, data) => Events.Enqueue(new { name, data = JsonSerializer.SerializeToElement(data, PilotApplication.Json) }), _settings.Copy(), _service);

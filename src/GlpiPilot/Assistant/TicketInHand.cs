@@ -56,17 +56,32 @@ internal sealed record TicketInHand(TicketLibraryDocument Document, string Title
     private static readonly Regex Reference = new(@"(?:\b(?:le|la|du|de|au|ce|cet|cette|sur|pour|comme|notre|mon)\s+)*\b(?:tickets?|dossiers?|incidents?|demandes?|fiches?)\s*(?:n\s*[°o]\s*)?#?\s*[0-9]*\b|#\s*[0-9]+", Options | RegexOptions.IgnoreCase);
     // Beyond asking for help, these words say nothing of the problem.
     private static readonly HashSet<string> Asking = TicketLibraryResolutionService.RelaisContentWords(
-        "résoudre résolution régler réglé traiter traité dépanner dépannage réparer corriger débloquer solutionner avancer prendre faire aide aider aidez besoin coup main proposer proposes proposez conseiller conseilles conseillez suggérer commencer"
-        + " quelle quelles solution solutions piste pistes idée idées remède cas ticket tickets incident incidents problème problèmes panne pannes semblable semblables similaire similaires proche proches identique identiques comparable déjà vu eu rencontré résolu"
-        + " enquête enquêter enquête investiguer diagnostiquer diagnostic autre autres dossier demande fiche peux pouvez puis dois devons faut merci bonjour svp plaît").ToHashSet(StringComparer.Ordinal);
+        "résolution résous traiter traité traites dépannage corriger débloquer solutionner avancer prendre coup main proposer proposes proposez conseiller conseilles conseillez suggérer suggères commencer piste pistes idée idées remède cas"
+        + " semblable semblables similaire similaires proche proches identique identiques comparable vu eu rencontré enquête enquêter enquêtes investiguer diagnostiquer diagnostic dossier fiche tickets incidents devons").ToHashSet(StringComparer.Ordinal);
+
+    // The number stands as a label: before the problem, « Ticket 4512 : l'imprimante est muette », or after it, « … (ticket 4512) ».
+    private const string Named = @"(?:tickets?|incidents?|demandes?|dossiers?|fiches?)", Number = @"(?:n\s*[°o]\s*)?#?\s*[0-9]{1,10}";
+    private static readonly Regex Label = new(@"^\W*(?:" + Named + @"\s*" + Number + @"|#\s*[0-9]{1,10})\s*(?:[\])]|[:,;.–—-]|\r?\n)"
+        + @"|[(\[,;:–—-]\s*(?:(?:voir|cf|c['’]est|pour|sur)\b\.?\s*)?(?:(?:le|la)\s+|l['’]\s*)?(?:" + Named + @"\s*" + Number + @"|#\s*[0-9]{1,10})\s*[)\]]?\s*[.!?]*\s*$", Options | RegexOptions.IgnoreCase);
+    // The subject of a mail that GLPI sent, as somebody pastes it.
+    private static readonly Regex Mail = new(@"^\W*(?:(?:re|tr|fw|fwd)\s*:\s*)*\[\s*[\w .-]{0,30}#\s*[0-9]{1,10}\s*\]", Options | RegexOptions.IgnoreCase);
+    // A fact that the ticket holds, and not a problem: « qui est le demandeur ? », « quel est le matériel ? ».
+    private static readonly Regex Fact = new(@"^(?:et )?(?:qui|a qui|de qui|pour qui|quand|depuis quand|combien|ou|quel\w*|est ce|a t|y a t|c est quoi)\b", Options);
 
     /// <summary>The message asks for help with a ticket, whichever it is.</summary>
     internal static bool AsksForHelp(string question) => Help.IsMatch(DashboardService.Normalize(question));
 
+    /// <summary>The message tells a problem, with the number of its ticket beside it.</summary>
+    internal static bool TellsAProblem(string question) => (Label.IsMatch(question) || FromGlpi(question)) && Beside(question) is { Length: > 0 } said
+        && !Fact.IsMatch(DashboardService.Normalize(said).Trim()) && RelaisMessage.Distinctive(said).Count(term => !Asking.Contains(term.Key)) >= 2;
+
+    /// <summary>A mail of GLPI repeats what its ticket says, with names and addresses around it.</summary>
+    internal static bool FromGlpi(string question) => Mail.IsMatch(question);
+
     /// <summary>What the message tells of the problem beside the ticket that it names. Empty when it only asks for help with it.</summary>
     internal static string Beside(string question)
     {
-        var said = RelaisVectors.Flat(Reference.Replace(question, " "));
-        return TicketLibraryResolutionService.RelaisContentWords(said).Any(word => !Asking.Contains(word)) ? said : "";
+        var said = RelaisVectors.Flat(Reference.Replace(question, " ")).Trim(' ', ':', ',', ';', '.', '-', '–', '—', '(', ')', '[', ']');
+        return RelaisMessage.Distinctive(said).Any(term => !Asking.Contains(term.Key)) ? said : "";
     }
 }
