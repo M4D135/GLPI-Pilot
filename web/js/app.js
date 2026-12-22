@@ -24,6 +24,7 @@ import {openIdentityPicker} from './identity-picker.js';
 import {offerDeploymentConfiguration} from './pages/settings-deployment.js';
 import {themes,themePreference,resolvedTheme,themeChange,themeQueries} from './theme.js';
 import {workspaceContextKey,readWorkspaceView,saveWorkspaceView} from './work-context.js';
+import {operationStatus} from './operation-status.js';
 
 const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...relaisPages];
 const registry=new Map(pages.map(page=>[page.id,page]));
@@ -450,16 +451,17 @@ async function start(){
 api.on('settings.changed',data=>{state.settings=data.settings;if(statusLabel)updateReception();applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
+const operations=operationStatus();
 api.on('operation.state',data=>{
  if(!cancel||data.operation==='library.history.get'||data.operation==='library.collection.reception'||(data.busy&&data.operation==='library.tickets.total'&&!countingTickets()))return;
- const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel','library.collection.reception'];
- const busy=data.busy&&!background.includes(data.operation);
- cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);
+ const now=operations.changed(data);
+ cancel.hidden=progress.hidden=!now.asking&&!now.working;root.dataset.busy=String(now.working);
  progress.removeAttribute('value');
- root.toggleAttribute('data-collecting',busy&&['collect.run','collect.startup','library.capture'].includes(data.operation));
- if(busy)statusLabel.textContent=['relais.agent.ask','library.relais.ask'].includes(data.operation)?'Assistant · recherche en cours…':'Traitement en cours…';
- else sessionChanged();
+ root.toggleAttribute('data-collecting',now.collecting);
+ if(!now.working)sessionChanged();
+ if(now.label)statusLabel.textContent=now.label;
 });
+api.on('operation.waiting',data=>{const label=operations.waiting(data);if(statusLabel&&label)statusLabel.textContent=label;});
 api.on('library.changed',()=>{if(statusLabel&&!conversationOnly())updateReception(true);});
 api.on('library.index.progress',event=>{if(statusLabel&&!countingTickets()&&['completed','attention'].includes(event?.state))updateReception(true);});
 api.on('relais.scope.changed',()=>{if(statusLabel)updateReception(true);});
