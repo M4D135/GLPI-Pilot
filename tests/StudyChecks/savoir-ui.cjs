@@ -78,6 +78,7 @@ module.exports = async function checkStudyPage(browser, captures) {
   await page.evaluate(() => window.H.progress({ working: true, subject: 'Imprimante bloquée', stage: 'exam', done: 4, total: 12 }));
   await page.waitForFunction(() => document.querySelector('.savoir-now').textContent.includes('question 4 sur 12'));
   assert.ok((await gestures.inputValue()).includes('Essai au portillon'), 'La correction en cours est gardée.');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.form-grid')].some(form => form.pilotHasUnsavedChanges?.())), 'Changer de compte demande d’abord ce qu’il faut faire de la correction.');
   await shot('savoir-correction');
   await page.evaluate(() => { window.H.refuse = 'Cette fiche contient un mot de passe. Retirez cette information.'; });
   await press('Enregistrer la correction');

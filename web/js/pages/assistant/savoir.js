@@ -95,14 +95,14 @@ export function renderSavoir(ctx) {
       const area = el('textarea', { rows: Math.max(2, row.card[part].length + 1), value: row.card[part].map(item => item.text).join('\n') });
       return [part, field(title, area, part === 'gestures' ? 'Une ligne par geste. Effacez une ligne pour la retirer.' : ''), area];
     });
-    const form = el('div', { class: 'savoir-correct' }, ...fields.map(item => item[1]), el('div', { class: 'savoir-actions' },
+    const form = el('div', { class: 'form-grid savoir-correct' }, ...fields.map(item => item[1]), el('div', { class: 'savoir-actions' },
       button('Enregistrer la correction', async () => {
         const lines = Object.fromEntries(fields.map(([part, , area]) => [part, area.value.split('\n').map(text => text.trim()).filter(Boolean)]));
         editing = '';
         try { await decide(row, 'corrected', lines, 'Fiche corrigée. L’assistant s’en sert maintenant.'); } catch (error) { editing = row.id; throw error; }
       }),
       button('Annuler', close)));
-    // The application asks before it leaves a page where something typed would be lost.
+    // The application asks before a change of account throws away what was typed: it looks for these grids.
     form.pilotHasUnsavedChanges = () => fields.some(([part, , area]) => area.value !== row.card[part].map(item => item.text).join('\n'));
     return form;
   }

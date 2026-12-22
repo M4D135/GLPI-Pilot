@@ -31,7 +31,7 @@
 .savoir-ticket:hover { background: var(--surface-hover); }
 .savoir-exam { margin: 14px 0 0; color: var(--muted); }
 .savoir-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.savoir-correct { display: grid; gap: 12px; }
+.savoir-correct { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
 .savoir-correct textarea { width: 100%; resize: vertical; }
 .savoir-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .savoir-next p { margin: 2px 0 0; }
