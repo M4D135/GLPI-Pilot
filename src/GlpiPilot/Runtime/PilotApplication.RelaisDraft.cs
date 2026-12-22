@@ -215,11 +215,8 @@ public sealed partial class PilotApplication
         // This is a second, optional writing pass over already checked facts.
         // Do not spend another whole interactive turn on it after the search.
         // On expiry the same verified readings remain available, never the draft.
-        // Starting the engine has its own bound: a cold start must not use up the time to write.
         var reasoning = RelaisReasoningOf(args);
-        var budget = RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning);
-        using var writing = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        writing.CancelAfter(budget + RelaisDraftRequest.FinalPassStart);
+        using var writing = new RelaisWritingTime(RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning), ct);
         var finalWatch = System.Diagnostics.Stopwatch.StartNew();
         RelaisHarnessResult draft;
         try
@@ -227,15 +224,15 @@ public sealed partial class PilotApplication
             draft = await AskRelaisHarnessAsync(model, reasoning, request.Prompt,
                 request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident && ordered.Length > 0 }, label =>
                 {
-                    if (label == RelaisHarness.Thinking) writing.CancelAfter(budget);
+                    writing.At(label);
                     if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
                 }, null, writing.Token, finalPass: true).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && writing.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && writing.Over)
         {
             draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
         }
-        var timedOut = writing.IsCancellationRequested && !ct.IsCancellationRequested;
+        var timedOut = writing.Over && !ct.IsCancellationRequested;
         if (timedOut)
             draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
         RelaisTurnFacts.Current?.MarkFinalPass(finalWatch.ElapsedMilliseconds, timedOut);

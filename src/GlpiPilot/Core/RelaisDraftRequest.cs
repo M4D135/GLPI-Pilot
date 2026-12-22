@@ -3,6 +3,24 @@ using System.Text.Json;
 
 namespace GlpiPilot.Core;
 
+/// <summary>The time given to one final pass: a bound to start the engine, then the time to write, counted from the moment the model works.
+/// A cold start never uses up the time to write.</summary>
+internal sealed class RelaisWritingTime : IDisposable
+{
+    private readonly CancellationTokenSource _source;
+    private readonly TimeSpan _budget;
+    internal RelaisWritingTime(TimeSpan budget, CancellationToken ct)
+    {
+        _budget = budget;
+        _source = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _source.CancelAfter(budget + RelaisDraftRequest.FinalPassStart);
+    }
+    internal CancellationToken Token => _source.Token;
+    internal bool Over => _source.IsCancellationRequested;
+    internal void At(string stage) { if (stage == RelaisHarness.Thinking) _source.CancelAfter(_budget); }
+    public void Dispose() => _source.Dispose();
+}
+
 // The exact message and evidence contract sent to the final, tool-free ACP session.
 // Cards retain their display positions even if the reranker changes their order.
 internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Positions)

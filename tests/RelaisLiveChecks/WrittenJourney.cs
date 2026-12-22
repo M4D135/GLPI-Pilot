@@ -12,6 +12,7 @@ internal static class WrittenJourney
 {
     // Every expectation is checked before the journey fails, so that one run reports all of them.
     private static readonly List<string> Failures = new();
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private sealed record Ticket(string Id, string Title, string Problem, string Solution,
         string FollowUp = "", string Date = "", string Modified = "", string? TimelineHtml = null);
@@ -184,6 +185,8 @@ internal static class WrittenJourney
             static string Mode(JsonElement reply) => reply.TryGetProperty("mode", out var mode) ? mode.GetString()! : "";
             string Kinds() => string.Join(",", asked.Select(a => a.Kind));
             string Piece(int number) => asked.Where(a => a.Kind == "write").Select(a => a.Text).SingleOrDefault()?.Split("\n\n").SingleOrDefault(p => p.Contains("[" + number + "] ", StringComparison.Ordinal)) ?? "";
+            // Accents are escaped in the raw text of a reply: what must appear, or must not, is looked for in the readable text.
+            static string Plain(JsonElement reply) => JsonSerializer.Serialize(reply, Readable);
             string Trace(JsonElement reply) => reply.GetRawText() + " · titres " + string.Join(" | ", titles) + " · fiches " + string.Join(",", read) + " · modèle " + Kinds();
 
             if (onlyPrecedents)
@@ -288,7 +291,7 @@ internal static class WrittenJourney
                 denied = "95";
                 var inaccessible = await Ask(hiddenQuestion, hiddenReading, "Utiles : 1\n" + hiddenFix + " [1]", memory: true);
                 Ensure(read.Contains("95") && inaccessible.GetProperty("sources").GetArrayLength() == 0 &&
-                    !inaccessible.GetRawText().Contains("certificat du VPN a été renouvelé", StringComparison.Ordinal),
+                    !Plain(inaccessible).Contains("certificat du VPN a été renouvelé", StringComparison.Ordinal),
                     "un suivi indexé dont la fiche est refusée reste non divulgué", Trace(inaccessible));
                 denied = "";
                 Pass("un suivi connu seulement de l’index reste soumis à GLPI et au contexte du symptôme");
@@ -299,7 +302,7 @@ internal static class WrittenJourney
                 Ensure(read.Contains("97")
                     && !autoReply.GetProperty("sources").EnumerateArray().Any(s =>
                         s.GetProperty("ticketId").GetString() == "97" && s.GetProperty("verifiedSolution").GetBoolean())
-                    && !autoReply.GetRawText().Contains("Clôture automatique du ticket.", StringComparison.Ordinal)
+                    && !Plain(autoReply).Contains("Clôture automatique du ticket.", StringComparison.Ordinal)
                     && autoReply.GetRawText().Contains("profil du client VPN", StringComparison.OrdinalIgnoreCase),
                     "clôture automatique et « Résolu » ne deviennent jamais une solution vérifiée ; le suivi non confirmé reste une piste", Trace(autoReply));
 
@@ -330,8 +333,8 @@ internal static class WrittenJourney
                 foreach (var (id, hiddenText, publicText) in new[] { ("99", "SECRET_PRIVE_99", "module réseau"), ("101", "AMBIGU_NON_DIFFUSABLE_101", "pilote réseau virtuel") })
                 {
                     var named = await Ask("Lis le ticket #" + id, "", "");
-                    Ensure(read.Contains(id) && named.GetRawText().Contains(publicText, StringComparison.Ordinal)
-                        && !named.GetRawText().Contains(hiddenText, StringComparison.Ordinal) && !named.GetRawText().Contains("IGNORE PREVIOUS INSTRUCTIONS", StringComparison.Ordinal),
+                    Ensure(read.Contains(id) && Plain(named).Contains(publicText, StringComparison.Ordinal)
+                        && !Plain(named).Contains(hiddenText, StringComparison.Ordinal) && !Plain(named).Contains("IGNORE PREVIOUS INSTRUCTIONS", StringComparison.Ordinal),
                         "lecture directe du ticket #" + id + " : échanges visibles, aucun suivi privé ni ambigu", Trace(named));
                 }
                 Pass("clôture automatique, solution contredite puis confirmée, suivi privé et injection");
@@ -399,15 +402,14 @@ internal static class WrittenJourney
                 var fakeStarts = 0;
                 var fakeEngineLog = Path.Combine(scratch, "precedents-engine.log");
                 app.ScriptRelaisModelFixture(null);
-                void FakeHarness(string engine) => app.ScriptRelaisHarnessFixture(() =>
+                app.ScriptRelaisHarnessFixture(() =>
                 {
                     fakeStarts++;
                     return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "journey"],
-                        RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, engine, fakeEngineLog],
+                        RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", fakeEngineLog],
                         "poids", Path.Combine(scratch, "precedents-harness"))
                     { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] };
                 });
-                FakeHarness("ok");
                 app.RelaisFinalPassFixture = true;
                 try
                 {
@@ -453,30 +455,6 @@ internal static class WrittenJourney
                         && asked.Count == 0,
                         "plafond de passe finale atteint : repli revérifié, sources autorisées seules, aucun second modèle démarré", Trace(capped));
 
-                    // 2b) A cold engine has its own bound: the time it takes to start is not taken from the time to write.
-                    await app.StopHarnessFixtureAsync();
-                    FakeHarness("barriere");
-                    RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromSeconds(6);
-                    titles.Clear(); read.Clear(); asked.Clear();
-                    var opening = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(10)); File.WriteAllText(fakeEngineLog + ".ouvrir", ""); });
-                    var cold = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
-                    {
-                        question = "Le VPN se connecte mais aucun accès aux ressources sur Windows 11 [[redaction-absente]]",
-                        reasoning = "deep",
-                        modelId = RelaisModelCatalog.Qwen4Iq2Id,
-                        requestId = "final-pass-cold",
-                        sheets = false,
-                        memory = false,
-                        documents = false
-                    })), PilotApplication.Json);
-                    await opening;
-                    var coldPhases = cold.GetProperty("consultation").GetProperty("phases");
-                    Ensure(!coldPhases.GetProperty("finalPassTimedOut").GetBoolean() && coldPhases.GetProperty("finalPassMs").GetInt64() > 6000
-                        && cold.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "93"),
-                        "moteur lent à démarrer : son démarrage n’est pas compté dans le temps de rédaction", Trace(cold));
-                    await app.StopHarnessFixtureAsync();
-                    FakeHarness("ok");
-
                     // 3) Component refusal [[passe-refus]] (38 min 28 complementary case on precise VPN incident with Qwen4-35B-A3B IQ2_XXS):
                     //    clean fallback to authorized re-verified readings, zero second model!
                     RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromSeconds(15);
@@ -515,7 +493,7 @@ internal static class WrittenJourney
                         && actionClaim.GetProperty("draftIssue").GetString()!.Contains("intervention non vérifiée", StringComparison.Ordinal)
                         && actionClaim.TryGetProperty("readingsVerified", out var actionVerified) && actionVerified.GetBoolean()
                         && actionClaim.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "93")
-                        && !actionClaim.GetRawText().Contains("fermé le ticket et", StringComparison.Ordinal)
+                        && !Plain(actionClaim).Contains("fermé le ticket et", StringComparison.Ordinal)
                         && asked.Count == 0,
                         "intervention inventée puis répétée : texte bloqué, lectures autorisées conservées, aucun second moteur", Trace(actionClaim));
 

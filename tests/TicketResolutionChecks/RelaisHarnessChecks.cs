@@ -39,10 +39,10 @@ internal static class RelaisHarnessChecks
                 [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, Engine, Log], Weights, Folder) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }, limits ?? Fast)
             { Trace = Traces.Enqueue };
         }
-        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null, string reasoning = "balanced", Action<string>? onWritten = null)
+        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null, string reasoning = "balanced", Action<string>? onWritten = null, Action<string>? onStage = null)
         {
             Stages.Clear(); Written.Clear(); Tools = tools ?? new(named: new("", ["42"]));
-            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add,
+            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, label => { Stages.Add(label); onStage?.Invoke(label); },
                 text => { lock (Written) Written.Add(text); onWritten?.Invoke(text); }, ct, reasoning);
         }
         internal int[] Engines => JournalLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -606,6 +606,23 @@ internal static class RelaisHarnessChecks
             await nextWarm;
             Require(next.Answered && warming.Engines.Length == 1 && warming.Traces.Count(t => t.Phase == "warm.interrupted") == 2,
                 "la question interrompt aussi une prélecture en cours, sans doubler le modèle");
+        }
+
+        // The final pass on a cold engine: nothing is taken from the time to write while the engine starts, and a silent model is still stopped.
+        using (var cold = new Bench(Path.Combine(root, "redaction-moteur-froid")) { Engine = "barriere" })
+        {
+            var writes = 0;
+            using var time = new RelaisWritingTime(TimeSpan.FromSeconds(2), default);
+            var draft = cold.AskAsync("texte", time.Token, onStage: label => { time.At(label); if (label == RelaisHarness.Thinking) Interlocked.Increment(ref writes); });
+            await UntilAsync(() => cold.Engines.Length == 1, "la passe finale démarre le moteur froid");
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Require(!draft.IsCompleted && !time.Over && Volatile.Read(ref writes) == 0, "le démarrage du moteur n’est pas compté comme du temps de rédaction");
+            File.WriteAllText(cold.Log + ".ouvrir", "");
+            var written = await draft.WaitAsync(Fast.Engine + Fast.Component);
+            Require(written.Answered && Volatile.Read(ref writes) == 1 && cold.Engines.Length == 1, "la rédaction garde tout son temps après un démarrage lent : " + written);
+            using var silent = new RelaisWritingTime(TimeSpan.FromSeconds(1), default);
+            await Rejects<OperationCanceledException>(() => cold.AskAsync("muet", silent.Token, onStage: silent.At), "un modèle muet est arrêté à la fin du temps de rédaction");
+            Require(silent.Over, "le temps de rédaction est écoulé");
         }
 
         using var idle = new Bench(Path.Combine(root, "repos"), Fast with { Idle = TimeSpan.FromMilliseconds(600) });
