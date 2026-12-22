@@ -86,9 +86,6 @@ public sealed partial class PilotApplication
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         if (before is null && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2)
             return new("describe", RelaisPrompts.Vague, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, RelaisPrompts.Vague, []) };
-        // A technician who asks as a requester is answered in the words that the service wrote for its requesters, and not from what the technicians kept.
-        var asRequester = access.PublishedOnly && !ConversationOnly;
-        var recall = asRequester ? null : talk.Recall;
         var requestId = Text(args, "requestId", 80);
         void Step(InquiryStep step)
         {
@@ -96,15 +93,17 @@ public sealed partial class PilotApplication
             if (requestId.Length > 0) Publish("assistant.step", new { requestId, step.Stage, step.Label, step.Count, step.Total, step.Ticket });
         }
         // What was proposed and did not help, with what the memory knows to have failed. An instruction of the service holds all the same.
-        IReadOnlyCollection<string> tried = [.. recall?.Failed ?? (IEnumerable<string>)[], .. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
-        var notes = (recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
+        IReadOnlyCollection<string> tried = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[], .. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
+        var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
             .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, message, access)
         {
             Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
             Adds = problem is null ? null : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
-            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = recall?.Worked ?? []
+            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? []
         };
+        // A technician who asks as a requester is answered in the words that the service wrote for its requesters.
+        var asRequester = access.PublishedOnly && !ConversationOnly;
         var tools = new AssistantTools
         {
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
