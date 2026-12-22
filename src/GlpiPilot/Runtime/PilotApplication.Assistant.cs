@@ -21,7 +21,11 @@ public sealed partial class PilotApplication
     /// <summary>What a person may write in one message: a whole mail pasted from a requester fits.</summary>
     private const int LongestMessage = 4000;
 
-    private void RegisterAssistant() => Register("assistant.ask", AskAssistantAsync);
+    private void RegisterAssistant()
+    {
+        Register("assistant.ask", AskAssistantAsync);
+        RegisterTrialOperations();
+    }
 
     /// <summary>The one question of the page. What solved cases do not answer is given back at once: the page has a way of its own for a ticket
     /// named, a list, a count or a change in GLPI. Nothing was searched then, and no engine was started.</summary>
@@ -86,8 +90,11 @@ public sealed partial class PilotApplication
             return new("describe", RelaisPrompts.Vague, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, RelaisPrompts.Vague, []) };
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
         var requestId = Text(args, "requestId", 80);
+        // The trial reads what the page shows, and when. It changes nothing.
+        var watch = RelaisTurnWatch.Current;
         void Step(InquiryStep step)
         {
+            if (step.Stage == InquiryStep.Write) watch?.SearchOver();
             progress?.Invoke(step.Label);
             if (requestId.Length > 0) Publish("assistant.step", new { requestId, step.Stage, step.Label, step.Count, step.Total, step.Ticket });
         }
@@ -108,11 +115,11 @@ public sealed partial class PilotApplication
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
             Rank = talk.Rank is null ? null : (asked, passages, token) => talk.Rank(asked, passages, token),
             Write = talk.Write, Early = talk.Early, Written = talk.Written, Progress = Step, Sheets = talk.Sheets, Meaning = talk.Meaning,
-            Drawn = requestId.Length == 0 ? null : view => Publish("assistant.view", new { requestId, view }), Note = RelaisJournal.Note,
+            Drawn = requestId.Length == 0 ? null : view => { if (view.Gestures.Count > 0) watch?.Showed(view.Gestures.Any(gesture => gesture.Written)); Publish("assistant.view", new { requestId, view }); }, Note = RelaisJournal.Note,
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || ConversationOnly || !ReferenceEquals(store, TicketLibrary) || !RelaisOnline || installation != ObjectIdentity.Installation(Settings.PortalUrl) ? null
-                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, token),
+                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, Flag(args, "learn", true), token),
             Published = ConversationOnly ? SearchPublishedHelpAsync : null
         };
         var reply = await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false);
@@ -135,8 +142,9 @@ public sealed partial class PilotApplication
     }
 
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on the titles, then the
-    /// closest ones, one after the other. What is read is kept for the next questions. The rights are those of the session, checked again at the end.</summary>
-    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, CancellationToken ct)
+    /// closest ones, one after the other. What is read is kept for the next questions, unless this one must leave no trace.
+    /// The rights are those of the session, checked again at the end.</summary>
+    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
@@ -174,7 +182,7 @@ public sealed partial class PilotApplication
                 var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, scope, ct, Remembered, LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
                 read.Add(ticket);
-                if (!detail.Reused && detail.StableScope.Length > 0 && detail.StableScope == stable)
+                if (keep && !detail.Reused && detail.StableScope.Length > 0 && detail.StableScope == stable)
                     try { await TicketLibrary.ObserveRelaisDetailAsync(question.Installation, stable, detail.Hit ?? hit, document, ct).ConfigureAwait(false); }
                     catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); }
             }

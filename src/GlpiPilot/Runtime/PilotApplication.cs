@@ -178,6 +178,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
                     try { request.Cancel(); }
                     catch (AggregateException) { AppPaths.AppendLog("Un rappel d’annulation de l’assistant a échoué. Le déchargement continue."); }
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+            if (UsesAssistantEngine(operation) || HistoryNeedsExclusiveAccess(operation)) YieldTrial();
             if (UsesAssistantEngine(operation)) _assistantQuestions.Add(linked);
             if (operation == "library.tickets.total") _ticketCounts.Add(linked);
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -460,6 +461,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
         await steps.WaitAsync(() => Task.WhenAll(pending)).ConfigureAwait(false);
+        await steps.WaitAsync(StopTrialAsync).ConfigureAwait(false);
         if (_relaisJournal is { } journal) await steps.WaitAsync(journal.DrainAsync).ConfigureAwait(false);
         RelaisVectorIndex? index;
         lock (_relaisBackground) index = _relaisIndex;

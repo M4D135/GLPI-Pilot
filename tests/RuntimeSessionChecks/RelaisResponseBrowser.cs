@@ -12,6 +12,8 @@ internal sealed class RelaisResponseBrowser
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
+    /// <summary>GLPI also proves which account reads: what is read can then be kept for the next questions.</summary>
+    internal bool Recognized { get; init; }
     internal List<(string Field, string Value)> TextSearches { get; } = [];
     internal Func<string, Exception?>? ReadFailure { get; set; }
     internal string Scope { get; set; } = "scope-initial";
@@ -128,7 +130,8 @@ internal sealed class RelaisResponseBrowser
         if (script.Contains("account.flat(2)", StringComparison.Ordinal)) value = "support-identity";
         else if (script.Contains("JSON.stringify([controls,context])", StringComparison.Ordinal))
         {
-            Events.Add("scope:" + Scope); value = Scope;
+            Events.Add("scope:" + Scope);
+            value = Recognized && argument.TryGetProperty("observed", out var observed) && observed.ValueKind == JsonValueKind.True ? JsonSerializer.Serialize(new[] { Scope, "compte-essai" }) : Scope;
         }
         else if (script.Contains("table td .kb", StringComparison.Ordinal))
             value = Faq.Where(article => FaqMatches(_faqSearch, article)).Select(article => new[] { article.Url, article.Title, "FAQ publiée" }).ToArray();
