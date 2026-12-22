@@ -30,10 +30,10 @@ class ResidentService(unittest.TestCase):
         self.assertTrue(first["ok"], first)
         self.assertEqual((first["id"], first["result"]["receipt"]["stored"]), (1, 2))
         self.assertTrue(service.capture("c2", "Un autre compte garde sa propre mémoire.", scope=OTHER)["ok"])
-        self.assertEqual([row["id"] for row in service.ask("glpi-conversations", {})["result"]["sessions"]], ["c1"])
-        self.assertEqual([row["id"] for row in service.ask("glpi-conversations", {}, scope=OTHER)["result"]["sessions"]], ["c2"])
-        found = service.ask("glpi-recall", {"query": "file du copieur"})
-        self.assertEqual(found["result"]["sources"][0]["conversation"], "c1")
+        self.assertEqual([row["id"] for row in service.result("glpi-conversations", {})["sessions"]], ["c1"])
+        self.assertEqual([row["id"] for row in service.result("glpi-conversations", {}, scope=OTHER)["sessions"]], ["c2"])
+        found = service.result("glpi-recall", {"query": "file du copieur"})
+        self.assertEqual(found["sources"][0]["conversation"], "c1")
         service.ask("glpi-recall", {"query": "file du copieur"})
         self.assertEqual(service.callbacks.count(1), 2, "Callback numbers start again with each request")
         self.assertEqual(service.close(), 0)
@@ -44,7 +44,7 @@ class ResidentService(unittest.TestCase):
             with self.subTest(fields=fields):
                 self.assertFalse(service.ask("glpi-status", {}, **fields)["ok"])
         self.assertEqual(service.ask("hook-run", {})["error"], "external_capability_not_configured")
-        self.assertEqual(service.ask("glpi-status", {})["result"]["state"], "ready")
+        self.assertEqual(service.result("glpi-status", {})["state"], "ready")
 
     def test_a_reply_out_of_step_ends_the_process_without_a_result(self):
         service = self.service()
@@ -79,7 +79,7 @@ class ResidentService(unittest.TestCase):
             thread.join()
         self.assertEqual(failures, [])
         for name in ("p0", "p1"):
-            page = services[0].ask("glpi-conversation-read", {"conversation": name})["result"]
+            page = services[0].result("glpi-conversation-read", {"conversation": name})
             self.assertEqual([row["sequence"] for row in page["messages"]], list(range(1, 25)))
 
     def test_a_process_killed_while_writing_leaves_whole_turns_only(self):
@@ -110,13 +110,13 @@ class ResidentService(unittest.TestCase):
         home.mkdir(parents=True)
         service = self.service(home=home)
         self.assertTrue(service.capture("c1", "Le télécopieur de l’accueil n’imprime plus.")["ok"])
-        self.assertEqual(service.ask("glpi-conversation-search", {"query": "télécopieur"})["result"]["matches"][0]["conversation"], "c1")
+        self.assertEqual(service.result("glpi-conversation-search", {"query": "télécopieur"})["matches"][0]["conversation"], "c1")
 
     def test_a_first_start_knows_nothing(self):
         service = self.service()
-        self.assertEqual(service.ask("glpi-status", {})["result"]["journal"]["event_count"], 0)
-        self.assertEqual(service.ask("glpi-conversations", {})["result"]["sessions"], [])
-        self.assertEqual(service.ask("glpi-recall", {"query": "copieur imprimante réseau"})["result"]["sources"], [])
+        self.assertEqual(service.result("glpi-status", {})["journal"]["event_count"], 0)
+        self.assertEqual(service.result("glpi-conversations", {})["sessions"], [])
+        self.assertEqual(service.result("glpi-recall", {"query": "copieur imprimante réseau"})["sources"], [])
 
 
 if __name__ == "__main__":

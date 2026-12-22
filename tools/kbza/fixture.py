@@ -80,6 +80,12 @@ class Service:
         self.send(action, arguments, **fields)
         return self.receive()
 
+    def result(self, action, arguments, **fields):
+        reply = self.ask(action, arguments, **fields)
+        if not reply["ok"]:
+            raise AssertionError(action + ": " + reply["error"])
+        return reply["result"]
+
     def capture(self, conversation, question, turn="t1", **fields):
         return self.ask("glpi-capture", {"conversation": conversation, "turn": turn, "question": question,
             "answer": "Réponse d’essai.", "model": "sans-modele", "sources": [], "learn": False}, **fields)

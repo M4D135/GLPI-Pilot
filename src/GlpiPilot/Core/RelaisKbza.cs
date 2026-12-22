@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -22,100 +21,113 @@ internal sealed record RelaisKbzaScope(string Id, string Installation, bool Publ
     }
 }
 
-/// <summary>The actual KBZA program is a pinned private component, called on demand over bounded pipes. No knowledge repository,
-/// home directory, user configuration or chat model is silently imported.</summary>
-internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? testPython = null)
+/// <summary>The actual KBZA program is a pinned private component. One resident process serves one data folder over bounded pipes, one
+/// request at a time, and ends with the application. No knowledge repository, home directory, user configuration or chat model is
+/// silently imported.</summary>
+internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? testPython = null) : IDisposable
 {
     internal const string Schema = "glpi-kbza/1";
     internal const string VectorProfile = "glpi-bge-m3-q4_k_m-int8-normalized/1";
     internal const string RankingProfile = "glpi-bge-reranker-v2-m3/1";
     internal const string UpstreamCommit = "1b553e8c8ede001b24e7371fd9442e1df656a889";
     internal const int MaximumWireBytes = 2 * 1024 * 1024;
+    private const int MaximumCallbacks = 64;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    // A dead process is replaced and these are asked again: they change nothing, or the turn identifier makes a second capture a no-op.
+    private static readonly HashSet<string> Repeatable = new(StringComparer.Ordinal)
+    {
+        "glpi-status", "glpi-capture", "glpi-recall", "glpi-conversations", "glpi-conversation-read", "glpi-conversation-search",
+        "glpi-conversation-window", "glpi-conversation-current", "memory-views"
+    };
     internal string Root { get; } = Path.GetFullPath(componentRoot);
     internal string DataRoot { get; } = Path.GetFullPath(dataRoot);
-    private readonly SemaphoreSlim _preparation = new(1, 1);
-    private readonly RelaisKbzaPreparation _preparationProgress = new();
-    private RelaisKbzaRuntime? _prepared;
-    internal RelaisKbzaPreparationSnapshot Preparation => _preparationProgress.Snapshot;
-    internal bool RuntimeReady => testPython is not null || !OperatingSystem.IsWindows()
-        || _prepared is { } runtime && File.Exists(runtime.Python) && File.Exists(runtime.Cygpath);
+    private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly object _state = new();
+    private Service? _service;
+    private CancellationTokenSource? _background;
+    private bool _prepared, _disposed;
     internal bool Installed => File.Exists(Path.Combine(Root, "glpi_bridge.py")) && File.Exists(Path.Combine(Root, "upstream", "upstream.json"))
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
+    /// <summary>The process that would answer now, for checks and the memory page.</summary>
+    internal int? ProcessId { get { lock (_state) return _service is { Child.Alive: true } running ? running.Child.Id : null; } }
 
     internal async Task<JsonObject> CallAsync(RelaisKbzaScope scope, string action, object arguments, bool embeddings,
         Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null, bool rerank = false,
-        bool waitForModel = false)
+        bool waitForModel = false, bool background = false)
     {
         if (!Installed) throw new InvalidOperationException("Le composant KBZA complet n’est pas installé sur ce poste.");
-        // The one-time private runtime copy has its own bounded preparation
-        // deadline. It must not consume the twenty-second journal operation.
-        var runtime = await RuntimeAsync(ct).ConfigureAwait(false);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // In the foreground this pipe also waits for GLPI rights checks, BGE
-        // and reranking. Cancellation closes it. EOF, bad frames and failed
-        // processes remain errors. Only non-interactive operations have a timer.
-        if (!waitForModel || !ct.CanBeCanceled) limit.CancelAfter(deadline ?? TimeSpan.FromSeconds(20));
-        var token = limit.Token;
-        var script = Path.Combine(Root, "glpi_bridge.py");
-        var upstream = Path.Combine(Root, "upstream");
-        var home = DataRoot;
-        if (runtime.Cygpath is { } cygpath)
-        {
-            var paths = await PosixPathsAsync(cygpath, [script, upstream, home], token).ConfigureAwait(false);
-            (script, upstream, home) = (paths[0], paths[1], paths[2]);
-            if (home != "/kbza-home" && !home.StartsWith("/kbza-home/", StringComparison.Ordinal))
-                throw new InvalidDataException("Le dossier privé KBZA n’est pas monté sous /kbza-home. Réparez le runtime du compte avant de conserver des échanges.");
-        }
-        var start = StartInfo(runtime.Python, runtime.RuntimeRoot);
-        foreach (var argument in new[] { "-I", "-B", script, "--upstream", upstream, "--home", home, "--scope", scope.Id })
-            start.ArgumentList.Add(argument);
-        if (embeddings) start.ArgumentList.Add("--embeddings");
-        if (rerank) start.ArgumentList.Add("--rerank");
-        using var process = Process.Start(start) ?? throw new IOException("KBZA n’a pas démarré.");
-        using var kill = token.Register(() => Stop(process));
-        // Even trusted dependencies may mention source text in an exception. Never log stderr.
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+        // A projection waits for the engine that a question just reserved, and the question waits here: the projection gives way. Its
+        // next callback is refused, KBZA keeps what is already projected, and a later run resumes.
+        if (!background) lock (_state) _background?.Cancel();
+        await _turn.WaitAsync(ct).ConfigureAwait(false);
+        using var yielded = background ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
         try
         {
-            await WriteAsync(process, new { action, arguments }, token).ConfigureAwait(false);
-            var calls = 0;
-            var frames = new FrameReader(process.StandardOutput.BaseStream);
-            while (true)
+            if (yielded is not null) lock (_state) _background = yielded;
+            for (var attempt = 0; ; attempt++)
             {
-                var line = await frames.ReadAsync(token).ConfigureAwait(false);
+                try
+                {
+                    return await AskAsync(await ServiceAsync(ct).ConfigureAwait(false), scope, action, arguments, embeddings, rerank, callback,
+                        ct, yielded?.Token ?? ct, waitForModel && ct.CanBeCanceled ? Timeout.InfiniteTimeSpan : deadline ?? TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+                }
+                catch (IOException error) when (attempt == 0 && error is not (InvalidDataException or FileNotFoundException) && Repeatable.Contains(action)) { }
+            }
+        }
+        finally
+        {
+            if (yielded is not null) lock (_state) _background = null;
+            _turn.Release();
+        }
+    }
+
+    private async Task<JsonObject> AskAsync(Service service, RelaisKbzaScope scope, string action, object arguments, bool embeddings, bool rerank,
+        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, CancellationToken yielded, TimeSpan deadline)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // In the foreground this pipe also waits for GLPI rights checks, BGE and reranking: a person never meets a timer.
+        limit.CancelAfter(deadline);
+        var token = limit.Token;
+        var answered = false;
+        try
+        {
+            var number = ++service.Requests;
+            await WriteAsync(service, new { schema = Schema, id = number, scope = scope.Id, embeddings, rerank, action, arguments }, token).ConfigureAwait(false);
+            for (var calls = 1; ; calls++)
+            {
+                var line = await service.Frames.ReadAsync(token).ConfigureAwait(false);
                 using var message = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
                 var body = message.RootElement;
                 if (body.GetProperty("schema").GetString() != Schema) throw new InvalidDataException("Réponse KBZA incompatible.");
                 if (body.GetProperty("kind").GetString() == "result")
                 {
+                    if (body.GetProperty("id").GetInt32() != number) throw new InvalidDataException("La réponse KBZA ne correspond pas à la demande.");
                     if (!body.GetProperty("ok").GetBoolean())
                     {
-                        var code = body.TryGetProperty("error", out var error) ? error.GetString() ?? "indisponible" : "indisponible";
-                        throw new InvalidOperationException(KnownError(code));
+                        answered = true;
+                        throw new InvalidOperationException(KnownError(body.GetProperty("error").GetString() ?? "indisponible"));
                     }
-                    var result = JsonNode.Parse(body.GetProperty("result").GetRawText()) as JsonObject
-                        ?? throw new InvalidDataException("Réponse KBZA illisible.");
-                    process.StandardInput.Close();
-                    await process.WaitForExitAsync(token).ConfigureAwait(false);
-                    await errors.ConfigureAwait(false);
-                    if (process.ExitCode != 0) throw new IOException("KBZA s’est arrêté avant de confirmer l’opération.");
+                    var result = JsonNode.Parse(body.GetProperty("result").GetRawText()) as JsonObject ?? throw new InvalidDataException("Réponse KBZA illisible.");
+                    answered = true;
                     return result;
                 }
-                if (body.GetProperty("kind").GetString() != "request" || ++calls > 64)
-                    throw new InvalidDataException("Le dialogue KBZA dépasse sa limite.");
-                var id = body.GetProperty("id").GetInt32();
-                if (id != calls) throw new InvalidDataException("La séquence des appels KBZA est incohérente.");
+                if (body.GetProperty("kind").GetString() != "request" || calls > MaximumCallbacks) throw new InvalidDataException("Le dialogue KBZA dépasse sa limite.");
+                if (body.GetProperty("id").GetInt32() != calls) throw new InvalidDataException("La séquence des appels KBZA est incohérente.");
                 var name = body.GetProperty("action").GetString() ?? "";
                 if (name is not ("embed" or "visible" or "source" or "rerank")) throw new InvalidDataException("Appel KBZA inconnu.");
                 object? reply;
-                try { reply = await InvokeCallbackAsync(name, body.GetProperty("arguments"), rerank, callback, token).ConfigureAwait(false); }
-                catch (Exception error) when (error is not OperationCanceledException)
+                try
                 {
-                    await WriteAsync(process, new { schema = Schema, id, ok = false }, token).ConfigureAwait(false);
+                    using var step = CancellationTokenSource.CreateLinkedTokenSource(token, yielded);
+                    step.Token.ThrowIfCancellationRequested();
+                    reply = await InvokeCallbackAsync(name, body.GetProperty("arguments"), rerank, callback, step.Token).ConfigureAwait(false);
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                    await WriteAsync(service, new { schema = Schema, id = calls, ok = false }, token).ConfigureAwait(false);
                     continue;
                 }
-                await WriteAsync(process, new { schema = Schema, id, ok = true, result = reply }, token).ConfigureAwait(false);
+                await WriteAsync(service, new { schema = Schema, id = calls, ok = true, result = reply }, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -126,7 +138,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             throw new InvalidDataException("Le dialogue du composant KBZA n’est pas conforme au protocole attendu.", error);
         }
-        finally { await StopAndJoinAsync(process).ConfigureAwait(false); }
+        // Stopping an operation is stopping its process: SQLite undoes an unfinished write and the next request starts another one.
+        finally { if (!answered) End(service); }
     }
 
     internal static Task<object?> InvokeCallbackAsync(string name, JsonElement arguments, bool rerank,
@@ -137,112 +150,84 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         return callback(name, arguments, ct);
     }
 
-    internal Task<RelaisKbzaRuntime> PrepareRuntimeAsync(CancellationToken ct) => RuntimeAsync(ct);
-
-    private async Task<RelaisKbzaRuntime> RuntimeAsync(CancellationToken ct)
+    private async Task<Service> ServiceAsync(CancellationToken ct)
     {
-        if (testPython is not null) return new(testPython, null);
-        if (OperatingSystem.IsWindows())
+        lock (_state)
         {
-            await _preparation.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                if (_prepared is not null && File.Exists(_prepared.Python) && File.Exists(_prepared.Cygpath)) return _prepared;
-                _preparationProgress.Start();
-                try
-                {
-                    _prepared = await RelaisKbzaWindows.PrepareAsync(Root, DataRoot, ct, _preparationProgress).ConfigureAwait(false);
-                    _preparationProgress.Ready();
-                    return _prepared;
-                }
-                catch (Exception error)
-                {
-                    _preparationProgress.Failed(error, ct.IsCancellationRequested);
-                    throw;
-                }
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            { throw new TimeoutException("La préparation privée de KBZA a atteint son délai. Les conversations existantes sont conservées."); }
-            catch (Exception error) when (error is JsonException or KeyNotFoundException or FormatException)
-            { throw new InvalidDataException("Le manifeste du runtime privé KBZA est illisible. Vérifiez le pack pour réessayer.", error); }
-            finally { _preparation.Release(); }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_service is { Child.Alive: true } running) return running;
         }
-        var file = Path.Combine(Root, "runtime.json");
-        if (new FileInfo(file).Length > 16 * 1024) throw new InvalidDataException("Configuration KBZA trop volumineuse.");
-        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
-        var value = document.RootElement;
-        if (value.GetProperty("schema").GetString() != "glpi-kbza-runtime/1") throw new InvalidDataException("Runtime KBZA incompatible.");
-        var python = OwnedFile(value.GetProperty("python").GetString() ?? "");
-        var style = value.GetProperty("pathStyle").GetString();
-        if (style is not ("posix" or "cygwin")) throw new InvalidDataException("Le runtime KBZA doit conserver les protections de fichiers privées.");
-        if (OperatingSystem.IsWindows() && style != "cygwin") throw new PlatformNotSupportedException("Ce noyau KBZA demande le runtime Windows POSIX qualifié.");
-        return new(python, style == "cygwin" ? OwnedFile(value.GetProperty("cygpath").GetString() ?? "") : null);
-    }
-
-    private string OwnedFile(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name)) throw new InvalidDataException("Chemin du composant KBZA invalide.");
-        var path = Path.GetFullPath(Path.Combine(Root, name));
-        if (!path.StartsWith(Root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Un fichier du composant KBZA manque ou pointe hors du composant.");
-        return path;
-    }
-
-    private ProcessStartInfo StartInfo(string executable, string runtimeRoot = "")
-    {
-        var start = new ProcessStartInfo(executable)
+        var python = testPython;
+        if (python is null)
         {
-            WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false, true), StandardErrorEncoding = Encoding.UTF8
-        };
-        foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase)
-                     || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase) || key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
-        start.Environment["KBZA_OFFLINE"] = "1";
-        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1"; start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
-        start.Environment["GIT_TERMINAL_PROMPT"] = "0"; start.Environment["GIT_NO_LAZY_FETCH"] = "1";
-        start.Environment["GIT_CONFIG_COUNT"] = "2";
-        start.Environment["GIT_CONFIG_KEY_0"] = "core.hooksPath"; start.Environment["GIT_CONFIG_VALUE_0"] = "/dev/null";
-        start.Environment["GIT_CONFIG_KEY_1"] = "core.fsmonitor"; start.Environment["GIT_CONFIG_VALUE_1"] = "false";
-        var binary = runtimeRoot.Length > 0 ? Path.Combine(runtimeRoot, "bin") : Path.Combine(Root, "cygwin", "bin");
-        if (Directory.Exists(binary)) start.Environment["PATH"] = binary + Path.PathSeparator + Environment.GetFolderPath(Environment.SpecialFolder.System);
-        return start;
-    }
-
-    private async Task<string[]> PosixPathsAsync(string cygpath, string[] paths, CancellationToken ct)
-    {
-        var start = StartInfo(cygpath, Path.GetDirectoryName(Path.GetDirectoryName(cygpath)) ?? "");
-        start.ArgumentList.Add("-a");
-        start.ArgumentList.Add("-u");
-        foreach (var path in paths) start.ArgumentList.Add(path);
-        using var process = Process.Start(start) ?? throw new IOException("La conversion des chemins KBZA a échoué.");
-        using var kill = ct.Register(() => Stop(process));
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("La mémoire KBZA demande Windows.");
+            try { python = await RelaisKbzaWindows.PrepareAsync(Root, DataRoot, verified: _prepared, ct).ConfigureAwait(false); }
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or FormatException)
+            { throw new InvalidDataException("Le manifeste du moteur KBZA est illisible. Réparez le pack pour réessayer.", error); }
+            _prepared = true;
+        }
+        // Nothing of the account enters the process: its home and its temporary folder are the private folder itself.
+        var environment = new Dictionary<string, string> { ["KBZA_OFFLINE"] = "1", ["HOME"] = DataRoot, ["USERPROFILE"] = DataRoot, ["TEMP"] = DataRoot, ["TMP"] = DataRoot };
+        if (Environment.GetEnvironmentVariable("SystemRoot") is { Length: > 0 } system) environment["SystemRoot"] = system;
+        RelaisHarnessChild child;
         try
         {
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
-            var converted = new List<string>();
-            var frames = new FrameReader(process.StandardOutput.BaseStream);
-            for (int i = 0; i < paths.Length; i++) converted.Add(await frames.ReadAsync(ct).ConfigureAwait(false));
-            await process.WaitForExitAsync(ct).ConfigureAwait(false);
-            await errors.ConfigureAwait(false);
-            if (process.ExitCode != 0 || converted.Any(path => !path.StartsWith('/') || path.Contains('\0')))
-                throw new IOException("Les chemins privés KBZA ne sont pas reconnus par le runtime.");
-            return [.. converted];
+            child = RelaisHarnessChild.Start(python, ["-I", "-B", Path.Combine(Root, "glpi_bridge.py"), "--upstream", Path.Combine(Root, "upstream"), "--home", DataRoot],
+                Root, environment);
         }
-        finally { await StopAndJoinAsync(process).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
+        { throw new InvalidOperationException("Le moteur de mémoire KBZA n’a pas démarré.", error); }
+        lock (_state)
+        {
+            if (_disposed) { child.Dispose(); ObjectDisposedException.ThrowIf(true, this); }
+            return _service = new(child);
+        }
     }
 
-    private static async Task WriteAsync(Process process, object value, CancellationToken ct)
+    private void End(Service service)
     {
-        var text = JsonSerializer.Serialize(value, Json);
-        if (Encoding.UTF8.GetByteCount(text) > MaximumWireBytes - Encoding.UTF8.GetByteCount(process.StandardInput.NewLine)) throw new InvalidDataException("La demande KBZA dépasse sa limite.");
-        await process.StandardInput.WriteLineAsync(text.AsMemory(), ct).ConfigureAwait(false);
-        await process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+        lock (_state) if (_service == service) _service = null;
+        service.Child.Dispose();
+    }
+
+    /// <summary>Frees the process once the request in progress is over. The next request starts another one.</summary>
+    internal async Task StopAsync()
+    {
+        await _turn.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Service? service;
+            lock (_state) { service = _service; _service = null; }
+            service?.Child.Stop(TimeSpan.FromSeconds(2));
+        }
+        finally { _turn.Release(); }
+    }
+
+    public void Dispose()
+    {
+        Service? service;
+        lock (_state) { _disposed = true; service = _service; _service = null; }
+        service?.Child.Dispose();
+    }
+
+    private sealed class Service(RelaisHarnessChild child)
+    {
+        internal RelaisHarnessChild Child { get; } = child;
+        internal FrameReader Frames { get; } = new(child.Output);
+        internal int Requests { get; set; }
+    }
+
+    private static async Task WriteAsync(Service service, object value, CancellationToken ct)
+    {
+        var frame = JsonSerializer.SerializeToUtf8Bytes(value, Json);
+        if (frame.Length >= MaximumWireBytes) throw new InvalidDataException("La demande KBZA dépasse sa limite.");
+        await service.Child.Input.WriteAsync(frame, ct).ConfigureAwait(false);
+        await service.Child.Input.WriteAsync("\n"u8.ToArray(), ct).ConfigureAwait(false);
+        await service.Child.Input.FlushAsync(ct).ConfigureAwait(false);
     }
 
     // Bound the protocol in UTF-8 bytes including LF, as the Python bridge does.
-    // Keep unread bytes for the next path or callback instead of awaiting every character.
+    // Keep unread bytes for the next frame instead of awaiting every character.
     internal sealed class FrameReader(Stream stream)
     {
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -273,24 +258,10 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         }
     }
 
-    private static void Stop(Process process)
-    {
-        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-    }
-
-    private static async Task StopAndJoinAsync(Process process)
-    {
-        Stop(process);
-        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or TimeoutException) { }
-    }
-
     private static string KnownError(string code) => code switch
     {
-        "private_storage_posix_guard_required" => "Le runtime KBZA installé ne garantit pas encore la protection de la mémoire sur ce système.",
         "journal_ancestor_not_trusted" or "journal_storage_not_private" => "Le dossier de mémoire KBZA ne possède pas les protections privées attendues.",
-        "forget_blocked_by_links" => "Ce passage est lié à une correction ou une fiche KBZA. Examinez ces liens avant de l’oublier.",
+        "forget_blocked_by_links" => "Ce passage est lié à une correction. Examinez ce lien avant de l’oublier.",
         "forget_plan_stale" => "La mémoire a changé : préparez de nouveau l’oubli.",
         "space_clear_plan_stale" => "Le contenu de cet espace a changé. Préparez de nouveau l’aperçu avant de confirmer son effacement.",
         "scope_erasure_incomplete" => "L’effacement de cet espace a été interrompu. Reprenez-le depuis la mémoire KBZA avant de réutiliser cet espace.",
@@ -299,7 +270,6 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         "conversation_source_unavailable" or "conversation_anchor_unavailable" => "Ce passage ou sa source n’est plus vérifié dans cet espace. Aucun ancien contenu n’a été réutilisé.",
         "capture_source_contains_secret" => "Cet échange n’a pas été conservé car un reçu de source contient un secret détecté.",
         "upstream_source_changed" or "upstream_version_mismatch" or "upstream_manifest_changed" => "Le noyau KBZA ne correspond plus au composant vérifié. Réparez le pack.",
-        "bounded_search_platform_unqualified" => "La recherche KBZA avec borne de mémoire stricte n’est pas encore qualifiée sur ce runtime. Le journal et le rappel local restent distincts de cette fonction.",
         "external_capability_not_configured" => "Cette fonction KBZA demande un composant externe qui n’est pas configuré dans ce pack.",
         _ => "KBZA n’a pas confirmé cette opération (" + (System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Za-z0-9_]{1,100}$") ? code : "erreur") + ")."
     };
