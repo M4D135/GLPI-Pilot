@@ -36,7 +36,7 @@ public sealed partial class BrowserService
           if(count===null||start===null||limit===null||limit<1||start<0||start>count||count>10000000)return unavailable('range');
           if(ranges.some(r=>r[0]!==start+1||r[1]!==Math.min(start+limit,count)||r[2]!==count))return unavailable('range');
           if(table.closest('[aria-busy="true"]')||[...owner.querySelectorAll('.loadingindicator,[aria-busy="true"]')].some(visible))return unavailable('loading');
-          const forms=[...document.querySelectorAll('form[name="searchformticket"],form[name="searchformTicket"],form.search-form-container')].filter(f=>{try{const u=new URL(f.getAttribute('action')||location.href,document.baseURI);return (f.method||'get').toLowerCase()==='get'&&u.origin===arg.origin&&u.pathname===arg.path&&!u.search&&!u.hash}catch{return false}});
+          const forms=[...document.querySelectorAll('form[name="searchformticket"],form[name="searchformTicket"],form.search-form-container')].filter(f=>{try{const u=new URL(f.getAttribute('action')||location.href,document.baseURI);return (f.method||'get').toLowerCase()==='get'&&u.origin===arg.origin&&u.pathname===arg.path&&!u.hash}catch{return false}});
           if(forms.length!==1)return unavailable('scope');
           const form=forms[0],controls=[...form.elements].filter(e=>e.name&&!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)||/^(is_deleted|as_map|browse|savedsearches_id|sort(?:\[\d+\])?|order(?:\[\d+\])?)$/.test(e.name))&&!['button','submit','password','file'].includes(e.type)&&(!['checkbox','radio'].includes(e.type)||e.checked));
           if(!controls.some(e=>/^(?:meta)?criteria\[/.test(e.name))||controls.length>500)return unavailable('scope');

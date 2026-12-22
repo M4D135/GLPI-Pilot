@@ -14,6 +14,22 @@ public sealed partial class BrowserService
         string scope, Action changed, CancellationToken ct)
     {
         var criteria = new List<LiveCriterion>();
+        if (q.Anywhere)
+        {
+            // GLPI itself must name the description and the solution. Each word may stand in any of these fields.
+            var fields = await initial.EvaluateAsync<string[]>("""
+                selector => {
+                  const lists = [...document.querySelectorAll(selector)].flatMap(f => [...f.querySelectorAll('select')])
+                    .filter(e => /^criteria(?:\[\d+\]\[criteria\])*\[\d+\]\[field\]$/.test(e.name));
+                  const named = {'21': /^(description|contenu|content)$/i, '24': /^solution$/i};
+                  return lists.length ? Object.keys(named).filter(id => [...lists[0].options].some(o => o.value === id && !o.disabled && named[id].test(o.label.trim()))) : [];
+                }
+                """, LiveFormSelector).WaitAsync(ct);
+            criteria.Add(Status());
+            foreach (var (word, index) in new[] { q.Text, q.Also }.Where(word => word.Length > 0).Select((word, index) => (word, index)))
+                criteria.AddRange(fields.Prepend("1").Select((field, place) => new LiveCriterion(field, "contains", word, place == 0 ? "AND" : "OR", Group: index + 1)));
+            return criteria;
+        }
         if (q.Text.Length != 0 && q.Description)
         {
             // Require GLPI itself to identify its description field, then verify the applied criterion on return.
@@ -31,9 +47,7 @@ public sealed partial class BrowserService
         // GLPI can reset a search to its default active statuses. A title, ID or
         // description does not imply "all". Always send the native status and let
         // LiveResultsAsync reject a missing or substituted choice on every page.
-        var status = new LiveCriterion("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture)
-            ?? (q.StatusGroup switch { "active" => "notold", "closed" => "old", "" => "all",
-                _ => throw new InvalidDataException("Le groupe de statuts GLPI est invalide.") }));
+        var status = Status();
         if (status.Value != "all") criteria.Add(status);
         if (q.Priority != null) criteria.Add(new("3", "equals", q.Priority.Value.ToString(CultureInfo.InvariantCulture)));
         var named = new List<(string, string)> { ("2", q.TicketId), ("5", q.Technician), ("8", q.Group), ("80", q.Entity), ("7", q.Category) };
@@ -99,6 +113,9 @@ public sealed partial class BrowserService
             .AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         return criteria;
 
+        LiveCriterion Status() => new("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture)
+            ?? (q.StatusGroup switch { "active" => "notold", "closed" => "old", "" => "all",
+                _ => throw new InvalidDataException("Le groupe de statuts GLPI est invalide.") }));
         Task<LiveControl> ReadControl(IPage p, string key) => ReadJsonAsync<LiveControl>(p.MainFrame, LiveControlScript,
             new { field = key, url = source.AbsoluteUri }, ct);
         static bool SameLabel(string a, string b) => string.Equals(a.Trim().Normalize(), b.Trim().Normalize(), StringComparison.OrdinalIgnoreCase);
@@ -189,7 +206,7 @@ public sealed partial class BrowserService
     {
         if (!TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri)) throw new InvalidOperationException("La réponse GLPI ne provient pas de la liste des tickets.");
         Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, LiveResultScript, new { url = source.AbsoluteUri, nativeStart, start,
-            take, cap = RelaisNativePageCap, criteria = criteria.Select(c => new { field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label }).ToArray() }, ct);
+            take, cap = RelaisNativePageCap, criteria = criteria.Zip(LiveNames(criteria), (c, at) => new { name = at.Name, group = at.Group, field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label }).ToArray() }, ct);
         var response = await Read();
         if (response.Error is "criteria" or "pager" or "shift" && await LiveFormSettledAsync(page, ct)) response = await Read();
         if (automatic && response.Error == "shift")

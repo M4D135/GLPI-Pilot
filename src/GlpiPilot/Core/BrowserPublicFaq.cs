@@ -6,6 +6,8 @@ public sealed record RelaisPublicFaqHit(string Title, string Text, string Url);
 
 public sealed partial class BrowserService
 {
+    private const int PublishedOpened = 3;
+    private static bool IsSupportHome(string address,string installation) => address.Split('?','#')[0]==installation+SupportHome;
     private const string FaqForm = """
         url=>{
           if(location.origin+location.pathname!==url)return null;
@@ -57,7 +59,7 @@ public sealed partial class BrowserService
         query=LiveInput(query,200);
         if(query.Length==0)return [];
         var installation=ObjectIdentity.Installation(settings.PortalUrl);
-        string faq=installation+"/front/helpdesk.faq.php";
+        string faq=installation+SupportHelp;
         await _ticketReadGate.WaitAsync(ct);
         IPage? page=null; string? original=null; bool searched=false;
         string identity="";
@@ -92,6 +94,14 @@ public sealed partial class BrowserService
             if(response is {Status:403 or 404})return [];
             await CheckIdentity(page,ct);
             if(response is {Status:>=400} || page.Url!=faq)return [];
+            // From GLPI 11 on, the page brings its list by itself: it is asked for in the same way, with the rights of the same session.
+            if(IsSupportHome(portal.Url,installation))
+            {
+                var published=(await ListedArticlesAsync(page,query,ct)).Where(article=>article.Published).Take(PublishedOpened);
+                var articles=await WholeArticlesAsync(page,published,ct);
+                await CheckIdentity(page,ct);
+                return articles.Select(article=>new RelaisPublicFaqHit(article.Title,article.Text,article.Url)).ToList();
+            }
             original=await ReadSearch(page,ct);
             if(original==null||original.Length>512||original.Any(char.IsControl))return [];
             string search=faq+"?contains="+Uri.EscapeDataString(query);

@@ -91,6 +91,13 @@ internal static class AssistantDoorChecks
             Require(!browser.Events.Contains("read:4512", StringComparer.Ordinal) && next.GetProperty("message").GetString()! is var end && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal)
                 && next.GetProperty("thread").GetProperty("problem").GetProperty("ticket").GetString() == "4512", next.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
         }),
+        ("Assistant: GLPI is asked for two words of the problem together, then for one alone", () =>
+        {
+            Require(PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"]).SequenceEqual(["imprimante", "bloqu", "0x80070005"]), string.Join(" ", PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"])));
+            Require(PilotApplication.LiveSearches(["quai", "imprimante", "bloqu"]).SequenceEqual([("quai", "imprimante"), ("quai", "bloqu"), ("imprimante", "bloqu"), ("quai", "")])
+                && PilotApplication.LiveSearches(["VPN"]).SequenceEqual([("VPN", "")]) && PilotApplication.LiveSearches([]).Count == 0, "Ordre des recherches");
+            return Task.CompletedTask;
+        }),
         ("Assistant: a ticket that cannot be read says so, and the person's own words still count", async () =>
         {
             var browser = new RelaisResponseBrowser();

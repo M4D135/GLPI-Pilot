@@ -8,8 +8,9 @@ using GlpiPilot.Runtime;
 using Microsoft.Playwright;
 
 // The assistant in front of a real GLPI, installed for the occasion and filled with invented data. No engine: what is checked here is what it finds,
-// what it shows and what it keeps silent, for a technician and for a requester. Arguments: address, folder of the captures.
-if (args.Length < 2) { Console.Error.WriteLine("Usage : <adresse> <dossier>"); return 2; }
+// what it shows and what it keeps silent, for a technician and for a requester. Arguments: address, folder of the captures, and « ampleur » in front
+// of a GLPI that holds as many tickets as a large one: how long its lists take is then measured, and nothing else.
+if (args.Length < 2) { Console.Error.WriteLine("Usage : <adresse> <dossier> [ampleur]"); return 2; }
 var (url, folder) = (args[0].TrimEnd('/'), Directory.CreateDirectory(args[1]).FullName);
 var executable = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 var readable = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
@@ -27,7 +28,7 @@ await using var browser = await playwright.Chromium.LaunchAsync(new() { Executab
 
 Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1");
 // One journey that breaks says so, and the other one is still told.
-foreach (var (who, journey) in new (string, Func<Task>)[] { ("technicien", TechnicianAsync), ("demandeur", RequesterAsync) })
+foreach (var (who, journey) in args.Contains("ampleur") ? new (string, Func<Task>)[] { ("ampleur", VolumeAsync) } : [("technicien", TechnicianAsync), ("demandeur", RequesterAsync)])
     try { await journey(); }
     catch (Exception error) { Check(who + " : le parcours va jusqu’au bout", false, error.ToString()); }
 Console.WriteLine($"{passed} contrôles réussis, {failed} en échec.");
@@ -58,6 +59,10 @@ async Task TechnicianAsync()
     var printer = await AskAsync(pilot, "refus", "L’étiqueteuse du quai n’imprime plus");
     Check("technicien : la solution qui a tenu est proposée, pas celle que le demandeur a refusée", printer.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !printer.Message.Contains("Redémarrage", StringComparison.Ordinal), printer.Everything);
 
+    var untitled = await AskAsync(pilot, "description", "Le terminal de paiement de la caisse est hors ligne");
+    Check("technicien : un ticket est retrouvé par sa description, quand son titre ne dit rien", untitled.Message.Contains("carte SIM", StringComparison.Ordinal)
+        && untitled.Everything.Contains("ticket.form.php?id=" + helpdesk.Untitled, StringComparison.Ordinal), untitled.Everything);
+
     var named = await AskAsync(pilot, "ticket-nomme", $"Comment résoudre le ticket {helpdesk.Pending} ?");
     Check("technicien : un ticket nommé est lu, et son problème est retrouvé parmi les cas résolus", named.Message.Contains("rouleau encreur", StringComparison.Ordinal) && !named.Message.Contains("Redémarrage", StringComparison.Ordinal)
         && named.Everything.Contains("\"about\"", StringComparison.Ordinal) && !named.Everything.Contains(InventedHelpdesk.Private, StringComparison.Ordinal), named.Everything);
@@ -68,6 +73,28 @@ async Task TechnicianAsync()
     Check("vu comme un demandeur : ni ticket, ni procédure interne", !(shown.Everything + hidden.Everything).Contains("Réencodage", StringComparison.Ordinal) && !(shown.Everything + hidden.Everything).Contains("tournevis", StringComparison.Ordinal)
         && !(shown.Everything + hidden.Everything).Contains("ticket.form.php", StringComparison.Ordinal), shown.Everything + hidden.Everything);
     Check("technicien : aucune page de travail ne reste ouverte", session.Pages.Count == 1, string.Join(" ", session.Pages.Select(page => page.Url)));
+}
+
+async Task VolumeAsync()
+{
+    await using var session = await SignInAsync("tech", "tech");
+    await using var pilot = new Pilot(session, url);
+    await pilot.CallAsync("profile.select", new { audience = "tech" });
+    RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
+    foreach (var (label, query) in new (string, RelaisLiveQuery)[]
+    {
+        ("titre, un mot courant", solved with { Text = "imprimante" }), ("titre, un mot rare", solved with { Text = "étiqueteuse" }),
+        ("partout, un mot courant", solved with { Text = "imprimante", Anywhere = true }), ("partout, un mot rare", solved with { Text = "étiqueteuse", Anywhere = true }),
+        ("partout, deux mots courants", solved with { Text = "imprimante", Anywhere = true, Also = "étage" }), ("partout, deux mots rares", solved with { Text = "étiqueteuse", Anywhere = true, Also = "quai" })
+    })
+    {
+        var clock = Stopwatch.StartNew();
+        var list = await pilot.ListedAsync(query);
+        Console.WriteLine($"MESURE {label} : {clock.Elapsed.TotalSeconds:0.0} s · {RelaisVectors.Cut(list, 90)}");
+        Check("ampleur : " + label, !list.StartsWith("illisible", StringComparison.Ordinal), list);
+    }
+    var printer = await AskAsync(pilot, "ampleur", "L’étiqueteuse du quai n’imprime plus");
+    Check("ampleur : la bonne solution est trouvée parmi tous ces tickets", printer.Message.Contains("rouleau encreur", StringComparison.Ordinal), printer.Everything);
 }
 
 async Task RequesterAsync()
@@ -104,7 +131,7 @@ async Task ReadableAsync(Pilot pilot, IBrowserContext session)
         }
         finally { await page.CloseAsync(); }
     }
-    Check("lecture : la liste des tickets de cette version", await pilot.ListedAsync("badge") is var list && list.StartsWith("1 ", StringComparison.Ordinal), list);
+    Check("lecture : la liste des tickets de cette version", await pilot.ListedAsync(new(Text: "badge", StatusGroup: "closed", PreferRecent: true)) is var list && list.StartsWith("1 ", StringComparison.Ordinal), list);
     Check("lecture : une fiche de cette version", await pilot.OpenedAsync(helpdesk.Printer) is var sheet && sheet.Contains("rouleau encreur", StringComparison.Ordinal), sheet);
 }
 
@@ -165,9 +192,9 @@ internal sealed class Pilot : IAsyncDisposable
         _settings = new() { PortalUrl = portal, ListTimeoutSeconds = 30, DetailTimeoutSeconds = 30 };
         _app = new(new Silent(), (name, data) => Events.Enqueue(new { name, data = JsonSerializer.SerializeToElement(data, PilotApplication.Json) }), _settings.Copy(), _service);
     }
-    internal async Task<string> ListedAsync(string words)
+    internal async Task<string> ListedAsync(RelaisLiveQuery query)
     {
-        try { return await _service.SearchRelaisCandidatesAsync(_settings.Copy(), new(Text: words, StatusGroup: "closed", PreferRecent: true), CancellationToken.None) is var page ? page.Total + " · " + string.Join(", ", page.Rows.Select(row => row.Id + " " + row.Title + " (" + row.Status + ")")) : ""; }
+        try { return await _service.SearchRelaisCandidatesAsync(_settings.Copy(), query, CancellationToken.None) is var page ? page.Total + " · " + string.Join(", ", page.Rows.Select(row => row.Id + " " + row.Title + " (" + row.Status + ")")) : ""; }
         catch (Exception error) { return "illisible : " + error; }
     }
     internal async Task<string> OpenedAsync(int ticket)

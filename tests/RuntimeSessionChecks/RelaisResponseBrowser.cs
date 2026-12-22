@@ -152,6 +152,7 @@ internal sealed class RelaisResponseBrowser
         else if (script.Contains("table.tab_cadre_fixe td #kbanswer", StringComparison.Ordinal))
             value = Faq.FirstOrDefault(article => article.Url == address) is { } hit ? new[] { hit.Title, hit.Text } : null;
         else if (script.Contains("#c_menu a[href]", StringComparison.Ordinal)) value = true;
+        else if (script.Contains("'24': /^solution$/i", StringComparison.Ordinal)) value = SupportsDescription ? new[] { "21", "24" } : [];
         else if (script.Contains("o.value === '21'", StringComparison.Ordinal) && script.Contains("description|contenu|content", StringComparison.Ordinal))
             value = SupportsDescription;
         else if (script.StartsWith("arg => JSON.stringify((", StringComparison.Ordinal))
@@ -170,7 +171,8 @@ internal sealed class RelaisResponseBrowser
                     .Select(item => item.GetProperty("value").GetString()).FirstOrDefault();
                 Events.Add("search:" + (id ?? ""));
                 var rows = Tickets.Where(item => id is null || item.Key == id)
-                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, Pending.ContainsKey(item.Key) ? "En cours (attribué)" : "Résolu", TicketUrl(item.Key))).ToArray();
+                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, Pending.ContainsKey(item.Key) ? "En cours (attribué)" : "Résolu", TicketUrl(item.Key))
+                        { Settled = criteria.Any(criterion => criterion.GetProperty("field").GetString() == "24") ? item.Value.Solution : null }).ToArray();
                 payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows };
             }
             else if (script.Contains("window.__glpiPilotTicket.inspect", StringComparison.Ordinal))

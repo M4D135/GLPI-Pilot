@@ -8,8 +8,16 @@ internal static class SupportLoginChecks
 {
     internal static async Task RunAsync(IBrowser browser)
     {
-        const string front="https://support-login.invalid/glpi/front/";
-        const string home=front+"helpdesk.public.php", login="https://idp-login.invalid/auth";
+        await RunAsync(browser,"front/helpdesk.public.php");
+        // From GLPI 11 on, the former page no longer exists and a requester is received at another address.
+        await RunAsync(browser,"Helpdesk");
+    }
+
+    private static async Task RunAsync(IBrowser browser,string place)
+    {
+        const string root="https://support-login.invalid/glpi/", front=root+"front/", former=front+"helpdesk.public.php";
+        const string login="https://idp-login.invalid/auth";
+        string home=root+place;
         const string staff=front+"central.php";
         string previousRoot=Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_ROOT") ?? "";
         string previousMode=Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE") ?? "";
@@ -32,6 +40,7 @@ internal static class SupportLoginChecks
                 {
                     await route.FulfillAsync(new(){ContentType="text/html",Body="<h1>SSO de test</h1><a href='"+staff+"'>Valider le SSO fictif</a>"});challenge.TrySetResult(route.Request.Frame.Page);return;
                 }
+                if(url==former && url!=home){await route.FulfillAsync(new(){Status=404,ContentType="text/html",Body="<h1>Page introuvable</h1>"});return;}
                 if(url!=staff && url!=home){await route.AbortAsync();return;}
                 await route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><div class='user-menu-dropdown-toggle'><div class='pe-2'>Assistance / Nord</div></div><a href='logout.php'>Quitter</a></div><h1>"+(url==home?"Portail assistance":"Espace technique")+"</h1>"});
             });
@@ -57,7 +66,7 @@ internal static class SupportLoginChecks
                 || unrelated.Url!=staff || requests.Any(x=>x.Contains("/ticket.php")))throw new Exception("Staff data was requested or the support identity was not proved.");
             await idp.GotoAsync(staff);await idp.GotoAsync(home);
             if((await Call("relais.agent.status")).GetProperty("available").GetBoolean())throw new Exception("A stale portal navigation was retained as proof.");
-            Console.WriteLine("PASS Fresh self-service SSO returns to the user conversation without ticket inventory and invalidates a changed portal.");
+            Console.WriteLine("PASS "+place+" · Fresh self-service SSO returns to the user conversation without ticket inventory and invalidates a changed portal.");
         }
         finally
         {

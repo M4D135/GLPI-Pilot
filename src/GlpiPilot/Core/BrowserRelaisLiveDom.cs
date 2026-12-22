@@ -34,6 +34,9 @@ public sealed partial class BrowserService
               ...menus.flatMap(e=>[...e.querySelectorAll('.dropdown-item.active[href*="newprofile="],.profile-name')].filter(chrome).map(label)).filter(Boolean),...summary];
             const entity=[...current('#global_entity_select,.entity-select,.entity-dropdown'),...scopeControls.filter(([k])=>k==='active_entity'),
               ...summary.filter(s=>/\S\s+\/\s+\S/.test(s))];
+            // The root entity has no parent to show before a slash: from version 10 on, GLPI writes its whole name under the profile.
+            if(!entity.length)entity.push(...menus.flatMap(e=>[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2 > div + div')]).filter(chrome)
+              .map(e=>(e.getAttribute('title')||e.getAttribute('data-bs-original-title')||e.textContent||'').trim().replace(/\s+/g,' ')).filter(Boolean));
             if(!account.length||!profile.length||!entity.length)return '';
             return JSON.stringify([JSON.stringify([controls,context]),JSON.stringify([account,profile,entity,scopeControls])]);
           }
@@ -47,7 +50,9 @@ public sealed partial class BrowserService
     private const string LiveFormHelpers = """
           const visible=e=>e&&e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
           const norm=s=>(s||'').normalize('NFKD').replace(/\p{M}/gu,'').replace(/\s+/g,' ').trim().toLowerCase();
-          const forms=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].filter(f=>f.method.toLowerCase()==='get'&&f.action===arg.url);
+          // GLPI 11 and 12 write the search in progress in the address of the form.
+          const address=s=>{try{const u=new URL(s,document.baseURI);return u.origin+u.pathname}catch{return ''}};
+          const forms=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].filter(f=>f.method.toLowerCase()==='get'&&address(f.getAttribute('action')||location.href)===arg.url);
           const f=forms.length===1?forms[0]:null;
           const controls=n=>f?[...f.elements].filter(e=>e.name===n&&!e.matches(':disabled')):[];
           const only=n=>controls(n).length===1?controls(n)[0]:null;
@@ -82,16 +87,17 @@ public sealed partial class BrowserService
           if(!f||location.origin+location.pathname!==arg.url)return fail('rights');
           const expected=new Set(), statuses=new Map(), codes=[];
           for(const [i,c] of arg.criteria.entries()){
-            const prefix='criteria['+i+']',field=only(prefix+'[field]'),type=only(prefix+'[searchtype]'),value=valFor(prefix+'[value]'),link=only(prefix+'[link]');
+            const prefix=c.name,field=only(prefix+'[field]'),type=only(prefix+'[searchtype]'),value=valFor(prefix+'[value]'),link=only(prefix+'[link]');
             for(const suffix of ['field','searchtype'])expected.add(prefix+'['+suffix+']');if(value)expected.add(value.name);
             if(!nativeField(field,c.field)||!(type instanceof HTMLSelectElement)||type.value!==c.op||opt(type,c.op).length!==1||!value)return fail('criteria');
             if(i||link){if(!link||link.value!==c.link||!(link instanceof HTMLSelectElement)&&link.type!=='hidden')return fail('criteria');expected.add(prefix+'[link]');}
+            if(c.group&&!expected.has(c.group+'[link]')){const joined=only(c.group+'[link]');if(!joined||joined.value!=='AND')return fail('criteria');expected.add(c.group+'[link]');}
             if(value instanceof HTMLSelectElement&&value.selectedOptions.length!==1)return fail('criteria');
             if(c.field==='15'||c.field==='19'){
               if(!new RegExp('^'+c.value+'(?:[ T]00:00(?::00)?)?$').test(value.value))return fail('criteria');
             }else if(value.value!==c.value)return fail('criteria');
             if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
-            if(['1','21'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
+            if(['1','21','24'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
             if(c.label||['3','5','7','8','12','80'].includes(c.field)){
               const choices=opt(value,c.value);if(choices.length!==1||c.label&&norm(choices[0].label)!==norm(c.label))return fail('criteria');
               if(c.field==='12')for(const o of value.options)if(/^[1-6]$/.test(o.value))statuses.set(norm(o.label),o.value);
@@ -160,7 +166,7 @@ public sealed partial class BrowserService
             const statusCell=statusIndex<0?null:row.cells[statusIndex];
             const status=statusCell?.innerText.trim()||[...(statusCell?.querySelectorAll('[title]')||[])].filter(visible).map(e=>e.title).filter(Boolean).join(' ');
             for(const c of arg.criteria){
-              if(c.field==='2'&&id!==c.value||c.field==='1'&&!norm(title).includes(norm(c.value)))return fail('mismatch');
+              if(c.field==='2'&&id!==c.value||c.field==='1'&&!c.group&&!norm(title).includes(norm(c.value)))return fail('mismatch');
               if(['5','7','8','80'].includes(c.field)){
                 const col=optionIds.indexOf(c.field), cell=col<0?null:row.cells[col];
                 const relation={'5':'user','7':'itilcategory','8':'group','80':'entity'}[c.field];
@@ -179,8 +185,15 @@ public sealed partial class BrowserService
               const value=cell&&visible(cell)?cell.innerText.trim():'';
               return value.length<=100&&!/[\r\n]/.test(value)?value:'';
             };
+            // GLPI shows the beginning of a long text, and keeps the whole of it beside.
+            const told=id=>{
+              if(!arg.criteria.some(c=>c.group&&c.field===id))return null;
+              const col=optionIds.indexOf(id);if(col<0)return null;
+              const cell=row.cells[col].cloneNode(true);for(const e of cell.querySelectorAll('script,style'))e.remove();
+              return cell.textContent.replace(/\s+/g,' ').trim().slice(0,4000);
+            };
             if(start+ix>=arg.start&&result.length<arg.take)
-              result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
+              result.push({Told:told('21'),Settled:told('24'),Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
                 Location:datum(s=>/^(lieu|site|localisation|location)$/.test(s)),
                 Equipment:datum(s=>/^(equipements?|materiel|elements? associes?|associated items?|equipment)$/.test(s)),
                 Created:datum((_,field)=>field==='15'),LastModifiedRaw:modified(row)});

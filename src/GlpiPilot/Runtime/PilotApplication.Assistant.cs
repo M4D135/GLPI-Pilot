@@ -89,7 +89,7 @@ public sealed partial class PilotApplication
     private static string HeldTicket(JsonElement args) => Text(args, "ticket", 20) is { Length: > 0 } number && number.All(char.IsAsciiDigit) ? number : "";
 
     /// <summary>The tickets read in GLPI for one question. Each one takes a few seconds, and the person waits.</summary>
-    private const int LiveTitles = 3, LiveTickets = 4;
+    private const int LiveWords = 3, LiveLists = 4, LiveTickets = 4;
 
     /// <summary>The ticket in hand is read once for a conversation: what is asked next speaks of the same one.</summary>
     private static readonly TimeSpan InHandFor = TimeSpan.FromMinutes(15);
@@ -224,38 +224,90 @@ public sealed partial class PilotApplication
         catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); return null; }
     }
 
-    /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on the titles, then the
-    /// closest ones, one after the other. What is read is kept for the next questions. The rights are those of the session, checked again at the end.</summary>
+    // GLPI looks for a piece of text: without its ending, a word also finds its other forms. A code or an acronym stays whole.
+    private static readonly Regex Ending = new(@"^(.{5,})(?:er|ez|ées?|és?)$|^(.{4,})[sx]$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>What the lists of GLPI are asked, in this order, until enough tickets are found: two words of the problem that stand in the same ticket,
+    /// then one alone, which names too many tickets of a large helpdesk.</summary>
+    internal static IReadOnlyList<(string Word, string Also)> LiveSearches(IReadOnlyList<string> words) =>
+        words.SelectMany((second, index) => words.Take(index).Select(first => (first, second))).Concat(words.Select(word => (word, ""))).Take(LiveLists).ToList();
+
+    /// <summary>The words that GLPI is asked for: a few, none of which holds another.</summary>
+    internal static IReadOnlyList<string> LivePieces(IEnumerable<string> terms)
+    {
+        var words = new List<string>();
+        foreach (var term in terms)
+        {
+            var word = term.Any(char.IsDigit) || term.All(char.IsUpper) ? term : Ending.Replace(term, "$1$2");
+            if (words.Count < LiveWords && !words.Any(kept => kept.Contains(word, StringComparison.OrdinalIgnoreCase) || word.Contains(kept, StringComparison.OrdinalIgnoreCase))) words.Add(word);
+        }
+        return words;
+    }
+
+    // To go through every description, a small server that holds a large GLPI needs long seconds. This computer notices it once, and asks that
+    // GLPI for its titles alone from then on.
+    private static readonly TimeSpan SlowList = TimeSpan.FromSeconds(8);
+    private volatile string _titlesOnly = "";
+
+    /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on its words, wherever a
+    /// ticket writes them, then the closest ones, one after the other. What is read is kept for the next questions. The rights are those of the
+    /// session, checked again at the end.</summary>
     private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
         var focus = new RelaisTitleFocus(question.Searched, []);
-        var titles = new Dictionary<string, (RelaisLiveHit Hit, int Weight)>(StringComparer.Ordinal);
+        var listed = new Dictionary<string, (RelaisLivePage Page, RelaisLiveHit Hit, int Weight)>(StringComparer.Ordinal);
         string scope = "", stable = "";
-        foreach (var term in focus.Terms.Take(LiveTitles))
+        int Close(string text) => focus.Evaluate(text) is var match ? 4 * match.Codes + 3 * match.Products + 2 * match.Details + match.Devices + (match.Complete ? 3 : 0) : 0;
+        var words = LivePieces(focus.Terms);
+        RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
+        Exception? unconfirmed = null;
+        foreach (var (word, also) in LiveSearches(words))
         {
-            var page = await Browser.SearchRelaisCandidatesAsync(settings, new(Text: term, StatusGroup: "closed", PreferRecent: true), ct).ConfigureAwait(false);
+            if (listed.Count >= LiveTickets || _titlesOnly == question.Installation) break;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try { Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word, Anywhere = true, Also = also }, ct).ConfigureAwait(false)); }
+            // A GLPI that does not confirm such a search may still give its titles.
+            catch (Exception error) when (error is InvalidOperationException and not RelaisScopeChangedException or TimeoutException or Microsoft.Playwright.PlaywrightException)
+            {
+                ct.ThrowIfCancellationRequested();
+                unconfirmed = error;
+                break;
+            }
+            if (clock.Elapsed > SlowList) _titlesOnly = question.Installation;
+        }
+        if (unconfirmed is not null || _titlesOnly == question.Installation)
+            foreach (var word in words)
+            {
+                if (listed.Count >= LiveTickets) break;
+                Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word }, ct).ConfigureAwait(false));
+                _titlesOnly = question.Installation;
+            }
+        if (_titlesOnly == question.Installation) RelaisJournal.Note("recherche", () => new { ou = "glpi", titresSeuls = true, erreur = unconfirmed is null ? "" : LibraryInquiry.Said(unconfirmed) });
+
+        void Keep(RelaisLivePage page)
+        {
             if (scope.Length > 0 && page.Scope != scope) throw new RelaisScopeChangedException("La session GLPI a changé pendant la recherche.");
             (scope, stable) = (page.Scope, page.StableScope);
             foreach (var hit in page.Rows)
             {
                 if (held.Contains(TicketLibraryRules.Key(new TicketReference(hit.Id, hit.Url)))) continue;
-                var match = focus.Evaluate(hit.Title);
-                var weight = 4 * match.Codes + 3 * match.Products + 2 * match.Details + match.Devices + (match.Complete ? 3 : 0);
-                if (weight > 0) titles.TryAdd(hit.Id, (hit, weight));
+                // A title names the problem better than a description that quotes a whole mail. A solution that says something is worth opening first.
+                var weight = 2 * Close(hit.Title) + Close(string.Join('\n', hit.Title, hit.Told, hit.Settled));
+                if (weight > 0) listed.TryAdd(hit.Id, (page, hit, weight + (hit.Settled is { Length: > 0 } settled && !RelaisAdministrativeClosure.Only(settled) ? 3 : 0)));
             }
         }
-        // Two titles that say the same of the problem: the one changed last tells the present state of things.
-        var chosen = titles.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => item.Hit).ToList();
+        // Two tickets that say the same of the problem: the one changed last tells the present state of things.
+        var chosen = listed.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => (item.Page, item.Hit)).ToList();
         var read = new List<TicketLibraryDocument>();
         Exception? refused = null;
-        foreach (var (hit, index) in chosen.Select((hit, index) => (hit, index)))
+        foreach (var ((list, hit), index) in chosen.Select((item, index) => (item, index)))
         {
             progress(new(InquiryStep.Live, $"Je lis dans GLPI le ticket {hit.Id} ({index + 1} sur {chosen.Count})") { Count = index + 1, Total = chosen.Count, Ticket = hit.Id });
             try
             {
-                var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, scope, ct, (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
+                var detail = await Browser.ReadRelaisListedTicketAsync(settings, list, hit, ct, (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
                 read.Add(ticket);
                 await KeepReadAsync(question.Installation, stable, detail.Hit ?? hit, detail, ct).ConfigureAwait(false);

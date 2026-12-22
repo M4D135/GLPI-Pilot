@@ -15,6 +15,9 @@ public sealed partial class BrowserService
     // nothing in them runs, and nothing is loaded from elsewhere.
     private const string KnowledgeTabs = """
         const root=location.pathname.slice(0,location.pathname.indexOf('/front/'));
+        // Whoever only has the published help stays in its page: the list and the articles have the same address there.
+        const help=location.pathname===root+'/front/helpdesk.faq.php';
+        const shelf=help?location.pathname:root+'/front/knowbaseitem.php',sheet=help?location.pathname:root+'/front/knowbaseitem.form.php';
         const flat=text=>(text||'').replace(/[\s\u00a0]+/g,' ').trim().replace(/ ?\(\.\.\.\)$/,'…');
         const tab=async asked=>{
           const url=new URL(root+'/ajax/common.tabs.php',location.origin);
@@ -24,7 +27,7 @@ public sealed partial class BrowserService
         };
         """;
     private const string KnowledgeList = "async a=>{" + KnowledgeTabs + """
-          const list=contains=>tab({_target:root+'/front/knowbaseitem.php',_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(contains===null?{}:{contains})});
+          const list=contains=>tab({_target:shelf,_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(contains===null?{}:{contains})});
           const typed=page=>page?.querySelector('form input[name=contains]');
           // GLPI remembers the last search of the session, and shows it to the person who opens the knowledge base next.
           const before=typed(await list(null));
@@ -38,7 +41,7 @@ public sealed partial class BrowserService
             const link=cell.querySelector(':scope > a[href]');
             if(!link||cell.querySelector('.not-published'))continue;
             const url=new URL(link.getAttribute('href'),location.href),id=url.searchParams.get('id')||'';
-            if(url.origin!==location.origin||url.pathname!==root+'/front/knowbaseitem.form.php'||!/^[1-9][0-9]{0,18}$/.test(id)||rows.some(row=>row[0]===id))continue;
+            if(url.origin!==location.origin||url.pathname!==sheet||!/^[1-9][0-9]{0,18}$/.test(id)||rows.some(row=>row[0]===id))continue;
             rows.push([id,flat(link.textContent).slice(0,320),flat(cell.parentElement?.querySelector('.kb_resume')?.textContent).slice(0,700),url.origin+url.pathname+'?id='+id,cell.querySelector('.faq')?'1':'']);
             if(rows.length===a.most)break;
           }
@@ -46,7 +49,7 @@ public sealed partial class BrowserService
         }
         """;
     private const string KnowledgeArticle = "async a=>{" + KnowledgeTabs + """
-          const page=await tab({_target:root+'/front/knowbaseitem.form.php',_itemtype:'KnowbaseItem',_glpi_tab:'KnowbaseItem$1',id:a.id});
+          const page=await tab({_target:sheet,_itemtype:'KnowbaseItem',_glpi_tab:'KnowbaseItem$1',id:a.id});
           const body=page?.querySelector('#kbanswer,[data-glpi-kb-content],.rich_text_container');
           if(!body)return null;
           const blocks=/^(?:P|DIV|LI|UL|OL|TR|TABLE|PRE|BLOCKQUOTE|SECTION|H[1-6])$/,out=[];
@@ -88,17 +91,24 @@ public sealed partial class BrowserService
             if (response is { Status: 403 or 404 }) return [];
             // The same proof as for the published help: a page of this GLPI, with a way out, that belongs to somebody.
             if (response is { Status: >= 400 } || (await RelaisSupportIdentityAsync(page, installation, ct)).Length == 0) throw new InvalidOperationException("La session GLPI n’est pas ouverte.");
-            var rows = await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most = ArticlesListed }).WaitAsync(ct);
-            if (rows is not { Length: > 0 }) return [];
-            var listed = rows.Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
-            var read = new List<GlpiArticle>();
-            foreach (var article in (await choose(listed, ct)).Take(ArticlesOpened))
-            {
-                var whole = await page.EvaluateAsync<string[]?>(KnowledgeArticle, new { id = article.Id, most = ArticleCharacters }).WaitAsync(ct);
-                if (whole is { Length: 2 }) read.Add(article with { Title = whole[0].Length > 0 ? whole[0] : article.Title, Text = whole[1] });
-            }
-            return read;
+            var listed = await ListedArticlesAsync(page, query, ct);
+            return listed.Count == 0 ? [] : await WholeArticlesAsync(page, (await choose(listed, ct)).Take(ArticlesOpened), ct);
         }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+    }
+
+    private static async Task<List<GlpiArticle>> ListedArticlesAsync(IPage page, string query, CancellationToken ct) =>
+        (await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most = ArticlesListed }).WaitAsync(ct) ?? [])
+            .Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
+
+    private static async Task<List<GlpiArticle>> WholeArticlesAsync(IPage page, IEnumerable<GlpiArticle> articles, CancellationToken ct)
+    {
+        var read = new List<GlpiArticle>();
+        foreach (var article in articles)
+        {
+            var whole = await page.EvaluateAsync<string[]?>(KnowledgeArticle, new { id = article.Id, most = ArticleCharacters }).WaitAsync(ct);
+            if (whole is { Length: 2 }) read.Add(article with { Title = whole[0].Length > 0 ? whole[0] : article.Title, Text = whole[1] });
+        }
+        return read;
     }
 }
