@@ -30,7 +30,8 @@ internal static class RelaisRankRealChecks
             return await RelaisLlamaWorker.ForPackAsync(root, diagnostics, ct);
         }
         string ResidentState() => FormattableString.Invariant(
-            $"starts={starts} stops={RelaisLocalModel.ResidentStops} running={RelaisLocalModel.ResidentRunning}");
+            $"starts={starts} stops={RelaisLocalModel.ResidentStops} running={RelaisLocalModel.ResidentRunning} amx={RelaisDecisionHardware.MatrixTiles}")
+            + (RelaisLocalModel.ResidentFailure is { } failure ? " arret=" + failure : "");
         async Task<float[]> Rank(string step, IReadOnlyList<string> texts)
         {
             var watch = Stopwatch.StartNew();

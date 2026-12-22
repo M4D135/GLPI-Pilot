@@ -45,7 +45,7 @@ internal sealed class RelaisHarnessServer : IDisposable
     /// leaves the reader. A running server captures this scope at its start; normal conversations do not enable it.</summary>
     internal static IDisposable Observe(Action<RelaisHarnessEngineMeasure> observer) => RelaisHarnessEngineDiagnostics.Observe(observer);
 
-    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false, RelaisSamplingProfile? sampling = null, bool cuda = false)
+    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false, RelaisSamplingProfile? sampling = null, bool cuda = false, bool? tiles = null)
     {
         List<string> arguments = ["-m", weights, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
             "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", cuda ? "auto" : "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
@@ -60,6 +60,7 @@ internal sealed class RelaisHarnessServer : IDisposable
         }
         // b12921 exposes cache counts at level 4. Level 5 also writes requests and is never enabled, even in the diagnostic.
         if (diagnostics) arguments.AddRange(["-lv", "4"]);
+        if (tiles ?? RelaisDecisionHardware.MatrixTiles) arguments.Add("--no-repack");
         return arguments;
     }
 

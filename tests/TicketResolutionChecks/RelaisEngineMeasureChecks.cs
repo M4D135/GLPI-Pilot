@@ -108,9 +108,15 @@ internal static class RelaisEngineMeasureChecks
         // The exact list of the engine before this setting existed.
         string[] before = ["-m", "poids.gguf", "--offline", "--conversation", "--single-turn", "--simple-io", "--no-display-prompt", "--no-escape", "--no-warmup",
             "-c", "4096", "-b", "256", "-ub", "128", "-n", "384", "--temp", "0", "-ngl", "0", "-t", threads, "-sys", "consigne", "-f", "/dev/stdin"];
-        Require(RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", null).SequenceEqual(before)
+        Require(RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", null, tiles: false).SequenceEqual(before)
             && RelaisLocalModel.EngineArguments("poids.gguf", 384, true, "consigne", "/dev/stdin", null)[20] == "auto",
             "Without a trial setting the engine command line must not change.");
+        // A processor with matrix tiles: the engine must not take the buffers that end it with an error when the weights are released.
+        Require(RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", null, tiles: true).SequenceEqual([.. before, "--no-repack"])
+            && RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", null).Contains("--no-repack") == RelaisDecisionHardware.MatrixTiles
+            && RelaisHarnessServer.Arguments("poids.gguf", 5151, 4, tiles: true).SequenceEqual([.. RelaisHarnessServer.Arguments("poids.gguf", 5151, 4, tiles: false), "--no-repack"])
+            && RelaisHarnessServer.Arguments("poids.gguf", 5151, 4).Contains("--no-repack") == RelaisDecisionHardware.MatrixTiles,
+            "Only a processor with matrix tiles starts the engines without the extra weight buffers.");
         Require(RelaisEngineTuning.Current == new RelaisEngineTuning(int.Parse(threads, System.Globalization.CultureInfo.InvariantCulture), int.Parse(threads, System.Globalization.CultureInfo.InvariantCulture), 256, 128)
             && RelaisEngineTuning.Create(null, null, null, null) == RelaisEngineTuning.Current, "Empty fields must give today's values.");
         Require(RelaisEngineTuning.Create(8, null, null, null) == new RelaisEngineTuning(8, 8, 256, 128) && RelaisEngineTuning.Create(null, null, 64, null) == RelaisEngineTuning.Current with { Batch = 64, MicroBatch = 64 }
@@ -123,7 +129,7 @@ internal static class RelaisEngineMeasureChecks
             catch (InvalidDataException error) when (error.Message.StartsWith("Réglage du moteur : " + flag + " ", StringComparison.Ordinal)) { }
         }
         var trial = RelaisEngineTuning.Create(4, 2, 512, 256);
-        var tuned = RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", trial);
+        var tuned = RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", trial, tiles: false);
         Require(tuned.SequenceEqual(before.Take(12).Concat(["512", "-ub", "256"]).Concat(before.Skip(15).Take(7)).Concat(["4", "-tb", "2"]).Concat(before.Skip(23))),
             "A trial setting changes the four numbers only: " + string.Join(" ", tuned));
 
