@@ -19,14 +19,14 @@ internal static class RelaisHarnessAnswer
     internal static string Mark(RelaisToolbox tools, int cited, RelaisHarnessResult result)
     {
         if (RelaisChatPolicy.StrictEvidence) return result.Claimed ? Claimed : "";
-        var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Count > 0 ? Remembered : tools.Counted ? CountOnly : Unsourced;
+        var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Any(item => item.Asked) ? Remembered : tools.Counted ? CountOnly : Unsourced;
         return string.Join(' ', new[] { rests, result.Claimed ? Claimed : "" }.Where(part => part.Length > 0));
     }
 
     // A follow-up to a search announcement must deliver a source, a verified count or an actual remembered statement.
     internal static bool HasSearchResult(string answer, int cited, RelaisToolbox tools) => cited > 0
         || tools.Counted && OnlyCounts(answer, tools.Counts)
-        || tools.Recalled.Any(item => string.Equals(answer, item.Text, StringComparison.Ordinal));
+        || tools.Recalled.Any(item => item.Asked && string.Equals(answer, item.Text, StringComparison.Ordinal));
 
     // Every sentence tells a number of tickets that was given, and no other number.
     private static bool OnlyCounts(string text, IReadOnlyList<string> counts)

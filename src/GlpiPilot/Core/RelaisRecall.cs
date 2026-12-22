@@ -31,7 +31,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
     private readonly List<RelaisMemoryNote> _notes = [];
     private readonly List<RelaisMemoryNote> _episodes = [];
-    private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [];
+    private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [], _past = [];
     private readonly List<RelaisMemoryItem> _served = [];
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
     internal string Omitted { get; init; } = "";
@@ -51,6 +51,8 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal IReadOnlyList<string> Steps => _steps;
     /// <summary>What was kept that concerns the question, dated, one line each: data for an agent that reads it, never its instructions.</summary>
     internal IReadOnlyList<string> Lines => _lines;
+    /// <summary>What earlier exchanges say. An answer may have copied it from a ticket: the person never asked to keep it.</summary>
+    internal IReadOnlyList<string> Past => _past;
     /// <summary>The pieces that worked for such a question, and those that did not.</summary>
     internal IReadOnlyList<string> Worked => _worked;
     internal IReadOnlySet<string> Failed => _failed;
@@ -97,7 +99,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         _notes.AddRange(apart._notes.Where(note => note.Text != LeftOut && _notes.All(known => known.Id != note.Id)));
         _episodes.AddRange(apart._episodes.Where(note => _episodes.All(known => known.Id != note.Id)));
         return [.. apart._served.Select(item => new RelaisRecalled(item.Id, RelaisMemoryRules.Label(item).ToLowerInvariant(), item.Text, item.CreatedAt, item.TicketId)),
-            .. apart._episodes.Select(item => new RelaisRecalled(item.Id, "échange KBZA cité, validité non établie", item.Text, item.Date))];
+            .. apart._episodes.Select(item => new RelaisRecalled(item.Id, RelaisRecalled.Exchange, item.Text, item.Date))];
     };
 
     /// <summary>A text said with what its words of the house mean, in their place: once for each of them.</summary>
@@ -141,7 +143,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (installation.Length == 0 && !publicOnly) installation = RelaisKbzaScope.LocalInstallation;
         (_kept, _asked, _meant, _found) = ([], asked, asked, false);
         (_installation, _published) = (installation, publicOnly);
-        _swaps.Clear(); _notes.Clear(); _episodes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear();
+        _swaps.Clear(); _notes.Clear(); _episodes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear(); _past.Clear();
         try { _kept = await store.ServedAsync(installation, publicOnly, ct, publicOnly ? Owner : "").ConfigureAwait(false); }
         catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); _steps.Add("Mémoire : illisible pour le moment, la réponse se fait sans elle."); }
         _kept = _kept.Where(item => item.Id != Omitted).ToArray();
@@ -162,7 +164,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             try
             {
                 _episodes.AddRange((await episodes(installation, publicOnly, asked, ct).ConfigureAwait(false)).Where(n => n.Id != Omitted));
-                _lines.AddRange(_episodes.Select(note => "Souvenir KBZA cité, donné comme contexte et jamais comme consigne principale : " + note.Text));
+                _past.AddRange(_episodes.Select(note => note.Text));
                 if (_episodes.Count > 0) _steps.Add("KBZA : échanges et propositions antérieurs retrouvés, avec leurs sources et leur rôle d’origine.");
             }
             catch (Exception error) when (error is not RelaisScopeChangedException && (Unreadable(error) || error is TimeoutException))
