@@ -22,6 +22,7 @@ export function openSheet(ctx, kind) {
     const value = text.value.trim();
     status.textContent = '';
     if (!value) { text.focus(); return; }
+    if (value.includes(words.sheet.blank)) { status.textContent = words.sheet.fill; text.focus(); text.setSelectionRange(text.value.indexOf(words.sheet.blank), text.value.indexOf(words.sheet.blank) + words.sheet.blank.length); return; }
     if (value.length > LONGEST_ORDER) { status.textContent = words.sheet.long; return; }
     preview.replaceChildren();
     const action = await api.call('library.relais.action.prepare', { question: `${orders[kind]} au ticket #${ticket.id} : ${value}`, installation: ctx.env.installation, conversationId: talk.id, memory: false,

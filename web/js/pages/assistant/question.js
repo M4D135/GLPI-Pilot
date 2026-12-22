@@ -70,7 +70,7 @@ export async function ask(env, message, { told = '', lead = '' } = {}) {
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
   const { api } = env, scope = sessionScope(env.state.session);
-  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], stage: '', components: null, chosen: '', handed: '', messages: [], request: false, lead });
+  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, lead });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   const watch = watching(api, pending, scope, current);
   shown.page?.paint(); shown.page?.announce(words.announce.search); showActivity('working');

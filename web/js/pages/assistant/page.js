@@ -156,9 +156,7 @@ export async function renderAssistant(ctx) {
     }
     if (env.user && OWN_REQUESTS.test(text)) { sent(); formerPage(text); return; }
     const first = !talk.title;
-    if (talk.state === 'empty') await connected;
-    if (signal.aborted) return;
-    sent(); scroll.scrollTop = 0; talk.decided = false;
+    sent(); scroll.scrollTop = 0;
     await ask(env, text, { told: first || !typed ? '' : text });
   }
   async function reply(text) {

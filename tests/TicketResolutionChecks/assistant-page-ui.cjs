@@ -102,6 +102,24 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       assert.deepEqual(out, [], 'outside the window ' + where);
     };
 
+    async function readable(where, least = 24) {
+      const poor = await page.evaluate(floor => {
+        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const rgb = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
+        const light = ([r, g, b]) => [r, g, b].map(value => (value /= 255) <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, at) => sum + value * [.2126, .7152, .0722][at], 0);
+        const behind = node => { const layers = []; for (let at = node; at; at = at.parentElement) { const color = rgb(getComputedStyle(at).backgroundColor); if (color[3]) layers.push(color); if (color[3] === 1) break; } let base = rgb(getComputedStyle(document.documentElement).getPropertyValue('--bg')); for (const layer of layers.reverse()) base = [0, 1, 2].map(i => layer[i] * layer[3] + base[i] * (1 - layer[3])); return base; };
+        const bad = [];
+        for (const node of document.querySelectorAll('.as-page *')) {
+          if (!node.offsetParent || node.closest('.as-live') || node.disabled) continue;
+          // The main button is painted by the theme of the application, with a gradient that has no single colour to compare.
+          if (!node.closest('.button.primary') && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())) { const a = light(rgb(getComputedStyle(node).color)), b = light(behind(node)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (ratio < 4.5) bad.push(node.textContent.trim().slice(0, 30) + ' ' + ratio.toFixed(2)); }
+          if (node.matches('button, textarea') && node.getBoundingClientRect().height < floor) bad.push('target ' + node.textContent.trim().slice(0, 30) + ' ' + node.getBoundingClientRect().height);
+        }
+        return bad;
+      }, least);
+      assert.deepEqual(poor, [], 'readable ' + where);
+    }
+
     // ----- An empty page: one question, no example, the cursor in the box -----
     await page.evaluate(() => H.mount());
     assert.equal(await title.innerText(), 'Que cherchez-vous ?');
@@ -130,7 +148,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.doesNotMatch(await visible(), engines);
     await turn(t => t.step('write', 'Rédaction'));
     await page.getByText('rédaction en cours').waitFor();
-    await shot('tech-enquete');
+    await readable('search'); await shot('tech-enquete');
 
     // The page can be left: the question goes on, and the return reads nothing from the host.
     await input.fill('un texte en cours');
@@ -155,6 +173,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.ok(await page.getByText('Un autre cas proche').isVisible());
     assert.doesNotMatch(await visible(), engines);
     assert.ok(await inside('.as-zone.is-advice', '.as-dock'), 'a usual answer is wholly visible at 1280 x 800');
+    const header = (await page.locator('.as-zone.is-glpi > header').innerText()).split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length;
+    assert.ok(header <= 15, 'words before the first gesture: ' + header);
     await noOverflow('1280 answer');
     await shot('tech-reponse');
     await page.setViewportSize({ width: 1280, height: 640 });
@@ -198,6 +218,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.equal(await page.locator('.as-notebook').count(), 0);
     await page.keyboard.press('Alt+Digit2');
     await page.locator('.as-side .as-notebook').waitFor();
+    await shot('tech-carnet');
 
     // A precision goes under the title, and what failed goes with the next question.
     await ask('Seulement depuis le bureau 4');
@@ -310,7 +331,12 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const solution = page.getByRole('dialog', { name: 'Relire la solution' });
     assert.match(await solution.getByLabel('Texte à relire').inputValue(), /^Supprimer le mot de passe enregistré\nFermez la messagerie\./);
     await act('Préparer la solution du ticket #91010', solution).click();
+    await solution.getByText('Complétez ou retirez').waitFor();
+    assert.equal((await calls('library.relais.action.prepare')).length, 0, 'a check that nobody made is not written');
+    await page.keyboard.insertText('messagerie ouverte trois fois');
+    await act('Préparer la solution du ticket #91010', solution).click();
     await act('Confirmer dans GLPI', solution).waitFor();
+    await shot('tech-solution');
     assert.match((await calls('library.relais.action.prepare'))[0].question, /^Ajoute une solution au ticket #91010 : Supprimer/);
     assert.equal((await calls('workplace.actions.confirm')).length, 0);
     await act('Confirmer dans GLPI', solution).click();
@@ -330,29 +356,12 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await ask('J’ai cliqué sur un lien suspect');
     await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', gestures: [], advice: [], question: '', others: [] })));
     await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
-    await shot('tech-securite');
+    await readable('security'); await shot('tech-securite');
 
     // ----- Every width, light and dark: nothing out of the window, letters that can be read, targets that can be hit -----
     await act('Nouvelle question').click(); await ask('La messagerie redemande le mot de passe');
     await turn(t => t.resolve(H.view({ cautions: ['Vérifiez d’abord l’identité : rappelez la personne à son numéro connu du service.'] })));
     await act('A réglé').waitFor();
-    async function readable(where, least = 24) {
-      const poor = await page.evaluate(floor => {
-        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-        const rgb = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
-        const light = ([r, g, b]) => [r, g, b].map(value => (value /= 255) <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, at) => sum + value * [.2126, .7152, .0722][at], 0);
-        const behind = node => { const layers = []; for (let at = node; at; at = at.parentElement) { const color = rgb(getComputedStyle(at).backgroundColor); if (color[3]) layers.push(color); if (color[3] === 1) break; } let base = rgb(getComputedStyle(document.documentElement).getPropertyValue('--bg')); for (const layer of layers.reverse()) base = [0, 1, 2].map(i => layer[i] * layer[3] + base[i] * (1 - layer[3])); return base; };
-        const bad = [];
-        for (const node of document.querySelectorAll('.as-page *')) {
-          if (!node.offsetParent || node.closest('.as-live') || node.disabled) continue;
-          // The main button is painted by the theme of the application, with a gradient that has no single colour to compare.
-          if (!node.closest('.button.primary') && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())) { const a = light(rgb(getComputedStyle(node).color)), b = light(behind(node)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (ratio < 4.5) bad.push(node.textContent.trim().slice(0, 30) + ' ' + ratio.toFixed(2)); }
-          if (node.matches('button, textarea') && node.getBoundingClientRect().height < floor) bad.push('target ' + node.textContent.trim().slice(0, 30) + ' ' + node.getBoundingClientRect().height);
-        }
-        return bad;
-      }, least);
-      assert.deepEqual(poor, [], 'readable ' + where);
-    }
     for (const theme of ['light', 'dark']) {
       await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
       for (const [width, height] of [[430, 760], [800, 760], [1024, 700], [1280, 800], [1920, 1080], [2560, 1300], [3440, 1400]]) {
