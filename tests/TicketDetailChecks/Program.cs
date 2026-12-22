@@ -50,6 +50,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Lecture : aucun changement de contrôle, soumission ni demande de focus automatique", ReadOnly),
     ("Éditeur riche : description TinyMCE associée visible et upload exclu", RichDescription),
     ("Traitement : onglet automatique, suivis tâches solutions documents et validation", AutomaticTreatment),
+    ("Traitement : une entrée privée est reconnue avec les marques de GLPI 9.5, 10, 11 et 12", NativePrivateMarks),
     ("Menu : seuls les onglets sûrs sont découverts et lecture différée isolée", LazyTabs),
     ("Traitement : préférence désactivée et limite de lignes explicitement signalée", TreatmentOptions),
     ("Menu : annulation d’un onglet AJAX conserve la recherche", LazyTabCancellation),
@@ -155,6 +156,30 @@ async Task AutomaticTreatment()
     Require(!All(result).Contains("NEVER_", StringComparison.Ordinal) && !All(result).Contains("Ajouter suivi", StringComparison.Ordinal), "Contenu caché ou commande métier capturé.");
     Require(await session.Service.TicketPage!.EvaluateAsync<int>("window.businessClicks+window.formSubmissions") == 0, "Traitement modifié.");
     Require(result.Tabs.Single(tab => tab.Category == "treatment").Loaded, "État du menu de traitement incorrect.");
+}
+
+async Task NativePrivateMarks()
+{
+    // The structure of each published GLPI (inc/commonitilobject.class.php 9.5.13; timeline.html.twig and timeline_item_header.html.twig 10.0.18, 11.0.14 and 12.0.3).
+    static string Modern(string name, string mark, string item = "") => $"""
+         <div class="timeline-item mb-3 {item} ITILFollowup" data-itemtype="ITILFollowup" data-items-id="7"><div class="row"><div class="col-12 content-part"><div class="mt-2 timeline-content flex-grow-1 t-left card"><div class="card-body">
+          <div class="timeline-header"><span>Créé</span>{mark}</div><div class="read-only-content"><div class="rich_text_container">{name}</div></div></div></div></div></div></div>
+        """;
+    const string internalOnly = "Cette entrée est &quot;interne&quot; (visible seulement par les techniciens)";
+    var body = "<style>.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}</style><div class=\"timeline_history\" id=\"treatment-timeline\">"
+        + """<div class="h_item"><div class="h_content ITILFollowup"><div class="displayed_content"><div class="h_controls"><span class='private'><i class='fas fa-lock control_item' title='Privé'></i><span class='sr-only'>Privé</span></span></div><div class="item_content"><div class="rich_text_container">Privé 9.5</div></div></div></div></div>"""
+        + Modern("Privé 10", "<span class=\"is-private ms-2\" title=\"Privé\"><i class=\"ti ti-lock\" aria-label=\"Privé\"></i></span>")
+        + Modern("Privé 11", $"<span class=\"is-private ms-2\" title=\"{internalOnly}\"><i class=\"ti ti-eye-off\" aria-label=\"Privé\"></i></span>", "private-item")
+        + Modern("Privé 12", $"<span class=\"is-private ms-2\" title=\"{internalOnly}\"><i class=\"ti ti-eye-off\" aria-hidden=\"true\"></i><span class=\"visually-hidden\">Privé</span></span>", "private-item")
+        + Modern("Ordinaire", "") + "</div>";
+    await using var session = await SetupTreatment(async (route, uri) =>
+    {
+        if (!uri.AbsolutePath.EndsWith("common.tabs.php", StringComparison.Ordinal) || !uri.Query.Contains("Ticket%241", StringComparison.Ordinal)) return false;
+        await route.FulfillAsync(new() { ContentType = "text/html", Body = body }); return true;
+    });
+    var rows = Section(await Read(session), "#treatment-timeline").Data.Rows;
+    Require(rows.Select(row => (row[0], row[3].Trim(), row[5])).SequenceEqual(new[] { ("Suivi", "Privé 9.5", "Privée"), ("Suivi", "Privé 10", "Privée"), ("Suivi", "Privé 11", "Privée"), ("Suivi", "Privé 12", "Privée"), ("Suivi", "Ordinaire", "") }),
+        "Une entrée privée passe pour une entrée ordinaire : " + string.Join(" ; ", rows.Select(row => string.Join('|', row))));
 }
 
 async Task LazyTabs()
