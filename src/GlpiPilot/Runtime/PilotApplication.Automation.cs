@@ -30,6 +30,7 @@ public sealed partial class PilotApplication
         Register("alerts.get", (_, _) => Task.FromResult<object?>(new { rules = _alerts.Document.Rules, incidents = _alerts.Document.Incidents.OrderByDescending(i => i.LastObserved),
             notices = _alerts.Document.SourceNotices.Select(n => new { n.At, n.SourceLabel, n.Analyses }),
             health = _health.Alerts(Settings.Sources, Settings.Automation, DateTimeOffset.Now) }));
+        Register("alerts.measures", (_, ct) => Task.FromResult<object?>(AlertMeasures(ct)));
         Register("alerts.rules", (a, _) => { _alerts.SaveRules(Read<List<AlertRule>>(a.GetProperty("rules"))); return Task.FromResult<object?>(_alerts.Document.Rules); });
         Register("alerts.evaluate", (_, ct) => { EvaluateAlerts(ct); return Task.FromResult<object?>(_alerts.Document.Incidents); });
         Register("alerts.acknowledge", (a, _) => { _alerts.Acknowledge(Text(a, "id", 80)); return Task.FromResult<object?>(new { saved = true }); });
@@ -37,12 +38,20 @@ public sealed partial class PilotApplication
         Register("alerts.resolve", (a, _) => { _alerts.Resolve(Text(a, "id", 80), Text(a, "reason", 2000)); return Task.FromResult<object?>(new { saved = true }); });
         Register("alerts.rows", (a, _) => { var current = RequireResult(); var incident = _alerts.Document.Incidents.SingleOrDefault(i => i.Id == Text(a, "id", 80)) ?? throw new InvalidDataException("Alerte introuvable."); if (incident.RunId != current.Provenance.RunId) throw new InvalidOperationException("Chargez le relevé associé à cette alerte."); return Task.FromResult<object?>(new { rows = incident.Rows, revision = Revision, contributors = incident.ContributorIds, added = incident.NewContributorIds }); });
     }
+    // The rule form offers what this source can really measure, with its value of the day.
+    private object AlertMeasures(CancellationToken ct)
+    {
+        if (Result is null) return Array.Empty<object>();
+        var settings = EffectiveSettings;
+        var snapshot = DashboardService.Calculate(Result, settings.Dashboard, ct: ct); QueryService.AppendDashboardQueries(snapshot, Result, settings.Dashboard, settings.Queries, ct);
+        return snapshot.Metrics.Select(metric => new { metric.Key, metric.Label, metric.Value, metric.Unit }).ToArray();
+    }
     private void EvaluateAlerts(CancellationToken ct)
     {
         if (Result is null || IsHistorical || IsLocalResult(Result) && !IsSimulationInstance) return;
         var data = IsSimulationInstance ? SimulationObservation() : Result;
         var settings = EffectiveSettings; var snapshot = DashboardService.Calculate(data, settings.Dashboard, ct: ct); QueryService.AppendDashboardQueries(snapshot, data, settings.Dashboard, settings.Queries, ct);
-        _alerts.Evaluate(data, snapshot, ct, settings); Publish("alerts.changed", new { active = _alerts.Document.Incidents.Count(i => i.Active), simulated = IsSimulationInstance });
+        var opened = _alerts.Evaluate(data, snapshot, ct, settings); Publish("alerts.changed", new { opened, active = _alerts.Document.Incidents.Count(i => i.Active), simulated = IsSimulationInstance });
     }
     public async Task TickAsync(CancellationToken ct = default)
     {

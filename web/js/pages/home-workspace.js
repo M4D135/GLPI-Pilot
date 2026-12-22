@@ -6,6 +6,8 @@ import {teamScopeCatalog,teamScopeSelection} from '../team-scope.js';
 import {sourceCacheCard} from '../source-cache.js';
 import {hasGlpiScope,ticketFigures,watchTicketTotal,readTicketTotal} from '../ticket-total.js';
 import {ticketHistoryPanel} from '../ticket-history.js';
+import {ruleSummary,ruleForm,suspendedAnalyses} from '../alert-rules.js';
+import {renderHandover,possibleOutages} from './workplace-day.js';
 
 export async function renderHomeWorkspace(ctx){
  const {root,api,state,navigate,notify,signal}=ctx;
@@ -86,14 +88,16 @@ export async function renderHomeWorkspace(ctx){
  const priorities=card('Priorités',personalControls,priorityContent);
  priorities.classList.add('home-priority-panel');priorities.dataset.homeSection='priorities';
  const signals=card('À surveiller',toolbar(button('Évaluer le relevé actuel',safe(async()=>{await call('alerts.evaluate');await loadAlerts();}),{icon:'refresh',disabled:!source.loaded||(!simulation&&source.historical)}),
-  button('Règles de surveillance',()=>editRules(),{icon:'settings',attributes:{dataset:{openPanel:'alert-rules'}}})),alertContent);
+  button('Règles de surveillance',safe(editRules),{icon:'settings',attributes:{dataset:{openPanel:'alert-rules'}}})),alertContent);
  signals.classList.add('home-alert-panel');signals.dataset.homeSection='alerts';
  const calendarScope=select([{value:'all',label:'Toutes les interventions'},{value:'mine',label:'Interventions attribuées'}],preference.calendarMine?'mine':'all');calendarScope.setAttribute('aria-label','Périmètre des prochaines interventions');calendarScope.addEventListener('change',safe(async()=>{preference.calendarMine=calendarScope.value==='mine';saveWorkspaceView(state,'home',preference);await loadCalendar();}));
  const tours=card('Agenda · 7 prochains jours',toolbar(calendarScope,button('Ouvrir le planning',()=>navigate('interventions'),{icon:'calendar'})),tourContent);tours.dataset.homeSection='tours';
  const tools=el('details',{class:'home-personal-tools'},el('summary',{text:'Organisation personnelle'}),toolbar(
   button('Choisir l’identité',chooseIdentity,{icon:'users'}),
   button('Équipe et charge',()=>navigate('pilot',{panel:'technicians'}),{icon:'users'}),
-  button('Modèles de listes',()=>editTemplates(),{icon:'layers'}),button('Rappels personnels',()=>editReminders(),{icon:'bell'}),button('Briefing de session',()=>showBriefing(),{icon:'log'})));
+  button('Modèles de listes',()=>editTemplates(),{icon:'layers'}),button('Rappels personnels',()=>editReminders(),{icon:'bell'}),button('Briefing de session',()=>showBriefing(),{icon:'log'}),
+  button('Relève de l’équipe',()=>openDayTool('handover'),{icon:'users',disabled:!source.loaded,attributes:{dataset:{openPanel:'handover'}}}),
+  button('Pannes possibles',()=>openDayTool('outages'),{icon:'search',disabled:!source.loaded,attributes:{dataset:{openPanel:'outages'}}})));
  root.append(counters,el('div',{class:'grid home-columns'},priorities,tours),el('div',{class:'grid home-bottom'},signals,card('Organisation',tools)));
  function anchor(name){root.querySelector(`[data-home-section="${name}"]`)?.scrollIntoView({block:'start',behavior:'instant'});}
  function paintScope(){
@@ -161,7 +165,7 @@ export async function renderHomeWorkspace(ctx){
  function paintAlerts(){
   const active=alerts.incidents.filter(entry=>entry.active),closed=alerts.incidents.length-active.length;
   replaceChildren(alertContent,active.length?el('div',{class:'home-signal-list'},...active.slice(0,8).map(entry=>el('article',{class:'home-signal'},el('div',{},badge(entry.state,'warning'),el('h3',{text:entry.name}),el('p',{text:entry.detail}),el('small',{text:entry.sourceLabel})),button('Examiner',()=>inspectAlert(entry),{icon:'arrow'})))):empty('Aucune alerte active','Évaluer le relevé ou définir les seuils de surveillance.'),
-   ...(alerts.health||[]).slice(0,3).map(text=>el('p',{class:'notice warning',text})),
+   ...(alerts.health||[]).slice(0,3).map(text=>el('p',{class:'notice warning',text})),suspendedAnalyses(alerts.notices),
    active.length>8||closed?button(`Toutes les alertes (${formatNumber(alerts.incidents.length)})`,()=>allAlerts()):null);
  }
  function inspectAlert(entry){
@@ -173,18 +177,13 @@ export async function renderHomeWorkspace(ctx){
    {label:'Clore',action:()=>{const reason=input('',{multiline:true});popup('Clore avec un motif',field('Motif',reason),[{label:'Clore',primary:true,action:safe(async close=>{if(!reason.value.trim())throw new Error('Le motif est obligatoire.');await call('alerts.resolve',{id:entry.id,reason:reason.value});close();modal.close();await loadAlerts();})}]);}}]);
  }
  function allAlerts(){if(!alerts)return;popup('Alertes de la session',el('div',{class:'home-alert-register'},...alerts.incidents.map(entry=>button(`${entry.name} · ${entry.state} · ${entry.displayValue}`,()=>inspectAlert(entry)))));}
- function editRules(){
-  if(!alerts)return;const list=el('div');const panel=popup('Règles de surveillance',el('div',{},el('p',{class:'help',text:'Ces règles évaluent des mesures du relevé. Une donnée absente ne devient jamais un zéro.'}),toolbar(button('Créer une règle',()=>edit(null),{primary:true,icon:'plus'})),list));
+ async function editRules(){
+  if(!alerts)return;const measures=await call('alerts.measures');if(disposed)return;const list=el('div');const panel=popup('Règles de surveillance',el('div',{},el('p',{class:'help',text:'Ces règles évaluent des mesures du relevé. Une donnée absente ne devient jamais un zéro.'}),toolbar(button('Créer une règle',()=>edit(null),{primary:true,icon:'plus'})),list));
   panel.element.dataset.workspacePanel='alert-rules';
-  const paint=()=>replaceChildren(list,...alerts.rules.map(rule=>el('article',{class:'home-rule'},el('div',{},el('strong',{text:rule.name}),el('p',{class:'help',text:`${rule.metricKey} · ${rule.evaluationMode} · ${rule.operator} ${rule.threshold}`})),toolbar(badge(rule.enabled?'Active':'Désactivée'),button('Modifier',()=>edit(rule)),button('Retirer',safe(async()=>{if(!await confirm('Retirer la règle ?',rule.name,'Retirer'))return;await call('alerts.rules',{rules:alerts.rules.filter(value=>value.id!==rule.id)});await loadAlerts();paint();}),{danger:true})))));
+  const paint=()=>replaceChildren(list,...alerts.rules.map(rule=>el('article',{class:'home-rule'},el('div',{},el('strong',{text:rule.name}),el('p',{class:'help',text:ruleSummary(rule,measures)})),toolbar(badge(rule.enabled?'Active':'Désactivée'),button('Modifier',()=>edit(rule)),button('Retirer',safe(async()=>{if(!await confirm('Retirer la règle ?',rule.name,'Retirer'))return;await call('alerts.rules',{rules:alerts.rules.filter(value=>value.id!==rule.id)});await loadAlerts();paint();}),{danger:true})))));
   function edit(rule){
-   const initial=rule||{id:crypto.randomUUID().replaceAll('-',''),metricKey:'overdue',operator:'gt',evaluationMode:'value',threshold:0,minimumSample:1,requireComplete:true,enabled:true};
-   const editor=form([{key:'name',label:'Nom de la règle',required:true},{key:'metricKey',label:'Mesure',required:true,help:'Identifiant d’un indicateur ou d’une mesure de requête du pilotage.'},
-    {key:'operator',label:'Comparaison',type:'select',options:[{value:'gt',label:'Supérieur à'},{value:'gte',label:'Supérieur ou égal à'},{value:'lt',label:'Inférieur à'},{value:'lte',label:'Inférieur ou égal à'}]},
-    {key:'evaluationMode',label:'Évaluation',type:'select',options:[{value:'value',label:'Valeur actuelle'},{value:'delta',label:'Variation absolue'},{value:'percent',label:'Variation en pourcentage'}]},
-    {key:'threshold',label:'Seuil',type:'number',min:-1e12,max:1e12,step:'any'},{key:'minimumSample',label:'Échantillon minimal',type:'number',min:0,max:1000000},
-    {key:'requireComplete',label:'Exiger un relevé complet',type:'checkbox'},{key:'enabled',label:'Règle active',type:'checkbox'}],initial);
-   popup(rule?'Modifier la règle':'Créer une règle',editor.element,[{label:'Enregistrer',primary:true,action:safe(async close=>{const next={...initial,...editor.read()};await call('alerts.rules',{rules:rule?alerts.rules.map(value=>value.id===rule.id?next:value):[...alerts.rules,next]});close();await loadAlerts();paint();})}]);
+   const editor=ruleForm(rule,measures);
+   popup(rule?'Modifier la règle':'Créer une règle',editor.element,[{label:'Enregistrer',primary:true,action:safe(async close=>{const next=editor.read();await call('alerts.rules',{rules:rule?alerts.rules.map(value=>value.id===rule.id?next:value):[...alerts.rules,next]});close();await loadAlerts();paint();})}]);
   }
   paint();
  }
@@ -203,6 +202,11 @@ export async function renderHomeWorkspace(ctx){
    {label:'Vérifier maintenant',action:safe(async()=>{const result=await call('workplace.reminders.check');notify(`${formatNumber(result.count)} rappel(s) à traiter${result.deferred?' · notification différée':''}.`);})},
    {label:'Enregistrer',primary:true,action:safe(async close=>{await call('workplace.preferences.save',{desktopReminders:enabled.checked});day.desktopReminders=enabled.checked;close();notify('Préférence enregistrée.');})}]);
  }
+ function openDayTool(name){
+  if(!source.loaded)return;const handover=name==='handover',body=el('div',{class:'stack'},el('p',{class:'loading',text:'Lecture du relevé…'}));
+  popup(handover?'Relève de l’équipe':'Pannes possibles',body);
+  Promise.resolve((handover?renderHandover:possibleOutages)(ctx,body,source.revision)).catch(error=>{if(!disposed&&error.name!=='AbortError')showError(body,error);});
+ }
  function showBriefing(){if(!day)return;let offset=0;const lines=day.briefing.lines||[],body=el('div');const paint=()=>replaceChildren(body,el('p',{text:day.briefing.summary}),...lines.slice(offset,offset+50).map(line=>el('p',{},el('strong',{text:`${line.ticketId||''} · ${line.kind}`}),el('span',{text:' '+line.message}))),toolbar(button('Précédent',()=>{offset=Math.max(0,offset-50);paint();},{disabled:offset===0}),el('span',{text:`${lines.length?offset+1:0}–${Math.min(lines.length,offset+50)} sur ${formatNumber(lines.length)}`}),button('Suivant',()=>{offset+=50;paint();},{disabled:offset+50>=lines.length})));paint();popup('Briefing de session',body);}
  scope.addEventListener('change',safe(async()=>{page=0;await saveView();await loadDay();}));search.addEventListener('keydown',event=>{if(event.key==='Enter')safe(async()=>{page=0;await saveView();await loadDay();})();});
  priorityContent.append(el('p',{class:'loading',text:'Chargement des priorités…'}));alertContent.append(el('p',{class:'loading',text:'Lecture des alertes…'}));paintCounters();
@@ -215,8 +219,10 @@ export async function renderHomeWorkspace(ctx){
    load(loadOverview(),priorityContent),load(loadCalendar(),tourContent),
    load(call('dashboard.business.bootstrap').then(value=>{if(!disposed&&!signal?.aborted){bootstrap=value;paintScope();}}),priorityContent)]);
   if(disposed||signal?.aborted)return;
-  const panel=ctx.params?.panel||ctx.params?.section;if(panel==='alert-rules')editRules();else if(panel==='templates')editTemplates();else if(panel==='reminders'||panel==='preferences')editReminders();else if(panel==='briefing')showBriefing();else if(['priorities','alerts','tours'].includes(panel))anchor(panel);
+  const panel=ctx.params?.panel||ctx.params?.section;if(panel==='alert-rules')await editRules();else if(panel==='templates')editTemplates();else if(panel==='reminders'||panel==='preferences')editReminders();else if(panel==='briefing')showBriefing();else if(panel==='handover'||panel==='outages')openDayTool(panel);else if(['priorities','alerts','tours'].includes(panel))anchor(panel);
  }
+ // A collection can raise an alert while this page is on screen.
+ const stopAlerts=api.on('alerts.changed',()=>void safe(loadAlerts)());
  void loadCards().catch(error=>{if(!disposed&&!signal?.aborted)notify(error.message,'danger');});
- return ()=>{disposed=true;stopTotal();window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
+ return ()=>{disposed=true;stopTotal();stopAlerts();window.removeEventListener('pilot:identity-display',paintIdentity);for(const modal of [...popups])modal.close();popups.clear();};
 }

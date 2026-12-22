@@ -678,7 +678,7 @@ function newWidget(kind, sourceKey) { return { id: uuid(), kind, sourceKey, titl
   showDescription: true, hidden: false, locked: false, note: '', targetValue: null, warningValue: null, criticalValue: null, lowerIsBetter: true, section: '', filters: [], participationRoster: [], histogramBreaks: [1, 7, 14, 30, 90] }; }
 // Build a separate, opaque projection using only a fixed vocabulary and numeric aggregates.
 // Never clone a private widget, its title, notes, labels, tooltips or filter values.
-function meetingView(ctx, model, history) {
+export function meetingView(ctx, model, history) {
   const metrics = [['total', 'Population'], ['active', 'Actifs'], ['pending', 'En attente'], ['overdue', 'Échéance passée'],
     ['unassigned', 'Sans affectation'], ['resolved', 'Résolus'], ['closed', 'Clos']];
   const projection = el('dialog', { 'aria-label': 'Vue de réunion', style: {

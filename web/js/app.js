@@ -476,6 +476,8 @@ api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
 api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
+// Said once, when an alert opens: not again at every collection while it stays open.
+api.on('alerts.changed',data=>{if(data.opened>0&&!conversationOnly())notify(data.opened>1?`${data.opened} nouvelles alertes à examiner dans l’Accueil.`:'Une nouvelle alerte à examiner dans l’Accueil.','warning');});
 api.on('workplace.reminders.due',data=>{const day=navigation?.querySelector('[data-page=home]');if(day)day.title=data.count>0?`Accueil · ${data.count} rappel(s) à consulter`:'Accueil';});
 window.addEventListener('pilot:calendar-editor',event=>{calendarEditor=!!event.detail?.open||!!event.detail?.dirty;reportEditor();});
 window.addEventListener('pilot:editor',event=>{modalEditor=!!event.detail;reportEditor();});

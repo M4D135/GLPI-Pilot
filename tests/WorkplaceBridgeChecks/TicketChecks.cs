@@ -76,6 +76,18 @@ public static class WorkTicketChecks
             Check(PilotApplication.SentDraft("Bonjour,\r\nposte remplacé." + marker, "Bonjour,\nposte remplacé. ") && PilotApplication.SentDraft("Bonjour", "Bonjour"));
             Check(!PilotApplication.SentDraft("Bonjour" + marker, "Bonjour Madame") && !PilotApplication.SentDraft("Résolu (identifiant 5)", "Bonjour") && !PilotApplication.SentDraft("", "")); return Task.CompletedTask;
         });
+        Test("A rule is chosen among the measures of the source, and a new alert is announced once", async f =>
+        {
+            var measures = (await f.Call("alerts.measures", new { })).EnumerateArray().ToArray();
+            var active = measures.Single(measure => S(measure, "key") == "active");
+            Check(S(active, "label").Length > 0 && active.GetProperty("value").GetDouble() > 0 && measures.Any(measure => S(measure, "key") == "overdue-pending"));
+            var rule = new AlertRule { Name = "Essai", MetricKey = S(active, "key"), Threshold = 0, RecoveryThreshold = -1, RequireComplete = false };
+            await f.Call("alerts.rules", new { rules = new[] { rule } });
+            await f.Call("alerts.evaluate", new { }); await f.Call("alerts.evaluate", new { });
+            var opened = f.Events.Where(item => item.Name == "alerts.changed").Select(item => I(JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json), "opened")).ToArray();
+            Check(opened.SequenceEqual([1, 0]), string.Join(",", opened));
+            Check((await f.Call("alerts.get", new { })).GetProperty("rules")[0].GetProperty("recoveryThreshold").GetDouble() == -1);
+        });
         Test("Using the list leaves the synchronisation running", _ =>
         {
             foreach (var reading in new[] { "records.list", "records.cell", "records.export", "records.columns", "records.views", "records.saveView", "records.schema", "records.basket", "records.quality" }) Check(!PilotApplication.StopsSynchronisation(reading), reading);

@@ -6,7 +6,7 @@ const web = path.resolve(process.env.GLPI_TEST_WEB || path.join(project, 'web'))
 const { chromium } = require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE || require.resolve('playwright', { paths: [path.join(project, 'tests/DomChecks')] }));
 const install = require('./host.cjs');
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.png': 'image/png' };
-const suites = ['identity', 'search', 'drafts', 'refresh', 'send'].filter(name => fs.existsSync(path.join(__dirname, name + '.cjs')));
+const suites = ['identity', 'search', 'drafts', 'refresh', 'send', 'reach'].filter(name => fs.existsSync(path.join(__dirname, name + '.cjs')));
 
 (async () => {
  const browser = await chromium.launch({ headless: true, executablePath: process.env.GLPI_TEST_CHROMIUM, args: ['--no-sandbox', '--disable-dev-shm-usage'] });

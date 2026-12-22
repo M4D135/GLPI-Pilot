@@ -22,7 +22,7 @@ module.exports = async function install(page, options = {}) {
   const settings = { theme: 'light', portalUrl: 'https://assistance.example/front/ticket.php', interfaceZoomPercent: 100, interface: { motion: 'reduced' }, sources: [], dashboard: { personalTechnician: '', columnMappings: {} }, automation: {}, history: {}, cities: { cities: [], sites: [] }, ticketDetails: {} };
   const dossiers = new Map(), recent = [];
   const host = window.host = {
-   calls: [], unexpected: [], refuse: {}, hold: null, sent: [], failSave: false, dossiers, emit,
+   calls: [], unexpected: [], refuse: {}, hold: null, sent: [], failSave: false, rules: [], incidents: [], notices: [], dossiers, emit,
    ops: name => host.calls.filter(call => call.op === name),
    rowOf: number => rows.findIndex(row => digits(row[0]) === String(number)),
    // A collection finished elsewhere: a new ticket takes the first row and every row moves.
@@ -57,7 +57,16 @@ module.exports = async function install(page, options = {}) {
    'workplace.day.get': () => ({ rows: [], total: 0, search: '', scope: 0, templates: {} }),
    'calendar.summary': () => ({ summary: { interventions: 0 }, upcoming: [], issues: [] }),
    'calendar.reminders': () => ({ items: [], count: 0 }),
-   'alerts.get': () => ({ incidents: [], health: [], rules: [] }),
+   'alerts.get': () => structuredClone({ incidents: host.incidents, health: [], rules: host.rules, notices: host.notices }),
+   'alerts.measures': () => [{ key: 'active', label: 'Tickets actifs', value: 240, unit: 'tickets' }, { key: 'overdue', label: 'Échéance dépassée', value: 12, unit: 'tickets' }, { key: 'overdue-pending', label: 'Échéance passée, en attente', value: null, unit: 'tickets' }],
+   'alerts.rules': args => { host.rules = args.rules; return args.rules; },
+   'workplace.day.handover': args => {
+    if (args.waitingFor !== undefined) return { saved: true };
+    return { now: '2026-12-22T08:00:00+01:00', end: '2026-12-22T20:00:00+01:00', extractedAt: '2026-12-22T07:50:00+01:00', items: [
+     { ticketKey: 'ticket-48301', id: '48301', title: 'Imprimante bloquée au 2e étage', inferred: 'team', waitingFor: '', noNext: true, waiting: true, due: null, basis: 'Dernier suivi du demandeur', at: '2026-12-21T17:00:00+01:00' }] };
+   },
+   'workplace.day.outages': () => ({ revision, day: '22/12/2026', complete: true, groups: [{ service: 'Téléphonie', site: 'Annexe nord', timed: true, range: '08:05 – 08:40', terms: ['tonalité'], symptoms: [],
+    tickets: [0, 5, 10].map(index => ({ id: String(48300 + index), title: subjects[0], rowIndex: index, time: '08:1' + index % 10 })) }] }),
    'dashboard.business.bootstrap': () => ({ focus: [], groups: [], hasSource: true }),
    'library.get': () => ({ sources: [] }),
    'library.search': () => ({ rows: [], total: 0 }),

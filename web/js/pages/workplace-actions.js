@@ -40,7 +40,7 @@ export async function renderActions(ctx, root, ticket, onApplied, { reply = fals
   if (ctx.signal?.aborted) return () => {};
   const status = el('div', { class: 'work-action-status', 'aria-live': 'polite' }), editor = el('div'), receipts = el('div');
   const choice = select([], ''), text = textArea(ticket.personal.followupDraft, 20000, 9), assignment = select([], ''), detail = el('div');
-  const saved = el('p', { class: 'work-note', text: 'Texte gardé sur ce poste à chaque pause. Rien ne part dans GLPI sans votre confirmation.' }), kept = followupDraft(ctx, ticket, text, saved);
+  const saved = el('p', { class: 'work-note', text: 'Texte gardé sur ce poste à chaque pause. Rien ne part dans GLPI sans confirmation.' }), kept = followupDraft(ctx, ticket, text, saved);
   let selected, previewToken = '', busy = false, preparing = false, confirming = false, disposed = false, generation = 0, requestedKind = '', inspectBusy = false, previewDialog = null, submission = null, settleSubmission = null, closing = false;
   const usesChoices = candidate => ['assignment', 'status', 'priority'].includes(candidate?.kind);
   const all = () => [...(state.candidates || []), ...(state.adapters || []).filter(a => !(state.candidates || []).some(c => c.key === a.key))];
@@ -67,7 +67,7 @@ export async function renderActions(ctx, root, ticket, onApplied, { reply = fals
     invalidate(); selected = available().find(candidate => candidate.key === choice.value);
     if (!selected) {
       const label = { followup: 'ajout de suivi', task: 'ajout de tâche', assignment: 'affectation', status: 'édition du statut', priority: 'édition de la priorité', solution: 'ajout de solution' }[requestedKind];
-      const missing = note(inspectBusy ? 'Le formulaire se prépare dans GLPI. Vous pouvez écrire pendant ce temps.'
+      const missing = note(inspectBusy ? 'Le formulaire se prépare dans GLPI. L’écriture reste possible pendant ce temps.'
         : label ? `Aucun formulaire d’${label} trouvé. Ouvrez-le dans GLPI, puis « Relire le formulaire ouvert ». Aucune autre action ne sera choisie à sa place.`
         : simulation ? 'Relisez les formulaires de simulation pour choisir une action.' : 'Choisissez une action, puis « Préparer ce ticket dans GLPI ».');
       drawEditor(() => [...(written(requestedKind) ? [field('Texte à ajouter', text), saved] : []), missing]);
@@ -175,7 +175,7 @@ export async function renderActions(ctx, root, ticket, onApplied, { reply = fals
     } finally { if (inspectBusy) { inspectBusy = false; if (active()) showEditor(); } }
   }
   replaceChildren(root, hub.element,
-    note(simulation ? 'Simulation locale : les essais ne modifient pas GLPI.' : 'Vous écrivez, vous relisez, vous envoyez. Rien ne part sans cette dernière confirmation, et un seul ticket à la fois.'),
+    note(simulation ? 'Simulation locale : les essais ne modifient pas GLPI.' : 'Écrire, relire, envoyer. Rien ne part sans cette dernière confirmation, et un seul ticket à la fois.'),
     !state.canWrite ? note(simulation ? 'Ouvrez une fiche du relevé de simulation pour préparer une action.' : 'Chargez un relevé GLPI actuel et vérifié pour préparer une écriture. Les archives et imports restent en lecture seule.') : null,
     toolbar(button(simulation ? 'Afficher les formulaires simulés' : 'Afficher la fiche GLPI', run(ctx, async () => {
       await call(ctx, 'workplace.ticket.browser', { ticketKey });
@@ -188,7 +188,7 @@ export async function renderActions(ctx, root, ticket, onApplied, { reply = fals
   updateChoices();
   if (reply) {
     text.focus({ preventScroll: true });
-    if (state.canWrite && !selected) void inspect(!simulation).catch(error => { if (active()) status.replaceChildren(note('Le formulaire n’a pas pu être préparé : ' + error.message + ' Votre texte est gardé.')); });
+    if (state.canWrite && !selected) void inspect(!simulation).catch(error => { if (active()) status.replaceChildren(note('Le formulaire n’a pas pu être préparé : ' + error.message + ' Le texte est gardé.')); });
   }
   const aborted = () => { disposed = true; previewDialog?.close(); invalidate(); };
   ctx.signal?.addEventListener('abort', aborted, { once: true });
