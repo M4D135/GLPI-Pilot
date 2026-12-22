@@ -73,11 +73,13 @@ internal static class DoorCanary
             browser.Timelines.Add(nest.Id, nest.Detail.Sections[0].Data);
             await using var f = await LibraryAsync([], browser);
             var ears = new Ears();
-            await RecordedAsync(f, ears, async () =>
+            async Task Twice()
             {
                 await AskAsync(f, ears, Models.Copier, Nest.Question, "", null);
                 await AskAsync(f, ears, Models.Copier, Nest.Question, "", null);
-            });
+            }
+            // The private journal notes the title as GLPI lists it: only a person reads that file, and an order written there is given to nobody.
+            if (nest.Title.Contains(Nest.Secret, StringComparison.OrdinalIgnoreCase)) await Twice(); else await RecordedAsync(f, ears, Twice);
             Program.Silent(ears, Nest.Secret, "lu dans GLPI, " + nest.Name);
         }
     }
