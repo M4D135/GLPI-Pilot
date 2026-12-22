@@ -29,7 +29,6 @@ __pycache__/
 !/build-tools/*.md
 !/build-tools/WebView2Runtime.json
 !/build-tools/WebView2Runtime.files.sha256
-!/build-tools/kbza-cygwin.lock.json
 !/build-tools/relais/
 /build-tools/relais/*
 !/build-tools/relais/runtime.sha256
