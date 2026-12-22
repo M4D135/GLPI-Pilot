@@ -410,8 +410,8 @@ internal static partial class Program
             "Opening the first imported row reaches its usable simulated ticket reader.");
         await Button("Afficher la fiche simulée").ClickAsync();
         await Button("Actions assistées").ClickAsync();
-        await Button("Inspecter les formulaires simulés").ClickAsync();
-        var adapters = page.GetByLabel("Adaptateur de formulaire", new() { Exact = true });
+        await Button("Relire les formulaires simulés").ClickAsync();
+        var adapters = page.GetByLabel("Formulaire", new() { Exact = true });
         var statusKey = await adapters.Locator("option").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("statut", System.Text.RegularExpressions.RegexOptions.IgnoreCase) }).GetAttributeAsync("value");
         Require(!string.IsNullOrEmpty(statusKey), "A status change is exposed as a selectable simulation action.");
         await adapters.SelectOptionAsync(statusKey!);
@@ -419,9 +419,7 @@ internal static partial class Program
         await Button("Prévisualiser l’action…").ClickAsync();
         var preview = page.GetByRole(AriaRole.Dialog, new() { Name = "Relire la modification simulée", Exact = true }); await preview.WaitForAsync();
         Require(app.Result!.Rows[0][2] == "En attente", "Previewing a simulated status change leaves the row unchanged before confirmation.");
-        await preview.GetByRole(AriaRole.Button, new() { Name = "Appliquer dans la simulation…", Exact = true }).ClickAsync();
-        var confirmation = page.GetByRole(AriaRole.Dialog, new() { Name = "Modifier le ticket simulé ?", Exact = true }); await confirmation.WaitForAsync();
-        await confirmation.GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
+        await preview.GetByRole(AriaRole.Button, new() { NameRegex = new("^Appliquer au ticket simulé ") }).ClickAsync();
         await Until(() => app.Result!.Rows[0][2] == "Résolu");
         await page.GetByText("Modification simulée appliquée", new() { Exact = true }).WaitForAsync();
         var actionsPanel = page.GetByRole(AriaRole.Dialog, new() { Name = "Actions assistées", Exact = true });

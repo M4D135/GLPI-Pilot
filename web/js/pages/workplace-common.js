@@ -20,15 +20,6 @@ export function ticketButton(value, handler, options = {}) {
   control.classList.add('work-ticket-id'); return control;
 }
 export const date = value => value ? formatDate(value) : '—';
-export async function openPersonalTicket(ctx, args) {
-  let ticket = await call(ctx, 'workplace.ticket.open', args);
-  while (ticket.replacement) {
-    const old = ticket.replacement;
-    if (!await confirm('Douze onglets sont ouverts', 'Remplacer le moins récemment consulté sans épingle ni brouillon, nº ' + old.id + ' · ' + old.title + ' ? Dernière consultation le ' + date(old.lastOpenedAt) + '. Les informations locales sont conservées.', 'Remplacer cet onglet')) return null;
-    ticket = await call(ctx, 'workplace.ticket.open', { ...args, replaceKey: old.key });
-  }
-  return ticket;
-}
 export function heading(title, detail = '') { return el('header', { class: 'work-heading' }, el('h1', { text: title }), detail ? note(detail) : null); }
 export function checkbox(value, text) { const control = el('input', { type: 'checkbox' }); control.checked = !!value; return { control, element: el('label', { class: 'work-check' }, control, el('span', { text })) }; }
 export function textArea(value = '', max = 20000, rows = 8) { const control = el('textarea', { class: 'input work-editor', maxLength: max, rows }); control.value = value; return control; }

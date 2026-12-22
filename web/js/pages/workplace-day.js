@@ -1,9 +1,8 @@
 import {fileSourceUnavailable} from '../ui.js';
-import { openPersonalTicket } from './workplace-common.js';
 import { el, button, card, toolbar, input, select, field, dialog, confirm, badge, empty } from '../ui.js';
 import { call, run, message, revision, note, pre, date, heading, dataTable, pager, tabs, checkbox, personalEditor, textArea, ticketButton } from './workplace-common.js';
 
-function renderHandover(ctx, body, revision) {
+export function renderHandover(ctx, body, revision) {
   const hours = input('12', { type: 'number', min: 1, max: 72, required: true });
   const rows = el('div'), output = textArea('', 100000, 8), all = checkbox(false, 'Inclure les autres dossiers actifs');
   output.readOnly = true;
@@ -20,7 +19,7 @@ function renderHandover(ctx, body, revision) {
     function reason(i) {
       const owner = i.waitingFor || i.inferred;
       return [i.noNext && 'Prochaine action à préciser', (i.waiting || owner !== 'unknown') && 'Réponse attendue · ' + labels[owner],
-        i.due && (Date.parse(i.due) < Date.parse(data.now) ? 'En retard · ' : 'Échéance GLPI · ') + date(i.due)].filter(Boolean).join(' — ') || 'Point de situation';
+        i.due && (Date.parse(i.due) >= Date.parse(data.now) ? 'Échéance GLPI · ' : i.waiting ? 'Échéance passée, en attente · ' : 'En retard · ') + date(i.due)].filter(Boolean).join(' — ') || 'Point de situation';
     }
     // The exported text is built exclusively from numeric references, dates and fixed labels.
     function compose() {
@@ -60,7 +59,7 @@ function renderHandover(ctx, body, revision) {
   void refresh();
 }
 
-async function possibleOutages(ctx, body, revision) {
+export async function possibleOutages(ctx, body, revision) {
   const data = await call(ctx, 'workplace.day.outages', { revision });
   if (data.message) { body.replaceChildren(note(data.message)); return; }
   body.replaceChildren(note('Hypothèses du ' + data.day + ' · trois demandes ou plus sur un même service, sur 60 minutes lorsque les heures sont lisibles. Tickets non résolus identifiables du relevé, y compris les statuts inconnus. ' + (data.complete ? '' : 'Couverture partielle.')),
@@ -70,10 +69,10 @@ async function possibleOutages(ctx, body, revision) {
         el('summary', { text: 'Symptôme possible · ' + s.label + ' · ' + s.ids.length + ' dossiers' }),
         note('Rapprochement par vocabulaire du titre et de la description. Vérifier les fiches.'),
         ...group.tickets.filter(t => s.ids.includes(t.id)).map(t => toolbar(ticketButton(t.id,
-          () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision })), el('span', { text: t.time + ' · ' + t.title }))))),
+          () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision, ticketId: t.id })), el('span', { text: t.time + ' · ' + t.title }))))),
       note(group.terms.length ? 'Mots communs dans au moins trois titres · ' + group.terms.join(', ') : 'Pas de symptôme commun confirmé par les titres. Vérifiez le lien entre ces demandes.'),
       !group.site || !group.timed ? note('Rapprochement moins précis. Le lieu ou le créneau exact reste à vérifier.') : null,
-      ...group.tickets.map(t => toolbar(ticketButton(t.id, () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision })),
+      ...group.tickets.map(t => toolbar(ticketButton(t.id, () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision, ticketId: t.id })),
         el('span', { text: t.time + ' · ' + t.title }))))),
     ...(data.groups.length ? [] : [note('Aucun groupe identifiable sur la journée du relevé.')]));
 }
@@ -87,8 +86,7 @@ export async function renderDay(ctx) {
   const choose = async row => {
     const selectedRevision = currentData.revision;
     selected = row; await call(ctx, 'workplace.preferences.save', { daySelectedKey: row.ticketKey, daySearch: search.value, dayScope: Number(scope.value) });
-    const ticket = await openPersonalTicket(ctx, row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision });
-    if (!ticket) return;
+    const ticket = await call(ctx, 'workplace.ticket.open', row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision, ticketId: row.id });
     selectedContent.replaceChildren(card(`#${row.id} · ${row.title}`, toolbar(button('Lire la fiche', () => ctx.navigate('tickets', { ticketKey: ticket.personal.key })), button('↑ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: -1 }); await load(); })), button('↓ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: 1 }); await load(); }))), personalEditor(ctx, ticket.personal, currentData.templates, async () => { await load(); })));
   };
   const saveView = () => call(ctx, 'workplace.preferences.save', { daySearch: search.value, dayScope: Number(scope.value), daySelectedKey: selected?.ticketKey || prefs.daySelectedKey || '' });

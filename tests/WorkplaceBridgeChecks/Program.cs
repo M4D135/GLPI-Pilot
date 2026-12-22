@@ -3,6 +3,7 @@ using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
 var tests = WorkOperationChecks.Create();
+tests.AddRange(WorkTicketChecks.Create());
 tests.AddRange(WorkBridgeChecks.Create());
 var browserPath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 if (!string.IsNullOrWhiteSpace(browserPath)) tests.AddRange(await WorkBrowserChecks.Create(browserPath));

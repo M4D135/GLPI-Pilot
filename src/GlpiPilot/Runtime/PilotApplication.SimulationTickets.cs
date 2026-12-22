@@ -259,7 +259,10 @@ public sealed partial class PilotApplication
         receipt.State = "verified"; receipt.FinishedAt = DateTimeOffset.Now;
         receipt.Message = "Modification simulée appliquée et relue dans la copie locale. Aucun échange GLPI.";
         WorkWriteReceipts(receipts);
-        var personal = WorkDocument().Copy(); personal.Tickets.Single(value => value.Key == p.Key).LastActionReceipt = receipt.Message + "\n" + preview.Operation + "\n" + preview.After; WorkSave(personal);
+        var personal = WorkDocument().Copy(); var applied = personal.Tickets.Single(value => value.Key == p.Key);
+        applied.LastActionReceipt = receipt.Message + "\n" + preview.Operation + "\n" + preview.After;
+        if (WorkSentDraft(preview.After, applied.FollowupDraft)) applied.FollowupDraft = "";
+        WorkSave(personal);
         using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await TicketLibrary.SaveDetailAsync(SimulationSeed(rowIndex), detail, SimulationCoverage(detail), SimulationReaderSignature, ct: finish.Token).ConfigureAwait(false);
         await SimulationArchiveAsync(finish.Token).ConfigureAwait(false);

@@ -4,7 +4,7 @@ Cette partie de GLPI Pilot travaille sur les données collectées par le navigat
 
 ## Lire plusieurs tickets
 
-L’espace **Tickets** conserve jusqu’à douze onglets internes. Le numéro de ticket reste associé à son portail et à son installation GLPI ; le même numéro sur un autre portail désigne un autre dossier. Fermer un onglet laisse disponibles ses notes, rappels et éventuelle copie hors connexion.
+L’espace **Tickets** retient les douze derniers tickets ouverts, sans jamais demander lequel remplacer. Le numéro de ticket reste associé à son portail et à son installation GLPI ; le même numéro sur un autre portail désigne un autre dossier. Un ticket plus ancien garde ses notes, son brouillon, ses rappels et sa copie hors connexion : son numéro suffit pour le rouvrir.
 
 Les pages de la fiche comprennent :
 
@@ -55,11 +55,13 @@ La page propose les périmètres Aujourd’hui, Mes tickets du relevé, File per
 
 Les onglets **Briefing de session** et **Tournées du jour** complètent cette liste. Le briefing assemble les priorités et échéances observées, les nouvelles présences dans le périmètre personnel et les changements d’affectation, de statut ou d’échéance depuis la session précédente. Les tournées enregistrées pour la date du jour affichent leur état, leurs horaires et leurs numéros de ticket. Les tournées du technicien choisi et les tournées sans technicien désigné restent visibles. Un raccourci ouvre leur planification. Les onglets **Modèles de listes** et **Mes rappels** donnent accès aux modèles et aux préférences de notification.
 
+Depuis l’Accueil, **Organisation personnelle** ouvre aussi la **Relève de l’équipe** (dossiers à transmettre, texte à copier sans titre ni nom) et les **Pannes possibles** (trois demandes ou plus sur un même service). **À surveiller** contient les règles complètes : la mesure se choisit par son nom et sa valeur du relevé, avec un seuil de retour à la normale, un nombre de relevés consécutifs et la liste des analyses suspendues. Une nouvelle alerte est annoncée une seule fois, à son ouverture. La **Vue de réunion** se trouve dans Supervision, sous **Analyser et organiser**.
+
 Le briefing compare uniquement des relevés de recherche et de contexte GLPI vérifiés, avec la même identité personnelle, les mêmes colonnes et les mêmes règles d’interprétation. Il indique ses dates et sa couverture. Une première observation ou un changement de source donne un point de départ sans comparaison ; une nouvelle présence dans la liste ne devient pas une date d’affectation supposée. Consulter une archive ne remplace pas le repère de la session courante. Les tickets absents restent d’état inconnu hors du relevé.
 
-Les notes et listes disposent d’une action explicite **Enregistrer mon travail**. Les modèles de vérification peuvent être créés, modifiés et réutilisés. Un rafraîchissement des rappels conserve un brouillon de notes encore non enregistré lorsque le dossier sélectionné n’a pas changé.
+Les notes, listes, rappels et épingles s’enregistrent à chaque pause et en quittant la fiche ; **Enregistrer** reste disponible. Les modèles de vérification peuvent être créés, modifiés et réutilisés. Un rafraîchissement des rappels conserve un brouillon de notes encore non enregistré lorsque le dossier sélectionné n’a pas changé.
 
-Un rappel personnel et une date de reprise n’affectent pas le statut ni l’échéance du ticket dans GLPI. Les rappels sont examinés périodiquement pendant que l’application est ouverte et disponible. Une notification Windows affiche seulement le nombre de rappels ; son clic ouvre Mon espace. Cette notification est désactivable dans **Mes rappels**. Les plages de silence et le verrouillage de la session Windows suspendent les notifications sans consommer les rappels en attente. L’application n’acquitte l’affichage qu’après la réponse positive de l’hôte Windows. Les réglages de Windows peuvent masquer la notification ; la liste de rappels reste consultable dans l’application.
+Un rappel personnel et une date de reprise n’affectent pas le statut ni l’échéance du ticket dans GLPI. Les rappels sont examinés périodiquement pendant que l’application est ouverte et disponible. Une notification Windows affiche seulement le nombre de rappels ; son clic ouvre l’Accueil. Cette notification est désactivable dans **Mes rappels**. Les plages de silence et le verrouillage de la session Windows suspendent les notifications sans consommer les rappels en attente. L’application n’acquitte l’affichage qu’après la réponse positive de l’hôte Windows. Les réglages de Windows peuvent masquer la notification ; la liste de rappels reste consultable dans l’application.
 
 Les préférences de travail sont enregistrées dans `%LOCALAPPDATA%\GLPI-Pilot\workplace.json`. Le document est borné à 500 tickets conservés, 8 000 caractères de notes par ticket, 40 actions par liste, 30 modèles et 12 onglets ouverts. Il est validé avant remplacement atomique du fichier. Un document illisible est préservé avant tout nouvel enregistrement.
 
@@ -103,17 +105,17 @@ Un scénario n’applique pas ses propositions à GLPI. Pour une affectation ré
 
 ## Brouillons et actions GLPI assistées
 
-**Brouillon de suivi** propose quatre modèles : compte rendu d’intervention, diagnostic et prochaine action, demande de complément et passation technique. Renseignez le constat, l’action et la suite attendue, puis sélectionnez les éléments factuels de la synthèse à inclure. La composition produit un texte modifiable. Le texte du brouillon est enregistré automatiquement sur le poste ; les champs de composition inachevés sont également conservés pendant les changements de fiche de la session. Copier un brouillon ou le reprendre dans les actions assistées ne le publie pas.
+**Brouillon de suivi** propose quatre modèles : compte rendu d’intervention, diagnostic et prochaine action, demande de complément et passation technique. Renseignez le constat, l’action et la suite attendue, puis sélectionnez les éléments factuels de la synthèse à inclure. La composition ajoute un texte modifiable sous celui déjà écrit ; **Annuler l’ajout** le retire. Le texte du brouillon est enregistré automatiquement sur le poste ; les champs de composition inachevés sont également conservés pendant les changements de fiche de la session. Copier un brouillon ou le reprendre dans **Répondre** ne le publie pas. Un envoi relu dans GLPI vide le brouillon s’il porte le même texte.
 
 Changer de fiche ou de page attend l’enregistrement du dernier texte. Fermer l’application annule d’abord les traitements en cours, puis attend cette sauvegarde ; une sauvegarde qui attendait derrière une collecte annulée est resoumise avec le dernier texte. Si l’enregistrement échoue, la page reste ouverte, le texte reste modifiable et l’erreur est affichée. Une nouvelle tentative est possible après correction de l’emplacement.
 
-Pour une affectation ou l’ajout d’un suivi ou d’une tâche :
+Pour répondre à un ticket :
 
-1. Ouvrez **Actions assistées**, puis **Afficher la fiche GLPI**. Dans cette fiche dédiée, ouvrez le formulaire natif correspondant à l’action voulue.
-2. Choisissez **Inspecter le formulaire ouvert**. L’application reconnaît uniquement les formulaires POST autorisés, rattachés au ticket courant et à la même installation. Un formulaire ambigu, une cible étrangère, un champ inattendu ou la modification d’une entrée existante est refusé.
-3. Choisissez une valeur d’affectation réellement proposée par le formulaire, ou préparez le texte à ajouter. **Mémoriser cet adaptateur** conserve les repères du formulaire pour cette installation ; cette configuration ne contient aucun script exécutable.
-4. Cliquez sur **Prévisualiser l’action**. L’aperçu indique le ticket, l’opération, la valeur avant/après et les autres champs non secrets qui accompagneront l’envoi. L’aperçu ne remplit ni ne soumet le formulaire. Il expire après deux minutes ; changer la valeur l’invalide.
-5. Après relecture, cliquez sur **Confirmer l’aperçu et envoyer une fois…**, puis confirmez dans la boîte de dialogue. Les droits restent ceux de la session GLPI. L’installation, le ticket, la structure et l’état du formulaire sont contrôlés à nouveau avant une soumission unique.
+1. Cliquez sur **Répondre** et écrivez. Le texte est gardé à chaque pause. Pendant ce temps, l’application ouvre le formulaire de suivi dans GLPI, sans rien y écrire.
+2. Cliquez sur **Prévisualiser l’action**. L’aperçu montre le numéro, le titre, le texte exact et les autres champs non secrets du formulaire. Il expire après deux minutes ; changer le texte l’invalide.
+3. Cliquez sur **Envoyer au ticket** suivi de son numéro. C’est la seule confirmation, et une seule soumission.
+
+Pour une tâche, une solution, une affectation, un statut ou une priorité, ouvrez **Actions assistées**, choisissez l’action, puis **Préparer ce ticket dans GLPI**. Si le formulaire n’est pas trouvé, ouvrez-le dans GLPI et choisissez **Relire le formulaire ouvert**. **Mémoriser ce formulaire** conserve ses repères pour cette installation, sans aucun script. L’application reconnaît uniquement les formulaires POST autorisés, rattachés au ticket courant et à la même installation. Un formulaire ambigu, une cible étrangère, un champ inattendu ou la modification d’une entrée existante est refusé. Les droits restent ceux de la session GLPI. L’installation, le ticket, la structure et l’état du formulaire sont contrôlés à nouveau avant l’envoi.
 
 Une référence unique, visible dans l’aperçu, est ajoutée au texte des nouveaux suivis et tâches pour permettre leur identification lors de la relecture. L’application recharge la fiche et recherche une preuve de la valeur d’affectation ou de la nouvelle entrée. Le reçu local conserve l’intention avant l’envoi, puis son résultat.
 

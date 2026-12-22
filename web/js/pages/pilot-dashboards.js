@@ -5,7 +5,7 @@ import { importLocalTestFile } from '../local-file-test.js';
 import { createWorkspacePanels } from '../workspace-panels.js';
 import { navigationVisible } from '../navigation.js';
 import { widgetContent } from './analytics-charts.js';
-import { comparisonCard } from './analytics-dashboard.js';
+import { comparisonCard, meetingView } from './analytics-dashboard.js';
 import { preparePilotPresentation, presentationPdfDocument } from './pilot-presentation.js';
 import { renderOldestGroups } from './analytics-oldest.js';
 import { participationTable } from './analytics-participation.js';
@@ -131,6 +131,7 @@ export async function renderPilotWorkspace(ctx) {
         panelButton('Charge des techniciens', 'technicians', 'users'), panelButton('Capacités et répartition', 'planning', 'users'),button('Planning des interventions',()=>navigate('interventions'),{icon:'calendar'}),
         navigationVisible('language', state.settings.interface) ? panelButton('Assistant de langage', 'language', 'spark') : null,
         command(ctx, 'Seuils et équipes', () => navigate('settings', { panel: 'pilot-settings' }), { icon: 'settings' }),
+        command(ctx, 'Vue de réunion', () => meetingView(ctx, model, historyData), { icon: 'users', title: 'Montrer les volumes seuls, sans titre de ticket, sans nom et sans note.' }),
         command(ctx, 'Nouvelle composition', createComposition, { icon: 'plus' }),
         command(ctx, 'Importer une composition', importComposition, { icon: 'folder' }),
         command(ctx, 'Exporter la composition', () => call('dashboard.layout.export', { ...boardArgs(), personal: personal() }), { icon: 'download' })));

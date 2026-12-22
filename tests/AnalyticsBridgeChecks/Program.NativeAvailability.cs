@@ -203,6 +203,13 @@ internal static partial class Program
             && await page.Locator("[data-widget-id=native-hidden]").CountAsync() == 0,
             "The same native cards reappear automatically when the next observation restores their required columns.");
         await Capture("supervision-columns-restored.png");
+        await page.Locator(".workspace-menu > summary").First.ClickAsync();
+        await Button("Vue de réunion").ClickAsync();
+        var meeting = page.GetByRole(AriaRole.Dialog, new() { Name = "Vue de réunion", Exact = true }); var projected = await meeting.InnerTextAsync();
+        Check(projected.Contains("Échéance passée", StringComparison.Ordinal) && projected.Contains("Actifs", StringComparison.Ordinal)
+            && !new[] { "Agent A", "Agent B", "Alpha", "Bêta" }.Any(name => projected.Contains(name, StringComparison.OrdinalIgnoreCase)),
+            "The meeting view is reachable from Supervision and shows volumes without any technician or group name.");
+        await meeting.GetByRole(AriaRole.Button, new() { Name = "Retour au bureau", Exact = true }).ClickAsync();
         app.LoadFixture(NativeAvailabilitySource(false, empty: true)); await Open();
         Check(await Affected().CountAsync() == 0
             && await page.Locator("[data-widget-id=native-zero] .analytics-metric-value").TextContentAsync() == "0"

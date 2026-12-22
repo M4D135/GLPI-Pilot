@@ -25,7 +25,9 @@ export function el(tag,attrs={},...children) {
   node.append(...contentNodes(children));return node;
 }
 export function errorMessage(error) { return error?.message || String(error||'Erreur inconnue'); }
-export function showError(root,error) { if(error?.name==='AbortError'||error?.code==='CANCELLED')return; const notice=el('div',{class:'notice danger',role:'alert'},icon('shield'),el('div',{},el('strong',{text:'L’action n’a pas abouti'}),el('p',{text:errorMessage(error)}))); (root||document.querySelector('main')).prepend(notice);return notice; }
+export function showError(root,error) { if(error?.name==='AbortError'||error?.code==='CANCELLED')return; const notice=el('div',{class:'notice danger',role:'alert'},icon('shield'),el('div',{},el('strong',{text:'L’action n’a pas abouti'}),el('p',{text:errorMessage(error)}))); const host=root||document.querySelector('main');
+ // The same button pressed again replaces its message; a message above the visible part is brought into view.
+ host.querySelector(':scope > .notice[data-action-error]')?.remove(); notice.dataset.actionError=''; host.prepend(notice); notice.scrollIntoView({block:'nearest'}); return notice; }
 export function button(label,handler,options={}) {
   const result=el('button',{type:'button',class:`button ${options.primary?'primary':''} ${options.danger?'danger':''}`,disabled:!!options.disabled,title:options.title||'',...options.attributes}, options.icon?icon(options.icon):null,el('span',{text:label}));
   if(handler)result.addEventListener('click',async event=>{const disabled=result.disabled;result.disabled=true;result.setAttribute('aria-busy','true');try{await handler(event);}catch(error){if(error?.name!=='AbortError'&&error?.code!=='CANCELLED'){showError(result.closest('dialog,.card,main')||document.querySelector('main'),error);window.dispatchEvent(new CustomEvent('pilot:error',{detail:error}));}}finally{result.disabled=disabled;result.removeAttribute('aria-busy');}});

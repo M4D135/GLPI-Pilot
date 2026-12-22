@@ -314,6 +314,59 @@ Test("Cancelled reads never return an otherwise cached result", () =>
     Throws<OperationCanceledException>(() => cache.Query(large, 1, "ordinary", null, transform, CultureInfo.InvariantCulture, cancelled.Token));
 });
 
+Test("A ticket number is found however it is written, in the list and in the search", () =>
+{
+    var source = Source(new[] { "48 391", "Téléphone" }, new[] { "48\u202f392", "Réseau" }, new[] { "7", "Voir le ticket 48391" });
+    foreach (var typed in new[] { "48391", "#48391", "48 391", "#48 391", "n° 48391", "48\u202f391" })
+        Assert(PreviewQueryService.Query(source, typed).SourceIndices.SequenceEqual(new[] { 0, 2 }), typed);
+    Assert(TicketNumber.TryParse("n° 48 391", out var number) && number == "48391" && TicketNumber.Same("48\u00a0391", number));
+    foreach (var text in new[] { "", "0", "04 91 12 34 56", "48 39", "48391 bis", "nord" }) Assert(!TicketNumber.TryParse(text, out _), text);
+});
+Test("A phone number is still found as it is written", () =>
+    Assert(PreviewQueryService.Query(Source(new[] { "1", "Rappeler au 04 91 12 34 56" }, new[] { "2", "04 91" }), "04 91 12 34 56").SourceIndices.SequenceEqual(new[] { 0 })));
+Test("Search finds what the screen shows, without accents and in any order of words", () =>
+{
+    var source = Source(new[] { "1", "Écran noir au démarrage" }, new[] { "2", "Cœur de réseau" }, new[] { "3", "Écran\u00a0:\u00a0l’image saute" });
+    int[] Found(string text) => PreviewQueryService.Query(source, text).SourceIndices;
+    Assert(Found("ecran noir").SequenceEqual(new[] { 0 }) && Found("demarrage ECRAN").SequenceEqual(new[] { 0 }) && Found("coeur").SequenceEqual(new[] { 1 }) && Found("l'image").SequenceEqual(new[] { 2 }));
+    Assert(Found("\"noir écran\"").Length == 0 && Found("\"ecran noir\"").SequenceEqual(new[] { 0 }));
+    Assert(PreviewQueryService.Query(Source(new[] { "12", "Imprimante" }), "imprimante 12").MatchCount == 1);
+    var sites = Source(new[] { "1", "Accès à la salle", "Site Nord A" }, new[] { "2", "Accès à la salle", "Site Nord B" });
+    Assert(PreviewQueryService.Query(sites, "site nord a").SourceIndices.SequenceEqual(new[] { 0 }) && PreviewQueryService.Query(sites, "B").SourceIndices.SequenceEqual(new[] { 1 }));
+});
+Test("Column filters read grouped numbers and ignore accents", () =>
+{
+    var source = Source(new[] { "48 391", "Téléphone" }, new[] { "148 391", "Écran" });
+    int[] Found(string kind, int column, string value) => PreviewQueryService.Query(source, "", transform: new() { Filters = { new() { Column = column, Operator = kind, Value = value } } }, culture: CultureInfo.GetCultureInfo("fr-FR")).SourceIndices;
+    Assert(Found("eq", 0, "48391").SequenceEqual(new[] { 0 }) && Found("contains", 0, "48391").SequenceEqual(new[] { 0, 1 }) && Found("contains", 1, "telephone").SequenceEqual(new[] { 0 }) && Found("gt", 0, "100000").SequenceEqual(new[] { 1 }));
+});
+Test("Numbers, dates and priorities are sorted by what they mean", () =>
+{
+    var culture = CultureInfo.GetCultureInfo("fr-FR");
+    var source = new ExtractionResult { Headers = new() { "ID", "Date", "Priorité" }, Rows = new() { new[] { "9 999", "02-11-2026 08:12", "Moyenne" }, new[] { "10 000", "15-01-2026 09:40", "Très haute" }, new[] { "", "", "" }, new[] { "12", "2026-06-30 14:05", "Basse" }, new[] { "100", "09-12-2026", "Haute" } } };
+    int[] Sorted(int column, string type, bool descending = false) => PreviewQueryService.Query(source, "", transform: new() { Sorts = { new() { Column = column, Type = type, Descending = descending } } }, culture: culture).SourceIndices;
+    Assert(Sorted(0, "number").SequenceEqual(new[] { 3, 4, 0, 1, 2 }) && Sorted(1, "date").SequenceEqual(new[] { 1, 3, 0, 4, 2 }));
+    Assert(Sorted(2, "text").SequenceEqual(new[] { 3, 0, 4, 1, 2 }) && Sorted(2, "text", true).SequenceEqual(new[] { 1, 4, 0, 3, 2 }));
+    Assert(new[] { 0, 1, 2 }.Select(column => PreviewSortKeys.DetectType(source, column, culture)).SequenceEqual(new[] { "number", "date", "text" }));
+    Assert(PreviewSortKeys.ExcelValue("1 234,5", "number", culture) is 1234.5m && PreviewSortKeys.ExcelValue("21/10/2026 10:30", "date", culture) is DateTime { Day: 21, Hour: 10 });
+    foreach (var reference in new[] { "0491123456", "+33491123456", "1234567890123456", "Poste 12" }) Assert(PreviewSortKeys.ExcelValue(reference, "number", culture) is null, reference);
+    foreach (var reference in new[] { "12 34 56", "33 4 91 12 34 56" }) Assert(PreviewSortKeys.ExcelValue(reference, "number", culture) is null, reference);
+    foreach (var column in new[] { "10:30", "2-10", "9.5.13", "1.5" })
+        Assert(PreviewSortKeys.DetectType(Source(new[] { column }), 0, culture) == "text" && PreviewSortKeys.ExcelValue(column, "date", culture) is null, column);
+    Assert(PreviewSortKeys.ExcelValue("0", "number", culture) is 0m && PreviewSortKeys.ExcelValue("12", "text", culture) is null);
+});
+Test("A large list is searched and sorted without waiting", () =>
+{
+    var rows = Source(Enumerable.Range(0, 120000).Select(index => new[] { (300000 + index).ToString("N0", CultureInfo.GetCultureInfo("fr-FR")), "Écran noir au démarrage du poste, l’utilisateur attend " + index, new DateTime(2020, 1, 1).AddMinutes(index * 7919L % 3000000).ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture) }).ToArray());
+    rows.Headers.Add("Date");
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var found = PreviewQueryService.Query(rows, "demarrage 419999", transform: new() { Sorts = { new() { Column = 2, Type = "date" } } }, culture: CultureInfo.GetCultureInfo("fr-FR"));
+    var searched = clock.ElapsedMilliseconds; clock.Restart();
+    PreviewQueryService.Query(rows, "", transform: new() { Sorts = { new() { Column = 2, Type = "date" } } }, culture: CultureInfo.GetCultureInfo("fr-FR"));
+    Console.WriteLine($"120000 rows: search {searched} ms, date sort {clock.ElapsedMilliseconds} ms");
+    Assert(found.MatchCount == 1 && searched < 5000 && clock.ElapsedMilliseconds < 10000);
+});
+
 var failures = 0;
 try
 {

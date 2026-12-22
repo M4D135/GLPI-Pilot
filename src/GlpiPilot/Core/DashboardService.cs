@@ -182,7 +182,7 @@ public static class DashboardService
         Count("active", "Actifs", active, activeKnown, "Nouveau, en cours attribué/planifié ou en attente. Les statuts inconnus sont exclus.", known.Count);
         Count("new", "Nouveaux", records.Where(r => r.Status == 1), activeKnown, "Statut Nouveau parmi les statuts reconnus.", known.Count);
         Count("processing", "En cours", records.Where(r => r.Status is 2 or 3), activeKnown, "En cours attribué ou planifié parmi les statuts reconnus.", known.Count);
-        Count("pending", "En attente", records.Where(r => r.Status == 4), activeKnown, "Inclus dans les actifs reconnus. Les échéances affichées ne tiennent pas compte des règles de pause du SLA.", known.Count);
+        Count("pending", "En attente", records.Where(r => r.Status == 4), activeKnown, "Inclus dans les actifs reconnus. Comme dans GLPI, un ticket en attente n’est jamais compté en retard.", known.Count);
         Count("resolved", "Résolus", records.Where(r => r.Status == 5), activeKnown, "Statut Résolu parmi les statuts reconnus au moment du relevé.", known.Count);
         Count("closed", "Clos", records.Where(r => r.Status == 6), activeKnown, "Statut Clos parmi les statuts reconnus au moment du relevé.", known.Count);
         Count("unknown-status", "Statuts non classés", records.Where(r => r.Status == 0), Has("status"), "Statut vide ou non reconnu ; aucune hypothèse sur son état.", records.Count, "warning");
@@ -198,7 +198,9 @@ public static class DashboardService
         var datedActive = active.Where(x => x.Created.HasValue).ToList();
         var updatedActive = active.Where(x => x.Updated.HasValue && (!x.Created.HasValue || x.Updated >= x.Created)).ToList();
         var dueActive = active.Where(x => x.Due.HasValue).ToList();
-        var overdue = dueActive.Where(x => x.Due < wallNow).ToList();
+        // GLPI never calls a pending ticket late: its clock is stopped. Its passed date stays visible apart.
+        var overdue = dueActive.Where(x => x.Due < wallNow && x.Status != 4).ToList();
+        var overduePending = dueActive.Where(x => x.Due < wallNow && x.Status == 4).ToList();
         var soon = dueActive.Where(x => x.Due >= wallNow && x.Due <= wallNow.AddHours(settings.DueSoonHours)).ToList();
         var stale = updatedActive.Where(x => (wallNow - x.Updated!.Value).TotalDays >= settings.StaleDays).ToList();
         var old = datedActive.Where(x => (wallNow - x.Created!.Value).TotalDays >= settings.OldDays).ToList();
@@ -217,7 +219,9 @@ public static class DashboardService
         Count("unassigned", unassignedLabel, unassigned, unassignedAvailable,
             Has("assignee") && Has("group") ? "Actifs sans technicien et sans groupe renseignés." : "Une seule dimension d’affectation est disponible ; l’autre reste inconnue.", active.Count, "warning");
         Count("overdue", "Échéance dépassée", overdue, activeKnown && Has("due") && (active.Count == 0 || dueActive.Count > 0),
-            "Date d’échéance affichée antérieure à l’heure du calcul. Échéances absentes exclues. Indication calendaire, pas un verdict de conformité SLA.", dueActive.Count, "error");
+            "Date d’échéance affichée antérieure à l’heure du calcul, hors tickets en attente, comme GLPI. Échéances absentes exclues. Indication calendaire, pas un verdict de conformité SLA.", dueActive.Count, "error");
+        Count("overdue-pending", "Échéance passée, en attente", overduePending, activeKnown && Has("due") && (active.Count == 0 || dueActive.Count > 0),
+            "Tickets en attente dont la date d’échéance est passée. Ils ne sont pas comptés en retard.", dueActive.Count);
         Count("soon", $"À échéance sous {settings.DueSoonHours} h", soon, activeKnown && Has("due") && (active.Count == 0 || dueActive.Count > 0), "Actifs avec échéance comprise entre maintenant et la fin de la fenêtre configurée.", dueActive.Count, "warning");
         Count("stale", $"Sans modification ≥ {settings.StaleDays} j", stale, activeKnown && Has("updated") && (active.Count == 0 || updatedActive.Count > 0), "Ancienneté de la dernière modification disponible ; cela ne prouve pas une absence de travail.", updatedActive.Count, "warning");
         Count("old", $"Ouverts depuis ≥ {settings.OldDays} j", old, activeKnown && Has("created") && (active.Count == 0 || datedActive.Count > 0), "Âge calendaire des actifs dont la date d’ouverture est valide.", datedActive.Count, "warning");
@@ -290,7 +294,6 @@ public static class DashboardService
         AddAnalysisSeries();
         foreach (var r in active.OrderByDescending(x => overdueSet.Contains(x.Index)).ThenByDescending(x => x.Priority ?? 0).ThenBy(x => x.Created ?? DateTime.MaxValue))
         {
-            if (result.Attention.Count == 50) break;
             var reasons = new List<string>();
             if (overdueSet.Contains(r.Index)) reasons.Add("Échéance dépassée");
             if (highSet.Contains(r.Index)) reasons.Add("Priorité haute");
@@ -305,7 +308,7 @@ public static class DashboardService
         var horizonBuckets = new List<DashboardBucket>();
         if (Has("due") && activeKnown)
         {
-            var overdueRows = active.Where(r => r.Due.HasValue && r.Due < wallNow).Select(r => r.Index).ToArray();
+            var overdueRows = Rows(overdue);
             horizonBuckets.Add(new("Dépassée", overdueRows.Length, overdueRows));
             for (var i = 0; i < dueBoundaries.Length; i++)
             {
@@ -313,10 +316,11 @@ public static class DashboardService
                 var rows = active.Where(r => r.Due.HasValue && (r.Due.Value - wallNow).TotalHours >= low && (r.Due.Value - wallNow).TotalHours < upperBound).Select(r => r.Index).ToArray();
                 horizonBuckets.Add(new(double.IsPositiveInfinity(upperBound) ? $"≥ {low:0.##} h" : $"[{low:0.##} ; {upperBound:0.##}[ h", rows.Length, rows));
             }
+            if (overduePending.Count > 0) horizonBuckets.Add(new("Échéance passée, en attente", overduePending.Count, Rows(overduePending)));
             var absentDue = active.Where(r => !r.Due.HasValue).Select(r => r.Index).ToArray(); horizonBuckets.Add(new("Sans échéance exploitable", absentDue.Length, absentDue));
         }
         result.Distributions.Add(new("due-exclusive", "Échéances · tranches exclusives", Has("due") && activeKnown, active.Count,
-            "Chaque actif figure exactement dans une tranche : dépassée, intervalle de temps restant ou sans échéance exploitable. Bornes configurées dans les réglages ; aucune règle SLA supposée.", horizonBuckets));
+            "Chaque actif figure exactement dans une tranche : dépassée, échéance passée d’un ticket en attente, intervalle de temps restant ou sans échéance exploitable. Bornes configurées dans les réglages ; aucune règle SLA supposée.", horizonBuckets));
         var scores = Has("satisfaction") ? records.Select(r => (Record: r, Raw: Cell(data.Rows[r.Index], "satisfaction")))
             .Select(x => (x.Record, Value: TrySourceNumber(x.Raw, settings, out var number) ? (double?)number : null))
             .Where(x => x.Value is double score && score >= 0 && score <= settings.SatisfactionScale).ToArray() : Array.Empty<(Record Record, double? Value)>();
@@ -735,9 +739,9 @@ public static class DashboardService
             catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException) { throw new InvalidOperationException("Le fuseau horaire de la source n’est pas reconnu."); }
         }
 
-        if (settings.StaleDays is < 1 or > 3650 || settings.OldDays < settings.StaleDays || settings.OldDays > 3650 || settings.DueSoonHours is < 1 or > 720)
+        if (settings.StaleDays is < 1 or > 3650 || settings.OldDays < settings.StaleDays || settings.OldDays > 3650 || settings.DueSoonHours is < 1 or > MaximumDueSoonHours)
             throw new InvalidOperationException("Tableau de bord : seuils de 1 à 3 650 jours, âge ancien ≥ inactivité, échéance de 1 à 720 heures.");
-        if (settings.DateCulture is not ("fr-FR" or "en-GB" or "en-US" or "invariant"))
+        if (!DateCultures.Contains(settings.DateCulture, StringComparer.Ordinal))
             throw new InvalidOperationException("Tableau de bord : format de dates non reconnu.");
         if (settings.ColumnMappings == null || settings.ColumnMappings.Any(x => !Roles.Any(r => string.Equals(r.Key, x.Key, StringComparison.OrdinalIgnoreCase)) || (x.Value?.Length ?? 0) > 512))
             throw new InvalidOperationException("Tableau de bord : correspondances de colonnes invalides.");
@@ -1040,11 +1044,16 @@ public static class DashboardService
         return data;
     }
 
+    /// <summary>What a person may choose. The screen reads these instead of keeping its own list.</summary>
+    public static readonly IReadOnlyList<string> DateCultures = ["fr-FR", "en-GB", "en-US", "invariant"];
+    public const int MaximumDueSoonHours = 720;
+
     /// <summary>Shared conservative GLPI actor splitting for dashboards and technician workspaces.</summary>
     public static IReadOnlyList<string> SplitTechnicianNames(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return Array.Empty<string>();
-        var parts = Regex.Split(value, @"\r\n|[\r\n;]|\s+\|\s+");
+        // GLPI 10 exports « Dupont<br>Martin » for two people assigned to one ticket.
+        var parts = Regex.Split(value, @"\r\n|[\r\n;]|\s+\|\s+|<br\s*/?>", RegexOptions.IgnoreCase);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<string>();
         foreach (var part in parts)

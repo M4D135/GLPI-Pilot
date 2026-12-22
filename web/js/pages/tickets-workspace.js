@@ -4,6 +4,7 @@ import { renderRecordList } from './records.js';
 import { openCachedTicketSearch } from '../library-ticket.js';
 import { renderTicketReader } from './workplace-tickets.js';
 import { bindTicketNavigation } from '../ticket-navigation.js';
+import { ticketNumber, sameTicketNumber } from '../ticket-number.js';
 
 // One visible workspace owns the search and its full-page ticket reader. The historical
 // route IDs are only entry points into this same list/selection state.
@@ -14,21 +15,30 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   const detail = el('section', { class: 'tickets-detail-pane', 'aria-label': 'Fiche et suivi du ticket', hidden: true });
   const path = el('nav', { class: 'tickets-path', 'aria-label': 'Parcours Tickets' });
   const readerRoot = el('div', { class: 'tickets-reader-host' });
+  const opening = el('p', { class: 'tickets-opening', role: 'status', hidden: true });
   const resumeHost = el('div', { class: 'tickets-resume' });
   const source = ctx.state.session || {};
-  const receipt = extractionStatus(source);
+  const summary = el('div', { class: 'tickets-source-summary' });
+  const drawSummary = () => {
+    const now = ctx.state.session || {}, receipt = extractionStatus(now);
+    replaceChildren(summary,
+      el('p', { text: now.loaded ? `${formatNumber(now.rows)} lignes · ${isSimulation(now) ? now.demo ? 'démonstration fictive' : 'fichier local en simulation' : isFileSource(now) ? 'source CSV / Excel' : now.provenance?.method === 'ticket-library' ? 'historique en cache' : now.historical ? 'relevé archivé' : 'relevé courant'}` : 'Aucun relevé chargé.' }),
+      now.loaded ? el('div', { class: 'tickets-receipt' }, badge(receipt.receipt, receipt.tone),
+        receipt.attention ? el('span', { class: 'tickets-receipt-attention', text: receipt.attention }) : null) : null);
+  };
+  drawSummary();
+  // Reading GLPI again takes minutes; redrawing the list does not. They are two commands.
+  const live = ctx.collect && source.loaded && !isSimulation(source) && !isFileSource(source) && !source.cachedSource && !source.historical;
   const heading = el('header', { class: 'tickets-workspace-heading' },
-    el('div', { class: 'tickets-source-summary' },
-      el('p', { text: source.loaded ? `${formatNumber(source.rows)} lignes · ${isSimulation(source) ? source.demo ? 'démonstration fictive' : 'fichier local en simulation' : isFileSource(source) ? 'source CSV / Excel' : source.provenance?.method === 'ticket-library' ? 'historique en cache' : source.historical ? 'relevé archivé' : 'relevé courant'}` : 'Aucun relevé chargé.' }),
-      source.loaded ? el('div', { class: 'tickets-receipt' }, badge(receipt.receipt, receipt.tone),
-        receipt.attention ? el('span', { class: 'tickets-receipt-attention', text: receipt.attention }) : null) : null),
+    summary,
     toolbar(!isSimulation(source) ? button('Rechercher dans les tickets du cache', () => openCachedTicketSearch(ctx),
       { icon: 'search', title: 'Remplacer le relevé affiché par les tickets conservés pour une installation GLPI' }) : null,
       !isSimulation(source) && !isFileSource(source) ? button('Assistant', () => ctx.navigate('assistant'), { icon: 'spark' }) : null,
       !source.loaded && !isSimulation(source) ? button('Chercher dans les fiches', () => ctx.navigate('data', { panel: 'library' }), { icon: 'folder' }) : null,
       button('Dossiers conservés', () => savedDossiers(), { icon: 'folder', disabled:isFileSource(source), title:isFileSource(source)?fileSourceDetailHelp:'' }), button('Importer un fichier', () => importLocalTestFile(ctx), { icon: 'folder' }),
-      button(isSimulation(source) ? 'Simuler une collecte' : 'Collecter', () => ctx.navigate('collect'), { icon: 'refresh' })));
-  detail.append(path, readerRoot);
+      live ? button('Vérifier GLPI maintenant', () => ctx.collect(), { icon: 'refresh', title: 'Relire la liste dans GLPI. La recherche et la sélection restent en place.' })
+        : button(isSimulation(source) ? 'Simuler une collecte' : 'Collecter', () => ctx.navigate('collect'), { icon: 'refresh' })));
+  detail.append(path, opening, readerRoot);
   shell.append(heading, resumeHost, el('div', { class: 'tickets-split' }, list, detail));
   ctx.root.replaceChildren(shell);
   if(isFileSource(source))heading.append(el('p',{class:'notice info',text:fileSourceDetailHelp}));
@@ -37,12 +47,15 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   for (const key of ['indices', 'rows', 'revision', 'mine', 'identityView', 'returnToSearch']) if (ctx.params?.[key] != null) listParams[key] = ctx.params[key];
   let listCleanup = null, readerCleanup = null, listRevision = null;
   let listPosition = { top: 0, left: 0 }, lastFocus = null, currentTicket = null, currentArgs = null;
+  let opener = null;
   let sequence = null, activeRow = null, disposed = false, queue = Promise.resolve(), showingDetail = false;
 
-  const scrollHost = ctx.root.closest('#content') || ctx.root.closest('.page-content') || ctx.root;
+  // The shell scrolls its main area, not the page content inside it.
+  const scrollHost = ctx.root.closest('.workspace') || document.scrollingElement;
   const perform = action => { const next = queue.then(() => !disposed && !ctx.signal?.aborted ? action() : undefined); queue = next.catch(() => {}); return next; };
   const sameRow = args => args.rowIndex != null && args.rowIndex === currentArgs?.rowIndex && args.revision === currentArgs?.revision;
-  const sameTicket = args => sameRow(args) || args.ticketKey && args.ticketKey === readerCleanup?.ticketKey();
+  const sameTicket = args => !!currentTicket && readerCleanup?.ticketKey() === currentTicket.personal.key
+    && (sameRow(args) || args.ticketKey === currentTicket.personal.key || args.rowIndex == null && !args.ticketKey && sameTicketNumber(args.ticketId, currentTicket.personal.id));
   function updateLayout() {
     shell.classList.toggle('has-detail', showingDetail); shell.dataset.view = showingDetail ? 'detail' : 'list';
     list.hidden = showingDetail; detail.hidden = !showingDetail; heading.hidden = showingDetail;
@@ -60,12 +73,15 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     const target = readerRoot.querySelector('.work-ticket-heading h2');
     if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
   };
-  const returnToList = () => { readerCleanup?.pauseLiveRead?.(); return perform(showList); };
+  // Opening can wait behind a long collection: leaving must not wait with it.
+  const returnToList = () => { opener?.abort(); readerCleanup?.pauseLiveRead?.(); return perform(showList); };
+  const ticketTitle = () => `#${currentTicket.personal.id} · ${currentTicket.title || currentTicket.personal.title}`;
   function drawPath() {
     const position = sequence?.revision === ctx.state.session?.revision ? sequence.rows.indexOf(activeRow) : -1;
     const absolute=position<0?-1:(sequence.offset||0)+position;
     const move = moveTicket;
     replaceChildren(path, button('Retour à la liste', returnToList, { icon: 'arrow', attributes: { class: 'button tickets-back' } }),
+      currentTicket && !readerRoot.hidden ? el('strong', { class: 'tickets-path-title', title: ticketTitle(), text: ticketTitle() }) : null,
       position >= 0 ? toolbar(badge(`${absolute + 1} / ${sequence.total}`),
         button('Ticket précédent', () => move(-1), { disabled: absolute === 0, icon: 'arrow', attributes: { class: 'button tickets-back' } }),
         button('Ticket suivant', () => move(1), { disabled: absolute === sequence.total - 1, icon: 'arrow' })) : null,
@@ -95,35 +111,42 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     resumeHost.replaceChildren();
     if (!currentTicket || showingDetail) return;
     resumeHost.append(el('div', { class: 'tickets-resume-card' },
-      el('div', {}, badge('Fiche en cours'), el('strong', { text: `#${currentTicket.personal.id} · ${currentTicket.title || currentTicket.personal.title}` })),
+      el('div', {}, badge('Fiche en cours'), el('strong', { text: ticketTitle() })),
       button('Reprendre la fiche', () => perform(() => showTicket({ ticketKey: currentTicket.personal.key })), { icon: 'ticket' })));
   }
   const readerNavigate = (id, args = {}) => {
-    if (id === 'tickets' || id === 'records' && (args.rowIndex != null || args.ticketKey)) return args.rowIndex != null || args.ticketKey ? perform(() => showTicket(args)) : returnToList();
+    const ticket = args.rowIndex != null || args.ticketKey || args.ticketId;
+    if (id === 'tickets' || id === 'records' && ticket) return ticket ? perform(() => showTicket(args)) : returnToList();
     if (id === 'records' && !args.indices && !args.rows && args.revision == null) return returnToList();
     return ctx.navigate(id, args);
   };
   async function ensureList() {
-    if (listCleanup && listRevision !== ctx.state.session?.revision) {
-      await listCleanup(); listCleanup = null; list.replaceChildren();
-      delete listParams.indices; delete listParams.rows; delete listParams.revision;
-      sequence = null; listPosition = { top: 0, left: 0 }; lastFocus = null;
-      ctx.notify('Le relevé a évolué. La liste a été rechargée ; ses anciennes sélections de lignes ont été retirées.', 'info');
-    }
+    if (listCleanup?.refresh && listRevision !== ctx.state.session?.revision) await listCleanup.refresh();
     if (!listCleanup) {
       list.replaceChildren(); listRevision = ctx.state.session?.revision;
       listCleanup = await renderRecordList({ ...ctx, root: list, params: listParams }, {
         onOpenTicket: (args, rows, focusKey) => { if (focusKey) lastFocus = focusKey; return perform(() => showTicket(args, rows)); },
         onRows: rows => { sequence = rows; listRevision = rows.revision; }
       });
-      activeRow=activeRow??listCleanup?.currentRow?.()??null;listCleanup?.highlight?.(activeRow);
+      activeRow=activeRow??listCleanup?.currentRow?.()??null;listCleanup?.highlight?.(activeRow, currentTicket?.personal.id);
     }
   }
-  async function mountReader(args) {
+  // Brings the list, the position and the facts of the open ticket to the current collection.
+  // The reader's editors stay as they are: a refresh is not a reason to lose a sentence.
+  async function followList() {
+    await ensureList(); drawSummary();
+    if (!currentTicket) return;
+    activeRow = listCleanup?.currentRow?.() ?? null;
+    await readerCleanup?.followSource?.(activeRow);
+    currentArgs = { ...currentArgs, rowIndex: activeRow ?? undefined, revision: ctx.state.session?.revision };
+    drawPath();
+  }
+  async function mountReader(args, openingSignal) {
     readerCleanup = await renderTicketReader({ ...ctx, root: readerRoot, params: args, navigate: readerNavigate }, {
-      onTicketOpened: (ticket, opened) => { currentTicket = ticket; currentArgs = opened; activeRow = opened.rowIndex ?? null; listCleanup?.updateCache?.(opened.rowIndex, ticket.cache, opened.revision); listCleanup?.highlight?.(activeRow); drawPath(); drawResume(); },
-      onTicketCacheChanged: (ticket, opened) => { currentTicket = ticket; listCleanup?.updateCache?.(opened?.rowIndex, ticket.cache, opened?.revision); drawResume(); },
-      onSourceChanged: async () => { await ensureList(); updateLayout(); drawPath(); },
+      openingSignal,
+      onTicketOpened: (ticket, opened) => { currentTicket = ticket; currentArgs = opened; activeRow = opened.rowIndex ?? null; listCleanup?.updateCache?.(opened.rowIndex, ticket.cache, opened.revision); listCleanup?.highlight?.(activeRow, ticket.personal.id); drawPath(); drawResume(); },
+      onTicketCacheChanged: (ticket, opened) => { currentTicket = ticket; listCleanup?.updateCache?.(opened?.rowIndex, ticket.cache, opened?.revision); drawPath(); drawResume(); },
+      onSourceChanged: async () => { await followList(); updateLayout(); },
       onTicketClosed: () => { currentTicket = currentArgs = null; activeRow = null; drawPath(); drawResume(); }
     });
   }
@@ -138,17 +161,28 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     if (rows) sequence = rows;
     else if(args.rowIndex!=null){await ensureList();await listCleanup?.reveal?.(args.rowIndex);}
     const reused = readerCleanup && sameTicket(args) && !args.section;
+    const number = ticketNumber(args.ticketId), name = number ? 'Ticket ' + number : 'Ticket';
     rememberList(); showingDetail = true; updateLayout(); resumeHost.replaceChildren();
+    // While the engine answers, no other ticket may stay under the reader's
+    // eyes or hands: a note typed now would belong to the previous one.
+    if (!reused) { readerRoot.hidden = true; opening.hidden = false; opening.textContent = `Ouverture · ${name.toLowerCase()}…`; drawPath(); }
+    let failure = null; opener = new AbortController();
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, opener.signal]) : opener.signal;
     try {
-      if (!readerCleanup) await mountReader(args);
-      else if (!reused) await readerCleanup.openTicket(args);
+      if (!readerCleanup) await mountReader(args, signal);
+      else if (!reused) await readerCleanup.openTicket(args, signal);
       else readerCleanup.resumeLiveRead?.();
-      if (disposed || ctx.signal?.aborted) return;
-      drawPath(); detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();
-    } catch (error) {
-      if (!currentTicket) readerRoot.replaceChildren(empty('Cette fiche ne peut pas être ouverte', error.message));
-      drawPath(); throw error;
+    } catch (error) { failure = error; }
+    opener = null; if (disposed || ctx.signal?.aborted) return;
+    opening.hidden = true;
+    if (failure) {
+      await showList();
+      const cancelled = failure.name === 'AbortError' || failure.code === 'CANCELLED';
+      ctx.notify(cancelled ? `${name} : ouverture annulée.` : `${name} non ouvert. ${failure.message}`, cancelled ? 'info' : 'danger');
+      return;
     }
+    if (listRevision !== ctx.state.session?.revision) await followList();
+    readerRoot.hidden = false; drawPath(); detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();
   }
   async function showList() {
     readerCleanup?.pauseLiveRead?.();
@@ -177,9 +211,17 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   }
 
   await showList();
-  if (ctx.params?.rowIndex != null || ctx.params?.ticketKey) await showTicket({ ...ctx.params, rowIndex: ctx.params.rowIndex == null ? undefined : Number(ctx.params.rowIndex), revision: ctx.params.revision == null ? undefined : Number(ctx.params.revision) });
+  if (ctx.params?.rowIndex != null || ctx.params?.ticketKey || ctx.params?.ticketId) await showTicket({ ...ctx.params, rowIndex: ctx.params.rowIndex == null ? undefined : Number(ctx.params.rowIndex), revision: ctx.params.revision == null ? undefined : Number(ctx.params.revision) });
   else if (resumeActive || ctx.params?.resumeTicket) { const work = await ctx.api.call('workplace.get', {}, { signal: ctx.signal }); if (work.activeTicketKey) await showTicket({ ticketKey: work.activeTicketKey, section: ctx.params?.section }); }
-  const cleanup=async () => { releaseNavigation();readerCleanup?.pauseLiveRead?.(); await queue; await readerCleanup?.(); await listCleanup?.(); disposed = true;  if (ctx.root.dataset.workspace === 'records') delete ctx.root.dataset.workspace; };
+  const cleanup=async () => { releaseNavigation();opener?.abort();readerCleanup?.pauseLiveRead?.(); await queue; await readerCleanup?.(); await listCleanup?.(); disposed = true;  if (ctx.root.dataset.workspace === 'records') delete ctx.root.dataset.workspace; };
+  // « Actualiser » and the end of a collection keep the page: search, sort, selection and open ticket.
+  const kind = session => JSON.stringify([!!session?.loaded, isSimulation(session), isFileSource(session), !!session?.cachedSource, !!session?.historical]);
+  const openedOn = kind(source);
+  cleanup.refresh = () => perform(async () => {
+    if (kind(ctx.state.session) !== openedOn || !listCleanup?.refresh) return void ctx.navigate('records').catch(error => ctx.notify(error.message, 'danger'));
+    if (listRevision === ctx.state.session?.revision) { await listCleanup.refresh(); drawSummary(); }
+    else await followList();
+  });
   cleanup.identityParams=()=>({...listCleanup?.identityParams?.(),...(showingDetail?currentArgs:{ticketKey:undefined,rowIndex:undefined,section:undefined,resumeTicket:false})});
   return cleanup;
 }

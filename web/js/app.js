@@ -26,6 +26,7 @@ import {offerDeploymentConfiguration} from './pages/settings-deployment.js';
 import {themes,themePreference,resolvedTheme,themeChange,themeQueries} from './theme.js';
 import {workspaceContextKey,readWorkspaceView,saveWorkspaceView} from './work-context.js';
 import {operationStatus} from './operation-status.js';
+import {savePendingPersonal} from './ticket-drafts.js';
 
 const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...assistantPages,...relaisPages];
 const registry=new Map(pages.map(page=>[page.id,page]));
@@ -353,7 +354,7 @@ async function navigate(id,nextParams={},options={}){
  try{await flushCurrentPage();}catch(error){if(error.name!=='AbortError')notify('La sauvegarde n’a pas abouti : '+error.message,'danger');return;}if(request!==navRequest)return;controller?.abort();dirtyEditor=false;reportEditor();cleanup=null;controller=new AbortController();const signal=controller.signal;const local=++revision;current=id;params=nextParams;const page=registry.get(id);closeNavigation(true);buildNavigation();pageTitle.textContent=navigationLabel(page);updatePageContext();document.title=`${page.title} · GLPI-AIPilot`;content.setAttribute('aria-busy','true');
  const pageRoot=el('div',{class:`page-content${options.preserveScroll?'':' page-enter'}`,dataset:{page:id,workspace:id}});content.replaceChildren(pageRoot);if(!options.preserveScroll)document.querySelector('.workspace').scrollTop=0;document.scrollingElement.scrollTop=0;
  try{
-  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
+  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,collect:()=>collectLive(),refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
   const done=await pending;if(rendering===pending)rendering=null;if(signal.aborted){if(typeof done==='function')await done();return;}cleanup=done;
  }
  catch(error){if(!signal.aborted&&error.name!=='AbortError')showError(pageRoot,error);}
@@ -439,7 +440,7 @@ async function start(){
   el('option',{value:'csv',text:'CSV / Excel'}),
   el('option',{value:'simulation',text:'Démonstration'}));
  sourceSelector.addEventListener('change',async()=>{const requested=sourceSelector.value;await selectDataSource(requested);sessionChanged();});
- refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
+ refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
  const assistantTrigger=el('button',{
    type:'button',class:'button assistant-trigger','aria-label':'Assistant','aria-describedby':'assistant-activity',
    'data-hint':'Ouvrir l’assistant',onClick:()=>navigate(assistantTrigger.dataset.from||'assistant')
@@ -484,8 +485,12 @@ api.on('operation.progress',data=>{
 });
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
-api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
+api.on('app.beforeClose',async data=>{const here={page:current,params:{...params,...cleanup?.identityParams?.()}};try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});
+ // The page has already let go of its editors: draw it again, or the next words typed there would be lost.
+ if(!cleanup&&!cleanupPending&&current===here.page)await navigate(here.page,here.params,{preserveScroll:true});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
+// Said once, when an alert opens: not again at every collection while it stays open.
+api.on('alerts.changed',data=>{if(data.opened>0&&!conversationOnly())notify(data.opened>1?`${data.opened} nouvelles alertes à examiner dans l’Accueil.`:'Une nouvelle alerte à examiner dans l’Accueil.','warning');});
 api.on('workplace.reminders.due',data=>{const day=navigation?.querySelector('[data-page=home]');if(day)day.title=data.count>0?`Accueil · ${data.count} rappel(s) à consulter`:'Accueil';});
 window.addEventListener('pilot:calendar-editor',event=>{calendarEditor=!!event.detail?.open||!!event.detail?.dirty;reportEditor();});
 window.addEventListener('pilot:editor',event=>{modalEditor=!!event.detail;reportEditor();});

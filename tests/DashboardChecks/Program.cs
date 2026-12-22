@@ -36,6 +36,24 @@ Test("Calendar overdue and due soon: active dates only, inclusive 24h edge", () 
     var d = Calc(); Equal(d.Metric("overdue")!.Value, 1, "overdue"); Equal(d.Metric("soon")!.Value, 1, "soon"); Check(d.Metric("overdue")!.Sample == 2);
     Check(d.Metric("overdue")!.Rows.SequenceEqual(new[] { 0 }));
 });
+Test("A pending ticket is never late, as in GLPI, and its passed date stays visible", () =>
+{
+    var data = new ExtractionResult { Headers = new() { "ID", "Statut", "Temps de résolution" }, Complete = true, ExpectedTotal = 5 };
+    foreach (var (id, status, hours) in new[] { ("1", "Nouveau", -1d), ("2", "En cours (attribué)", -30d), ("3", "En attente", -30d), ("4", "En cours (planifié)", -2d), ("5", "En attente", 5d) })
+        data.Rows.Add(new[] { id, status, clock.AddHours(hours).ToString("O") });
+    var d = Calc(data); Check(d.Metric("overdue")!.Rows.SequenceEqual(new[] { 0, 1, 3 }) && d.Metric("overdue-pending")!.Rows.SequenceEqual(new[] { 2 }));
+    var due = d.Distributions.Single(x => x.Key == "due-exclusive");
+    Check(due.Buckets.Sum(x => x.Count) == 5 && due.Buckets[0].Rows.SequenceEqual(new[] { 0, 1, 3 }) && due.Buckets.Single(x => x.Label == "Échéance passée, en attente").Rows.SequenceEqual(new[] { 2 }));
+    Check(d.Attention.All(x => x.Index is 0 or 1 or 3));
+});
+Test("Every ticket to handle is counted, beyond the first fifty", () =>
+{
+    var data = new ExtractionResult { Headers = new() { "ID", "Statut", "Temps de résolution" }, Complete = true, ExpectedTotal = 400,
+        Rows = Enumerable.Range(1, 400).Select(id => new[] { id.ToString(), "Nouveau", clock.AddDays(-1).ToString("O") }).ToList() };
+    Check(Calc(data).Attention.Count == 400);
+});
+Test("Two people separated by GLPI 10 are two people", () =>
+    Check(DashboardService.SplitTechnicianNames("Dupont Alice<br>Martin Bruno<BR />Dupont Alice").SequenceEqual(new[] { "Dupont Alice", "Martin Bruno" })));
 Test("Priorities: completed major does not enter active priorities", () =>
 {
     var d = Calc(); Equal(d.Metric("high")!.Value, 2, "high"); Equal(d.Metric("major")!.Value, 0, "major"); Check(d.Metric("high")!.Rows.SequenceEqual(new[] { 0, 5 }));
