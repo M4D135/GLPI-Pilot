@@ -5,6 +5,7 @@ import { openCachedTicketSearch, openLibraryTicket } from '../library-ticket.js'
 import { sharedBusinessKinds, renderSharedBusinessStatus, reviewSharedBusinessConflict } from './shared-business.js';
 import { collectionQuality, collectionResultLabel, collectionQualityCounts } from '../collection-quality.js';
 import { createTicketSearchIndex } from './library-search-index.js';
+import { mountBackups } from './backups.js';
 
 const kinds = { comment: 'Commentaire', knowledge: 'Connaissance', assignment: 'Affectation', note: 'Note', configuration: 'Configuration partagée', statistics: 'Statistiques partagées', ...sharedOperationKinds, ...sharedBusinessKinds, 'calendar-intervention':'Intervention planifiée','calendar-resource':'Ressource du planning' };
 const states = { open: 'Ouvert', done: 'Terminé', draft: 'Brouillon', published: 'Publié' };
@@ -428,7 +429,8 @@ export async function renderLibrary(ctx) {
       controls.sharedFolder.disabled=!isFolder;controls.sharedFolder.required=isFolder;automatic.control.disabled=!shared;controls.intervalMinutes.disabled=!shared||!automatic.control.checked;
       modeDescription.textContent=isFolder?'Un dossier réseau commun suffit pour réunir les données des postes de l’équipe. Aucun compte supplémentaire n’est créé dans GLPI Pilot.':isPostgres?'Serveur PostgreSQL de l’équipe. Les identifiants ci-dessous concernent uniquement cette connexion technique.':'Le partage est désactivé. Toutes les fonctions restent utilisables sur ce poste.';connectionStatus.textContent='';};
     mode.addEventListener('change',update);automatic.control.addEventListener('change',update);update();
-    const common=el('div',{class:'library-business-host'});content.replaceChildren(editor,common);mountBusinessStatus(common);
+    const common=el('div',{class:'library-business-host'}),backups=el('div');content.replaceChildren(editor,common,backups);mountBusinessStatus(common);
+    if(!simulation)void mountBackups(backups,{call,notify}).catch(error=>showError(backups,error));
     if (ctx.params?.focus === 'source-dates') { controls.sourceTimeZone.focus(); controls.sourceTimeZone.scrollIntoView({ block: 'center' }); }
   }
   async function drawTeam() {

@@ -22,7 +22,7 @@ public sealed partial class TeamWorkspaceStore
         await using var query = Command(db, null, """
             SELECT id,revision,json_extract(document_json,'$.payload.data.sourceKey'),json_extract(document_json,'$.payload.data.title'),
               json_extract(document_json,'$.payload.data.observedAt'),json_extract(document_json,'$.payload.data.rows'),json_extract(document_json,'$.payload.data.columns'),json_extract(document_json,'$.payload.data.urlKey')
-            FROM gp_team_items WHERE kind='team-dataset' AND deleted=0 ORDER BY updated_at DESC,id LIMIT 201
+            FROM gp_team_items WHERE kind='team-dataset' AND deleted=0 AND id NOT IN (SELECT item_id FROM gp_team_newer) ORDER BY updated_at DESC,id LIMIT 201
             """);
         await using var reader = await query.ExecuteReaderAsync(ct); var items = new List<SharedDatasetSummary>();
         while (await reader.ReadAsync(ct)) items.Add(new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),

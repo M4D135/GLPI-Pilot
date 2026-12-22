@@ -111,8 +111,12 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested(); var envelope = SharedBusinessDocuments.Read(item); var hash = SharedBusinessDocuments.Hash(envelope.Data);
             if (state.Entries.TryGetValue(item.Id, out var marker) && marker.Hash == hash && existingIds.Contains(item.Id)) continue;
             var existing = await TeamWorkspace.GetAsync(item.Id, ct).ConfigureAwait(false);
-            if (item.Kind == "team-configuration" && (marker is null || marker.Hash == hash) && existing is null && SharedBusinessDocuments.IsDefaultConfiguration(Settings))
+            if (item.Kind == "team-configuration" && (marker is null || marker.Hash == hash) && existing is null
+                && (SharedBusinessDocuments.IsDefaultConfiguration(Settings) || DeploymentConfigurationInitializer.ReceivedSettings(_deploymentDirectory, AppPaths.DataRoot) is { } received
+                    && SharedBusinessDocuments.Hash(JsonSerializer.SerializeToElement(SharedBusinessDocuments.Configuration(received), SharedBusinessDocuments.Json)) == hash))
             { state.Entries[item.Id] = new() { Kind = item.Kind, Key = envelope.Key, Hash = hash }; continue; }
+            if (existing is { Unreadable: true })
+            { _sharedBusinessWarnings.Add(item.Title + " : la version commune vient d’un poste plus récent. Votre version reste sur ce poste jusqu’à la mise à jour."); continue; }
             if (existing is not null)
             {
                 var prior = SharedBusinessDocuments.Read(existing); envelope.AcknowledgedConflicts = prior.AcknowledgedConflicts;
@@ -135,6 +139,8 @@ public sealed partial class PilotApplication
             { existing.Deleted = true; var removed = await TeamWorkspace.StageBusinessAsync(existing, pair.Value.Revision, pair.Value.CentralRevision, ct).ConfigureAwait(false); pair.Value.Revision = removed.Revision; pair.Value.CentralRevision = removed.CentralRevision; }
             pair.Value.Hash = "deleted";
         }
+        if (units.Count(item => item.Kind == "team-tour") > ScheduledTourStore.EarlierVersionTours)
+            _sharedBusinessWarnings.Add("Plus de 100 tournées sont partagées. Les postes restés en version 5 ne peuvent plus échanger : mettez-les à jour, ou supprimez les tournées terminées.");
         WriteBusinessLocalState(state);
         if (stagedSource is not null) { _sharedDatasetSource = stagedSource; _sharedDatasetSourceRevision = stagedRevision; _sharedDatasetBinding = state.Binding; }
     }
@@ -147,7 +153,8 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             if (state.Entries.TryGetValue(metadata.Id, out var old) && old.Revision == metadata.Revision) continue;
             var item = await TeamWorkspace.GetAsync(metadata.Id, ct).ConfigureAwait(false);
-            if (item is null || item.Pending) continue;
+            // Not marked as received: it will be applied by the version that can read it.
+            if (item is null || item.Pending || item.Unreadable) continue;
             var envelope = SharedBusinessDocuments.Read(item); var hash = item.Deleted ? "deleted" : SharedBusinessDocuments.Hash(envelope.Data);
             if (old?.Hash != hash)
             {
@@ -311,7 +318,9 @@ public sealed partial class PilotApplication
     {
         var documents = await TeamWorkspace.BusinessMetadataAsync(ct).ConfigureAwait(false);
         var conflicts = await TeamWorkspace.BusinessConflictsAsync(ct).ConfigureAwait(false);
-        return new { enabled = LibrarySettings.SharingEnabled, documents = documents.Count(x => !x.Deleted), conflicts = conflicts.Take(100), moreConflicts = conflicts.Count > 100, warnings = _sharedBusinessWarnings.ToArray() };
+        var newer = await TeamWorkspace.NewerCountAsync(ct).ConfigureAwait(false); var warnings = _sharedBusinessWarnings.ToList();
+        if (newer > 0) warnings.Insert(0, (newer == 1 ? "Un élément commun vient" : newer.ToString(CultureInfo.InvariantCulture) + " éléments communs viennent") + " d’une version plus récente. Rien n’est perdu ; mettez ce poste à jour pour les voir.");
+        return new { enabled = LibrarySettings.SharingEnabled, documents = documents.Count(x => !x.Deleted), conflicts = conflicts.Take(100), moreConflicts = conflicts.Count > 100, newer, warnings };
     }
     private async Task<object?> SharedBusinessConflictAsync(JsonElement a, CancellationToken ct)
     {

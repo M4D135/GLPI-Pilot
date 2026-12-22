@@ -282,7 +282,8 @@ public sealed partial class PilotApplication
     }
     private async Task<object?> WorkCheckRemindersAsync(JsonElement a, CancellationToken ct)
     {
-        var doc = WorkDocument(); var now = DateTimeOffset.Now;
+        // This may run beside an operation: only an operation opens and keeps the shared document.
+        var doc = _workplaceDocument ?? WorkplaceStore.Load(DataPath("workplace.json")); var now = DateTimeOffset.Now;
         var due = doc.Tickets.Where(p => p.ReminderAt <= now && (!p.ReminderAcknowledgedAt.HasValue || p.ReminderAcknowledgedAt < p.ReminderAt) && !(p.SnoozedUntil > now)).ToArray();
         Publish("workplace.reminders.due", new { count = due.Length });
         if (!doc.DesktopReminders || !NotificationPolicy.CanNotify()) return new { count = due.Length, notified = false, deferred = true };

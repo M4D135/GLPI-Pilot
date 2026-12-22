@@ -74,6 +74,14 @@ internal static class TicketSearchChecks
             var all = await f.Call("field.get");
             var filtered = await f.Call("field.get", new { ticketSearch = new { revision = f.App.Revision, search = "Réseau" } });
             Check(all.GetProperty("rows").GetArrayLength() == 2 && filtered.GetProperty("rows").GetArrayLength() == 1, "material filter follows ticket links");
+            await f.Call("calendar.save", new { intervention = new CalendarIntervention { Title = "Inventaire", StartLocal = "2026-11-02T09:00", EndLocal = "2026-11-02T10:00", TimeZoneId = "Europe/Paris" } });
+            var range = new { from = "2026-11-02", to = "2026-11-03", timeZoneId = "Europe/Paris" };
+            var visit = (await f.Call("calendar.get", range)).GetProperty("occurrences")[0].GetProperty("key").GetString();
+            var free = await f.Call("field.open", new { occurrenceKey = visit, range.from, range.to, range.timeZoneId, revision = f.App.Revision });
+            var plan = free.GetProperty("document").Deserialize<FieldPreparationDocument>(PilotApplication.Json)!.Plan; plan.NoMaterialsRequired = true;
+            await f.Call("field.save", new { token = free.GetProperty("token").GetString(), plan });
+            filtered = await f.Call("field.get", new { ticketSearch = new { revision = f.App.Revision, search = "Réseau" } });
+            Check(filtered.GetProperty("rows").GetArrayLength() == 2 && filtered.GetProperty("outsideSearch").GetInt32() == 1, "the equipment of a visit without a ticket stays counted");
         });
         Add("saved tours match both the ticket search and its GLPI installation", async f =>
         {

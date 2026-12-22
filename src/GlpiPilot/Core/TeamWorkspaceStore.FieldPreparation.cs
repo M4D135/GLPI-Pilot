@@ -23,7 +23,7 @@ public sealed partial class TeamWorkspaceStore
             if (items.Count == FieldPreparationService.MaximumPlans || bytes > 64 * 1024 * 1024)
                 throw new InvalidDataException("Les préparations dépassent la capacité de cette vue. Aucun total partiel n’est affiché.");
             var item = TeamWorkspaceCodec.Read(json); item.Pending = reader.GetInt64(1) != 0;
-            item.Conflicts = checked((int)reader.GetInt64(2)); items.Add(item);
+            item.Conflicts = checked((int)reader.GetInt64(2)); if (!item.Unreadable) items.Add(item);
         }
         return items;
     }
@@ -62,7 +62,7 @@ public sealed partial class TeamWorkspaceStore
             FieldPreparationDocuments.ValidateMaterialChange(old is null ? null : FieldPreparationDocuments.ReadPlan(old).Plan,
                 FieldPreparationDocuments.ReadPlan(next).Plan, catalogue);
         }
-        FieldResolutionKeys.Preserve(old, next);
+        KeepNewer(old, next); FieldResolutionKeys.Preserve(old, next);
         if (old is not null && TeamWorkspaceCodec.ContentHash(old) == TeamWorkspaceCodec.ContentHash(next)) return old;
         next.CreatedAt = old?.CreatedAt ?? DateTimeOffset.UtcNow; next.UpdatedAt = DateTimeOffset.UtcNow;
         next.Revision = (old?.Revision ?? 0) + 1; next.CentralRevision = old?.CentralRevision ?? 0;

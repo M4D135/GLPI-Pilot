@@ -161,9 +161,7 @@ public sealed partial class PilotApplication
             var observation = await FieldObserveAsync(recorded, ct, sources).ConfigureAwait(false); all.Add((item, observation.Document, observation));
         }
         var searchKeys = TicketSearchKeys(a, ct);
-        var selected = all.Where(row => (searchKeys is null || row.Document.Tickets.Any(ticket => searchKeys.Contains(ticket.Key))
-                || row.Document.Plan.Owner.Kind == "ticket" && searchKeys.Contains(row.Document.Plan.Owner.Key))
-            && !(scope == "mine" && person.Length == 0)
+        var scoped = all.Where(row => !(scope == "mine" && person.Length == 0)
             && (person.Length == 0 || row.Document.Plan.ParticipantKeys.Contains(person, StringComparer.Ordinal))
             && (team.Length == 0 || row.Document.Plan.ParticipantKeys.Any(teamPeople.Contains))
             && (site.Length == 0 || row.Document.Plan.SiteId == site) && (tour.Length == 0 || row.Document.Plan.TourIds.Contains(tour, StringComparer.Ordinal)
@@ -173,6 +171,9 @@ public sealed partial class PilotApplication
             && (range is null || row.Document.Plan.PlannedStart is null && includeUnscheduled || row.Document.Plan.PlannedStart < range.To && (row.Document.Plan.PlannedEnd ?? row.Document.Plan.PlannedStart) > range.From)
             && (search.Length == 0 || TicketReadingService.Contains(row.Document.Plan.Title + " " + row.Document.Plan.SiteName + " " + string.Join(" ", row.Document.Tickets.Select(ticket => ticket.Id)) + " " + string.Join(" ", row.Document.Plan.Lines.Select(line => line.Label + " " + line.Code)), search)))
             .OrderBy(row => row.Document.Plan.PlannedStart).ThenBy(row => row.Item.Id, StringComparer.Ordinal).ToArray();
+        // The equipment of a visit without a ticket leaves with the technician too, whatever tickets were searched for.
+        var selected = searchKeys is null ? scoped : scoped.Where(row => row.Document.Tickets.Count == 0 && row.Document.Plan.Owner.Kind != "ticket"
+            || row.Document.Tickets.Any(ticket => searchKeys.Contains(ticket.Key)) || row.Document.Plan.Owner.Kind == "ticket" && searchKeys.Contains(row.Document.Plan.Owner.Key)).ToArray();
         var visited = selected.Where(row => row.Document.Plan.Owner.Kind == "intervention" && row.Document.Plan.State == "planned" && row.Observation.Verified)
             .SelectMany(row => row.Document.Tickets).Select(ticket => ticket.Key).ToHashSet(StringComparer.Ordinal);
         bool Overlap(FieldPreparationDocument doc) => doc.Plan.Owner.Kind == "ticket" && visited.Contains(doc.Plan.Owner.Key);
@@ -186,7 +187,7 @@ public sealed partial class PilotApplication
         var offset = Number(a, "offset", 0, 0, 1000000); var limit = Number(a, "limit", 50, 1, 200);
         if (Flag(a, "selectAll") && selected.Length > 200) throw new InvalidDataException("Plus de 200 préparations correspondent. Affinez les filtres avant de sélectionner toutes les fiches.");
         LoadLibrarySyncRecord();
-        return new { revision = Revision, total = selected.Length, offset, limit, summary, identityRequired = scope == "mine" && person.Length == 0,
+        return new { revision = Revision, total = selected.Length, outsideSearch = scoped.Length - selected.Length, offset, limit, summary, identityRequired = scope == "mine" && person.Length == 0,
             selections = Flag(a, "selectAll") ? selected.Where(row => row.Item.Conflicts == 0).Select(row => new { id = row.Item.Id, expectedRevision = row.Item.Revision }).ToArray() : null,
             rows = selected.Skip(offset).Take(limit).Select(row => new { row.Item.Id, row.Item.Revision, row.Item.Pending, row.Item.Conflicts, row.Item.UpdatedAt,
                 row.Document.Plan.Title, row.Document.Plan.Owner, row.Document.Plan.SiteName, row.Document.Plan.PlannedStart, row.Document.Plan.PlannedEnd,

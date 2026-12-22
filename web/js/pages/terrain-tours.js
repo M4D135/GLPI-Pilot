@@ -33,7 +33,7 @@ export async function renderTours(ctx) {
     summary.replaceChildren(el('div', { class: 'terrain-statbar' }, !embedded || tab === 'basket' ? badge(`${state.selected} tickets dans le panier`)
       : state.draft ? badge(`${state.draft.tickets} ticket${state.draft.tickets === 1 ? '' : 's'} dans la tournée`) : null,
       state.draft ? badge(`${state.draft.name} · ${stateLabels[state.draft.state]}`, state.draft.state === 'ready' ? 'ok' : '') : badge('Aucune tournée ouverte'),
-      state.dirty ? badge('Brouillon à enregistrer', 'warn') : ''));
+      state.dirty ? badge(state.recoveredAt ? `Brouillon retrouvé · ${formatDate(state.recoveredAt)}` : 'Brouillon à enregistrer', 'warn') : ''));
   }
   function paintTabs() {
     tabs.hidden = embedded;
@@ -286,7 +286,8 @@ export async function renderTours(ctx) {
       el('p', { class: 'terrain-muted', text: data.canExportCalendar ? 'Le rapprochement permet un export ICS. Vérifiez les avertissements avant diffusion.' : 'L’export ICS est bloqué par le rapprochement ou une présence incompatible. Corrigez les points signalés.' })));
   }
   async function rebuild() {
-    await applyHeader(); const editor = form([{ key: 'removeCompleted', label: 'Retirer les tickets résolus ou clos', type: 'checkbox' }], { removeCompleted: false }); const errors = el('div', { role: 'alert' });
+    await applyHeader(); const editor = form([{ key: 'removeCompleted', label: 'Retirer les tickets résolus ou clos', type: 'checkbox' },
+      { key: 'removeAbsent', label: 'Retirer les tickets absents du relevé', type: 'checkbox' }], { removeCompleted: false, removeAbsent: false }); const errors = el('div', { role: 'alert' });
     p.dialog('Actualiser les étapes', el('div', {}, el('p', { text: 'Les tickets seront rapprochés du relevé actuel. Une étape verrouillée ne sera ni déplacée ni vidée ; une incompatibilité doit être résolue avant de poursuivre.' }), errors, editor.element),
       [{ label: 'Annuler', action: close => close() }, { label: 'Actualiser le brouillon', primary: true, action: close => p.run(async () => { state = await p.call('terrain.tours.rebuild', args(editor.read())); close(); paintSummary(); await paintEditor(); }, errors) }]);
   }

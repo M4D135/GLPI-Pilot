@@ -11,12 +11,12 @@ internal sealed partial class LocalFolderReplicaIndex
     {
         if (CalendarWorkspaceDocuments.IsKind(mutation.Item.Kind)) throw new InvalidOperationException("Le calendrier exige un lot atomique.");
         if (!Guid.TryParseExact(mutation.MutationId, "N", out _) || mutation.BaseRevision < 0) throw new InvalidDataException("Identité de mutation d’équipe invalide.");
-        TeamWorkspaceCodec.Validate(mutation.Item);
+        TeamWorkspaceCodec.Accept(mutation.Item);
         var hash = TeamWorkspaceCodec.ContentHash(mutation.Item) + ":" + mutation.BaseRevision.ToString(CultureInfo.InvariantCulture);
         if (await index.ReceiptAsync("single:" + mutation.MutationId).ConfigureAwait(false) is { } cached)
         {
             if (cached.RequestHash != hash) throw new InvalidDataException("Identité de mutation réutilisée.");
-            var known = Session.Deserialize<TeamWorkspaceReceipt>(cached.Json); TeamWorkspaceCodec.Validate(known.Current); return known;
+            var known = Session.Deserialize<TeamWorkspaceReceipt>(cached.Json); TeamWorkspaceCodec.Accept(known.Current); return known;
         }
         var document = await index.ReadDocumentAsync(mutation.Item.Id).ConfigureAwait(false);
         var current = document is null ? null : TeamWorkspaceCodec.Read(document);
@@ -125,7 +125,7 @@ internal sealed partial class LocalFolderReplicaIndex
     }
     private static void VerifyTeamChange(TeamWorkspaceChange change, long sequence, string batchId, int batchSize)
     {
-        TeamWorkspaceCodec.Validate(change.Item); if (change.Incoming is not null) TeamWorkspaceCodec.Validate(change.Incoming);
+        TeamWorkspaceCodec.Accept(change.Item); if (change.Incoming is not null) TeamWorkspaceCodec.Accept(change.Incoming);
         if (change.Sequence != sequence || change.Item.CentralRevision != sequence || change.BatchId != batchId || change.BatchSize != batchSize
             || change.Incoming is not null && change.Incoming.Id != change.Item.Id)
             throw new InvalidIndexException("Le flux local partagé doit être reconstruit.");

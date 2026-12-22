@@ -34,9 +34,10 @@ public static class FieldPreparationDocuments
     public static string CatalogueId { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("glpi-pilot.field-catalogue.v1")))[..32].ToLowerInvariant();
     private static readonly JsonSerializerOptions Json = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, MaxDepth = 24,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, MaxDepth = 24
     };
+    internal static JsonElement Known(string kind, JsonElement raw) => kind == PlanKind
+        ? JsonSerializer.SerializeToElement(raw.Deserialize<FieldPreparationDocument>(Json), Json) : JsonSerializer.SerializeToElement(raw.Deserialize<FieldCatalogueDocument>(Json), Json);
     public static bool IsKind(string kind) => kind is PlanKind or CatalogueKind;
 
     public static TeamWorkspaceItem ForPlan(FieldPreparationDocument document, string author)

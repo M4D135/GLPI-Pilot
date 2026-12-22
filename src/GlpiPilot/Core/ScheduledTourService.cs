@@ -120,7 +120,8 @@ public sealed class TourSchedule
     public required IReadOnlyList<TourTechnicianSchedule> Technicians { get; init; }
     public required IReadOnlyList<TourReconciliationRow> Reconciliation { get; init; }
     public required IReadOnlyList<string> Warnings { get; init; }
-    public bool CanExportCalendar => Visits.Count > 0 && Reconciliation.All(row => row.SourceIndex.HasValue && row.CurrentPlaceKey.Length > 0 && row.State is not ("Source différente" or "Lieu modifié"))
+    // A ticket solved since then leaves a search of open tickets. The visit still stands, with a warning.
+    public bool CanExportCalendar => Visits.Count > 0 && Reconciliation.All(row => row.State == ScheduledTourService.AbsentState || row.SourceIndex.HasValue && row.CurrentPlaceKey.Length > 0 && row.State is not ("Source différente" or "Lieu modifié"))
         && Visits.All(visit => !visit.TechnicianUnavailable) && Warnings.All(warning => !warning.StartsWith("Référence absente", StringComparison.Ordinal));
 }
 
@@ -154,6 +155,7 @@ public static partial class ScheduledTourService
         }
         tour.Validate(); return tour;
     }
+    internal const string AbsentState = "Absent du relevé";
     public static IReadOnlyList<TourReconciliationRow> Reconcile(ScheduledTour tour, TourPlanningContext context, CancellationToken ct = default)
     {
         tour.Validate(); ct.ThrowIfCancellationRequested(); var sameSource = tour.SourceKey == context.Source.SourceKey; var ids = IdMap(context);
@@ -163,7 +165,7 @@ public static partial class ScheduledTourService
             ct.ThrowIfCancellationRequested();
             if (!sameSource) { results.Add(new(ticket.TicketId, null, "Source différente", "Le relevé appartient à une autre installation GLPI.", "", false, false)); continue; }
             if (!ids.TryGetValue(ticket.TicketId, out var rows))
-            { results.Add(new(ticket.TicketId, null, "Absent du relevé", context.Source.Complete ? "Absent du périmètre exporté actuel ; cela ne prouve pas sa suppression dans GLPI." : "Source partielle : présence inconnue.", "", false, false)); continue; }
+            { results.Add(new(ticket.TicketId, null, AbsentState, context.Source.Complete ? "Absent du périmètre exporté actuel ; cela ne prouve pas sa suppression dans GLPI." : "Source partielle : présence inconnue.", "", false, false)); continue; }
             if (rows.Length != 1) { results.Add(new(ticket.TicketId, null, "ID ambigu", "Plusieurs lignes ont cet identifiant ; aucun rapprochement arbitraire.", "", false, false)); continue; }
             var row = rows[0]; var current = context.Rows[row]; var place = PlaceKey(current); var completed = current.Status is 5 or 6;
             var changed = Fingerprint(context, row) != ticket.BaselineFingerprint;
@@ -185,6 +187,8 @@ public static partial class ScheduledTourService
         if (!context.Source.Complete) warnings.Add("Le relevé actuel est partiel ou son périmètre complet n’est pas confirmé.");
         var unplaced = copy.Tickets.Count - copy.Stops.Sum(stop => stop.TicketIds.Count); if (unplaced > 0) warnings.Add($"{unplaced} ticket(s) du panier n’ont pas d’étape localisée.");
         if (changes.Any(change => change.State != "Inchangé")) warnings.Add("Le rapprochement avec le relevé courant comporte des changements ou absences ; consultez-le avant le départ.");
+        var absent = changes.Where(change => change.State == AbsentState).Select(change => change.TicketId).ToArray();
+        if (absent.Length > 0) warnings.Add((absent.Length == 1 ? "Un ticket n’est plus" : absent.Length + " tickets ne sont plus") + " dans le relevé : résolu depuis, ou hors de la recherche. À vérifier avant le départ : " + string.Join(", ", absent.Take(20)) + ".");
         var idMap = IdMap(context); var usedRoads = 0; var staleRoads = false;
         foreach (var group in copy.Stops.Select((stop, index) => (Stop: stop, Index: index)).GroupBy(item => (Technician: item.Stop.TechnicianKey.Length == 0 ? copy.TechnicianKey : item.Stop.TechnicianKey, Day: item.Stop.Date.Length == 0 ? copy.Date : item.Stop.Date)))
         {
@@ -241,7 +245,7 @@ public static partial class ScheduledTourService
         if (visits.Any(visit => visit.DueExceeded)) warnings.Add("Des interventions finissent après une échéance de ticket connue ; arbitrez le scénario avant de le valider.");
         if (technicians.Any(technician => technician.OutsideDay)) warnings.Add("Une ou plusieurs tournées dépassent la fin de journée configurée.");
         if (staleRoads) warnings.Add("Des trajets routiers ne correspondent plus au parcours courant : durées saisies utilisées, recalcul routier nécessaire.");
-        warnings.Add(usedRoads == 0 ? "Trajets : durées saisies par l’utilisateur ; kilomètres indicatifs à vol d’oiseau. Aucun trafic temps réel." : $"{usedRoads} trajet(s) routiers issus du fournisseur choisi ; les autres durées restent saisies. Aucun trafic temps réel garanti.");
+        warnings.Add(usedRoads == 0 ? "Trajets : durées de la tournée, 15 min par étape quand rien n’a été saisi ; kilomètres indicatifs à vol d’oiseau. Aucun trafic temps réel." : $"{usedRoads} trajet(s) routiers issus du fournisseur choisi ; les autres durées restent saisies. Aucun trafic temps réel garanti.");
         return new() { Tour = copy, Visits = visits.OrderBy(visit => visit.Start).ThenBy(visit => visit.Number).ToArray(), Technicians = technicians, Reconciliation = changes, Warnings = warnings };
     }
     public static ScheduledTour Duplicate(ScheduledTour source, string name)
@@ -268,10 +272,12 @@ public static partial class ScheduledTourService
         { var key = keys.OrderBy(key => load[key]).ThenBy(key => key, StringComparer.Ordinal).First(); stop.TechnicianKey = key; load[key] += stop.DurationMinutes + stop.TravelMinutes; }
         return PrepareEdit(copy, "Répartition entre techniciens modifiée");
     }
-    public static ScheduledTour RebuildUnlocked(ScheduledTour source, TourPlanningContext context, bool removeCompleted, CancellationToken ct = default)
+    public static ScheduledTour RebuildUnlocked(ScheduledTour source, TourPlanningContext context, bool removeCompleted, CancellationToken ct = default, bool removeAbsent = false)
     {
         source.Validate(); var changes = Reconcile(source, context, ct);
-        if (changes.Any(change => !change.SourceIndex.HasValue)) throw new InvalidDataException("Des identifiants sont absents, ambigus ou issus d’une autre source. Rechargez le bon relevé avant de reconstruire les étapes.");
+        if (removeAbsent) changes = changes.Where(change => change.State != AbsentState).ToArray();
+        if (changes.Any(change => change.State == AbsentState)) throw new InvalidDataException("Des tickets de cette tournée ne sont plus dans le relevé : résolus depuis, ou hors de la recherche. Cochez « Retirer les tickets absents du relevé », ou rechargez une recherche qui les contient.");
+        if (changes.Any(change => !change.SourceIndex.HasValue)) throw new InvalidDataException("Des identifiants sont ambigus ou issus d’une autre source. Rechargez le bon relevé avant de reconstruire les étapes.");
         var kept = changes.Where(change => !removeCompleted || !change.Completed).ToArray(); if (kept.Length == 0) throw new InvalidDataException("Aucun ticket ne resterait dans cette tournée.");
         var changedPlaces = kept.Where(change => change.State == "Lieu modifié").Select(change => change.TicketId).ToHashSet(StringComparer.Ordinal);
         if (source.Stops.Any(stop => stop.Locked && stop.TicketIds.Any(id => changedPlaces.Contains(id) || kept.All(change => change.TicketId != id))))
@@ -412,9 +418,12 @@ public static partial class ScheduledTourService
 /// <summary>Local saved tours contain explicit ticket IDs and snapshots of their references; never portable team settings.</summary>
 public sealed partial class ScheduledTourStore
 {
-    public const int MaximumTours = 100;
-    private const int MaximumBytes = 16 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 12, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+    /// <summary>Finished tours are kept too: the limit only protects the file, never the number of days worked.</summary>
+    public const int MaximumTours = 5000;
+    /// <summary>What versions before 6.0 accept. Beyond it their exchange stops, and the application says so.</summary>
+    public const int EarlierVersionTours = 100;
+    private const int MaximumBytes = 64 * 1024 * 1024;
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 12 };
     public int Version { get; set; } = 1;
     public List<ScheduledTour> Tours { get; set; } = new();
     public void Validate()
@@ -427,12 +436,19 @@ public sealed partial class ScheduledTourStore
     public ScheduledTourStore Without(string id) { Validate(); return new() { Tours = Tours.Where(tour => tour.Id != id).Select(tour => tour.Copy()).ToList() }; }
     public static ScheduledTourStore Load(string path)
     {
-        if (!File.Exists(path)) return new(); using var stream = File.OpenRead(path); if (stream.Length > MaximumBytes) throw new InvalidDataException("Le registre des tournées dépasse 16 Mio.");
+        if (!File.Exists(path)) return new(); using var stream = File.OpenRead(path); if (stream.Length > MaximumBytes) throw new InvalidDataException("Le registre des tournées dépasse 64 Mio.");
         var store = JsonSerializer.Deserialize<ScheduledTourStore>(stream, Options) ?? throw new InvalidDataException("Registre des tournées vide."); store.Validate(); return store;
+    }
+    private byte[] Bytes(string path)
+    {
+        // After a return to an older version, what the newer one wrote in this file stays there.
+        if (!File.Exists(path)) return JsonSerializer.SerializeToUtf8Bytes(this, Options);
+        try { using var previous = JsonDocument.Parse(File.ReadAllBytes(path)); return JsonSerializer.SerializeToUtf8Bytes(JsonForward.Keep(previous.RootElement, this, Options), Options); }
+        catch (JsonException) { return JsonSerializer.SerializeToUtf8Bytes(this, Options); }
     }
     public void Save(string path)
     {
-        Validate(); var bytes = JsonSerializer.SerializeToUtf8Bytes(this, Options); if (bytes.Length > MaximumBytes) throw new InvalidDataException("Les tournées dépassent la limite de 16 Mio.");
+        Validate(); var bytes = Bytes(path); if (bytes.Length > MaximumBytes) throw new InvalidDataException("Les tournées dépassent la limite de 64 Mio.");
         var full = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(full)!); var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllBytes(temporary, bytes); File.Move(temporary, full, true); } finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

@@ -45,7 +45,7 @@ public sealed partial class PilotApplication
             recovered = IsCachedSource && _cachedRecovered, error = IsTestMode ? "" : _cacheError,
             detail = IsTestMode ? "La démonstration reste séparée du cache réel."
                 : entry is null ? "Aucun relevé n’est conservé sur ce poste. Une importation ou collecte réussie prépare automatiquement la prochaine consultation."
-                : "Copie locale du dernier relevé réussi, avec sa date et son interprétation. Aucun fichier original ni réseau nécessaire. Les données ne sont pas actualisées pendant cette consultation."
+                : "Copie locale du dernier relevé réussi, avec sa date et son interprétation. Aucun fichier original ni réseau nécessaire. Rappels et partage continuent. Une collecte, lancée ici ou programmée, actualise les données."
         };
     }
     private async Task RememberSourceAsync(ExtractionResult source, AppSettings settings, CityEnrichmentResult? locations, CancellationToken ct, bool realFileImport = false, bool requireCache = false)

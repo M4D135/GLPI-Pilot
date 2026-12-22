@@ -121,12 +121,18 @@ internal sealed class SharedFolderJournal
     private sealed record Head(int Format, string Domain, long Count, string Hash);
     public static string Digest<T>(T value) => SharedFolderWorkspace.DigestBounded(value);
     private static string Hash(Envelope value) => Digest(new { value.Format, value.Domain, value.Sequence, value.PreviousHash, value.Kind, value.Request, value.ReceiptHash });
+    private static async Task<Envelope> ReadEnvelopeAsync(string file, CancellationToken ct)
+    {
+        try { return JsonSerializer.Deserialize<Envelope>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), SharedFolderWorkspace.Json) ?? throw new InvalidDataException("Transaction partagée vide."); }
+        catch (JsonException error) { throw new InvalidDataException("Transaction partagée incomplète ou illisible.", error); }
+    }
     public async Task RefreshAsync(SharedFolderWorkspace.Lease lease, LocalFolderReplicaIndex.Session index, Func<string, JsonElement, Task<string>> apply)
     {
         var domainPath = lease.DomainPath(_domain); var headPath = Path.Combine(domainPath, "head.json"); SharedFolderWorkspace.RejectLink(headPath);
         // Keep bounded short names, not 100 000 copies of a potentially long UNC path.
         var files = Directory.EnumerateFiles(domainPath).Select(path => Path.GetFileName(path)!)
-            .Where(name => !name.EndsWith(".tmp", StringComparison.Ordinal) && name != "head.json")
+            // Windows, a backup tool or a synchronised drive may leave its own files here: only transactions count.
+            .Where(name => name.Length == 25 && name.EndsWith(".json", StringComparison.Ordinal) && name.AsSpan(0, 20).IndexOfAnyExceptInRange('0', '9') < 0)
             .Take(100001).Order(StringComparer.Ordinal).ToArray();
         Head head;
         if (!File.Exists(headPath))
@@ -157,12 +163,14 @@ internal sealed class SharedFolderJournal
             if (info.Length is < 1 or > SharedFolderWorkspace.MaximumEnvelopeBytes) throw new InvalidDataException("Une transaction partagée est vide ou dépasse 64 Mio.");
             if (i < loaded.Count)
             {
-                if (loaded[i].Length != info.Length || loaded[i].ModifiedTicks != info.LastWriteTimeUtc.Ticks) throw new InvalidDataException("Une transaction déjà validée a été modifiée dans le dossier partagé. Aucun échange n’a été poursuivi.");
+                if (loaded[i].Length == info.Length && loaded[i].ModifiedTicks == info.LastWriteTimeUtc.Ticks) continue;
+                // A copy, a restoration or a server change may move the date alone. The content decides.
+                if (loaded[i].Length != info.Length || (await ReadEnvelopeAsync(file, lease.Cancellation).ConfigureAwait(false)) is not { } known || known.Hash != loaded[i].Hash || Hash(known) != known.Hash)
+                    throw new InvalidDataException("Une transaction déjà validée a été modifiée dans le dossier partagé. Aucun échange n’a été poursuivi.");
+                await index.TouchJournalAsync(loaded[i] with { ModifiedTicks = info.LastWriteTimeUtc.Ticks }).ConfigureAwait(false);
                 continue;
             }
-            Envelope envelope;
-            try { envelope = JsonSerializer.Deserialize<Envelope>(await File.ReadAllTextAsync(file, lease.Cancellation).ConfigureAwait(false), SharedFolderWorkspace.Json) ?? throw new InvalidDataException("Transaction partagée vide."); }
-            catch (JsonException error) { throw new InvalidDataException("Transaction partagée incomplète ou illisible.", error); }
+            var envelope = await ReadEnvelopeAsync(file, lease.Cancellation).ConfigureAwait(false);
             if (envelope.Format != 1 || envelope.Domain != _domain || envelope.Sequence != i + 1 || envelope.PreviousHash != lastHash || envelope.Hash != Hash(envelope) || envelope.Request.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("La chaîne d’intégrité du journal partagé est invalide ; le registre reste inchangé.");
             using (index.Begin())

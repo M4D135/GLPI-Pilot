@@ -170,3 +170,9 @@
 .relais-draft-fields { display: grid; gap: .3rem; margin: 0; }
 .relais-draft-fields dt { font-weight: 650; }
 .relais-draft-fields dd { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 .5rem; }
+.backup-list{display:grid;gap:8px;margin-top:12px}
+.backup-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:10px}
+.backup-row small,.backup-group small{display:block;color:var(--muted)}
+.backup-group{display:grid;gap:4px}
+.backup-group label{display:flex;gap:8px;align-items:center}
+.backup-group ul{margin:4px 0 0;padding-left:20px;max-height:160px;overflow:auto}

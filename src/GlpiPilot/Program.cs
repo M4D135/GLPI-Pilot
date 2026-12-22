@@ -51,7 +51,18 @@ internal static class Program
             var deployment = DeploymentConfigurationInitializer.TryInitialize(AppContext.BaseDirectory, AppPaths.DataRoot, AppPaths.ApplicationVersion);
             if (deployment.SeedMessage.Length > 0) StartupDiagnostics.Step(deployment.SeedMessage);
             var prepared = false;
-            try { var backup = StartupBackupService.Prepare(AppPaths.DataRoot, AppPaths.ApplicationVersion); prepared = true; StartupDiagnostics.Step(backup.Message); }
+            IReadOnlyList<(string, byte[])> work = [];
+            var workRead = false;
+            try
+            {
+                if (WorkspaceBackup.Read(new LibraryPreferencesStore().Load().DatabasePath) is { } content) work = [(StartupBackupService.WorkspaceEntry, content)];
+                workRead = true;
+            }
+            catch (Exception error) { StartupDiagnostics.Step("Interventions non sauvegardées : " + AppPaths.SafeError(error)); }
+            try { var restored = StartupBackupService.ApplyRequest(AppPaths.DataRoot, AppPaths.ApplicationVersion, work); if (restored.Length > 0) StartupDiagnostics.Step(restored); }
+            catch (Exception error) { StartupDiagnostics.Step("Reprise d’une sauvegarde : " + AppPaths.SafeError(error)); }
+            // A copy without the interventions is kept but not complete: the next opening tries again, and the page says so.
+            try { var backup = StartupBackupService.Prepare(AppPaths.DataRoot, AppPaths.ApplicationVersion, work); prepared = workRead; StartupDiagnostics.Step(backup.Message); }
             catch (Exception error) { StartupDiagnostics.Step("Sauvegarde préalable : " + AppPaths.SafeError(error)); }
             if (!DeploymentConfigurationInitializer.PreservesSites(AppPaths.DataRoot))
             {

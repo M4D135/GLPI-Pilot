@@ -53,7 +53,7 @@ public sealed partial class TeamWorkspaceStore
         {
             var json = reader.GetString(0); bytes += System.Text.Encoding.UTF8.GetByteCount(json);
             if (items.Count == maximum || bytes > 64 * 1024 * 1024) throw new InvalidDataException("Le calendrier dépasse la capacité de cette vue. Archivez les anciennes séries avant de continuer ; aucun résultat partiel n’est affiché.");
-            var item = TeamWorkspaceCodec.Read(json); item.Pending = reader.GetInt64(1) != 0; item.Conflicts = checked((int)reader.GetInt64(2)); items.Add(item);
+            var item = TeamWorkspaceCodec.Read(json); item.Pending = reader.GetInt64(1) != 0; item.Conflicts = checked((int)reader.GetInt64(2)); if (!item.Unreadable) items.Add(item);
         }
         return items;
     }
@@ -77,8 +77,9 @@ public sealed partial class TeamWorkspaceStore
             var next = candidate.Item; var old = previous[next.Id];
             next.CreatedAt = old?.CreatedAt ?? DateTimeOffset.UtcNow; next.UpdatedAt = DateTimeOffset.UtcNow;
             next.CentralRevision = old?.CentralRevision ?? 0; next.Revision = (old?.Revision ?? 0) + 1; next.Pending = true; next.Conflicts = old?.Conflicts ?? 0;
+            KeepNewer(old, next);
             if (old is not null && TeamWorkspaceCodec.ContentHash(old) == TeamWorkspaceCodec.ContentHash(next)) { saved.Add(old); continue; }
-            CalendarWorkspaceDocuments.RecordBase(next, old);
+            CalendarWorkspaceDocuments.RecordBase(next, old); KeepNewer(old, next);
             await Put(db, tx, next, ct); await Queue(db, tx, next, ct); saved.Add(next); writtenIds.Add(next.Id);
         }
         if (writtenIds.Count > 0) await QueueCalendarBatchAsync(db, tx, writtenIds, ct);

@@ -40,6 +40,8 @@ public sealed class DeploymentWorkplaceOptions
 public static partial class DeploymentConfigurationService
 {
     private static readonly string[] OptionNames = ["TerrainServices", "TicketActions", "Workplace", "AlertRules", "TableViews", "TableColumns", "Technicians", "TourOrder"];
+    /// <summary>The texts written for the assistant leave only when the person asks for it, never with an ordinary export.</summary>
+    internal const string ChatContexts = "ChatContexts";
     private static readonly JsonSerializerOptions LocalOptionsJson = new(Json) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip };
     private static T Option<T>(DeploymentConfiguration configuration, string key) => configuration.Options[key].Deserialize<T>(Json)
         ?? throw new InvalidDataException("Section d’options absente : " + key);
@@ -70,13 +72,32 @@ public static partial class DeploymentConfigurationService
         };
         ValidateOptions(configuration);
     }
+    static partial void CompleteOptions(DeploymentConfiguration configuration, List<string> notes)
+    {
+        foreach (var key in configuration.Options.Keys.Where(key => key != ChatContexts && !OptionNames.Contains(key, StringComparer.Ordinal)).ToArray())
+        { configuration.Options.Remove(key); notes.Add(Named("Options", key) + " : option inconnue de cette version, ignorée"); }
+        var missing = OptionNames.Where(key => !configuration.Options.ContainsKey(key)).ToArray();
+        // A folder that does not exist yields the usual values without reading this profile.
+        var usual = new DeploymentConfiguration(); if (missing.Length > 0) CaptureOptions(usual, Path.Combine(AppPaths.DataRoot, Guid.NewGuid().ToString("N")));
+        foreach (var key in missing) { configuration.Options[key] = usual.Options[key]; notes.Add(Named("Options", key) + " : option absente, valeur habituelle"); }
+        void Keep<T>(string key) { if (configuration.Options[key].ValueKind == JsonValueKind.Object) configuration.Options[key] = KeepKnown<T>(configuration.Options[key], "Options." + key, notes); }
+        Keep<TourServiceSettings>("TerrainServices"); Keep<DeploymentWorkplaceOptions>("Workplace"); Keep<PreviewViewPreferences.PreferenceDocument>("TableColumns");
+        Keep<TechnicianPreferences>("Technicians"); Keep<TourOrderPreferences>("TourOrder");
+        void KeepEach<T>(string key)
+        {
+            if (configuration.Options[key].ValueKind != JsonValueKind.Array) return;
+            configuration.Options[key] = JsonSerializer.SerializeToElement(configuration.Options[key].EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Object ? KeepKnown<T>(item, "Options." + key, notes) : item).ToArray(), Json);
+        }
+        KeepEach<TicketActionAdapter>("TicketActions"); KeepEach<AlertRule>("AlertRules"); KeepEach<NamedPreview>("TableViews");
+    }
     static partial void ValidateOptions(DeploymentConfiguration configuration)
     {
-        if (configuration.Options is null || !OptionNames.ToHashSet(StringComparer.Ordinal).SetEquals(configuration.Options.Keys))
+        if (configuration.Options is null || !OptionNames.ToHashSet(StringComparer.Ordinal).SetEquals(configuration.Options.Keys.Where(key => key != ChatContexts)))
             throw new InvalidDataException("L’export complet doit contenir toutes les sections d’options reconnues.");
         foreach (var key in OptionNames)
             if (JsonSerializer.SerializeToUtf8Bytes(configuration.Options[key], Json).Length > 2 * 1024 * 1024)
                 throw new InvalidDataException("La section d’options dépasse 2 Mio : " + key);
+        if (configuration.Options.ContainsKey(ChatContexts)) RelaisChatPolicy.Checked(Option<RelaisChatConfiguration>(configuration, ChatContexts));
         Option<TourServiceSettings>(configuration, "TerrainServices").Validate();
         var adapters = Option<List<TicketActionAdapter>>(configuration, "TicketActions");
         if (adapters.Count > 100 || adapters.Any(value => value is null)
@@ -122,6 +143,7 @@ public static partial class DeploymentConfigurationService
             if (bytes.Length > maximum) throw new InvalidDataException("Le fichier d’options dépasse sa taille autorisée : " + name);
             files.Add(name, bytes);
         }
+        if (configuration.Options.ContainsKey(ChatContexts)) Add(RelaisChatPolicy.FileName, RelaisChatPolicy.Checked(Option<RelaisChatConfiguration>(configuration, ChatContexts)), RelaisChatPolicy.FileLimit);
         Add("terrain-services.json", Option<TourServiceSettings>(configuration, "TerrainServices"), 16_384);
         Add("ticket-action-adapters.json", Option<List<TicketActionAdapter>>(configuration, "TicketActions"), 512 * 1024);
         // Replacing options must not replace the recipient's notes, tickets, alert history or receipts.

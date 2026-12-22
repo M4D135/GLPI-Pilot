@@ -111,15 +111,27 @@ public static class SourceCacheChecks
             var current = f.App.Settings.Copy(); current.PortalUrl = SessionFixture.SourceB; current.History.RestoreLastOnStartup = false;
             await using var reopened = new PilotApplication(new SessionHost(), (_, _) => { }, current, snapshots: new SnapshotStore(Path.Combine(f.Root, "reopened-history")));
             await Call(reopened, "app.bootstrap"); Check(reopened.IsCachedSource && !reopened.IsTestMode && reopened.Settings.PortalUrl == SessionFixture.SourceB);
-            var invoked = false; reopened.ForceScheduledFixture((_, _) => { invoked = true; return Task.FromResult<object?>(null); });
-            reopened.ReplaceSourceCacheFixture("library.tick", (_, _) => { invoked = true; return Task.FromResult<object?>(null); });
-            await reopened.TickAsync(); Check(!invoked);
+            var invoked = false; var shared = 0; reopened.ForceScheduledFixture((_, _) => { invoked = true; return Task.FromResult<object?>(null); });
+            reopened.ReplaceSourceCacheFixture("library.tick", (_, _) => { shared++; return Task.FromResult<object?>(null); });
+            // The kept record belongs to another search: nothing collects over it, but sharing goes on, and the page says so.
+            await reopened.TickAsync(); Check(!invoked && shared == 1);
+            var collections = (await Call(reopened, "automation.get")).GetProperty("services")[2];
+            Check(collections.GetProperty("state").GetString() == "attention" && collections.GetProperty("detail").GetString()!.Contains("autre recherche", StringComparison.Ordinal));
             var opened = await Call(reopened, "workplace.ticket.open", new { rowIndex = 0, revision = reopened.Revision });
             Check(!opened.GetProperty("loaded").GetBoolean() && !opened.GetProperty("canRead").GetBoolean()
                 && opened.GetProperty("personal").GetProperty("id").GetString() == "42"
                 && !opened.GetProperty("cache").GetProperty("autoRead").GetBoolean());
             await Refuse(() => Call(reopened, "workplace.ticket.read", new { ticketKey = opened.GetProperty("personal").GetProperty("key").GetString() }));
             await Refuse(() => Call(reopened, "library.capture"));
+        });
+        Add("a kept record of the configured search does not stop the collections the person scheduled", async f =>
+        {
+            var data = SessionFixture.Data(); data.Provenance.SourceKind = "browser"; f.App.Settings.PortalUrl = data.SourceUrl;
+            await f.App.RememberSourceCacheFixtureAsync(data);
+            await using var reopened = new PilotApplication(new SessionHost(), (_, _) => { }, f.App.Settings.Copy(), snapshots: new SnapshotStore(Path.Combine(f.Root, "scheduled-history")));
+            await Call(reopened, "app.bootstrap"); Check(reopened.IsCachedSource);
+            var collected = 0; reopened.ForceScheduledFixture((_, _) => { collected++; return Task.FromResult<object?>(null); });
+            await reopened.TickAsync(); Check(collected == 1);
         });
         Add("restored GLPI rows reuse partial library content without changing any stored observation or calling the browser", async f =>
         {
