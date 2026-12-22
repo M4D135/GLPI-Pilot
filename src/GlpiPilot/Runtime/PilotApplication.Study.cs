@@ -310,7 +310,8 @@ public sealed partial class PilotApplication
     /// the gestures of the last answer, when this message says that it failed.</summary>
     private async Task StudyOutcomeAsync(TicketLibraryStore store, LibraryQuestion question, AssistantReply reply, IReadOnlyList<string>? offered, JsonElement args, CancellationToken ct)
     {
-        if (!StudyServes(store, question, args)) return;
+        // The questions of a measure are not those of the service: none is worth a study.
+        if (!StudyServes(store, question, args) || RelaisTurnFacts.Current?.Measuring == true) return;
         // The answer is ready: it does not wait for a collection that is writing in the library.
         try { await KeepAsync().WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false); }
         catch (Exception) when (!ct.IsCancellationRequested) { }
