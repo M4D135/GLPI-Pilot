@@ -64,18 +64,17 @@ internal static partial class Program
             var index = Array.IndexOf(args, "--screenshots"); if (index < 0 || index + 1 >= args.Length) return;
             Directory.CreateDirectory(args[index + 1]); await page.ScreenshotAsync(new() { Path = Path.Combine(args[index + 1], name + ".png") });
         }
-        const string frame = "()=>({status:document.querySelector('.status-text').textContent,busy:document.querySelector('#app').dataset.busy,cancel:[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Annuler'&&!b.hidden&&b.offsetParent)})";
+        // Short operations come and go: what is checked is the state between them.
         async Task Searching(string label)
         {
-            JsonElement seen = default;
+            var seen = true;
             try
             {
-                await WaitForPageAsync(page, "()=>document.querySelector('.status-text').textContent==='Assistant · recherche en cours…'&&document.querySelector('#app').dataset.busy==='false'");
+                await WaitForPageAsync(page, "()=>document.querySelector('.status-text').textContent==='Assistant · recherche en cours…'&&document.querySelector('#app').dataset.busy==='false'"
+                    + "&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Annuler'&&!b.hidden&&b.offsetParent)");
             }
-            catch (TimeoutException) { }
-            seen = await page.EvaluateAsync<JsonElement>(frame);
-            Require(seen.GetProperty("status").GetString() == "Assistant · recherche en cours…" && seen.GetProperty("busy").GetString() == "false" && seen.GetProperty("cancel").GetBoolean(),
-                label + " : le bas dit que l’assistant cherche, « Annuler » reste offert, rien n’est grisé. " + seen.GetRawText());
+            catch (TimeoutException) { seen = false; }
+            Require(seen, label + " : le bas dit que l’assistant cherche, « Annuler » reste offert, rien n’est grisé.");
         }
         await page.GotoAsync("https://glpi-pilot.local/index.html"); await ReadyAsync(page);
         await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
