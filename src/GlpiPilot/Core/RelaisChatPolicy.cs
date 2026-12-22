@@ -405,6 +405,18 @@ internal sealed class RelaisTurnWatch : IDisposable
     private readonly RelaisTurnWatch? _previous = Slot.Value;
     internal static RelaisTurnWatch? Current => Slot.Value;
     internal RelaisTurnFacts? Turn { get; set; }
+    // What the person waits for: the end of the search, the first thing worth reading on the page, the first sentence written.
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private long _searched, _useful, _written;
+    internal double Elapsed => _clock.Elapsed.TotalSeconds;
+    internal double Searched => Seconds(ref _searched);
+    internal double Useful => Seconds(ref _useful);
+    internal double Written => Seconds(ref _written);
+    internal void SearchOver() => Once(ref _searched);
+    internal void Showed(bool written) { Once(ref _useful); if (written) Once(ref _written); }
+    private void Once(ref long at) => Interlocked.CompareExchange(ref at, Math.Max(1, _clock.ElapsedMilliseconds), 0);
+    // What never came is waited for until the end.
+    private double Seconds(ref long at) => Interlocked.Read(ref at) is > 0 and var ms ? ms / 1000d : Elapsed;
     internal RelaisTurnWatch() => Slot.Value = this;
     public void Dispose() => Slot.Value = _previous;
 }

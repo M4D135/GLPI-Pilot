@@ -1,0 +1,52 @@
+/* « Tester l’assistant » : one column, what to do first, what happened below. */
+.trial { display: grid; gap: var(--space); width: min(100%, 860px); margin-inline: auto; min-width: 0; }
+.trial > * { min-width: 0; }
+.trial header h1 { margin: 0 0 6px; }
+.trial h1:focus, .trial h2:focus { outline: none; }
+.trial-status, .trial-result { display: grid; gap: var(--space); min-width: 0; }
+.trial-status:empty, .trial-result:empty { display: none; }
+.trial-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.trial-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+
+.trial-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.trial-choice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); cursor: pointer; }
+.trial-choice:hover { background: var(--surface-hover); }
+.trial-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.trial-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trial-choice input { width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; flex: none; accent-color: var(--accent-solid); }
+.trial-choice > span { display: grid; gap: 2px; min-width: 0; }
+.trial-choice small { color: var(--muted); font-size: 12px; }
+
+.trial-count { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.trial progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 99px; overflow: hidden; background: var(--surface-alt); accent-color: var(--accent-solid); }
+.trial progress::-webkit-progress-bar { background: var(--surface-alt); border-radius: 99px; }
+.trial progress::-webkit-progress-value { background: var(--accent-solid); border-radius: 99px; }
+.trial-wait { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; color: var(--warning); background: var(--warning-soft); }
+
+.trial-lines { display: grid; gap: 7px; margin: 0; padding-left: 18px; }
+.trial-against { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.trial-against h3 { margin: 0 0 8px; font-size: 13px; }
+.trial-json { max-height: 420px; overflow: auto; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trial-json:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.trial-list { display: grid; margin-top: 10px; }
+.trial-item { border-top: 1px solid var(--border); min-width: 0; }
+.trial-item > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 42px; padding: 6px 4px; cursor: pointer; list-style: none; }
+.trial-item > summary::-webkit-details-marker { display: none; }
+.trial-item > summary::after { content: '›'; margin-left: auto; color: var(--muted); font-size: 18px; line-height: 1; }
+.trial-item[open] > summary::after { rotate: 90deg; }
+.trial-item > summary:hover { background: var(--surface-hover); }
+.trial-item > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.trial-item .badge { min-width: 74px; justify-content: center; }
+.trial-name { font-weight: 600; }
+.trial-why { color: var(--muted); font-size: 12px; }
+.trial-detail { padding: 4px 4px 16px; }
+.trial-detail > div { display: grid; gap: 14px; }
+.trial-part { min-width: 0; }
+.trial-part h4 { margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.trial-part p { margin: 0 0 5px; }
+.trial-text { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trial-grade { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.trial-grade .help { flex-basis: 100%; }
+.trial-grade .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+@media (forced-colors: active) { .trial-choice:has(input:checked), .trial-grade .button[aria-pressed=true] { outline: 2px solid Highlight; } }

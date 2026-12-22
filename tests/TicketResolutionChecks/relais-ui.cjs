@@ -1655,6 +1655,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 }, shortProcess: true });
     assert.deepEqual(errors, []);
     await require('./relais-memory-ui.cjs')(browser);
+    await require('./assistant-epreuve-ui.cjs')(browser);
     await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, historique sans LLM ouvert/continué/effacé, citation C1, KBZA, banc d’essai, profils.');
   } finally { await browser.close(); }

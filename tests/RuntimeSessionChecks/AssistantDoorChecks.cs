@@ -169,6 +169,20 @@ internal static class AssistantDoorChecks
             var without = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", requestId = "essai-10", memory = false, history = false });
             Require(without.GetProperty("message").GetString()!.Contains("Remplacez la pile", StringComparison.Ordinal) && without.GetProperty("notice").GetString()!.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal), without.GetRawText());
         }),
+        ("Assistant: a question of the trial reads GLPI and keeps nothing of it", async () =>
+        {
+            var browser = new RelaisResponseBrowser { Recognized = true };
+            await using var f = new SessionFixture(browser.Service);
+            browser.Tickets.Add("303", ("Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil."));
+            await f.App.SeedRelaisComposedFixtureAsync("202", "Scanner du comptoir en panne", "Changement du câble du scanner.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+            foreach (var learn in new[] { false, true })
+            {
+                var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-7", memory = false, history = false, learn });
+                Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && browser.Events.Contains("read:303", StringComparer.Ordinal), answer.GetRawText());
+                Require(await f.App.ObservedTicketsFixtureAsync() > 0 == learn, learn ? "Ce que la personne lit doit être gardé." : "Une question d'épreuve ne doit rien garder.");
+            }
+        }),
         ("Assistant: an unreachable GLPI takes nothing from what this computer knows", async () =>
         {
             var browser = new RelaisResponseBrowser { ReadFailure = _ => new TimeoutException("GLPI ne répond pas.") };
@@ -216,6 +230,7 @@ namespace GlpiPilot.Runtime
             _preferredAudience = "tech";
             RelaisTestModel = (stage, input, ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult(writes(stage, input)); };
         }
+        internal Task<long> ObservedTicketsFixtureAsync() => TicketLibrary.Run(c => TicketLibraryStore.ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_relais_observed"), default);
         internal async Task<AnswerWay> WayInsideFixtureAsync(AnswerWay way)
         {
             _turnWay.Value = way;

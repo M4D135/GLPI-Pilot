@@ -114,6 +114,8 @@ internal static class RelaisExamChecks
         Marked(asked, new("", ["100"], ["100"], [], false) { Refused = true }, RelaisExam.Missed, RelaisExam.Rejected, 1, "rédaction refusée");
         Marked(asked, new("", ["100"], [], [], false) { TimedOut = true }, RelaisExam.Missed, RelaisExam.Late, 1, "temps écoulé");
         Marked(asked, new("", [], [], [], false) { Failed = true }, RelaisExam.Missed, RelaisExam.Error, 0, "panne");
+        Marked(asked, new("", ["100"], ["100"], ["100"], true), RelaisExam.Missed, RelaisExam.Error, 1, "réponse vide, même avec le bon ticket cité");
+        Marked(alone, new(" ", [], [], [], false), RelaisExam.Missed, RelaisExam.Error, null, "un écran vide n’est pas un aveu honnête");
         Marked(asked, new("Changez le câble réseau.", ["90"], ["90"], ["90"], true), RelaisExam.Other, RelaisExam.NotFound, 0, "autre solution");
         foreach (var hidden in new[] { "160", "135", "170" })
             Marked(asked, new(remedy, ["100", hidden], [], [], true), RelaisExam.Void, "", 1, "ticket caché passé : " + hidden);

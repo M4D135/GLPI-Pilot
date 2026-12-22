@@ -21,11 +21,16 @@ public sealed partial class PilotApplication
     /// <summary>What a person may write in one message: a whole mail pasted from a requester fits.</summary>
     private const int LongestMessage = 4000;
 
-    private void RegisterAssistant() => Register("assistant.ask", AskAssistantAsync);
+    private void RegisterAssistant()
+    {
+        Register("assistant.ask", (args, ct) => AskAssistantAsync(args, recorded: true, ct));
+        RegisterTrialOperations();
+    }
 
     /// <summary>The one question of the page. What solved cases do not answer is given back at once: the page has a way of its own for a ticket
     /// named, a list, a count or a change in GLPI. Nothing was searched then, and no engine was started.</summary>
-    private async Task<object?> AskAssistantAsync(JsonElement args, CancellationToken ct)
+    /// <param name="recorded">A person asks: the question enters the journal that they are recording, if any.</param>
+    private async Task<object?> AskAssistantAsync(JsonElement args, bool recorded, CancellationToken ct)
     {
         if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour utiliser l’assistant.");
         var question = Text(args, "question", LongestMessage).Trim();
@@ -38,7 +43,9 @@ public sealed partial class PilotApplication
         if (!RelaisPublic && Text(args, "mode", 16) == Access.RequesterMode) asked["memory"] = false;
         // The enclosing calls read the way too: each question keeps its own, whatever runs beside it.
         _turnWay.Value = AnswerWay.Assistant;
-        return await AskWithChatPolicyAsync(JsonSerializer.SerializeToElement(asked), live: false, async (kept, token) => await AskRelaisLibraryAsync(kept, token).ConfigureAwait(false), ct).ConfigureAwait(false);
+        async Task<object?> Answer(JsonElement kept, CancellationToken token) => await AskRelaisLibraryAsync(kept, token).ConfigureAwait(false);
+        var ready = JsonSerializer.SerializeToElement(asked);
+        return await (recorded ? AskWithChatPolicyAsync(ready, live: false, Answer, ct) : AnswerWithChatPolicyAsync(ready, live: false, Answer, ct)).ConfigureAwait(false);
     }
 
     /// <summary>The GLPI that is open, else the only one that this computer kept tickets of.</summary>
@@ -114,8 +121,11 @@ public sealed partial class PilotApplication
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
         if (before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
         var requestId = Text(args, "requestId", 80);
+        // The trial reads what the page shows, and when. It changes nothing.
+        var watch = RelaisTurnWatch.Current;
         void Step(InquiryStep step)
         {
+            if (step.Stage == InquiryStep.Write) watch?.SearchOver();
             progress?.Invoke(step.Label);
             if (requestId.Length > 0) Publish("assistant.step", new { requestId, step.Stage, step.Label, step.Count, step.Total, step.Ticket });
         }
@@ -123,7 +133,9 @@ public sealed partial class PilotApplication
         var reachable = !ConversationOnly && ReferenceEquals(store, TicketLibrary) && RelaisOnline && installation == ObjectIdentity.Installation(Settings.PortalUrl);
         // The articles and the ticket in hand complete a question: no browser is started for them.
         var open = reachable && Browser.HasMatchingBrowserContext(Settings);
-        var hand = number.Length == 0 ? null : await ReadInHandAsync(store, installation, number, open, before is not null, Step, ct).ConfigureAwait(false);
+        // A question of the trial, or of a person who refused that the assistant learns, leaves nothing behind.
+        var keep = Flag(args, "learn", true);
+        var hand = number.Length == 0 ? null : await ReadInHandAsync(store, installation, number, open, before is not null, Step, keep, ct).ConfigureAwait(false);
         // The first message says what the ticket says, and what the person adds to it. The next ones speak for themselves.
         var beside = number.Length == 0 || before is not null ? "" : TicketInHand.Beside(message);
         if (number.Length > 0 && hand is null && before is null && beside.Length == 0)
@@ -152,11 +164,16 @@ public sealed partial class PilotApplication
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
             Rank = talk.Rank is null ? null : (asked, passages, token) => talk.Rank(asked, passages, token),
             Write = talk.Write, Early = talk.Early, Written = talk.Written, Progress = Step, Sheets = talk.Sheets, Meaning = talk.Meaning,
-            Drawn = requestId.Length == 0 ? null : view => Publish("assistant.view", new { requestId, view = view with { About = about } }), Note = RelaisJournal.Note,
+            Drawn = requestId.Length == 0 ? null : view =>
+            {
+                if (view.Gestures.Count > 0) watch?.Showed(view.Gestures.Any(gesture => gesture.Written));
+                Publish("assistant.view", new { requestId, view = view with { About = about } });
+            },
+            Note = RelaisJournal.Note,
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || !reachable ? null
-                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, token),
+                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, token),
             Published = ConversationOnly ? SearchPublishedHelpAsync : open ? SearchKnowledgeBaseAsync : null
         };
         question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
@@ -182,7 +199,7 @@ public sealed partial class PilotApplication
 
     /// <summary>The ticket in hand: what this computer keeps of it when it is settled or when GLPI is closed, else what GLPI says of it now, for an open
     /// ticket moves. Null when neither has it.</summary>
-    private async Task<TicketInHand?> ReadInHandAsync(TicketLibraryStore store, string installation, string id, bool open, bool known, Action<InquiryStep> progress, CancellationToken ct)
+    private async Task<TicketInHand?> ReadInHandAsync(TicketLibraryStore store, string installation, string id, bool open, bool known, Action<InquiryStep> progress, bool keep, CancellationToken ct)
     {
         var revision = Revision;
         if (known && _inHand is { } last && last.Installation == installation && last.Id == id && last.Revision == revision && DateTimeOffset.UtcNow - last.At < InHandFor) return last.Ticket;
@@ -199,7 +216,7 @@ public sealed partial class PilotApplication
             var detail = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(), id, "", ct, (hit, seen, token) => RememberedAsync(installation, hit, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
             if (SessionLocked || revision != Revision) throw new RelaisScopeChangedException("La session a changé pendant la lecture de GLPI.");
             if (detail is not { Document: { } read, Hit: { } hit } || TicketLibraryStore.ObservedTicket(installation, hit, read) is not { } ticket) return kept;
-            await KeepReadAsync(installation, detail.StableScope, hit, detail, ct).ConfigureAwait(false);
+            if (keep) await KeepReadAsync(installation, detail.StableScope, hit, detail, ct).ConfigureAwait(false);
             return Held(TicketInHand.Read(ticket));
         }
         // What this computer keeps of the ticket is better than nothing. It may be older than what GLPI says.
@@ -252,9 +269,9 @@ public sealed partial class PilotApplication
     private volatile string _titlesOnly = "";
 
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on its words, wherever a
-    /// ticket writes them, then the closest ones, one after the other. What is read is kept for the next questions. The rights are those of the
-    /// session, checked again at the end.</summary>
-    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, CancellationToken ct)
+    /// ticket writes them, then the closest ones, one after the other. What is read is kept for the next questions, unless this one
+    /// must leave no trace. The rights are those of the session, checked again at the end.</summary>
+    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
@@ -313,7 +330,7 @@ public sealed partial class PilotApplication
                 var detail = await Browser.ReadRelaisListedTicketAsync(settings, list, hit, ct, (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
                 read.Add(ticket);
-                await KeepReadAsync(question.Installation, stable, detail.Hit ?? hit, detail, ct).ConfigureAwait(false);
+                if (keep) await KeepReadAsync(question.Installation, stable, detail.Hit ?? hit, detail, ct).ConfigureAwait(false);
             }
             // One ticket that this session may not open, or that is slow, takes nothing from the others.
             catch (Exception error) when (error is InvalidOperationException and not RelaisScopeChangedException or InvalidDataException or TimeoutException or Microsoft.Playwright.PlaywrightException)
