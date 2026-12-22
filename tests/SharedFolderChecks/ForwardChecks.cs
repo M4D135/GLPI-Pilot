@@ -53,9 +53,9 @@ internal static class ForwardChecks
         });
         await check("Knowing fewer fields than the shared document is not a change", async () =>
         {
-            var store = Store("material"); var skills = SharedBusinessDocuments.Create("team-technician", "alex", "Capacités", new SharedTechnicianBusiness());
+            var store = Store("material"); var skills = SharedBusinessDocuments.Create("team-technician", "ALEX", "Capacités", new SharedTechnicianBusiness());
             var raw = Edit(skills, node => node["payload"]!["data"]!["badge"] = "Bleu"); Require(!raw.Unreadable, "An added field is not another format.");
-            var saved = await store.SaveAsync(raw, null); var same = await store.StageBusinessAsync(SharedBusinessDocuments.Create("team-technician", "alex", "Capacités", new SharedTechnicianBusiness()), saved.Revision, saved.CentralRevision);
+            var saved = await store.SaveAsync(raw, null); var same = await store.StageBusinessAsync(SharedBusinessDocuments.Create("team-technician", "ALEX", "Capacités", new SharedTechnicianBusiness()), saved.Revision, saved.CentralRevision);
             Require(same.Revision == saved.Revision, "Knowing less is not a change to send.");
         });
         await check("Files left by Windows or a copy do not stop the exchange", async () =>
