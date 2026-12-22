@@ -1,0 +1,33 @@
+name: Essai jetable · moteur
+on:
+  push:
+    branches: [agent/claude-60-moteur-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sans-correction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: git checkout 6596213 -- src && dotnet run --project tests/TicketResolutionChecks -c Release
+  double:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - shell: bash
+        run: |
+          dotnet run --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --double --sortie coeur/double.json > /dev/null
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --double --reserve --sortie reserve/double.json > /dev/null
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --sortie examen/examen.json > /dev/null
+          for d in coeur reserve examen; do echo "== $d"; dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan $d; done
