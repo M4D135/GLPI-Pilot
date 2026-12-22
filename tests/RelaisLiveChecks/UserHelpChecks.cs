@@ -42,7 +42,7 @@ internal static class UserHelpChecks
     /// <summary>What was wrong, said as it goes: the caller fails at the end of the journey.</summary>
     internal static readonly List<string> Missed = [];
     internal static async Task RunAsync(PilotApplication app, Func<string, object, Task<JsonElement>> call, Action<string> mode, Action<string> who,
-        string scratch, Func<int> requests, bool withHarness)
+        string scratch, Func<int> requests, Func<int> ticketPages, bool withHarness)
     {
         string seen = "";
         var asking = call;
@@ -168,20 +168,28 @@ internal static class UserHelpChecks
         Require(await app.UserHelpVisibleFixture(Changed(source => { source["help"] = sheetReceipt.Encode(); return source; }))
             && !await app.UserHelpVisibleFixture(Changed(source => { source["help"] = (sheetReceipt with { Passage = "Texte absent de la fiche.", Sha256 = RelaisMemoryRules.Fingerprint("Texte absent de la fiche.") }).Encode(); return source; })),
             "fiche intégrée : identité, clé et passage exact requis pour le rappel");
-        await app.KeepUserHelpTicketFixture(PrivateTitle, PublicSolution);
+        // A solution belongs to its ticket, and the ticket to its requester. Marked as public, and even readable by this session, it is
+        // no help for somebody else; nor may a step, a page opened or a wording tell that such a case exists.
         mode("solution");
+        var unknown = await Ask(useModel: false);
+        await app.KeepUserHelpTicketFixture(PrivateTitle, PublicSolution);
+        var opened = ticketPages();
+        var known = await Ask(useModel: false);
+        Require(new[] { "answer", "steps", "sources", "ticketDraft" }.All(part => known.GetProperty(part).GetRawText() == unknown.GetProperty(part).GetRawText())
+            && !known.GetRawText().Contains("rebranch", StringComparison.OrdinalIgnoreCase) && ticketPages() == opened,
+            "cas d’autrui conservé sur ce poste : même réponse, mêmes étapes et aucune fiche ouverte, qu’il existe ou non");
         var solutions = app.UserHelpToolsFixture(chat);
-        var solutionSearch = await Run(solutions, RelaisTools.SearchHelp, new { question = "imprimante USB" });
-        var solutionRead = await Run(solutions, RelaisTools.ReadHelp, new { source = "A1" });
-        if (solutionSearch.Failed || solutionRead.Failed)
-            throw new InvalidDataException("Public solution fixture: " + JsonSerializer.Serialize(new { search = solutionSearch, read = solutionRead, sources = solutions.Help }));
-        Require(!solutionSearch.Failed && !solutionRead.Failed && solutions.Help.Single(help => help.Read).Source.Kind == "solution"
-            && solutionRead.Text.Contains(PublicSolution, StringComparison.Ordinal) && !solutions.Told.Contains(PrivateTitle, StringComparison.Ordinal)
-            && !solutions.Told.Contains("Diagnostic technique privé", StringComparison.Ordinal), "solution publique corroborée : passage autorisé sans titre ni diagnostic privé");
-        var solutionSource = app.UserHelpCaptureFixture(chat, solutions).EnumerateArray().Single();
-        Require(await solutions.CurrentAsync(default) && await app.UserHelpVisibleFixture(solutionSource), "solution publique : relecture finale et reçu durable réadmis par ID exact");
+        await Run(solutions, RelaisTools.SearchHelp, new { question = "imprimante USB" });
+        Require(solutions.Help.All(help => help.Source.Kind is "faq" or "sheet") && !solutions.Help.Any(help => help.Source.Text.Contains("rebranché", StringComparison.Ordinal))
+            && ticketPages() == opened, "recherche d’aide : la solution du ticket d’autrui n’est ni proposée ni relue");
+        var solutionSource = Changed(source =>
+        {
+            source["help"] = (receipt with { Kind = "solution", Source = "https://faq.invalid/glpi/front/ticket.form.php?id=42", Title = "", Query = "",
+                Passage = PublicSolution, Sha256 = RelaisMemoryRules.Fingerprint(PublicSolution) }).Encode();
+            return source;
+        });
+        Require(!await app.UserHelpVisibleFixture(solutionSource) && ticketPages() == opened, "ancien reçu d’une solution de ticket : masqué, sans rouvrir la fiche");
         mode("solution-private");
-        Require(!await solutions.CurrentAsync(default) && !await app.UserHelpVisibleFixture(solutionSource), "visibilité de solution retirée : ni boîte d’outils ni historique ne la restituent");
         var privateUserReply = await Ask("Mon imprimante USB ne fonctionne plus", useModel: false);
         Require(privateUserReply.GetProperty("sources").GetArrayLength() == 0
             && !privateUserReply.GetRawText().Contains("SUIVI_NON_MARQUE_INTERNE", StringComparison.Ordinal)
@@ -275,7 +283,7 @@ internal static class UserHelpChecks
             mode("");
         }
         var sheetSource = Changed(source => { source["help"] = sheetReceipt.Encode(); return source; });
-        foreach (var source in new[] { captured, sheetSource, solutionSource })
+        foreach (var source in new[] { captured, sheetSource })
         {
             who("Aurore"); await call("relais.agent.connect", new { });
             who("Autre compte");

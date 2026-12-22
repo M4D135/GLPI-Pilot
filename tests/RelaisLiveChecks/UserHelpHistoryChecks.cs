@@ -75,13 +75,9 @@ internal static class UserHelpHistoryChecks
             mode("solution");
             reply = await Ask("published-solution");
             read = await Read("published-solution");
-            Require(reply.GetProperty("learning").GetProperty("state").GetString() == "stored"
-                && read.GetProperty("messages").EnumerateArray().All(row => !row.GetProperty("withheld").GetBoolean())
-                && read.GetProperty("messages").EnumerateArray().Any(row => row.GetProperty("content").GetString()!.Contains(UserHelpChecks.PublicSolution, StringComparison.Ordinal))
-                && !read.GetRawText().Contains("ticket.form.php", StringComparison.Ordinal),
-                "solution publique sans LLM : rappel possible sans transformer le reçu en ticket privé");
-            mode("solution-private");
-            Require(Withheld(await Read("published-solution")), "la solution devenue privée est masquée lors de la réouverture");
+            Require(new[] { reply, read }.All(told => !told.GetRawText().Contains("rebranch", StringComparison.OrdinalIgnoreCase)
+                    && !told.GetRawText().Contains("ticket.form.php", StringComparison.Ordinal)),
+                "la solution du ticket d’autrui n’est ni servie ni conservée dans la conversation");
 
             var sourceWithSecret = JsonNode.Parse(sources[0].GetRawText())!.AsObject();
             var receipt = RelaisHelpReceipt.Read(sourceWithSecret["help"]!.GetValue<string>())!;
