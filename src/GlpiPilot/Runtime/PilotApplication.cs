@@ -402,7 +402,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private void Publish(string eventName, object? data)
     {
         if (_disposed) return;
-        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "assistant.step" or "assistant.view" or "relais.kbza.ready" or "relais.power") _publish(eventName, data);
+        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "assistant.step" or "assistant.view" or "relais.kbza.stored" or "relais.power") _publish(eventName, data);
         // Tickets came in or changed: the search by meaning follows.
         if (eventName == "library.changed") WakeRelaisIndex();
     }

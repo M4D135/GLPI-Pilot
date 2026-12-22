@@ -375,7 +375,7 @@ public sealed partial class PilotApplication
     private async Task<string> ReadWithOpenCodeAsync(string modelId, RelaisWriting writing, string prompt, CancellationToken ct)
     {
         RequireRelaisDocuments();
-        if (!await WaitForKbzaAsync("", ct) || !RelaisHarnessReady(modelId) ||
+        if (!KbzaReadyForUse() || !RelaisHarnessReady(modelId) ||
             !RelaisMeaningInstalled || RelaisRankingIssue() is not null)
             throw new InvalidDataException("La préparation nécessite OpenCode, KBZA, BGE et le reclasseur. Le texte reste consultable.");
         var owner = RelaisMemoryOwner();

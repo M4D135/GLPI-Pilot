@@ -556,7 +556,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       documents.node.hidden = !documentsAllowed();
       if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
-      offs.push(api.on('relais.kbza.ready', () => { void refreshKbza(); void memory.refreshKbza(); }));
+      offs.push(api.on('relais.kbza.stored', () => { void refreshKbza(); void memory.refreshKbza(); }));
       void refreshKbza();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         generation: readGenerationPreference,

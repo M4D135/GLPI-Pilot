@@ -186,11 +186,23 @@ export function relaisMemory({ env, control }) {
   }
   function learning(report, place = {}) {
     if (!report) return null;
-    return el('aside', { class: 'assistant-memory-learning', 'aria-label': 'Apprentissage de cet échange' },
+    if (report.state === 'saving' && kept?.turn === report.turn) report = kept.learning;
+    const node = el('aside', { class: 'assistant-memory-learning', 'aria-label': 'Apprentissage de cet échange' },
       el('p', { class: 'assistant-meta', text: report.message || (report.state === 'stored' ? 'Échange conservé dans KBZA.' : 'Cet échange n’a pas été conservé.') }),
       report.state === 'stored' ? el('p', { class: 'assistant-meta', text: plural(report.events || 0, 'nouveau message', 'nouveaux messages') + ' · '
         + plural(report.proposals || 0, 'proposition à vérifier', 'propositions à vérifier') + (report.projection === 'pending' ? ' · Préparation BGE en arrière-plan.' : '') }) : null,
       control('Voir la mémoire KBZA', () => openKbzaMemory({ api: env.api, place }), { attributes: { class: 'assistant-link' } }));
+    if (report.state === 'saving') saving.set(report.turn, { node, place });
+    return node;
   }
-  return { reply, notes, row, learning };
+  // The exchange is kept after its answer: the receipt may come before or after the footer is drawn.
+  let kept = null;
+  const saving = new Map();
+  function stored(event) {
+    kept = event;
+    const waiting = saving.get(event?.turn);
+    saving.delete(event?.turn);
+    waiting?.node.replaceWith(learning(event.learning, waiting.place));
+  }
+  return { reply, notes, row, learning, stored };
 }

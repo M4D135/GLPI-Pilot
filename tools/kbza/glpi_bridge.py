@@ -2,7 +2,10 @@
 
 Only the selected GLPI scope is opened. No transcript discovery, external model,
 network, hook installation or shared knowledge publication occurs here. The
-upstream sources and Python/POSIX runtime are supplied by the private pack.
+upstream sources and the Python runtime are supplied by the pack.
+
+One process serves one data folder until its input closes. It answers one request at
+a time, and a request names its own space, checked again each time.
 """
 from __future__ import annotations
 
@@ -21,8 +24,8 @@ import time
 import uuid
 
 SCHEMA = "glpi-kbza/1"
-UPSTREAM = "bf935df0529b652a433dbb0ce19b6c58f1072ed7"
-SOURCE_MANIFEST_SHA256 = "b442a10e0428fdf486ece0bdda47ac33ed914ee7ff83a1c6fa5b56954d7efb07"
+UPSTREAM = "1b553e8c8ede001b24e7371fd9442e1df656a889"
+SOURCE_MANIFEST_SHA256 = "7ca523672d1ffd9aba4878b878363b64bf465c55681a69c78ab9a12494987ed6"
 VECTOR_PROFILE = "glpi-bge-m3-q4_k_m-int8-normalized/1"
 # The reranker GLPI serves beside BGE. Its scores only order one answer and are never stored.
 RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"
@@ -30,45 +33,22 @@ MAX_WIRE = 2 * 1024 * 1024
 MAX_TURN = 128 * 1024
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
-_SQLITE_RUNTIME = None
 
 
-def _select_sqlite_posix_vfs(library):
-    """Select SQLite's existing POSIX VFS before any connection is opened."""
-    import ctypes
-    initialize = library.sqlite3_initialize
-    initialize.argtypes, initialize.restype = [], ctypes.c_int
-    find = library.sqlite3_vfs_find
-    find.argtypes, find.restype = [ctypes.c_char_p], ctypes.c_void_p
-    register = library.sqlite3_vfs_register
-    register.argtypes, register.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_int
-    if initialize() != 0:
-        raise ValueError("sqlite_initialization_failed")
-    unix = find(b"unix")
-    if not unix:
-        raise ValueError("sqlite_posix_vfs_unavailable")
-    # SQLite explicitly permits registering an existing VFS again to make it
-    # the default. Do not alter the VFS, its locks, or an already-open database.
-    if register(unix, 1) != 0 or find(None) != unix:
-        raise ValueError("sqlite_posix_vfs_not_selected")
+def prepare_process(home):
+    """Before any upstream import: private files, and on Windows the calls the kernel expects.
 
-
-def prepare_process():
-    """Initialize this dedicated bridge process, also used by direct fixtures."""
-    global _SQLITE_RUNTIME
+    Returns the function that forgets the rights proven for the previous request.
+    """
     os.umask(0o077)
-    if sys.platform != "cygwin":
-        return
-    if _SQLITE_RUNTIME is None:
-        import ctypes
-        try:
-            # /bin belongs to the host-verified private Cygwin runtime. Keep
-            # this exact, pinned DLL loaded for the lifetime of the bridge.
-            library = ctypes.CDLL("/bin/cygsqlite3-0.dll")
-            _select_sqlite_posix_vfs(library)
-        except (OSError, AttributeError):
-            raise ValueError("sqlite_posix_runtime_unavailable") from None
-        _SQLITE_RUNTIME = library
+    # The embedded Python never adds the folder of its program by itself.
+    sys.path.append(str(Path(__file__).absolute().parent))
+    if sys.platform != "win32":
+        return lambda: None
+    import windows_layer
+    system = windows_layer.WindowsSystem(home)
+    windows_layer.install(system)
+    return system.begin
 
 
 def canonical(value):
@@ -95,19 +75,12 @@ def identifier(value):
 
 def load_upstream(root):
     """Use only the explicit source pack, never an installed or personal checkout."""
-    # Cygwin's default Win32 VFS creates rollback files with inherited 0700
-    # permissions even under umask 077. Its Unix VFS honors the POSIX creation
-    # contract required by the unchanged KBZA journal and vector stores.
-    # This precedes upstream imports and every SQLite connection. Supported
-    # writes stay in this process; bounded-search exec workers are refused on
-    # Cygwin, and external embedding/model/hook launchers are not configured.
-    prepare_process()
     root = Path(root).absolute()
     raw_manifest = (root / "upstream.json").read_bytes()
     if hashlib.sha256(raw_manifest).hexdigest() != SOURCE_MANIFEST_SHA256:
         raise ValueError("upstream_manifest_changed")
     manifest = json.loads(raw_manifest)
-    if manifest.get("commit") != UPSTREAM or manifest.get("schema") != "glpi-kbza-source/1":
+    if manifest.get("commit") != UPSTREAM or manifest.get("schema") != "glpi-kbza-source/2":
         raise ValueError("upstream_version_mismatch")
     expected = {row["path"] for row in manifest["files"]}
     actual = {path.relative_to(root).as_posix() for directory in (root / "product/src", root / "client")
@@ -152,10 +125,12 @@ class Wire:
         self.source = source or sys.stdin.buffer
         self.target = target or sys.stdout.buffer
         self.next_id = 0
+        self.broken = False  # The host and this process no longer agree on what comes next.
 
     def read(self):
         raw = self.source.readline(MAX_WIRE + 1)
         if not raw or len(raw) > MAX_WIRE or not raw.endswith(b"\n"):
+            self.broken = True
             raise ValueError("wire_unavailable_or_oversize")
         return json.loads(raw.decode("utf-8"), object_pairs_hook=_wire_object,
                           parse_constant=_wire_number, parse_float=_wire_number)
@@ -173,8 +148,11 @@ class Wire:
         self.next_id += 1
         reply = self.read()
         if (type(reply) is not dict or type(reply.get("id")) is not int or reply["id"] != self.next_id
-                or reply.get("schema") != SCHEMA or reply.get("ok") is not True):
+                or reply.get("schema") != SCHEMA):
+            self.broken = True
             raise ValueError("host_callback_unconfirmed")
+        if reply.get("ok") is not True:
+            raise ValueError("host_callback_refused")
         return reply.get("result")
 
 
@@ -306,7 +284,7 @@ class GlpiAdapter:
 
     def check_identity(self):
         # The host owns the authenticated identity. Scope is immutable for this
-        # short process and every journal row checks it again under its lock.
+        # request and every journal row checks it again under its lock.
         if not _SHA.fullmatch(self._scope):
             raise ValueError("glpi_scope_changed")
 
@@ -578,6 +556,36 @@ class Bridge:
                     return
                 super()._read_event(row, result)
         return GlpiLearner(self.journal)
+
+    def learn_run(self, args):
+        """Ask the local model, through the host, what a finished conversation teaches. Never automatic."""
+        from glpi_learning import GlpiLearner
+        if set(args) != {"id", "limit"}:
+            raise ValueError("invalid_learning_pass")
+
+        def ask(prompt, schema=None):
+            reply = self.adapter.wire.request("generate", {"prompt": prompt, "schema": schema})
+            if type(reply) is not dict or set(reply) != {"text"}:
+                raise ValueError("generation_reply_invalid")
+            return reply["text"]
+        # The host stops the process to cancel; a person never waits on a time budget.
+        return GlpiLearner(self.journal, ask).run(identifier(args["id"]), args["limit"], max_seconds=0)
+
+    def learn_held(self, args):
+        """Cards the model proposed and could not prove, for the person to keep or refuse."""
+        from glpi_learning import GlpiLearner
+        if set(args) != {"limit"}:
+            raise ValueError("invalid_learning_review")
+        return self._review_visibility("glpi-learn-held", GlpiLearner(self.journal).review(args["limit"]))
+
+    def learn_decide(self, args, keep):
+        from glpi_learning import GlpiLearner
+        if set(args) != {"id"}:
+            raise ValueError("invalid_learning_decision")
+        learner = GlpiLearner(self.journal)
+        entry = learner._entry(args["id"])
+        self._require_visible_references(entry)
+        return learner.approve(entry["id"]) if keep else learner.reject(entry["id"])
 
     def status(self):
         pending = self._space_state()["pending"]
@@ -982,7 +990,8 @@ class Bridge:
             raise ValueError("conversation_source_unavailable")
 
     def _review_visibility(self, action, value):
-        field = {"learn-review": "items", "memory-views": "cards", "consolidation-status": "plans"}.get(action)
+        field = {"learn-review": "items", "glpi-learn-held": "pending", "memory-views": "cards",
+                 "consolidation-status": "plans"}.get(action)
         if field is None:
             self._require_visible_references(value)
             return value
@@ -1242,7 +1251,7 @@ class Bridge:
         if plan["state"] == "blocked":
             return {"deleted": False, "id": conversation, "state": "blocked", "blocking": plan.get("blocked", []),
                 "nextAction": "glpi-space-clear-plan", "scopeWideActionRequiresSeparateConfirmation": True,
-                "message": "Le noyau conserve des liens de consolidation ou de correction et ne permet pas leur retrait isolé. Aucun passage n’a été supprimé. Pour tout oublier, l’action distincte « Effacer tout cet espace » présente l’ensemble des conversations et connaissances concernées avant confirmation."}
+                "message": "Un passage de cette conversation est lié à une correction et ne peut pas être retiré seul. Aucun passage n’a été supprimé. Pour tout oublier, l’action distincte « Effacer tout cet espace » présente l’ensemble des conversations et connaissances concernées avant confirmation."}
         result = self.forgetting("forget-apply", {"payload": payload, "revision": plan["revision"]}, whole_session=conversation)
         with self.journal._connection(write=True) as db:
             db.execute("CREATE TABLE IF NOT EXISTS glpi_deleted_conversations(session_id TEXT PRIMARY KEY)")
@@ -1325,9 +1334,9 @@ class Bridge:
             "originals_preserved": True, "external_copies": "not_modified"}
 
     def forgetting(self, action, args, *, whole_session=None):
-        from kbza_core.conversation_forget import Forgetting
+        from glpi_forgetting import CascadeForgetting
 
-        class GlpiForgetting(Forgetting):
+        class GlpiForgetting(CascadeForgetting):
             def _affected(self, db, payload):
                 original = super()._affected(db, payload)
                 if whole_session is not None:
@@ -1480,6 +1489,9 @@ class Bridge:
             "glpi-consolidation-draft": self.consolidation_draft,
             "glpi-rebuild": self.rebuild, "glpi-purge-derived": self.purge_derived, "glpi-conversation-window": self.conversation_window,
             "glpi-conversation-current": self.conversation_current,
+            "glpi-learn-run": self.learn_run, "glpi-learn-held": self.learn_held,
+            "glpi-learn-keep": lambda value: self.learn_decide(value, keep=True),
+            "glpi-learn-refuse": lambda value: self.learn_decide(value, keep=False),
             "glpi-space-clear-plan": self.space_clear_plan, "glpi-space-clear-apply": self.space_clear_apply}
         if action in custom:
             return custom[action](args)
@@ -1510,28 +1522,62 @@ class Bridge:
         return self._review_visibility(action, self.api.request(self.adapter, request))
 
 
+def answer(api, home, wire, request):
+    """One operation, in the space this very request names."""
+    fields = {"schema", "id", "scope", "embeddings", "rerank", "action", "arguments"}
+    if (type(request) is not dict or set(request) != fields or request["schema"] != SCHEMA
+            or type(request["embeddings"]) is not bool or type(request["rerank"]) is not bool):
+        raise ValueError("invalid_bridge_request")
+    adapter = GlpiAdapter(home, request["scope"], wire, request["embeddings"], request["rerank"])
+    operation = {"action": request["action"], "arguments": request["arguments"]}
+    if request["action"] == "glpi-capture":
+        # A second window may be creating the same journal: a turn sent again is stored once.
+        for pause in (0.05, 0.3):
+            try:
+                return Bridge(adapter, api).operate(operation)
+            except ValueError as error:
+                if str(error) != "journal_storage_unavailable":
+                    raise
+                time.sleep(pause)
+    return Bridge(adapter, api).operate(operation)
+
+
+def failure(error):
+    # Exception messages can contain a source or pathname. Fixed codes only.
+    known = isinstance(error, ValueError) and re.fullmatch(r"[a-z][a-z0-9_]{0,100}", str(error))
+    return str(error) if known else type(error).__name__
+
+
 def main():
     parser = argparse.ArgumentParser(description="GLPI Pilot local KBZA bridge")
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--home", required=True)
-    parser.add_argument("--scope", required=True)
-    parser.add_argument("--embeddings", action="store_true")
-    parser.add_argument("--rerank", action="store_true")
     args = parser.parse_args()
-    wire = Wire()
+    api, unavailable = None, None
     try:
         # All automatic external activity is absent. Product modules only open
         # explicit local sources; this adapter supplies no remote capability.
+        begin = prepare_process(args.home)
         api = load_upstream(args.upstream)
-        adapter = GlpiAdapter(args.home, args.scope, wire, args.embeddings, args.rerank)
-        result = Bridge(adapter, api).operate(wire.read())
-        wire.write({"schema": SCHEMA, "kind": "result", "ok": True, "result": result})
-        return 0
     except Exception as error:
-        # Exception messages can contain a source or pathname. Fixed codes only.
-        code = str(error) if isinstance(error, ValueError) and re.fullmatch(r"[a-z][a-z0-9_]{0,100}", str(error)) else type(error).__name__
-        wire.write({"schema": SCHEMA, "kind": "result", "ok": False, "error": code})
-        return 2
+        unavailable = failure(error)
+    while True:
+        wire = Wire()  # Callback numbers and their budget start again with each request.
+        try:
+            request = wire.read()
+        except ValueError:
+            return 0  # The host closed its side, or sent what cannot be a request.
+        reply = {"schema": SCHEMA, "kind": "result", "id": request.get("id") if type(request) is dict else None}
+        try:
+            if unavailable:
+                raise ValueError(unavailable)
+            begin()
+            wire.write({**reply, "ok": True, "result": answer(api, args.home, wire, request)})
+        except Exception as error:
+            if not wire.broken:
+                wire.write({**reply, "ok": False, "error": failure(error)})
+        if wire.broken or unavailable:
+            return 2
 
 
 if __name__ == "__main__":

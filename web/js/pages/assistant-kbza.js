@@ -162,21 +162,21 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
     el('h3', { text: 'Conversations et mémoire KBZA' }),
     el('p', { class: 'help', text: 'Selon vos choix, KBZA conserve les échanges de cet espace, retrouve leurs passages et extrait des propositions citées. Le rappel fonctionne sans modèle. Le modèle conversationnel attend que KBZA soit opérationnel et que le rappel soit vérifié.' }),
     scopeField, summary, field('Retrouver un échange', query), controls,
-    toolbar(button('Vérifier / réessayer', () => load(true), { icon: 'refresh' }), clearSpace), output, status);
+    toolbar(button('Vérifier / réessayer', () => load(), { icon: 'refresh' }), clearSpace), output, status);
 
   async function run(work) {
     try { await work(); }
     catch (error) { if (!signal?.aborted && error?.name !== 'AbortError') { status.textContent = error?.message || 'KBZA n’a pas confirmé cette opération.'; status.focus({ preventScroll: true }); } }
   }
-  async function load(retry = false) {
+  async function load() {
     await run(async () => {
-      state = await call('relais.kbza.status', { retry });
+      state = await call('relais.kbza.status');
       if (signal?.aborted) return;
       controls.hidden = !state.available; query.disabled = !state.available;
       clearSpace.disabled = state.installed !== true;
       clearSpace.querySelector('span').textContent = state.erasurePending ? 'Reprendre l’effacement de cet espace…' : 'Effacer tout cet espace…';
       if (!state.available) {
-        summary.textContent = state.state === 'sleeping' ? state.message : state.state === 'preparing' ? 'Préparation de KBZA en cours. Le modèle attend la fin de la préparation et la vérification du rappel.'
+        summary.textContent = state.state === 'sleeping' ? state.message
           : (state.message || 'Le composant KBZA complet est indisponible sur ce poste.') + ' Recherche sans modèle.';
         output.replaceChildren(); return;
       }

@@ -1,684 +1,480 @@
 {
-  "schema": "glpi-kbza-source/1",
-  "repository": "M4D135/kbza",
-  "commit": "bf935df0529b652a433dbb0ce19b6c58f1072ed7",
-  "productVersion": "0.1.0a101",
-  "license": "Private evaluation only; upstream NOTICE does not grant public redistribution.",
-  "files": [
-    {
-      "path": "product/src/kbza/__init__.py",
-      "gitSha": "15b1509495a0251955baae476ffc5b3e01795440",
-      "sha256": "fb17845dc128222c08f5dac5bbc0e69e301b0e58e000437f37f945b9a740b30c"
-    },
-    {
-      "path": "product/src/kbza/__main__.py",
-      "gitSha": "eb53e2f31b2f703ad32ef64b8a41faa3e7d18e08",
-      "sha256": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d"
-    },
-    {
-      "path": "product/src/kbza/abnet.py",
-      "gitSha": "2fc898d1fe8583c996b38b5c6730c7b2781a2210",
-      "sha256": "7e2dae972607ab46b744106b778cbcc7e2f3d6a6b3517731f35f37b03c22ec8b"
-    },
-    {
-      "path": "product/src/kbza/abnet_cli.py",
-      "gitSha": "c088e0a65946c7696fe8ec8c6f3cf0895d91af2f",
-      "sha256": "c3d87024bb34c7305518d92ddfa903e0a42e45e8823107c630382608f9ce7a81"
-    },
-    {
-      "path": "product/src/kbza/abnet_transport.py",
-      "gitSha": "65d3cbe2e5b6562803c8be39e3fd2cf79b2d3400",
-      "sha256": "a7eb35168ed57bacac916cffa0f6700a548b8e621d3dccbfc38e6051680b6f42"
-    },
-    {
-      "path": "product/src/kbza/assertion_cli.py",
-      "gitSha": "7e78011185b3451150bab8a7e6b53adb15d0267c",
-      "sha256": "73ac63f4e90cc7abe73583bdacc74406aadaa43e318752567d9e6b63bf59a9f3"
-    },
-    {
-      "path": "product/src/kbza/assertions.py",
-      "gitSha": "b0dbbef07032abf04b72c4d92a7f3475a442dd56",
-      "sha256": "9aa6da61604eecc579aeea17a4a69f474d7490bc236cc89f41aab0c43b45e0e6"
-    },
-    {
-      "path": "product/src/kbza/assets/abnet.js",
-      "gitSha": "c5186aca7b7a596eb576ba8cd0af6f383fba202e",
-      "sha256": "f05ce4a1d1d649d2e48c22020309ce4d4b16bbb5e58e661cdaf6364bc098c690"
-    },
-    {
-      "path": "product/src/kbza/assets/app.js",
-      "gitSha": "0dcab0cf4a8022cb6ee3ac15851fa7b322e96cc0",
-      "sha256": "8412888fa948be2f3439946d47d30f50ca9cd55a5d271d24a6a0c0162bcbf60b"
-    },
-    {
-      "path": "product/src/kbza/assets/assertion.js",
-      "gitSha": "2eda262b3066240da2a4fe66336f7601a26bdc23",
-      "sha256": "407108cf2b3d453a94e6d2cd175091358df0d873ba9bb9a80e9ce76b9bbe520a"
-    },
-    {
-      "path": "product/src/kbza/assets/index.html",
-      "gitSha": "1e5c87f09f6a93d35aa16c0926628913255812db",
-      "sha256": "7de755afa44eab76463b22f64dd522e4995d7ae0fd8e0f2ae6b27d4a586c05ef"
-    },
-    {
-      "path": "product/src/kbza/assets/sharing.js",
-      "gitSha": "afeda727a68e5b4aa3a502768b1738ef1e4f7f76",
-      "sha256": "d1dd92dadf39b188a6d920d90177f4c734755067c34fa127b9f6d9e0afe385e7"
-    },
-    {
-      "path": "product/src/kbza/assets/style.css",
-      "gitSha": "6227d5d36aa448bfc52ba54f6f770bb4dcf6b98f",
-      "sha256": "95f9626acfec1a5ce98697629794a1ca72535940423f51bfe5a51d0e21a9bd79"
-    },
-    {
-      "path": "product/src/kbza/cli.py",
-      "gitSha": "17e7897b833bb0cda4ddfa6380233f12a804d1e4",
-      "sha256": "17df5e7d8367d3e2d32411592136c6e33ef13b7522f105c59d2af73c12359fa0"
-    },
-    {
-      "path": "product/src/kbza/engine.py",
-      "gitSha": "e3e22cf8ed613fc9cb1b0debca5517a6f02a9864",
-      "sha256": "da9ba67f4e00f788378d8bb8852fe37c388852a44c55c934243961d815af0651"
-    },
-    {
-      "path": "product/src/kbza/evidence.py",
-      "gitSha": "4fc7898375b22d64b9eb6ee14627632baa2508b2",
-      "sha256": "522ba75a31703e23729184c97859e5811cfc1460c3d9a7ce8773aa08dca35936"
-    },
-    {
-      "path": "product/src/kbza/library.py",
-      "gitSha": "0ced256fe4ce246fa5c87972d47fff062b02419b",
-      "sha256": "1077d63690e3f4368e8b310f0b3b6f1a693b865cdc23c933cec30ebc3d5178bf"
-    },
-    {
-      "path": "product/src/kbza/mcp.py",
-      "gitSha": "1be5e7d89567e70d783b9f73ad6af30b50da3709",
-      "sha256": "114147c5ba8c003c4f3ddb35b6a0b414b305bdba7b5d87a081b74f4757b5c250"
-    },
-    {
-      "path": "product/src/kbza/persona.py",
-      "gitSha": "4119260b6d1ecb296e39c3c51a825505cef480a7",
-      "sha256": "ae15be11d9c9c8f3c92f2f46103c75edef54715341413e3df285ce65af91e4d3"
-    },
-    {
-      "path": "product/src/kbza/recovery.py",
-      "gitSha": "1e4e9d523686c2a83427f973641db0cb32be05e8",
-      "sha256": "099a7fb0815658b6f88cc1074eb50f9dbb31053033a98d3488ee01f7fad6d543"
-    },
-    {
-      "path": "product/src/kbza/store.py",
-      "gitSha": "05778f1cf5e341101061e86c77bcc1ec2793903b",
-      "sha256": "612cb7802b29cb205b46d7f15988ea60d6b2ba54dad24a23b16758cebe77c4a8"
-    },
-    {
-      "path": "product/src/kbza/transport.py",
-      "gitSha": "1c29b3e9e838ed498e94c503ebffb86753c14682",
-      "sha256": "fb21db09264a1c4b5591bbaa08692be2e12f7a7b82f3eea0d9d01d5bfa777938"
-    },
-    {
-      "path": "product/src/kbza/web.py",
-      "gitSha": "c51c5b4e19c91b32dcae803b0904f08842b7d572",
-      "sha256": "7fd612e596a6e18c3f9295320646a1d241b894971f5af2f4c8262a155f1ea440"
-    },
-    {
-      "path": "product/src/kbza/workbench.py",
-      "gitSha": "15c57c3bb3bd67339626e7a2cb9ed20bff8fbb92",
-      "sha256": "8a04ff24d5ff7702176b2d13b5ac03833957ccaf3b301c935bd359cdeacef63a"
-    },
-    {
-      "path": "product/src/kbza_core/__init__.py",
-      "gitSha": "7b099d94c0786338af514d21dc9de01a0de9a345",
-      "sha256": "4e13d440447343b56063307f0c4f4286fc02962c19a9b6e011ccda671a167111"
-    },
-    {
-      "path": "product/src/kbza_core/abnet.py",
-      "gitSha": "5e8b88ff1e4ac2a60655b154e76b46469e4ed2e8",
-      "sha256": "25cf4a63759d1652867f22cd029b488b822b674fa59a1e6c7b5a1303f2960616"
-    },
-    {
-      "path": "product/src/kbza_core/abnet_activation.py",
-      "gitSha": "8eb0b5862c9d546c436ac5fef9cc43e336768dcb",
-      "sha256": "5b37beb08c09d4e116c5f8b0a985ba23cfd8199760b44e1dda25505e0ad8736a"
-    },
-    {
-      "path": "product/src/kbza_core/abnet_activation_state.py",
-      "gitSha": "c3767588cecc5de90fe821abcc43418c8f3af12e",
-      "sha256": "a390dfe583e6d82c942e842d44996f91bd023d4f92ed10c40ad3ae76153a2152"
-    },
-    {
-      "path": "product/src/kbza_core/abnet_cli.py",
-      "gitSha": "61a5203bb58ce32d0ca9932f675e677aa3887e85",
-      "sha256": "6455f390fd179fee361a891a125fc1ef81800f78dd34b036a837c45b22615e23"
-    },
-    {
-      "path": "product/src/kbza_core/abnet_recovery.py",
-      "gitSha": "e823f3149f0dbf2e1cc0c849d69428fa9bf31e8e",
-      "sha256": "116ef65ec707b7913f9be6a93dd53f81994aede7c3249e853b939d43d52b5d9f"
-    },
-    {
-      "path": "product/src/kbza_core/abnet_transport.py",
-      "gitSha": "ee382f09a91e16a6950eeb1e57edbb8e0b43b770",
-      "sha256": "34687581e8cb95b2465d9105458e1ac66618217207bfe15a0d28871d66a8d11a"
-    },
-    {
-      "path": "product/src/kbza_core/assertion_drafts.py",
-      "gitSha": "8971e817891f49280271c48539dcbfd9165e063d",
-      "sha256": "507b546cdfecd73c30521dab0fca234a76e43aece497f49d0660bbaf7297bc1f"
-    },
-    {
-      "path": "product/src/kbza_core/assertion_reviews.py",
-      "gitSha": "f4ca4eff55e09eae6a7d1169e2bed912b4952fa6",
-      "sha256": "74ee3f7bf0dffa565bca0e607067cb108431f36e92daf71aa693d2908bc0069f"
-    },
-    {
-      "path": "product/src/kbza_core/assets/routing.js",
-      "gitSha": "5d4f72125a8ade4bc517cff7edbb13f9cbc19424",
-      "sha256": "62e6333432b17c2e3ba4bf2a4dae2ee88ca12d4bd0cc2cd303ce8ba1b9a90306"
-    },
-    {
-      "path": "product/src/kbza_core/assets/workbench.css",
-      "gitSha": "5ae6cfee65ce965a4456e56a1279bf336a982d17",
-      "sha256": "1a9df639baeda52b73720d0082bae569b27ada0f20ad950a02f2c6afd61415b4"
-    },
-    {
-      "path": "product/src/kbza_core/assets/workbench.html",
-      "gitSha": "61b3cf4034e3ff3543d502bf251de5a8e81b4bbd",
-      "sha256": "30e4899b8819abb176ccf4d32596679fe6f762f20e109df89f8c699a3f05b345"
-    },
-    {
-      "path": "product/src/kbza_core/assets/workbench.js",
-      "gitSha": "e47ff40006735dc6f10452f8461fffe3bce55719",
-      "sha256": "7a651ea611a7dd98db8b6358798fa77757d8a6a3f5ad0f13f0fbdeb19bbc4719"
-    },
-    {
-      "path": "product/src/kbza_core/attribution.py",
-      "gitSha": "9a1b27dca0da2ecefb20a5263477b46aa5a83879",
-      "sha256": "c11a4c7aacc57678c9c913efc0d9f988332888dce7c897be6f1352634f54418a"
-    },
-    {
-      "path": "product/src/kbza_core/attribution_review.py",
-      "gitSha": "54cc5a065a4f135ede11b2955a438cf5f292c43b",
-      "sha256": "f8e12d94927ee27eb746c663ec64666d9aabd9c9322de3404316e6c38c638b08"
-    },
-    {
-      "path": "product/src/kbza_core/attribution_sources.py",
-      "gitSha": "c176d289af7713bfb024e413a34219f6ebed44f5",
-      "sha256": "26a8789c29449ce25d88b6091db9e9878976a77f89fbb2bcaf1e50c256c23108"
-    },
-    {
-      "path": "product/src/kbza_core/briefing.py",
-      "gitSha": "7a17e9f8e92273e3b05c274fef8bcff4f4948d4a",
-      "sha256": "cf9e765332639dd6296be5c9562bc23cdd94a51d4f6270ee3b233005d294e675"
-    },
-    {
-      "path": "product/src/kbza_core/calendar_terms.py",
-      "gitSha": "1b3fa7d9d46692de116ad4165b9a47f9ed198233",
-      "sha256": "b1537f53cd10b4c8dff7710baac7cdb6aaa8e1a825375b241c0e7b0d16162fb0"
-    },
-    {
-      "path": "product/src/kbza_core/chain_context.py",
-      "gitSha": "2e06d5ae0c6f86d5408a513ebc317296c04e9b58",
-      "sha256": "725c1feb60587f471f43bb85c385f73f599cd4898ef5d7eb7dda29d8e3b1ca54"
-    },
-    {
-      "path": "product/src/kbza_core/compact_terms.py",
-      "gitSha": "d5174034add401dfe3ad676fd2f30241a215bc92",
-      "sha256": "fc4246fef0ed3a80b7291657b1bf427113d371e047e4ea74c696af30bf6461b4"
-    },
-    {
-      "path": "product/src/kbza_core/consolidation_rationale.py",
-      "gitSha": "32e9339c096b8c805e43ed1be1f29c18a771ab6b",
-      "sha256": "83db8c54c4f737dc3ccf8270aefec18fd8b73981d2151f1c4f1748c51372cee8"
-    },
-    {
-      "path": "product/src/kbza_core/context_budget.py",
-      "gitSha": "ec2cb18304606180c4786d3a9c3edc0085004cb3",
-      "sha256": "f32b0b509058fc488248e20f7683dbbf10ba22fc1863bb8deca0e55fe8327a17"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_action_recovery.py",
-      "gitSha": "d6e9ea05184b668d5bfdfe2e8e98cdf9492ca5f3",
-      "sha256": "ddb2edf6ac63e44ec1595c19eb1941f0f6167478963e391b3f4974f3ba827224"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_api.py",
-      "gitSha": "ac8a7378a3801b135786dfc32749bf408c21f9a0",
-      "sha256": "23cf8c3c4d41471a9c8d5f411fb652241ff62b0a2da83af85060833c07df456f"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_capture.py",
-      "gitSha": "14cdf2c5125de050c0c8cf50996501a284d006c8",
-      "sha256": "8ec0c70782601d805081c99f72a75b4f4a4a69324dfdc2cb33a78c8d2c054f73"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_changes.py",
-      "gitSha": "fd5536fd9de0a3ba5867f7564f974313eb348c9a",
-      "sha256": "73192619fd3978f5928b8857296a123e1ac083908e51b5495f12c4eb7ce3b34f"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_clock.py",
-      "gitSha": "a6ea8b649daff49312faa66a2073415c804062ff",
-      "sha256": "80a2b2d60a04be6643595173f659ab350c8f6b2cd3485794118ccd4c5697a981"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_dates.py",
-      "gitSha": "e2a59418fee29a2671da26c82bf6df0dfbcf26a7",
-      "sha256": "626cd63013983207b6c27f7061e19fd659eccfc65520ecb3635ef2d126af8368"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_decisions.py",
-      "gitSha": "892cfaa6a07dfa0038b1bcfc10c718e29fea4e09",
-      "sha256": "9b09584507abfbd532ec30fc0ab52d7ba111d098e09d69bedba079cc0515fac4"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_engine.py",
-      "gitSha": "6f5aa020f6454f4fe495cdad27a03dc8f0ef8649",
-      "sha256": "96b0b8b4d9cf6e7df6c4446390fd44558ca49c82bc346ce159160e3deff10952"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_evidence.py",
-      "gitSha": "49cc1e45cf2455c5fc95a1d68d27b63c28cfd35d",
-      "sha256": "f2939527c63e64a63fc2896070d51405b27aa0b9ba177add66718ac8e10f5def"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_exceptions.py",
-      "gitSha": "85bcf64b93b277443596ec31c66a6cd7f226c037",
-      "sha256": "77db1601ee1fdb7e4dd7469f5e0ee2c7427f819bb82f36addcf7a3cf82ea8bb3"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_feedback.py",
-      "gitSha": "b7f970e4620bd1b6dd2e97daf598b788cd1b25d6",
-      "sha256": "cc8820fa1bc0bec816ce0b400be2fba41447d430919cf52c82b3e44a33f8103a"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_forget.py",
-      "gitSha": "fce2b09c0976e73d4628d9e6809ebd31c7e2de3f",
-      "sha256": "f74a28c8cbada1b0c8c2f6b903e225f707ee0c1adab3aad182d0d248e26ba86d"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_freshness.py",
-      "gitSha": "592c987f6765c4e750f0fd7dbf95560b02af82fe",
-      "sha256": "0157d7eb3e01aaae1855844fc30625bc7182c4ee7d3fddb4f05b95a857a3e469"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_hook.py",
-      "gitSha": "f94e13849bd502070053462e1f333e476a142df2",
-      "sha256": "d4e037cb9092ef93a69d4c044488556b9a64369e65bc4174ec3f82d6b349955c"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_hook_setup.py",
-      "gitSha": "347b7b67fad129549a0bee2fae507fe4b49e432d",
-      "sha256": "6c49755c302d5534dd8c256a2cfafaef3cdf59ca21f388fca3a4c94e0e18fe81"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_import.py",
-      "gitSha": "702561c78ddcf29c3308b3136f32f0074abffee2",
-      "sha256": "99fa17e814f4e990293f4c20bd8af18bfa07fe063ee3278d42737ea648232b2b"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_import_native.py",
-      "gitSha": "39797112f13d93472eb9f2ae49f1ce58b567e694",
-      "sha256": "77040114af3ad2e0c44a7542d80ac2a17f89186c0cb7a46f3fd00ba3eeb254c3"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_journal.py",
-      "gitSha": "5a66d0ad993340c42dd31ffdd573dc6edc9a1efb",
-      "sha256": "598fae66ea157c5c310d2ff4e47a1fd24f96640a011268e964e155d66057a8d0"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_learn.py",
-      "gitSha": "ab7fba967909f27cb7e84d589a4eefcaf1b30e48",
-      "sha256": "0649f9647e6e4af65271629103855f4f1e88e3e599f80931531479df1e73c3b2"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_learning_state.py",
-      "gitSha": "5117a68d83781b6361951f90ead6abfa890bf2f2",
-      "sha256": "abb958d8d5ed37e7290127821a3f96b763556c9eb0ad7c648bf1109d2a54f763"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_limits.py",
-      "gitSha": "fc0b9a84e98df010249866d3ee59681f0f5ec73f",
-      "sha256": "54ba62bfb32324450f73a3b045010804c39c2022c630b29a82db2434b9407a9f"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_lineage.py",
-      "gitSha": "3bbac0f9f4f23425d8f9bd16461ca8eeb2fdf090",
-      "sha256": "b13152d5a5f42562f132c818a6243f0c9524a37c17e348f1b991d9d66ab7238c"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_recovery.py",
-      "gitSha": "c1b1e0671b31d7412e014bad2d6525f47a056e82",
-      "sha256": "6076e7d36819e2eda06af002447d19bc2ee12af44f911a88713a198210e79cb8"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_review.py",
-      "gitSha": "42c7075376401bcc1eeb16a7c13cad34b7b97849",
-      "sha256": "07fa4688c7a4e642055e212502b971ae92bb8dedca3aea133ec5e3f19e9e5f45"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_revisions.py",
-      "gitSha": "1b3f5e8a24d6f3a3c39c9a07330c37123db6df7e",
-      "sha256": "813d234089eb1b88e0f91d517c62629b6872377c095219217ffd22c5d07c7a53"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_scope.py",
-      "gitSha": "ea83129552d5a1d70656dab8d27d64bb83532d18",
-      "sha256": "0116387dd743c4d358ec3f2dfeed7076c32bd66f134ac53ef40ad19e25d7b430"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_syntheses.py",
-      "gitSha": "617f4fdd9a7db3f0e6b46604927b907e2a0ec69f",
-      "sha256": "f4e5126f5dcbdd8a91c0fe7a7fd8393e2898b39c361b121dcbfa9cd392e1c36b"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_synthesis_compare.py",
-      "gitSha": "5418de33274af8e4ce945c430a836f8478f36989",
-      "sha256": "fc0bbc430392f35f55756de9a8d5e0edbdb2044a878fe4fe1d0555e7fc7be416"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_synthesis_review.py",
-      "gitSha": "6077762ff9af3d95fca87691f46848fad9f18931",
-      "sha256": "2e2a98b6ac26677f1040861c4f7f5a57cffb7998b906d69ceda5c0245bc102cf"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_task_use.py",
-      "gitSha": "0acc021216dfe654b09768e81dcf4c8d4e812c7b",
-      "sha256": "39225fe0b74c845f6ace9ba0ba6bfe728d044fef5e9194ae38b0e6a216646695"
-    },
-    {
-      "path": "product/src/kbza_core/conversation_workflows.py",
-      "gitSha": "9fe0c22fa7ff8fd8d46d094d84df0161cd25855c",
-      "sha256": "c69914a52a954b531d32c747b067396faa63ab80fef2250a9766b81d3e730188"
-    },
-    {
-      "path": "product/src/kbza_core/evidence.py",
-      "gitSha": "9706e1928d3b8b5b6535f7535f57b9b431b14a7b",
-      "sha256": "ee12e9d8eee91980e75f8d0840696b5147cb6409d9736f4fafdb2b2e8343e72d"
-    },
-    {
-      "path": "product/src/kbza_core/exception_context.py",
-      "gitSha": "47c5ea40e62bb15180951f58e7c8c3f5aac3722a",
-      "sha256": "a5253241b9d72c3163ff86d59fbd3b9cd449737fa85e4b66f6438082dc52314a"
-    },
-    {
-      "path": "product/src/kbza_core/host_registry.py",
-      "gitSha": "88189e04828350e047f8d7a02f53485b1fe024a5",
-      "sha256": "ccfcc0220bb14575ec945f024b6819a71b44d07d5b9d9401b0c7cdf1c0102f88"
-    },
-    {
-      "path": "product/src/kbza_core/incident_links.py",
-      "gitSha": "035e61568e03c7dcdac7d0c03dff2cacc9bd5947",
-      "sha256": "d2a1476cd9dbe24592e558b8df14f48a3d81e05d3aff1265e98d4d53993621b2"
-    },
-    {
-      "path": "product/src/kbza_core/installation.py",
-      "gitSha": "467ce61d8fe3a6bba83fcffcd6cc353ee36fadc2",
-      "sha256": "9515ff4012e61e589db57c4c855494bdab8683add8759df756b3d6391b384daa"
-    },
-    {
-      "path": "product/src/kbza_core/interrupted_write.py",
-      "gitSha": "e1f701d610841fe1048dab8fe1c387c27f81b04a",
-      "sha256": "e2962b6cd7f4f526d3dd3b26b447fadf7c9bb71f092fd3152681b66b478e061e"
-    },
-    {
-      "path": "product/src/kbza_core/journal_search_budget.py",
-      "gitSha": "f9b748f457485564bdfd84b70e1dbb1a3ea27649",
-      "sha256": "a0057dc6ecb5da4666fdfd7fa82263b6289438a75e34747d28bc3323c740b205"
-    },
-    {
-      "path": "product/src/kbza_core/learning_rules.py",
-      "gitSha": "6f61f2a32b76a99c339127a4bd1a6e8452f847c5",
-      "sha256": "63d93979bae3b24cefcd2232eff8857a1fbd8e58c41fe4aef81ede278026c62a"
-    },
-    {
-      "path": "product/src/kbza_core/learning_transfer.py",
-      "gitSha": "2914769c341f2bf34d0f0a75fee367711015c34d",
-      "sha256": "7c41fce1c05b7135814aba45844222a3d8fc9889d76f42cbf67e07775e5ed5b6"
-    },
-    {
-      "path": "product/src/kbza_core/lexical_window.py",
-      "gitSha": "f9ca150774bf4ce5ee42999c4547efcb5c6ba195",
-      "sha256": "87abd5e2ba2ccede273477b1341a9d8cd407a96fd6c1f728a187dce26ff744b7"
-    },
-    {
-      "path": "product/src/kbza_core/private_records.py",
-      "gitSha": "3038fe29d803658a9ce2411ca39fcd557c91d217",
-      "sha256": "1afa737f359915e1397e6e9ee109df270900be903903f9e9b9049a642cf7ef81"
-    },
-    {
-      "path": "product/src/kbza_core/prose_model_review.py",
-      "gitSha": "3fcbac37cafaca7f86b714f421de948eb9a18fe5",
-      "sha256": "1807e29a895108eb796dc1580748b761a374393c60bd0b76534c1af9508bcc78"
-    },
-    {
-      "path": "product/src/kbza_core/prose_suggestions.py",
-      "gitSha": "b85f5d1fa280d37bf51f784198f67ad6fdc44e10",
-      "sha256": "ba5986b31fd633a12cad784162a94bb7ab4b5984c76a1e582c49c8729fd806a4"
-    },
-    {
-      "path": "product/src/kbza_core/quantity.py",
-      "gitSha": "323071eaf249985a5b5729ab6b14477d57bb4a1d",
-      "sha256": "ab36ef855d6e0c0a7fafd2b92366d045353783bb92fef34f023f3c9d35b997d5"
-    },
-    {
-      "path": "product/src/kbza_core/query_expansion.py",
-      "gitSha": "7ed1fa87f45c526c43efff4a2b44e3a9da7ff52d",
-      "sha256": "23835bdeaadd28282921f498951f14a31b0225e6a739ca9fadb9f4f6940b72c0"
-    },
-    {
-      "path": "product/src/kbza_core/question_context.py",
-      "gitSha": "aa7b2e432e79f6c6a2c5914ede835fc343fcf1fe",
-      "sha256": "9b100651333caa534a6d0c52c14c7f533f4ab0857a421a74eca72033f45c14e6"
-    },
-    {
-      "path": "product/src/kbza_core/question_ranking.py",
-      "gitSha": "3f4093da8e360158b04e538bc445ba2f31ee175d",
-      "sha256": "f9af4b627af94056c965bde668b078e5d8a065c0d9229370511653b105cba135"
-    },
-    {
-      "path": "product/src/kbza_core/qwen_capture_launcher.py",
-      "gitSha": "fc099ecfa769e601c6c4ffdabce110bae8f9b46f",
-      "sha256": "ae322cd68a5dbc9248983f4920c07569bae307b3834863185c1661fce1736e7c"
-    },
-    {
-      "path": "product/src/kbza_core/qwen_profile.py",
-      "gitSha": "1c4d32a8336cebaee24fdbdf30a355075d8b5173",
-      "sha256": "ca1471367cd4946ead97c711b713968c0ff152d0cbcfcc3b18a7d353b513c53c"
-    },
-    {
-      "path": "product/src/kbza_core/recovery_input.py",
-      "gitSha": "2cd58acf106dff4942a5f091975c9b2420c096b3",
-      "sha256": "9e95e740608dd1f2367fd2d2829d4518e38c6b076f085e637e86b72ca7438bbc"
-    },
-    {
-      "path": "product/src/kbza_core/recovery_manifest.py",
-      "gitSha": "800dd4e4b46ab40908de6136ee0bc2362a766ea4",
-      "sha256": "aecdf3a5c6fc689e86f82a4b72fab28b177c5dd22b12e88f6de32e67d3533556"
-    },
-    {
-      "path": "product/src/kbza_core/requested_details.py",
-      "gitSha": "b0092f04b3382ab5408740c43c70b07b33b8d502",
-      "sha256": "b29d5a3a37ce2ab25a7f80b75d16678a3343e2d42046cdfe8eac64dc40ff21b1"
-    },
-    {
-      "path": "product/src/kbza_core/requested_measurements.py",
-      "gitSha": "dc58f5dde3f09e19332c575ebe28e0cc3aab0484",
-      "sha256": "378d3af72dc0fe5b16005b07cf12631609249b3d600a1cb4ac364c7bd4f6c8a2"
-    },
-    {
-      "path": "product/src/kbza_core/requested_shapes.py",
-      "gitSha": "052c382ee944f96c573fd03c71897fb9d8934bc1",
-      "sha256": "fee17efaeb8fc7aacd27f8e97a22b648f82e54cecbac44ad07e745b874046297"
-    },
-    {
-      "path": "product/src/kbza_core/requested_values.py",
-      "gitSha": "081a72ec123402a7c4324af1d4aaa472fd9b9a09",
-      "sha256": "ff6671a109ba3a1b397be2e8c98cd36fa58db6474bd865cf65542f51d3a774f1"
-    },
-    {
-      "path": "product/src/kbza_core/retrieval.py",
-      "gitSha": "85c6d3b29431c4fc7180ead51bc5a131dcd4db66",
-      "sha256": "d75124aa19252c9bda739830dd346b619aa7f990d456e3c93eaa62f6100aa00d"
-    },
-    {
-      "path": "product/src/kbza_core/retrieval_causes.py",
-      "gitSha": "4ad7a5609b7a75e97900bba76c7d20590716f85b",
-      "sha256": "e41c72d6145980a8f5ba258a0500688034d06c46d572b53eda51cab66267b06d"
-    },
-    {
-      "path": "product/src/kbza_core/retrieval_context.py",
-      "gitSha": "3e24847f1c1b8d0b46ad7f23220d972616473209",
-      "sha256": "3bba0d41bfca1d447362c2368b43b1d19c2c210ce0cb5615dc5c00c80812e45f"
-    },
-    {
-      "path": "product/src/kbza_core/retry_context.py",
-      "gitSha": "ef81831b27dd04b9af71466f10aa2ac58560e5a7",
-      "sha256": "9d8bad2d7b51443cec9eedd2bb6e89ef596cf59a2cb90e1db96079c4744bb6b9"
-    },
-    {
-      "path": "product/src/kbza_core/scope_review.py",
-      "gitSha": "a2522c4db2cd39cb0bc18af0053e2001519e52c3",
-      "sha256": "df9a5d7c212932698758ace659e4ca3b6ef9ca87e2c0ab9f84a59585308182a5"
-    },
-    {
-      "path": "product/src/kbza_core/search_control.py",
-      "gitSha": "835a70e4d4a522805e16051ed0647fadb64cbb2c",
-      "sha256": "ca249acb6d6c0e5627d379a8c5b4d9631fe355e931c268f5226dcc4f33cdd035"
-    },
-    {
-      "path": "product/src/kbza_core/search_routing.py",
-      "gitSha": "40991ef2e8c51b92c5ea40e36dce04e4c4c4cd05",
-      "sha256": "69d9c525b0b84584f163ad2245d647d73d5461f3874a8558c2de2c9170ec1846"
-    },
-    {
-      "path": "product/src/kbza_core/secret_filter.py",
-      "gitSha": "e620d49cb772ed2691aa77505d1eede8a7eafb5d",
-      "sha256": "6c1a65149262515222ba97fe04c348e81be716bff95c7e11d19be718e12b30b2"
-    },
-    {
-      "path": "product/src/kbza_core/task_context.py",
-      "gitSha": "e94a6be53372e7533fb0905b2994d7ee279c0d7f",
-      "sha256": "bf177718c282c93bde7701d0e3e1c1d015a8e1ad6edb978f52c3f59cf68207de"
-    },
-    {
-      "path": "product/src/kbza_core/technical_identifiers.py",
-      "gitSha": "abdc8c8bede38a959c22147dd86a4cfbcdf28091",
-      "sha256": "dd3923958166d4100bc0659661a41d67c3c5f5c90d2f31f08a47d6844ddcc002"
-    },
-    {
-      "path": "product/src/kbza_core/temporal_memory.py",
-      "gitSha": "026a43e9d8262371f0926807006115c4407d1233",
-      "sha256": "17c216d6758dbae7caf9dcbeec5fc9d095fc5428631986d73855077774ab55e5"
-    },
-    {
-      "path": "product/src/kbza_core/test_receipts.py",
-      "gitSha": "4c137d3af330e9fcc22118af28c645f6d2a9489a",
-      "sha256": "67bcf245c9cfe96b97310325eb15344862e3d8254aa7b18febe6a6fe19517e1f"
-    },
-    {
-      "path": "product/src/kbza_core/text_structure.py",
-      "gitSha": "6c1cdfc4ffbc5827b312cca7ab98f3f2bc2cb8d4",
-      "sha256": "055c57e44b8c8096beee089eb90f851526917bb898888a11ab896f8e33ce08d7"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_antigravity.py",
-      "gitSha": "5307ca328aede84c2be3f5243bdf05a6a7efe9e1",
-      "sha256": "5e6ed20355bdec22e3e076543d99fd31030b5bc33cd4de4b933c02f7e3ea59ed"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_claude.py",
-      "gitSha": "ee7c23bc4f2849d973959fbc5d6f585669ab7cc2",
-      "sha256": "61ad4a9d93ebadaed9d76dce2b6d3ded4c99481959ef94b039c145a044ef5986"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_codex.py",
-      "gitSha": "9a53d9c7d89b1d99c994e77beb59c3f28bad329b",
-      "sha256": "4c3bf7c0a33ef82917f787e917fce09c5479eed1c9dcf87ff6e55d67c0f38254"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_hermes.py",
-      "gitSha": "be1824443aa8aa46e4e22740b8475e89eae853a6",
-      "sha256": "b491d53686230165c6d9702fd93bb7694cd950acc5619b5c894951d341bdf83f"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_native.py",
-      "gitSha": "0857667e104c9dcc159c2c3119bcd27c255574b6",
-      "sha256": "89a20ac77ccf8f1bcca816963c8b935e7eaf17ada6ec521842710c1ba0e80650"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_opencode.py",
-      "gitSha": "45d0576da4ae9ef4bbfeb11ddb96da3c5205b796",
-      "sha256": "9bc90bb3d02d0297ac9e62fa48b305aa7bee04eb7b82d56b08c55d90685a7ecf"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_qwen.py",
-      "gitSha": "df5e774aaaa6fb0e0df25ef624cbe290d8ba05c0",
-      "sha256": "e263e10961c24afbfc44695fb22bf114fbda90dbfd54fcfe7524e7c1616d89f9"
-    },
-    {
-      "path": "product/src/kbza_core/transcript_sqlite.py",
-      "gitSha": "302ae23d3a2542f3b04d0e0cf9662d503d338388",
-      "sha256": "c5e773feffe0c46be522ffc240cc7dde0ece545b04d436cd6c7a2fab0eeef700"
-    },
-    {
-      "path": "product/src/kbza_core/workbench.py",
-      "gitSha": "1c9484696ed63925afda4ff796c0fccaee9366e9",
-      "sha256": "b1cebb07719dd231128c604ab2dd03819f4a7133ace77b1fbc32bc95cf1c000f"
-    },
-    {
-      "path": "product/src/kbza_core/workbench_adapter.py",
-      "gitSha": "a2faf44c4cde3ee5827c397958d76a081569f98b",
-      "sha256": "fc6920d0d33b8a9b9ce346c8150b84cfcea628f7ef750c792c1c6cdbf16aad7f"
-    },
-    {
-      "path": "client/core_bridge.py",
-      "gitSha": "58f479b78923691f83b91b6b3ebc85ad6fe9d185",
-      "sha256": "c4fb34a5bc098ab35ff61c018b9739b17dc3a2070a1d803586d3004ddcf92dc0"
-    },
-    {
-      "path": "client/semantic.py",
-      "gitSha": "881d5e66fa1f4e583943b508beff8ab1c1ce77b7",
-      "sha256": "cce83995fabe6120631935de534a5c326260723d0cca316bec0bd9ec2657eb2c"
-    },
-    {
-      "path": "client/rerank.py",
-      "gitSha": "854066e09d85d867e1fbc54bd5e7ced9df543d29",
-      "sha256": "1b257cc6deab6ffd8d7d5de4f31e1ae885fab13b8c28aaa9313693073ad27b2e"
-    },
-    {
-      "path": "client/encoding_batches.py",
-      "gitSha": "afa25051f2a5167a1bbec33fc61c958f793231f4",
-      "sha256": "a80c483c940b4f21a867be7b5d04623c01402930e631acf3b28420415bbd86ab"
-    },
-    {
-      "path": "client/conversation_backends.py",
-      "gitSha": "b275838412b3e26b64f80228131c22b3c482ddcd",
-      "sha256": "f2146973d2cc8a5e9451dd2d9a728404c20e881274cd90bd82ee8ac51d094bf8"
-    },
-    {
-      "path": "client/conversation_embedding.py",
-      "gitSha": "3ce03b15317f27bcfd591b14f28325d4bd9bc43a",
-      "sha256": "0b361076f8dd06060da46df76959d60c6eadf68f4d77151200effe9c328fe037"
-    },
-    {
-      "path": "client/conversation_index.py",
-      "gitSha": "4996be4b5a0ac64e7043237a7d8e4ff524f78806",
-      "sha256": "63c4ed6d18973b19aa897c91ab779b9326c1105291775e9d4e83d0dd6f4123ea"
-    },
-    {
-      "path": "client/conversation_storage.py",
-      "gitSha": "c9a6328f64e7ef6a6ccab75ca6f912e2bd0ddaac",
-      "sha256": "b09fdef7b3f64d00aa48d00a5bdeabcec44b3c703576ef3f3eaf3d5b2bf73c77"
-    },
-    {
-      "path": "client/conversation_trace.py",
-      "gitSha": "28dde64eeb1bbc402767870aea4fea24a17b9eaa",
-      "sha256": "ad8582541b23d5cd19365867dca758a008db79643eda322ec768cbf19f5e0094"
-    },
-    {
-      "path": "client/last_success.py",
-      "gitSha": "addff74cd7bd8c6833a5bf63cfbc78c1be58c073",
-      "sha256": "bfc6a5995aa71a46c642c06d9e45cd8039ac1b6b67171b1ba2c56b13ed018ab8"
-    }
-  ]
+ "schema": "glpi-kbza-source/2",
+ "repository": "KBZA",
+ "commit": "1b553e8c8ede001b24e7371fd9442e1df656a889",
+ "kbzaVersion": "2.36.16",
+ "productVersion": "0.1.0a101",
+ "license": "Tous droits réservés ; diffusion autorisée dans les packs GLPI Pilot (NOTICE-KBZA.txt).",
+ "files": [
+  {
+   "path": "client/conversation_backends.py",
+   "gitSha": "b8fcccfea4d5b38ab38784324a9dec2b96bc0540",
+   "sha256": "170deff9abd36b55888c82a2c88b49b6a648ff772e96eb89dedd3e2a86bd91f7"
+  },
+  {
+   "path": "client/conversation_embedding.py",
+   "gitSha": "3ce03b15317f27bcfd591b14f28325d4bd9bc43a",
+   "sha256": "0b361076f8dd06060da46df76959d60c6eadf68f4d77151200effe9c328fe037"
+  },
+  {
+   "path": "client/conversation_index.py",
+   "gitSha": "4996be4b5a0ac64e7043237a7d8e4ff524f78806",
+   "sha256": "63c4ed6d18973b19aa897c91ab779b9326c1105291775e9d4e83d0dd6f4123ea"
+  },
+  {
+   "path": "client/conversation_storage.py",
+   "gitSha": "c9a6328f64e7ef6a6ccab75ca6f912e2bd0ddaac",
+   "sha256": "b09fdef7b3f64d00aa48d00a5bdeabcec44b3c703576ef3f3eaf3d5b2bf73c77"
+  },
+  {
+   "path": "client/conversation_trace.py",
+   "gitSha": "28dde64eeb1bbc402767870aea4fea24a17b9eaa",
+   "sha256": "ad8582541b23d5cd19365867dca758a008db79643eda322ec768cbf19f5e0094"
+  },
+  {
+   "path": "client/core_bridge.py",
+   "gitSha": "58f479b78923691f83b91b6b3ebc85ad6fe9d185",
+   "sha256": "c4fb34a5bc098ab35ff61c018b9739b17dc3a2070a1d803586d3004ddcf92dc0"
+  },
+  {
+   "path": "client/encoding_batches.py",
+   "gitSha": "afa25051f2a5167a1bbec33fc61c958f793231f4",
+   "sha256": "a80c483c940b4f21a867be7b5d04623c01402930e631acf3b28420415bbd86ab"
+  },
+  {
+   "path": "client/last_success.py",
+   "gitSha": "addff74cd7bd8c6833a5bf63cfbc78c1be58c073",
+   "sha256": "bfc6a5995aa71a46c642c06d9e45cd8039ac1b6b67171b1ba2c56b13ed018ab8"
+  },
+  {
+   "path": "client/private_dirs.py",
+   "gitSha": "59fab03ac41a6972a27a61b7abcc2acb216396cd",
+   "sha256": "a3ccbff27653088bca6265000ebfea0267921308b6c3c83e97bb115ec5b0f8a5"
+  },
+  {
+   "path": "client/rerank.py",
+   "gitSha": "ef6884baed629038a30a0e8c98726823f9a79cd6",
+   "sha256": "d3cb6a0ab8a4658cd29b36cd758f4e64c37789b4f48dc3ce88208e3bb0479e1e"
+  },
+  {
+   "path": "client/semantic.py",
+   "gitSha": "881d5e66fa1f4e583943b508beff8ab1c1ce77b7",
+   "sha256": "cce83995fabe6120631935de534a5c326260723d0cca316bec0bd9ec2657eb2c"
+  },
+  {
+   "path": "client/spark_learning.py",
+   "gitSha": "ca5791a725649b1b15e4552aedfe88173ba78392",
+   "sha256": "53e77b0d4ec5f6e6edb4e0a0399dc42c9778593a2456109b5682c19cd53a2ce2"
+  },
+  {
+   "path": "product/src/kbza_core/__init__.py",
+   "gitSha": "7b099d94c0786338af514d21dc9de01a0de9a345",
+   "sha256": "4e13d440447343b56063307f0c4f4286fc02962c19a9b6e011ccda671a167111"
+  },
+  {
+   "path": "product/src/kbza_core/assertion_drafts.py",
+   "gitSha": "8971e817891f49280271c48539dcbfd9165e063d",
+   "sha256": "507b546cdfecd73c30521dab0fca234a76e43aece497f49d0660bbaf7297bc1f"
+  },
+  {
+   "path": "product/src/kbza_core/assertion_reviews.py",
+   "gitSha": "f4ca4eff55e09eae6a7d1169e2bed912b4952fa6",
+   "sha256": "74ee3f7bf0dffa565bca0e607067cb108431f36e92daf71aa693d2908bc0069f"
+  },
+  {
+   "path": "product/src/kbza_core/attribution.py",
+   "gitSha": "9a1b27dca0da2ecefb20a5263477b46aa5a83879",
+   "sha256": "c11a4c7aacc57678c9c913efc0d9f988332888dce7c897be6f1352634f54418a"
+  },
+  {
+   "path": "product/src/kbza_core/attribution_review.py",
+   "gitSha": "54cc5a065a4f135ede11b2955a438cf5f292c43b",
+   "sha256": "f8e12d94927ee27eb746c663ec64666d9aabd9c9322de3404316e6c38c638b08"
+  },
+  {
+   "path": "product/src/kbza_core/attribution_sources.py",
+   "gitSha": "c176d289af7713bfb024e413a34219f6ebed44f5",
+   "sha256": "26a8789c29449ce25d88b6091db9e9878976a77f89fbb2bcaf1e50c256c23108"
+  },
+  {
+   "path": "product/src/kbza_core/briefing.py",
+   "gitSha": "7a17e9f8e92273e3b05c274fef8bcff4f4948d4a",
+   "sha256": "cf9e765332639dd6296be5c9562bc23cdd94a51d4f6270ee3b233005d294e675"
+  },
+  {
+   "path": "product/src/kbza_core/calendar_terms.py",
+   "gitSha": "1b3fa7d9d46692de116ad4165b9a47f9ed198233",
+   "sha256": "b1537f53cd10b4c8dff7710baac7cdb6aaa8e1a825375b241c0e7b0d16162fb0"
+  },
+  {
+   "path": "product/src/kbza_core/chain_context.py",
+   "gitSha": "2e06d5ae0c6f86d5408a513ebc317296c04e9b58",
+   "sha256": "725c1feb60587f471f43bb85c385f73f599cd4898ef5d7eb7dda29d8e3b1ca54"
+  },
+  {
+   "path": "product/src/kbza_core/compact_terms.py",
+   "gitSha": "d5174034add401dfe3ad676fd2f30241a215bc92",
+   "sha256": "fc4246fef0ed3a80b7291657b1bf427113d371e047e4ea74c696af30bf6461b4"
+  },
+  {
+   "path": "product/src/kbza_core/consolidation_rationale.py",
+   "gitSha": "32e9339c096b8c805e43ed1be1f29c18a771ab6b",
+   "sha256": "83db8c54c4f737dc3ccf8270aefec18fd8b73981d2151f1c4f1748c51372cee8"
+  },
+  {
+   "path": "product/src/kbza_core/context_budget.py",
+   "gitSha": "ec2cb18304606180c4786d3a9c3edc0085004cb3",
+   "sha256": "f32b0b509058fc488248e20f7683dbbf10ba22fc1863bb8deca0e55fe8327a17"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_action_recovery.py",
+   "gitSha": "d6e9ea05184b668d5bfdfe2e8e98cdf9492ca5f3",
+   "sha256": "ddb2edf6ac63e44ec1595c19eb1941f0f6167478963e391b3f4974f3ba827224"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_api.py",
+   "gitSha": "076d57db27d33a5ea97024d0a5e9f268bae12130",
+   "sha256": "8e534427bf7e60530d764a263f895241ea7706cecd6d26398ff035c5e2e86ff9"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_changes.py",
+   "gitSha": "fd5536fd9de0a3ba5867f7564f974313eb348c9a",
+   "sha256": "73192619fd3978f5928b8857296a123e1ac083908e51b5495f12c4eb7ce3b34f"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_clock.py",
+   "gitSha": "a6ea8b649daff49312faa66a2073415c804062ff",
+   "sha256": "80a2b2d60a04be6643595173f659ab350c8f6b2cd3485794118ccd4c5697a981"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_dates.py",
+   "gitSha": "e2a59418fee29a2671da26c82bf6df0dfbcf26a7",
+   "sha256": "626cd63013983207b6c27f7061e19fd659eccfc65520ecb3635ef2d126af8368"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_decisions.py",
+   "gitSha": "892cfaa6a07dfa0038b1bcfc10c718e29fea4e09",
+   "sha256": "9b09584507abfbd532ec30fc0ab52d7ba111d098e09d69bedba079cc0515fac4"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_engine.py",
+   "gitSha": "db48463fb6567c11f656284ad76cf41d5654be52",
+   "sha256": "e2fe249304bb7b332d81e6b0b5d939fab47ff31f12e80051f31d593db9f3632f"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_evidence.py",
+   "gitSha": "49cc1e45cf2455c5fc95a1d68d27b63c28cfd35d",
+   "sha256": "f2939527c63e64a63fc2896070d51405b27aa0b9ba177add66718ac8e10f5def"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_exceptions.py",
+   "gitSha": "85bcf64b93b277443596ec31c66a6cd7f226c037",
+   "sha256": "77db1601ee1fdb7e4dd7469f5e0ee2c7427f819bb82f36addcf7a3cf82ea8bb3"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_feedback.py",
+   "gitSha": "b7f970e4620bd1b6dd2e97daf598b788cd1b25d6",
+   "sha256": "cc8820fa1bc0bec816ce0b400be2fba41447d430919cf52c82b3e44a33f8103a"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_forget.py",
+   "gitSha": "fce2b09c0976e73d4628d9e6809ebd31c7e2de3f",
+   "sha256": "f74a28c8cbada1b0c8c2f6b903e225f707ee0c1adab3aad182d0d248e26ba86d"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_freshness.py",
+   "gitSha": "592c987f6765c4e750f0fd7dbf95560b02af82fe",
+   "sha256": "0157d7eb3e01aaae1855844fc30625bc7182c4ee7d3fddb4f05b95a857a3e469"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_hook.py",
+   "gitSha": "f94e13849bd502070053462e1f333e476a142df2",
+   "sha256": "d4e037cb9092ef93a69d4c044488556b9a64369e65bc4174ec3f82d6b349955c"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_import.py",
+   "gitSha": "702561c78ddcf29c3308b3136f32f0074abffee2",
+   "sha256": "99fa17e814f4e990293f4c20bd8af18bfa07fe063ee3278d42737ea648232b2b"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_import_native.py",
+   "gitSha": "39797112f13d93472eb9f2ae49f1ce58b567e694",
+   "sha256": "77040114af3ad2e0c44a7542d80ac2a17f89186c0cb7a46f3fd00ba3eeb254c3"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_journal.py",
+   "gitSha": "5a66d0ad993340c42dd31ffdd573dc6edc9a1efb",
+   "sha256": "c890989e768d3d16f1800b0a39bdd1dd9e71151cb64c82434b8915bd4652e1ad"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_learn.py",
+   "gitSha": "ab7fba967909f27cb7e84d589a4eefcaf1b30e48",
+   "sha256": "0649f9647e6e4af65271629103855f4f1e88e3e599f80931531479df1e73c3b2"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_learning_state.py",
+   "gitSha": "5117a68d83781b6361951f90ead6abfa890bf2f2",
+   "sha256": "abb958d8d5ed37e7290127821a3f96b763556c9eb0ad7c648bf1109d2a54f763"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_limits.py",
+   "gitSha": "fc0b9a84e98df010249866d3ee59681f0f5ec73f",
+   "sha256": "54ba62bfb32324450f73a3b045010804c39c2022c630b29a82db2434b9407a9f"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_lineage.py",
+   "gitSha": "3bbac0f9f4f23425d8f9bd16461ca8eeb2fdf090",
+   "sha256": "b13152d5a5f42562f132c818a6243f0c9524a37c17e348f1b991d9d66ab7238c"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_recovery.py",
+   "gitSha": "c1b1e0671b31d7412e014bad2d6525f47a056e82",
+   "sha256": "6076e7d36819e2eda06af002447d19bc2ee12af44f911a88713a198210e79cb8"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_review.py",
+   "gitSha": "42c7075376401bcc1eeb16a7c13cad34b7b97849",
+   "sha256": "07fa4688c7a4e642055e212502b971ae92bb8dedca3aea133ec5e3f19e9e5f45"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_revisions.py",
+   "gitSha": "1b3f5e8a24d6f3a3c39c9a07330c37123db6df7e",
+   "sha256": "813d234089eb1b88e0f91d517c62629b6872377c095219217ffd22c5d07c7a53"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_scope.py",
+   "gitSha": "ea83129552d5a1d70656dab8d27d64bb83532d18",
+   "sha256": "0116387dd743c4d358ec3f2dfeed7076c32bd66f134ac53ef40ad19e25d7b430"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_syntheses.py",
+   "gitSha": "617f4fdd9a7db3f0e6b46604927b907e2a0ec69f",
+   "sha256": "f4e5126f5dcbdd8a91c0fe7a7fd8393e2898b39c361b121dcbfa9cd392e1c36b"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_synthesis_compare.py",
+   "gitSha": "5418de33274af8e4ce945c430a836f8478f36989",
+   "sha256": "fc0bbc430392f35f55756de9a8d5e0edbdb2044a878fe4fe1d0555e7fc7be416"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_synthesis_review.py",
+   "gitSha": "6077762ff9af3d95fca87691f46848fad9f18931",
+   "sha256": "2e2a98b6ac26677f1040861c4f7f5a57cffb7998b906d69ceda5c0245bc102cf"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_task_use.py",
+   "gitSha": "0acc021216dfe654b09768e81dcf4c8d4e812c7b",
+   "sha256": "39225fe0b74c845f6ace9ba0ba6bfe728d044fef5e9194ae38b0e6a216646695"
+  },
+  {
+   "path": "product/src/kbza_core/conversation_workflows.py",
+   "gitSha": "9fe0c22fa7ff8fd8d46d094d84df0161cd25855c",
+   "sha256": "c69914a52a954b531d32c747b067396faa63ab80fef2250a9766b81d3e730188"
+  },
+  {
+   "path": "product/src/kbza_core/evidence.py",
+   "gitSha": "9706e1928d3b8b5b6535f7535f57b9b431b14a7b",
+   "sha256": "ee12e9d8eee91980e75f8d0840696b5147cb6409d9736f4fafdb2b2e8343e72d"
+  },
+  {
+   "path": "product/src/kbza_core/exception_context.py",
+   "gitSha": "47c5ea40e62bb15180951f58e7c8c3f5aac3722a",
+   "sha256": "a5253241b9d72c3163ff86d59fbd3b9cd449737fa85e4b66f6438082dc52314a"
+  },
+  {
+   "path": "product/src/kbza_core/host_registry.py",
+   "gitSha": "88189e04828350e047f8d7a02f53485b1fe024a5",
+   "sha256": "ccfcc0220bb14575ec945f024b6819a71b44d07d5b9d9401b0c7cdf1c0102f88"
+  },
+  {
+   "path": "product/src/kbza_core/incident_links.py",
+   "gitSha": "035e61568e03c7dcdac7d0c03dff2cacc9bd5947",
+   "sha256": "d2a1476cd9dbe24592e558b8df14f48a3d81e05d3aff1265e98d4d53993621b2"
+  },
+  {
+   "path": "product/src/kbza_core/interrupted_write.py",
+   "gitSha": "e1f701d610841fe1048dab8fe1c387c27f81b04a",
+   "sha256": "e2962b6cd7f4f526d3dd3b26b447fadf7c9bb71f092fd3152681b66b478e061e"
+  },
+  {
+   "path": "product/src/kbza_core/journal_search_budget.py",
+   "gitSha": "f9b748f457485564bdfd84b70e1dbb1a3ea27649",
+   "sha256": "a0057dc6ecb5da4666fdfd7fa82263b6289438a75e34747d28bc3323c740b205"
+  },
+  {
+   "path": "product/src/kbza_core/learning_rules.py",
+   "gitSha": "6f61f2a32b76a99c339127a4bd1a6e8452f847c5",
+   "sha256": "63d93979bae3b24cefcd2232eff8857a1fbd8e58c41fe4aef81ede278026c62a"
+  },
+  {
+   "path": "product/src/kbza_core/learning_transfer.py",
+   "gitSha": "2914769c341f2bf34d0f0a75fee367711015c34d",
+   "sha256": "7c41fce1c05b7135814aba45844222a3d8fc9889d76f42cbf67e07775e5ed5b6"
+  },
+  {
+   "path": "product/src/kbza_core/lexical_window.py",
+   "gitSha": "f9ca150774bf4ce5ee42999c4547efcb5c6ba195",
+   "sha256": "87abd5e2ba2ccede273477b1341a9d8cd407a96fd6c1f728a187dce26ff744b7"
+  },
+  {
+   "path": "product/src/kbza_core/private_records.py",
+   "gitSha": "3038fe29d803658a9ce2411ca39fcd557c91d217",
+   "sha256": "1afa737f359915e1397e6e9ee109df270900be903903f9e9b9049a642cf7ef81"
+  },
+  {
+   "path": "product/src/kbza_core/prose_model_review.py",
+   "gitSha": "3fcbac37cafaca7f86b714f421de948eb9a18fe5",
+   "sha256": "1807e29a895108eb796dc1580748b761a374393c60bd0b76534c1af9508bcc78"
+  },
+  {
+   "path": "product/src/kbza_core/prose_suggestions.py",
+   "gitSha": "b85f5d1fa280d37bf51f784198f67ad6fdc44e10",
+   "sha256": "ba5986b31fd633a12cad784162a94bb7ab4b5984c76a1e582c49c8729fd806a4"
+  },
+  {
+   "path": "product/src/kbza_core/quantity.py",
+   "gitSha": "323071eaf249985a5b5729ab6b14477d57bb4a1d",
+   "sha256": "ab36ef855d6e0c0a7fafd2b92366d045353783bb92fef34f023f3c9d35b997d5"
+  },
+  {
+   "path": "product/src/kbza_core/query_expansion.py",
+   "gitSha": "7ed1fa87f45c526c43efff4a2b44e3a9da7ff52d",
+   "sha256": "23835bdeaadd28282921f498951f14a31b0225e6a739ca9fadb9f4f6940b72c0"
+  },
+  {
+   "path": "product/src/kbza_core/question_context.py",
+   "gitSha": "aa7b2e432e79f6c6a2c5914ede835fc343fcf1fe",
+   "sha256": "9b100651333caa534a6d0c52c14c7f533f4ab0857a421a74eca72033f45c14e6"
+  },
+  {
+   "path": "product/src/kbza_core/question_ranking.py",
+   "gitSha": "3f4093da8e360158b04e538bc445ba2f31ee175d",
+   "sha256": "f9af4b627af94056c965bde668b078e5d8a065c0d9229370511653b105cba135"
+  },
+  {
+   "path": "product/src/kbza_core/requested_details.py",
+   "gitSha": "b0092f04b3382ab5408740c43c70b07b33b8d502",
+   "sha256": "b29d5a3a37ce2ab25a7f80b75d16678a3343e2d42046cdfe8eac64dc40ff21b1"
+  },
+  {
+   "path": "product/src/kbza_core/requested_measurements.py",
+   "gitSha": "dc58f5dde3f09e19332c575ebe28e0cc3aab0484",
+   "sha256": "378d3af72dc0fe5b16005b07cf12631609249b3d600a1cb4ac364c7bd4f6c8a2"
+  },
+  {
+   "path": "product/src/kbza_core/requested_shapes.py",
+   "gitSha": "052c382ee944f96c573fd03c71897fb9d8934bc1",
+   "sha256": "fee17efaeb8fc7aacd27f8e97a22b648f82e54cecbac44ad07e745b874046297"
+  },
+  {
+   "path": "product/src/kbza_core/requested_values.py",
+   "gitSha": "081a72ec123402a7c4324af1d4aaa472fd9b9a09",
+   "sha256": "ff6671a109ba3a1b397be2e8c98cd36fa58db6474bd865cf65542f51d3a774f1"
+  },
+  {
+   "path": "product/src/kbza_core/retrieval.py",
+   "gitSha": "85c6d3b29431c4fc7180ead51bc5a131dcd4db66",
+   "sha256": "d75124aa19252c9bda739830dd346b619aa7f990d456e3c93eaa62f6100aa00d"
+  },
+  {
+   "path": "product/src/kbza_core/retrieval_causes.py",
+   "gitSha": "4ad7a5609b7a75e97900bba76c7d20590716f85b",
+   "sha256": "e41c72d6145980a8f5ba258a0500688034d06c46d572b53eda51cab66267b06d"
+  },
+  {
+   "path": "product/src/kbza_core/retrieval_context.py",
+   "gitSha": "3e24847f1c1b8d0b46ad7f23220d972616473209",
+   "sha256": "3bba0d41bfca1d447362c2368b43b1d19c2c210ce0cb5615dc5c00c80812e45f"
+  },
+  {
+   "path": "product/src/kbza_core/retry_context.py",
+   "gitSha": "ef81831b27dd04b9af71466f10aa2ac58560e5a7",
+   "sha256": "9d8bad2d7b51443cec9eedd2bb6e89ef596cf59a2cb90e1db96079c4744bb6b9"
+  },
+  {
+   "path": "product/src/kbza_core/scope_review.py",
+   "gitSha": "a2522c4db2cd39cb0bc18af0053e2001519e52c3",
+   "sha256": "df9a5d7c212932698758ace659e4ca3b6ef9ca87e2c0ab9f84a59585308182a5"
+  },
+  {
+   "path": "product/src/kbza_core/search_control.py",
+   "gitSha": "835a70e4d4a522805e16051ed0647fadb64cbb2c",
+   "sha256": "ca249acb6d6c0e5627d379a8c5b4d9631fe355e931c268f5226dcc4f33cdd035"
+  },
+  {
+   "path": "product/src/kbza_core/search_routing.py",
+   "gitSha": "40991ef2e8c51b92c5ea40e36dce04e4c4c4cd05",
+   "sha256": "69d9c525b0b84584f163ad2245d647d73d5461f3874a8558c2de2c9170ec1846"
+  },
+  {
+   "path": "product/src/kbza_core/secret_filter.py",
+   "gitSha": "e620d49cb772ed2691aa77505d1eede8a7eafb5d",
+   "sha256": "6c1a65149262515222ba97fe04c348e81be716bff95c7e11d19be718e12b30b2"
+  },
+  {
+   "path": "product/src/kbza_core/task_context.py",
+   "gitSha": "e94a6be53372e7533fb0905b2994d7ee279c0d7f",
+   "sha256": "bf177718c282c93bde7701d0e3e1c1d015a8e1ad6edb978f52c3f59cf68207de"
+  },
+  {
+   "path": "product/src/kbza_core/technical_identifiers.py",
+   "gitSha": "abdc8c8bede38a959c22147dd86a4cfbcdf28091",
+   "sha256": "dd3923958166d4100bc0659661a41d67c3c5f5c90d2f31f08a47d6844ddcc002"
+  },
+  {
+   "path": "product/src/kbza_core/temporal_memory.py",
+   "gitSha": "026a43e9d8262371f0926807006115c4407d1233",
+   "sha256": "17c216d6758dbae7caf9dcbeec5fc9d095fc5428631986d73855077774ab55e5"
+  },
+  {
+   "path": "product/src/kbza_core/test_receipts.py",
+   "gitSha": "4c137d3af330e9fcc22118af28c645f6d2a9489a",
+   "sha256": "67bcf245c9cfe96b97310325eb15344862e3d8254aa7b18febe6a6fe19517e1f"
+  },
+  {
+   "path": "product/src/kbza_core/text_structure.py",
+   "gitSha": "6c1cdfc4ffbc5827b312cca7ab98f3f2bc2cb8d4",
+   "sha256": "055c57e44b8c8096beee089eb90f851526917bb898888a11ab896f8e33ce08d7"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_antigravity.py",
+   "gitSha": "5307ca328aede84c2be3f5243bdf05a6a7efe9e1",
+   "sha256": "5e6ed20355bdec22e3e076543d99fd31030b5bc33cd4de4b933c02f7e3ea59ed"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_claude.py",
+   "gitSha": "ee7c23bc4f2849d973959fbc5d6f585669ab7cc2",
+   "sha256": "61ad4a9d93ebadaed9d76dce2b6d3ded4c99481959ef94b039c145a044ef5986"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_codex.py",
+   "gitSha": "9a53d9c7d89b1d99c994e77beb59c3f28bad329b",
+   "sha256": "4c3bf7c0a33ef82917f787e917fce09c5479eed1c9dcf87ff6e55d67c0f38254"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_hermes.py",
+   "gitSha": "be1824443aa8aa46e4e22740b8475e89eae853a6",
+   "sha256": "b491d53686230165c6d9702fd93bb7694cd950acc5619b5c894951d341bdf83f"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_native.py",
+   "gitSha": "0857667e104c9dcc159c2c3119bcd27c255574b6",
+   "sha256": "89a20ac77ccf8f1bcca816963c8b935e7eaf17ada6ec521842710c1ba0e80650"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_opencode.py",
+   "gitSha": "45d0576da4ae9ef4bbfeb11ddb96da3c5205b796",
+   "sha256": "9bc90bb3d02d0297ac9e62fa48b305aa7bee04eb7b82d56b08c55d90685a7ecf"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_qwen.py",
+   "gitSha": "df5e774aaaa6fb0e0df25ef624cbe290d8ba05c0",
+   "sha256": "e263e10961c24afbfc44695fb22bf114fbda90dbfd54fcfe7524e7c1616d89f9"
+  },
+  {
+   "path": "product/src/kbza_core/transcript_sqlite.py",
+   "gitSha": "302ae23d3a2542f3b04d0e0cf9662d503d338388",
+   "sha256": "c5e773feffe0c46be522ffc240cc7dde0ece545b04d436cd6c7a2fab0eeef700"
+  }
+ ]
 }

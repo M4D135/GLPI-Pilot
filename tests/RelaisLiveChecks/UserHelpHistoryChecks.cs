@@ -26,14 +26,20 @@ internal static class UserHelpHistoryChecks
         });
         Task<JsonElement> Operation(string action, object arguments) => call("relais.kbza.operation", new { source = "live", action, arguments });
         Task<JsonElement> Read(string conversation) => Operation("glpi-conversation-read", new { conversation, limit = 40 });
+        async Task<bool> Stored(JsonElement reply)
+        {
+            await app.KeptUserHelpFixture();
+            return reply.GetProperty("learning").GetProperty("state").GetString() == "saving"
+                && (await Read(reply.GetProperty("historyConversationId").GetString()!)).GetProperty("messages").GetArrayLength() > 0;
+        }
         static bool Withheld(JsonElement read) => read.GetProperty("messages").GetArrayLength() > 0
             && read.GetProperty("messages").EnumerateArray().All(row => row.GetProperty("withheld").GetBoolean() && row.GetProperty("content").GetString() == "");
 
         try
         {
-            await app.UseUserHelpKbzaFixture(pack, Path.Combine(scratch, "help-history-kbza"), python);
+            app.UseUserHelpKbzaFixture(pack, Path.Combine(scratch, "help-history-kbza"), python);
             var reply = await Ask("published-faq");
-            Require(reply.GetProperty("learning").GetProperty("state").GetString() == "stored"
+            Require(await Stored(reply)
                 && reply.GetProperty("sources").GetArrayLength() == 2
                 && reply.GetProperty("components").GetProperty("opencode").GetProperty("state").GetString() != "used",
                 "sans LLM ni OpenCode : le wrapper conserve réellement la réponse FAQ et ses dépendances");
@@ -63,7 +69,7 @@ internal static class UserHelpHistoryChecks
 
             reply = await Ask("free-conversation", "Bonjour");
             read = await Read("free-conversation");
-            Require(reply.GetProperty("learning").GetProperty("state").GetString() == "stored"
+            Require(await Stored(reply)
                 && read.GetProperty("messages").GetArrayLength() == 2
                 && read.GetProperty("messages").EnumerateArray().All(row => !row.GetProperty("withheld").GetBoolean()
                     && row.GetProperty("sources").GetArrayLength() == 0),
@@ -75,7 +81,7 @@ internal static class UserHelpHistoryChecks
             mode("solution");
             reply = await Ask("published-solution");
             read = await Read("published-solution");
-            Require(new[] { reply, read }.All(told => !told.GetRawText().Contains("rebranch", StringComparison.OrdinalIgnoreCase)
+            Require(await Stored(reply) && new[] { reply, read }.All(told => !told.GetRawText().Contains("rebranch", StringComparison.OrdinalIgnoreCase)
                     && !told.GetRawText().Contains("ticket.form.php", StringComparison.Ordinal)),
                 "la solution du ticket d’autrui n’est ni servie ni conservée dans la conversation");
 
@@ -99,11 +105,12 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal async Task UseUserHelpKbzaFixture(string pack, string data, string? python)
+        internal void UseUserHelpKbzaFixture(string pack, string data, string? python) 
         {
             RelaisKbzaTest = new(pack, data, python);
-            await RelaisKbzaTest.PrepareRuntimeAsync(default);
+            Way = AnswerWay.Engine; // Without a model, this way keeps the answer of the search; the other one refuses the turn.
         }
+        internal Task KeptUserHelpFixture() { lock (_kbzaGate) return _kbzaCapture; }
         internal async Task ClearUserHelpKbzaFixture()
         {
             await StopKbzaAsync();

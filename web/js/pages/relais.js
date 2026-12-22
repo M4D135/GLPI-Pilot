@@ -1847,7 +1847,7 @@ export async function renderRelais(ctx) {
     }
   });
   const offChat = api.on('relais.chat.changed', () => { stopPending('sources'); resetContext(); chat.thread.replaceChildren(); reread(); });
-  const offKbza = api.on('relais.kbza.ready', () => { void history.refresh(); if (!user) void refreshComponents(); });
+  const offKbza = api.on('relais.kbza.stored', event => { memory.stored(event); void history.refresh(); if (!user) void refreshComponents(); });
   const onSpaceCleared = event => {
     const currentInstallation = chat.source === 'live' ? env.agent?.installation || '' : chat.installation;
     if (signal.aborted || event.detail?.source !== chat.source || event.detail?.installation !== currentInstallation) return;

@@ -3,16 +3,6 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
-if (args.Length == 3 && args[0] == "--kbza-windows-prepare")
-{
-    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This command qualifies the production Windows bootstrap only.");
-    var component = new RelaisKbza(args[1], args[2]);
-    var prepared = await component.PrepareRuntimeAsync(default);
-    Console.WriteLine(JsonSerializer.Serialize(new { python = prepared.Python, cygpath = prepared.Cygpath,
-        runtimeRoot = prepared.RuntimeRoot, dataRoot = component.DataRoot, home = "/kbza-home", manifestSha256 = prepared.ManifestSha256 }));
-    return 0;
-}
-
 if (args.Length == 2 && args[0] == "--write-deployment-fixture")
 {
     DeploymentConfigurationChecks.WriteNativeFixture(args[1]);
