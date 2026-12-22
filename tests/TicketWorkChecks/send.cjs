@@ -15,7 +15,7 @@ module.exports = async ({ check, steps, assert }) => {
  await check('The text can be written while GLPI prepares its form, and the caret stays', async page => {
   await reader(page); await page.evaluate(() => { host.noForms = true; host.holdNext('workplace.actions.inspect'); });
   await page.getByRole('button', { name: 'Répondre', exact: true }).click(); const text = page.getByLabel('Texte à ajouter', { exact: true });
-  await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA'); await page.keyboard.type('Bonjour'); await page.getByText('Le formulaire se prépare dans GLPI. Vous pouvez écrire pendant ce temps.', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA'); await page.keyboard.type('Bonjour'); await page.getByText('Le formulaire se prépare dans GLPI. L’écriture reste possible pendant ce temps.', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => host.ops('workplace.actions.inspect').at(-1).args.kind), 'followup');
   await page.evaluate(() => { host.noForms = false; host.release(); }); await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).waitFor();
   await page.keyboard.type(' Madame'); assert.equal(await text.inputValue(), 'Bonjour Madame'); assert.equal(await page.evaluate(() => host.sent.length), 0);
