@@ -175,7 +175,7 @@ internal static class AssistantAnswer
         var (state, heading) = gestures.Count == 0 ? (AnswerView.Nothing, "")
             : question.PublishedOnly ? (AnswerView.Help, several ? "Ce que vous pouvez essayer, dans l’ordre :" : "")
             : pieces.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted)
-            : pieces.All(piece => piece.Guide is not null) ? (tried ? AnswerView.Tried : AnswerView.Help, Missing(question, tried) + " Ce que dit l’aide générale :")
+            : pieces.All(piece => piece.Guide is not null) ? (tried ? AnswerView.Tried : AnswerView.Help, Missing(question, tried) + (pieces.Any(piece => piece.Guide!.Url.Length > 0) ? " Ce que dit la base de connaissances :" : " Ce que dit l’aide générale :"))
             : !pieces.Any(piece => piece.Remedy is { Score: null or >= Sure }) ? (AnswerView.Close, several ? "Pistes tirées de cas proches, à comparer avec le vôtre :" : "Piste tirée d’un cas proche, à comparer avec le vôtre :")
             : (AnswerView.Settled, several ? "Déjà réglé de plusieurs façons, de la plus probable à la moins probable :" : "");
         return new(state, heading, gestures) { Question = Asked(read) };

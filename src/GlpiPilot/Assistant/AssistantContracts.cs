@@ -59,10 +59,15 @@ internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Al
 internal sealed record Guide(string Key, string Title, string Answer)
 {
     internal string Url { get; init; } = "";
+    /// <summary>An article that the technicians keep among themselves in GLPI.</summary>
+    internal bool Internal { get; init; }
     internal bool Note { get; init; }
     internal DateTimeOffset? Date { get; init; }
     internal static Guide Of(RelaisSheet sheet) => new(sheet.Key, sheet.Title, sheet.Answer);
 }
+
+/// <summary>Keeps, among the texts listed, those that speak of what is asked, the closest first.</summary>
+internal delegate Task<IReadOnlyList<Guide>> GuideChoice(IReadOnlyList<Guide> listed, CancellationToken ct);
 
 /// <summary>What the search brought back: the remedies, the closest first, the guides close enough, and the tickets that are close
 /// but do not say how they were settled.</summary>
@@ -100,8 +105,11 @@ internal sealed record AssistantTools
     /// <summary>Goes and reads in GLPI the solved tickets of this problem that this computer does not hold. The keys it holds already are
     /// given. It throws when GLPI cannot be read.</summary>
     internal Func<LibraryQuestion, IReadOnlySet<string>, CancellationToken, Task<IReadOnlyList<TicketLibraryDocument>>>? Elsewhere { get; init; }
-    /// <summary>Goes and reads in GLPI the articles that the helpdesk published on this subject. It throws when GLPI cannot be read.</summary>
-    internal Func<LibraryQuestion, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
+    /// <summary>Goes and reads in GLPI the articles on this subject: for a requester, those that the helpdesk published; for a technician, the
+    /// whole knowledge base. A reader that only gets extracts asks which ones to open. It throws when GLPI cannot be read.</summary>
+    internal Func<LibraryQuestion, GuideChoice, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
+    /// <summary>How long a technician waits for them once the solved tickets are ready.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(6);
     /// <summary>What the operator wrote about the service, for the instructions.</summary>
     internal string Service { get; init; } = "";
     /// <summary>What happened, for the private journal of this computer.</summary>

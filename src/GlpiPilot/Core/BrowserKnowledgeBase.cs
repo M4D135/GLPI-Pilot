@@ -1,0 +1,104 @@
+using Microsoft.Playwright;
+
+namespace GlpiPilot.Core;
+
+/// <summary>An article of the knowledge base of GLPI. Published: the helpdesk put it in its FAQ, for everybody.</summary>
+public sealed record GlpiArticle(string Id, string Title, string Text, string Url, bool Published);
+
+// The knowledge base as a technician reads it in GLPI, with the rights of the open session. GLPI sorts the articles by relevance and gives an
+// extract of each one. The caller chooses among them, and only those are opened: GLPI counts every opening as a view of the article.
+public sealed partial class BrowserService
+{
+    private const int ArticlesListed = 8, ArticlesOpened = 2, ArticleCharacters = 4000;
+
+    // The parts of the page that GLPI itself asks for when a tab is clicked, in every version from 9.5 on. They are read as inert documents:
+    // nothing in them runs, and nothing is loaded from elsewhere.
+    private const string KnowledgeTabs = """
+        const root=location.pathname.slice(0,location.pathname.indexOf('/front/'));
+        const flat=text=>(text||'').replace(/[\s\u00a0]+/g,' ').trim().replace(/ ?\(\.\.\.\)$/,'…');
+        const tab=async asked=>{
+          const url=new URL(root+'/ajax/common.tabs.php',location.origin);
+          for(const [key,value] of Object.entries(asked))url.searchParams.set(key,value);
+          const reply=await fetch(url,{credentials:'same-origin',redirect:'error',cache:'no-store'});
+          return reply.ok?new DOMParser().parseFromString(await reply.text(),'text/html'):null;
+        };
+        """;
+    private const string KnowledgeList = "async a=>{" + KnowledgeTabs + """
+          const list=contains=>tab({_target:root+'/front/knowbaseitem.php',_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(contains===null?{}:{contains})});
+          const typed=page=>page?.querySelector('form input[name=contains]');
+          // GLPI remembers the last search of the session, and shows it to the person who opens the knowledge base next.
+          const before=typed(await list(null));
+          if(!before)return null;
+          let found;
+          try{found=await list(a.query);}
+          finally{await list(before.getAttribute('value')||'');}
+          if(!typed(found))return null;
+          const rows=[];
+          for(const cell of found.querySelectorAll('.kb')){
+            const link=cell.querySelector(':scope > a[href]');
+            if(!link||cell.querySelector('.not-published'))continue;
+            const url=new URL(link.getAttribute('href'),location.href),id=url.searchParams.get('id')||'';
+            if(url.origin!==location.origin||url.pathname!==root+'/front/knowbaseitem.form.php'||!/^[1-9][0-9]{0,18}$/.test(id)||rows.some(row=>row[0]===id))continue;
+            rows.push([id,flat(link.textContent).slice(0,320),flat(cell.parentElement?.querySelector('.kb_resume')?.textContent).slice(0,700),url.origin+url.pathname+'?id='+id,cell.querySelector('.faq')?'1':'']);
+            if(rows.length===a.most)break;
+          }
+          return rows;
+        }
+        """;
+    private const string KnowledgeArticle = "async a=>{" + KnowledgeTabs + """
+          const page=await tab({_target:root+'/front/knowbaseitem.form.php',_itemtype:'KnowbaseItem',_glpi_tab:'KnowbaseItem$1',id:a.id});
+          const body=page?.querySelector('#kbanswer,[data-glpi-kb-content],.rich_text_container');
+          if(!body)return null;
+          const blocks=/^(?:P|DIV|LI|UL|OL|TR|TABLE|PRE|BLOCKQUOTE|SECTION|H[1-6])$/,out=[];
+          const walk=node=>{
+            if(node.nodeType===3){out.push(node.parentElement?.closest('pre')?node.data:node.data.replace(/[\s\u00a0]+/g,' '));return;}
+            if(node.nodeType!==1||/^(?:SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(node.tagName))return;
+            const block=blocks.test(node.tagName);
+            if(block||node.tagName==='BR')out.push('\n');
+            if(node.tagName==='LI')out.push(node.parentElement?.tagName==='OL'?[...node.parentElement.children].indexOf(node)+1+'. ':'- ');
+            if(/^T[DH]$/.test(node.tagName))out.push(' ');
+            node.childNodes.forEach(walk);
+            if(block)out.push('\n');
+          };
+          walk(body);
+          const text=out.join('').replace(/[ \t\u00a0]*\n[ \t\u00a0]*/g,'\n').replace(/\n{2,}/g,'\n').replace(/[ \t\u00a0]{2,}/g,' ').trim();
+          // The list cuts a long title. Versions 9.5 and 10 write it whole beside its heading, version 12 in a title of its own.
+          const cell=page.querySelector('#kbanswer')?.closest('tr')?.previousElementSibling?.querySelector('td.left'),heading=cell?.querySelector(':scope > h2');
+          const title=cell&&heading?flat(cell.textContent).slice(flat(heading.textContent).length).trim():flat(page.querySelector('[data-glpi-kb-subject]')?.textContent);
+          return text?[title.slice(0,320),text.slice(0,a.most)]:null;
+        }
+        """;
+
+    /// <summary>The articles that this session may read and that <paramref name="choose"/> keeps among those that GLPI finds, whole. None when the
+    /// profile does not open the knowledge base. It throws when the session is closed or GLPI cannot be read. It never opens a browser: the
+    /// articles only complete an answer.</summary>
+    public async Task<IReadOnlyList<GlpiArticle>> SearchKnowledgeBaseAsync(AppSettings settings, string query,
+        Func<IReadOnlyList<GlpiArticle>, CancellationToken, Task<IReadOnlyList<GlpiArticle>>> choose, CancellationToken ct)
+    {
+        query = LiveInput(query, 200);
+        if (query.Length == 0) return [];
+        var installation = ObjectIdentity.Installation(settings.PortalUrl);
+        await _ticketReadGate.WaitAsync(ct);
+        IPage? page = null;
+        try
+        {
+            if (!HasMatchingBrowserContext(settings) || _context is not { } context) throw new InvalidOperationException("Ouvrez une session GLPI.");
+            page = await LiveNewPageAsync(context, ct); OwnTicketPage(page);
+            var response = await page.GotoAsync(installation + "/front/knowbaseitem.php", new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000 }).WaitAsync(ct);
+            if (response is { Status: 403 or 404 }) return [];
+            // The same proof as for the published help: a page of this GLPI, with a way out, that belongs to somebody.
+            if (response is { Status: >= 400 } || (await RelaisSupportIdentityAsync(page, installation, ct)).Length == 0) throw new InvalidOperationException("La session GLPI n’est pas ouverte.");
+            var rows = await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most = ArticlesListed }).WaitAsync(ct);
+            if (rows is not { Length: > 0 }) return [];
+            var listed = rows.Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
+            var read = new List<GlpiArticle>();
+            foreach (var article in (await choose(listed, ct)).Take(ArticlesOpened))
+            {
+                var whole = await page.EvaluateAsync<string[]?>(KnowledgeArticle, new { id = article.Id, most = ArticleCharacters }).WaitAsync(ct);
+                if (whole is { Length: 2 }) read.Add(article with { Title = whole[0].Length > 0 ? whole[0] : article.Title, Text = whole[1] });
+            }
+            return read;
+        }
+        finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+    }
+}

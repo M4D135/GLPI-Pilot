@@ -364,9 +364,24 @@ async Task ElsewhereAsync()
     asked = 0;
     await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, Tools(() => [Fresh("905", "Imprimante du quai muette", "Tambour remplacé.")]), "balanced", CancellationToken.None);
     Check("la question d'un demandeur ne fait lire aucun ticket", asked == 0);
-    var helped = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, new() { Published = (_, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante dix secondes, puis rallumez-la.") { Url = Site.Url + "/front/helpdesk.faq.php?id=3" }]) }, "balanced", CancellationToken.None);
-    var second = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester, Offered = ["faq"] }, new() { Published = (_, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante."), new("papier", "Bac vide", "Rechargez le papier.")]) }, "balanced", CancellationToken.None);
+    var helped = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, new() { Published = (_, _, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante dix secondes, puis rallumez-la.") { Url = Site.Url + "/front/helpdesk.faq.php?id=3" }]) }, "balanced", CancellationToken.None);
+    var second = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester, Offered = ["faq"] }, new() { Published = (_, _, _) => Task.FromResult<IReadOnlyList<Guide>>([new("faq", "Imprimante muette", "Éteignez l'imprimante."), new("papier", "Bac vide", "Rechargez le papier.")]) }, "balanced", CancellationToken.None);
     Check("l'aide déjà essayée ne revient pas", second.Answer.Points is [{ SourceKey: "papier" }], second.Answer.Message);
+    // The knowledge base completes the cases of a technician: GLPI lists what shares a word, and only what speaks of the problem is opened.
+    Guide Article(string key, string title, string text) => new(key, title, text) { Url = Site.Url + "/front/knowbaseitem.form.php?id=" + key, Internal = true };
+    var listed = new[] { Article("1", "Imprimante du quai : tambour et toner", "Commandez le tambour DR-3400, puis relevez le compteur."), Article("2", "Quai de livraison", "Horaires du quai.") };
+    var opened = new List<string>();
+    var written = "";
+    var both = await AssistantAnswer.AskAsync(store, question with { Message = "L'imprimante du quai n'imprime plus aucune étiquette" }, new()
+    {
+        Published = async (_, choose, token) => { var kept = await choose(listed, token); opened.AddRange(kept.Select(guide => guide.Key)); return kept; },
+        Write = (_, input, _, _) => { written = input; return Task.FromResult("UTILES : aucun\nCONSEIL : Imprimez une page de test."); }
+    }, "balanced", CancellationToken.None);
+    Check("un article du service est lu par le technicien, les articles sans rapport ne sont pas ouverts", opened is ["1"] && written.Contains("Article du service : Imprimante du quai", StringComparison.Ordinal), string.Join(", ", opened) + " ‖ " + written);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var stopped = false;
+    var late = await AssistantAnswer.AskAsync(store, question, new() { Patience = TimeSpan.FromMilliseconds(200), Published = async (_, _, token) => { try { await Task.Delay(Timeout.Infinite, token); } finally { stopped = true; } return []; } }, "balanced", CancellationToken.None);
+    Check("une base de connaissances qui ne répond pas ne retient pas la réponse", stopped && clock.Elapsed < TimeSpan.FromSeconds(5) && late.Answer.Notice.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal), late.Answer.Notice);
     Check("un demandeur reçoit l'aide publiée, avec son adresse", helped.Answer.Points is [{ Sheet.Url.Length: > 0 }] && helped.Answer.Message.Contains("dix secondes", StringComparison.Ordinal), helped.Answer.Message);
 }
 

@@ -23,22 +23,58 @@ internal static class LibraryInquiry
     {
         var searched = RelaisVectors.Cut(question.Searched, SearchedCharacters);
         var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
+        // GLPI answers while the engines of this computer work: the person does not wait twice.
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
+        Findings found;
         // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
-        var found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, searched, vector, tools, ct).ConfigureAwait(false);
+        try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, searched, vector, tools, ct).ConfigureAwait(false); }
+        catch { patience.Cancel(); throw; }
 
-        var guides = new List<Guide>();
-        var unreachable = found.Unreachable;
+        // A requester has nothing but the articles. For a technician they come beside the cases, and a slow GLPI does not hold the answer.
+        if (!question.PublishedOnly) patience.CancelAfter(tools.Patience);
+        var (articles, missed) = await reading.ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var unreachable = found.Unreachable || missed;
         bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
-        if (tools.Published is not null)
-        {
-            try { guides.AddRange((await tools.Published(question, ct).ConfigureAwait(false)).Where(guide => Untried(guide.Key)).Take(MostGuides)); }
-            catch (Exception) when (!ct.IsCancellationRequested) { unreachable = true; }
-            tools.Note?.Invoke("recherche", () => new { ou = "aide publiée", trouves = guides.Select(guide => guide.Title), echec = unreachable });
-        }
+        var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
         if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
             guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
                 .Where(item => item.Closeness is null or >= RelaisThresholds.Sheet).Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
         return found with { Guides = guides, Unreachable = unreachable };
+    }
+
+    /// <summary>The articles of GLPI, and whether they could not be read.</summary>
+    private static async Task<(IReadOnlyList<Guide> Articles, bool Missed)> ArticlesAsync(LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    {
+        if (tools.Published is null) return ([], false);
+        IReadOnlyList<Guide> articles = [];
+        var missed = false;
+        try { articles = await tools.Published(question, (listed, token) => CloseAsync(listed, searched, vector, tools, token), ct).ConfigureAwait(false); }
+        catch (Exception) { missed = true; }
+        tools.Note?.Invoke("recherche", () => new { ou = question.PublishedOnly ? "aide publiée" : "base de connaissances", trouves = articles.Select(guide => guide.Title), echec = missed });
+        return (articles, missed);
+    }
+
+    /// <summary>GLPI brings back whatever shares one word with the message. What speaks of the same thing is kept: by its meaning, or, without an
+    /// engine to tell it, when it holds at least two words of the message or half of them.</summary>
+    private static async Task<IReadOnlyList<Guide>> CloseAsync(IReadOnlyList<Guide> listed, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    {
+        var asked = TicketLibraryResolutionService.RelaisContentWords(searched).Distinct(StringComparer.Ordinal).ToList();
+        var close = new List<(Guide Guide, double Closeness)>();
+        foreach (var guide in listed)
+        {
+            var text = guide.Title + ". " + guide.Answer;
+            if (vector is not null && tools.Vector is not null && await tools.Vector(RelaisVectors.Cut(text), ct).ConfigureAwait(false) is { } read)
+            {
+                if (RelaisVectors.Cosine(vector, read) is >= RelaisThresholds.Sheet and var closeness) close.Add((guide, closeness));
+                continue;
+            }
+            var words = TicketLibraryResolutionService.RelaisContentWords(text).ToHashSet(StringComparer.Ordinal);
+            var shared = asked.Count(words.Contains);
+            if (shared >= 2 || shared > 0 && shared * 2 >= asked.Count) close.Add((guide, (double)shared / asked.Count));
+        }
+        return close.OrderByDescending(item => item.Closeness).Select(item => item.Guide).ToList();
     }
 
     private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)

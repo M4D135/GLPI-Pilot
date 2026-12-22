@@ -103,6 +103,10 @@ public sealed partial class PilotApplication
         };
         // A technician who asks as a requester is answered in the words that the service wrote for its requesters.
         var asRequester = access.PublishedOnly && !ConversationOnly;
+        // What this computer keeps of another GLPI is not completed with what the open one says.
+        var reachable = !ConversationOnly && ReferenceEquals(store, TicketLibrary) && RelaisOnline && installation == ObjectIdentity.Installation(Settings.PortalUrl);
+        // The articles complete an answer: no browser is started for them.
+        var articles = reachable && Browser.HasMatchingBrowserContext(Settings);
         var tools = new AssistantTools
         {
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
@@ -111,9 +115,9 @@ public sealed partial class PilotApplication
             Drawn = requestId.Length == 0 ? null : view => Publish("assistant.view", new { requestId, view }), Note = RelaisJournal.Note,
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
-            Elsewhere = access.PublishedOnly || ConversationOnly || !ReferenceEquals(store, TicketLibrary) || !RelaisOnline || installation != ObjectIdentity.Installation(Settings.PortalUrl) ? null
+            Elsewhere = access.PublishedOnly || !reachable ? null
                 : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, token),
-            Published = ConversationOnly ? SearchPublishedHelpAsync : null
+            Published = ConversationOnly ? SearchPublishedHelpAsync : articles ? SearchKnowledgeBaseAsync : null
         };
         var reply = await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false);
         // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
@@ -123,7 +127,7 @@ public sealed partial class PilotApplication
         var told = problem is null ? added : string.Join('\n', new[] { RelaisVectors.Cut(problem.Told, RelaisProblem.ToldCharacters - added.Length - 1), added }.Where(part => part.Length > 0));
         return reply.Answer with
         {
-            Notice = string.Join('\n', new[] { reply.Answer.Notice, asRequester ? "Vu comme un demandeur : l’aide publiée dans GLPI ne se lit que depuis un compte demandeur, seules les fiches générales ont servi ici." : "" }.Where(text => text.Length > 0)),
+            Notice = string.Join('\n', new[] { reply.Answer.Notice, !asRequester ? "" : articles ? "Vu comme un demandeur : seules l’aide publiée dans GLPI et les fiches générales ont servi ici." : "Vu comme un demandeur : seules les fiches générales ont servi ici, GLPI n’est pas ouvert." }.Where(text => text.Length > 0)),
             View = reply.View, Thread = RelaisThread.After(before, before is { Subject.Length: > 0 } ? before.Subject : message, message, reply.Answer.Message, proposed)
                 with
                 {
@@ -190,8 +194,25 @@ public sealed partial class PilotApplication
         return read.Count == 0 && refused is not null ? throw refused : read;
     }
 
+    /// <summary>The knowledge base of GLPI, with the rights of this technician: procedures that no ticket tells. Whoever asks as a requester reads
+    /// what is published, and nothing else.</summary>
+    private async Task<IReadOnlyList<Guide>> SearchKnowledgeBaseAsync(LibraryQuestion question, GuideChoice choose, CancellationToken ct)
+    {
+        var terms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(question.Searched));
+        if (terms.Length == 0) return [];
+        static Guide Told(GlpiArticle article) => new(RelaisSheet.Prefix + article.Url, article.Title, article.Text) { Url = article.Url, Internal = !article.Published };
+        var revision = Revision;
+        var articles = await Browser.SearchKnowledgeBaseAsync(Settings.Copy(), terms, async (listed, token) =>
+        {
+            var allowed = listed.Where(article => article.Published || !question.PublishedOnly).ToList();
+            var chosen = await choose(allowed.Select(Told).ToList(), token).ConfigureAwait(false);
+            return chosen.Select(guide => allowed.First(article => article.Url == guide.Url)).ToList();
+        }, ct).ConfigureAwait(false);
+        return SessionLocked || revision != Revision ? throw new RelaisScopeChangedException("La session a changé pendant la lecture de GLPI.") : articles.Select(Told).ToList();
+    }
+
     /// <summary>The articles that the helpdesk published in GLPI, as this account sees them.</summary>
-    private async Task<IReadOnlyList<Guide>> SearchPublishedHelpAsync(LibraryQuestion question, CancellationToken ct)
+    private async Task<IReadOnlyList<Guide>> SearchPublishedHelpAsync(LibraryQuestion question, GuideChoice choose, CancellationToken ct)
     {
         var terms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(question.Searched));
         if (terms.Length == 0) return [];

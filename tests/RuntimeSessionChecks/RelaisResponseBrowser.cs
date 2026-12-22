@@ -9,6 +9,9 @@ internal sealed class RelaisResponseBrowser
     internal BrowserService Service { get; } = new();
     internal List<RelaisPublicFaqHit> Faq { get; } = [];
     internal Func<string, RelaisPublicFaqHit, bool> FaqMatches { get; set; } = (_, _) => true;
+    /// <summary>The knowledge base, as a technician finds it. A failure stands for a GLPI that does not answer.</summary>
+    internal List<GlpiArticle> Articles { get; } = [];
+    internal Exception? ArticleFailure { get; set; }
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
@@ -129,6 +132,18 @@ internal sealed class RelaisResponseBrowser
         else if (script.Contains("JSON.stringify([controls,context])", StringComparison.Ordinal))
         {
             Events.Add("scope:" + Scope); value = Scope;
+        }
+        else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal))
+        {
+            Events.Add("articles");
+            if (ArticleFailure is not null) return Task.FromException<string[][]?>(ArticleFailure);
+            value = Articles.Select(article => new[] { article.Id, article.Title, RelaisVectors.Cut(article.Text, 60), article.Url, article.Published ? "1" : "" }).ToArray();
+        }
+        else if (script.Contains("_glpi_tab:'KnowbaseItem$1'", StringComparison.Ordinal))
+        {
+            var id = argument.GetProperty("id").GetString();
+            Events.Add("article:" + id);
+            value = Articles.Single(article => article.Id == id) is var whole ? new[] { whole.Title, whole.Text } : null;
         }
         else if (script.Contains("table td .kb", StringComparison.Ordinal))
             value = Faq.Where(article => FaqMatches(_faqSearch, article)).Select(article => new[] { article.Url, article.Title, "FAQ publiée" }).ToArray();

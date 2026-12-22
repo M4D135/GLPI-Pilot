@@ -59,7 +59,12 @@ internal sealed class CaseFile
             ordered |= had;
             return kept;
         }
+        string Told(Guide guide) => (guide.Url.Length == 0 ? "Fiche générale : " : guide.Internal ? "Article du service : " : "Aide publiée : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200);
         foreach (var note in notes.Take(MostNotes)) Add(null, note, Start(RelaisVectors.Flat(note.Answer), NoteCharacters), true);
+        // What the service wrote on this very subject keeps its place, however many cases there are.
+        var guides = found.Guides.Select(guide => guide with { Answer = Calm(guide.Answer) }).Where(guide => guide.Answer.Length > 0).ToList();
+        var article = guides.FirstOrDefault(guide => guide.Url.Length > 0);
+        if (article is not null) room -= Told(article).Length;
         // What the reranker calls foreign to the question would only invite the model to use it.
         foreach (var known in found.Near.Take(MostRemedies))
         {
@@ -71,11 +76,9 @@ internal sealed class CaseFile
             cases++;
         }
         // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.
-        foreach (var known in found.Guides.Take(cases == 0 ? 2 : pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1))
-        {
-            var guide = known with { Answer = Calm(known.Answer) };
-            if (guide.Answer.Length == 0 || !Add(null, guide, (guide.Url.Length > 0 ? "Aide publiée : " : "Fiche générale : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200), pieces.Count < 2)) break;
-        }
+        var most = cases == 0 ? 2 : pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1;
+        if (article is not null) { room += Told(article).Length; Add(null, article, Told(article), true); most--; }
+        foreach (var guide in guides.Where(guide => guide != article).Take(Math.Max(0, most))) if (!Add(null, guide, Told(guide), pieces.Count < 2)) break;
         return new(pieces) { Ordered = ordered };
     }
 
