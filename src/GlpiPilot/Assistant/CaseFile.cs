@@ -63,17 +63,17 @@ internal sealed class CaseFile
         // What the reranker calls foreign to the question would only invite the model to use it.
         foreach (var known in found.Near.Take(MostRemedies))
         {
-            var item = known.Case with { Problem = Calm(known.Case.Problem), Remedy = Calm(known.Case.Remedy) };
-            if (item.Remedy.Length == 0) continue;
-            var shown = RelaisVectors.Flat(Calm(item.Title)) + (item.Problem.Length == 0 ? "" : "\nSignalé : " + Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240))
+            var item = known.Case;
+            ordered |= item.Ordered;
+            var shown = RelaisVectors.Flat(item.Title) + (item.Problem.Length == 0 ? "" : "\nSignalé : " + Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240))
                 + (item.Proof == RemedyProof.Solution ? "\nRéglé par : " : "\nFait, d’après un suivi : ") + Middle(Lines(item.Remedy), deep ? 900 : 400, deep ? 400 : 200);
-            if (!Add(known with { Case = item }, null, shown, cases < 2)) break;
+            if (!Add(known, null, shown, cases < 2)) break;
             cases++;
         }
         // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.
         foreach (var known in found.Guides.Take(cases == 0 ? 2 : pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1))
         {
-            var guide = known with { Answer = Calm(known.Answer) };
+            var guide = known with { Title = Calm(known.Title), Answer = Calm(known.Answer) };
             if (guide.Answer.Length == 0 || !Add(null, guide, (guide.Url.Length > 0 ? "Aide publiée : " : "Fiche générale : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200), pieces.Count < 2)) break;
         }
         return new(pieces) { Ordered = ordered };

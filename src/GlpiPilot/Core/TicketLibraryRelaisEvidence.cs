@@ -165,9 +165,9 @@ internal sealed class RelaisTicketView
         return "";
     }
 
-    /// <summary>The text of the row that describes the problem, empty for every other row.</summary>
+    /// <summary>The text of the row that describes the problem, empty for every other row and for a description kept private.</summary>
     internal static string Described(string kind, string[] row) => kind == "timeline"
-        ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) ? row[3].Trim() : ""
+        ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) && !TicketLibrarySearch.IsWithheld(row) ? row[3].Trim() : ""
         : row.Length > 1 && TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description" ? string.Join(' ', row.Skip(1)).Trim() : "";
 
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and

@@ -61,6 +61,8 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
 public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<string> Offered, IReadOnlyList<string> Tried)
 {
     internal const int ToldCharacters = 900, AskedCharacters = 240;
+    /// <summary>Answered with what is published for everybody. A requester never continues an exchange that was answered from the tickets.</summary>
+    public bool Published { get; init; }
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>

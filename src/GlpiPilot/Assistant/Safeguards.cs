@@ -68,6 +68,10 @@ internal static class Safeguards
     private static readonly Regex Sentence = new(@"(?<=[.!?])\s+|\n+", Options);
     private static readonly Regex Fence = new(@"[<‹]\s*/?\s*cas\b[^>›\n]*[>›]?", Options | RegexOptions.IgnoreCase);
 
+    /// <summary>The title of a ticket, treated as its text. A title that only spoke to the machine leaves the number.</summary>
+    internal static (string Text, bool Ordered) Title(TicketLibrarySeed ticket) =>
+        Calm(ticket.Title) is var (kept, ordered) && (kept.Length > 0 || !ordered) ? (kept, ordered) : ("Ticket " + ticket.Ticket.Id, true);
+
     /// <summary>The text without the sentences that speak to the machine, and whether it had some.</summary>
     internal static (string Text, bool Ordered) Calm(string text)
     {
