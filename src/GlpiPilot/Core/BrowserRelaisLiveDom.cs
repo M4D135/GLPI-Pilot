@@ -107,7 +107,8 @@ public sealed partial class BrowserService
              /^(?:is_deleted|as_map|browse|savedsearches_id)$/.test(e.name)&&e.value!==''&&e.value!=='0')))return fail('criteria');
           if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>(c.field==='15'||c.field==='19')&&c.value===v)))))return fail('criteria');
           // An administrator of GLPI 11 or later can add a filter of theirs to every search. No criterion shows it: only this switch does.
-          const narrowed=!!document.querySelector('input.default-filter:checked');
+          // As soon as the address asks to lift it, GLPI unticks the switch, even for an account that may not: greyed, the filter still applies.
+          const narrowed=!!document.querySelector('input.default-filter:checked,input.default-filter:disabled');
           let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
           const legacy=!owners.length;
           if(legacy)owners=[...document.querySelectorAll('form[name=massformTicket i]')].filter(visible);

@@ -113,7 +113,8 @@ string ListHtml(Uri uri, FixtureOptions options)
     // GLPI keeps the order of the list for the session: a search that asks for none of its own is shown in its usual one, and the next one too.
     if (options.Order.Length > 0) options.Order = Query(uri, "sort[0]") is { Length: > 0 } asked ? asked + Query(uri, "order[0]") : all ? "1ASC" : options.Order;
     string Head(string id, string label) => "<th data-searchopt-id='" + id + "'" + (options.Order.StartsWith(id, StringComparison.Ordinal) && options.Order[id.Length..] is "ASC" or "DESC" ? " data-sort-order='" + options.Order[id.Length..] + "' data-sort-num='0'" : "") + ">" + label + "</th>";
-    var narrowed = options.DefaultFilter is "open" && Query(uri, "nodefault") != "1" || options.DefaultFilter is "locked";
+    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter.
+    var narrowed = Query(uri, "nodefault") != "1";
     var count = options.Empty ? 0 : options.NativeIdField.Length > 0 ? 180000 : all ? 3 : 1;
     var items = options.Empty ? Array.Empty<int>() : !all ? new[] { 41 } : start == 0 ? new[] { 41, 42 } : new[] { options.Duplicate ? 42 : 43 };
     var value = all ? "all" : "notold";

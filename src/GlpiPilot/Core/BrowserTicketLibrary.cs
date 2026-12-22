@@ -83,7 +83,8 @@ public sealed partial class BrowserService
             return {ready:true,table,owner,legacy,legacyPagers,count,start,limit};
           }
           // An administrator of GLPI 11 or later can add a filter of theirs to every search. No criterion shows it: only this switch does.
-          const added=document.querySelector('input.default-filter');
+          // As soon as the address asks to lift it, GLPI unticks the switch, even for an account that may not: greyed, the filter still applies.
+          const added=document.querySelector('input.default-filter'),narrowing=!!added&&(added.checked||added.disabled);
           if(arg.mode==='reset'){
             if(resets.length!==1)return fail('Le lien natif de réinitialisation de la recherche des tickets est absent ou ambigu.');
             const shown=readPager();
@@ -143,9 +144,9 @@ public sealed partial class BrowserService
             if(/^(?:start|list_limit|glpilist_limit|sort(?:\[\d+\])?)$/.test(k))return /^\d+$/.test(v);
             return /^order(?:\[\d+\])?$/.test(k)&&/^(ASC|DESC)$/i.test(v);
           });
-          const response={ready:true,reason:'',formSelector:css(form),fieldSelector:css(selected),statusFieldSelector:statusField?css(statusField):'',statusOptions,nativeField,nativeSearchType,statusSelected:selected.value===nativeField,allUrl:observed?action.href:'',allStatuses:exact&&queryOk&&!added?.checked,scope,restoreUrl,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'};
+          const response={ready:true,reason:'',formSelector:css(form),fieldSelector:css(selected),statusFieldSelector:statusField?css(statusField):'',statusOptions,nativeField,nativeSearchType,statusSelected:selected.value===nativeField,allUrl:observed?action.href:'',allStatuses:exact&&queryOk&&!narrowing,scope,restoreUrl,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'};
           if(arg.mode!=='read'&&arg.mode!=='count')return response;
-          if(added?.checked)return fail('Un filtre par défaut de GLPI cache des tickets dans cette liste, et ce compte ne peut pas le lever. Demandez à l’administrateur de GLPI de le retirer, ou d’autoriser ce compte à régler l’affichage.',true,'index-scope');
+          if(narrowing)return fail('Un filtre par défaut de GLPI cache des tickets dans cette liste, et ce compte ne peut pas le lever. Demandez à l’administrateur de GLPI de le retirer, ou d’autoriser ce compte à régler l’affichage.',true,'index-scope');
           if(targeted&&!response.allStatuses)return fail('La recherche ne confirme pas les seuls identifiants sélectionnés sans autre filtre.',true,'index-scope');
           if(!response.allStatuses)return fail('La recherche ne confirme pas Statut = Tous sans autre filtre.');
           const pager=readPager();

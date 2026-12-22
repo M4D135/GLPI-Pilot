@@ -128,8 +128,9 @@ await context.RouteAsync("**/*", async r =>
     }
     string DisplayedStatus(int id) => mode != "status-matrix" ? "Clos" : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
     var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
-    bool linked = mode == "linked", narrowed = mode == "narrowed-locked" || mode == "narrowed" && query.GetValueOrDefault("nodefault") != "1";
-    if (mode.StartsWith("narrowed", StringComparison.Ordinal)) controls += "<input type=checkbox class=default-filter" + (narrowed ? " checked" : "") + ">";
+    bool linked = mode == "linked", narrowed = query.GetValueOrDefault("nodefault") != "1";
+    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter.
+    if (mode.StartsWith("narrowed", StringComparison.Ordinal)) controls += "<input type=checkbox class=default-filter" + (narrowed ? " checked" : "") + (mode == "narrowed-locked" ? " disabled" : "") + ">";
     if (linked) h2 += "</th><th data-searchopt-id=40>Tous les tickets liés";
     var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td>"+(linked?"<td><a href='ticket.form.php?id="+(id+500000)+"'>Lié "+id+"</a></td>":"")+"</tr>"));
     if (mode == "search-error") rows = "<tr><td colspan=2><div class='alert alert-danger'>Une erreur est survenue pendant la recherche.</div></td></tr>";
