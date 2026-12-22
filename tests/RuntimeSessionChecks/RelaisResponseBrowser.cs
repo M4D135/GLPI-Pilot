@@ -10,6 +10,8 @@ internal sealed class RelaisResponseBrowser
     internal List<RelaisPublicFaqHit> Faq { get; } = [];
     internal Func<string, RelaisPublicFaqHit, bool> FaqMatches { get; set; } = (_, _) => true;
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
+    /// <summary>The whole treatment of a ticket, where its solution alone is not enough.</summary>
+    internal Dictionary<string, ExtractionResult> Timelines { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
     internal List<(string Field, string Value)> TextSearches { get; } = [];
@@ -164,7 +166,11 @@ internal sealed class RelaisResponseBrowser
                     sections = new[] { new { name = "Traitement", selector = ".timeline", kind = "timeline" } } };
             }
             else if (script.Contains("window.__glpiPilotTicket.read", StringComparison.Ordinal))
-                payload = new { found = true, matches = 1, totalRows = 1, headers = Headers, rows = new[] { Row(Tickets[TicketId(address)].Solution) } };
+            {
+                var id = TicketId(address);
+                payload = Timelines.TryGetValue(id, out var told) ? new { found = true, matches = 1, totalRows = told.Rows.Count, headers = told.Headers.ToArray(), rows = told.Rows.ToArray() }
+                    : new { found = true, matches = 1, totalRows = 1, headers = Headers, rows = new[] { Row(Tickets[id].Solution) } };
+            }
             else if (script.Contains("window.__glpiPilotTicket.observe", StringComparison.Ordinal)) payload = Array.Empty<object>();
             else throw new InvalidOperationException("Unexpected JSON observation.");
             value = JsonSerializer.Serialize(payload);
