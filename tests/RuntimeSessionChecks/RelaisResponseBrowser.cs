@@ -9,7 +9,12 @@ internal sealed class RelaisResponseBrowser
     internal BrowserService Service { get; } = new();
     internal List<RelaisPublicFaqHit> Faq { get; } = [];
     internal Func<string, RelaisPublicFaqHit, bool> FaqMatches { get; set; } = (_, _) => true;
+    /// <summary>The knowledge base, as a technician finds it. A failure stands for a GLPI that does not answer.</summary>
+    internal List<GlpiArticle> Articles { get; } = [];
+    internal Exception? ArticleFailure { get; set; }
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
+    /// <summary>The tickets of the list that are not settled yet, each with the lines that GLPI shows of it.</summary>
+    internal Dictionary<string, string[][]> Pending { get; } = new(StringComparer.Ordinal);
     internal List<string> Events { get; } = [];
     internal bool SupportsDescription { get; init; }
     internal List<(string Field, string Value)> TextSearches { get; } = [];
@@ -130,11 +135,24 @@ internal sealed class RelaisResponseBrowser
         {
             Events.Add("scope:" + Scope); value = Scope;
         }
+        else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal))
+        {
+            Events.Add("articles");
+            if (ArticleFailure is not null) return Task.FromException<string[][]?>(ArticleFailure);
+            value = Articles.Select(article => new[] { article.Id, article.Title, RelaisVectors.Cut(article.Text, 60), article.Url, article.Published ? "1" : "" }).ToArray();
+        }
+        else if (script.Contains("_glpi_tab:'KnowbaseItem$1'", StringComparison.Ordinal))
+        {
+            var id = argument.GetProperty("id").GetString();
+            Events.Add("article:" + id);
+            value = Articles.Single(article => article.Id == id) is var whole ? new[] { whole.Title, whole.Text } : null;
+        }
         else if (script.Contains("table td .kb", StringComparison.Ordinal))
             value = Faq.Where(article => FaqMatches(_faqSearch, article)).Select(article => new[] { article.Url, article.Title, "FAQ publiée" }).ToArray();
         else if (script.Contains("table.tab_cadre_fixe td #kbanswer", StringComparison.Ordinal))
             value = Faq.FirstOrDefault(article => article.Url == address) is { } hit ? new[] { hit.Title, hit.Text } : null;
         else if (script.Contains("#c_menu a[href]", StringComparison.Ordinal)) value = true;
+        else if (script.Contains("'24': /^solution$/i", StringComparison.Ordinal)) value = SupportsDescription ? new[] { "21", "24" } : [];
         else if (script.Contains("o.value === '21'", StringComparison.Ordinal) && script.Contains("description|contenu|content", StringComparison.Ordinal))
             value = SupportsDescription;
         else if (script.StartsWith("arg => JSON.stringify((", StringComparison.Ordinal))
@@ -153,7 +171,8 @@ internal sealed class RelaisResponseBrowser
                     .Select(item => item.GetProperty("value").GetString()).FirstOrDefault();
                 Events.Add("search:" + (id ?? ""));
                 var rows = Tickets.Where(item => id is null || item.Key == id)
-                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, "Résolu", TicketUrl(item.Key))).ToArray();
+                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, Pending.ContainsKey(item.Key) ? "En cours (attribué)" : "Résolu", TicketUrl(item.Key))
+                        { Settled = criteria.Any(criterion => criterion.GetProperty("field").GetString() == "24") ? item.Value.Solution : null }).ToArray();
                 payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows };
             }
             else if (script.Contains("window.__glpiPilotTicket.inspect", StringComparison.Ordinal))
@@ -163,7 +182,10 @@ internal sealed class RelaisResponseBrowser
                     sections = new[] { new { name = "Traitement", selector = ".timeline", kind = "timeline" } } };
             }
             else if (script.Contains("window.__glpiPilotTicket.read", StringComparison.Ordinal))
-                payload = new { found = true, matches = 1, totalRows = 1, headers = Headers, rows = new[] { Row(Tickets[TicketId(address)].Solution) } };
+            {
+                var lines = Pending.GetValueOrDefault(TicketId(address)) ?? [Row(Tickets[TicketId(address)].Solution)];
+                payload = new { found = true, matches = 1, totalRows = lines.Length, headers = Headers, rows = lines };
+            }
             else if (script.Contains("window.__glpiPilotTicket.observe", StringComparison.Ordinal)) payload = Array.Empty<object>();
             else throw new InvalidOperationException("Unexpected JSON observation.");
             value = JsonSerializer.Serialize(payload);

@@ -11,11 +11,24 @@ public sealed partial class BrowserService
     }
     private SupportSession? _supportSession;
 
+    // Where GLPI receives a requester: a page of its own until version 10, an address that is no file from version 11 on.
+    private const string SupportPage = "/front/helpdesk.public.php", SupportHome = "/Helpdesk", SupportHelp = "/front/helpdesk.faq.php";
+
     private static bool IsSupportPortal(string address, string installation)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var u) || u.UserInfo.Length != 0) return false;
         string path = u.GetLeftPart(UriPartial.Path);
-        return path == installation + "/front/helpdesk.public.php" || path == installation + "/front/helpdesk.faq.php";
+        return path == installation + SupportPage || path == installation + SupportHome || path == installation + SupportHelp;
+    }
+
+    /// <summary>Opens the home of a requester, and gives back its address.</summary>
+    private static async Task<string> OpenSupportHomeAsync(IPage page, string installation, AppSettings settings, CancellationToken ct)
+    {
+        var response = await page.GotoAsync(installation + SupportPage, new() { WaitUntil = WaitUntilState.DOMContentLoaded,
+            Timeout = Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000 }).WaitAsync(ct);
+        if (response is not { Status: >= 400 }) return installation + SupportPage;
+        await LiveGotoAsync(page, installation + SupportHome, settings, ct);
+        return installation + SupportHome;
     }
 
     public bool HasRelaisSupportSession(AppSettings settings) =>
@@ -38,7 +51,8 @@ public sealed partial class BrowserService
         var signature = await page.EvaluateAsync<string>("""
             base => {
               const u=new URL(location.href), expected=new URL(base);
-              if(u.username||u.password||u.origin!==expected.origin || !u.pathname.startsWith(expected.pathname.replace(/\/$/,'')+'/front/'))return '';
+              const place=expected.pathname.replace(/\/$/,'');
+              if(u.username||u.password||u.origin!==expected.origin || !u.pathname.startsWith(place+'/front/') && u.pathname!==place+'/Helpdesk')return '';
               const shown=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
               if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(shown))return '';
               const logout=[...document.querySelectorAll('a[href*="logout.php"]')].some(a=>{
@@ -62,7 +76,6 @@ public sealed partial class BrowserService
     public async Task ConnectRelaisSupportAsync(AppSettings settings, CancellationToken ct)
     {
         string installation = ObjectIdentity.Installation(settings.PortalUrl);
-        string home = installation + "/front/helpdesk.public.php";
         await _ticketReadGate.WaitAsync(ct);
         IPage? root = null;
         try
@@ -72,7 +85,7 @@ public sealed partial class BrowserService
             var context = _context ?? throw new InvalidOperationException("Ouvrez une session GLPI.");
             root = await LiveNewPageAsync(context,ct);
             OwnTicketPage(root);
-            await LiveGotoAsync(root,home,settings,ct);
+            var home = await OpenSupportHomeAsync(root,installation,settings,ct);
             var time = Stopwatch.StartNew();
             bool reappliedHome = false, alreadyVisible = !BackgroundMode;
             IPage? shownChallenge = null;

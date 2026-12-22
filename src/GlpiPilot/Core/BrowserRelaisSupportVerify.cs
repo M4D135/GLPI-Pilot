@@ -18,7 +18,7 @@ public sealed partial class BrowserService
                 throw new RelaisScopeChangedException("L’identité du portail d’assistance a changé.");
             page = await LiveNewPageAsync(proof.Portal.Context, ct);
             OwnTicketPage(page);
-            await LiveGotoAsync(page, installation + "/front/helpdesk.public.php", settings, ct);
+            await OpenSupportHomeAsync(page, installation, settings, ct);
             if (RequireRelaisSupportIdentity(settings) != expected || !IsSupportPortal(page.Url, installation)
                 || await RelaisSupportIdentityAsync(page, installation, ct) != expected)
             {

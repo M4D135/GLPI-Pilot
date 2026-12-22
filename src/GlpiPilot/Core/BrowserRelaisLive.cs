@@ -8,7 +8,13 @@ namespace GlpiPilot.Core;
 
 public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, string TicketId = "", string DateFrom = "",
     string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false,
-    string Location = "", string Equipment = "", bool PreferRecent = false);
+    string Location = "", string Equipment = "", bool PreferRecent = false)
+{
+    /// <summary>The words may stand in the title, in the description or in the solution of the ticket. Only a status goes with them.</summary>
+    [JsonIgnore] internal bool Anywhere { get; init; }
+    /// <summary>A second word that the same ticket must hold, with <see cref="Anywhere"/>.</summary>
+    [JsonIgnore] internal string Also { get; init; } = "";
+}
 public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url)
 {
     public string Location { get; init; } = "";
@@ -16,6 +22,9 @@ public sealed record RelaisLiveHit(string Id, string Title, string Status, strin
     public string Created { get; init; } = "";
     public string LastModifiedRaw { get; init; } = "";
     public DateTimeOffset? LastModifiedAt { get; init; }
+    /// <summary>What the list itself shows of the description and of the solution, when the search went through them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Told { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Settled { get; init; }
 }
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
     string Scope, string SourceUrl, DateTimeOffset ObservedAt)
@@ -61,7 +70,8 @@ public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IRead
 public sealed partial class BrowserService
 {
     internal const int RelaisPageRows = 25, RelaisNativePageCap = 1000, RelaisMaximumPages = 10, RelaisEvidenceCharacters = 800;
-    private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "");
+    // The criteria of one group stand together inside one criterion of the list: any of them is enough.
+    private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "", int Group = 0);
     private sealed record LiveContinuation(RelaisLiveQuery Query, IBrowserContext Context, string Scope, int Total, int Start,
         int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires);
     private sealed record LiveRows(int Total, int Size, List<RelaisLiveHit> Rows);
@@ -79,7 +89,9 @@ public sealed partial class BrowserService
     private static RelaisLiveQuery NormalizeLiveQuery(RelaisLiveQuery q)
     {
         var id = LiveInput(q.TicketId, 20);
-        var normalized = q with { Text = LiveInput(q.Text, 200), TicketId = id.Length == 0 ? "" : TicketReferenceResolver.NormalizeId(id),
+        if (q.Anywhere && q != new RelaisLiveQuery(q.Text, q.StatusCode, StatusGroup: q.StatusGroup, PreferRecent: q.PreferRecent) { Anywhere = true, Also = q.Also })
+            throw new InvalidDataException("Une recherche dans tout le ticket ne prend que des mots et un statut.");
+        var normalized = q with { Text = LiveInput(q.Text, 200), Also = LiveInput(q.Also, 200), TicketId = id.Length == 0 ? "" : TicketReferenceResolver.NormalizeId(id),
             Location = LiveInput(q.Location, 100), Equipment = LiveInput(q.Equipment, 100), Group = LiveInput(q.Group, 200), Entity = LiveInput(q.Entity, 200), Category = LiveInput(q.Category, 200), Technician = LiveInput(q.Technician, 200),
             StatusGroup = LiveInput(q.StatusGroup, 16), DateFrom = LiveInput(q.DateFrom, 10), DateTo = LiveInput(q.DateTo, 10) };
         if (normalized.Priority is < 1 or > 6 || normalized.StatusCode is < 1 or > 6 || normalized.StatusGroup is not ("" or "active" or "closed")
@@ -150,7 +162,7 @@ public sealed partial class BrowserService
         RelaisTurnFacts.Current?.ObservePage(query, page.Rows);
         RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total, query, page.Rows.Count, page.NextCursor.Length > 0);
         if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
-        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, duree = watch.ElapsedMilliseconds, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
+        RelaisJournal.Note("glpi-recherche", () => new { demande = query, partout = query.Anywhere, aussi = query.Also, total = page.Total, duree = watch.ElapsedMilliseconds, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
     }
 
@@ -187,14 +199,32 @@ public sealed partial class BrowserService
         // GLPI ticket option 19 is the native modification date. It
         // selects candidates only; an opened event supplies the evidence date.
         if (preferRecent) { pairs.Add("sort=19"); pairs.Add("order=DESC"); }
+        var names = LiveNames(criteria);
         for (int i = 0; i < criteria.Count; i++)
         {
-            var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+            var (prefix, group) = names[i];
             var c = criteria[i];
+            // The group itself, then what it holds.
+            if (group.Length > 0 && (i == 0 || names[i - 1].Group != group)) pairs.Add(QueryPair(group + "[link]", "AND"));
             pairs.Add(QueryPair(prefix + "[field]", c.Field)); pairs.Add(QueryPair(prefix + "[searchtype]", c.Operator));
             pairs.Add(QueryPair(prefix + "[value]", c.Value)); if (i > 0) pairs.Add(QueryPair(prefix + "[link]", c.Link));
         }
         return pairs;
+    }
+
+    /// <summary>The name of each criterion in the form of GLPI, and that of the group that holds it when there is one.</summary>
+    private static List<(string Name, string Group)> LiveNames(IReadOnlyList<LiveCriterion> criteria)
+    {
+        var names = new List<(string, string)>();
+        int place = -1, inside = 0, group = 0;
+        foreach (var criterion in criteria)
+        {
+            if (criterion.Group == 0 || criterion.Group != group) { place++; inside = 0; }
+            group = criterion.Group;
+            var name = "criteria[" + place.ToString(CultureInfo.InvariantCulture) + "]";
+            names.Add(group == 0 ? (name, "") : (name + "[criteria][" + inside++.ToString(CultureInfo.InvariantCulture) + "]", name));
+        }
+        return names;
     }
 
     private async Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct, bool native = false)
@@ -297,6 +327,19 @@ public sealed partial class BrowserService
         string sourceTimeZone = "", string sourceDateOrder = "")
     {
         try { return await ReadVerifiedTicketAsync(settings, id, scope, ct, reuse, sourceTimeZone, sourceDateOrder); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
+            throw;
+        }
+    }
+
+    /// <summary>Reads a ticket that a list has just shown, without searching for it again: the list told that this session sees it, and the page of
+    /// the ticket proves that the session is still the same.</summary>
+    internal async Task<RelaisLiveDetail> ReadRelaisListedTicketAsync(AppSettings settings, RelaisLivePage list, RelaisLiveHit hit, CancellationToken ct,
+        Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder)
+    {
+        try { return await ReadVerifiedTicketAsync(settings, hit.Id, list.Scope, ct, reuse, sourceTimeZone, sourceDateOrder, list with { Total = 1, Rows = [hit] }); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
@@ -413,10 +456,10 @@ public sealed partial class BrowserService
     }
 
     private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct,
-        Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder)
+        Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder, RelaisLivePage? listed = null)
     {
         id = TicketReferenceResolver.NormalizeId(id);
-        var result = await SearchRelaisLiveAsync(settings, new(TicketId: id), null, ct);
+        var result = listed ?? await SearchRelaisLiveAsync(settings, new(TicketId: id), null, ct);
         if (scope.Length != 0 && scope != result.Scope) throw new InvalidOperationException("Le périmètre du ticket GLPI a changé.");
         if (result.Total != 1 || result.Rows.Count != 1 || result.Rows[0].Id != id)
             throw new InvalidOperationException("Ticket absent du périmètre GLPI actif.");

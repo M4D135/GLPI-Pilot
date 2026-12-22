@@ -26,9 +26,10 @@ public sealed partial class BrowserService
           const fail = (reason,terminal=false,category='index-session') => ({ready:false,reason,restoreUrl,terminal,category,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'});
           if(location.origin!==arg.origin || location.pathname!==arg.path) return fail('La page de recherche appartient à une autre installation.',true);
           if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible))return fail('Une authentification est demandée.',true);
+          // GLPI 11 and 12 write the search in progress in the address of the form. Its controls tell it too: the address alone is taken from there.
           const forms=[...document.querySelectorAll('form[name="searchformticket"],form[name="searchformTicket"],form.search-form-container')].filter(f=>{
             let u;try{u=new URL(f.getAttribute('action')||location.href,document.baseURI)}catch{return false}
-            return (f.getAttribute('method')||'get').toLowerCase()==='get' && u.origin===arg.origin && u.pathname===arg.path && !u.search && !u.hash && !u.username && !u.password;
+            return (f.getAttribute('method')||'get').toLowerCase()==='get' && u.origin===arg.origin && u.pathname===arg.path && !u.hash && !u.username && !u.password;
           });
           state.push(forms.length);
           if(forms.length!==1)return fail('Le formulaire natif de recherche des tickets est absent ou ambigu.');
@@ -37,7 +38,7 @@ public sealed partial class BrowserService
           if(allFields.length>500)return fail('Le formulaire contient trop de critères pour une vérification sûre.');
           const resets=[...form.querySelectorAll('a.search-reset[href],a.reset-search[href]')].filter(a=>{try{const u=new URL(a.href);return u.origin===arg.origin&&u.pathname===arg.path&&u.searchParams.size===1&&u.searchParams.get('reset')==='reset'&&!u.hash}catch{return false}});
           const restoreName=name=>/^(?:meta)?criteria(?:\[\d+\]|\[criteria\])*\[(?:field|searchtype|value|link|itemtype|meta)\](?:\[\])?$/.test(name)||/^(?:is_deleted|as_map|browse|savedsearches_id|start|list_limit|glpilist_limit|sort(?:\[\d+\])?|order(?:\[\d+\])?)$/.test(name);
-          const restore=new URL(form.getAttribute('action'),document.baseURI);
+          const restore=new URL(form.getAttribute('action'),document.baseURI);restore.search='';
           const controls=[...form.elements].filter(e=>restoreName(e.name||'')&&!['password','file','button','submit','reset'].includes(e.type)&&(!['checkbox','radio'].includes(e.type)||e.checked));
           if(resets.length===1&&controls.some(e=>/^(?:meta)?criteria\[/.test(e.name))&&controls.length<=500){
             restore.searchParams.set('reset','reset');
@@ -123,7 +124,7 @@ public sealed partial class BrowserService
           const optionalLink=targeted?'criteria[0][link]':prefix+'[link]';
           const savedSearchCleared=[...form.elements].filter(e=>e.name==='savedsearches_id'&&!e.disabled).every(e=>e.value===''||e.value==='0');
           const exact=observed && savedSearchCleared && targetCriteriaObserved && flagsOk && selectedPairs.length>=expected.size && selectedPairs.length<=expected.size+1 && [...expected].every(([k,v])=>selectedPairs.filter(p=>p[0]===k&&p[1]===v).length===1) && selectedPairs.every(([k,v])=>expected.get(k)===v || k===optionalLink&&v==='AND');
-          const action=new URL(form.getAttribute('action'),document.baseURI);
+          const action=new URL(form.getAttribute('action'),document.baseURI);action.search='';
           if(observed){if(targeted)action.searchParams.set('reset','reset');
             else if(idFields.length===1){action.searchParams.set('sort',idFields[0]);action.searchParams.set('order','ASC');}for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
           const queryOk=[...new URL(location.href).searchParams].every(([k,v])=>{

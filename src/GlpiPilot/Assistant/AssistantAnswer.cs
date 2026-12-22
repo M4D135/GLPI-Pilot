@@ -30,10 +30,13 @@ internal static class AssistantAnswer
             return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
-        var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
-        var attempts = new Attempts(question.Searched, found.Dropped.Select(remedy => remedy.Case.Remedy));
+        CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
+        Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
+        // GLPI takes seconds to read: what this computer knows is shown meanwhile.
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        var attempts = Tried(found);
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
-        var file = CaseFile.Of(found, question.Notes, CaseFile.Room(reasoning));
+        var file = Pieces(found);
         Preview(file, attempts, tools);
 
         AnswerCheck? read = null;
@@ -62,7 +65,7 @@ internal static class AssistantAnswer
         var notices = new[]
         {
             alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste.",
-            file.Ordered ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
+            file.Ordered || question.Ticket is { Ordered: true } ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
         var (sources, points) = Sourced(cited);
         var answer = new RelaisLocalAnswer(parts.Gestures.Count > 0 ? "written" : "advice", Text(parts), sources)
@@ -175,7 +178,7 @@ internal static class AssistantAnswer
         var (state, heading) = gestures.Count == 0 ? (AnswerView.Nothing, "")
             : question.PublishedOnly ? (AnswerView.Help, several ? "Ce que vous pouvez essayer, dans l’ordre :" : "")
             : pieces.All(piece => piece.Guide is { Note: true }) ? (AnswerView.Help, Noted)
-            : pieces.All(piece => piece.Guide is not null) ? (tried ? AnswerView.Tried : AnswerView.Help, Missing(question, tried) + " Ce que dit l’aide générale :")
+            : pieces.All(piece => piece.Guide is not null) ? (tried ? AnswerView.Tried : AnswerView.Help, Missing(question, tried) + (pieces.Any(piece => piece.Guide!.Url.Length > 0) ? " Ce que dit la base de connaissances :" : " Ce que dit l’aide générale :"))
             : !pieces.Any(piece => piece.Remedy is { Score: null or >= Sure }) ? (AnswerView.Close, several ? "Pistes tirées de cas proches, à comparer avec le vôtre :" : "Piste tirée d’un cas proche, à comparer avec le vôtre :")
             : (AnswerView.Settled, several ? "Déjà réglé de plusieurs façons, de la plus probable à la moins probable :" : "");
         return new(state, heading, gestures) { Question = Asked(read) };

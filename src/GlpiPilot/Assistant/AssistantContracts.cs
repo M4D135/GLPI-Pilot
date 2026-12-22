@@ -27,7 +27,11 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     /// <summary>The tickets whose remedy was tried here without success, and those whose remedy worked for such a question.</summary>
     internal IReadOnlyCollection<string> Tried { get; init; } = [];
     internal IReadOnlyCollection<string> Worked { get; init; } = [];
+    /// <summary>The ticket whose problem is asked about, when there is one.</summary>
+    internal TicketInHand? Ticket { get; init; }
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
+    /// <summary>What was tried: what the person says of it, what the ticket in hand says of it, and the remedies that did not help.</summary>
+    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched + "\n" + Ticket?.Since, (Ticket?.Refused ?? []).Concat(refused ?? []));
 }
 
 /// <summary>Where a ticket says how it was settled: in its solution, or in a follow-up or a task that tells what was done.</summary>
@@ -59,10 +63,15 @@ internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Al
 internal sealed record Guide(string Key, string Title, string Answer)
 {
     internal string Url { get; init; } = "";
+    /// <summary>An article that the technicians keep among themselves in GLPI.</summary>
+    internal bool Internal { get; init; }
     internal bool Note { get; init; }
     internal DateTimeOffset? Date { get; init; }
     internal static Guide Of(RelaisSheet sheet) => new(sheet.Key, sheet.Title, sheet.Answer);
 }
+
+/// <summary>Keeps, among the texts listed, those that speak of what is asked, the closest first.</summary>
+internal delegate Task<IReadOnlyList<Guide>> GuideChoice(IReadOnlyList<Guide> listed, CancellationToken ct);
 
 /// <summary>What the search brought back: the remedies, the closest first, the guides close enough, and the tickets that are close
 /// but do not say how they were settled.</summary>
@@ -88,6 +97,8 @@ internal sealed record AssistantTools
     /// <summary>One score for each passage, for a question. Null keeps the order of the search.</summary>
     internal Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? Rank { get; init; }
     internal RelaisWriter? Write { get; init; }
+    /// <summary>What this computer found, before GLPI is read.</summary>
+    internal Action<Findings>? Known { get; init; }
     /// <summary>The remedies found, before a word is written.</summary>
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>
@@ -103,8 +114,11 @@ internal sealed record AssistantTools
     /// <summary>Goes and reads in GLPI the solved tickets of this problem that this computer does not hold. The keys it holds already are
     /// given. It throws when GLPI cannot be read.</summary>
     internal Func<LibraryQuestion, IReadOnlySet<string>, CancellationToken, Task<IReadOnlyList<TicketLibraryDocument>>>? Elsewhere { get; init; }
-    /// <summary>Goes and reads in GLPI the articles that the helpdesk published on this subject. It throws when GLPI cannot be read.</summary>
-    internal Func<LibraryQuestion, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
+    /// <summary>Goes and reads in GLPI the articles on this subject: for a requester, those that the helpdesk published; for a technician, the
+    /// whole knowledge base. A reader that only gets extracts asks which ones to open. It throws when GLPI cannot be read.</summary>
+    internal Func<LibraryQuestion, GuideChoice, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
+    /// <summary>How long a technician waits for them once the solved tickets are ready.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(6);
     /// <summary>What the operator wrote about the service, for the instructions.</summary>
     internal string Service { get; init; } = "";
     /// <summary>What happened, for the private journal of this computer.</summary>

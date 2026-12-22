@@ -18,6 +18,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Index : pages réelles de GLPI 9.5, Tous sur trois pages et dates jour/mois/année", Glpi95Index),
     ("Index : recherche affichée et focus conservés, page dédiée refermée", SearchUnchanged),
     ("Index : filtre de session restauré par le GET natif observé", RestoreSearch),
+    ("Index : GLPI 11 et 12, recherche en cours écrite dans l’adresse du formulaire", SearchInAction),
     ("Index : absence de Tous refuse une fausse collecte complète", MissingAll),
     ("Index : date_mod native préservée avec précision et sans fuseau inventé", NativeModification),
     ("Index : date absente ou colonne ambiguë ne produit aucun token fiable", MissingModification),
@@ -129,7 +130,7 @@ string ListHtml(Uri uri, FixtureOptions options)
     return $$"""
         <!doctype html><html lang="fr"><meta charset="utf-8"><title>GLPI bibliothèque synthétique</title>{{(needsStatus && options.DeferredStatusHandler ? "<script defer src='/glpi/js/library-search-fixture.js'></script>" : "")}}<body><div class="page"><header class="navbar">Entité {{(options.ChangeScope && start > 0 ? "B" : options.CurrentEntity)}}</header></div>
         <a href="/glpi/front/logout.php">Déconnexion</a>
-        <form name="searchformticket" class="search-form-container" method="get" action="/glpi/front/ticket.php">
+        <form name="searchformticket" class="search-form-container" method="get" action="/glpi/front/ticket.php{{(options.SearchInAction ? Escape("?sort[0]=19&order[0]=DESC&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=" + value) : "")}}">
           <select id="criterion-field" name="criteria[0][field]" {{(options.NativeIdSelect2 ? "class='select2-hidden-accessible' style='display:none'" : "")}}><option value="12" {{(needsStatus ? "" : "selected")}}>Statut</option><option value="19" {{(needsStatus ? "selected" : "")}}>Dernière modification</option>{{(options.NativeIdField.Length > 0 ? "<option value='" + Escape(options.NativeIdField) + "'>ID</option>" : "")}}</select>{{(options.NativeIdSelect2 ? "<span class='select2-container'>Critère natif</span>" : "")}}
           <span id="native-status-fields">{{statusControls}}</span>
           <input type="hidden" name="is_deleted" value="0"><input type="hidden" name="as_map" value="0"><input type="hidden" name="browse" value="0">
@@ -592,6 +593,13 @@ async Task RestoreSearch()
     Require(result.SearchRestored && Query(new Uri(s.Requests.Last()), "criteria[0][value]") == "notold", "Le filtre natif précédent n’a pas été restauré après Tous.");
     Require(Query(new Uri(s.Requests.Last()), "reset") == "reset" && s.Context.Pages.Count == 1, "Restauration non native ou page temporaire encore ouverte.");
 }
+async Task SearchInAction()
+{
+    await using var s = await Setup(new() { SearchInAction = true }); var result = await Index(s);
+    var restored = TicketReferenceResolver.ParseQuery(new Uri(s.Requests.Last())).ToList();
+    Require(result.Complete && result.AllStatuses && result.Tickets.Count == 3, "La recherche en cours, écrite dans l’adresse du formulaire, empêche la collecte : " + string.Join(" | ", result.Limitations));
+    Require(result.SearchRestored && restored.Count(pair => pair.Key == "criteria[0][value]") == 1 && restored.Single(pair => pair.Key == "criteria[0][value]").Value == "notold", "La recherche remise n’est pas celle d’avant : " + s.Requests.Last());
+}
 async Task MissingAll()
 {
     await using var s = await Setup(new() { MissingAll = true });
@@ -921,6 +929,7 @@ async Task PrivateLogs()
 sealed class FixtureOptions
 {
     public string NativeIdField { get; init; } = "";
+    public bool SearchInAction { get; init; }
     public string NativeIdOperator { get; init; } = "equals";
     public string NativeIdOperatorLabel { get; init; } = "est";
     public bool NativeIdSelect2 { get; init; }

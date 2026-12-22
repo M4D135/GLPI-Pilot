@@ -20,7 +20,18 @@ internal static class AssistantDoorChecks
                 "Liste les tickets ouverts", "Combien de tickets en attente ?", "Mes tickets", "Mes tickets en cours", "Où en est ma demande ?", "Tickets résolus hier", "Que dit le ticket 4512 ?", "#4512", "Ferme ce ticket",
                 "Commente le ticket 42 : pièce commandée", "Résous ce ticket", "Crée un ticket pour une panne d'imprimante", "Montre-moi les ordinateurs du siège", "Donne la liste des imprimantes", "Quels sont les derniers tickets ?",
                 "Cherche seulement dans les documents", "Continuer", "Suite", "Mets la priorité du ticket 42 à haute"
-            }) Require(!PilotApplication.AssistantAnswers(question), "À laisser au chemin de GLPI : " + question);
+            }) Require(!PilotApplication.AssistantAnswers(question) && !PilotApplication.AssistantHelpsWith(question), "À laisser au chemin de GLPI : " + question);
+            foreach (var question in new[]
+            {
+                "Comment résoudre le ticket 4512 ?", "Que faire pour le ticket #4512 ?", "Aide-moi sur le ticket 4512", "Une piste pour l'incident 4512 ?", "Propose-moi une solution pour le ticket 4512",
+                "A-t-on déjà vu un cas comme le ticket 4512 ?", "Des tickets semblables au ticket 4512 ?", "Le câble a été changé, que faire du ticket 4512 ?",
+                "Ticket 4512 : l'imprimante du quai n'imprime plus", "L'imprimante du quai n'imprime plus (ticket 4512)", "[GLPI #0004512] Nouveau ticket Imprimante du quai muette"
+            }) Require(PilotApplication.AssistantHelpsWith(question), "À traiter à partir du ticket : " + question);
+            foreach (var question in new[]
+            {
+                "Résume le ticket 4512", "Où en est le ticket 4512 ?", "Quelle est la solution du ticket 4512 ?", "Ouvre le ticket 4512", "Résous le ticket 4512", "Ajoute une solution au ticket 4512", "Ferme le ticket 4512",
+                "Ajoute un suivi au ticket 4512 : comment faire pour la suite ?", "Ticket 4512 : ajoute un suivi, câble du quai remplacé", "Ticket 4512 : passe la priorité à haute", "Quel matériel est associé au ticket 4512 ?", "Crée un ticket pour savoir comment réparer l'imprimante"
+            }) Require(!PilotApplication.AssistantHelpsWith(question), "À laisser au chemin de GLPI : " + question);
             return Task.CompletedTask;
         }),
         ("Assistant: the door answers from the solved tickets, shows its steps, and leaves out what was already tried", async () =>
@@ -52,6 +63,58 @@ internal static class AssistantDoorChecks
             Require(last.GetProperty("message").GetString()! is var end && end.Contains("vous l’avez déjà essayé", StringComparison.Ordinal) && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal) && last.GetProperty("view").GetProperty("state").GetString() == "tried"
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
+        ("Assistant: an open ticket named by its number is read, then its problem is searched among the solved ones", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            await f.App.SeedRelaisComposedFixtureAsync("102", "Badge du gardien refusé au portillon nord", "Remplacement du lecteur de badge du portillon par le fournisseur Orion.");
+            browser.Tickets.Add("4512", ("Portillon : badge du gardien refusé", ""));
+            browser.Pending.Add("4512",
+            [
+                ["Description initiale", "2026-03-04 08:00", "Demandeur", "Le badge du gardien est refusé au portillon depuis lundi.", "", ""],
+                ["Solution", "2026-03-04 09:00", "Technicien", "Réencodage du badge du gardien depuis le poste d’accueil.", "Solution refusée", ""],
+                ["Suivi", "2026-03-04 10:00", "Demandeur", "Le voyant du lecteur reste rouge.", "", ""],
+                ["Suivi", "2026-03-04 11:00", "Technicien", "Le code du coffre est ZX-81.", "Privé", "Privée"]
+            ]);
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : A, B\nRéencodez le badge depuis le poste d’accueil. [A]\nFaites remplacer le lecteur de badge par le fournisseur Orion. [B]"; });
+            var answer = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 4512 ?", requestId = "essai-12", memory = false, history = false });
+            var everything = answer.GetRawText() + string.Join(' ', asked) + string.Join(' ', f.Events.Select(item => Seen(item).GetRawText()));
+            Require(answer.GetProperty("message").GetString()! is var message && message.Contains("Orion", StringComparison.Ordinal) && !message.Contains("Réencodez", StringComparison.Ordinal), "Le geste refusé dans ce ticket ne revient pas : " + answer.GetRawText());
+            Require(asked is [var read] && read.Contains("depuis lundi", StringComparison.Ordinal) && read.Contains("reste rouge", StringComparison.Ordinal) && !everything.Contains("ZX-81", StringComparison.Ordinal), "Le ticket est lu, sans ce qu'il garde privé : " + string.Join(" ‖ ", asked));
+            Require(answer.GetProperty("view").GetProperty("about") is var about && about.GetProperty("ticket").GetString() == "4512" && about.GetProperty("url").GetString() == RelaisResponseBrowser.TicketUrl("4512")
+                && answer.GetProperty("sources").EnumerateArray().All(source => source.GetProperty("ticket").GetProperty("id").GetString() != "4512") && Labels(f, "essai-12").FirstOrDefault() == "Je lis le ticket 4512", answer.GetRawText());
+            // What follows speaks of the same ticket: it is not read again, and its refused solution stays away.
+            browser.Events.Clear();
+            var next = await f.Call("assistant.ask", new { question = "Ça ne marche toujours pas", ticket = "4512", requestId = "essai-13", memory = false, history = false, thread = answer.GetProperty("thread") });
+            Require(!browser.Events.Contains("read:4512", StringComparer.Ordinal) && next.GetProperty("message").GetString()! is var end && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal)
+                && next.GetProperty("thread").GetProperty("problem").GetProperty("ticket").GetString() == "4512", next.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+        }),
+        ("Assistant: GLPI is asked for two words of the problem together, then for one alone", () =>
+        {
+            Require(PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"]).SequenceEqual(["imprimante", "bloqu", "0x80070005"]), string.Join(" ", PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"])));
+            Require(PilotApplication.LiveSearches(["quai", "imprimante", "bloqu"]).SequenceEqual([("quai", "imprimante"), ("quai", "bloqu"), ("imprimante", "bloqu"), ("quai", "")])
+                && PilotApplication.LiveSearches(["VPN"]).SequenceEqual([("VPN", "")]) && PilotApplication.LiveSearches([]).Count == 0, "Ordre des recherches");
+            return Task.CompletedTask;
+        }),
+        ("Assistant: a ticket that cannot be read says so, and the person's own words still count", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+            var unread = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 999 ?", requestId = "essai-14", memory = false, history = false });
+            Require(unread.GetProperty("mode").GetString() == "describe" && unread.GetProperty("message").GetString()!.Contains("ticket 999", StringComparison.Ordinal) && unread.GetProperty("sources").GetArrayLength() == 0, unread.GetRawText());
+            var described = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", ticket = "999", requestId = "essai-15", memory = false, history = false, thread = unread.GetProperty("thread") });
+            Require(described.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && described.GetProperty("notice").GetString()!.Contains("ticket 999", StringComparison.Ordinal), described.GetRawText());
+            // A requester, or a technician who asks as one, never has a ticket read for them.
+            browser.Events.Clear();
+            var told = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (told) told.Add(input); return "CONSEIL : Notez le message affiché."; });
+            var requester = await f.Call("assistant.ask", new { question = "Comment résoudre le ticket 101 ?", mode = "requester", requestId = "essai-16", history = false });
+            Require(!browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)) && !(requester.GetRawText() + string.Join(' ', told)).Contains("encodage", StringComparison.Ordinal), requester.GetRawText() + " ‖ " + string.Join(" ‖ ", told));
+        }),
         ("Assistant: a technician who asks as a requester gets nothing of the tickets", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -60,7 +123,7 @@ internal static class AssistantDoorChecks
             var asked = new List<string>();
             f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : aucun\nCONSEIL : Présentez le badge à plat devant le lecteur.\nQUESTION : Le voyant s’allume-t-il ?"; });
             var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", mode = "requester", requestId = "essai-6", history = false });
-            Require(answer.GetProperty("sources").GetArrayLength() == 0 && !(answer.GetRawText() + string.Join(' ', asked)).Contains("Réencodage", StringComparison.Ordinal) && browser.Events.Count == 0
+            Require(answer.GetProperty("sources").GetArrayLength() == 0 && !(answer.GetRawText() + string.Join(' ', asked)).Contains("Réencodage", StringComparison.Ordinal) && browser.Events.SequenceEqual(["articles"])
                 && answer.GetProperty("message").GetString()!.Contains("à plat", StringComparison.Ordinal) && answer.GetProperty("notice").GetString()!.Contains("comme un demandeur", StringComparison.Ordinal), answer.GetRawText());
         }),
         ("Assistant: what this computer does not know is read in GLPI, and a ticket read is kept for the next question", async () =>
@@ -75,6 +138,36 @@ internal static class AssistantDoorChecks
             Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && browser.Events.Contains("read:303", StringComparer.Ordinal) && !browser.Events.Contains("read:404", StringComparer.Ordinal),
                 answer.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
             Require(Labels(f, "essai-3").Any(label => label.Contains("GLPI", StringComparison.Ordinal)), string.Join(" ‖ ", Labels(f, "essai-3")));
+        }),
+        ("Assistant: a technician is answered from the knowledge base too, and a requester only from what is published", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            static string Url(int id) => ObjectIdentity.Installation(SessionFixture.SourceA) + "/front/knowbaseitem.form.php?id=" + id;
+            browser.Articles.Add(new("7", "Remplacer la pile d’un badge", "Le badge du gardien porte une pile CR2032. Ouvrez le badge avec le tournevis T5, puis remplacez la pile.", Url(7), false));
+            browser.Articles.Add(new("8", "Badge oublié : entrer au portillon", "Sonnez au portillon et présentez le badge visiteur du gardien.", Url(8), true));
+            browser.Articles.Add(new("9", "Réserver une salle", "La réservation se fait dans le calendrier.", Url(9), false));
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : A\nOuvrez le badge avec le tournevis T5, puis remplacez la pile. [A]"; });
+            var answer = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", requestId = "essai-8", memory = false, history = false });
+            var source = answer.GetProperty("view").GetProperty("gestures")[0].GetProperty("sources")[0];
+            Require(answer.GetProperty("message").GetString()! is var message && message.Contains("tournevis T5", StringComparison.Ordinal) && message.Contains("base de connaissances", StringComparison.Ordinal)
+                && source.GetProperty("kind").GetString() == "article" && source.GetProperty("url").GetString() == Url(7), answer.GetRawText());
+            Require(browser.Events.Contains("article:7", StringComparer.Ordinal) && !browser.Events.Contains("article:9", StringComparer.Ordinal), "Seuls les articles proches sont ouverts : " + string.Join(" ", browser.Events));
+
+            browser.Events.Clear(); asked.Clear();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : A\nSonnez au portillon et présentez le badge visiteur du gardien. [A]\nQUESTION : Le portillon s’est-il ouvert ?"; });
+            var hidden = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", mode = "requester", requestId = "essai-9", history = false });
+            Require(!(hidden.GetRawText() + string.Join(' ', asked)).Contains("CR2032", StringComparison.Ordinal) && !(hidden.GetRawText() + string.Join(' ', asked)).Contains("tournevis", StringComparison.Ordinal)
+                && browser.Events.SequenceEqual(["articles"]), hidden.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+            var shown = await f.Call("assistant.ask", new { question = "Badge oublié, comment entrer au portillon ?", mode = "requester", requestId = "essai-11", history = false });
+            Require(shown.GetProperty("message").GetString()!.Contains("badge visiteur", StringComparison.Ordinal) && browser.Events.Contains("article:8", StringComparer.Ordinal), shown.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+
+            browser.ArticleFailure = new TimeoutException("GLPI ne répond pas.");
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Pile du badge du gardien vide", "Remplacement de la pile du badge.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRemplacez la pile du badge. [A]");
+            var without = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", requestId = "essai-10", memory = false, history = false });
+            Require(without.GetProperty("message").GetString()!.Contains("Remplacez la pile", StringComparison.Ordinal) && without.GetProperty("notice").GetString()!.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal), without.GetRawText());
         }),
         ("Assistant: an unreachable GLPI takes nothing from what this computer knows", async () =>
         {

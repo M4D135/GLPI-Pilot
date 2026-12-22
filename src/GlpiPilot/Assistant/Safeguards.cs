@@ -21,15 +21,26 @@ internal static class Safeguards
         @"\b(?:perdu|vole|derobe|oublie dans (?:le|un)|egare)\w*\b.{0,14}\b(?:mon|ma|mes|son|sa|ses|notre|l'|un|une|le|la) ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b"
         + @"|\b(?:mon|ma|son|sa|notre|un|une|le|la|l') ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b.{0,25}\b(?:(?:a ete|est|etait|s'est fait) (?:perdue?|volee?|derobee?|egaree?)|vol(?:e|ee)\b)|\b(?:vol|perte) (?:de |d'|du )(?:mon |ma |son |sa |l'|un |une |la )?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur)\b", Options);
 
+    // A thing that burns, swells or gives a shock comes before the breakdown. « La batterie n'est pas gonflée » says the contrary.
+    private static readonly Regex Dangerous = new(
+        @"\bbatteries?\b(?:(?!\bpas\b|\bni\b|\bsans\b).){0,40}\b(?:gonfl|bombee|deform|perce|explos)\w*|\bgonfl(?:e|ee|ement)\b.{0,20}\bbatteries?\b"
+        + @"|\b(?:odeur|sent|sentait|senti) (?:\w+ ){0,2}?(?:brule|cram|roussi)\w*|(?<!\b(?:detecteurs?|alarmes?|capteurs?) (?:de |a )?)\bfumees?\b|\b(?:il|elle|qui|prise|ecran|pc|ordinateur|portable|chargeur|imprimante|onduleur|serveur|multiprise) (?:fume|fumait)\b"
+        + @"|\betincelles?\b|\b(?:a pris|prend|prenait) feu\b|\ben feu\b|\bflammes?\b|\b(?:decharge|choc) electrique\b|\belectrocut\w*|\b(?:coup|prend|pris|prends) (?:de |le |un coup de )jus\b"
+        + @"|\b(?:renvers|fait tomber)\w*\b.{0,30}\b(?:cafe|the|eau|verre|boisson|soda|liquide|tasse|bouteille|jus|vin|soupe)\b", Options);
+
     private const string IsolateAlone = "N’utilisez plus ce poste. Débranchez le câble réseau et coupez le Wi-Fi, sans éteindre l’ordinateur. Prévenez tout de suite le service informatique, par téléphone, et dites ce qui s’est passé.",
         LostAlone = "Prévenez tout de suite le service informatique, par téléphone. Il peut bloquer l’appareil et votre compte. Dites quand et où vous l’avez eu en main pour la dernière fois.",
         IsolateTechnician = "Alerte de sécurité. Isolez le poste du réseau sans l’éteindre. Depuis un autre poste, changez le mot de passe du compte et fermez ses sessions ouvertes. Gardez le message d’origine et prévenez la personne chargée de la sécurité.",
         LostTechnician = "Alerte de sécurité. Bloquez l’appareil et ses accès, fermez les sessions du compte et changez son mot de passe. Prévenez la personne chargée de la sécurité, et notez quand et où l’appareil a été vu pour la dernière fois.";
 
+    private const string DangerAlone = "N’utilisez plus cet appareil. Éteignez-le et débranchez-le si vous pouvez le faire sans risque, et ne le rechargez pas. S’il fume, sent le brûlé ou gonfle, éloignez-vous ; en cas de feu, appelez le 18 ou le 112. Prévenez tout de suite le service informatique, par téléphone.",
+        DangerTechnician = "Danger possible. Faites éteindre et débrancher l’appareil, sans le remettre en charge. Ne percez pas et ne pliez pas une batterie gonflée : mettez-la à l’écart de ce qui brûle et confiez-la à la filière de recyclage prévue. En cas de fumée ou de feu, éloignez les personnes et appelez le 18 ou le 112.";
+
     /// <summary>What to do at once, in fixed words. Empty when the message raises no alert.</summary>
     internal static string Alert(string message, Access access)
     {
         var plain = WordRoots.Plain(message);
+        if (Dangerous.IsMatch(plain)) return access.PublishedOnly ? DangerAlone : DangerTechnician;
         if (Deceived.IsMatch(plain) || Infected.IsMatch(plain)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
         return Missing.IsMatch(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }
