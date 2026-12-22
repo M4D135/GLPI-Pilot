@@ -19,6 +19,7 @@ public sealed partial class PilotApplication
     private string? _terrainTourBaseline;
     private readonly HashSet<int> _terrainBasket = new();
     private long _terrainBasketRevision = -1;
+    private ExtractionResult? _terrainBasketSource;
 
     private void RegisterTerrainTourOperations()
     {
@@ -69,7 +70,9 @@ public sealed partial class PilotApplication
     private void TerrainRefreshBasket()
     {
         if (_terrainBasketRevision == Revision) return;
-        _terrainBasket.Clear(); _terrainBasketRevision = Revision;
+        // A colleague’s publication or a saved setting also moves the revision. The chosen lines only change with the record itself.
+        if (!ReferenceEquals(_terrainBasketSource, Result)) _terrainBasket.Clear();
+        _terrainBasketRevision = Revision; _terrainBasketSource = Result;
     }
     private object TerrainTourState()
     {

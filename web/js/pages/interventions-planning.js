@@ -233,7 +233,10 @@ export async function renderInterventionsWorkspace(ctx){
   const args={intervention:next,expectedRevision:original.revision,scope:original.recurrence?'occurrence':'series',occurrenceKey:item.key,originalStartLocal:item.originalStartLocal};
   const result=await call('calendar.save',args);
   if(!result.saved){await showEditor(next,{original,occurrence:item,scope:args.scope,issues:result.issues||[],conflictFingerprint:result.conflictFingerprint});return;}
-  rememberUndo(original,result);await closePanel(true);await load();notify(message);
+  rememberUndo(original,result);await closePanel(true);
+  // The visit is saved. A display that cannot refresh, because the record changed meanwhile, must not read as a failure to redo.
+  let refreshed=true;try{await load();}catch(error){if(error?.name==='AbortError')throw error;refreshed=false;}
+  notify(refreshed?message:`${message}. C’est enregistré ; l’affichage n’a pas pu suivre, rouvrez le planning.`);
  }
  function defaultIntervention({day=date,minute=540,participant='',tickets=[]}={}){
   const keys=participant?[participant]:filters.mine&&model?.personalTechnician?[model.personalTechnician]:selectedResourceKeys().length===1?selectedResourceKeys():[];

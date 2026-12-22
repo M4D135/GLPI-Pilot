@@ -245,7 +245,7 @@ public static partial class ScheduledTourService
         if (visits.Any(visit => visit.DueExceeded)) warnings.Add("Des interventions finissent après une échéance de ticket connue ; arbitrez le scénario avant de le valider.");
         if (technicians.Any(technician => technician.OutsideDay)) warnings.Add("Une ou plusieurs tournées dépassent la fin de journée configurée.");
         if (staleRoads) warnings.Add("Des trajets routiers ne correspondent plus au parcours courant : durées saisies utilisées, recalcul routier nécessaire.");
-        warnings.Add(usedRoads == 0 ? "Trajets : durées saisies par l’utilisateur ; kilomètres indicatifs à vol d’oiseau. Aucun trafic temps réel." : $"{usedRoads} trajet(s) routiers issus du fournisseur choisi ; les autres durées restent saisies. Aucun trafic temps réel garanti.");
+        warnings.Add(usedRoads == 0 ? "Trajets : durées de la tournée, 15 min par étape quand rien n’a été saisi ; kilomètres indicatifs à vol d’oiseau. Aucun trafic temps réel." : $"{usedRoads} trajet(s) routiers issus du fournisseur choisi ; les autres durées restent saisies. Aucun trafic temps réel garanti.");
         return new() { Tour = copy, Visits = visits.OrderBy(visit => visit.Start).ThenBy(visit => visit.Number).ToArray(), Technicians = technicians, Reconciliation = changes, Warnings = warnings };
     }
     public static ScheduledTour Duplicate(ScheduledTour source, string name)

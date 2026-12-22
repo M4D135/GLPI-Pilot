@@ -107,6 +107,8 @@ internal static class TerrainTourSearchChecks
         check((await Call("records.basket")).GetProperty("rows").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(new[] { 110, 111, 112, 119, 139, 149 })
             && (await BasketRows(app)).SequenceEqual(new[] { 149, 151 }),
             "both independent baskets retain their exact rows after confirmed search-tour replacement");
+        var settings = app.Settings.Copy(); settings.Automation.IntervalMinutes = 45; await Call("settings.save", new { settings, revision });
+        check(app.Revision != revision && (await BasketRows(app)).SequenceEqual(new[] { 149, 151 }), "saving a collection schedule moves the revision and leaves the chosen tickets in the basket");
         check(host.ExternalUrls.Count == 0 && host.Closures == 0, "direct search-tour creation opens no external page or application");
     }
 
@@ -121,6 +123,7 @@ internal static class TerrainTourSearchChecks
     private static async Task CheckLimit(Action<bool, string> check, Func<Func<Task>, string, Task> reject)
     {
         await using var app = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings());
+        File.Delete(Path.Combine(AppPaths.DataRoot, "tour-drafts.json"));
         app.LoadFixture(Source(ScheduledTour.MaximumTickets + 1));
         var revision = app.Revision;
         await Execute(app, "terrain.tours.select", new { revision, rows = new[] { ScheduledTour.MaximumTickets }, selected = true });

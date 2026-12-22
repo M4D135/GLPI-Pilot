@@ -185,7 +185,7 @@ try
     var persisted = ScheduledTourStore.Load(Path.Combine(root, "scheduled-tours.json")); var changedTour = persisted.Tours[0].Copy(); changedTour.Name = "Modification concurrente"; persisted.With(changedTour).Save(Path.Combine(root, "scheduled-tours.json"));
     await Reject(() => Call("terrain.tours.save", new { revision = Rev(), draftVersion = Draft(tour) }), "concurrent tour changes cannot be overwritten silently");
     await Call("terrain.tours.select", new { revision = Rev(), rows = new[] { 0 }, selected = true });
-    app.LoadFixture(source);
+    app.LoadFixture(JsonSerializer.Deserialize<ExtractionResult>(JsonSerializer.Serialize(source))!);
     var refreshed = await Call("terrain.tours.state"); Check(refreshed.GetProperty("selected").GetInt32() == 0, "new extraction clears stale basket row indices");
 
     var update = await Call("update.state");

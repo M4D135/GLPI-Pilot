@@ -17,6 +17,7 @@ module.exports=async({page,reset,ok,capture})=>{
   const api={on:()=>()=>{},call:async(op,args={})=>{
    planning.calls.push({op,args:structuredClone(args)});
    if(op==='records.list')return{revision:3,total:12,rows:[]};
+   if(op==='calendar.get'&&planning.stale)throw Error('Les données ont changé.');
    if(op==='calendar.get')return{occurrences:items,outsideSearch:args.ticketSearch?2:0,resources:[{key:'alex',label:'Alex',active:true},{key:'sam',label:'Sam',active:true},{key:'lou',label:'Lou',active:true}],teams:[],sites:[],cities:[],issues:[],sync:{},sourceRevision:3,timeZoneId:'Europe/Paris',personalTechnician:'alex'};
    if(op==='calendar.item')return{intervention:args.id===series.id?series:meeting};
    if(op==='calendar.save')return{saved:true,undoToken:'t'.repeat(32),item:{intervention:args.intervention}};
@@ -60,5 +61,7 @@ module.exports=async({page,reset,ok,capture})=>{
  ok(await page.getByText('2 interventions hors de la recherche',{exact:true}).count()===0,'One gesture shows the visits the search left out');
  saved=await move(meeting,'[data-slot="2026-11-12T16:00"]');
  ok(saved.intervention.startLocal==='2026-11-12T16:00','On the hour grid the slot still decides the hour');
+ await page.evaluate(()=>{planning.stale=true;});await move(meeting,'[data-slot="2026-11-12T16:00"]');
+ await page.waitForFunction(()=>/C’est enregistré/.test(planning.messages.at(-1)));ok(!(await page.locator('#root').innerText()).includes('Les données ont changé'),'A saved move is never announced as a failure');
  await page.evaluate(()=>planning.cleanup());
 };
