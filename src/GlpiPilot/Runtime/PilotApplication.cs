@@ -215,8 +215,9 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // The page says why nothing happens yet: this operation starts after the answer.
             if (lane == OperationLane.Exclusive && _currentQuestion.Length > 0) Publish("operation.waiting", new { operation });
             await _lanes.EnterAsync(lane, stops, cancellation.Token).ConfigureAwait(false); entered = true;
-            // Two operations now run at once. Neither may hold the admission lock while its first synchronous part runs.
-            if (lane != OperationLane.Exclusive) await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            // Two operations at once: neither may hold the admission lock during its first synchronous part, which the other or « Annuler »
+            // may need. Without a question a short read still ends inside that lock, so that the collection at startup never finds it pending.
+            if (lane == OperationLane.Question || lane == OperationLane.Beside && _currentQuestion.Length > 0) await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             // Cancellation may release the preceding operation's lane while it
             // is still cancelling the rest of the queue. Do not start a queued
             // handler until that admission/cancellation pass has finished.

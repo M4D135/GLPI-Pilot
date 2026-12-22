@@ -135,6 +135,11 @@ internal static class QuestionLaneChecks
             Require(stopped.GetProperty("count").GetInt32() == 2, stopped.GetRawText());
             await StoppedAsync(question); await CancelledAsync(waiting); Require(!f.App.IsBusy, "Plus rien ne court.");
         }),
+        ("Lanes: without a question a short read ends before anything else is admitted, so the collection at startup never finds it pending", async () =>
+        {
+            await using var f = await FixtureAsync();
+            Require(f.Call("session.get").IsCompletedSuccessfully && f.Call("workplace.get").IsCompletedSuccessfully && !f.App.IsBusy, "Une lecture de la mémoire est restée en attente.");
+        }),
         ("Lanes: an operation is exclusive unless it is named", async () =>
         {
             await using var f = await FixtureAsync(); var lanes = f.App.LanesFixture();
