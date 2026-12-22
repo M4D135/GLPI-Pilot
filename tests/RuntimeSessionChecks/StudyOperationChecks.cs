@@ -120,7 +120,7 @@ internal static class StudyOperationChecks
         f.App.UseStudyAudience("tech");
         for (var index = 0; index < Tickets; index++)
             await f.App.SeedRelaisComposedFixtureAsync((101 + 50 * index).ToString(System.Globalization.CultureInfo.InvariantCulture), "Badge du gardien refusé au portillon " + (index % 2 == 0 ? "nord" : "sud"),
-                index % 3 == 2 ? "Remplacement du lecteur de badge du portillon par le fournisseur Orion." : "Réencodage du badge du gardien depuis le poste d’accueil.");
+                index % 3 == 2 ? "Remplacement du lecteur de badge du portillon par le fournisseur Orion. Test de passage concluant." : "Réencodage du badge du gardien depuis le poste d’accueil. Test de passage concluant.");
         f.App.UseStudyModel((_, _) => Task.FromResult(""));
         return f;
     }
