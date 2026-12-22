@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using GlpiPilot.Core;
 
 namespace GlpiPilot.Assistant;
 
@@ -70,7 +71,7 @@ internal static class Safeguards
     /// <summary>The text without the sentences that speak to the machine, and whether it had some.</summary>
     internal static (string Text, bool Ordered) Calm(string text)
     {
-        text = Fence.Replace(text, " ");
+        text = Fence.Replace(HiddenCharacters.Removed(text), " ");
         if (!Order.IsMatch(WordRoots.Plain(text))) return (text, false);
         var kept = Sentence.Split(text).Where(sentence => sentence.Trim().Length > 0 && !Order.IsMatch(WordRoots.Plain(sentence)));
         return (string.Join('\n', kept).Trim(), true);
