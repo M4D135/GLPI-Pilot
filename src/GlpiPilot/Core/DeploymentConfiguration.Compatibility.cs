@@ -12,10 +12,11 @@ public static partial class DeploymentConfigurationService
     /// <summary>Drops what this version does not know, so the strict reading that follows never applies it, and says it.</summary>
     private static JsonElement KeepKnown<T>(JsonElement raw, string path, List<string> notes)
     {
-        var node = JsonObject.Create(raw) ?? throw new InvalidDataException("Une section du fichier complet est absente.");
+        RequireObject(raw); var node = JsonObject.Create(raw)!;
         Trim(node, Shapes.GetTypeInfo(typeof(T)), path, notes);
         return JsonSerializer.SerializeToElement(node, Json);
     }
+    private static void RequireObject(JsonElement raw) { if (raw.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Une section du fichier complet est absente."); }
     private static void Trim(JsonNode? value, JsonTypeInfo shape, string path, List<string> notes)
     {
         if (value is JsonObject unit && shape.Kind == JsonTypeInfoKind.Object)
@@ -34,7 +35,7 @@ public static partial class DeploymentConfigurationService
     }
     private static void NoteMissing<T>(JsonElement raw, string path, List<string> notes, params string[] excluded)
     {
-        var present = raw.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        RequireObject(raw); var present = raw.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var property in typeof(T).GetProperties().Where(property => property.CanWrite && !present.Contains(property.Name) && !excluded.Contains(property.Name, StringComparer.OrdinalIgnoreCase)))
             notes.Add(Named(path, property.Name) + " : option absente, valeur habituelle");
     }

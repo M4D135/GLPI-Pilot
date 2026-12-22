@@ -39,7 +39,7 @@ public sealed partial class PilotApplication
         TerrainRegister("terrain.tours.stopEdit", TerrainEditStop);
         TerrainRegister("terrain.tours.move", (a, ct) => { var draft = TerrainCheckedTour(a); return TerrainSetTour(ScheduledTourService.Move(draft, Text(a, "stopId", 40), Number(a, "delta", 0, -1, 1))); });
         TerrainRegister("terrain.tours.proximity", (a, ct) => TerrainSetTour(ScheduledTourService.OrderByProximity(TerrainCheckedTour(a), TerrainContext(ct), ct)));
-        TerrainRegister("terrain.tours.rebuild", (a, ct) => TerrainSetTour(ScheduledTourService.RebuildUnlocked(TerrainCheckedTour(a), TerrainContext(ct), Flag(a, "removeCompleted"), ct)));
+        TerrainRegister("terrain.tours.rebuild", (a, ct) => TerrainSetTour(ScheduledTourService.RebuildUnlocked(TerrainCheckedTour(a), TerrainContext(ct), Flag(a, "removeCompleted"), ct, Flag(a, "removeAbsent"))));
         Register("terrain.tours.calculate", TerrainCalculateTourAsync);
         TerrainRegister("terrain.tours.reconciliation", TerrainTourReconciliation);
         TerrainRegister("terrain.tours.capacity", TerrainTourCapacity);

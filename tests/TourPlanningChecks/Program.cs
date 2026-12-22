@@ -433,6 +433,13 @@ Test("Absent partial tickets and duplicate IDs cannot masquerade as completed or
     var missing = ScheduledTourService.Reconcile(tour, Context(source))[0]; Check(missing.SourceIndex == null && !missing.Completed && missing.Detail.Contains("partielle"));
     source.Rows.Add(source.Rows[0].ToArray()); Check(ScheduledTourService.Reconcile(tour, Context(source))[1].State == "ID ambigu");
 });
+Test("A ticket that left the record warns without freezing the tour, and leaves it in one gesture", () =>
+{
+    var tour = ScheduledTourService.Create(Context(), new[] { 0, 1, 2 }, "Terrain", new(2026, 10, 22)); var source = Sample(); var gone = source.Rows[0][0]; source.Rows.RemoveAt(0); var context = Context(source);
+    var schedule = ScheduledTourService.Calculate(tour, context); Check(schedule.CanExportCalendar && schedule.Warnings.Any(warning => warning.Contains("n’est plus dans le relevé") && warning.Contains(gone)));
+    Check(ScheduledTourService.ToCalendar(schedule).Contains("BEGIN:VEVENT")); Throws<InvalidDataException>(() => ScheduledTourService.RebuildUnlocked(tour, context, false));
+    var rebuilt = ScheduledTourService.RebuildUnlocked(tour, context, false, removeAbsent: true); Check(rebuilt.Tickets.Count == 2 && rebuilt.Tickets.All(ticket => ticket.TicketId != gone) && tour.Tickets.Count == 3);
+});
 Test("Another installation with the same IDs never supplies titles or calendar entries", () =>
 {
     var tour = ScheduledTourService.Create(Context(), new[] { 0 }, "Terrain", new(2026, 10, 22)); var source = Sample(); source.SourceUrl = "https://other.invalid/front/ticket.php"; source.Rows[0][1] = "SECRET OTHER";

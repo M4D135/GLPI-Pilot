@@ -99,7 +99,7 @@ public sealed partial class PilotApplication
             "TerrainServices" => "Météo et itinéraires", "TicketActions" => "Formulaires GLPI", "Workplace" => "Lecture et rappels",
             "AlertRules" => "Règles d’alerte", "TableViews" => "Vues des tableaux", "TableColumns" => "Colonnes des tableaux",
             "Technicians" => "Préférences des techniciens", "TourOrder" => "Ordre des tournées", DeploymentConfigurationService.ChatContexts => "Consignes des chats", _ => pair.Key
-        }, current.Options.TryGetValue(pair.Key, out var now) ? now : JsonSerializer.SerializeToElement(RelaisChatPolicy.Load(RelaisChatFile), Json), pair.Value);
+        }, current.Options.TryGetValue(pair.Key, out var now) ? now : JsonSerializer.SerializeToElement(RelaisChatPolicy.Load(RelaisChatFile), DeploymentConfigurationService.Json), pair.Value);
         var baseline = DeploymentConfigurationService.Fingerprint(Settings, AppPaths.DataRoot); ct.ThrowIfCancellationRequested();
         _deploymentDraft = new(Guid.NewGuid().ToString("N"), Path.GetFullPath(path), read.Sha256, baseline, read.Configuration, seed);
         return new

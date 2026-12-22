@@ -83,7 +83,7 @@ public static partial class DeploymentConfigurationService
             using var parsed = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 }); ValidateKeys(parsed.RootElement);
             var notes = new List<string>();
             foreach (var section in new[] { nameof(DeploymentConfiguration.Schema), nameof(DeploymentConfiguration.SchemaVersion), nameof(DeploymentConfiguration.AppVersion),
-                nameof(DeploymentConfiguration.Settings), nameof(DeploymentConfiguration.Library), nameof(DeploymentConfiguration.Assistant), nameof(DeploymentConfiguration.Options) })
+                nameof(DeploymentConfiguration.Settings), nameof(DeploymentConfiguration.UpdatePolicy), nameof(DeploymentConfiguration.Library), nameof(DeploymentConfiguration.Assistant), nameof(DeploymentConfiguration.Options) })
                 if (!parsed.RootElement.EnumerateObject().Any(p => p.Name.Equals(section, StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("Le fichier complet doit contenir chaque section. Utilisez l’export complet.");
             var known = KeepKnown<DeploymentConfiguration>(parsed.RootElement, "", notes);
             NoteMissing<DeploymentConfiguration>(known, "", notes, nameof(DeploymentConfiguration.UpdateRepository));
