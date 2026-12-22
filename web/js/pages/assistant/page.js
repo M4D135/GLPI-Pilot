@@ -1,7 +1,8 @@
 import { el, button, icon, replaceChildren, showError } from '../../ui.js';
 import { openLibraryTicket } from '../../library-ticket.js';
 import { readPreference, readGenerationPreference } from '../../assistant-preferences.js';
-import { words, spaced } from './mots.js';
+import { showActivity } from '../../assistant-activity.js';
+import { words, plain, spaced } from './mots.js';
 import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
 import { answer, answerText, notice } from './reponse.js';
@@ -39,7 +40,7 @@ export async function renderAssistant(ctx) {
 
   const self = Object.assign(Object.create(null), { env, root: page, signal, navigate: ctx.navigate, paint, focus, stop, origin: '', request: null, sending: false,
     ticket: () => talk.ticket, again: () => talk.view?.work?.unreachable && talk.state === 'answer' ? recheck() : again(env), fresh, connect,
-    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, formerPage, worked, failed, undo: undone,
+    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, formerPage, connectNotice, worked, failed, undo: undone,
     showProof(node, label) { page.querySelectorAll('.as-passage.is-shown').forEach(item => item.classList.remove('is-shown')); node.classList.add('is-shown'); node.scrollIntoView({ block: 'nearest' }); node.focus({ preventScroll: true }); announce(words.announce.shown(label)); } });
 
   // ----- Drawing -----
@@ -53,7 +54,9 @@ export async function renderAssistant(ctx) {
     if (!self.sending) replaceChildren(thread, ...(requester() ? guide(self) : inquiryOrAnswer()));
     paintTop(); paintSide(); paintDock();
     scroll.scrollTop = at;
-    if (inside && !focus(key)) focus('title');
+    // A field of a form that was put back as it was keeps the cursor.
+    if (inside && !key && active.isConnected) active.focus({ preventScroll: true });
+    else if (inside && !focus(key)) focus('title');
   }
   function focus(key) {
     const node = key ? page.querySelector(`[data-focus="${CSS.escape(key)}"]`) : null;
@@ -93,14 +96,15 @@ export async function renderAssistant(ctx) {
   function paintSide() { replaceChildren(side, !requester() && talk.notes.length ? notebook(self) : null); page.dataset.side = String(!requester() && talk.notes.length > 0); }
 
   const mode = (id, label) => el('button', { type: 'button', 'aria-pressed': String(talk.mode === id), 'data-focus': 'mode:' + id, text: label, onClick: () => { if (talk.mode !== id) { newTalk({ mode: id }); self.request = null; paint(); box.focus(); } } });
-  const menu = moreMenu(self, []);
+  const menu = moreMenu(self, [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
+    ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]], env.user ? undefined : () => modules(self));
   const modes = env.user ? null : el('div', { class: 'as-mode', role: 'group', 'aria-label': words.modes });
-  const chip = el('div', { class: 'as-chip' }), again2 = button(words.fresh, fresh, { icon: 'plus', attributes: { 'data-focus': 'fresh', 'aria-label': words.fresh } });
+  const chip = el('div', { class: 'as-chip' }), restart = button(words.fresh, fresh, { icon: 'plus', attributes: { 'data-focus': 'fresh', 'aria-label': words.fresh } });
   const banner = el('div', { class: 'as-banner' });
-  top.append(...[modes, chip, el('span', { class: 'as-gap' }), again2, menu.node, banner].filter(Boolean));
+  top.append(...[modes, chip, el('span', { class: 'as-gap' }), restart, menu, banner].filter(Boolean));
   function paintTop() {
     modes?.replaceChildren(mode('tech', words.technician), mode('user', words.requester));
-    chip.hidden = !talk.ticket || requester(); again2.hidden = talk.state === 'empty' && !talk.request;
+    chip.hidden = !talk.ticket || requester(); restart.hidden = talk.state === 'empty' && !talk.request;
     replaceChildren(chip, ...(talk.ticket ? [icon('ticket'), el('strong', { text: '#' + talk.ticket.id }), el('span', { text: talk.ticket.title }),
       el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', onClick: () => { talk.ticket = null; paint(); box.focus(); } }, icon('close'))] : []));
     banner.hidden = env.user || !requester();
@@ -141,6 +145,7 @@ export async function renderAssistant(ctx) {
   }
   async function submit(message = box.value, typed = true) {
     const text = String(message || '').trim();
+    if (self.sending) return;
     if (!text) { box.focus(); return; }
     if (text.length > LONGEST) { hint.textContent = words.tooLong; hint.hidden = false; box.focus(); return; }
     const sent = () => { if (typed) { box.value = talk.typed = ''; } };
@@ -179,7 +184,7 @@ export async function renderAssistant(ctx) {
     paint(); announce(words.announce.undone); focus('worked:' + key) || focus('title');
     await kept;
   }
-  function fresh() { newTalk(); self.request = null; paint(); box.focus(); }
+  function fresh() { if (self.sending) return; newTalk(); self.request = null; paint(); box.focus(); }
 
   /** The ticket that « ce ticket » means: the number given, else the proof of the gesture in hand, else the ticket of the page. */
   function cited(number) {
@@ -202,8 +207,11 @@ export async function renderAssistant(ctx) {
     // « Ce ticket » is the one of this page, never a ticket that an answer cites.
     ctx.navigate('relais', { question: ticket ? question.replace(/\bce ticket\b/gi, 'le ticket #' + ticket.id) : question });
   }
-  function formerPage(question = '') { ctx.navigate('relais', question ? { question } : {}); }
+  function formerPage(question = '') { if (!self.sending) ctx.navigate('relais', question ? { question } : {}); }
 
+  function connectNotice() {
+    return env.agent?.canConnect && !env.agent.available ? notice(plain.connectNote, { action: button(plain.connect, connect, { primary: true, attributes: { 'data-focus': 'connect' } }) }) : null;
+  }
   let connecting = false;
   async function connect() {
     connecting = true;
@@ -248,13 +256,9 @@ export async function renderAssistant(ctx) {
       if (list.length === 1) env.installation = list[0];
     }
   }
-  root.append(page); paint();
-  const entries = [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
-    ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]];
-  menu.fill(entries);
-  if (!env.user) void modules(self).then(found => { if (!signal.aborted && found.length) menu.fill([...found, ...entries]); });
+  root.append(page); paint(); showActivity(talk.pending ? 'working' : 'idle');
   // The host answers in turn: a status asked during a question would only wait behind it.
-  const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && talk.state === 'empty') paint(); }).catch(() => {});
+  const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {});
   if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return api.call('relais.warm', { memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); }).catch(() => {});
   focus('inquire') || box.focus({ preventScroll: true });
 }

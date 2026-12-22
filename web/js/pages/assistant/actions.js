@@ -86,11 +86,14 @@ export function previousQuestions(ctx) {
 }
 
 /** « … » : the tools that are not the question. A module of another part shows only once it is there. */
-export function moreMenu(ctx, entries) {
+export function moreMenu(ctx, entries, others = async () => []) {
+  let filled = false;
   const box = el('div', { class: 'as-menu' });
   const items = el('div', { class: 'as-menu-list', role: 'menu', hidden: true });
   const close = focus => { items.hidden = true; trigger.setAttribute('aria-expanded', 'false'); if (focus) trigger.focus(); };
-  const trigger = el('button', { type: 'button', class: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': words.more, title: words.more, 'data-focus': 'menu', onClick: () => {
+  const trigger = el('button', { type: 'button', class: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': words.more, title: words.more, 'data-focus': 'menu', onClick: async () => {
+    // The other parts are only looked for once the menu is asked for: the page opens without them.
+    if (!filled) { filled = true; fill([...await others(), ...entries]); }
     items.hidden = !items.hidden; trigger.setAttribute('aria-expanded', String(!items.hidden));
     if (!items.hidden) items.querySelector('button')?.focus();
   } }, el('span', { 'aria-hidden': 'true', text: '…' }));
@@ -104,6 +107,6 @@ export function moreMenu(ctx, entries) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); all[(at + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
   });
   box.addEventListener('focusout', event => { if (!box.contains(event.relatedTarget)) close(false); });
-  box.append(trigger, items); fill(entries);
-  return { node: box, fill };
+  box.append(trigger, items);
+  return box;
 }

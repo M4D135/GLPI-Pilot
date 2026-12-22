@@ -27,7 +27,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       const url = new URL(route.request().url());
       if (url.origin !== 'https://relais.test') return route.abort();
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="fr" data-theme="light" data-motion="reduce"><head><meta charset="utf-8">' + styles
-        + '</head><body><div id="app"><div class="shell"><aside class="sidebar"></aside><header class="topbar"></header><main class="workspace"><div class="page-heading"><div><h1>Assistant</h1></div><button class="button">Actualiser</button></div><div id="content"></div></main><footer class="statusbar"></footer></div></div></body></html>' });
+        + '</head><body><div id="app"><div class="shell"><aside class="sidebar"></aside><header class="topbar"><button class="button assistant-trigger"><span class="assistant-trigger-mark"></span><span id="assistant-activity" data-relais-activity="true"></span></button></header><main class="workspace"><div class="page-heading"><div><h1>Assistant</h1></div><button class="button">Actualiser</button></div><div id="content"></div></main><footer class="statusbar"></footer></div></div></body></html>' });
       // The two modules of other parts: absent first, then present.
       const part = /assistant\/(savoir|epreuve)\.js$/.exec(url.pathname);
       if (part) return modules ? route.fulfill({ contentType: types['.js'], body: `export function ${part[1] === 'savoir' ? 'renderSavoir' : 'renderEpreuve'}({ root }) { root.textContent = 'Écran ${part[1]}'; }` }) : route.fulfill({ status: 404, body: '' });
@@ -134,7 +134,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
 
     // The page can be left: the question goes on, and the return reads nothing from the host.
     await input.fill('un texte en cours');
-    await page.evaluate(() => { H.unmount(); H.ops.length = 0; return H.mount(); });
+    await page.evaluate(() => { H.unmount(); H.ops.length = 0; H.activity = document.querySelector('.assistant-trigger').dataset.activity; return H.mount(); });
+    assert.equal(await page.evaluate(() => H.activity), 'working', 'the top bar says that the question goes on');
     assert.equal(await input.inputValue(), 'un texte en cours');
     assert.equal(await page.locator('.as-stages').count(), 1);
     assert.deepEqual(await page.evaluate(() => H.ops), []);
@@ -373,6 +374,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
 
     // ----- « … »: the two modules of other parts only when they are there -----
     await act('Autres outils de l’assistant').click();
+    await page.getByRole('menuitem').first().waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Atelier : fichiers, web, actions', 'Réglages', 'Libérer la mémoire du poste']);
     await page.keyboard.press('Escape');
 
@@ -417,6 +419,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.equal(await page.locator('.as-mode').count(), 0);
     await act('Me connecter à GLPI').waitFor();
     await act('Autres outils de l’assistant').click();
+    await page.getByRole('menuitem').first().waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Conversation et suivi de mes demandes', 'Libérer la mémoire du poste']);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, accountScope: 'b' } }); });
@@ -429,6 +432,13 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [], work: { read: 0, model: 'absent', aside: [], removed: [] } })));
     await page.getByText('Votre demande est prête. Relisez-la.').waitFor();
     assert.match(await page.getByLabel('Description du ticket').inputValue(), /Je veux une nouvelle souris/);
+    // What is written in the request survives another message and another page.
+    await page.getByLabel('Description du ticket').fill('Je veux une souris pour gaucher');
+    await ask('C’est pour le bureau 4');
+    await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [], work: { read: 0, model: 'absent', aside: [], removed: [] } })));
+    await page.evaluate(() => H.mount());
+    await page.waitForFunction(() => H.calls('relais.agent.status').length > 2);
+    assert.equal(await page.getByLabel('Description du ticket').inputValue(), 'Je veux une souris pour gaucher\nC’est pour le bureau 4');
     await act('Préparer l’aperçu GLPI').click();
     await page.waitForFunction(() => H.calls('relais.ticket.create.prepare').length === 1);
     assert.equal((await calls('relais.ticket.create.prepare'))[0].installation, 'https://glpi.example');

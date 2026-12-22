@@ -441,7 +441,7 @@ async function start(){
  refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
  const assistantTrigger=el('button',{
    type:'button',class:'button assistant-trigger','aria-label':'Assistant','aria-describedby':'assistant-activity',
-   'data-hint':'Ouvrir l’assistant',onClick:()=>navigate('assistant')
+   'data-hint':'Ouvrir l’assistant',onClick:()=>navigate(assistantTrigger.dataset.from||'assistant')
  },el('span',{class:'assistant-trigger-mark','aria-hidden':'true'},icon('spark')),
    el('span',{class:'assistant-trigger-name',text:'Assistant'}),
    el('span',{id:'assistant-activity','data-relais-activity':'true',role:'status','aria-atomic':'true'}));

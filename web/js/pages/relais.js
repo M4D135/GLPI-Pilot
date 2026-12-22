@@ -3,6 +3,7 @@ import { el, button, confirm as confirmAction, icon, badge, formatDate, formatNu
 import { openPilot, pilotIntent } from './relais-pilot.js';
 import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
+import { showActivity } from '../assistant-activity.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
 import { watchTicketHistory, historyFigures, historyBgeFigures } from '../ticket-history.js';
@@ -101,19 +102,7 @@ function resetContext({ keepHistory = false } = {}) {
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   proofReturn = null; latestCorrection = null; chat.scope.abort(); chat.scope = new AbortController();
 }
-function activity(state = 'idle') {
-  const label = document.querySelector('[data-relais-activity]');
-  const trigger = label?.closest('.assistant-trigger');
-  if (!trigger || trigger.dataset.activity === state) return;
-  const [text, symbol] = {
-    idle: ['', 'spark'], working: ['Recherche en cours', 'clock'],
-    ready: ['Réponse prête', 'check'], review: ['À vérifier', 'bell']
-  }[state];
-  trigger.dataset.activity = state;
-  trigger.dataset.hint = text ? 'Assistant · ' + text : 'Ouvrir l’assistant';
-  trigger.querySelector('.assistant-trigger-mark').replaceChildren(icon(symbol));
-  label.textContent = text;
-}
+const activity = (state = 'idle') => showActivity(state, 'relais');
 function stopPending(reason) {
   if (!chat.pending) return;
   chat.pending.reason = reason; chat.pending.controller.abort();

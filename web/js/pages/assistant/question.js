@@ -1,4 +1,5 @@
 import { readPreference, readGenerationPreference } from '../../assistant-preferences.js';
+import { showActivity } from '../../assistant-activity.js';
 import { words } from './mots.js';
 
 // The problem in hand, and the talk with the host. It outlives the page: a question goes on while the person works elsewhere,
@@ -10,7 +11,7 @@ const USUAL = 'glpi-pilot:assistant:durees';
 export const shown = { page: null };
 const fresh = () => ({
   state: 'empty', id: crypto.randomUUID(), title: '', told: [], thread: null, asked: null, pending: null, view: null, message: '', memory: null, notice: '',
-  error: '', facts: [], stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: ''
+  error: '', facts: [], stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', written: null, requested: false
 });
 // The words typed and the mode belong to the person, not to the question.
 export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, typed: '' };
@@ -19,6 +20,7 @@ export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, typed: 
 export function newTalk({ mode = talk.mode, ticket = null } = {}) {
   talk.pending?.controller.abort();
   Object.assign(talk, fresh(), { mode, ticket });
+  showActivity();
 }
 export function clearAssistantContext() { newTalk(); talk.scope = ''; shown.page?.paint(); }
 
@@ -71,7 +73,7 @@ export async function ask(env, message, { told = '', lead = '' } = {}) {
   Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread }, view: null, message: '', memory: null, notice: '', error: '', facts: [], stage: '', components: null, chosen: '', handed: '', messages: [], request: false, lead });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   const watch = watching(api, pending, scope, current);
-  shown.page?.paint(); shown.page?.announce(words.announce.search);
+  shown.page?.paint(); shown.page?.announce(words.announce.search); showActivity('working');
   const requester = talk.mode === 'user', preview = requester && !env.user;
   const recall = !preview && readPreference('memory') === 'on', history = !preview && readPreference('history') === 'on';
   try {
@@ -97,6 +99,7 @@ export async function ask(env, message, { told = '', lead = '' } = {}) {
     watch();
     if (talk.pending === pending) {
       talk.pending = null;
+      showActivity(shown.page ? 'idle' : talk.state === 'failed' || talk.handed ? 'review' : 'ready');
       shown.page?.paint();
       shown.page?.announce(talk.handed ? '' : talk.state === 'stopped' ? words.announce.stopped : talk.state === 'failed' ? words.announce.failed : words.announce.ready);
       shown.page?.settled();
@@ -155,7 +158,7 @@ export function mark(gesture, verdict) {
   talk.results.set(gesture.key, verdict); talk.chosen = verdict === 'worked' ? gesture.key : '';
   const note = { key: gesture.key, keys: keysOf(gesture), verdict, text: nameOf(gesture), memory: '' };
   talk.notes.push(note);
-  if (verdict === 'failed') for (const key of note.keys) talk.tried.add(key);
+  if (verdict === 'failed') for (const key of note.keys) if (!key.startsWith('advice:')) talk.tried.add(key);
   return note;
 }
 export function undo(key) {

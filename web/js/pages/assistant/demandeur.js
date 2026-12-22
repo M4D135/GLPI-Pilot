@@ -24,20 +24,27 @@ function requestText() {
   const told = ownWords(), tried = failures().map(note => '- ' + withoutTickets(note.text));
   return [told.length ? plain.blocked + '\n' + told.join('\n') : '', tried.length ? plain.tried + '\n' + tried.join('\n') : ''].filter(Boolean).join('\n\n');
 }
+/** The form, filled again without losing a word: what the person wrote stays, and only what they told since is added to it. */
 function requestForm(ctx) {
-  const description = requestText(), title = withoutTickets(ownWords()[0] || '').split('\n')[0].slice(0, 120) || plain.subject;
-  // The same form stays through a repaint: what is typed in it is never written over.
-  if (ctx.request?.for !== description) {
+  const back = talk.request && talk.state !== 'failed' && current() ? el('div', { class: 'as-row' }, button(plain.back, () => { talk.request = false; ctx.paint(); }, { attributes: { 'data-focus': 'back' } })) : null;
+  if (talk.requested && !ctx.request) return [notice(plain.requested, { action: button(plain.status, () => ctx.formerPage(plain.status), { attributes: { 'data-focus': 'status' } }) }), back];
+  const base = requestText(), written = talk.written, known = new Set((written?.base || '').split('\n'));
+  const key = JSON.stringify([base, ctx.env.installation]);
+  if (!talk.requested && ctx.request?.key !== key) {
+    const description = written ? [written.text, ...base.split('\n').filter(line => line.trim() && !known.has(line))].join('\n') : base;
+    const title = written?.title || withoutTickets(ownWords()[0] || '').split('\n')[0].slice(0, 120) || plain.subject;
     ctx.request?.editor?.retire();
-    if (!ctx.env.user) ctx.request = { for: description, node: el('div', { class: 'as-sheet' }, el('textarea', { rows: 8, 'aria-label': words.sheet.label, value: description }),
-      el('p', { class: 'as-muted', text: plain.previewRequest })) };
-    else {
-      const editor = ticketDraftEditor({ api: ctx.env.api, signal: ctx.signal, installation: ctx.env.installation, conversationId: '', draft: { title, description }, hold: busy => { ctx.sending = busy; } });
-      ctx.request = { for: description, editor, node: editor.element };
-      editor.open();
-    }
+    ctx.request = { key, ...(ctx.env.user ? ticketForm(ctx, title, description) : { node: el('div', { class: 'as-sheet' }, el('textarea', { rows: 8, 'aria-label': words.sheet.label, value: description }), el('p', { class: 'as-muted', text: plain.previewRequest })) }) };
+    ctx.request.node.addEventListener('input', () => { talk.written = { base, title: ctx.request.node.querySelector('input')?.value || '', text: ctx.request.node.querySelector('textarea').value }; });
   }
-  return [el('p', { text: ownWords().length ? plain.requestNote : plain.blankNote }), ctx.request.node, talk.request && talk.state !== 'failed' && current() ? el('div', { class: 'as-row' }, button(plain.back, () => { talk.request = false; ctx.paint(); }, { attributes: { 'data-focus': 'back' } })) : null];
+  return [el('p', { text: ownWords().length ? plain.requestNote : plain.blankNote }), ctx.connectNotice(), ctx.request.node, back];
+}
+function ticketForm(ctx, title, description) {
+  const editor = ticketDraftEditor({ api: ctx.env.api, signal: ctx.signal, installation: ctx.env.installation, conversationId: '', draft: { title, description },
+    // Once GLPI was asked to create it, the same request is never offered again as if nothing had happened.
+    hold: busy => { ctx.sending = busy; if (!busy && !editor.editing) talk.requested = true; } });
+  editor.open();
+  return { editor, node: editor.element };
 }
 
 /** One thing at a time, for somebody who does not repair computers. */
@@ -45,7 +52,7 @@ export function guide(ctx) {
   const view = talk.view, solved = talk.notes.some(note => note.verdict === 'worked');
   const title = text => el('h2', { class: 'as-question', tabIndex: -1, 'data-focus': 'title', text });
   if (talk.state === 'empty' && !talk.request) return [talk.notice ? notice(talk.notice) : null, title(plain.hello), el('p', { class: 'as-who', text: plain.who }),
-    ctx.env.agent?.canConnect && !ctx.env.agent.available ? notice(plain.connectNote, { action: button(plain.connect, ctx.connect, { primary: true, attributes: { 'data-focus': 'connect' } }) }) : null];
+    ctx.connectNotice()];
   if (talk.state === 'resumed') return [title(talk.title), ...ctx.pastMessages()];
   if (talk.state === 'working') return [title(talk.title), ctx.toldLine(), el('section', { class: 'as-card' }, el('p', { class: 'as-now' }, icon('search'), el('strong', { text: plain.looking })), el('p', { class: 'as-elapsed', text: plain.keep }),
     button(words.stop, ctx.stop, { icon: 'close', attributes: { 'data-focus': 'stop' } }))];

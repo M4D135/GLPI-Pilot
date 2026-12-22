@@ -14,7 +14,7 @@ export const words = {
   hints: { empty: 'Décrivez le problème ou collez le message d’erreur', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', requester: 'Ce que vous vouliez faire, et ce qui s’est passé', requesterMore: 'Vous pouvez aussi m’écrire ici' },
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',
   stages: ['Je cherche', 'Je lis', 'Je compare', 'J’écris'], stageList: 'Étapes de la recherche',
-  start: 'Je cherche dans vos tickets', starting: 'La question part…', wait: 'Vous pouvez continuer à travailler.', stop: 'Arrêter',
+  starting: 'La question part…', wait: 'Vous pouvez continuer à travailler.', stop: 'Arrêter',
   drafts: 'Premières pistes', draftNote: 'vérification en cours', writing: 'rédaction en cours', facts: 'Ce que l’application a fait',
   told: 'Vous avez précisé :',
   source: { glpi: 'D’après GLPI', copy: 'D’après votre copie de GLPI', help: 'D’après l’aide', notes: 'D’après les notes du service' },
@@ -28,7 +28,7 @@ export const words = {
   exhausted: 'Aucun de ces gestes n’a marché. Je cherche plus loin.',
   // The first two are read by the host, which looks further instead of telling the same gestures again.
   exhaustedAsked: 'Aucune de ces pistes n’a marché', anotherAsked: 'Une autre piste', anotherLead: 'Je cherche une autre piste, sans redire les précédentes.',
-  proof: { problem: 'Problème', done: 'Ce qui a été fait', text: 'Texte exact', also: 'Réglés de la même façon', open: 'Ouvrir le ticket', page: 'Lire la preuve' }, proofs: 'Les tickets cités', quoted: 'Ce que dit le ticket',
+  proof: { problem: 'Problème', done: 'Ce qui a été fait', text: 'Texte exact', also: 'Réglés de la même façon', open: 'Ouvrir le ticket', page: 'Lire la preuve' }, proofs: 'Les tickets cités',
   others: count => count > 1 ? `${count} autres cas proches` : 'Un autre cas proche',
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' },
   notices: {
@@ -66,6 +66,7 @@ export const plain = {
   request: 'Votre demande est prête. Relisez-la.', blank: 'Votre demande', blankNote: 'Décrivez ce qui bloque et depuis quand. Rien ne part sans vous.', requestNote: 'J’ai noté ce que vous m’avez dit et ce que vous avez essayé. Corrigez ce qu’il faut.',
   nothing: 'Je n’ai pas trouvé d’aide sur ce problème.', failed: 'Je n’ai pas pu répondre cette fois.',
   connect: 'Me connecter à GLPI', connectNote: 'Connectez-vous à GLPI pour lire l’aide du service et envoyer une demande.',
+  requested: 'Une demande a déjà été préparée dans GLPI pour ce problème.',
   previewRequest: 'En aperçu, rien ne peut être envoyé. Vous pouvez copier ce texte.', back: 'Revenir', blocked: 'Ce qui bloque :', tried: 'Déjà essayé, sans effet :', subject: 'Demande d’assistance',
   alert: 'Ce texte est écrit d’avance par le service informatique.', alertAsk: 'Préparer aussi une demande écrite'
 };
