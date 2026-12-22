@@ -1,0 +1,419 @@
+name: Essai jetable · kbza
+on:
+  push:
+    branches: [agent/claude-60-kbza-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          cat > recuperer.py <<'FIN'
+          """Course jetable : reprendre le composant KBZA public du pack 5.9.21, par morceaux. sys.argv : dossier, noyau|tout"""
+          import io, sys, threading, urllib.request, zipfile
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          BASE = "https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.21/GLPI-Pilot_5.9.21_Windows-x64.zip."
+          SIZES = [2080374784, 2080374784, 1882776279]
+          class Parts(io.RawIOBase):
+              def __init__(s): s.p, s.n = 0, sum(SIZES)
+              def seekable(s): return True
+              def readable(s): return True
+              def tell(s): return s.p
+              def seek(s, o, w=0): s.p = (0, s.p, s.n)[w] + o; return s.p
+              def readinto(s, b):
+                  n = min(len(b), s.n - s.p); done = 0
+                  while done < n:
+                      i, o = 0, s.p
+                      while o >= SIZES[i]: o -= SIZES[i]; i += 1
+                      k = min(n - done, SIZES[i] - o)
+                      for essai in range(5):
+                          try:
+                              d = urllib.request.urlopen(urllib.request.Request(BASE + "%03d" % (i + 1), headers={"Range": f"bytes={o}-{o+k-1}"}), timeout=120).read(); break
+                          except OSError:
+                              if essai == 4: raise
+                      assert len(d) == k
+                      b[done:done + k] = d; done += k; s.p += k
+                  return done
+          def ouvrir(): return zipfile.ZipFile(io.BufferedReader(Parts(), 8 << 20))
+          racine, quoi = Path(sys.argv[1]), sys.argv[2]
+          prefixe = "wad/components/" if quoi != "bge" else "wad/"
+          z = ouvrir()
+          noms = [i.filename for i in z.infolist() if not i.is_dir() and (
+              i.filename.startswith("wad/components/kbza/") and (quoi == "tout" or "/cygwin/" not in i.filename) if quoi != "bge"
+              else i.filename.startswith("wad/knowledge/"))]
+          noms.sort(key=lambda n: z.getinfo(n).header_offset)
+          def tranche(part):
+              y = ouvrir()
+              for nom in part:
+                  cible = racine / nom; cible.parent.mkdir(parents=True, exist_ok=True)
+                  with y.open(nom) as a, cible.open("wb") as b:
+                      while d := a.read(8 << 20): b.write(d)
+          n = 12 if quoi == "tout" else 1; pas = -(-len(noms) // n)
+          with ThreadPoolExecutor(n) as p: list(p.map(tranche, [noms[i:i + pas] for i in range(0, len(noms), pas)]))
+          print(quoi, len(noms), sum(z.getinfo(n).file_size for n in noms), sum(z.getinfo(n).compress_size for n in noms))
+          FIN
+          cat > construire.py <<'FIN'
+          """Course jetable : reconstruire le composant 2.36.14 (déjà public) avec les outils du lot. Les sources 2.36.16 et spark_learning ne sont pas publiques."""
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          source, cible = map(Path, sys.argv[1:3]); outils = Path("tools/kbza")
+          p = outils / "upstream.json"; avant = hashlib.sha256(p.read_bytes()).hexdigest(); m = json.loads(p.read_text(encoding="utf-8"))
+          m["files"] = [r for r in m["files"] if r["path"] not in ("client/spark_learning.py", "client/private_dirs.py")]
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+          pont = outils / "glpi_bridge.py"; pont.write_text(pont.read_text(encoding="utf-8").replace(avant, hashlib.sha256(p.read_bytes()).hexdigest()), encoding="utf-8", newline="\n")
+          q = outils / "windows/qualify.py"; t = q.read_text(encoding="utf-8").replace('"test_learning", ', ""); q.write_text(t, encoding="utf-8", newline="\n")
+          Path("termes.txt").write_text("machine\tbaleine-inventee\n", encoding="utf-8")
+          def lance(*a): print(subprocess.run([sys.executable, *map(str, a)], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+          # Le premier appel épingle aussi l'inventaire réduit dans le pont et l'application.
+          lance(outils / "prepare.py", "--source", source, "--pin", "bf935df0529b652a433dbb0ce19b6c58f1072ed7", "2.36.14")
+          lance(outils / "prepare.py", "--source", source, "--destination", cible, "--private-terms", "termes.txt")
+          lance("build-tools/python_embarque.py", "--component", cible)
+          FIN
+          python3 --version || true
+          python recuperer.py "$RUNNER_TEMP/ancien" noyau
+          python construire.py "$RUNNER_TEMP/ancien/wad/components/kbza/upstream" "$RUNNER_TEMP/composant"
+          rm recuperer.py construire.py termes.txt
+          echo "GLPI_KBZA_PACK=$RUNNER_TEMP/composant" >> "$GITHUB_ENV"
+      - run: dotnet run --project tests/RuntimeSessionChecks -c Release -- --kbza-only
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: |
+          cat > recuperer.py <<'FIN'
+          """Course jetable : reprendre le composant KBZA public du pack 5.9.21, par morceaux. sys.argv : dossier, noyau|tout"""
+          import io, sys, threading, urllib.request, zipfile
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          BASE = "https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.21/GLPI-Pilot_5.9.21_Windows-x64.zip."
+          SIZES = [2080374784, 2080374784, 1882776279]
+          class Parts(io.RawIOBase):
+              def __init__(s): s.p, s.n = 0, sum(SIZES)
+              def seekable(s): return True
+              def readable(s): return True
+              def tell(s): return s.p
+              def seek(s, o, w=0): s.p = (0, s.p, s.n)[w] + o; return s.p
+              def readinto(s, b):
+                  n = min(len(b), s.n - s.p); done = 0
+                  while done < n:
+                      i, o = 0, s.p
+                      while o >= SIZES[i]: o -= SIZES[i]; i += 1
+                      k = min(n - done, SIZES[i] - o)
+                      for essai in range(5):
+                          try:
+                              d = urllib.request.urlopen(urllib.request.Request(BASE + "%03d" % (i + 1), headers={"Range": f"bytes={o}-{o+k-1}"}), timeout=120).read(); break
+                          except OSError:
+                              if essai == 4: raise
+                      assert len(d) == k
+                      b[done:done + k] = d; done += k; s.p += k
+                  return done
+          def ouvrir(): return zipfile.ZipFile(io.BufferedReader(Parts(), 8 << 20))
+          racine, quoi = Path(sys.argv[1]), sys.argv[2]
+          prefixe = "wad/components/" if quoi != "bge" else "wad/"
+          z = ouvrir()
+          noms = [i.filename for i in z.infolist() if not i.is_dir() and (
+              i.filename.startswith("wad/components/kbza/") and (quoi == "tout" or "/cygwin/" not in i.filename) if quoi != "bge"
+              else i.filename.startswith("wad/knowledge/"))]
+          noms.sort(key=lambda n: z.getinfo(n).header_offset)
+          def tranche(part):
+              y = ouvrir()
+              for nom in part:
+                  cible = racine / nom; cible.parent.mkdir(parents=True, exist_ok=True)
+                  with y.open(nom) as a, cible.open("wb") as b:
+                      while d := a.read(8 << 20): b.write(d)
+          n = 12 if quoi == "tout" else 1; pas = -(-len(noms) // n)
+          with ThreadPoolExecutor(n) as p: list(p.map(tranche, [noms[i:i + pas] for i in range(0, len(noms), pas)]))
+          print(quoi, len(noms), sum(z.getinfo(n).file_size for n in noms), sum(z.getinfo(n).compress_size for n in noms))
+          FIN
+          cat > construire.py <<'FIN'
+          """Course jetable : reconstruire le composant 2.36.14 (déjà public) avec les outils du lot. Les sources 2.36.16 et spark_learning ne sont pas publiques."""
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          source, cible = map(Path, sys.argv[1:3]); outils = Path("tools/kbza")
+          p = outils / "upstream.json"; avant = hashlib.sha256(p.read_bytes()).hexdigest(); m = json.loads(p.read_text(encoding="utf-8"))
+          m["files"] = [r for r in m["files"] if r["path"] not in ("client/spark_learning.py", "client/private_dirs.py")]
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+          pont = outils / "glpi_bridge.py"; pont.write_text(pont.read_text(encoding="utf-8").replace(avant, hashlib.sha256(p.read_bytes()).hexdigest()), encoding="utf-8", newline="\n")
+          q = outils / "windows/qualify.py"; t = q.read_text(encoding="utf-8").replace('"test_learning", ', ""); q.write_text(t, encoding="utf-8", newline="\n")
+          Path("termes.txt").write_text("machine\tbaleine-inventee\n", encoding="utf-8")
+          def lance(*a): print(subprocess.run([sys.executable, *map(str, a)], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+          # Le premier appel épingle aussi l'inventaire réduit dans le pont et l'application.
+          lance(outils / "prepare.py", "--source", source, "--pin", "bf935df0529b652a433dbb0ce19b6c58f1072ed7", "2.36.14")
+          lance(outils / "prepare.py", "--source", source, "--destination", cible, "--private-terms", "termes.txt")
+          lance("build-tools/python_embarque.py", "--component", cible)
+          FIN
+          python3 --version || true
+          python recuperer.py "$RUNNER_TEMP/ancien" noyau
+          python construire.py "$RUNNER_TEMP/ancien/wad/components/kbza/upstream" "$RUNNER_TEMP/composant"
+          rm recuperer.py construire.py termes.txt
+          echo "GLPI_KBZA_PACK=$RUNNER_TEMP/composant" >> "$GITHUB_ENV"
+      - run: reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+      - run: python tools/kbza/windows/qualify.py --component "$GLPI_KBZA_PACK" --report rapport.json
+      - run: dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+      - run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --kbza-only
+        if: always()
+      - run: dotnet build tests/WindowsStartupChecks -c Release
+        if: always()
+      - if: always()
+        run: |
+          export GLPI_TEST_CHROMIUM='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-user-history
+      - if: always()
+        run: |
+          export GLPI_TEST_CHROMIUM='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          dotnet run --project tests/WebViewChecks -c Release -p:PlaywrightPlatform=win
+      - if: always()
+        run: |
+          python -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py'
+      - if: always()
+        shell: pwsh
+        run: |
+          dotnet build tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -v q
+          $env:GLPI_TEST_CHROMIUM = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
+          $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
+          $node = Join-Path $driver 'node/win32_x64/node.exe'
+          $bad = @()
+          foreach ($test in @('relais-conversations-ui.cjs', 'assistant-kbza-clear-ui.cjs', 'relais-ui.cjs', 'relais-documents-ui.cjs', 'relais-harness-ui.cjs')) {
+            & $node "tests/TicketResolutionChecks/$test"
+            if ($LASTEXITCODE) { $bad += $test }
+          }
+          if ($bad) { throw "Interfaces rouges : $bad" }
+  preuve:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    env: { PYTHONUTF8: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: c235e4d2a437d98bc4cfd37ce74b512b9f845b33, path: ancien-code }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - name: Composants
+        run: |
+          mv ancien-code "$RUNNER_TEMP/ancien-code"
+          mkdir -p tests/KbzaMesure
+          cat > "$RUNNER_TEMP/recuperer.py" <<'FIN'
+          """Course jetable : reprendre le composant KBZA public du pack 5.9.21, par morceaux. sys.argv : dossier, noyau|tout"""
+          import io, sys, threading, urllib.request, zipfile
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          BASE = "https://github.com/M4D135/GLPI-Pilot/releases/download/v5.9.21/GLPI-Pilot_5.9.21_Windows-x64.zip."
+          SIZES = [2080374784, 2080374784, 1882776279]
+          class Parts(io.RawIOBase):
+              def __init__(s): s.p, s.n = 0, sum(SIZES)
+              def seekable(s): return True
+              def readable(s): return True
+              def tell(s): return s.p
+              def seek(s, o, w=0): s.p = (0, s.p, s.n)[w] + o; return s.p
+              def readinto(s, b):
+                  n = min(len(b), s.n - s.p); done = 0
+                  while done < n:
+                      i, o = 0, s.p
+                      while o >= SIZES[i]: o -= SIZES[i]; i += 1
+                      k = min(n - done, SIZES[i] - o)
+                      for essai in range(5):
+                          try:
+                              d = urllib.request.urlopen(urllib.request.Request(BASE + "%03d" % (i + 1), headers={"Range": f"bytes={o}-{o+k-1}"}), timeout=120).read(); break
+                          except OSError:
+                              if essai == 4: raise
+                      assert len(d) == k
+                      b[done:done + k] = d; done += k; s.p += k
+                  return done
+          def ouvrir(): return zipfile.ZipFile(io.BufferedReader(Parts(), 8 << 20))
+          racine, quoi = Path(sys.argv[1]), sys.argv[2]
+          prefixe = "wad/components/" if quoi != "bge" else "wad/"
+          z = ouvrir()
+          noms = [i.filename for i in z.infolist() if not i.is_dir() and (
+              i.filename.startswith("wad/components/kbza/") and (quoi == "tout" or "/cygwin/" not in i.filename) if quoi != "bge"
+              else i.filename.startswith(("wad/knowledge/", "wad/relais/bin/")))]
+          noms.sort(key=lambda n: z.getinfo(n).header_offset)
+          def tranche(part):
+              y = ouvrir()
+              for nom in part:
+                  cible = racine / nom; cible.parent.mkdir(parents=True, exist_ok=True)
+                  with y.open(nom) as a, cible.open("wb") as b:
+                      while d := a.read(8 << 20): b.write(d)
+          n = 12 if quoi == "tout" else 1; pas = -(-len(noms) // n)
+          with ThreadPoolExecutor(n) as p: list(p.map(tranche, [noms[i:i + pas] for i in range(0, len(noms), pas)]))
+          print(quoi, len(noms), sum(z.getinfo(n).file_size for n in noms), sum(z.getinfo(n).compress_size for n in noms))
+          FIN
+          cat > construire.py <<'FIN'
+          """Course jetable : reconstruire le composant 2.36.14 (déjà public) avec les outils du lot. Les sources 2.36.16 et spark_learning ne sont pas publiques."""
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          source, cible = map(Path, sys.argv[1:3]); outils = Path("tools/kbza")
+          p = outils / "upstream.json"; avant = hashlib.sha256(p.read_bytes()).hexdigest(); m = json.loads(p.read_text(encoding="utf-8"))
+          m["files"] = [r for r in m["files"] if r["path"] not in ("client/spark_learning.py", "client/private_dirs.py")]
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+          pont = outils / "glpi_bridge.py"; pont.write_text(pont.read_text(encoding="utf-8").replace(avant, hashlib.sha256(p.read_bytes()).hexdigest()), encoding="utf-8", newline="\n")
+          q = outils / "windows/qualify.py"; t = q.read_text(encoding="utf-8").replace('"test_learning", ', ""); q.write_text(t, encoding="utf-8", newline="\n")
+          Path("termes.txt").write_text("machine\tbaleine-inventee\n", encoding="utf-8")
+          def lance(*a): print(subprocess.run([sys.executable, *map(str, a)], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+          # Le premier appel épingle aussi l'inventaire réduit dans le pont et l'application.
+          lance(outils / "prepare.py", "--source", source, "--pin", "bf935df0529b652a433dbb0ce19b6c58f1072ed7", "2.36.14")
+          lance(outils / "prepare.py", "--source", source, "--destination", cible, "--private-terms", "termes.txt")
+          lance("build-tools/python_embarque.py", "--component", cible)
+          FIN
+          cat > tests/KbzaMesure/KbzaMesure.csproj <<'FIN'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PlaywrightPlatform>win</PlaywrightPlatform>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.Playwright" Version="1.63.0" /><PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" /><PackageReference Include="Npgsql" Version="10.0.3" />
+              <Compile Include="../../src/GlpiPilot/Core/*.cs" Exclude="../../src/GlpiPilot/Core/ThemeService.cs" Link="Core/%(Filename)%(Extension)" />
+              <EmbeddedResource Include="../../src/GlpiPilot/Resources/fiches-generales.json" Link="Resources/fiches-generales.json" />
+            </ItemGroup>
+          </Project>
+          FIN
+          cat > tests/KbzaMesure/Program.cs <<'FIN'
+          using System.Diagnostics;
+          using System.Text.Json;
+          using System.Text.Json.Nodes;
+          using GlpiPilot.Core;
+
+          // Course jetable : le même programme écrit avec l'ancien moteur, puis relit avec le nouveau. seed|check COMPOSANT DONNEES RELEVE.json
+          if (args is not [var mode, var component, var data, var file]) throw new ArgumentException("seed|check");
+          var host = new RelaisKbza(component, data);
+          var tech = RelaisKbzaScope.Of("https://fixture.invalid/glpi", false, "");
+          var user = RelaisKbzaScope.Of("https://fixture.invalid/glpi", true, "personne-essai");
+          var times = new SortedDictionary<string, List<double>>();
+          Task<object?> Callback(string name, JsonElement value, CancellationToken _) => Task.FromResult<object?>(name switch
+          {
+              "visible" => value.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray(),
+              "embed" => new { profile = RelaisKbza.VectorProfile, vectors = value.GetProperty("texts").EnumerateArray().Select(text =>
+              { var vector = new byte[1024]; foreach (var letter in text.GetString()!) vector[letter % 1024]++; vector[0] |= 1; return Convert.ToBase64String(vector); }).ToArray() },
+              _ => throw new InvalidOperationException(name)
+          });
+          async Task<JsonObject> Call(RelaisKbzaScope scope, string action, object payload, string? label = null)
+          {
+              var watch = Stopwatch.StartNew();
+              var result = await host.CallAsync(scope, action, payload, true, Callback, default, TimeSpan.FromMinutes(5));
+              label ??= action;
+              if (!times.TryGetValue(label, out var list)) times[label] = list = [];
+              list.Add(Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+              return result;
+          }
+          Task<JsonObject> Capture(RelaisKbzaScope scope, string conversation, int turn, string label = "glpi-capture") => Call(scope, "glpi-capture", new
+          {
+              conversation, turn = conversation + "-" + turn, question = $"Je préfère vérifier la file du copieur « Équipe été n° {turn} » avant de redémarrer le serveur {conversation}.",
+              answer = $"Proposition {turn} : examiner la file d’impression, puis les journaux de {conversation}.", model = "sans-modele", sources = Array.Empty<object>(), learn = turn % 2 == 0
+          }, label);
+          async Task<JsonObject> Dump()
+          {
+              var dump = new JsonObject();
+              foreach (var (name, scope) in new[] { ("technique", tech), ("utilisateur", user) })
+              {
+                  var list = await Call(scope, "glpi-conversations", new { limit = 50 });
+                  dump[name + "/liste"] = list["sessions"]!.DeepClone();
+                  foreach (var row in list["sessions"]!.AsArray())
+                  {
+                      var id = row!["id"]!.GetValue<string>();
+                      var read = await Call(scope, "glpi-conversation-read", new { conversation = id, limit = 40 });
+                      dump[name + "/" + id] = read["messages"]!.DeepClone();
+                  }
+                  var status = await Call(scope, "glpi-status", new { });
+                  dump[name + "/journal"] = status["journal"]!.DeepClone(); dump[name + "/apprentissage"] = status["learning"]?.DeepClone();
+                  dump[name + "/projetes"] = status["engine"]?["native_status"]?["projected_records"]?.DeepClone();
+                  foreach (var query in new[] { "file du copieur", "serveur essai-3", "télécopieur corrigé" })
+                  {
+                      var found = await Call(scope, "glpi-conversation-search", new { query, limit = 12 });
+                      dump[name + "/recherche/" + query] = new JsonArray(found["matches"]!.AsArray().Select(m => (JsonNode)m!["message"]!.GetValue<string>()).ToArray());
+                  }
+                  await Call(scope, "glpi-recall", new { query = "vérifier la file du copieur" });
+              }
+              return dump;
+          }
+          if (mode == "seed")
+          {
+              await Call(tech, "glpi-status", new { }, "0 premier appel");
+              for (var c = 0; c < 10; c++) for (var t = 0; t < 3; t++) await Capture(tech, "essai-" + c, t);
+              for (var t = 0; t < 3; t++) await Capture(user, "essai-utilisateur", t);
+              var first = (await Call(tech, "glpi-conversation-read", new { conversation = "essai-3", limit = 40 }))["messages"]![0]!["reference"]!;
+              await Call(tech, "glpi-correct", new { id = "correction-essai", target = new { record_type = "event", id = first["id"]!.GetValue<string>(), revision = first["revision"]!.GetValue<string>(), sha256 = first["sha256"]!.GetValue<string>() }, text = "Le télécopieur corrigé est celui de l’étage 2." });
+              await Call(tech, "glpi-conversation-rename", new { conversation = "essai-4", title = "Équipe d’été : « renommée »" });
+              await Call(tech, "engine-run", new { operation_id = "projection-essai" });
+              var plan = await Call(tech, "glpi-conversation-delete-plan", new { conversation = "essai-5", mode = "all" });
+              await Call(tech, "glpi-conversation-delete", new { conversation = "essai-5", mode = "all", revision = plan["revision"]!.GetValue<string>() });
+              File.WriteAllText(file, (await Dump()).ToJsonString(new() { WriteIndented = true }));
+          }
+          else
+          {
+              await Call(tech, "glpi-status", new { }, "0 premier appel");
+              var before = JsonNode.Parse(File.ReadAllText(file))!.AsObject(); var after = await Dump();
+              var different = before.Select(p => p.Key).Union(after.Select(p => p.Key)).Where(key => !JsonNode.DeepEquals(before[key], after[key])).ToArray();
+              foreach (var key in different) Console.WriteLine("DIFFERENT " + key + "\n  avant " + before[key]?.ToJsonString() + "\n  après " + after[key]?.ToJsonString());
+              Console.WriteLine($"Relu : {before.Count} relevés, {different.Length} différents ; {before.Where(p => p.Value is JsonArray).Sum(p => p.Value!.AsArray().Count)} lignes.");
+              try { await Capture(tech, "essai-5", 9); throw new InvalidDataException("Une conversation effacée a été rouverte."); } catch (InvalidOperationException e) { Console.WriteLine("Effacée : " + e.Message); }
+              await Capture(tech, "essai-0", 7, "reprise");
+              var read = await Call(tech, "glpi-conversation-read", new { conversation = "essai-0", limit = 40 });
+              if (read["messages"]!.AsArray().Count != 8) throw new InvalidDataException("La conversation reprise a perdu un message.");
+              for (var t = 0; t < 12; t++) await Capture(tech, "essai-neuf", t);
+              if (different.Length > 0) Environment.ExitCode = 1;
+          }
+          foreach (var (name, list) in times) Console.WriteLine($"TEMPS {mode} {name} n={list.Count} médiane={list.Order().ElementAt(list.Count / 2)} min={list.Min()} max={list.Max()}");
+          (host as object as IDisposable)?.Dispose();
+          FIN
+          cp -r tests/KbzaMesure "$RUNNER_TEMP/ancien-code/tests/"
+          python "$RUNNER_TEMP/recuperer.py" "$RUNNER_TEMP/ancien" tout
+          python "$RUNNER_TEMP/recuperer.py" "$RUNNER_TEMP/moteur" bge
+          python construire.py "$RUNNER_TEMP/ancien/wad/components/kbza/upstream" "$RUNNER_TEMP/composant"
+          du -sm "$RUNNER_TEMP/ancien/wad/components/kbza" "$RUNNER_TEMP/composant"
+          python -c "import shutil,sys; print('compresse', __import__('os').path.getsize(shutil.make_archive(sys.argv[1]+'/c','zip',sys.argv[2])))" "$RUNNER_TEMP" "$RUNNER_TEMP/composant"
+      - name: Journaux écrits par l’ancien moteur
+        run: |
+          dotnet build "$RUNNER_TEMP/ancien-code/tests/KbzaMesure" -c Release -v q
+          "$RUNNER_TEMP/ancien-code/tests/KbzaMesure/bin/Release/net10.0/KbzaMesure.exe" seed "$RUNNER_TEMP/ancien/wad/components/kbza" 'C:\kbza-essai\kbza' "$RUNNER_TEMP/releve.json"
+          icacls 'C:\kbza-essai\kbza' //T //C | head -30
+          du -sm /c/kbza-essai/kbza-runtime
+      - name: Relus par le nouveau
+        run: |
+          dotnet build tests/KbzaMesure -c Release -v q
+          python -c "import hashlib,pathlib,sys; print(*(hashlib.sha256(p.read_bytes()).hexdigest()+' '+str(p) for p in sorted(pathlib.Path(sys.argv[1]).rglob('*')) if p.is_file()),sep='\n')" 'C:\kbza-essai\kbza' > avant.txt; wc -l avant.txt
+          tests/KbzaMesure/bin/Release/net10.0/KbzaMesure.exe check "$RUNNER_TEMP/composant" 'C:\kbza-essai\kbza' "$RUNNER_TEMP/releve.json"
+          icacls 'C:\kbza-essai\kbza' //T //C | head -30
+          sleep 5; ls /c/kbza-essai
+      - name: Vrai BGE, annulation, droits de l’ancien moteur
+        if: always()
+        run: |
+          dotnet build tests/KbzaWindowsChecks -c Release -v q
+          tests/KbzaWindowsChecks/bin/Release/net10.0/KbzaWindowsChecks.exe "$RUNNER_TEMP/composant" 'C:\kbza-essai\bge' "$RUNNER_TEMP/moteur/wad/relais" "$RUNNER_TEMP/application.json"
+          cat "$RUNNER_TEMP/application.json"
+      - name: Qualification complète
+        if: always()
+        run: python tools/kbza/windows/qualify.py --component "$RUNNER_TEMP/composant" --report rapport.json --application "$RUNNER_TEMP/application.json"
+      - name: Un autre compte de Windows est refusé
+        if: always()
+        shell: pwsh
+        run: |
+          # Le compte de service déjà présent dans Windows : aucun compte n'est créé.
+          $out = 'C:\Users\Public\kbza-autre.txt'
+          $cmd = "whoami > $out & dir C:\kbza-essai\kbza >> $out 2>&1 & type C:\kbza-essai\temoin.txt >> $out 2>&1"
+          'lisible' | Set-Content C:\kbza-essai\temoin.txt
+          $a = New-ScheduledTaskAction -Execute cmd.exe -Argument "/c $cmd"
+          $p = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount
+          Register-ScheduledTask -TaskName kbza-essai -Action $a -Principal $p | Out-Null
+          Start-ScheduledTask kbza-essai; Start-Sleep 8; Get-Content $out
+          Unregister-ScheduledTask kbza-essai -Confirm:$false
+          $t = Get-Content $out -Raw
+          if ($t -notmatch 'local service' -or $t -notmatch 'lisible' -or $t -match 'conversations') { throw 'Accès inattendu.' }
