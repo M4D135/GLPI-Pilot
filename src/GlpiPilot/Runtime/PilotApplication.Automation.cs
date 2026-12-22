@@ -50,6 +50,7 @@ public sealed partial class PilotApplication
         if (_disposed || IsBusy || SessionLocked || EditorOpen) return;
         try { using var empty = JsonDocument.Parse("{}"); await ExecuteWhenIdleAsync("automation.tick", empty.RootElement, ct).ConfigureAwait(false); }
         catch (Exception error) when (error is not OperationCanceledException && !_disposed) { Log("Programmation : " + AppPaths.SafeError(error)); }
+        StudyAtRest();
     }
     private async Task<object?> RunAutomaticTickAsync(JsonElement args, CancellationToken ct)
     {

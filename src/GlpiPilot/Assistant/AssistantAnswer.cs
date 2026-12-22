@@ -129,7 +129,8 @@ internal static class AssistantAnswer
         }
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
         var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
-        var chosen = read is null ? open.Take(Composed).ToList() : open.Where(piece => read.Useful.Contains(piece.Letter)).OrderBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
+        // A note of the service takes the place of no case.
+        var chosen = read is null ? open.Take(Composed + open.Count(piece => piece.Guide is { Note: true })).ToList() : open.Where(piece => read.Useful.Contains(piece.Letter)).OrderBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
         // It kept none where the reranker is sure of one: the case is shown for what it is, the closest.
         var closest = chosen.Count == 0 ? open.FirstOrDefault(piece => piece.Remedy?.Score >= Sure) : null;
         if (closest is not null) chosen = [closest];

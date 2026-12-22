@@ -82,6 +82,8 @@ public static class LocalDatabaseMaintenance
             {
                 var name = reader.GetString(0);
                 if (name.StartsWith("ticket_library_", StringComparison.Ordinal) && name != "ticket_library_schema" && !name.StartsWith("ticket_library_fts", StringComparison.Ordinal)
+                    // What was learnt from the tickets goes away with them.
+                    || name.StartsWith("study_", StringComparison.Ordinal)
                     || expected.IncludeTeam && name.StartsWith("gp_team_", StringComparison.Ordinal) && name != "gp_team_meta") tables.Add(name);
             }
         }

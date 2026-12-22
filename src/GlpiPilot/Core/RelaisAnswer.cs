@@ -1388,6 +1388,6 @@ internal static class RelaisAnswer
     }
 
     internal static bool IsTicket(string key) => !key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) && !key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal)
-        && !key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) && !key.StartsWith("kbza:", StringComparison.Ordinal);
+        && !key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) && !key.StartsWith("kbza:", StringComparison.Ordinal) && !key.StartsWith("savoir:", StringComparison.Ordinal);
     private static string Count(int count, string one, string many) => count.ToString(CultureInfo.InvariantCulture) + " " + (count == 1 ? one : many);
 }

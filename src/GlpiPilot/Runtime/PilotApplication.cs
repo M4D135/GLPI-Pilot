@@ -160,7 +160,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             CheckOperatorOperation(operation);
             // This registered control operation must bypass the business semaphore so it
             // also reaches a scheduled collection, which has no WebBridge request ID.
-            if (operation == "operations.cancel") return handler(arguments, ct);
+            if (operation is "operations.cancel" or "study.stop") return handler(arguments, ct);
             if (operation == "library.history.get" && !IsTestMode && !IsSimulationInstance)
                 return handler(arguments, ct);
             if (TryCollectionControl(operation, arguments, ct, out var collectionControl)) return collectionControl;
@@ -465,6 +465,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         lock (_relaisBackground) index = _relaisIndex;
         if (index is not null) steps.Run(index.Close);
         await steps.WaitAsync(StopDocumentJobAsync).ConfigureAwait(false);
+        await steps.WaitAsync(StopStudyAsync).ConfigureAwait(false);
         await steps.WaitAsync(StopTicketSearchIndexAsync).ConfigureAwait(false);
         await ReleaseEnginesAsync(steps, closing: true).ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.

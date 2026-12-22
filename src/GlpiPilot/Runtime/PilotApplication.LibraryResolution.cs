@@ -15,6 +15,7 @@ public sealed partial class PilotApplication
         RegisterRelaisMeaningOperations();
         RegisterRelaisMemoryOperations();
         RegisterAssistant();
+        RegisterStudy();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);

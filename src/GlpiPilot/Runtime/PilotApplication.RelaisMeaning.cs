@@ -157,7 +157,7 @@ public sealed partial class PilotApplication
         lock (_relaisBackground)
         {
             _relaisWarming?.Cancel();
-            return QuietRelaisDocuments(RelaisIndexForWork().Pause(forPack));
+            return QuietStudy(QuietRelaisDocuments(RelaisIndexForWork().Pause(forPack)));
         }
     }
 
