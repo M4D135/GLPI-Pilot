@@ -136,6 +136,14 @@ export async function renderAssistant(ctx) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => { if (!signal.aborted && talk.state === 'working' && !requester()) paint(); });
   }
+  /** The reflection grows by itself: to draw the whole page again would take its reader back to the first line. */
+  function thinking() {
+    const text = thread.querySelector('.as-thought-text');
+    if (!text) return progress();
+    const box = text.parentElement, low = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+    text.textContent = talk.thought;
+    if (low) box.scrollTop = box.scrollHeight;
+  }
   const clock = setInterval(() => { const line = thread.querySelector('.as-elapsed'); if (talk.state === 'working' && line && !requester()) line.textContent = elapsedLine(); }, 1000);
 
   // ----- What the person does -----
@@ -169,10 +177,11 @@ export async function renderAssistant(ctx) {
     const note = mark(gesture, 'worked');
     paint(); announce(words.announce.settled); focus(requester() ? 'fresh' : 'solution');
     // Kept for the next questions when the memory is on. The follow-up does not depend on it.
-    if (!requester()) { try { await remember(env, note, gesture); } catch { /* A sheet or an article has no ticket to remember. */ } }
+    if (!requester()) await remember(env, note, gesture);
   }
   async function failed(gesture) {
-    mark(gesture, 'failed'); paint();
+    const note = mark(gesture, 'failed'); paint();
+    if (!requester()) void remember(env, note, gesture);
     if (requester()) { const next = current(); focus(next && page.querySelector('.as-verdict') ? 'worked:' + next.key : 'title'); return; }
     if (exhausted()) { box.focus(); await ask(env, words.exhaustedAsked, { lead: words.exhausted }); return; }
     announce(words.announce.noted); focus('worked:' + activeKey());
@@ -242,7 +251,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, announce, focus, settled: () => { if (talk.handed && !signal.aborted) handOver(); } };
+  const own = { paint, progress, thinking, announce, focus, settled: () => { if (talk.handed && !signal.aborted) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 
@@ -257,7 +266,7 @@ export async function renderAssistant(ctx) {
   root.append(page); paint(); showActivity(talk.pending ? 'working' : 'idle');
   // The host answers in turn: a status asked during a question would only wait behind it.
   const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {});
-  if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return api.call('relais.warm', { memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); }).catch(() => {});
+  if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return api.call('relais.warm', { assistant: true, memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); }).catch(() => {});
   focus('inquire') || box.focus({ preventScroll: true });
 }
 

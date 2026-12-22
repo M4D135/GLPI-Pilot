@@ -248,8 +248,8 @@ internal static class LibraryInquiry
         return shared > 0 && shared >= Same * (one.Count + other.Count - shared);
     }
 
-    /// <summary>What worked for such a question comes first, what the person says to have tried comes last, whatever their notes. A remedy that was
-    /// proposed here and did not help goes away with every ticket that tells it.</summary>
+    /// <summary>What worked for such a question comes first, what did not help another time comes after the rest, and what the person says to have tried
+    /// comes last, whatever their notes. A remedy that was proposed here and did not help goes away with every ticket that tells it.</summary>
     private static async Task<(List<KnownRemedy> Kept, List<KnownRemedy> Dropped)> OrderAsync(List<KnownRemedy> remedies, LibraryQuestion question, Dictionary<string, float> notes, AssistantTools tools, CancellationToken ct)
     {
         var attempts = question.AllTried();
@@ -259,7 +259,7 @@ internal static class LibraryInquiry
         bool Refused(KnownRemedy remedy) => remedy.ToldBy(question.Tried) || (named.Count > 0 ? named.Contains(remedy) : question.Offered.Count > 0 && remedy.ToldBy([question.Offered[0]]));
         var dropped = remedies.Where(Refused).ToList();
         var kept = await JudgedAsync(remedies.Where(remedy => !Refused(remedy)).ToList(), question, notes, tools, ct).ConfigureAwait(false);
-        return (kept.OrderBy(remedy => attempts.Covers(remedy.Case.Remedy) ? 2 : remedy.ToldBy(question.Worked) ? 0 : 1).ToList(), dropped);
+        return (kept.OrderBy(remedy => attempts.Covers(remedy.Case.Remedy) ? 3 : remedy.ToldBy(question.Worked) ? 0 : remedy.ToldBy(question.Failed) ? 2 : 1).ToList(), dropped);
     }
 
     /// <summary>The order of the search and the order of the reranker correct each other. Without the reranker, the first one stays. A laptop reads

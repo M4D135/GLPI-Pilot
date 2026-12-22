@@ -15,6 +15,7 @@ export const words = {
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',
   stages: ['Je cherche', 'Je lis', 'Je compare', 'J’écris'], stageList: 'Étapes de la recherche',
   starting: 'La question part…', wait: 'Vous pouvez continuer à travailler.', stop: 'Arrêter',
+  thought: 'Réflexion de l’assistant', thoughtNote: 'Ses notes de travail, non vérifiées. Seule la réponse est contrôlée.',
   drafts: 'Premières pistes', draftNote: 'vérification en cours', writing: 'rédaction en cours', facts: 'Ce que l’application a fait',
   told: 'Vous avez précisé :',
   source: { glpi: 'D’après GLPI', copy: 'D’après votre copie de GLPI', help: 'D’après l’aide', notes: 'D’après les notes du service' },

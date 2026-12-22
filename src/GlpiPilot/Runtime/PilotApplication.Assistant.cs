@@ -97,6 +97,8 @@ public sealed partial class PilotApplication
 
     /// <summary>The tickets read in GLPI for one question. Each one takes a few seconds, and the person waits.</summary>
     private const int LiveWords = 3, LiveLists = 4, LiveTickets = 4;
+    /// <summary>Milliseconds between two drawings of the reflection of the model.</summary>
+    private const int ThoughtEvery = 250;
 
     /// <summary>The ticket in hand is read once for a conversation: what is asked next speaks of the same one.</summary>
     private static readonly TimeSpan InHandFor = TimeSpan.FromMinutes(15);
@@ -129,6 +131,15 @@ public sealed partial class PilotApplication
             progress?.Invoke(step.Label);
             if (requestId.Length > 0) Publish("assistant.step", new { requestId, step.Stage, step.Label, step.Count, step.Total, step.Ticket });
         }
+        // The reflection grows word by word. The page hears of it four times a second at most, then once it is over.
+        string thought = ""; long heard = 0;
+        void Thinking(string text)
+        {
+            thought = text;
+            if (text.Length == 0 || Environment.TickCount64 - heard < ThoughtEvery) return;
+            heard = Environment.TickCount64;
+            Publish("assistant.thought", new { requestId, text });
+        }
         // What this computer keeps of another GLPI is not completed with what the open one says.
         var reachable = !ConversationOnly && ReferenceEquals(store, TicketLibrary) && RelaisOnline && installation == ObjectIdentity.Installation(Settings.PortalUrl);
         // The articles and the ticket in hand complete a question: no browser is started for them.
@@ -145,8 +156,8 @@ public sealed partial class PilotApplication
         if (hand is not null && before is null && TicketLibraryResolutionService.RelaisContentWords(hand.Searched + "\n" + beside).Length < 2)
             return Describe($"Le ticket {number} n’en dit pas assez sur le problème. Décrivez-le ici : ce qui ne marche pas, le message affiché, et depuis quand.");
         static string Joined(params string[] parts) => string.Join('\n', parts.Where(part => part.Length > 0));
-        // What was proposed and did not help, with what the memory knows to have failed. An instruction of the service holds all the same.
-        IReadOnlyCollection<string> tried = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[], .. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
+        // What was proposed here and did not help. An instruction of the service holds all the same.
+        IReadOnlyCollection<string> tried = [.. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
         var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
             .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, hand is null || before is not null ? message : Joined(hand.Text, beside), access)
@@ -154,7 +165,7 @@ public sealed partial class PilotApplication
             Ticket = hand,
             Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
             Adds = problem is null ? hand is null ? null : Joined(hand.Searched, beside) : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
-            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? []
+            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? [], Failed = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[]]
         };
         // A technician who asks as a requester is answered in the words that the service wrote for its requesters.
         var asRequester = access.PublishedOnly && !ConversationOnly;
@@ -169,6 +180,7 @@ public sealed partial class PilotApplication
                 if (view.Gestures.Count > 0) watch?.Showed(view.Gestures.Any(gesture => gesture.Written));
                 Publish("assistant.view", new { requestId, view = view with { About = about } });
             },
+            Thought = requestId.Length == 0 || access.PublishedOnly ? null : Thinking,
             Note = RelaisJournal.Note,
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
@@ -178,6 +190,7 @@ public sealed partial class PilotApplication
         };
         question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
         var reply = await AssistantAnswer.AskAsync(store, question, tools, reasoning, ct).ConfigureAwait(false);
+        if (thought.Length > 0) Publish("assistant.thought", new { requestId, text = thought });
         await StudyOutcomeAsync(store, question, reply, turn.Failed ? problem!.Offered : null, args, ct).ConfigureAwait(false);
         // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
         var proposed = reply.Answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey));

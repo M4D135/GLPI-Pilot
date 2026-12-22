@@ -211,7 +211,7 @@ public sealed partial class PilotApplication
     {
         Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn, Owner = owner,
         Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync,
-        Omitted = omitted,
+        Omitted = omitted, KeepsFailed = Way == AnswerWay.Assistant,
         Episodes = (installation, published, question, ct) => KbzaRecallAsync(installation, published, question, owner, live, sight, ct, rerank)
     };
     private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>

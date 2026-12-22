@@ -71,6 +71,7 @@ public sealed partial class PilotApplication
     {
         var result = await scripted(RelaisPrompts.IsUnderstanding(writing) ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general"
             : RelaisPrompts.IsSameProblem(writing) ? "same" : "write", text, ct);
+        if (RelaisTestThought.Length > 0) writing.Thought?.Invoke(RelaisTestThought);
         written?.Invoke(result);
         return result;
     });

@@ -206,6 +206,39 @@ internal static class AssistantDoorChecks
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Une demande vide a été acceptée.");
         }),
+        ("Assistant: the reflection of the model reaches the page apart from the answer, and never a requester", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]", "Je compare le badge et le lecteur.");
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-17", memory = false, history = false });
+            Require(Sent(f, "assistant.thought", "essai-17").LastOrDefault() is { ValueKind: JsonValueKind.Object } said && said.GetProperty("text").GetString() == "Je compare le badge et le lecteur."
+                && answer.GetProperty("mode").GetString() == "written" && !answer.GetRawText().Contains("Je compare", StringComparison.Ordinal), answer.GetRawText());
+            f.App.UseAssistantFixture((_, _) => "CONSEIL : Présentez le badge à plat devant le lecteur.", "Je compare le badge et le lecteur.");
+            var requester = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", mode = "requester", requestId = "essai-18", history = false });
+            Require(Sent(f, "assistant.thought", "essai-18").Count == 0 && !requester.GetRawText().Contains("Je compare", StringComparison.Ordinal), requester.GetRawText());
+        }),
+        ("Assistant: what did not help once is kept, and proposed after the rest the next time", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            await f.App.SeedRelaisComposedFixtureAsync("102", "Badge du gardien refusé au portillon nord", "Remplacement du lecteur de badge du portillon par le fournisseur Orion.");
+            f.App.SealRelaisMemoryFixture();
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return "UTILES : A\nEssayez ceci. [A]"; });
+            const string problem = "Le badge du gardien est refusé au portillon";
+            var first = await f.Call("assistant.ask", new { question = problem, requestId = "essai-19", history = false });
+            var key = first.GetProperty("points")[0].GetProperty("sourceKey").GetString()!;
+            var kept = await f.Call("relais.memory.feedback", new { confirmed = true, source = "cache", installation = ObjectIdentity.Installation(SessionFixture.SourceA), key, works = false, question = problem, conversationId = "essai" });
+            Require(!kept.GetProperty("item").GetProperty("works").GetBoolean(), kept.GetRawText());
+            // Another person calls with the same words: the usual remedy is still there, behind the other one.
+            var next = await f.Call("assistant.ask", new { question = problem, requestId = "essai-20", history = false });
+            var order = new[] { "Réencodage", "Orion" }.OrderBy(word => asked[^1].IndexOf(word, StringComparison.Ordinal)).ToList();
+            Require(asked[^1].Contains("Réencodage", StringComparison.Ordinal) && asked[^1].Contains("Orion", StringComparison.Ordinal) && next.GetProperty("points")[0].GetProperty("sourceKey").GetString() != key
+                && next.GetProperty("thread").GetProperty("problem").GetProperty("tried").GetArrayLength() == 0 && !next.GetRawText().Contains("écartée", StringComparison.Ordinal), string.Join(", ", order) + " ‖ " + next.GetRawText());
+        }),
         ("Assistant: two questions at once each keep their own way", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -225,9 +258,10 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal void UseAssistantFixture(Func<string, string, string> writes)
+        internal void UseAssistantFixture(Func<string, string, string> writes, string thought = "")
         {
             _preferredAudience = "tech";
+            RelaisTestThought = thought;
             RelaisTestModel = (stage, input, ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult(writes(stage, input)); };
         }
         internal Task<long> ObservedTicketsFixtureAsync() => TicketLibrary.Run(c => TicketLibraryStore.ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_relais_observed"), default);

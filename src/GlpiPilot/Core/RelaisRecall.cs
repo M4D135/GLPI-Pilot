@@ -29,6 +29,9 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal void KeepForTurn() => _prepared = _settled;
 
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
+    private const string Behind = "Une solution notée « sans effet » pour cette question passe après les autres.";
+    /// <summary>What failed once may be what settles the next ticket: the assistant of version 6 proposes it after the rest, where the former ways leave it out.</summary>
+    internal bool KeepsFailed { get; init; }
     private readonly List<RelaisMemoryNote> _notes = [];
     private readonly List<RelaisMemoryNote> _episodes = [];
     private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [];
@@ -44,7 +47,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// <summary>The instructions to show above the answer, the closest first, then that a solution was left out.</summary>
     internal IReadOnlyList<RelaisMemoryNote> Notes => _episodes.Count == 0 ? _notes : [.. _notes, .. _episodes];
     /// <summary>What a person wrote and asked to keep, without the quotes of former conversations: a former answer proves nothing.</summary>
-    internal IReadOnlyList<RelaisMemoryNote> Kept => _notes.Where(note => note.Text != LeftOut).ToList();
+    internal IReadOnlyList<RelaisMemoryNote> Kept => _notes.Where(note => note.Kind != RelaisMemoryItem.Solution).ToList();
     /// <summary>The words of the house that the question says, each with the one the tickets may use.</summary>
     internal IReadOnlyList<(string From, string To)> Meanings => _swaps;
     /// <summary>What the memory did, for the detail of the answer.</summary>
@@ -94,7 +97,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         ct.ThrowIfCancellationRequested();
         _served.AddRange(apart._served.Where(item => _served.All(known => known.Id != item.Id)));
         _steps.AddRange(apart._steps.Except(_steps, StringComparer.Ordinal));
-        _notes.AddRange(apart._notes.Where(note => note.Text != LeftOut && _notes.All(known => known.Id != note.Id)));
+        _notes.AddRange(apart._notes.Where(note => note.Kind != RelaisMemoryItem.Solution && _notes.All(known => known.Id != note.Id)));
         _episodes.AddRange(apart._episodes.Where(note => _episodes.All(known => known.Id != note.Id)));
         return [.. apart._served.Select(item => new RelaisRecalled(item.Id, RelaisMemoryRules.Label(item).ToLowerInvariant(), item.Text, item.CreatedAt, item.TicketId)),
             .. apart._episodes.Select(item => new RelaisRecalled(item.Id, "échange KBZA cité, validité non établie", item.Text, item.Date))];
@@ -203,7 +206,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             if (item.Works) _worked.Add(item.Target);
             else if (_failed.Add(item.Target)) left ??= item;
             Tell(item, item.Works ? $"Mémoire : une solution qui a marché (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) compte davantage dans la recherche."
-                : $"Mémoire : une solution qui n’a pas marché pour cette question (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) est écartée.");
+                : $"Mémoire : une solution qui n’a pas marché pour cette question (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) {(KeepsFailed ? "passe après les autres" : "est écartée")}.");
         }
         var corrected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (item, closeness, words) in close.Where(x => x.Item.IsNote)
@@ -236,7 +239,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }
         // Said above the answer too: who reads « aucun ticket » must know that one was left out.
-        if (left is not null) _notes.Add(new(left.Id, left.Kind, LeftOut, left.CreatedAt));
+        if (left is not null) _notes.Add(new(left.Id, left.Kind, KeepsFailed ? Behind : LeftOut, left.CreatedAt));
     }
 
     // « Arriver à », « pouvoir » and the auxiliaries carry a negation that bears on the next word: « n’arrive pas à me connecter », « n’a pas accès ».

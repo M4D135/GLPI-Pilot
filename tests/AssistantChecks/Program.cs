@@ -260,6 +260,9 @@ async Task SearchAsync()
     var praised = first.Remedies[^1].Case.Key;
     var worked = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Worked = [praised] }, new(), CancellationToken.None);
     Check("une solution notée « a réglé » passe devant", worked.Remedies[0].Also.Prepend(worked.Remedies[0].Case).Any(item => item.Key == praised), worked.Remedies[0].Case.Key + " / " + praised);
+    var doubted = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Failed = [first.Remedies[0].Case.Key] }, new(), CancellationToken.None);
+    Check("une solution notée « sans effet » passe après les autres, sans disparaître", doubted.Dropped.Count == 0 && doubted.Remedies.Count == first.Remedies.Count
+        && doubted.Remedies[^1].Case.Key == first.Remedies[0].Case.Key && doubted.Remedies[0].Case.Key == first.Remedies[1].Case.Key, string.Join(", ", doubted.Remedies.Select(remedy => remedy.Case.Key)));
     var turned = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician), new() { Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => (float)index).ToArray()) }, CancellationToken.None);
     Check("le reclasseur corrige l'ordre sans l'imposer seul", turned.Remedies.All(remedy => remedy.Score is not null || first.Remedies.Count > LibraryInquiry.Ranked) && turned.Remedies.Count == first.Remedies.Count);
     // The closest remedies are read first. The next ones cost the person a few seconds: they are read only when nothing sure was found.

@@ -73,6 +73,7 @@ public sealed partial class PilotApplication
     // The runtime checks replace the local model: kind, then prompt, give its raw output. The agent asks for "plan" and "answer",
     // a written answer for "understand", "talk", "write" and "general".
     private Func<string,string,CancellationToken,Task<string>>? RelaisTestModel { get; set; }
+    private string RelaisTestThought { get; set; } = "";
     // A scripted model writes unless the checks say that it stands for one whose answers are quoted.
     private bool RelaisTestQuotes { get; set; }
     // The checks say what the decision model reads: only the Windows pack carries it, and what it reads decides where a question goes.

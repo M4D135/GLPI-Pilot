@@ -24,9 +24,11 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     internal IReadOnlyList<Guide> Notes { get; init; } = [];
     /// <summary>The gestures of the last answer, the first one first, when this message says that it did not help.</summary>
     internal IReadOnlyList<string> Offered { get; init; } = [];
-    /// <summary>The tickets whose remedy was tried here without success, and those whose remedy worked for such a question.</summary>
+    /// <summary>The tickets whose remedy was tried here without success. Then what a person noted for such a question another time: what worked, which
+    /// goes first, and what did not help, which goes after the rest.</summary>
     internal IReadOnlyCollection<string> Tried { get; init; } = [];
     internal IReadOnlyCollection<string> Worked { get; init; } = [];
+    internal IReadOnlyCollection<string> Failed { get; init; } = [];
     /// <summary>The ticket whose problem is asked about, when there is one.</summary>
     internal TicketInHand? Ticket { get; init; }
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
