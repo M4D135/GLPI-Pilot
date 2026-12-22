@@ -1,0 +1,114 @@
+using System.Text.Json;
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+
+// The door of the assistant of version 6, as the page reaches it: which questions it takes, what it answers from, and what it shows meanwhile.
+internal static class AssistantDoorChecks
+{
+    internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Assistant: a problem goes to the solved cases, and what is asked of GLPI goes to GLPI", () =>
+        {
+            foreach (var question in new[]
+            {
+                "Mon VPN se coupe toutes les 5 minutes, que faire ?", "Comment créer une signature Outlook ?", "Supprimer un profil Windows corrompu", "Créer une boîte partagée",
+                "J'ai 3 imprimantes qui ne répondent plus à l'accueil", "Que veut dire l'erreur 0x80070005 ?", "Combien de temps faut-il laisser le copieur éteint ?", "Affiche un message d'erreur au démarrage",
+                "Donne-moi la procédure pour changer un toner", "Mes demandes d'impression restent bloquées", "Le ticket de caisse ne s'imprime plus", "Mettre à jour le BIOS d'un portable", "Outlook ne s'ouvre plus depuis hier",
+                "L'erreur #1045 revient à chaque connexion", "Le scanner de l'accueil est lent", "Ça ne marche toujours pas"
+            }) Require(PilotApplication.AssistantAnswers(question), "À traiter avec les cas résolus : " + question);
+            foreach (var question in new[]
+            {
+                "Liste les tickets ouverts", "Combien de tickets en attente ?", "Mes tickets", "Mes tickets en cours", "Où en est ma demande ?", "Tickets résolus hier", "Que dit le ticket 4512 ?", "#4512", "Ferme ce ticket",
+                "Commente le ticket 42 : pièce commandée", "Résous ce ticket", "Crée un ticket pour une panne d'imprimante", "Montre-moi les ordinateurs du siège", "Donne la liste des imprimantes", "Quels sont les derniers tickets ?",
+                "Cherche seulement dans les documents", "Continuer", "Suite", "Mets la priorité du ticket 42 à haute"
+            }) Require(!PilotApplication.AssistantAnswers(question), "À laisser au chemin de GLPI : " + question);
+            return Task.CompletedTask;
+        }),
+        ("Assistant: the door answers from the solved tickets, shows its steps, and leaves out what was already tried", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            await f.App.SeedRelaisComposedFixtureAsync("102", "Badge du gardien refusé au portillon nord", "Remplacement du lecteur de badge du portillon par le fournisseur Orion.");
+            await f.App.SeedRelaisComposedFixtureAsync("202", "Scanner du comptoir en panne", "Changement du câble du scanner.");
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((stage, input) => { lock (asked) asked.Add(stage + "\n" + input); return "UTILES : A, B\nRéencodez le badge depuis le poste d’accueil. [A]\nFaites remplacer le lecteur de badge par le fournisseur Orion. [B]"; });
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-1", memory = false, history = false });
+            var message = answer.GetProperty("message").GetString()!;
+            Require(answer.GetProperty("mode").GetString() == "written" && message.Contains("poste d’accueil", StringComparison.Ordinal) && message.Contains("Orion", StringComparison.Ordinal)
+                && !message.Contains("scanner", StringComparison.OrdinalIgnoreCase) && answer.GetProperty("points").GetArrayLength() == 2, answer.GetRawText());
+            Require(asked.Count == 1 && asked[0].Contains("Réencodage du badge", StringComparison.Ordinal), "Une seule rédaction, à partir des cas : " + string.Join(" ‖ ", asked));
+            Require(Labels(f, "essai-1").FirstOrDefault() == "Je cherche dans les tickets résolus" && f.Events.Any(item => item.Name == "relais.answer.text" && Seen(item).GetProperty("requestId").GetString() == "essai-1"),
+                "La recherche puis le texte sont montrés au fil de l'eau : " + string.Join(" ‖ ", Labels(f, "essai-1")));
+            Require(f.App.Way == AnswerWay.OpenCode, "La voie ne change que pour cette question.");
+            // What the first answer said was tried: only the other remedy is left.
+            var again = await f.Call("assistant.ask", new { question = "Ça ne marche toujours pas, le badge a déjà été réencodé", requestId = "essai-2", memory = false, history = false, thread = answer.GetProperty("thread") });
+            Require(!again.GetProperty("message").GetString()!.Contains("Réencodez", StringComparison.Ordinal), again.GetRawText());
+        }),
+        ("Assistant: what this computer does not know is read in GLPI, and a ticket read is kept for the next question", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            browser.Tickets.Add("303", ("Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil."));
+            browser.Tickets.Add("404", ("Écran noir en salle de réunion", "Remplacement du câble vidéo."));
+            await f.App.SeedRelaisComposedFixtureAsync("202", "Scanner du comptoir en panne", "Changement du câble du scanner.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-3", memory = false, history = false });
+            Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && browser.Events.Contains("read:303", StringComparer.Ordinal) && !browser.Events.Contains("read:404", StringComparer.Ordinal),
+                answer.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+            Require(Labels(f, "essai-3").Any(label => label.Contains("GLPI", StringComparison.Ordinal)), string.Join(" ‖ ", Labels(f, "essai-3")));
+        }),
+        ("Assistant: an unreachable GLPI takes nothing from what this computer knows", async () =>
+        {
+            var browser = new RelaisResponseBrowser { ReadFailure = _ => new TimeoutException("GLPI ne répond pas.") };
+            await using var f = new SessionFixture(browser.Service);
+            browser.Tickets.Add("303", ("Badge du gardien refusé au portillon", "Réencodage du badge du gardien."));
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Remplacement du lecteur de badge.");
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nFaites remplacer le lecteur de badge. [A]");
+            var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "essai-4", memory = false, history = false });
+            Require(answer.GetProperty("message").GetString()!.Contains("lecteur de badge", StringComparison.Ordinal) && answer.GetProperty("notice").GetString()!.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal), answer.GetRawText());
+        }),
+        ("Assistant: a question left to GLPI starts nothing, and an empty one is refused", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            f.App.UseAssistantFixture((_, _) => throw new InvalidOperationException("Le modèle ne devait pas être appelé."));
+            var before = f.Events.Count(item => item.Name.StartsWith("relais.", StringComparison.Ordinal));
+            var answer = await f.Call("assistant.ask", new { question = "Liste les tickets ouverts", requestId = "essai-5" });
+            Require(answer.GetProperty("route").GetString() == "glpi" && !answer.TryGetProperty("message", out _), answer.GetRawText());
+            Require(f.Events.Count(item => item.Name.StartsWith("relais.", StringComparison.Ordinal)) == before && browser.Events.Count == 0, "Rien n'a été cherché ni démarré.");
+            try { await f.Call("assistant.ask", new { question = "  " }); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Une demande vide a été acceptée.");
+        }),
+        ("Assistant: two questions at once each keep their own way", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            var ways = await Task.WhenAll(f.App.WayInsideFixtureAsync(AnswerWay.Assistant), f.App.WayInsideFixtureAsync(AnswerWay.Engine));
+            Require(ways.SequenceEqual([AnswerWay.Assistant, AnswerWay.Engine]) && f.App.Way == AnswerWay.OpenCode, string.Join(", ", ways) + " puis " + f.App.Way);
+        })
+    ];
+
+    private static JsonElement Seen((string Name, object? Data) item) => JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json);
+    private static List<string> Labels(SessionFixture f, string request) => f.Events.Where(item => item.Name == "relais.agent.progress").Select(Seen)
+        .Where(item => item.GetProperty("requestId").GetString() == request).Select(item => item.GetProperty("label").GetString()!).ToList();
+    private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+}
+
+namespace GlpiPilot.Runtime
+{
+    public sealed partial class PilotApplication
+    {
+        internal void UseAssistantFixture(Func<string, string, string> writes)
+        {
+            _preferredAudience = "tech";
+            RelaisTestModel = (stage, input, ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult(writes(stage, input)); };
+        }
+        internal async Task<AnswerWay> WayInsideFixtureAsync(AnswerWay way)
+        {
+            _turnWay.Value = way;
+            await Task.Delay(30).ConfigureAwait(false);
+            return Way;
+        }
+    }
+}

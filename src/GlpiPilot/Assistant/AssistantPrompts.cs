@@ -9,6 +9,8 @@ internal static class AssistantPrompts
 {
     internal const string Useful = "UTILES : ", None = "aucun", Advice = "CONSEIL :", Question = "QUESTION :";
     private const int Tokens = 420, OperatorCharacters = 800;
+    /// <summary>What the examples below speak of, and hardly any request to a helpdesk.</summary>
+    internal const string ExampleWords = "barrière orage gardien";
 
     private const string Technician = """
         Tu es l'assistant d'un technicien du support informatique. Tu écris en français, comme un collègue expérimenté : court, concret, sans introduction ni conclusion. Tu dis « vous ».

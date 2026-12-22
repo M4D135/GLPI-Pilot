@@ -169,7 +169,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             if (ownsCollection && (_collectionRequestReserved || IsBusy && IsCollectionRequest(CurrentOperation)))
                 throw new InvalidOperationException("Une collecte ou sa restauration est déjà en cours. Cette nouvelle demande n’est pas mise en attente.");
             var ownedArguments = arguments.Clone();
-            var question = operation is "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
+            var question = operation is "assistant.ask" or "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
             if (question && SessionLocked) throw new OperationCanceledException("La session est verrouillée.");
             // Stop running and queued inferences before waiting for admission. Collections,
             // model downloads and durable KBZA writes have separate cancellation paths.

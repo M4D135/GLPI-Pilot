@@ -51,7 +51,7 @@ public sealed partial class PilotApplication
         : RelaisDecision.Status();
 
     private static bool UsesAssistantEngine(string operation) => operation is
-        "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare"
+        "assistant.ask" or "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare"
         or "relais.bench.next" or "relais.ranking.check" or "relais.files.assist"
         or "relais.pilot.navigate" or "relais.documents.query" or "relais.journal.replay";
 

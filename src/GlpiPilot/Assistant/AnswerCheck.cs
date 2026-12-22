@@ -33,6 +33,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly HashSet<string> Neutral = new((
         "vérifier contrôler tester essayer effectuer procéder assurer demander aller rendre utiliser suivre appliquer faire permettre fonctionner marcher résoudre régler corriger confirmer regarder"
         + " problème cas ticket solution besoin nécessaire possible correctement utilisateur personne poste ordinateur machine concerné situation panne erreur suite étape action nouveau").Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
+    private static readonly HashSet<string> Exemplary = WordRoots.In(AssistantPrompts.ExampleWords);
     // To do one where the case did the other undoes it.
     private static readonly (string One, string Other)[] Contraries = new[]
     {
@@ -202,10 +203,13 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private void Advise(string line)
     {
         if (_lines.Count(kept => kept.Kind == LineKind.Advice) >= MostAdvice || line.Length > LongestAdvice) return;
-        var fault = ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term)) is { } term ? "sans preuve : " + term
+        var fault = Copied(line) ? "recopié de l'exemple" : ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term)) is { } term ? "sans preuve : " + term
             : Reported.IsMatch(line) ? "se donne pour un cas" : access.PublishedOnly && Reserved.IsMatch(line) ? "réservé au technicien" : attempts.Covers(line) ? "déjà essayé" : "";
         if (fault.Length > 0) _refused.Add((line, fault)); else _lines.Add(new(LineKind.Advice, line, []));
     }
+
+    /// <summary>Nothing proves an advice or a question: a small model that repeats the example of its instructions is only betrayed by its words.</summary>
+    private bool Copied(string line) => WordRoots.In(line).Any(root => Exemplary.Contains(root) && !_message.Roots.Contains(root) && !file.Everything.Any(piece => piece.Roots.Contains(root)));
 
     private void Ask(string line)
     {
@@ -214,8 +218,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (line.Length is < 6 or > LongestQuestion || _lines.Any(kept => kept.Kind == LineKind.Question)) return;
         var everything = file.Everything;
         if (ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
-        // A question on another subject was copied from the example.
-        if (!WordRoots.In(line).Except(Neutral).Any(root => _message.Roots.Contains(root) || everything.Any(piece => piece.Roots.Contains(root)))) { _refused.Add((line, "sans rapport")); return; }
+        if (Copied(line)) { _refused.Add((line, "recopié de l'exemple")); return; }
         _lines.Add(new(LineKind.Question, Letters.Replace(line, "").Trim(), []));
     }
 }

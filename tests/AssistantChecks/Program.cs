@@ -80,7 +80,9 @@ void Sentences()
     var several = Read("UTILES : A, B\nRemettez le rouleau face thermique vers le haut., [A], [B]");
     Check("les lettres retirées ne laissent pas de virgule", several.Lines is [{ Text: "Remettez le rouleau face thermique vers le haut." }], Seen(several));
     var copied = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut. [A]\nQUESTION : La barrière est-elle restée levée après un orage ?");
-    Check("une question recopiée de l'exemple n'est pas posée", copied.Lines.Count == 1 && copied.Refused is [{ Reason: "sans rapport" }], Seen(copied));
+    Check("une question recopiée de l'exemple n'est pas posée", copied.Lines.Count == 1 && copied.Refused is [{ Reason: "recopié de l'exemple" }], Seen(copied));
+    var plain = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut. [A]\nQUESTION : D'autres personnes sont-elles touchées ?");
+    Check("une question toute simple est posée", plain.Lines is [_, { Kind: LineKind.Question }], Seen(plain));
     var advice = Read("UTILES : aucun\nCONSEIL : Imprimez une page de test : si elle sort blanche, la tête est en cause.\nCONSEIL : Lancez sfc /scannow en administrateur.\nCONSEIL : Chez vous, la dernière fois, c'était le câble.");
     Check("un conseil simple est gardé, une commande ou un faux souvenir non", advice.Lines is [{ Kind: LineKind.Advice }] && advice.Refused.Count == 2, Seen(advice));
     var stranger = Read("UTILES : Z\nRemettez le rouleau face thermique vers le haut. [Z]");

@@ -73,6 +73,9 @@ if (engines)
         if (state is "absent" or "unavailable" or "failed" || waiting.Elapsed > TimeSpan.FromMinutes(40)) throw new InvalidOperationException("Vecteurs absents : " + detail);
     }
 }
+// The door of the assistant takes every question of the invented library: none of them asks GLPI for a list or a change.
+var apart = core ? RelaisQualityChecks.Shipped().Questions.Where(question => !PilotApplication.AssistantAnswers(question.Texte)).Select(question => question.Texte).ToList() : [];
+if (apart.Count > 0) throw new InvalidOperationException(apart.Count + " questions laissées à GLPI : " + string.Join(" ‖ ", apart));
 var set = await Call("relais.bench.exam", new { questions = asked, numero = paper });
 int count = set.GetProperty("count").GetInt32();
 Say($"épreuve {paper} · {count} questions · partie {part[0]} sur {part[1]} · {model} · {writing} · {reasoning} · {(core ? "nouveau cœur" : direct ? "moteur seul" : "OpenCode")}");

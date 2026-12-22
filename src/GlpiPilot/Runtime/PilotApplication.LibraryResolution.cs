@@ -14,6 +14,7 @@ public sealed partial class PilotApplication
         RegisterRelaisAgentOperations();
         RegisterRelaisMeaningOperations();
         RegisterRelaisMemoryOperations();
+        RegisterAssistant();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
@@ -40,7 +41,9 @@ public sealed partial class PilotApplication
         var installation = Text(args, "installation", 3000);
         var allowed = fixture is not null ? await fixture.ReadSourcesAsync(ct) : await RelaisInstallationsAsync(ct).ConfigureAwait(false);
         var documents = RelaisDocumentsForTalk(args, "cache");
-        if (installation.Length > 0 && !allowed.Contains(installation, StringComparer.Ordinal))
+        // The assistant also reads the GLPI that is open, which may have no ticket here yet.
+        var open = Way == AnswerWay.Assistant && RelaisOnline && installation == ObjectIdentity.Installation(Settings.PortalUrl);
+        if (installation.Length > 0 && !open && !allowed.Contains(installation, StringComparer.Ordinal))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
         var model = Text(args, "modelId", 80) is { Length: > 0 } id ? new RelaisLocalModel(RelaisModelCatalog.PackDirectory, id) : RelaisModel();
         // The conversation page shows the step in progress, as for a live answer.
@@ -85,7 +88,7 @@ public sealed partial class PilotApplication
 
         // What the application has to say before the answer: what it could not use, and what kept tickets cannot tell.
         RelaisLocalAnswer Told(RelaisLocalAnswer said, string before) =>
-            RelaisPresent.ForDisplay(Text(args, "question", 600), said, before);
+            RelaisPresent.ForDisplay(Text(args, "question", LongestMessage), said, before);
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 
