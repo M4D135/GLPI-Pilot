@@ -7,13 +7,14 @@ namespace GlpiPilot.Core;
 /// <summary>An update keeps the configuration file of the previous pack. One option added or removed since must not make it unusable.</summary>
 public static partial class DeploymentConfigurationService
 {
-    private static readonly JsonSerializerOptions Shapes = new(Json) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+    // Built at first use: the order of static fields between the files of one class is not guaranteed.
+    private static readonly Lazy<JsonSerializerOptions> Shapes = new(() => new(Json) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
 
     /// <summary>Drops what this version does not know, so the strict reading that follows never applies it, and says it.</summary>
     private static JsonElement KeepKnown<T>(JsonElement raw, string path, List<string> notes)
     {
         RequireObject(raw); var node = JsonObject.Create(raw)!;
-        Trim(node, Shapes.GetTypeInfo(typeof(T)), path, notes);
+        Trim(node, Shapes.Value.GetTypeInfo(typeof(T)), path, notes);
         return JsonSerializer.SerializeToElement(node, Json);
     }
     private static void RequireObject(JsonElement raw) { if (raw.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Une section du fichier complet est absente."); }
@@ -25,13 +26,13 @@ public static partial class DeploymentConfigurationService
             {
                 var known = shape.Properties.FirstOrDefault(property => property.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (known is null) { notes.Add(Named(path, name) + " : option inconnue de cette version, ignorée"); unit.Remove(name); }
-                else Trim(unit[name], Shapes.GetTypeInfo(known.PropertyType), Named(path, name), notes);
+                else Trim(unit[name], Shapes.Value.GetTypeInfo(known.PropertyType), Named(path, name), notes);
             }
         }
         else if (value is JsonObject map && shape is { Kind: JsonTypeInfoKind.Dictionary, ElementType: { } content })
-            foreach (var pair in map) Trim(pair.Value, Shapes.GetTypeInfo(content), path, notes);
+            foreach (var pair in map) Trim(pair.Value, Shapes.Value.GetTypeInfo(content), path, notes);
         else if (value is JsonArray list && shape is { Kind: JsonTypeInfoKind.Enumerable, ElementType: { } element })
-            foreach (var item in list) Trim(item, Shapes.GetTypeInfo(element), path, notes);
+            foreach (var item in list) Trim(item, Shapes.Value.GetTypeInfo(element), path, notes);
     }
     private static void NoteMissing<T>(JsonElement raw, string path, List<string> notes, params string[] excluded)
     {
