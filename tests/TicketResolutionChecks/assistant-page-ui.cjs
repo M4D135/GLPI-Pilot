@@ -1,0 +1,463 @@
+'use strict';
+// The assistant's page of version 6, mounted from the production modules and style sheets inside the shell of the application.
+// The host is fictitious: every ticket, name and sentence below is invented. No GLPI, no model.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { chromium } = require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE || 'playwright');
+const web = path.resolve(__dirname, '../../web');
+const types = { '.js': 'text/javascript', '.css': 'text/css' };
+// With a folder in GLPI_TEST_SHOTS, the main screens are saved there to be looked at.
+const shots = process.env.GLPI_TEST_SHOTS;
+// Words of the trade: they belong to the unfolded work, and nowhere else.
+const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|mod[eè]le|index|vecteurs?)\b/i;
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const index = await fs.readFile(path.join(web, 'index.html'), 'utf8');
+    const styles = [...index.matchAll(/href="(css\/[\w-]+\.css)"/g)].map(match => `<link rel="stylesheet" href="/${match[1]}">`).join('');
+    assert.match(styles, /assistant-page\.css/);
+    let modules = false;
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== 'https://relais.test') return route.abort();
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="fr" data-theme="light" data-motion="reduce"><head><meta charset="utf-8">' + styles
+        + '</head><body><div id="app"><div class="shell"><aside class="sidebar"></aside><header class="topbar"></header><main class="workspace"><div class="page-heading"><div><h1>Assistant</h1></div><button class="button">Actualiser</button></div><div id="content"></div></main><footer class="statusbar"></footer></div></div></body></html>' });
+      // The two modules of other parts: absent first, then present.
+      const part = /assistant\/(savoir|epreuve)\.js$/.exec(url.pathname);
+      if (part) return modules ? route.fulfill({ contentType: types['.js'], body: `export function ${part[1] === 'savoir' ? 'renderSavoir' : 'renderEpreuve'}({ root }) { root.textContent = 'Écran ${part[1]}'; }` }) : route.fulfill({ status: 404, body: '' });
+      if (!/^\/(js|css|vendor)\/[\w/-]+\.(js|css)$/.test(url.pathname)) return route.abort();
+      return route.fulfill({ contentType: types[path.extname(url.pathname)], body: await fs.readFile(path.join(web, url.pathname)) });
+    });
+    const load = async () => {
+      await page.goto('https://relais.test/');
+      await page.evaluate(() => {
+        const H = window.H = { ops: [], navigations: [], listeners: new Map(), asked: [], said: [], replies: {}, unmount: null };
+        H.calls = op => H.ops.filter(item => item.op === op).map(item => item.args);
+        H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
+        const source = (ticket, title, problem, text, extra = {}) => ({ key: 'essai-' + ticket, kind: 'solution', title, text, ticket, url: 'https://glpi.example/front/ticket.form.php?id=' + ticket, problem, date: '2026-11-04T09:00:00Z', also: [], ...extra });
+        H.sources = { a: source('91001', 'Messagerie qui redemande le mot de passe', 'La messagerie redemande le mot de passe depuis ce matin.', 'L’ancien mot de passe était encore enregistré. Suppression dans le gestionnaire d’identification, puis réouverture.', { also: [{ ticket: '91002', title: 'Mot de passe redemandé', url: '' }] }),
+          b: source('91003', 'Profil de messagerie abîmé', 'Boucle de connexion à la messagerie.', 'Profil recréé depuis le panneau de configuration.'),
+          c: source('91004', 'Messagerie lente', 'La messagerie met longtemps à s’ouvrir.', 'Désactivation d’un complément.') };
+        H.gestures = () => [
+          { key: 'g1', steps: ['Supprimer le mot de passe enregistré', 'Fermez la messagerie.', 'Ouvrez le gestionnaire d’identification.', 'Supprimez la ligne de la messagerie, puis rouvrez-la.'], sources: [H.sources.a], times: 2, sure: true, written: true },
+          { key: 'g2', steps: ['Recréer le profil de messagerie', 'Ouvrez le panneau de configuration.', 'Supprimez le profil, puis créez-le de nouveau.'], sources: [H.sources.b], times: 1, sure: true, written: true }];
+        H.view = (extra = {}) => ({ state: 'settled', gestures: H.gestures(), advice: ['Un téléphone qui garde l’ancien mot de passe peut aussi bloquer le compte.'], cautions: [], question: 'Le mot de passe a-t-il changé récemment ?', warning: '', others: [H.sources.c], draft: false,
+          work: { read: 9, live: 2, remedies: 4, model: 'wrote', aside: [{ ticket: '91005', title: 'Imprimante en panne', url: '', reason: 'far' }], removed: [{ text: 'Redémarrer le serveur.', reason: 'aucun cas cité' }], unreachable: false, ordered: false }, ...extra });
+        H.answer = (args, view = H.view(), extra = {}) => ({ mode: 'written', message: 'texte', sources: [], points: (view?.gestures || []).flatMap(gesture => gesture.sources.map(item => ({ sourceKey: item.key, also: item.also.map(other => 'essai-' + other.ticket) }))),
+          thread: { subject: 's', question: args.question, answer: '', cited: [], said: [], root: 'r1', shown: [], problem: { told: args.question, asked: view?.question || '', offered: (view?.gestures || []).flatMap(gesture => gesture.sources.map(item => item.key)), tried: [] } },
+          components: { opencode: { state: 'used', detail: 'Rédaction locale.' }, meaning: { state: 'used', detail: '' } }, view, ...extra });
+        H.agent = { available: true, canConnect: true, installation: 'https://glpi.example', profile: { active: 'tech' } };
+        H.api = {
+          on(name, fn) { if (!H.listeners.has(name)) H.listeners.set(name, new Set()); H.listeners.get(name).add(fn); return () => H.listeners.get(name).delete(fn); },
+          call(op, args = {}, { signal } = {}) {
+            H.ops.push({ op, args: structuredClone(args) });
+            if (op === 'assistant.ask') return new Promise((resolve, reject) => {
+              const turn = { args, resolve: (view, extra) => resolve(H.answer(args, view, extra)), raw: resolve, fail: reject,
+                step: (stage, label) => H.emit('assistant.step', { requestId: args.requestId, stage, label, count: 0, total: 0, ticket: '' }), show: view => H.emit('assistant.view', { requestId: args.requestId, view }) };
+              H.asked.push(turn);
+              signal?.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true });
+            });
+            if (H.replies[op]) return Promise.resolve(H.replies[op](args));
+            if (op === 'relais.agent.status') return Promise.resolve(H.agent);
+            if (op === 'app.copy') { H.copied = args.text; return Promise.resolve({ copied: true }); }
+            if (op === 'relais.memory.feedback') return Promise.resolve({ saved: true, known: false, item: { id: 'souvenir-essai' } });
+            if (op === 'relais.memory.forget.preview') return Promise.resolve({ token: 'jeton-essai' });
+            return Promise.resolve({});
+          }
+        };
+        H.state = { session: { revision: 1, sourceId: 'essai', accountScope: 'a', profile: { active: 'tech', assigned: 'tech', choices: [] } } };
+        H.mount = async (params = {}) => {
+          H.unmount?.();
+          const { renderAssistant } = await import('/js/pages/assistant/page.js');
+          const root = document.createElement('div'), controller = new AbortController(); root.className = 'page-content';
+          document.querySelector('#content').replaceChildren(root);
+          await renderAssistant({ root, api: H.api, state: H.state, signal: controller.signal, params, navigate: (to, given = {}) => H.navigations.push({ to, params: given }) });
+          const line = root.querySelector('.as-live'); H.said = [];
+          new MutationObserver(() => H.said.push(line.textContent)).observe(line, { childList: true });
+          H.unmount = () => { controller.abort(); root.remove(); H.unmount = null; };
+        };
+      });
+    };
+    await load();
+    const input = page.getByLabel('Votre message', { exact: true }), title = page.locator('.as-question');
+    const calls = op => page.evaluate(name => H.calls(name), op);
+    const act = (name, scope = page) => scope.getByRole('button', { name, exact: true });
+    const turn = (fn, arg) => page.evaluate(`(${fn})(H.asked.at(-1), ${JSON.stringify(arg ?? null)})`);
+    const shot = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }); };
+    const visible = () => page.evaluate(() => document.querySelector('.as-page').innerText);
+    const asks = async count => { await page.waitForFunction(n => H.asked.length === n, count); };
+    async function ask(text) { const before = await page.evaluate(() => H.asked.length); await input.fill(text); await input.press('Enter'); await asks(before + 1); }
+    const inside = (selector, bound) => page.evaluate(([part, limit]) => { const box = document.querySelector(part).getBoundingClientRect(); const edge = limit ? document.querySelector(limit).getBoundingClientRect().top : innerHeight; return box.height > 0 && box.top >= 0 && box.bottom <= edge + 1; }, [selector, bound]);
+    const noOverflow = async where => {
+      const wide = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.workspace, .as-page, .as-page *')].filter(node => node.scrollWidth > node.clientWidth + 1 && !['TEXTAREA', 'BUTTON'].includes(node.tagName) && getComputedStyle(node).overflowX !== 'hidden' && getComputedStyle(node).overflowX !== 'visible' && node.clientWidth)
+        .map(node => node.className + ' ' + node.scrollWidth + '>' + node.clientWidth).slice(0, 4));
+      assert.deepEqual(wide, [], 'overflow ' + where);
+      const out = await page.evaluate(() => [...document.querySelectorAll('.as-page button, .as-page p, .as-page h2, .as-page textarea')].filter(node => node.offsetParent && !node.closest('.as-live, [hidden]')).filter(node => { const box = node.getBoundingClientRect(); return box.width && (box.right > innerWidth + 1 || box.left < -1); }).map(node => node.textContent.slice(0, 40)));
+      assert.deepEqual(out, [], 'outside the window ' + where);
+    };
+
+    // ----- An empty page: one question, no example, the cursor in the box -----
+    await page.evaluate(() => H.mount());
+    assert.equal(await title.innerText(), 'Que cherchez-vous ?');
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA');
+    assert.equal(await page.getByText(/^Exemple/).count(), 0);
+    const wordsBefore = (await page.locator('.as-thread').innerText()).split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length;
+    assert.ok(wordsBefore <= 15, 'words before the question: ' + wordsBefore);
+    assert.equal((await calls('relais.agent.status')).length, 1);
+    await shot('tech-accueil');
+
+    // ----- The search: steps told by the host, then leads before a word is written -----
+    await ask('La messagerie redemande le mot de passe');
+    const first = (await calls('assistant.ask')).at(-1);
+    assert.equal(first.question, 'La messagerie redemande le mot de passe');
+    assert.equal(first.useModel, undefined, 'the host decides whether the model writes');
+    assert.equal(first.mode, undefined);
+    assert.equal(await title.innerText(), 'La messagerie redemande le mot de passe');
+    assert.deepEqual(await page.locator('.as-stages li').allInnerTexts(), ['Je cherche', 'Je lis', 'Je compare', 'J’écris']);
+    await turn(t => { t.step('search', '9 tickets proches trouvés'); t.step('read', 'Lecture de la solution d’un ticket'); });
+    await page.waitForFunction(() => document.querySelector('.as-stages [aria-current]')?.textContent === 'Je lis');
+    assert.match(await page.locator('.as-facts').innerText(), /9 tickets proches trouvés/);
+    await turn(t => t.show(H.view({ draft: true, question: '', advice: [], gestures: H.gestures().map(gesture => ({ ...gesture, written: false, steps: [gesture.sources[0].text] })) })));
+    await page.getByText('Premières pistes', { exact: true }).waitFor();
+    assert.ok(await inside('.as-gesture', '.as-dock'), 'the first lead is fully visible above the message box');
+    assert.equal(await act('A réglé').count(), 0, 'a lead under verification takes no result yet');
+    assert.doesNotMatch(await visible(), engines);
+    await turn(t => t.step('write', 'Rédaction'));
+    await page.getByText('rédaction en cours').waitFor();
+    await shot('tech-enquete');
+
+    // The page can be left: the question goes on, and the return reads nothing from the host.
+    await input.fill('un texte en cours');
+    await page.evaluate(() => { H.unmount(); H.ops.length = 0; return H.mount(); });
+    assert.equal(await input.inputValue(), 'un texte en cours');
+    assert.equal(await page.locator('.as-stages').count(), 1);
+    assert.deepEqual(await page.evaluate(() => H.ops), []);
+    await turn(t => t.resolve());
+    await act('A réglé').waitFor();
+    assert.equal(await input.inputValue(), 'un texte en cours');
+    await input.fill('');
+
+    // ----- The answer, at the same place -----
+    assert.equal(await page.locator('.as-gesture').count(), 2);
+    assert.match(await page.locator('.as-gesture').first().innerText(), /Supprimer le mot de passe enregistré/);
+    assert.match(await page.locator('.as-gesture').first().innerText(), /A déjà réglé 2 cas semblables/);
+    assert.ok(await page.getByText('Conseil général, à vérifier').isVisible());
+    assert.ok(await page.getByText('ne vient pas de vos tickets').isVisible());
+    assert.match(await page.locator('.as-decide').innerText(), /Pour trancher\s: Le mot de passe a-t-il changé récemment\s\?/);
+    assert.deepEqual(await page.locator('.as-decide button').allInnerTexts(), ['Oui', 'Non', 'Je ne sais pas']);
+    assert.ok(await page.getByText('Un autre cas proche').isVisible());
+    assert.doesNotMatch(await visible(), engines);
+    assert.ok(await inside('.as-zone.is-advice', '.as-dock'), 'a usual answer is wholly visible at 1280 x 800');
+    await noOverflow('1280 answer');
+    await shot('tech-reponse');
+    await page.setViewportSize({ width: 1280, height: 640 });
+    assert.ok(await inside('.as-gesture.is-open', '.as-dock'), 'the first gesture is wholly visible at 1280 x 640');
+    await shot('tech-reponse-basse');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const heard = await page.evaluate(() => H.said);
+    assert.ok(heard.length <= 4 && heard.every(line => !/\d+ (?:sec|%)/.test(line)), JSON.stringify(heard));
+
+    // The exact words of a ticket, on a click; Alt+R comes back to the citation.
+    await page.locator('.as-ref').first().click();
+    await page.locator('.as-gesture .as-passage').waitFor();
+    assert.match(await page.locator('.as-gesture .as-passage').innerText(), /L’ancien mot de passe était encore enregistré\. Suppression dans le gestionnaire/);
+    assert.match(await page.locator('.as-gesture .as-passage').innerText(), /#91002/);
+    await input.focus(); await page.keyboard.press('Alt+KeyR');
+    assert.match(await page.evaluate(() => document.activeElement.className), /as-ref/);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.as-gesture .as-passage').count(), 0);
+
+    // All the work: tickets set aside and why, sentences removed, engines. Folded until asked for.
+    await page.getByRole('button', { name: '9 tickets lus, 3 retenus, 1 phrase retirée' }).click();
+    const work = await page.locator('.as-work').innerText();
+    assert.match(work, /#91005 Imprimante en panne : parle d’autre chose/);
+    assert.match(work, /Redémarrer le serveur\./);
+    assert.match(work, /OpenCode/);
+    await page.getByRole('button', { name: /9 tickets lus/ }).click();
+
+    // ----- Copy keeps the labels -----
+    await act('Copier').click();
+    await page.waitForFunction(() => H.copied);
+    const copied = await page.evaluate(() => H.copied);
+    assert.match(copied, /D’après GLPI\n1\. Supprimer le mot de passe enregistré \(#91001\)/);
+    assert.match(copied, /Conseil général, à vérifier \(ne vient pas de vos tickets\)/);
+
+    // ----- « Sans effet », undone, then again -----
+    await act('Sans effet').click();
+    assert.match(await page.locator('.as-gesture').first().innerText(), /Sans effet, noté dans le carnet/);
+    assert.ok(await page.locator('.as-side .as-notebook').isVisible());
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.focus), 'worked:g2', 'the next gesture is in hand');
+    await act('Annuler', page.locator('.as-gesture').first()).click();
+    assert.equal(await page.locator('.as-notebook').count(), 0);
+    await page.keyboard.press('Alt+Digit2');
+    await page.locator('.as-side .as-notebook').waitFor();
+
+    // A precision goes under the title, and what failed goes with the next question.
+    await ask('Seulement depuis le bureau 4');
+    const second = (await calls('assistant.ask')).at(-1);
+    assert.deepEqual(second.thread.problem.tried.sort(), ['essai-91001', 'essai-91002', 'g1']);
+    assert.ok(!second.thread.problem.offered.includes('essai-91001'));
+    assert.equal(await title.innerText(), 'La messagerie redemande le mot de passe');
+    assert.match(await page.locator('.as-told').innerText(), /Vous avez précisé : Seulement depuis le bureau 4/);
+    await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(1), question: '', others: [], advice: [] })));
+    await act('Sans effet').waitFor();
+    assert.ok(await page.locator('.as-side .as-notebook').isVisible(), 'the notebook follows the problem');
+
+    // Every gesture failed: the search goes on by itself.
+    await act('Sans effet').click(); await asks(3);
+    const third = (await calls('assistant.ask')).at(-1);
+    assert.equal(third.question, 'Aucune de ces pistes n’a marché');
+    assert.ok(['g1', 'g2', 'essai-91003'].every(key => third.thread.problem.tried.includes(key)));
+    assert.ok(await page.getByText('Aucun de ces gestes n’a marché. Je cherche plus loin.').isVisible());
+    assert.doesNotMatch(await page.locator('.as-thread').innerText(), /Aucune de ces pistes/);
+    // « Arrêter » keeps what was found.
+    await turn(t => t.show(H.view({ draft: true })));
+    await page.getByText('Premières pistes', { exact: true }).waitFor();
+    await act('Arrêter').click();
+    await page.getByText('Arrêté à votre demande. Voici ce que j’avais déjà trouvé.').waitFor();
+    assert.equal(await page.locator('.as-gesture').count(), 2);
+    await act('Reprendre').click(); await asks(4);
+    assert.equal((await calls('assistant.ask')).at(-1).question, 'Aucune de ces pistes n’a marché');
+    await turn(t => t.fail(new Error('Panne inventée')));
+    await act('Réessayer').waitFor();
+    await act('Réessayer').click(); await asks(5);
+    await turn(t => t.resolve(H.view({ work: { ...H.view().work, model: 'failed' }, gestures: [{ ...H.gestures()[0], key: 'g3', written: false, steps: [H.sources.c.text], sources: [H.sources.c], sure: false, times: 1 }], state: 'close', advice: [], question: '' })));
+    await page.getByText('Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.').waitFor();
+    assert.match(await page.locator('.as-gesture').innerText(), /«\s*Désactivation d’un complément\.\s*»/);
+    assert.ok(await page.getByText('cas proches, à comparer avec le vôtre').isVisible());
+
+    // ----- « A réglé »: kept for later, undone, and two texts to read again -----
+    await act('A réglé').click();
+    await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
+    const kept = await calls('relais.memory.feedback');
+    assert.equal(kept.length, 1);
+    assert.deepEqual([kept[0].key, kept[0].works, kept[0].confirmed, kept[0].source], ['essai-91004', true, true, 'cache']);
+    await act('Annuler', page.locator('.as-gesture').first()).click();
+    await page.waitForFunction(() => H.calls('relais.memory.forget').length === 1);
+    assert.deepEqual((await calls('relais.memory.forget.preview'))[0], { ids: ['souvenir-essai'] });
+    await page.evaluate(() => localStorage.setItem('glpi-pilot:relais:memory', 'off'));
+    await act('A réglé').click();
+    assert.equal((await calls('relais.memory.feedback')).length, 1, 'nothing is kept once the memory is off');
+    await act('Relire le suivi').click();
+    const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+    const followUp = await sheet.getByLabel('Texte à relire').inputValue();
+    assert.match(followUp, /^Constat : La messagerie redemande le mot de passe\. Seulement depuis le bureau 4\.\n/);
+    assert.match(followUp, /Sans effet : Supprimer le mot de passe enregistré\nSans effet : Recréer le profil de messagerie\nA réglé : Désactivation d’un complément\.\nContrôle : \[à compléter\]$/);
+    assert.equal(await sheet.getByRole('button', { name: /GLPI/ }).count(), 0, 'no ticket is known: only copying');
+    await sheet.getByLabel('Texte à relire').fill('Texte corrigé à la main');
+    await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+    await act('Préparer un suivi').click();
+    assert.equal(await sheet.getByLabel('Texte à relire').inputValue(), 'Texte corrigé à la main', 'a corrected text is not lost');
+    await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+    await act('Message au demandeur').click();
+    const letter = await page.getByRole('dialog', { name: 'Relire le message au demandeur' }).getByLabel('Texte à relire').inputValue();
+    assert.doesNotMatch(letter, /\d{4,}|#|Messagerie lente|ticket/i);
+    await page.keyboard.press('Escape');
+
+    // ----- A yes, a new problem, another lead -----
+    await act('Nouvelle question').click();
+    assert.equal(await title.innerText(), 'Que cherchez-vous ?');
+    await ask('Le lecteur réseau a disparu');
+    await turn(t => t.resolve());
+    await act('Oui').click(); await asks(7);
+    assert.equal((await calls('assistant.ask')).at(-1).question, 'Oui');
+    assert.match(await page.locator('.as-told').innerText(), /Le mot de passe a-t-il changé récemment : oui/);
+    await turn(t => t.resolve());
+    await act('Autre piste').click(); await asks(8);
+    const other = (await calls('assistant.ask')).at(-1);
+    assert.equal(other.question, 'Une autre piste');
+    assert.ok(other.thread.problem.tried.includes('g2'));
+    assert.equal(await page.locator('.as-notebook').count(), 0, 'a lead set aside was not tried');
+    await turn(t => t.resolve());
+    // A precision while the assistant works: one question, with both.
+    await ask('Une première précision'); await input.fill('et une seconde'); await input.press('Enter'); await asks(10);
+    assert.equal((await calls('assistant.ask')).at(-1).question, 'Une première précision\net une seconde');
+    await turn(t => t.resolve(H.view(), { thread: { ...H.answer(t.args).thread, root: 'r2' } }));
+    await act('Copier').waitFor();
+    assert.equal(await title.innerText(), 'Une première précision\net une seconde', 'another problem takes the title');
+
+    // ----- « ouvre ce ticket » opens the proof in hand; an order for GLPI goes to the workshop -----
+    await page.evaluate(() => { H.replies['library.ticket'] = args => { H.opened = args.key; throw new Error('essai'); }; });
+    await input.fill('ouvre ce ticket'); await input.press('Enter');
+    await page.waitForFunction(() => H.opened === 'essai-91001');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => H.asked.length), 10);
+    await ask('Combien de tickets sont ouverts ?');
+    await turn(t => t.raw({ route: 'glpi' }));
+    await page.waitForFunction(() => H.navigations.length === 1);
+    assert.deepEqual(await page.evaluate(() => H.navigations[0]), { to: 'relais', params: { question: 'Combien de tickets sont ouverts ?' } });
+    assert.equal(await page.locator('.as-gesture').count(), 2, 'the former answer is still there');
+
+    // ----- From a ticket: the follow-up reaches GLPI by the preview and its confirmation only -----
+    await page.evaluate(() => {
+      H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'essai', text: 'Suivi : ' + args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+      H.replies['workplace.actions.confirm'] = () => ({ message: 'Suivi ajouté.' });
+      return H.mount({ ticket: { id: '91010', title: 'Messagerie bloquée au bureau 4', url: 'https://glpi.example/front/ticket.form.php?id=91010' } });
+    });
+    assert.match(await page.locator('.as-chip').innerText(), /#91010/);
+    await act('Enquêter sur ce ticket').click(); await asks(12);
+    assert.equal((await calls('assistant.ask')).at(-1).question, 'Messagerie bloquée au bureau 4');
+    await turn(t => t.resolve());
+    await act('A réglé').click();
+    await act('Relire la solution').click();
+    const solution = page.getByRole('dialog', { name: 'Relire la solution' });
+    assert.match(await solution.getByLabel('Texte à relire').inputValue(), /^Supprimer le mot de passe enregistré\nFermez la messagerie\./);
+    await act('Préparer la solution du ticket #91010', solution).click();
+    await act('Confirmer dans GLPI', solution).waitFor();
+    assert.match((await calls('library.relais.action.prepare'))[0].question, /^Ajoute une solution au ticket #91010 : Supprimer/);
+    assert.equal((await calls('workplace.actions.confirm')).length, 0);
+    await act('Confirmer dans GLPI', solution).click();
+    await solution.getByText('Suivi ajouté.').waitFor();
+    assert.deepEqual(await calls('workplace.actions.confirm'), [{ ticketKey: 'cle', token: 'essai', confirmed: true }]);
+    await page.keyboard.press('Escape');
+
+    // ----- GLPI away -----
+    await ask('Encore une précision');
+    await turn(t => t.resolve(H.view({ work: { ...H.view().work, unreachable: true } })));
+    await page.getByText('D’après votre copie de GLPI').waitFor();
+    assert.ok(await act('Vérifier de nouveau').isVisible());
+
+    // ----- Security: fixed words, first -----
+    await act('Nouvelle question').click();
+    assert.equal(await page.locator('.as-chip').isVisible(), false, 'a new question leaves the ticket of the former one');
+    await ask('J’ai cliqué sur un lien suspect');
+    await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', gestures: [], advice: [], question: '', others: [] })));
+    await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
+    await shot('tech-securite');
+
+    // ----- Every width, light and dark: nothing out of the window, letters that can be read, targets that can be hit -----
+    await act('Nouvelle question').click(); await ask('La messagerie redemande le mot de passe');
+    await turn(t => t.resolve(H.view({ cautions: ['Vérifiez d’abord l’identité : rappelez la personne à son numéro connu du service.'] })));
+    await act('A réglé').waitFor();
+    async function readable(where, least = 24) {
+      const poor = await page.evaluate(floor => {
+        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const rgb = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
+        const light = ([r, g, b]) => [r, g, b].map(value => (value /= 255) <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, at) => sum + value * [.2126, .7152, .0722][at], 0);
+        const behind = node => { const layers = []; for (let at = node; at; at = at.parentElement) { const color = rgb(getComputedStyle(at).backgroundColor); if (color[3]) layers.push(color); if (color[3] === 1) break; } let base = rgb(getComputedStyle(document.documentElement).getPropertyValue('--bg')); for (const layer of layers.reverse()) base = [0, 1, 2].map(i => layer[i] * layer[3] + base[i] * (1 - layer[3])); return base; };
+        const bad = [];
+        for (const node of document.querySelectorAll('.as-page *')) {
+          if (!node.offsetParent || node.closest('.as-live') || node.disabled) continue;
+          // The main button is painted by the theme of the application, with a gradient that has no single colour to compare.
+          if (!node.closest('.button.primary') && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())) { const a = light(rgb(getComputedStyle(node).color)), b = light(behind(node)), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (ratio < 4.5) bad.push(node.textContent.trim().slice(0, 30) + ' ' + ratio.toFixed(2)); }
+          if (node.matches('button, textarea') && node.getBoundingClientRect().height < floor) bad.push('target ' + node.textContent.trim().slice(0, 30) + ' ' + node.getBoundingClientRect().height);
+        }
+        return bad;
+      }, least);
+      assert.deepEqual(poor, [], 'readable ' + where);
+    }
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
+      for (const [width, height] of [[430, 760], [800, 760], [1024, 700], [1280, 800], [1920, 1080], [2560, 1300], [3440, 1400]]) {
+        await page.setViewportSize({ width, height });
+        await noOverflow(width + ' ' + theme); await readable(width + ' ' + theme);
+        assert.ok(await inside('.as-composer'), 'the message box stays in sight at ' + width);
+        await shot(`tech-reponse-${width}-${theme}`);
+      }
+      const used = await page.evaluate(() => { const box = document.querySelector('.as-columns').getBoundingClientRect(), whole = document.querySelector('.as-scroll').getBoundingClientRect(); return box.width / whole.width; });
+      assert.ok(used > .94, 'the technician uses the whole width: ' + used);
+    }
+    // Wide enough, the cited tickets are open beside: a citation shows the right one and moves nothing.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    assert.ok(await page.locator('.as-proofs').isVisible());
+    await page.locator('.as-ref').first().click();
+    assert.match(await page.evaluate(() => document.activeElement.className), /as-passage is-shown/);
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // ----- « … »: the two modules of other parts only when they are there -----
+    await act('Autres outils de l’assistant').click();
+    assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Atelier : fichiers, web, actions', 'Réglages', 'Libérer la mémoire du poste']);
+    await page.keyboard.press('Escape');
+
+    // ----- As a requester would see it -----
+    await page.locator('.as-mode').getByRole('button', { name: 'Demandeur' }).click();
+    assert.equal(await title.innerText(), 'Bonjour. Que se passe-t-il ?');
+    assert.match(await page.locator('.as-banner').innerText(), /Vous voyez ce que verrait un demandeur/);
+    await shot('dem-accueil');
+    const article = await page.evaluate(() => { H.article = { ...H.sources.a, key: 'aide-1', kind: 'article', ticket: '', title: 'Messagerie : mot de passe', also: [] }; H.simple = () => H.view({ state: 'help', others: [], question: '', advice: ['Fermez les autres logiciels.'], gestures: H.gestures().map(gesture => ({ ...gesture, sources: [H.article] })) }); return true; });
+    assert.ok(article);
+    const beforeRequester = await page.evaluate(() => H.asked.length);
+    await ask('Ma messagerie redemande mon mot de passe');
+    const asRequester = (await calls('assistant.ask')).at(-1);
+    assert.equal(asRequester.mode, 'requester'); assert.equal(asRequester.memory, false); assert.equal(asRequester.history, false); assert.equal(asRequester.thread, null);
+    await turn(t => t.resolve(H.simple()));
+    await act('Ça marche').waitFor();
+    assert.equal(await page.locator('.as-verdict').count(), 1, 'one gesture at a time');
+    assert.doesNotMatch(await visible(), /#\d|tickets? lus/);
+    await readable('requester', 26);
+    const small = await page.evaluate(() => [...document.querySelectorAll('.as-body *, .as-dock *')].filter(node => node.offsetParent && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()) && parseFloat(getComputedStyle(node).fontSize) < 16 && !node.closest('.as-live')).map(node => node.textContent));
+    assert.deepEqual(small, []);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.as-verdict button, .as-write .button')].every(node => node.getBoundingClientRect().height >= (node.closest(".as-verdict") ? 52 : 42))));
+    await shot('dem-geste');
+    await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 requester'); await shot('dem-geste-430'); await page.setViewportSize({ width: 1280, height: 800 });
+    await act('Ça ne marche pas').click();
+    assert.match(await page.locator('.as-card').innerText(), /Recréer le profil/);
+    await act('Ça ne marche pas').click();
+    assert.equal(await title.innerText(), 'Votre demande est prête. Relisez-la.');
+    const request = await page.getByLabel('Texte à relire').inputValue();
+    assert.match(request, /Ma messagerie redemande mon mot de passe/);
+    assert.match(request, /Déjà essayé, sans effet :\n- Supprimer le mot de passe enregistré\n- Recréer le profil de messagerie/);
+    assert.equal((await calls('relais.ticket.create.prepare')).length, 0, 'a preview sends nothing');
+    assert.equal(await page.evaluate(() => H.asked.length), beforeRequester + 1);
+    await shot('dem-demande');
+    await act('Revenir au mode Technicien').click();
+    assert.equal(await title.innerText(), 'Que cherchez-vous ?');
+
+    // ----- A real user account: straight to that screen, and a request that can leave -----
+    modules = true;
+    await load();
+    await page.evaluate(() => { H.state.session.profile = { active: 'user', assigned: 'user', choices: [] }; H.agent = { ...H.agent, available: false, profile: { active: 'user' } }; return H.mount(); });
+    assert.equal(await page.locator('.as-mode').count(), 0);
+    await act('Me connecter à GLPI').waitFor();
+    await act('Autres outils de l’assistant').click();
+    assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Conversation et suivi de mes demandes', 'Libérer la mémoire du poste']);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, accountScope: 'b' } }); });
+    await act('Me connecter à GLPI').click();
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(node => node.textContent === 'Me connecter à GLPI'));
+    await act('Où en est ma demande ?').click();
+    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { to: 'relais', params: { question: 'Où en est ma demande ?' } });
+    await ask('Je veux une nouvelle souris');
+    assert.equal((await calls('assistant.ask')).at(-1).mode, undefined);
+    await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [], work: { read: 0, model: 'absent', aside: [], removed: [] } })));
+    await page.getByText('Votre demande est prête. Relisez-la.').waitFor();
+    assert.match(await page.getByLabel('Description du ticket').inputValue(), /Je veux une nouvelle souris/);
+    await act('Préparer l’aperçu GLPI').click();
+    await page.waitForFunction(() => H.calls('relais.ticket.create.prepare').length === 1);
+    assert.equal((await calls('relais.ticket.create.prepare'))[0].installation, 'https://glpi.example');
+    assert.equal((await calls('relais.ticket.create.confirm')).length, 0);
+    await act('Nouvelle question').click(); await ask('Crée un ticket pour mon écran');
+    await turn(t => t.raw({ route: 'glpi' }));
+    await page.getByLabel('Description du ticket').waitFor();
+    // Security, in fixed words, without a gesture around it.
+    await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+    await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+    await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).waitFor();
+    assert.equal(await page.locator('.as-verdict').count(), 0);
+
+    // ----- The modules of the other parts, once there; a change of account clears the screen -----
+    await page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'tech', assigned: 'tech', choices: [] } }; return H.mount(); });
+    assert.equal(await title.count() && await page.getByText('lien suspect').count(), 0, 'nothing of the other account stays');
+    await page.locator('.as-mode').getByRole('button', { name: 'Technicien' }).click();
+    await act('Autres outils de l’assistant').click();
+    await page.getByRole('menuitem', { name: 'Savoir', exact: true }).click();
+    await page.getByText('Écran savoir').waitFor();
+    await act('Revenir à l’assistant').click();
+    assert.ok(await title.isVisible());
+    await ask('Une dernière question'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, revision: 2 }));
+    assert.equal(await page.locator('.as-gesture').count(), 2, 'a new collection keeps the answer');
+    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, accountScope: 'autre' }));
+    assert.equal(await page.locator('.as-gesture').count(), 0);
+    assert.ok(await page.getByText('La session a changé').isVisible());
+    assert.deepEqual(errors, []);
+    console.log('assistant-page-ui: OK');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

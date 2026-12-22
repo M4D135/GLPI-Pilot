@@ -1,0 +1,80 @@
+import { el, button, icon } from '../../ui.js';
+import { ticketDraftEditor } from '../relais-ticket-draft.js';
+import { plain, words, spaced } from './mots.js';
+import { talk, activeKey, citedSources } from './question.js';
+import { notice } from './reponse.js';
+import { withoutTickets } from './carnet.js';
+
+// After two gestures without effect, a third one costs more patience than a technician.
+const PATIENCE = 2;
+const ownWords = () => [talk.title, ...talk.told].filter(Boolean);
+
+/** The gesture shown alone: a published one, else a general advice under its own name. */
+export function current() {
+  const key = activeKey(), gesture = talk.view?.gestures.find(item => item.key === key);
+  if (gesture) return gesture;
+  const text = talk.view?.advice.find(line => !talk.results.has('advice:' + line));
+  return text ? { key: 'advice:' + text, steps: [text], sources: [], advice: true } : null;
+}
+const failures = () => talk.notes.filter(note => note.verdict === 'failed');
+const wantsRequest = () => talk.request || ['answer', 'failed'].includes(talk.state) && !talk.view?.warning && (failures().length >= PATIENCE || !current());
+
+/** The request already filled: the person's own words, then what was tried. */
+function requestText() {
+  const told = ownWords(), tried = failures().map(note => '- ' + withoutTickets(note.text));
+  return [told.length ? plain.blocked + '\n' + told.join('\n') : '', tried.length ? plain.tried + '\n' + tried.join('\n') : ''].filter(Boolean).join('\n\n');
+}
+function requestForm(ctx) {
+  const description = requestText(), title = withoutTickets(ownWords()[0] || '').split('\n')[0].slice(0, 120) || plain.subject;
+  // The same form stays through a repaint: what is typed in it is never written over.
+  if (ctx.request?.for !== description) {
+    ctx.request?.editor?.retire();
+    if (!ctx.env.user) ctx.request = { for: description, node: el('div', { class: 'as-sheet' }, el('textarea', { rows: 8, 'aria-label': words.sheet.label, value: description }),
+      el('p', { class: 'as-muted', text: plain.previewRequest })) };
+    else {
+      const editor = ticketDraftEditor({ api: ctx.env.api, signal: ctx.signal, installation: ctx.env.installation, conversationId: '', draft: { title, description }, hold: busy => { ctx.sending = busy; } });
+      ctx.request = { for: description, editor, node: editor.element };
+      editor.open();
+    }
+  }
+  return [el('p', { text: ownWords().length ? plain.requestNote : plain.blankNote }), ctx.request.node, talk.request && talk.state !== 'failed' && current() ? el('div', { class: 'as-row' }, button(plain.back, () => { talk.request = false; ctx.paint(); }, { attributes: { 'data-focus': 'back' } })) : null];
+}
+
+/** One thing at a time, for somebody who does not repair computers. */
+export function guide(ctx) {
+  const view = talk.view, solved = talk.notes.some(note => note.verdict === 'worked');
+  const title = text => el('h2', { class: 'as-question', tabIndex: -1, 'data-focus': 'title', text });
+  if (talk.state === 'empty' && !talk.request) return [talk.notice ? notice(talk.notice) : null, title(plain.hello), el('p', { class: 'as-who', text: plain.who }),
+    ctx.env.agent?.canConnect && !ctx.env.agent.available ? notice(plain.connectNote, { action: button(plain.connect, ctx.connect, { primary: true, attributes: { 'data-focus': 'connect' } }) }) : null];
+  if (talk.state === 'resumed') return [title(talk.title), ...ctx.pastMessages()];
+  if (talk.state === 'working') return [title(talk.title), ctx.toldLine(), el('section', { class: 'as-card' }, el('p', { class: 'as-now' }, icon('search'), el('strong', { text: plain.looking })), el('p', { class: 'as-elapsed', text: plain.keep }),
+    button(words.stop, ctx.stop, { icon: 'close', attributes: { 'data-focus': 'stop' } }))];
+  if (view?.warning && !talk.request) return [title(talk.title), notice(view.warning, { tone: 'is-danger', symbol: 'shield', role: 'alert' }), el('p', { class: 'as-muted', text: plain.alert }),
+    el('div', { class: 'as-row' }, button(plain.alertAsk, () => { talk.request = true; ctx.paint(); ctx.focus('title'); }, { attributes: { 'data-focus': 'request' } }))];
+  if (solved) return [title(plain.good), el('p', { text: plain.goodNote }), el('div', { class: 'as-row' }, button(plain.another, ctx.fresh, { primary: true, attributes: { 'data-focus': 'fresh' } }),
+    button(words.undo, () => ctx.undo(talk.notes.find(note => note.verdict === 'worked').key), { attributes: { 'data-focus': 'undo' } }))];
+  if (talk.state === 'said') return [title(talk.title), ctx.toldLine(), ctx.saidBlock()];
+  if (talk.state === 'stopped' && !current()) return [title(talk.title), ctx.toldLine(), notice(words.notices.stoppedAlone, { action: button(words.resume, ctx.again, { attributes: { 'data-focus': 'notice' } }) })];
+  if (wantsRequest()) return [title(ownWords().length ? plain.request : plain.blank), talk.state === 'failed' ? notice(plain.failed, { action: button(words.retry, ctx.again, { attributes: { 'data-focus': 'notice' } }) })
+    : view && !citedSources(view).length && !view.advice.length ? el('p', { text: plain.nothing }) : null, ...requestForm(ctx)];
+  return [title(talk.title), ctx.toldLine(), talk.state === 'stopped' ? notice(words.notices.stopped) : null, step(ctx, current())];
+}
+function step(ctx, gesture) {
+  const source = gesture.sources[0];
+  return el('section', { class: 'as-card' + (gesture.advice ? ' is-advice' : ''), dataset: { gesture: gesture.key } },
+    el('h3', { text: gesture.advice ? plain.advice : plain.tryThis }),
+    gesture.steps.length > 1 ? el('ol', { class: 'as-plain-steps' }, ...gesture.steps.map(line => el('li', {}, el('span', { text: spaced(line) })))) : el('p', { class: 'as-said', text: spaced(gesture.steps[0]) }),
+    source ? el('p', { class: 'as-muted', text: spaced(`${plain.from} « ${source.title} »`) }) : null,
+    talk.view.question ? el('p', { class: 'as-muted', text: spaced(talk.view.question) }) : null,
+    el('div', { class: 'as-verdict' }, button(plain.works, () => ctx.worked(gesture), { icon: 'check', attributes: { class: 'button as-yes', 'data-focus': 'worked:' + gesture.key, 'aria-keyshortcuts': 'Alt+1' } }),
+      button(plain.fails, () => ctx.failed(gesture), { icon: 'close', attributes: { class: 'button as-no', 'data-focus': 'failed:' + gesture.key, 'aria-keyshortcuts': 'Alt+2' } })));
+}
+
+/** What stands under the message box: the way out is always in sight. */
+export function under(ctx) {
+  const asked = talk.state !== 'empty', row = [];
+  const link = (label, run, id) => button(label, run, { attributes: { class: 'button as-link', 'data-focus': id } });
+  if (!talk.request && !wantsRequest() && talk.state !== 'working') row.push(link(plain.ask, () => { talk.request = true; ctx.paint(); ctx.focus('title'); }, 'request'));
+  if (!asked && ctx.env.user) row.push(link(plain.status, () => ctx.formerPage(plain.status), 'status'));
+  return [el('p', { class: 'as-muted', text: asked && current() && !wantsRequest() ? plain.ready : plain.password }), row.length ? el('div', { class: 'as-row' }, ...row) : null];
+}
