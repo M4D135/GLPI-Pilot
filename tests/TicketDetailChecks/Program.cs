@@ -711,9 +711,9 @@ async Task AssistedTicketFields()
         var vu = new ConcurrentQueue<string>(); var temoin = session.Service.TicketPage!;
         temoin.Console += (_, m) => vu.Enqueue(m.Text); temoin.Request += (_, r) => vu.Enqueue("requête " + r.Method + " " + r.Url); temoin.RequestFailed += (_, r) => vu.Enqueue("échec " + r.Failure); temoin.Dialog += (_, d) => vu.Enqueue("dialogue " + d.Message);
         temoin.FrameNavigated += (_, fr) => vu.Enqueue("page " + fr.Url);
-        await temoin.EvaluateAsync("""() => { const nom = e => e.target?.tagName + '#' + (e.target?.id || '') + '[' + (e.target?.name || '') + ']';
+        await temoin.EvaluateAsync(@"() => { const nom = e => e.target?.tagName + '#' + (e.target?.id || '') + '[' + (e.target?.name || '') + ']';
             for (const t of ['pointerdown','mousedown','mouseup','click','submit','formdata','invalid','change','input']) addEventListener(t, e => console.log(t + ' ' + nom(e) + ' ' + Math.round(e.clientX ?? -1) + ',' + Math.round(e.clientY ?? -1) + ' sûr=' + e.isTrusted + ' annulé=' + e.defaultPrevented), true);
-            const b = document.querySelector('button[name=update]').getBoundingClientRect(); console.log('bouton ' + [b.x, b.y, b.width, b.height].map(Math.round) + ' visible=' + document.visibilityState + ' foyer=' + document.hasFocus() + ' formulaire=' + document.querySelector('button[name=update]').form?.id + ' agent=' + navigator.userAgent); }""");
+            const b = document.querySelector('button[name=update]').getBoundingClientRect(); console.log('bouton ' + [b.x, b.y, b.width, b.height].map(Math.round) + ' visible=' + document.visibilityState + ' foyer=' + document.hasFocus() + ' formulaire=' + document.querySelector('button[name=update]').form?.id + ' agent=' + navigator.userAgent); }");
         var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
         Console.WriteLine("TÉMOIN " + kind + " : " + string.Join(" | ", vu));
         Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + (submissions - before) + " envoi(s) ; " + receipt.Message);
