@@ -1,0 +1,35 @@
+name: Essai jetable · épreuve
+on:
+  push:
+    branches: [agent/claude-60-epreuve-essai]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  epreuve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet run --project tests/TrialChecks -c Release
+      - if: always()
+        run: dotnet run --project tests/AssistantChecks -c Release
+      - if: always()
+        run: dotnet run --project tests/RuntimeSessionChecks -c Release
+      - if: always()
+        run: dotnet run --project tests/TicketResolutionChecks -c Release -- --examen-seul
+  application:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - run: dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+      - run: dotnet run --project tests/TrialChecks -c Release -p:PlaywrightPlatform=win
