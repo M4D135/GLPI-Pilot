@@ -164,6 +164,7 @@ public sealed partial class BrowserService
             async Task<TicketSearchIndexPage> ReadPage(int start, bool preparePager = false)
             {
                 var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "sort=2", "order=ASC", "start=" + start.ToString(CultureInfo.InvariantCulture) };
+                if (initial.DefaultFilter) pairs.Add("nodefault=1");
                 for (int i = 0; i < criteria.Count; i++)
                 {
                     var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]"; var criterion = criteria[i];
@@ -173,6 +174,8 @@ public sealed partial class BrowserService
                 searched = true; await Navigate(source.AbsoluteUri + "?" + string.Join('&', pairs));
                 await CheckScope();
                 var live = await LiveResultsAsync(page!, source, criteria, start, start, RelaisNativePageCap, ct, automatic);
+                if (live.Narrowed)
+                    throw new InvalidOperationException("Un filtre par défaut de GLPI cache des tickets dans cette liste, et ce compte ne peut pas le lever. L’index ne serait pas complet.");
                 if (live.Total > TicketLibraryStore.CaptureTicketLimit)
                     throw new InvalidOperationException("GLPI annonce plus d’un million de titres. Resserrez les filtres ; cet index ne sera pas présenté comme complet.");
                 if (live.Total < minimumTotal)
@@ -307,13 +310,14 @@ public sealed partial class BrowserService
           if(headings.length>256||headings.some(c=>c.colSpan!==1))return fail('columns');
           const option=e=>{if(!legacy)return e.getAttribute('data-searchopt-id');const links=[...e.querySelectorAll('a[href]')].map(a=>new URL(a.href)).filter(u=>u.origin+u.pathname===arg.url&&u.searchParams.getAll('sort').length===1);return links.length===1?links[0].searchParams.get('sort'):''};
           const primary=id=>{const found=headings.map((e,i)=>({e,i})).filter(c=>visible(c.e)&&option(c.e)===id&&c.e.getAttribute('data-nosort')!=='true');return found.length===1?found[0].i:-1};
-          const status=primary('12'),category=primary('7'),modified=primary('19');
+          const titled=primary('1'),status=primary('12'),category=primary('7'),modified=primary('19');
           const headers=headings.map(text);if(headers.some(h=>h.length>1000))return fail('header-size');
           const statuses=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].flatMap(f=>[...f.elements].filter(e=>/^criteria\[\d+\]\[field\]$/.test(e.name)&&e.value==='12').flatMap(e=>[...f.elements].filter(v=>v.name===e.name.replace('[field]','[value]')&&v instanceof HTMLSelectElement).flatMap(v=>[...v.options].filter(o=>/^[1-6]$/.test(o.value)).map(o=>({code:Number(o.value),label:o.textContent.trim()})))));
           const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>r.closest('table')===table&&visible(r)&&![...r.cells].every(c=>c.localName==='th'));
           if(entries.length>1000)return fail('row-limit');const rows=[];let characters=0;const path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
           for(const row of entries){
-            const cells=[...row.cells];const links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).flatMap(a=>{try{const u=new URL(a.href);return u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k))?[{id:u.searchParams.get('id'),title:text(a)}]:[]}catch{return []}});
+            const cells=[...row.cells];let links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).flatMap(a=>{try{const u=new URL(a.href);return u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k))?[{id:u.searchParams.get('id'),title:text(a),cell:a.closest('td,th')}]:[]}catch{return []}});
+            if(titled>=0&&links.some(l=>l.cell===cells[titled]))links=links.filter(l=>l.cell===cells[titled]);
             if(arg.total===0&&!links.length)continue;
             if(new Set(links.map(l=>l.id)).size!==1||cells.length!==headings.length||cells.some(c=>c.colSpan!==1||c.rowSpan!==1))return fail('row');
             const link=links.find(l=>l.title)||links[0],values=cells.map(text);characters+=values.reduce((n,v)=>n+v.length,0);

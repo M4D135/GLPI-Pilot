@@ -143,6 +143,10 @@ public sealed partial class PilotApplication
 
     private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "",
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Help = null);
+    // An article of GLPI, as an exchange that cites it keeps it: its address, then the title by which GLPI is asked about it again.
+    private const string KbzaArticleKey = "article-glpi:";
+    private static KbzaSource KbzaArticle(RelaisSheetSource sheet) => new(KbzaArticleKey + sheet.Url + "#" + sheet.Title, "", "");
+    private static (string Url, string Title) KbzaArticleOf(string key) => key[KbzaArticleKey.Length..].Split('#', 2) is [var url, var title] ? (url, title) : ("", "");
     private static KbzaSource KbzaDependency(RelaisConversationSource source) => new(source.Key, "", "", JsonSerializer.Serialize(new {
         conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
         revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph }));
@@ -430,6 +434,7 @@ public sealed partial class PilotApplication
                 // A single window may repeat the same receipt on the question, the reply and their descendants. Only this callback
                 // shares exact validated receipts; a later callback, search or turn must re-read publication and passage again.
                 var helpSeen = new Dictionary<string, bool>(StringComparer.Ordinal);
+                var articles = await KbzaArticlesSeenAsync(scope, candidates, step).ConfigureAwait(false);
                 var visible = new List<string>();
                 var checkedTickets = new Dictionary<string, RelaisLiveDetail?>(StringComparer.Ordinal);
                 foreach (var candidate in candidates.EnumerateArray())
@@ -440,7 +445,12 @@ public sealed partial class PilotApplication
                     if (!candidate.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array || sources.GetArrayLength() > 80) continue;
                     foreach (var source in sources.EnumerateArray())
                     {
-                        if (Text(source, "key", 3000).StartsWith(KbzaSolutionKey, StringComparison.Ordinal))
+                        var key = Text(source, "key", 3000);
+                        if (key.StartsWith(KbzaArticleKey, StringComparison.Ordinal))
+                        {
+                            if (!articles.Contains(key)) { yes = false; break; }
+                        }
+                        else if (key.StartsWith(KbzaSolutionKey, StringComparison.Ordinal))
                         {
                             var match = await VerifyKbzaSolutionAsync(scope, source, live, sight, checkedTickets, step).ConfigureAwait(false);
                             if (match is null) { yes = false; break; }
@@ -475,6 +485,8 @@ public sealed partial class PilotApplication
             foreach (var source in messages.OfType<JsonObject>().Where(row => row["withheld"]?.GetValue<bool>() != true)
                 .SelectMany(row => (row["sources"] as JsonArray ?? []).OfType<JsonObject>()))
             {
+                if (source["key"]?.GetValue<string>() is { } key && key.StartsWith(KbzaArticleKey, StringComparison.Ordinal))
+                    source["label"] = "Base de connaissances de GLPI · " + KbzaArticleOf(key).Title;
                 if (source["document"]?.GetValue<string>()?.Split('|') is not [var id, var hash, var passage, _]) continue;
                 if (!names.TryGetValue(id, out var name))
                 {
@@ -630,6 +642,38 @@ public sealed partial class PilotApplication
         if (!background) RelaisTurnFacts.Current?.Ranked(true, values.Count);
         run?.Ranked(values.Count);
         return new { profile = RelaisKbza.RankingProfile, scores };
+    }
+
+    private static readonly TimeSpan KbzaArticlesTime = TimeSpan.FromSeconds(6);
+    private string KbzaArticleSeen(string url) => Settings.ActiveSourceId + "|" + Revision + "|" + KbzaArticleKey + url;
+    private void KeepArticleSeen(string url, bool seen)
+    {
+        if (_relaisSeen.Count >= 64) _relaisSeen.Clear();
+        _relaisSeen[KbzaArticleSeen(url)] = (seen, DateTimeOffset.UtcNow);
+    }
+
+    // An exchange that cites an article of GLPI comes back only to whoever GLPI still shows this article to. What it cannot tell in time stays hidden for
+    // this time. Without this GLPI, the technicians of this computer keep what it holds, as they do for its tickets. A requester never has it.
+    private async Task<IReadOnlySet<string>> KbzaArticlesSeenAsync(RelaisKbzaScope scope, JsonElement candidates, CancellationToken ct)
+    {
+        var cited = candidates.EnumerateArray().Where(candidate => candidate.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
+            .SelectMany(candidate => candidate.GetProperty("sources").EnumerateArray()).Select(source => Text(source, "key", 3000))
+            .Where(key => key.StartsWith(KbzaArticleKey, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
+        if (cited.Count == 0 || scope.Public || ConversationOnly) return new HashSet<string>(StringComparer.Ordinal);
+        var open = Browser.HasMatchingBrowserContext(Settings) ? ObjectIdentity.Installation(Settings.PortalUrl) + "/" : "";
+        bool? Known(string key) => open.Length == 0 || !KbzaArticleOf(key).Url.StartsWith(open, StringComparison.Ordinal) ? true
+            : _relaisSeen.TryGetValue(KbzaArticleSeen(KbzaArticleOf(key).Url), out var known) && known.At > DateTimeOffset.UtcNow - RelaisSeenLife ? known.Seen : null;
+        var asked = cited.Where(key => Known(key) is null).Take(RelaisMemoryThresholds.Checks).Select(KbzaArticleOf)
+            .Select(article => (article.Url, Query: SupportSearchText(TicketLibraryResolutionService.RelaisTerms(article.Title)))).ToList();
+        if (asked.Count > 0)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(KbzaArticlesTime);
+            try { await Browser.CheckArticlesAsync(Settings.Copy(), asked, KeepArticleSeen, limit.Token).ConfigureAwait(false); }
+            // Not proven is not seen.
+            catch (Exception error) when (error is InvalidOperationException or InvalidDataException or TimeoutException or OperationCanceledException or Microsoft.Playwright.PlaywrightException)
+            { ct.ThrowIfCancellationRequested(); }
+        }
+        return cited.Where(key => Known(key) == true).ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct,
@@ -1044,7 +1088,7 @@ public sealed partial class PilotApplication
             else if (node["document"] is JsonObject document && document.Deserialize<RelaisDocumentSource>(RelaisJson) is { } cited)
                 parts.Add("Document « " + cited.Name + " » · " + cited.Location + " :\n" + (quote.Length > 0 ? quote : cited.Excerpt));
             else if (node["sheet"] is JsonObject sheet && sheet.Deserialize<RelaisSheetSource>(RelaisJson) is { } general)
-                parts.Add("Fiche intégrée « " + general.Title + " » · savoir général fourni avec l’application :\n" + general.Text);
+                parts.Add(KbzaSheetName(general) + (general.Url.Length > 0 ? " :\n" : " · savoir général fourni avec l’application :\n") + general.Text);
             else
             {
                 var key = node["sourceKey"]?.GetValue<string>() ?? "";
@@ -1062,6 +1106,7 @@ public sealed partial class PilotApplication
             parts.Add("Fiche intégrée proche « " + relatedSheet.Title + " » · aide générale proposée :\n" + relatedSheet.Text);
         return string.Join("\n\n", parts.Distinct(StringComparer.Ordinal));
     }
+    private static string KbzaSheetName(RelaisSheetSource sheet) => sheet.Url.Length > 0 ? "Article « " + sheet.Title + " » de la base de connaissances de GLPI (" + sheet.Url + ")" : "Fiche intégrée « " + sheet.Title + " »";
 
     private IReadOnlyList<KbzaSource> KbzaSources(object? result, JsonObject answer, bool live, string conversation,
         KbzaTicketTurn? ticketTurn, string eventHash)
@@ -1088,6 +1133,7 @@ public sealed partial class PilotApplication
             .Select(source => new KbzaSource(source.Key, source.Key, ""))
             .Concat(local.Points.Where(point => point.Document is not null).Select(point => new KbzaSource(point.SourceKey, "", Document(point.Document))))
             .Concat(local.Points.Where(point => point.Conversation is not null).Select(point => new KbzaSource(point.SourceKey, "", "", Conversation(point.Conversation))))
+            .Concat(local.Points.Where(point => point.Sheet is { Url.Length: > 0 }).Select(point => KbzaArticle(point.Sheet!)))
             .Distinct().ToList();
     }
 

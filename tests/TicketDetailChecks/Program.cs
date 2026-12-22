@@ -62,6 +62,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Actions : aperçu sans mutation puis une seule soumission vérifiée", AssistedPreviewAndOneWrite),
     ("Actions : statut, clôture et priorité sur le formulaire natif partagé", AssistedTicketFields),
     ("Actions : choix fermé ou retiré et refus de la transition au serveur", AssistedStatusRefusals),
+    ("Actions : un formulaire que GLPI retient est annoncé non envoyé", AssistedNothingSent),
     ("Actions : installation identité structure et aperçu périmé refusés", AssistedRejectsUnsafeAndStale),
     ("Actions : résultat ambigu sans aucune relance automatique", AssistedAmbiguousNeverRetries),
     ("Documents : téléchargement explicite authentifié et refus du HTML SSO", AuthenticatedDocumentDownload)
@@ -735,6 +736,18 @@ async Task AssistedStatusRefusals()
     preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
     var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
     Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée : " + submissions + " envoi(s) ; " + receipt.Message);
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
+}
+
+async Task AssistedNothingSent()
+{
+    await using var session = await Setup(TicketFieldsForm("2", "2").Replace("name=\"name\" value=\"Incident de test\"", "name=\"name\" required", StringComparison.Ordinal));
+    session.Settings.DetailTimeoutSeconds = 5;
+    await Read(session); var ticket = new TicketReference("42", detailUrl);
+    var action = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, default)).Single(c => c.Adapter.Kind == "status");
+    var preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "n’a rien envoyé");
+    Require(!session.Requests.Any(request => request.Method == "POST"), "Un formulaire incomplet a quand même été envoyé.");
     await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
 }
 

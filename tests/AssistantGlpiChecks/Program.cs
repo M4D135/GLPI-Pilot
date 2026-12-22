@@ -52,6 +52,7 @@ async Task TechnicianAsync()
     Check("technicien : la procédure interne est lue dans la base de connaissances", battery.Message.Contains("tournevis T5", StringComparison.Ordinal) && battery.Everything.Contains(article + helpdesk.Battery, StringComparison.Ordinal), battery.Everything);
     Check("technicien : les étapes de la procédure restent dans l’ordre", battery.Everything.IndexOf("tournevis T5", StringComparison.Ordinal) is >= 0 and var first && battery.Everything.IndexOf("le + vers vous", first, StringComparison.Ordinal) > first, battery.Message);
     Check("technicien : un brouillon et un article réservé à d’autres restent invisibles", !battery.Everything.Contains(InventedHelpdesk.Draft, StringComparison.Ordinal) && !battery.Everything.Contains(InventedHelpdesk.Reserved, StringComparison.Ordinal), battery.Everything);
+    await pilot.KnowledgeLeft;
     var remembered = await SearchedAsync(session, null) ?? "rien";
     Check("technicien : la recherche déjà tapée dans GLPI est remise en place", remembered == "clavier", remembered);
     Check("technicien : seuls les articles utiles sont ouverts", await helpdesk.ViewsAsync(helpdesk.Battery) > 0 && await helpdesk.ViewsAsync(helpdesk.Room) == 0, $"{await helpdesk.ViewsAsync(helpdesk.Battery)} / {await helpdesk.ViewsAsync(helpdesk.Room)}");
@@ -179,6 +180,7 @@ async Task<string?> SearchedAsync(IBrowserContext session, string? search) => aw
 internal sealed class Pilot : IAsyncDisposable
 {
     internal ConcurrentQueue<object> Events { get; } = new();
+    internal Task KnowledgeLeft => _service.KnowledgeLeft;
     private readonly PilotApplication _app;
     private readonly BrowserService _service;
     private readonly AppSettings _settings;

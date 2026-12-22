@@ -178,10 +178,39 @@ internal static class AssistantDoorChecks
             Require(shown.GetProperty("message").GetString()!.Contains("badge visiteur", StringComparison.Ordinal) && browser.Events.Contains("article:8", StringComparer.Ordinal), shown.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
 
             browser.ArticleFailure = new TimeoutException("GLPI ne répond pas.");
+            browser.Typed = "clavier"; browser.PutBack.Clear();
             await f.App.SeedRelaisComposedFixtureAsync("101", "Pile du badge du gardien vide", "Remplacement de la pile du badge.");
             f.App.UseAssistantFixture((_, _) => "UTILES : A\nRemplacez la pile du badge. [A]");
             var without = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", requestId = "essai-10", memory = false, history = false });
             Require(without.GetProperty("message").GetString()!.Contains("Remplacez la pile", StringComparison.Ordinal) && without.GetProperty("notice").GetString()!.Contains("GLPI n’a pas pu être lu", StringComparison.Ordinal), without.GetRawText());
+            await browser.Service.KnowledgeLeft;
+            Require(browser.PutBack.SequenceEqual(["clavier"]), "La recherche de la personne est remise même quand la lecture échoue : " + string.Join(", ", browser.PutBack));
+        }),
+        ("Assistant: an exchange that cites an article of GLPI says so, and comes back only to whoever GLPI still shows it to", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            var url = ObjectIdentity.Installation(SessionFixture.SourceA) + "/front/knowbaseitem.form.php?id=7";
+            browser.Articles.Add(new("7", "Remplacer la pile d’un badge", "Le badge du gardien porte une pile CR2032. Ouvrez le badge avec le tournevis T5, puis remplacez la pile.", url, false));
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nOuvrez le badge avec le tournevis T5, puis remplacez la pile. [A]");
+            var answer = await f.Call("assistant.ask", new { question = "Comment remplacer la pile du badge du gardien ?", requestId = "essai-21", memory = false, history = false });
+            var (told, keys) = f.App.ArticleHistoryFixture(answer);
+            Require(told.Contains("de la base de connaissances de GLPI (" + url + ")", StringComparison.Ordinal) && !told.Contains("fourni avec l’application", StringComparison.Ordinal)
+                && keys.SequenceEqual(["article-glpi:" + url + "#Remplacer la pile d’un badge"]), told + " ‖ " + string.Join(" ", keys));
+            async Task Seen(int expected, int asked, string why, bool forget = true, bool requester = false)
+            {
+                browser.Events.Clear();
+                if (forget) f.App.ForgetSeenFixture();
+                var seen = await f.App.ArticlesSeenFixtureAsync(keys, requester);
+                Require(seen == expected && browser.Events.Count(item => item == "articles") == asked && !browser.Events.Any(item => item.StartsWith("article:", StringComparison.Ordinal)), why + $" : {seen}, " + string.Join(" ", browser.Events));
+            }
+            await Seen(1, 0, "Ce que cette session vient de voir n’est pas redemandé", forget: false);
+            await Seen(1, 1, "GLPI montre encore l’article, et ne compte aucune vue");
+            await Seen(0, 0, "Un demandeur n’en reçoit rien", requester: true);
+            browser.Articles.Clear();
+            await Seen(0, 1, "Un article retiré ne revient pas");
+            browser.ArticleFailure = new TimeoutException("GLPI ne répond pas.");
+            await Seen(0, 1, "Ce qui n’est pas prouvé reste caché");
         }),
         ("Assistant: a question of the trial reads GLPI and keeps nothing of it", async () =>
         {
@@ -278,6 +307,15 @@ namespace GlpiPilot.Runtime
             RelaisTestThought = thought;
             RelaisTestModel = (stage, input, ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult(writes(stage, input)); };
         }
+        internal (string Told, string[] Keys) ArticleHistoryFixture(JsonElement answer)
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(answer.GetRawText())!.AsObject();
+            return (KbzaVisibleAnswer(node), KbzaSources(null, node, false, "", null, "").Select(source => source.Key).ToArray());
+        }
+        internal void ForgetSeenFixture() => _relaisSeen.Clear();
+        internal async Task<int> ArticlesSeenFixtureAsync(string[] keys, bool requester) => (await KbzaArticlesSeenAsync(
+            RelaisKbzaScope.Of(ObjectIdentity.Installation(SessionFixture.SourceA), requester, requester ? "essai" : ""),
+            JsonSerializer.SerializeToElement(new[] { new { id = "essai", sources = keys.Select(key => new { key, ticket = "", document = "" }) } }), default)).Count;
         internal Task<long> ObservedTicketsFixtureAsync() => TicketLibrary.Run(c => TicketLibraryStore.ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_relais_observed"), default);
         internal async Task<AnswerWay> WayInsideFixtureAsync(AnswerWay way)
         {

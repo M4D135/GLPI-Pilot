@@ -12,6 +12,9 @@ internal sealed class RelaisResponseBrowser
     /// <summary>The knowledge base, as a technician finds it. A failure stands for a GLPI that does not answer.</summary>
     internal List<GlpiArticle> Articles { get; } = [];
     internal Exception? ArticleFailure { get; set; }
+    /// <summary>What the person had typed in the search of the knowledge base, and what was put back there.</summary>
+    internal string Typed { get; set; } = "";
+    internal List<string> PutBack { get; } = [];
     internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
     /// <summary>The tickets of the list that are not settled yet, each with the lines that GLPI shows of it.</summary>
     internal Dictionary<string, string[][]> Pending { get; } = new(StringComparer.Ordinal);
@@ -128,8 +131,12 @@ internal sealed class RelaisResponseBrowser
 
     private object Evaluate(MethodInfo method, object?[]? args, string address)
     {
-        if (!method.IsGenericMethod) return Task.FromResult<JsonElement?>(null);
         var script = (string)args![0]!;
+        if (!method.IsGenericMethod)
+        {
+            if (script.Contains("shown(a.before)", StringComparison.Ordinal)) PutBack.Add(JsonSerializer.SerializeToElement(args[1]).GetProperty("before").GetString()!);
+            return Task.FromResult<JsonElement?>(null);
+        }
         var argument = JsonSerializer.SerializeToElement(args.Length > 1 ? args[1] : null);
         object? value;
         if (script.Contains("account.flat(2)", StringComparison.Ordinal)) value = "support-identity";
@@ -138,6 +145,7 @@ internal sealed class RelaisResponseBrowser
             Events.Add("scope:" + Scope);
             value = Recognized && argument.TryGetProperty("observed", out var observed) && observed.ValueKind == JsonValueKind.True ? JsonSerializer.Serialize(new[] { Scope, "compte-essai" }) : Scope;
         }
+        else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal) && method.GetGenericArguments()[0] == typeof(string)) value = Typed;
         else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal))
         {
             Events.Add("articles");

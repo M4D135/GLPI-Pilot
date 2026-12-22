@@ -57,8 +57,11 @@ public sealed partial class BrowserService
           if(!headings.length||headings.length>256||headings.some(h=>Number(h.getAttribute('colspan')||1)!==1))return unavailable('rows');
           const rows=[...table.querySelectorAll('tbody > tr')].filter(r=>r.closest('table')===table&&visible(r)&&!(r.children.length===headings.length&&[...r.children].every(c=>c.localName==='th')));
           const ids=[];
+          // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
+          const titled=headings.findIndex(h=>modern?h.getAttribute('data-searchopt-id')==='1':[...h.querySelectorAll('a[href]')].some(a=>{try{return new URL(a.href).searchParams.get('sort')==='1'}catch{return false}}));
           for(const row of rows){
-            const found=[...new Set([...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{const u=new URL(a.href);const id=u.searchParams.get('id');return u.origin===arg.origin&&u.pathname===arg.detailPath&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(id||'')?[id]:[]}catch{return []}}))];
+            const named=[...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{const u=new URL(a.href);const id=u.searchParams.get('id');return u.origin===arg.origin&&u.pathname===arg.detailPath&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(id||'')?[{id,cell:a.closest('td,th')}]:[]}catch{return []}});
+            const own=titled<0?[]:named.filter(l=>l.cell===row.children[titled]),found=[...new Set((own.length?own:named).map(l=>l.id))];
             if(count===0&&!found.length)continue;
             if(found.length!==1||row.children.length!==headings.length)return unavailable('rows');
             ids.push(found[0]);

@@ -461,6 +461,11 @@ async Task ElsewhereAsync()
         Write = (_, input, _, _) => { written = input; return Task.FromResult("UTILES : aucun\nCONSEIL : Imprimez une page de test."); }
     }, "balanced", CancellationToken.None);
     Check("un article du service est lu par le technicien, les articles sans rapport ne sont pas ouverts", opened is ["1"] && written.Contains("Article du service : Imprimante du quai", StringComparison.Ordinal), string.Join(", ", opened) + " ‖ " + written);
+    // Without an engine of meaning, « je n'arrive pas à ouvrir » brings back whatever does not open.
+    var many = new[] { Article("3", "Je n'arrive pas à ouvrir une pièce jointe", "Enregistrez la pièce jointe, puis ouvrez-la."), Article("4", "Je n'arrive pas à ouvrir le portail des congés", "Videz le cache."), Article("5", "Excel s'ouvre puis se ferme", "Désactivez les compléments d'Excel.") };
+    opened.Clear();
+    await AssistantAnswer.AskAsync(store, question with { Message = "Je n'arrive pas à ouvrir Excel" }, new() { Published = async (_, choose, token) => { var kept = await choose(many, token); opened.AddRange(kept.Select(guide => guide.Key)); return kept; } }, "balanced", CancellationToken.None);
+    Check("sans moteur de sens, l'article qui nomme le logiciel passe seul", opened is ["5"], string.Join(", ", opened));
     var clock = System.Diagnostics.Stopwatch.StartNew();
     var stopped = false;
     var late = await AssistantAnswer.AskAsync(store, question, new() { Patience = TimeSpan.FromMilliseconds(200), Published = async (_, _, token) => { try { await Task.Delay(Timeout.Infinite, token); } finally { stopped = true; } return []; } }, "balanced", CancellationToken.None);

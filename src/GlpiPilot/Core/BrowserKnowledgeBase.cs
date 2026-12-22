@@ -9,7 +9,8 @@ public sealed record GlpiArticle(string Id, string Title, string Text, string Ur
 // extract of each one. The caller chooses among them, and only those are opened: GLPI counts every opening as a view of the article.
 public sealed partial class BrowserService
 {
-    private const int ArticlesListed = 8, ArticlesOpened = 2, ArticleCharacters = 4000;
+    private const int ArticlesListed = 8, ArticlesOpened = 2, ArticlesCompared = 50, ArticleCharacters = 4000;
+    private static readonly TimeSpan KnowledgeLeaving = TimeSpan.FromSeconds(20);
 
     // The parts of the page that GLPI itself asks for when a tab is clicked, in every version from 9.5 on. They are read as inert documents:
     // nothing in them runs, and nothing is loaded from elsewhere.
@@ -26,16 +27,25 @@ public sealed partial class BrowserService
           return reply.ok?new DOMParser().parseFromString(await reply.text(),'text/html'):null;
         };
         """;
-    private const string KnowledgeList = "async a=>{" + KnowledgeTabs + """
-          const list=contains=>tab({_target:shelf,_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(contains===null?{}:{contains})});
-          const typed=page=>page?.querySelector('form input[name=contains]');
-          // GLPI remembers the last search of the session, and shows it to the person who opens the knowledge base next.
-          const before=typed(await list(null));
-          if(!before)return null;
-          let found;
-          try{found=await list(a.query);}
-          finally{await list(before.getAttribute('value')||'');}
-          if(!typed(found))return null;
+    private const string KnowledgeShelf = KnowledgeTabs + """
+        // The list, with the box where one types. A list that GLPI refuses is not an empty one.
+        const shown=async contains=>{
+          const page=await tab({_target:shelf,_itemtype:'Knowbase',_glpi_tab:'Knowbase$1',...(contains===null?{}:{contains})});
+          if(!page)throw new Error('La base de connaissances de GLPI n’a pas répondu.');
+          return [page,page.querySelector('form input[name=contains]')];
+        };
+        """;
+    // What is typed there now: nothing at all when this profile has no list.
+    private const string KnowledgeTyped = "async ()=>{" + KnowledgeShelf + "const [,box]=await shown(null);return box?box.getAttribute('value')||'':null;}";
+    private const string KnowledgeReturn = "async a=>{" + KnowledgeShelf + """
+          // What the person typed meanwhile in another tab stays.
+          const [,box]=await shown(null);
+          if(box&&a.queries.includes(box.getAttribute('value')||''))await shown(a.before);
+        }
+        """;
+    private const string KnowledgeList = "async a=>{" + KnowledgeShelf + """
+          const [found,box]=await shown(a.query);
+          if(!box)return null;
           const rows=[];
           for(const cell of found.querySelectorAll('.kb')){
             const link=cell.querySelector(':scope > a[href]');
@@ -53,12 +63,13 @@ public sealed partial class BrowserService
           const body=page?.querySelector('#kbanswer,[data-glpi-kb-content],.rich_text_container');
           if(!body)return null;
           const blocks=/^(?:P|DIV|LI|UL|OL|TR|TABLE|PRE|BLOCKQUOTE|SECTION|H[1-6])$/,out=[];
+          const rank=item=>item.parentElement.start+[...item.parentElement.children].filter(child=>child.tagName==='LI').indexOf(item);
           const walk=node=>{
             if(node.nodeType===3){out.push(node.parentElement?.closest('pre')?node.data:node.data.replace(/[\s\u00a0]+/g,' '));return;}
             if(node.nodeType!==1||/^(?:SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(node.tagName))return;
             const block=blocks.test(node.tagName);
             if(block||node.tagName==='BR')out.push('\n');
-            if(node.tagName==='LI')out.push(node.parentElement?.tagName==='OL'?[...node.parentElement.children].indexOf(node)+1+'. ':'- ');
+            if(node.tagName==='LI')out.push(node.parentElement?.tagName==='OL'?rank(node)+'. ':'- ');
             if(/^T[DH]$/.test(node.tagName))out.push(' ');
             node.childNodes.forEach(walk);
             if(block)out.push('\n');
@@ -68,7 +79,9 @@ public sealed partial class BrowserService
           // The list cuts a long title. Versions 9.5 and 10 write it whole beside its heading, version 12 in a title of its own.
           const cell=page.querySelector('#kbanswer')?.closest('tr')?.previousElementSibling?.querySelector('td.left'),heading=cell?.querySelector(':scope > h2');
           const title=cell&&heading?flat(cell.textContent).slice(flat(heading.textContent).length).trim():flat(page.querySelector('[data-glpi-kb-subject]')?.textContent);
-          return text?[title.slice(0,320),text.slice(0,a.most)]:null;
+          // A step cut in its middle would pass for a whole one.
+          const part=text.slice(0,a.most),line=part.lastIndexOf('\n');
+          return text?[title.slice(0,320),text===part?text:(line>a.most/2?part.slice(0,line):part.replace(/\s+\S*$/,''))+'\n… (suite dans GLPI)']:null;
         }
         """;
 
@@ -79,26 +92,73 @@ public sealed partial class BrowserService
         Func<IReadOnlyList<GlpiArticle>, CancellationToken, Task<IReadOnlyList<GlpiArticle>>> choose, CancellationToken ct)
     {
         query = LiveInput(query, 200);
-        if (query.Length == 0) return [];
+        return query.Length == 0 ? [] : await InKnowledgeBaseAsync(settings, [query], async page =>
+        {
+            var listed = await ListedArticlesAsync(page, query, ArticlesListed, ct);
+            return listed.Count == 0 ? [] : await WholeArticlesAsync(page, (await choose(listed, ct)).Take(ArticlesOpened), ct);
+        }, ct) ?? [];
+    }
+
+    /// <summary>Tells of each article whether GLPI still lists it for this session, when it is searched by its own words. None is opened: GLPI counts no
+    /// view. Each one is told as soon as it is known.</summary>
+    public async Task CheckArticlesAsync(AppSettings settings, IReadOnlyList<(string Url, string Query)> articles, Action<string, bool> told, CancellationToken ct)
+    {
+        var asked = articles.Select(article => (article.Url, Query: LiveInput(article.Query, 200))).Where(article => article.Query.Length > 0).ToList();
+        if (asked.Count == 0) return;
+        await InKnowledgeBaseAsync(settings, asked.Select(article => article.Query).ToArray(), async page =>
+        {
+            foreach (var (url, query) in asked) told(url, (await ListedArticlesAsync(page, query, ArticlesCompared, ct)).Any(article => article.Url == url));
+            return asked;
+        }, ct);
+    }
+
+    // Null when the profile does not open the knowledge base.
+    private async Task<T?> InKnowledgeBaseAsync<T>(AppSettings settings, string[] queries, Func<IPage, Task<T>> read, CancellationToken ct) where T : class
+    {
         var installation = ObjectIdentity.Installation(settings.PortalUrl);
         await _ticketReadGate.WaitAsync(ct);
-        IPage? page = null;
+        IPage? page = null; string? before = null;
         try
         {
             if (!HasMatchingBrowserContext(settings) || _context is not { } context) throw new InvalidOperationException("Ouvrez une session GLPI.");
             page = await LiveNewPageAsync(context, ct); OwnTicketPage(page);
             var response = await page.GotoAsync(installation + "/front/knowbaseitem.php", new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000 }).WaitAsync(ct);
-            if (response is { Status: 403 or 404 }) return [];
+            if (response is { Status: 403 or 404 }) return null;
             // The same proof as for the published help: a page of this GLPI, with a way out, that belongs to somebody.
             if (response is { Status: >= 400 } || (await RelaisSupportIdentityAsync(page, installation, ct)).Length == 0) throw new InvalidOperationException("La session GLPI n’est pas ouverte.");
-            var listed = await ListedArticlesAsync(page, query, ct);
-            return listed.Count == 0 ? [] : await WholeArticlesAsync(page, (await choose(listed, ct)).Take(ArticlesOpened), ct);
+            before = await page.EvaluateAsync<string?>(KnowledgeTyped).WaitAsync(ct);
+            return before is null ? null : await read(page);
         }
-        finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+        finally { await LeaveKnowledgeAsync(page, queries, before); }
     }
 
-    private static async Task<List<GlpiArticle>> ListedArticlesAsync(IPage page, string query, CancellationToken ct) =>
-        (await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most = ArticlesListed }).WaitAsync(ct) ?? [])
+    /// <summary>Ends once the last reading has left the knowledge base as the person had it.</summary>
+    internal Task KnowledgeLeft { get; private set; } = Task.CompletedTask;
+
+    // GLPI remembers the last search of the session, and shows it to the person who opens the knowledge base next. Theirs is put back however the
+    // reading ended, a question that was stopped included. The answer does not wait for it; the next reading of GLPI does.
+    private Task LeaveKnowledgeAsync(IPage? page, string[] queries, string? before)
+    {
+        if (page is null || before is null || queries.Contains(before)) return CloseAsync();
+        KnowledgeLeft = PutBackAsync();
+        return Task.CompletedTask;
+
+        async Task PutBackAsync()
+        {
+            try
+            {
+                using var limit = new CancellationTokenSource(KnowledgeLeaving);
+                await page!.EvaluateAsync(KnowledgeReturn, new { queries, before }).WaitAsync(limit.Token);
+            }
+            catch (Exception error) when (error is PlaywrightException or TimeoutException or OperationCanceledException)
+            { Log?.Invoke("BASE DE CONNAISSANCES · la recherche d’avant n’a pas été remise dans GLPI."); }
+            finally { await CloseAsync(); }
+        }
+        async Task CloseAsync() { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+    }
+
+    private static async Task<List<GlpiArticle>> ListedArticlesAsync(IPage page, string query, int most, CancellationToken ct) =>
+        (await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most }).WaitAsync(ct) ?? [])
             .Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
 
     private static async Task<List<GlpiArticle>> WholeArticlesAsync(IPage page, IEnumerable<GlpiArticle> articles, CancellationToken ct)

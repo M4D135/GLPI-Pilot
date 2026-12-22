@@ -61,7 +61,7 @@ public sealed partial class BrowserService
         var installation=ObjectIdentity.Installation(settings.PortalUrl);
         string faq=installation+SupportHelp;
         await _ticketReadGate.WaitAsync(ct);
-        IPage? page=null; string? original=null; bool searched=false;
+        IPage? page=null; string? original=null,before=null; bool searched=false;
         string identity="";
         async Task CheckIdentity(IPage current,CancellationToken cancellation)
         {
@@ -98,7 +98,9 @@ public sealed partial class BrowserService
             // opens it on a first article, whose number follows the address.
             if(IsSupportHome(portal.Url,installation))
             {
-                var published=(await ListedArticlesAsync(page,query,ct)).Where(article=>article.Published).Take(PublishedOpened);
+                before=await page.EvaluateAsync<string?>(KnowledgeTyped).WaitAsync(ct);
+                if(before==null)return [];
+                var published=(await ListedArticlesAsync(page,query,ArticlesListed,ct)).Where(article=>article.Published).Take(PublishedOpened);
                 var articles=await WholeArticlesAsync(page,published,ct);
                 await CheckIdentity(page,ct);
                 return articles.Select(article=>new RelaisPublicFaqHit(article.Title,article.Text,article.Url)).ToList();
@@ -127,7 +129,8 @@ public sealed partial class BrowserService
         }
         finally
         {
-            try
+            if(before!=null)await LeaveKnowledgeAsync(page,[query],before);
+            else try
             {
                 // Both GLPI versions remember the FAQ search in the server session. Do not overwrite
                 // a new search entered in another tab, or restore a filter under a different profile.

@@ -39,11 +39,17 @@ public sealed partial class BrowserService
           const resets=[...form.querySelectorAll('a.search-reset[href],a.reset-search[href]')].filter(a=>{try{const u=new URL(a.href);return u.origin===arg.origin&&u.pathname===arg.path&&u.searchParams.size===1&&u.searchParams.get('reset')==='reset'&&!u.hash}catch{return false}});
           const restoreName=name=>/^(?:meta)?criteria(?:\[\d+\]|\[criteria\])*\[(?:field|searchtype|value|link|itemtype|meta)\](?:\[\])?$/.test(name)||/^(?:is_deleted|as_map|browse|savedsearches_id|start|list_limit|glpilist_limit|sort(?:\[\d+\])?|order(?:\[\d+\])?)$/.test(name);
           const restore=new URL(form.getAttribute('action'),document.baseURI);restore.search='';
-          const controls=[...form.elements].filter(e=>restoreName(e.name||'')&&!['password','file','button','submit','reset'].includes(e.type)&&(!['checkbox','radio'].includes(e.type)||e.checked));
+          // The order of the list is in no control that can be sent back: GLPI 10 and later mark the header of the column, GLPI 9.5 writes it in the address of its pager.
+          const direction=/^(?:ASC|DESC)$/,marked=[...document.querySelectorAll('form[data-search-itemtype="Ticket"] th[data-sort-order]')].filter(e=>/^\d{1,9}$/.test(e.dataset.searchoptId||'')&&direction.test(e.dataset.sortOrder));
+          const paged=[...document.querySelectorAll('table.tab_cadre_pager form[action]')].map(e=>{try{return new URL(e.getAttribute('action'),document.baseURI)}catch{return null}}).find(u=>u&&u.origin===arg.origin&&u.pathname===arg.path&&/^\d{1,9}$/.test(u.searchParams.get('sort')||'')&&direction.test(u.searchParams.get('order')||''));
+          const sorted=marked.length?marked.sort((a,b)=>a.dataset.sortNum-b.dataset.sortNum).flatMap((e,i)=>[[`sort[${i}]`,e.dataset.searchoptId],[`order[${i}]`,e.dataset.sortOrder]]):paged?['sort','order'].map(k=>[k,paged.searchParams.get(k)]):[];
+          const kept=name=>restoreName(name)&&!(sorted.length&&/^(?:sort|order)\b/.test(name));
+          const controls=[...form.elements].filter(e=>kept(e.name||'')&&!['password','file','button','submit','reset'].includes(e.type)&&(!['checkbox','radio'].includes(e.type)||e.checked));
           if(resets.length===1&&controls.some(e=>/^(?:meta)?criteria\[/.test(e.name))&&controls.length<=500){
             restore.searchParams.set('reset','reset');
-            for(const [k,v] of new URL(location.href).searchParams)if(restoreName(k)&&!controls.some(e=>e.name===k))restore.searchParams.append(k,v);
+            for(const [k,v] of new URL(location.href).searchParams)if(kept(k)&&!controls.some(e=>e.name===k))restore.searchParams.append(k,v);
             for(const e of controls){const values=e instanceof HTMLSelectElement?[...e.selectedOptions].map(o=>o.value):[e.value];for(const v of values)restore.searchParams.append(e.name,v)}
+            for(const [k,v] of sorted)restore.searchParams.append(k,v);
             if(restore.href.length<=8192)restoreUrl=restore.href;
           }
           const scopeControls=[...document.querySelectorAll('select[name],input[name]')].filter(e=>/^(active_entity|entities_id|newprofile|profiles_id)$/.test(e.name));
@@ -76,9 +82,12 @@ public sealed partial class BrowserService
             if(table.closest('[aria-busy="true"]')||[...owner.querySelectorAll('.loadingindicator,[aria-busy="true"]')].some(visible))return fail('Le tableau est en cours de chargement.');
             return {ready:true,table,owner,legacy,legacyPagers,count,start,limit};
           }
+          // An administrator of GLPI 11 or later can add a filter of theirs to every search. No criterion shows it: only this switch does.
+          const added=document.querySelector('input.default-filter');
           if(arg.mode==='reset'){
             if(resets.length!==1)return fail('Le lien natif de réinitialisation de la recherche des tickets est absent ou ambigu.');
-            return {ready:true,resetUrl:resets[0].href,observedTotal:readPager().count??null,restoreUrl,scope,documentReady:document.readyState!=='loading',progress:JSON.stringify(state)};
+            const shown=readPager();
+            return {ready:true,resetUrl:resets[0].href,observedTotal:shown.count??null,limit:shown.limit??0,defaultFilter:!!added,restoreUrl,scope,documentReady:document.readyState!=='loading',progress:JSON.stringify(state)};
           }
           const targets=Array.isArray(arg.targetIds)?arg.targetIds:[],targeted=targets.length>0;
           const fieldControls=allFields.filter(e=>e instanceof HTMLSelectElement && /^criteria\[\d+\]\[field\]$/.test(e.name));
@@ -126,16 +135,17 @@ public sealed partial class BrowserService
           const exact=observed && savedSearchCleared && targetCriteriaObserved && flagsOk && selectedPairs.length>=expected.size && selectedPairs.length<=expected.size+1 && [...expected].every(([k,v])=>selectedPairs.filter(p=>p[0]===k&&p[1]===v).length===1) && selectedPairs.every(([k,v])=>expected.get(k)===v || k===optionalLink&&v==='AND');
           const action=new URL(form.getAttribute('action'),document.baseURI);action.search='';
           if(observed){if(targeted)action.searchParams.set('reset','reset');
-            else if(idFields.length===1){action.searchParams.set('sort',idFields[0]);action.searchParams.set('order','ASC');}for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
+            else if(idFields.length===1){action.searchParams.set('sort',idFields[0]);action.searchParams.set('order','ASC');}for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');if(added)action.searchParams.set('nodefault','1');}
           const queryOk=[...new URL(location.href).searchParams].every(([k,v])=>{
             if(/^(?:meta)?criteria\[/.test(k))return selectedPairs.some(p=>p[0]===k&&p[1]===v);
             if(['is_deleted','as_map','browse'].includes(k))return v==='0';
-            if(k==='reset')return v==='reset';if(k==='itemtype')return v==='Ticket';if(k==='search')return v===''||v==='Search'||v==='Rechercher';
+            if(k==='nodefault')return v==='1';if(k==='reset')return v==='reset';if(k==='itemtype')return v==='Ticket';if(k==='search')return v===''||v==='Search'||v==='Rechercher';
             if(/^(?:start|list_limit|glpilist_limit|sort(?:\[\d+\])?)$/.test(k))return /^\d+$/.test(v);
             return /^order(?:\[\d+\])?$/.test(k)&&/^(ASC|DESC)$/i.test(v);
           });
-          const response={ready:true,reason:'',formSelector:css(form),fieldSelector:css(selected),statusFieldSelector:statusField?css(statusField):'',statusOptions,nativeField,nativeSearchType,statusSelected:selected.value===nativeField,allUrl:observed?action.href:'',allStatuses:exact&&queryOk,scope,restoreUrl,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'};
+          const response={ready:true,reason:'',formSelector:css(form),fieldSelector:css(selected),statusFieldSelector:statusField?css(statusField):'',statusOptions,nativeField,nativeSearchType,statusSelected:selected.value===nativeField,allUrl:observed?action.href:'',allStatuses:exact&&queryOk&&!added?.checked,scope,restoreUrl,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'};
           if(arg.mode!=='read'&&arg.mode!=='count')return response;
+          if(added?.checked)return fail('Un filtre par défaut de GLPI cache des tickets dans cette liste, et ce compte ne peut pas le lever. Demandez à l’administrateur de GLPI de le retirer, ou d’autoriser ce compte à régler l’affichage.',true,'index-scope');
           if(targeted&&!response.allStatuses)return fail('La recherche ne confirme pas les seuls identifiants sélectionnés sans autre filtre.',true,'index-scope');
           if(!response.allStatuses)return fail('La recherche ne confirme pas Statut = Tous sans autre filtre.');
           const pager=readPager();
@@ -148,7 +158,7 @@ public sealed partial class BrowserService
           if(headings.length>256||headings.some(h=>Number(h.getAttribute('colspan')||1)!==1))return fail('La structure des colonnes n’est pas prise en charge.');
           const option=e=>{if(!legacy)return e.getAttribute('data-searchopt-id');const links=[...e.querySelectorAll('a[href]')].filter(a=>a.closest('th,td')===e);if(links.length!==1)return null;try{const u=new URL(links[0].href);return u.origin===arg.origin&&u.pathname===arg.path&&u.searchParams.getAll('sort').length===1?u.searchParams.get('sort'):null}catch{return null}};
           const primary=id=>{const matches=headings.map((e,i)=>({e,i})).filter(x=>visible(x.e)&&option(x.e)===id && x.e.getAttribute('data-nosort')!=='true');return matches.length===1?matches[0].i:-1};
-          const modification=primary('19'),status=primary('12'),category=primary('7');
+          const titled=primary('1'),modification=primary('19'),status=primary('12'),category=primary('7');
           const headers=headings.map(text), rows=[]; let invalidRows=0,characters=0;
           if(headers.some(h=>h.length>1000))return fail('Un en-tête de l’index dépasse la limite de lecture.');
           const bodyRows=[...table.querySelectorAll('tbody > tr')].filter(r=>r.closest('table')===table);
@@ -157,10 +167,12 @@ public sealed partial class BrowserService
             if(!visible(row))continue;
             const cells=[...row.children].filter(e=>e.matches('td,th'));
             if(legacy&&cells.length===headings.length&&cells.every(c=>c.localName==='th'))continue;
-            const links=[...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{
+            let links=[...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{
               const u=new URL(a.href);if(u.origin!==arg.origin||u.pathname!==arg.detailPath||u.username||u.password||u.hash||u.searchParams.getAll('id').length!==1||!/^\d+$/.test(u.searchParams.get('id')||'')||BigInt(u.searchParams.get('id'))<=0n||[...u.searchParams.keys()].some(k=>!['id','forcetab','_glpi_tab'].includes(k)))return [];
-              return [{id:String(BigInt(u.searchParams.get('id'))),url:u.href,title:text(a)}];
+              return [{id:String(BigInt(u.searchParams.get('id'))),url:u.href,title:text(a),cell:a.closest('td,th')}];
             }catch{return []}});
+            // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
+            if(titled>=0&&links.some(l=>l.cell===cells[titled]))links=links.filter(l=>l.cell===cells[titled]);
             if(count===0&&links.length===0)continue;
             const identities=[...new Set(links.map(l=>l.id))];
             if(identities.length!==1||cells.length!==headings.length||cells.some(c=>Number(c.getAttribute('colspan')||1)!==1||Number(c.getAttribute('rowspan')||1)!==1)){invalidRows++;continue;}
@@ -181,8 +193,10 @@ public sealed partial class BrowserService
           }
           const next=[...owner.querySelectorAll('.search-pager .page-link-next[href]')].filter(a=>visible(a)&&!a.closest('table'));
           const enabled=next.filter(a=>a.getAttribute('aria-disabled')!=='true'&&!a.closest('.disabled'));
+          // The links of GLPI forget that this filter was lifted.
+          const onward=href=>{const u=new URL(href);if(added&&new URL(location.href).searchParams.has('nodefault'))u.searchParams.set('nodefault','1');return u.href};
           if(enabled.length>1)return fail('Plusieurs pages suivantes sont possibles.');
-          return {...response,count,start,limit,headers,rows,invalidRows,nextUrl:enabled.length?enabled[0].href:'',nextStart:enabled.length?Number(enabled[0].getAttribute('data-start')):null};
+          return {...response,count,start,limit,headers,rows,invalidRows,nextUrl:enabled.length?onward(enabled[0].href):'',nextStart:enabled.length?Number(enabled[0].getAttribute('data-start')):null};
         }
         """;
 
@@ -202,6 +216,7 @@ public sealed partial class BrowserService
         [JsonPropertyName("nativeSearchType")] public string NativeSearchType { get; set; } = "";
         [JsonPropertyName("statusSelected")] public bool StatusSelected { get; set; }
         [JsonPropertyName("observedTotal")] public int? ObservedTotal { get; set; }
+        [JsonPropertyName("defaultFilter")] public bool DefaultFilter { get; set; }
         [JsonPropertyName("resetUrl")] public string ResetUrl { get; set; } = "";
         [JsonPropertyName("allUrl")] public string AllUrl { get; set; } = "";
         [JsonPropertyName("restoreUrl")] public string RestoreUrl { get; set; } = "";
@@ -677,6 +692,7 @@ public sealed partial class BrowserService
             var valid = Regex.IsMatch(pair.Key, @"\Acriteria\[\d+\]\[(field|searchtype|value|link)\]\z", RegexOptions.CultureInvariant)
                 || pair.Key is "is_deleted" or "as_map" or "browse" && pair.Value == "0"
                 || allowReset && pair.Key == "reset" && pair.Value == "reset"
+                || pair.Key == "nodefault" && pair.Value == "1"
                 || pair.Key == "itemtype" && pair.Value == "Ticket"
                 || pair.Key == "search" && pair.Value is "" or "Search" or "Rechercher"
                 || Regex.IsMatch(pair.Key, @"\A(start|list_limit|glpilist_limit|sort(?:\[\d+\])?)\z", RegexOptions.CultureInvariant) && Regex.IsMatch(pair.Value, @"\A\d+\z", RegexOptions.CultureInvariant)
@@ -732,8 +748,11 @@ public sealed partial class BrowserService
             var restored = await WaitLibraryIndexDomAsync(restorePage, source, "restore", activity, restoreToken);
             if (restored.RestoreUrl.Length == 0)
                 return Unconfirmed("La réponse GLPI ne permet pas de confirmer le filtre précédent ; la recherche affichée est conservée.");
+            // A list that showed nothing told no order: the one that GLPI shows now contradicts nothing.
+            static bool Orders(KeyValuePair<string, string> pair) => pair.Key.StartsWith("sort", StringComparison.Ordinal) || pair.Key.StartsWith("order", StringComparison.Ordinal);
+            var ordered = pairs.Any(Orders);
             string Canonical(string url) => string.Join('&', TicketReferenceResolver.ParseQuery(new Uri(url))
-                .Where(pair => !retainedPageLimit.HasValue || pair.Key is not ("list_limit" or "glpilist_limit"))
+                .Where(pair => (!retainedPageLimit.HasValue || pair.Key is not ("list_limit" or "glpilist_limit")) && (ordered || !Orders(pair)))
                 .Select(pair => QueryPair(pair.Key, pair.Value)).Order(StringComparer.Ordinal));
             if (Canonical(restored.RestoreUrl) != Canonical(target.AbsoluteUri))
                 return Unconfirmed("Le filtre renvoyé par GLPI diffère du filtre précédent ; la restauration n’est pas confirmée.");

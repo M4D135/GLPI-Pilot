@@ -33,6 +33,8 @@ public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLi
     public int AlreadyShown { get; init; }
     [JsonIgnore] internal DateTimeOffset? CursorExpires { get; init; }
     [JsonIgnore] public string StableScope { get; init; } = "";
+    /// <summary>A default filter of GLPI, that this account may not lift, hides tickets from this list.</summary>
+    [JsonIgnore] internal bool Narrowed { get; init; }
 }
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
 {
@@ -72,7 +74,9 @@ public sealed partial class BrowserService
     private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "", int Group = 0);
     private sealed record LiveContinuation(RelaisLiveQuery Query, IBrowserContext Context, string Scope, int Total, int Start,
         int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires);
-    private sealed record LiveRows(int Total, int Size, List<RelaisLiveHit> Rows);
+    private sealed record LiveRows(int Total, int Size, List<RelaisLiveHit> Rows, bool Narrowed);
+    // Enough titles to choose from, and few enough texts: GLPI writes every description and every solution of the page whole.
+    private const int AnywhereRows = 50;
     private readonly Dictionary<string, LiveContinuation> _relaisContinuations = new(StringComparer.Ordinal);
     private IBrowserContext? _relaisScopeContext;
     private string _relaisScopeNonce = "";
@@ -140,13 +144,16 @@ public sealed partial class BrowserService
     internal Task<RelaisLivePage> SearchRelaisCandidatesAsync(AppSettings settings, RelaisLiveQuery query, CancellationToken ct, string? cursor = null) =>
         ReadRelaisPageAsync(settings, query, cursor, true, ct);
 
-    private async Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct)
+    private Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct) =>
+        ObservedPageAsync(query, () => SearchRelaisCoreAsync(settings, query, cursor, null, ct, native), ct);
+
+    private static async Task<RelaisLivePage> ObservedPageAsync(RelaisLiveQuery query, Func<Task<RelaisLivePage>> read, CancellationToken ct)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         RelaisLivePage page;
         try
         {
-            page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native);
+            page = await read();
             // An examination question: what GLPI returned is kept in GLPI's own order, without the tickets the question may not see.
             if (RelaisExamVeil.Active) page = page with { Rows = page.Rows.Where(row => !RelaisExamVeil.Hides(row.Id)).ToList() };
         }
@@ -225,96 +232,150 @@ public sealed partial class BrowserService
         return names;
     }
 
-    private async Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct, bool native = false)
+    /// <summary>What the person was searching for in GLPI, and the page that searches in their stead. However many lists it asks for, one visit puts the
+    /// search of the person back once, at its end: on a large GLPI, that costs as much as a list.</summary>
+    private sealed class LiveVisit(IBrowserContext context, IPage page, IPage initial, string scope, LibraryIndexDom previous)
     {
-        var q = NormalizeLiveQuery(query);
-        var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
+        internal IBrowserContext Context => context;
+        internal IPage Page => page;
+        /// <summary>The list that the person looks at, or the page of the visit when no list is open.</summary>
+        internal IPage Initial => initial;
+        internal string Scope => scope;
+        internal LibraryIndexDom Previous => previous;
+        internal string Restore { get; set; } = previous.RestoreUrl;
+        internal bool Searched { get; set; }
+        internal bool Presented { get; set; }
+    }
+
+    private async Task<T> VisitTicketListAsync<T>(AppSettings settings, Uri source, Func<LiveVisit, Task<T>> read, CancellationToken ct, Action<IBrowserContext>? first = null)
+    {
         await _ticketReadGate.WaitAsync(ct);
-        var readWatch = System.Diagnostics.Stopwatch.StartNew();
-        IPage? page = null; string restore = "", originalScope = ""; bool searched = false, presented = false;
+        IPage? page = null; LiveVisit? visit = null;
         try
         {
             if (!HasMatchingBrowserContext(settings)) await EnsureBrowserContextAsync(settings, ct, background: true);
             var context = _context ?? throw new InvalidOperationException("Ouvrez une session GLPI.");
-            LiveContinuation? next = null;
-            if (!string.IsNullOrEmpty(cursor) && (!_relaisContinuations.TryGetValue(cursor, out next) || next.Expires < DateTimeOffset.UtcNow
-                || next.Query != q || !ReferenceEquals(next.Context, context))) throw new InvalidOperationException("La page suivante a expiré ou appartient à une autre recherche.");
+            first?.Invoke(context);
             var active = ActivePage ?? context.Pages.FirstOrDefault(p => CanUseCollectionPage(p) && TargetUrlPolicy.SamePage(p.Url, source.AbsoluteUri));
             page = await LiveNewPageAsync(context, ct); OwnTicketPage(page);
             var initial = active != null && TargetUrlPolicy.SamePage(active.Url, source.AbsoluteUri) ? active : page;
             if (initial == page) await LiveGotoAsync(page, source.AbsoluteUri, settings, ct);
-            originalScope = await LiveScopeAsync(initial, source, ct);
-            if (showScope != null && showScope != originalScope || next != null && next.Scope != originalScope) throw new InvalidOperationException("Le périmètre de la recherche GLPI a changé.");
+            var scope = await LiveScopeAsync(initial, source, ct);
             var previous = await ReadLibraryIndexDomAsync(initial, source, "reset", ct);
             if (!previous.Ready || previous.RestoreUrl.Length == 0)
                 throw new InvalidOperationException("Le filtre natif précédent ne peut pas être conservé. Ouvrez la liste des tickets dans GLPI.");
-            restore = previous.RestoreUrl;
             if (await initial.EvaluateAsync<bool>(LiveOversizedPager).WaitAsync(ct))
                 throw new InvalidOperationException("La page GLPI dépasse 1 000 lignes. Réduisez la taille de page dans GLPI.");
-            var criteria = await ResolveLiveCriteriaAsync(q, initial, page, source, settings, originalScope, () => searched = true, ct);
-            var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
-            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart, q.PreferRecent));
-            searched = true; await LiveGotoAsync(page, url, settings, ct);
-            await CheckLiveScopeAsync(page, source, originalScope, ct);
-            var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
-            if (!native && next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
-            {
-                // A native page may contain e.g. 30 rows while a Relais answer shows 25.
-                // Complete the second slice with one additional native page, without skipping IDs.
-                var additionalStart = start + data.Rows.Count;
-                var followingPairs = LiveSearchPairs(criteria, additionalStart, q.PreferRecent);
-                await LiveGotoAsync(page, source.AbsoluteUri + "?" + string.Join('&', followingPairs), settings, ct);
-                await CheckLiveScopeAsync(page, source, originalScope, ct);
-                var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);
-                if (more.Total != data.Total || more.Size != data.Size || more.Rows.Select(r => r.Id).Intersect(data.Rows.Select(r => r.Id)).Any())
-                    throw new InvalidOperationException("Les résultats GLPI ont changé entre les deux pages. Relancez la recherche.");
-                data.Rows.AddRange(more.Rows);
-            }
-            if (next != null && data.Size != next.PageSize)
-                throw new InvalidOperationException("La taille des pages GLPI a changé. Relancez la recherche.");
-            // The native cursor advances by the raw page size. Never duplicate a ticket after a new arrival.
-            var fresh = next is null ? data.Rows : data.Rows.Where(row => !next.Seen.Contains(row.Id)).ToList();
-            var token = "";
-            DateTimeOffset? cursorExpires = null;
-            var pageNumber = next?.PageNumber ?? 1;
-            if (showScope == null && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total)
-            {
-                foreach (var old in _relaisContinuations.Where(p => p.Value.Expires < DateTimeOffset.UtcNow).Select(p => p.Key).ToArray()) _relaisContinuations.Remove(old);
-                if (_relaisContinuations.Count >= 16) _relaisContinuations.Remove(_relaisContinuations.Keys.First());
-                token = Guid.NewGuid().ToString("N"); var following = start + data.Rows.Count;
-                var seen = next != null ? new HashSet<string>(next.Seen, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
-                seen.UnionWith(data.Rows.Select(r => r.Id));
-                cursorExpires = next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10);
-                _relaisContinuations[token] = new(q, context, originalScope, data.Total, following, following / data.Size * data.Size,
-                    data.Size, pageNumber + 1, seen, cursorExpires.Value);
-            }
-            if (cursor != null) _relaisContinuations.Remove(cursor);
-            var stableScope = showScope is null ? await VerifiedObservedScopeAsync(page, source, originalScope, ct) : "";
-            // Before the detailed lookup only an explicit UTC offset is unambiguous.
-            for (var i = 0; i < fresh.Count; i++)
-                fresh[i] = WithRelaisVersion(fresh[i], "", "");
-            if (showScope != null)
-            {
-                await ShowBrowserAsync(page, ct); presented = true;
-            }
-            return new(data.Total, start, fresh, token, originalScope, url, DateTimeOffset.UtcNow)
-            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires };
+            visit = new(context, page, initial, scope, previous);
+            return await read(visit);
         }
         finally
         {
             try
             {
-                if (searched && !presented && page is { IsClosed: false } && restore.Length > 0 && TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri))
+                if (visit is { Searched: true, Presented: false, Page.IsClosed: false } && TargetUrlPolicy.SamePage(visit.Page.Url, source.AbsoluteUri))
                 {
                     using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    if (await LiveScopeAsync(page, source, cleanup.Token) == originalScope)
-                        await RestoreLibrarySearchAsync(restore, source, settings, _ => { }, cleanup.Token);
+                    if (await LiveScopeAsync(visit.Page, source, cleanup.Token) == visit.Scope)
+                        await RestoreLibrarySearchAsync(visit.Restore, source, settings, _ => { }, cleanup.Token);
                 }
             }
             catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or OperationCanceledException or TimeoutException)
             { Log?.Invoke("RELAIS · restauration du filtre GLPI non confirmée."); }
-            finally { try { if (page != null && !presented) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+            finally { try { if (page != null && visit is not { Presented: true }) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
         }
+    }
+
+    private Task<RelaisLivePage> SearchRelaisCoreAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, string? showScope, CancellationToken ct, bool native = false)
+    {
+        var q = NormalizeLiveQuery(query);
+        var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
+        LiveContinuation? next = null;
+        return VisitTicketListAsync(settings, source, async visit =>
+        {
+            if (showScope != null && showScope != visit.Scope || next != null && next.Scope != visit.Scope) throw new InvalidOperationException("Le périmètre de la recherche GLPI a changé.");
+            var page = await ReadLiveListAsync(visit, settings, source, q, next, showScope is null, native, ct);
+            if (cursor != null) _relaisContinuations.Remove(cursor);
+            if (showScope != null)
+            {
+                await ShowBrowserAsync(visit.Page, ct); visit.Presented = true;
+            }
+            return page;
+        }, ct, context =>
+        {
+            if (!string.IsNullOrEmpty(cursor) && (!_relaisContinuations.TryGetValue(cursor, out next) || next.Expires < DateTimeOffset.UtcNow
+                || next.Query != q || !ReferenceEquals(next.Context, context))) throw new InvalidOperationException("La page suivante a expiré ou appartient à une autre recherche.");
+        });
+    }
+
+    /// <summary>Several lists for one question, in turn, for as long as it asks for another one.</summary>
+    internal Task SearchRelaisListsAsync(AppSettings settings, IEnumerable<RelaisLiveQuery> queries, Action<RelaisLivePage> found, CancellationToken ct)
+    {
+        var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
+        return VisitTicketListAsync(settings, source, async visit =>
+        {
+            foreach (var query in queries)
+                found(await ObservedPageAsync(query, () => ReadLiveListAsync(visit, settings, source, NormalizeLiveQuery(query), null, true, true, ct), ct));
+            return true;
+        }, ct);
+    }
+
+    private async Task<RelaisLivePage> ReadLiveListAsync(LiveVisit visit, AppSettings settings, Uri source, RelaisLiveQuery q, LiveContinuation? next, bool continues, bool native, CancellationToken ct)
+    {
+        var page = visit.Page;
+        var criteria = await ResolveLiveCriteriaAsync(q, visit.Initial, page, source, settings, visit.Scope, () => visit.Searched = true, ct);
+        var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
+        var view = visit.Previous.DefaultFilter ? "&nodefault=1" : "";
+        string Address(int from) => source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, from, q.PreferRecent)) + view;
+        var url = Address(nativeStart);
+        // GLPI keeps the size of its lists for the whole session. After a collection, one search would bring back a thousand tickets with their texts.
+        if (q.Anywhere && visit.Previous.Limit > 0)
+        {
+            static string Size(int rows) => "&glpilist_limit=" + rows.ToString(CultureInfo.InvariantCulture);
+            view += Size(AnywhereRows);
+            var target = new UriBuilder(visit.Restore);
+            target.Query = string.Join('&', TicketReferenceResolver.ParseQuery(target.Uri).Where(pair => pair.Key is not ("list_limit" or "glpilist_limit")).Select(pair => QueryPair(pair.Key, pair.Value))) + Size(visit.Previous.Limit);
+            visit.Restore = target.Uri.AbsoluteUri;
+        }
+        visit.Searched = true; await LiveGotoAsync(page, Address(nativeStart), settings, ct);
+        await CheckLiveScopeAsync(page, source, visit.Scope, ct);
+        var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
+        if (!native && next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
+        {
+            // A native page may contain e.g. 30 rows while a Relais answer shows 25.
+            // Complete the second slice with one additional native page, without skipping IDs.
+            var additionalStart = start + data.Rows.Count;
+            await LiveGotoAsync(page, Address(additionalStart), settings, ct);
+            await CheckLiveScopeAsync(page, source, visit.Scope, ct);
+            var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);
+            if (more.Total != data.Total || more.Size != data.Size || more.Rows.Select(r => r.Id).Intersect(data.Rows.Select(r => r.Id)).Any())
+                throw new InvalidOperationException("Les résultats GLPI ont changé entre les deux pages. Relancez la recherche.");
+            data.Rows.AddRange(more.Rows);
+        }
+        if (next != null && data.Size != next.PageSize)
+            throw new InvalidOperationException("La taille des pages GLPI a changé. Relancez la recherche.");
+        // The native cursor advances by the raw page size. Never duplicate a ticket after a new arrival.
+        var fresh = next is null ? data.Rows : data.Rows.Where(row => !next.Seen.Contains(row.Id)).ToList();
+        var token = "";
+        DateTimeOffset? cursorExpires = null;
+        var pageNumber = next?.PageNumber ?? 1;
+        if (continues && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total)
+        {
+            foreach (var old in _relaisContinuations.Where(p => p.Value.Expires < DateTimeOffset.UtcNow).Select(p => p.Key).ToArray()) _relaisContinuations.Remove(old);
+            if (_relaisContinuations.Count >= 16) _relaisContinuations.Remove(_relaisContinuations.Keys.First());
+            token = Guid.NewGuid().ToString("N"); var following = start + data.Rows.Count;
+            var seen = next != null ? new HashSet<string>(next.Seen, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+            seen.UnionWith(data.Rows.Select(r => r.Id));
+            cursorExpires = next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10);
+            _relaisContinuations[token] = new(q, visit.Context, visit.Scope, data.Total, following, following / data.Size * data.Size,
+                data.Size, pageNumber + 1, seen, cursorExpires.Value);
+        }
+        var stableScope = continues ? await VerifiedObservedScopeAsync(page, source, visit.Scope, ct) : "";
+        // Before the detailed lookup only an explicit UTC offset is unambiguous.
+        for (var i = 0; i < fresh.Count; i++)
+            fresh[i] = WithRelaisVersion(fresh[i], "", "");
+        return new(data.Total, start, fresh, token, visit.Scope, url, DateTimeOffset.UtcNow)
+        { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires, Narrowed = data.Narrowed };
     }
 
     public Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct) =>

@@ -106,6 +106,8 @@ public sealed partial class BrowserService
           if([...f.elements].some(e=>!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)&&!expected.has(e.name)||
              /^(?:is_deleted|as_map|browse|savedsearches_id)$/.test(e.name)&&e.value!==''&&e.value!=='0')))return fail('criteria');
           if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>(c.field==='15'||c.field==='19')&&c.value===v)))))return fail('criteria');
+          // An administrator of GLPI 11 or later can add a filter of theirs to every search. No criterion shows it: only this switch does.
+          const narrowed=!!document.querySelector('input.default-filter:checked');
           let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
           const legacy=!owners.length;
           if(legacy)owners=[...document.querySelectorAll('form[name=massformTicket i]')].filter(visible);
@@ -139,7 +141,7 @@ public sealed partial class BrowserService
             const links=[...e.querySelectorAll('a[href]')].map(a=>new URL(a.href)).filter(u=>u.origin+u.pathname===arg.url&&u.searchParams.getAll('sort').length===1);
             return links.length===1?links[0].searchParams.get('sort'):'';
           };
-          const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12');
+          const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12'),titled=optionIds.indexOf('1');
           // GLPI search option 19 is the native ticket modification date. A
           // caption, opening date (15), hidden cell or joined field is not proof.
           const modificationColumns=columns.map((e,i)=>optionIds[i]==='19'&&e.getAttribute('data-nosort')!=='true'
@@ -154,11 +156,14 @@ public sealed partial class BrowserService
             return /^\d{2,4}[-/]\d{2}[-/]\d{2,4}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/.test(value)?value:'';
           };
           const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>visible(r)&&r.closest('table')===table&&!Array.from(r.cells).every(c=>c.localName==='th'));
-          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[]};}
+          if(total===0&&table.querySelector('.alert-danger'))return fail('search');
+          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[],Narrowed:narrowed};}
           if(entries.length!==Math.min(size,total-start))return fail('pager');
           const result=[], ids=new Set(), path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
           for(const [ix,row] of entries.entries()){
-            const links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
+            let links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
+            // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
+            const own=titled<0?[]:links.filter(([a])=>a.closest('td,th')===row.cells[titled]);if(own.length)links=own;
             if(!links.length||row.cells.length!==columns.length||new Set(links.map(([,u])=>u.searchParams.get('id'))).size!==1)return fail('pager');
             const id=links[0][1].searchParams.get('id');
             if(ids.has(id))return fail('pager'); ids.add(id);
@@ -199,7 +204,7 @@ public sealed partial class BrowserService
                 Created:datum((_,field)=>field==='15'),LastModifiedRaw:modified(row)});
           }
           if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
-          return {Error:'',Total:total,Size:size,Rows:result};
+          return {Error:'',Total:total,Size:size,Rows:result,Narrowed:narrowed};
         }
         """;
 }

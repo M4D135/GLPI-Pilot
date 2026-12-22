@@ -164,14 +164,18 @@ public sealed partial class BrowserService
             var filled = await DocumentAsync(pending.Page, ct); var filledFrame = await pending.Frame.EvaluateAsync<double>(DocumentAge).WaitAsync(ct);
             submitted = true; // From here any interruption is ambiguous and must never trigger an automatic retry.
             var patience = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000;
-            // The click only starts the submission. To leave the page before GLPI has answered could cut it on its way.
-            try
+            using var sending = new FormSending(pending.Page, state.ActionPath);
+            // The page presses its own button, once. A click of the mouse waits until the page is drawn: where nothing is drawn, it never comes.
+            try { await submit.EvaluateAsync("button => { button.focus(); button.click(); }", null, new() { Timeout = patience }).WaitAsync(ct); }
+            catch (Exception error) when (error is TimeoutException or PlaywrightException) { /* What left the page tells what happened. */ }
+            // To leave the page before GLPI has answered could cut the sending on its way.
+            await sending.AnsweredAsync(patience, ct);
+            await ReadBackAsync(pending, sending, filled, filledFrame, patience, ct);
+            if (!sending.Left)
             {
-                await pending.Page.RunAndWaitForResponseAsync(() => submit.ClickAsync(new() { Timeout = patience }), response => response.Request.Method == "POST"
-                    && Uri.TryCreate(response.Url, UriKind.Absolute, out var sent) && sent.AbsolutePath == state.ActionPath, new() { Timeout = patience }).WaitAsync(ct);
+                submitted = false; // The page that held the form is gone, and nothing left it.
+                throw new InvalidOperationException("Le formulaire de GLPI n’a rien envoyé, par exemple parce qu’un champ obligatoire est vide. Ouvrez la fiche dans GLPI pour voir ce qui manque.");
             }
-            catch (TimeoutException) { /* What GLPI did with it is read just below. */ }
-            await ReadBackAsync(pending, filled, filledFrame, patience, ct);
             await WaitForTicketAsync(pending.Page, pending.Ticket, settings, settings.TicketDetails, null, ct);
             var verified = false;
             if (adapter.Kind is "status" or "priority")
@@ -201,13 +205,48 @@ public sealed partial class BrowserService
     private const string DocumentAge = "() => performance.timeOrigin";
     private static Task<double> DocumentAsync(IPage page, CancellationToken ct) => page.EvaluateAsync<double>(DocumentAge).WaitAsync(ct);
 
+    /// <summary>What leaves a page whose form is being sent. A form that GLPI holds back, for a mandatory field, says so in its page alone.</summary>
+    private sealed class FormSending : IDisposable
+    {
+        private const int Leaving = 10_000;
+        private readonly IPage _page;
+        private readonly string _path;
+        private readonly TaskCompletionSource<IRequest> _form = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private volatile bool _left;
+
+        internal FormSending(IPage page, string path) { (_page, _path) = (page, path); page.Request += Seen; }
+        public void Dispose() => _page.Request -= Seen;
+        /// <summary>Something that may have changed GLPI left the page.</summary>
+        internal bool Left => _left;
+        /// <summary>GLPI answers the form with a page, which then opens.</summary>
+        internal bool Opens => _form.Task is { IsCompletedSuccessfully: true, Result.IsNavigationRequest: true };
+
+        private void Seen(object? _, IRequest request)
+        {
+            if (request.Method is "GET" or "HEAD" or "OPTIONS") return;
+            _left = true;
+            if (Uri.TryCreate(request.Url, UriKind.Absolute, out var sent) && sent.AbsolutePath == _path) _form.TrySetResult(request);
+        }
+
+        internal async Task AnsweredAsync(int patience, CancellationToken ct)
+        {
+            try
+            {
+                var request = await _form.Task.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(patience, Leaving)), ct);
+                await request.ResponseAsync().WaitAsync(TimeSpan.FromMilliseconds(patience), ct);
+            }
+            catch (TimeoutException) { /* What GLPI did with it is read next. */ }
+        }
+    }
+
     // The form just filled still shows the wanted value: read there, a change GLPI refused would pass for done. What is read comes from a page
     // loaded after the sending. GLPI's own answer opens first, so that it does not interrupt the reading; reading again changes nothing in GLPI.
-    private async Task ReadBackAsync(PendingTicketAction pending, double filled, double filledFrame, int patience, CancellationToken ct)
+    private async Task ReadBackAsync(PendingTicketAction pending, FormSending sending, double filled, double filledFrame, int patience, CancellationToken ct)
     {
         try
         {
-            await pending.Frame.WaitForFunctionAsync("before => performance.timeOrigin !== before && document.readyState !== 'loading'", filledFrame, new() { Timeout = patience }).WaitAsync(ct);
+            if (sending.Opens)
+                await pending.Frame.WaitForFunctionAsync("before => performance.timeOrigin !== before && document.readyState !== 'loading'", filledFrame, new() { Timeout = patience, PollingInterval = 100 }).WaitAsync(ct);
         }
         catch (TimeoutException) { }
         catch (PlaywrightException) { /* The frame went away with its page. */ }

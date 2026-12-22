@@ -173,7 +173,7 @@ public sealed partial class PilotApplication
         var typed = Joined(problem is null || problem.Ticket.Length > 0 && hand is null ? "" : hand is null ? problem.Told
             : string.Join('\n', problem.Told.Split('\n').Where(line => line.Trim() is { Length: > 0 } said && !hand.Searched.Contains(said, StringComparison.Ordinal) && !hand.Said.Contains(said, StringComparison.Ordinal))),
             hand is not null && TicketInHand.FromGlpi(message) ? "" : message);
-        var titlesOnly = false;
+        var limits = new List<string>();
         // What was proposed here and did not help. An instruction of the service holds all the same.
         IReadOnlyCollection<string> tried = [.. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
         var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
@@ -203,7 +203,7 @@ public sealed partial class PilotApplication
             Service = AssistantPrompts.Service(asRequester ? RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), "user") : RelaisChatPolicy.Current),
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || !reachable ? null
-                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, () => titlesOnly = true, token),
+                : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, limits.Add, token),
             Published = ConversationOnly ? SearchPublishedHelpAsync : open ? SearchKnowledgeBaseAsync : null
         };
         question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
@@ -218,7 +218,7 @@ public sealed partial class PilotApplication
         return reply.Answer with
         {
             Notice = Joined(reply.Answer.Notice, hand is { Kept: true } ? $"Le ticket {hand.Id} n’a pas été relu dans GLPI : cette réponse part de la copie de ce poste." : "",
-                titlesOnly ? "GLPI est lent à chercher : seuls les titres des tickets y ont été parcourus." : "", hand is { Solved: true } ? $"Le ticket {hand.Id} est déjà résolu." : number.Length > 0 && hand is null ? $"Le ticket {number} n’a pas pu être lu : seul votre message a servi." : "", !asRequester ? "" : open ? "Vu comme un demandeur : seules l’aide que GLPI marque comme publiée et les fiches générales ont servi ici. Selon ses droits, un demandeur peut en voir moins." : "Vu comme un demandeur : seules les fiches générales ont servi ici, GLPI n’est pas ouvert."),
+                string.Join(' ', limits), hand is { Solved: true } ? $"Le ticket {hand.Id} est déjà résolu." : number.Length > 0 && hand is null ? $"Le ticket {number} n’a pas pu être lu : seul votre message a servi." : "", !asRequester ? "" : open ? "Vu comme un demandeur : seules l’aide que GLPI marque comme publiée et les fiches générales ont servi ici. Selon ses droits, un demandeur peut en voir moins." : "Vu comme un demandeur : seules les fiches générales ont servi ici, GLPI n’est pas ouvert."),
             View = reply.View with { About = about }, Thread = RelaisThread.After(before, before is { Subject.Length: > 0 } ? before.Subject : hand?.Title is { Length: > 0 } title ? title : message, message, reply.Answer.Message, proposed)
                 with
                 {
@@ -273,7 +273,8 @@ public sealed partial class PilotApplication
         catch (Exception error) when (OptionalIndexFailure(error)) { ct.ThrowIfCancellationRequested(); }
     }
 
-    /// <summary>A ticket read for a former question, and not changed since, is not read again. GLPI has just said that it is the same.</summary>
+    /// <summary>A ticket read for a former question, and not changed since, is not read again: GLPI has just said that it is the same. That needs the
+    /// time zone of GLPI, from the settings of the library.</summary>
     private async Task<TicketDetailResult?> RememberedAsync(string installation, RelaisLiveHit hit, string scope, CancellationToken ct)
     {
         try { return await TicketLibrary.ReadRelaisObservedAsync(installation, scope, hit, ct).ConfigureAwait(false); }
@@ -317,42 +318,43 @@ public sealed partial class PilotApplication
     /// <summary>The solved tickets of GLPI that speak of this problem and that this computer does not hold: a few searches on its words, wherever a
     /// ticket writes them, then the closest ones, one after the other. What is read is kept for the next questions, unless this one
     /// must leave no trace. The rights are those of the session, checked again at the end.</summary>
-    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, Action narrowed, CancellationToken ct)
+    private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, Action<string> limited, CancellationToken ct)
     {
         var settings = Settings.Copy();
         var revision = Revision;
         var focus = new RelaisTitleFocus(question.Searched, []);
         var listed = new Dictionary<string, (RelaisLivePage Page, RelaisLiveHit Hit, int Weight)>(StringComparer.Ordinal);
         string scope = "", stable = "";
+        var hidden = false;
         int Close(string text) => focus.Evaluate(text) is var match ? 4 * match.Codes + 3 * match.Products + 2 * match.Details + match.Devices + (match.Complete ? 3 : 0) : 0;
         var words = LivePieces(new RelaisTitleFocus(Sought(question.Searched), []).Terms);
         RelaisLiveQuery solved = new(StatusGroup: "closed", PreferRecent: true);
         Exception? unconfirmed = null;
         bool Slow() => _slowLists is { } slow && slow.Installation == question.Installation && DateTimeOffset.UtcNow - slow.At < SlowFor;
         var searching = System.Diagnostics.Stopwatch.StartNew();
-        foreach (var (word, also) in LiveSearches(words))
+        IEnumerable<RelaisLiveQuery> Lists()
         {
-            if (listed.Count >= LiveTickets || searching.Elapsed > ListsTime || Slow()) break;
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            try { Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word, Anywhere = true, Also = also }, ct).ConfigureAwait(false)); }
+            foreach (var (word, also) in LiveSearches(words))
+            {
+                if (listed.Count >= LiveTickets || searching.Elapsed > ListsTime || Slow()) yield break;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                yield return solved with { Text = word, Anywhere = true, Also = also };
+                if (clock.Elapsed > ListsTime) _slowLists = new(question.Installation, DateTimeOffset.UtcNow);
+            }
+        }
+        if (words.Count > 0 && !Slow())
+            try { await Browser.SearchRelaisListsAsync(settings, Lists(), Keep, ct).ConfigureAwait(false); }
             // A GLPI that does not confirm such a search may still give its titles.
             catch (Exception error) when (error is InvalidOperationException and not RelaisScopeChangedException or TimeoutException or Microsoft.Playwright.PlaywrightException)
             {
                 ct.ThrowIfCancellationRequested();
                 unconfirmed = error;
-                break;
             }
-            if (clock.Elapsed > ListsTime) _slowLists = new(question.Installation, DateTimeOffset.UtcNow);
-        }
         // One list that failed says nothing of the next question: only a slow server is remembered.
-        if (listed.Count < LiveTickets && (unconfirmed is not null || Slow()))
+        if (listed.Count < LiveTickets && words.Count > 0 && (unconfirmed is not null || Slow()))
         {
-            foreach (var word in words)
-            {
-                if (listed.Count >= LiveTickets) break;
-                Keep(await Browser.SearchRelaisCandidatesAsync(settings, solved with { Text = word }, ct).ConfigureAwait(false));
-            }
-            narrowed();
+            await Browser.SearchRelaisListsAsync(settings, words.TakeWhile(_ => listed.Count < LiveTickets).Select(word => solved with { Text = word }), Keep, ct).ConfigureAwait(false);
+            limited("GLPI est lent à chercher : seuls les titres des tickets y ont été parcourus.");
             RelaisJournal.Note("recherche", () => new { ou = "glpi", titresSeuls = true, erreur = unconfirmed is null ? "" : LibraryInquiry.Said(unconfirmed) });
         }
 
@@ -360,6 +362,7 @@ public sealed partial class PilotApplication
         {
             if (scope.Length > 0 && page.Scope != scope) throw new RelaisScopeChangedException("La session GLPI a changé pendant la recherche.");
             (scope, stable) = (page.Scope, page.StableScope);
+            hidden |= page.Narrowed;
             foreach (var hit in page.Rows)
             {
                 if (held.Contains(TicketLibraryRules.Key(new TicketReference(hit.Id, hit.Url)))) continue;
@@ -368,6 +371,7 @@ public sealed partial class PilotApplication
                 if (weight > 0) listed.TryAdd(hit.Id, (page, hit, weight + (hit.Settled is { Length: > 0 } settled && !RelaisAdministrativeClosure.Only(settled) ? 3 : 0)));
             }
         }
+        if (hidden) limited("GLPI cache des tickets à ce compte par un filtre par défaut : des cas déjà réglés ont pu m’échapper.");
         // Two tickets that say the same of the problem: the one changed last tells the present state of things.
         var chosen = listed.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => (item.Page, item.Hit)).ToList();
         var read = new List<TicketLibraryDocument>();
@@ -404,6 +408,7 @@ public sealed partial class PilotApplication
         var revision = Revision;
         var articles = await Browser.SearchKnowledgeBaseAsync(Settings.Copy(), terms, async (listed, token) =>
         {
+            foreach (var article in listed) KeepArticleSeen(article.Url, true);
             var allowed = listed.Where(article => article.Published || !question.PublishedOnly).ToList();
             var chosen = await choose(allowed.Select(Told).ToList(), token).ConfigureAwait(false);
             return chosen.Select(guide => allowed.First(article => article.Url == guide.Url)).ToList();

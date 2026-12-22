@@ -41,7 +41,7 @@ internal static class LibraryInquiry
         var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
         if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
         {
-            var asked = TicketLibraryResolutionService.RelaisContentWords(searched);
+            var asked = Telling(searched);
             guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
                 .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
@@ -61,18 +61,21 @@ internal static class LibraryInquiry
         return (articles, missed);
     }
 
-    /// <summary>Without an engine to compare what two texts mean, one speaks of the message when it holds two of its words, or half of them: a word
-    /// alone, such as « badge », brings back whatever names the object. Zero when it does not.</summary>
+    // « je », « arrive » and « comment » say nothing of a problem.
+    private static string[] Telling(string text) => RelaisMessage.Distinctive(text).Select(term => term.Key).ToArray();
+
+    /// <summary>Without an engine to compare what two texts mean, one speaks of the message when it holds two of its telling words, or the only one:
+    /// a word alone, such as « badge », brings back whatever names the object. Zero when it does not.</summary>
     private static double Shared(IReadOnlyCollection<string> asked, Func<string, bool> holds)
     {
         var shared = asked.Count(holds);
-        return shared >= 2 || shared > 0 && shared * 2 >= asked.Count ? (double)shared / asked.Count : 0;
+        return shared > 0 && shared >= Math.Min(2, asked.Count) ? (double)shared / asked.Count : 0;
     }
 
     /// <summary>GLPI brings back whatever shares one word with the message. What speaks of the same thing is kept, the closest first.</summary>
     private static async Task<IReadOnlyList<Guide>> CloseAsync(IReadOnlyList<Guide> listed, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
     {
-        var asked = TicketLibraryResolutionService.RelaisContentWords(searched);
+        var asked = Telling(searched);
         var close = new List<(Guide Guide, double Closeness)>();
         foreach (var guide in listed)
         {

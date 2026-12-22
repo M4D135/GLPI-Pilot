@@ -54,7 +54,7 @@ public sealed partial class TicketLibraryStore
         {
             Ticket = ticket, Title = hit.Title, Status = hit.Status, StatusCode = LibraryCollectionScopePlanner.ParseStatusCode(hit.Status),
             ObservedAt = at, LastModifiedRaw = hit.LastModifiedRaw, LastModifiedAt = reliable ? hit.LastModifiedAt : null,
-            LastModifiedReliable = reliable, LastModifiedPrecision = reliable ? "seconds" : "unknown"
+            LastModifiedReliable = reliable, LastModifiedPrecision = !reliable ? "unknown" : hit.LastModifiedRaw.Count(letter => letter == ':') > 1 ? "seconds" : "minutes"
         });
     }
 

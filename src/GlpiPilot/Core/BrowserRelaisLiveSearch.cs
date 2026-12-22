@@ -200,7 +200,7 @@ public sealed partial class BrowserService
         catch (TimeoutException) { return false; }
     }
 
-    private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows);
+    private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows, bool Narrowed = false);
     private static async Task<LiveRows> LiveResultsAsync(IPage page, Uri source, List<LiveCriterion> criteria, int nativeStart, int start, int take, CancellationToken ct,
         bool automatic = false)
     {
@@ -222,8 +222,9 @@ public sealed partial class BrowserService
                 "rights" => "La session GLPI ne permet pas de lire cette liste de tickets.",
                 "limit" => "La page GLPI dépasse la limite de consultation de 1 000 lignes.",
                 "mismatch" => "Les tickets affichés contredisent les filtres confirmés par GLPI.",
+                "search" => "GLPI signale une erreur pendant cette recherche.",
                 _ => "Le total ou la plage des tickets ne sont pas vérifiables dans cette page GLPI."
             });
-        return new(response.Total, response.Size, response.Rows);
+        return new(response.Total, response.Size, response.Rows, response.Narrowed);
     }
 }
