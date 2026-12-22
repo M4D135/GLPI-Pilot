@@ -24,7 +24,11 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
     public RelaisDocumentSource? Document { get; init; }
     public RelaisConversationSource? Conversation { get; init; }
 }
-public sealed record RelaisSheetSource(string Title, string Text);
+public sealed record RelaisSheetSource(string Title, string Text)
+{
+    /// <summary>The address of an article published in GLPI. A sheet of the application has none.</summary>
+    public string Url { get; init; } = "";
+}
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
 /// keep it.</summary>
 public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date)

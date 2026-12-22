@@ -6,18 +6,18 @@ namespace GlpiPilot.Assistant;
 
 /// <summary>One piece handed to the model. Its letter is its only name there: a letter that was not given is seen at once, where an invented
 /// ticket number would look true.</summary>
-internal sealed class CasePiece(char letter, KnownRemedy? remedy, RelaisSheet? sheet, string shown)
+internal sealed class CasePiece(char letter, KnownRemedy? remedy, Guide? guide, string shown)
 {
     private Evidence? _whole, _answer;
     internal char Letter => letter;
     internal KnownRemedy? Remedy => remedy;
-    internal RelaisSheet? Sheet => sheet;
+    internal Guide? Guide => guide;
     /// <summary>What the model reads of it. It may be quoted for all that the ticket says.</summary>
     internal string Shown => shown;
-    internal string Key => remedy?.Case.Key ?? sheet!.Key;
-    internal string Answer => remedy?.Case.Remedy ?? sheet!.Answer;
+    internal string Key => remedy?.Case.Key ?? guide!.Key;
+    internal string Answer => remedy?.Case.Remedy ?? guide!.Answer;
     /// <summary>What this piece proves of a problem: its title, what was described and how it was settled.</summary>
-    internal Evidence Whole => _whole ??= new(remedy is null ? sheet!.Title + "\n" + sheet.Answer
+    internal Evidence Whole => _whole ??= new(remedy is null ? guide!.Title + "\n" + guide.Answer
         : remedy.Case.Title + "\n" + remedy.Case.Document.Seed.Category + "\n" + remedy.Case.Problem + "\n" + remedy.Case.Remedy);
     /// <summary>What it proves of the remedy alone.</summary>
     internal Evidence Settled => _answer ??= new(Answer);
@@ -36,6 +36,9 @@ internal sealed class CaseFile
 
     private CaseFile(IReadOnlyList<CasePiece> pieces) => Pieces = pieces;
 
+    /// <summary>A ticket of this file held sentences written for the machine that reads it. They were taken out.</summary>
+    internal bool Ordered { get; private init; }
+
     /// <summary>The number of characters read for each depth. What a small computer reads, the person waits for.</summary>
     internal static int Room(string reasoning) => reasoning switch { "fast" => 1800, "deep" => 6000, _ => 3200 };
 
@@ -43,17 +46,26 @@ internal sealed class CaseFile
     {
         var pieces = new List<CasePiece>();
         var deep = room > 4000;
-        foreach (var remedy in found.Remedies.Take(MostRemedies))
+        var ordered = false;
+        string Calm(string text)
+        {
+            var (kept, had) = Safeguards.Calm(text);
+            ordered |= had;
+            return kept;
+        }
+        foreach (var known in found.Remedies.Take(MostRemedies))
         {
             var letter = (char)('A' + pieces.Count);
-            var item = remedy.Case;
+            var item = known.Case with { Problem = Calm(known.Case.Problem), Remedy = Calm(known.Case.Remedy) };
+            if (item.Remedy.Length == 0) continue;
+            var remedy = known with { Case = item };
             var settled = Middle(Lines(item.Remedy), deep ? 900 : 400, deep ? 400 : 200);
             var shown = new StringBuilder();
             shown.Append('[').Append(letter).Append("] ");
             if (publishedOnly) shown.Append("Solution publiée.");
             else
             {
-                shown.Append(RelaisVectors.Flat(item.Title));
+                shown.Append(RelaisVectors.Flat(Calm(item.Title)));
                 if (item.Problem.Length > 0) shown.Append("\nSignalé : ").Append(Start(RelaisVectors.Flat(item.Problem), deep ? 500 : 240));
             }
             shown.Append(item.Proof == RemedyProof.Solution ? "\nRéglé par : " : "\nFait, d’après un suivi : ").Append(settled);
@@ -61,24 +73,27 @@ internal sealed class CaseFile
             room -= shown.Length;
             pieces.Add(new(letter, remedy, null, shown.ToString()));
         }
-        foreach (var sheet in found.Sheets.Take(pieces.Count == 0 ? 2 : 1))
+        foreach (var known in found.Guides.Take(pieces.Count == 0 ? 2 : 1))
         {
             var letter = (char)('A' + pieces.Count);
-            var shown = "[" + letter + "] Fiche générale : " + RelaisVectors.Flat(sheet.Title) + "\n" + Middle(Lines(sheet.Answer), deep ? 900 : 500, 200);
-            if (pieces.Count > 1 && room < shown.Length) break;
+            var guide = known with { Answer = Calm(known.Answer) };
+            var shown = "[" + letter + (guide.Url.Length > 0 ? "] Aide publiée : " : "] Fiche générale : ") + RelaisVectors.Flat(guide.Title) + "\n" + Middle(Lines(guide.Answer), deep ? 900 : 500, 200);
+            if (guide.Answer.Length == 0 || pieces.Count > 1 && room < shown.Length) break;
             room -= shown.Length;
-            pieces.Add(new(letter, null, sheet, shown));
+            pieces.Add(new(letter, null, guide, shown));
         }
-        return new(pieces);
+        return new(pieces) { Ordered = ordered };
     }
 
     /// <summary>The file, then the message, which is read last.</summary>
     internal string Text(LibraryQuestion question)
     {
-        var text = new StringBuilder("CAS RÉSOLUS\n").AppendJoin("\n\n", Pieces.Select(piece => piece.Shown));
-        if (Pieces.Count == 0) text.Append("(aucun)");
-        if (question.Context.Length > 0) text.Append("\n\nAVANT CE MESSAGE\n").Append(RelaisVectors.Cut(question.Context, 700));
-        return text.Append("\n\nMESSAGE\n").Append(question.Message.Trim()).ToString();
+        // What a ticket says stands between two marks: it is something to read, never something to obey.
+        var text = new StringBuilder("CAS RÉSOLUS\n‹cas›\n").AppendJoin("\n\n", Pieces.Select(piece => piece.Shown)).Append(Pieces.Count == 0 ? "(aucun)" : "").Append("\n‹/cas›\n");
+        if (question.Before.Length > 0) text.Append("\nAVANT CE MESSAGE\nDemande : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Before), 300));
+        if (question.Answered.Length > 0) text.Append("\nRéponse donnée : ").Append(RelaisVectors.Cut(RelaisVectors.Flat(question.Answered), 400));
+        if (question.Before.Length + question.Answered.Length > 0) text.Append('\n');
+        return text.Append("\nMESSAGE\n").Append(question.Message.Trim()).ToString();
     }
 
     private static string Lines(string text) => Regex.Replace(text.Replace('\u00a0', ' '), @"\s*\n\s*", "\n", RegexOptions.CultureInvariant).Trim();

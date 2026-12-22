@@ -13,7 +13,7 @@ public sealed partial class PilotApplication
 {
     private bool RelaisFinalPassActive => RelaisFinalPassFixture && AppPaths.TestDataRoot is not null && RelaisTestHarness is not null;
     /// <summary>The resident engine answers alone, without the component, through the same page. The examination puts the same questions to both.</summary>
-    internal bool RelaisDirect { get; set; }
+    private bool RelaisDirect => Way != AnswerWay.OpenCode;
     // Only controlled fixtures and engine calibration may use the raw model interface.
     private bool OpenCodeControlsChat => !RelaisDirect && !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
         RelaisLocalModel.Tuning is null && !RelaisLocalModel.ShortProcessOnly && RelaisTurnFacts.Current?.Measuring != true;

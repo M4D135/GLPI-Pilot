@@ -7,15 +7,19 @@ namespace GlpiPilot.Assistant;
 // model that is absent, slow or wrong takes nothing away from what the tickets say.
 
 /// <summary>What is asked of the kept tickets, and what the person who asks may see of them.</summary>
-internal sealed record LibraryQuestion(string Installation, string Message)
+internal sealed record LibraryQuestion(string Installation, string Message, Access Access)
 {
-    /// <summary>Only what the helpdesk published: no title, no number and no description of anybody's ticket.</summary>
-    internal bool PublishedOnly { get; init; }
-    /// <summary>What the conversation already said of the problem. It widens the search and gives no right.</summary>
-    internal string Context { get; init; } = "";
-    /// <summary>The tickets whose remedy was tried here without success.</summary>
+    internal bool PublishedOnly => Access.PublishedOnly;
+    /// <summary>What the person already said of the problem in this conversation, which widens the search, and what was answered, which only the
+    /// model reads. Neither gives a right.</summary>
+    internal string Before { get; init; } = "";
+    internal string Answered { get; init; } = "";
+    /// <summary>What the words of the house in this message mean, from what the service taught the memory.</summary>
+    internal IReadOnlyList<string> Meant { get; init; } = [];
+    /// <summary>The tickets whose remedy was tried here without success, and those whose remedy worked for such a question.</summary>
     internal IReadOnlyCollection<string> Tried { get; init; } = [];
-    internal string Searched => Context.Length == 0 ? Message : Context + "\n" + Message;
+    internal IReadOnlyCollection<string> Worked { get; init; } = [];
+    internal string Searched => string.Join('\n', new[] { Before, Message, string.Join(", ", Meant) }.Where(part => part.Length > 0));
 }
 
 /// <summary>Where a ticket says how it was settled: in its solution, or in a follow-up or a task that tells what was done.</summary>
@@ -40,9 +44,25 @@ internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Al
     internal int Times => 1 + Also.Count;
 }
 
-/// <summary>What the search brought back: the remedies, the closest first, the general sheets close enough, and the tickets that are close
+/// <summary>A text written to help, which speaks of no particular ticket: a general sheet of the application, or an article that the helpdesk
+/// published in GLPI, with its address.</summary>
+internal sealed record Guide(string Key, string Title, string Answer)
+{
+    internal string Url { get; init; } = "";
+    internal static Guide Of(RelaisSheet sheet) => new(sheet.Key, sheet.Title, sheet.Answer);
+}
+
+/// <summary>What the search brought back: the remedies, the closest first, the guides close enough, and the tickets that are close
 /// but do not say how they were settled.</summary>
-internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyList<RelaisSheet> Sheets, IReadOnlyList<RelaisTicketMention> Silent, int Opened);
+internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyList<Guide> Guides, IReadOnlyList<RelaisTicketMention> Silent, int Opened)
+{
+    /// <summary>The tickets read in GLPI during this question, and whether GLPI could be read when it was needed.</summary>
+    internal int Live { get; init; }
+    internal bool Unreachable { get; init; }
+    /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
+    internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
+    internal static readonly Findings None = new([], [], [], 0);
+}
 
 /// <summary>What the assistant may use for one question. Each one can be missing: the answer is then plainer, never empty.</summary>
 internal sealed record AssistantTools
@@ -60,6 +80,17 @@ internal sealed record AssistantTools
     internal Action<string>? Progress { get; init; }
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     internal RelaisMeaningRun Meaning { get; init; } = new();
+    /// <summary>Goes and reads in GLPI the solved tickets of this problem that this computer does not hold. The keys it holds already are
+    /// given. It throws when GLPI cannot be read.</summary>
+    internal Func<LibraryQuestion, IReadOnlySet<string>, CancellationToken, Task<IReadOnlyList<TicketLibraryDocument>>>? Elsewhere { get; init; }
+    /// <summary>Goes and reads in GLPI the articles that the helpdesk published on this subject. It throws when GLPI cannot be read.</summary>
+    internal Func<LibraryQuestion, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
+    /// <summary>What the operator wrote about the service, for the instructions.</summary>
+    internal string Service { get; init; } = "";
+    /// <summary>What happened, for the private journal of this computer.</summary>
+    internal Action<string, Func<object>>? Note { get; init; }
+    /// <summary>The tickets that the search retained, for the measures of this question.</summary>
+    internal Action<IEnumerable<string>>? Retained { get; init; }
 }
 
 /// <summary>The answer as the page shows it, and all that the search found, in the order it was found.</summary>

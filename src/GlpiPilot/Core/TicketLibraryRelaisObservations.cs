@@ -136,6 +136,9 @@ public sealed partial class TicketLibraryStore
         return TicketLibraryRules.Seal(document);
     }
 
+    /// <summary>A ticket just read in GLPI, in the form of the kept ones, without the events that GLPI keeps private.</summary>
+    internal static TicketLibraryDocument? ObservedTicket(string installation, RelaisLiveHit hit, TicketDetailResult read) => ObservedDocument(ObservedSeed(installation, hit, read.ReadAt), read);
+
     private static TicketLibraryDocument? ObservedBody(SqliteConnection c, SqliteTransaction? tx, string installation,
         string scope, string key)
     {

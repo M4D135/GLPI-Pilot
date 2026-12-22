@@ -9,7 +9,7 @@ internal sealed record CheckedLine(LineKind Kind, string Text, IReadOnlyList<cha
 
 /// <summary>Reads what the model wrote, line by line as it comes, and keeps what its pieces prove. A line that does not hold loses the
 /// sentence at fault, or goes away: it is never moved elsewhere as a general advice, and it never takes the rest of the answer with it.</summary>
-internal sealed class AnswerCheck(CaseFile file, string message, bool requester)
+internal sealed class AnswerCheck(CaseFile file, string message, Access access, Attempts attempts)
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private static readonly Regex Marker = new(@"^\s*(?:[-•*–—]|\d{1,2}\s?[.)])\s+", Options);
@@ -122,6 +122,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, bool requester)
             _refused.Add((string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault));
             (text, letters) = (string.Join(' ', kept.Select(part => part.Text)), kept.SelectMany(part => part.Letters).Distinct().ToList());
         }
+        if (attempts.Covers(text)) { _refused.Add((text, "déjà essayé")); return; }
         var roots = WordRoots.In(text);
         if (_lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
         _lines.Add(new(LineKind.Remedy, text, letters));
@@ -161,7 +162,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, bool requester)
             if (!_message.Holds(term) && !pieces.Any(piece => piece.Whole.Holds(term))) return "absent du cas : " + term;
         foreach (var name in ExactTerms.Names(text))
             if (!Says(_message, name) && !pieces.Any(piece => Says(piece.Whole, name))) return "nom absent du cas : " + name;
-        if (requester && Reserved.IsMatch(text)) return "réservé au technicien";
+        if (access.PublishedOnly && Reserved.IsMatch(text)) return "réservé au technicien";
         var said = WordRoots.In(text);
         foreach (var (one, other) in Contraries)
             foreach (var (written, settled) in new[] { (one, other), (other, one) })
@@ -183,7 +184,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, bool requester)
     {
         if (_lines.Count(kept => kept.Kind == LineKind.Advice) >= MostAdvice || line.Length > LongestAdvice) return;
         var fault = ExactTerms.In(line).FirstOrDefault(term => !_message.Holds(term)) is { } term ? "sans preuve : " + term
-            : Reported.IsMatch(line) ? "se donne pour un cas" : requester && Reserved.IsMatch(line) ? "réservé au technicien" : "";
+            : Reported.IsMatch(line) ? "se donne pour un cas" : access.PublishedOnly && Reserved.IsMatch(line) ? "réservé au technicien" : attempts.Covers(line) ? "déjà essayé" : "";
         if (fault.Length > 0) _refused.Add((line, fault)); else _lines.Add(new(LineKind.Advice, line, []));
     }
 

@@ -46,8 +46,7 @@ await using var app = new PilotApplication(new ExamHost(), (name, data) =>
     if (seen.TryGetProperty("label", out var label) && label.ValueKind == JsonValueKind.String)
         lock (labels) labels.Enqueue(string.Create(CultureInfo.InvariantCulture, $"{clock.Elapsed.TotalSeconds:0.0} {label.GetString()}"));
 }, new AppSettings { PortalUrl = "https://assistance.example/glpi/front/ticket.php" });
-app.RelaisDirect = direct;
-app.AssistantCore = core;
+app.Way = core ? AnswerWay.Assistant : direct ? AnswerWay.Engine : AnswerWay.OpenCode;
 async Task<JsonElement> Call(string operation, object? arguments = null) =>
     JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
 
