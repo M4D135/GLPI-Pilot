@@ -247,7 +247,7 @@ public static class WorkplaceStore
         return result;
     }
 
-    public static PersonalTicket Remember(WorkplaceDocument document, TicketReference reference, string title, bool open = true, bool previewReplacement = false)
+    public static PersonalTicket Remember(WorkplaceDocument document, TicketReference reference, string title, bool open = true)
     {
         var key = TicketKey(reference);
         var ticket = document.Tickets.FirstOrDefault(item => item.Key == key);
@@ -255,8 +255,9 @@ public static class WorkplaceStore
         {
             if (document.Tickets.Count >= MaximumTickets)
             {
+                // Receipts of sent actions live in their own file and do not hold a dossier.
                 var disposable = document.Tickets.Where(item => !item.Pinned && !item.Offline && !item.QueueOrder.HasValue && item.Notes.Length == 0
-                    && item.Checklist.Count == 0 && item.WaitingFor.Length == 0 && item.FollowupDraft.Length == 0 && item.LastActionReceipt.Length == 0 && !item.ReminderAt.HasValue && !document.OpenTicketKeys.Contains(item.Key))
+                    && item.Checklist.Count == 0 && item.WaitingFor.Length == 0 && item.FollowupDraft.Length == 0 && !item.ReminderAt.HasValue && !document.OpenTicketKeys.Contains(item.Key))
                     .OrderBy(item => item.LastOpenedAt).FirstOrDefault();
                 if (disposable == null) throw new InvalidDataException($"L’espace personnel contient déjà {MaximumTickets} tickets conservés. Retirez un dossier avant d’en ajouter un.");
                 document.Tickets.Remove(disposable);
@@ -270,14 +271,10 @@ public static class WorkplaceStore
             ticket.LastOpenedAt = DateTimeOffset.Now;
             if (!document.OpenTicketKeys.Contains(key))
             {
-                if (document.OpenTicketKeys.Count >= MaximumOpenTickets)
-                {
-                    var oldest = document.Tickets.Where(t => document.OpenTicketKeys.Contains(t.Key) && !t.Pinned
-                        && string.IsNullOrWhiteSpace(t.FollowupDraft)).OrderBy(t => t.LastOpenedAt).FirstOrDefault();
-                    if (oldest is null) throw new InvalidOperationException("Les douze onglets sont épinglés ou contiennent un brouillon. Fermez vous-même un onglet.");
-                    if (!previewReplacement) throw new InvalidOperationException("Choisissez l’onglet à remplacer avant de continuer.");
-                    document.OpenTicketKeys.Remove(oldest.Key);
-                }
+                // Recently opened tickets are a convenience. The oldest leaves on its own; its dossier, notes and draft stay.
+                while (document.OpenTicketKeys.Count >= MaximumOpenTickets)
+                    document.OpenTicketKeys.Remove(document.Tickets.Where(t => document.OpenTicketKeys.Contains(t.Key))
+                        .OrderBy(t => t.LastOpenedAt).First().Key);
                 document.OpenTicketKeys.Add(key);
             }
             document.ActiveTicketKey = key;

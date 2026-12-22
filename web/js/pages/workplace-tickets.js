@@ -7,7 +7,7 @@ import { mountMap } from './maps.js';
 import { searchForTools, searchToolParams } from '../ticket-search-context.js';
 import { createTicketLiveRead } from './ticket-live-read.js';
 import { ticketCacheIndicator, ticketCacheDates } from './ticket-cache-ui.js';
-import { openPersonalTicket } from './workplace-common.js';
+import { ticketNumber, sameTicketNumber } from '../ticket-number.js';
 const personalDrafts = new Map();
 
 export async function renderTickets(ctx) {
@@ -126,27 +126,33 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
     if (!tool) return;
     const closing = tool; await closing.close(); if (tool === closing) tool = null;
   }
-  async function loadSource(args) {
-    if (args?.rowIndex == null) { source = null; return; }
+  async function readSource(args) {
+    if (args?.rowIndex == null) return null;
     const data = await call(ctx, 'records.list', { revision: ctx.state.session.revision, indices: [args.rowIndex], limit: 1 });
-    source = data.rows[0] ? { headers: data.headers, row: data.rows[0], revision: data.revision } : null;
+    return data.rows[0] ? { headers: data.headers, row: data.rows[0], revision: data.revision } : null;
   }
   async function open(args) {
     const generation = ++version; openingTicket = true; readSuspended = false;
     cancelLocalLookup(); liveRead.cancel(); showReadStatus('idle');
-    await closeTool(); await personal?.dispose(); personal = null;
-    let ticket;
-    try { ticket = await openPersonalTicket(ctx, args); }
-    finally {
-      if (!ticket && !disposed && generation === version) {
+    try {
+      await closeTool(); await personal?.dispose(); personal = null;
+      const ticket = await call(ctx, 'workplace.ticket.open', args);
+      // The number asked for is the only proof the person has. A row that moved
+      // under the same position must never be shown in its place.
+      if (ticketNumber(args.ticketId) && !sameTicketNumber(args.ticketId, ticket.listedNumber || ticket.personal.id))
+        throw new Error('La liste a changé pendant l’ouverture. Relancez la recherche.');
+      // The list may have been refreshed since the click: keep the row that holds this number now.
+      if (ticket.listedNumber) args = { ...args, rowIndex: ticket.rowIndex ?? undefined, revision: ticket.revision };
+      const next = await call(ctx, 'workplace.get'), row = await readSource(args);
+      if (disposed || ctx.signal?.aborted || generation !== version) return;
+      current = ticket; state = next; opened = args; source = row;
+    } catch (error) {
+      if (!disposed && generation === version) {
         openingTicket = false;
         if (current) { await draw(); resumeLiveRead(); }
       }
+      throw error;
     }
-    if (!ticket) return;
-    const next = await call(ctx, 'workplace.get');
-    if (disposed || ctx.signal?.aborted || generation !== version) return;
-    current = ticket; state = next; opened = args; await loadSource(args);
     await draw();
     if (disposed || generation !== version) return;
     openingTicket = false;
@@ -187,7 +193,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
   }
   function compareIncidents(ticket) {
     const choices = state.openTickets.filter(p => p.key !== ticket.personal.key).map(p => ({ value: p.key, label: '#' + p.id + ' · ' + p.title }));
-    if (!choices.length) throw new Error('Ouvrez et lisez un deuxième incident avant de comparer.');
+    if (!choices.length) throw new Error('Ouvrez et lisez un deuxième ticket avant de comparer.');
     const selected = select(choices, choices[0].value), result = el('div');
     const compare = run(ctx, async () => {
       result.replaceChildren();
@@ -199,7 +205,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
         dataTable(Object.entries(labels).map(([key, label]) => ({ key, label })), [{ key: 'label', label: 'Champ' },
         ...[left, right].map(side => ({ label: '#' + side.id, render: row => pre(row.key === 'readAt' ? date(side.readAt) : side[row.key] || 'Non observé') }))]));
     });
-    dialog('Comparer deux incidents', el('div', {}, field('Autre onglet lu', selected), note('Rubriques disponibles et quatre dernières actions par dossier. Les pièces ne sont pas téléchargées.'), result));
+    dialog('Comparer deux incidents', el('div', {}, field('Autre ticket ouvert récemment', selected), note('Rubriques disponibles et quatre dernières actions par dossier. Les pièces ne sont pas téléchargées.'), result));
     selected.onchange = compare; void compare();
   }
   function unread(ticket) {
@@ -264,7 +270,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
         readIndicator,
         toolbar(button('Actualiser la fiche', refresh, { icon: 'refresh', disabled: !ticket.canRead }),
           button(simulation ? 'Afficher la fiche simulée' : 'Afficher dans GLPI', run(ctx, async () => { await call(ctx, 'workplace.ticket.browser', { ticketKey: ticket.personal.key }); if (simulation) await refresh(); }), { disabled: !ticket.canRead }))),
-      unread(ticket), !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
+      ticket.outsideList ? note('Ce ticket n’est pas dans la liste affichée.') : null, unread(ticket), !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
       el('div', { class: 'tickets-actionbar' }, button('Planifier', () => ctx.navigate('interventions', {plan:true,ticketKey:ticket.personal.key}), {icon:'calendar'}), button('Notes et rappels', focusPersonal, { icon: 'log' }),
         button('Brouillon de suivi', () => openTool('draft'), { icon: 'log', attributes: { 'aria-haspopup': 'dialog' } }), button('Actions assistées', () => openTool('actions'), { icon: 'check', primary: true, disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Les actions GLPI nécessitent une connexion ; les brouillons et notes restent disponibles.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
         button('Autres outils', moreTools, { icon: 'settings' }),
@@ -358,7 +364,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
       else if (kind === 'draft') record.cleanup = await renderDraft(ctx, content, ticket);
       else if (kind === 'actions') record.cleanup = await renderActions(ctx, content, ticket, async updated => {
         if (disposed || current?.personal.key !== updated.personal.key) return;
-        current = updated; await onSourceChanged?.(updated); await loadSource(opened);
+        current = updated; await onSourceChanged?.(updated); source = await readSource(opened);
         const facts = reader.querySelector('.tickets-source-facts'); if (facts) facts.replaceWith(sourceFacts(updated));
         paintCache();
       });

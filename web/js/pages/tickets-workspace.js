@@ -4,6 +4,7 @@ import { renderRecordList } from './records.js';
 import { openCachedTicketSearch } from '../library-ticket.js';
 import { renderTicketReader } from './workplace-tickets.js';
 import { bindTicketNavigation } from '../ticket-navigation.js';
+import { ticketNumber } from '../ticket-number.js';
 
 // One visible workspace owns the search and its full-page ticket reader. The historical
 // route IDs are only entry points into this same list/selection state.
@@ -14,6 +15,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   const detail = el('section', { class: 'tickets-detail-pane', 'aria-label': 'Fiche et suivi du ticket', hidden: true });
   const path = el('nav', { class: 'tickets-path', 'aria-label': 'Parcours Tickets' });
   const readerRoot = el('div', { class: 'tickets-reader-host' });
+  const opening = el('p', { class: 'tickets-opening', role: 'status', hidden: true });
   const resumeHost = el('div', { class: 'tickets-resume' });
   const source = ctx.state.session || {};
   const receipt = extractionStatus(source);
@@ -28,7 +30,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
       !source.loaded && !isSimulation(source) ? button('Chercher dans les fiches', () => ctx.navigate('data', { panel: 'library' }), { icon: 'folder' }) : null,
       button('Dossiers conservés', () => savedDossiers(), { icon: 'folder', disabled:isFileSource(source), title:isFileSource(source)?fileSourceDetailHelp:'' }), button('Importer un fichier', () => importLocalTestFile(ctx), { icon: 'folder' }),
       button(isSimulation(source) ? 'Simuler une collecte' : 'Collecter', () => ctx.navigate('collect'), { icon: 'refresh' })));
-  detail.append(path, readerRoot);
+  detail.append(path, opening, readerRoot);
   shell.append(heading, resumeHost, el('div', { class: 'tickets-split' }, list, detail));
   ctx.root.replaceChildren(shell);
   if(isFileSource(source))heading.append(el('p',{class:'notice info',text:fileSourceDetailHelp}));
@@ -39,10 +41,12 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   let listPosition = { top: 0, left: 0 }, lastFocus = null, currentTicket = null, currentArgs = null;
   let sequence = null, activeRow = null, disposed = false, queue = Promise.resolve(), showingDetail = false;
 
-  const scrollHost = ctx.root.closest('#content') || ctx.root.closest('.page-content') || ctx.root;
+  // The shell scrolls its main area, not the page content inside it.
+  const scrollHost = ctx.root.closest('.workspace') || document.scrollingElement;
   const perform = action => { const next = queue.then(() => !disposed && !ctx.signal?.aborted ? action() : undefined); queue = next.catch(() => {}); return next; };
   const sameRow = args => args.rowIndex != null && args.rowIndex === currentArgs?.rowIndex && args.revision === currentArgs?.revision;
-  const sameTicket = args => sameRow(args) || args.ticketKey && args.ticketKey === readerCleanup?.ticketKey();
+  const sameTicket = args => !!currentTicket && readerCleanup?.ticketKey() === currentTicket.personal.key
+    && (sameRow(args) || args.ticketKey === currentTicket.personal.key);
   function updateLayout() {
     shell.classList.toggle('has-detail', showingDetail); shell.dataset.view = showingDetail ? 'detail' : 'list';
     list.hidden = showingDetail; detail.hidden = !showingDetail; heading.hidden = showingDetail;
@@ -61,11 +65,13 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
   };
   const returnToList = () => { readerCleanup?.pauseLiveRead?.(); return perform(showList); };
+  const ticketTitle = () => `#${currentTicket.personal.id} · ${currentTicket.title || currentTicket.personal.title}`;
   function drawPath() {
     const position = sequence?.revision === ctx.state.session?.revision ? sequence.rows.indexOf(activeRow) : -1;
     const absolute=position<0?-1:(sequence.offset||0)+position;
     const move = moveTicket;
     replaceChildren(path, button('Retour à la liste', returnToList, { icon: 'arrow', attributes: { class: 'button tickets-back' } }),
+      currentTicket && !readerRoot.hidden ? el('strong', { class: 'tickets-path-title', title: ticketTitle(), text: ticketTitle() }) : null,
       position >= 0 ? toolbar(badge(`${absolute + 1} / ${sequence.total}`),
         button('Ticket précédent', () => move(-1), { disabled: absolute === 0, icon: 'arrow', attributes: { class: 'button tickets-back' } }),
         button('Ticket suivant', () => move(1), { disabled: absolute === sequence.total - 1, icon: 'arrow' })) : null,
@@ -95,7 +101,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     resumeHost.replaceChildren();
     if (!currentTicket || showingDetail) return;
     resumeHost.append(el('div', { class: 'tickets-resume-card' },
-      el('div', {}, badge('Fiche en cours'), el('strong', { text: `#${currentTicket.personal.id} · ${currentTicket.title || currentTicket.personal.title}` })),
+      el('div', {}, badge('Fiche en cours'), el('strong', { text: ticketTitle() })),
       button('Reprendre la fiche', () => perform(() => showTicket({ ticketKey: currentTicket.personal.key })), { icon: 'ticket' })));
   }
   const readerNavigate = (id, args = {}) => {
@@ -122,7 +128,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   async function mountReader(args) {
     readerCleanup = await renderTicketReader({ ...ctx, root: readerRoot, params: args, navigate: readerNavigate }, {
       onTicketOpened: (ticket, opened) => { currentTicket = ticket; currentArgs = opened; activeRow = opened.rowIndex ?? null; listCleanup?.updateCache?.(opened.rowIndex, ticket.cache, opened.revision); listCleanup?.highlight?.(activeRow); drawPath(); drawResume(); },
-      onTicketCacheChanged: (ticket, opened) => { currentTicket = ticket; listCleanup?.updateCache?.(opened?.rowIndex, ticket.cache, opened?.revision); drawResume(); },
+      onTicketCacheChanged: (ticket, opened) => { currentTicket = ticket; listCleanup?.updateCache?.(opened?.rowIndex, ticket.cache, opened?.revision); drawPath(); drawResume(); },
       onSourceChanged: async () => { await ensureList(); updateLayout(); drawPath(); },
       onTicketClosed: () => { currentTicket = currentArgs = null; activeRow = null; drawPath(); drawResume(); }
     });
@@ -138,17 +144,26 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
     if (rows) sequence = rows;
     else if(args.rowIndex!=null){await ensureList();await listCleanup?.reveal?.(args.rowIndex);}
     const reused = readerCleanup && sameTicket(args) && !args.section;
+    const number = ticketNumber(args.ticketId), name = number ? 'Ticket ' + number : 'Ticket';
     rememberList(); showingDetail = true; updateLayout(); resumeHost.replaceChildren();
+    // While the engine answers, no other ticket may stay under the reader's
+    // eyes or hands: a note typed now would belong to the previous one.
+    if (!reused) { readerRoot.hidden = true; opening.hidden = false; opening.textContent = `Ouverture · ${name.toLowerCase()}…`; drawPath(); }
+    let failure = null;
     try {
       if (!readerCleanup) await mountReader(args);
       else if (!reused) await readerCleanup.openTicket(args);
       else readerCleanup.resumeLiveRead?.();
-      if (disposed || ctx.signal?.aborted) return;
-      drawPath(); detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();
-    } catch (error) {
-      if (!currentTicket) readerRoot.replaceChildren(empty('Cette fiche ne peut pas être ouverte', error.message));
-      drawPath(); throw error;
+    } catch (error) { failure = error; }
+    if (disposed || ctx.signal?.aborted) return;
+    opening.hidden = true;
+    if (failure) {
+      await showList();
+      const cancelled = failure.name === 'AbortError' || failure.code === 'CANCELLED';
+      ctx.notify(cancelled ? `${name} : ouverture annulée.` : `${name} non ouvert. ${failure.message}`, cancelled ? 'info' : 'danger');
+      return;
     }
+    readerRoot.hidden = false; drawPath(); detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();
   }
   async function showList() {
     readerCleanup?.pauseLiveRead?.();

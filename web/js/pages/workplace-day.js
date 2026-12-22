@@ -1,5 +1,4 @@
 import {fileSourceUnavailable} from '../ui.js';
-import { openPersonalTicket } from './workplace-common.js';
 import { el, button, card, toolbar, input, select, field, dialog, confirm, badge, empty } from '../ui.js';
 import { call, run, message, revision, note, pre, date, heading, dataTable, pager, tabs, checkbox, personalEditor, textArea, ticketButton } from './workplace-common.js';
 
@@ -87,8 +86,7 @@ export async function renderDay(ctx) {
   const choose = async row => {
     const selectedRevision = currentData.revision;
     selected = row; await call(ctx, 'workplace.preferences.save', { daySelectedKey: row.ticketKey, daySearch: search.value, dayScope: Number(scope.value) });
-    const ticket = await openPersonalTicket(ctx, row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision });
-    if (!ticket) return;
+    const ticket = await call(ctx, 'workplace.ticket.open', row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision, ticketId: row.id });
     selectedContent.replaceChildren(card(`#${row.id} · ${row.title}`, toolbar(button('Lire la fiche', () => ctx.navigate('tickets', { ticketKey: ticket.personal.key })), button('↑ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: -1 }); await load(); })), button('↓ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: 1 }); await load(); }))), personalEditor(ctx, ticket.personal, currentData.templates, async () => { await load(); })));
   };
   const saveView = () => call(ctx, 'workplace.preferences.save', { daySearch: search.value, dayScope: Number(scope.value), daySelectedKey: selected?.ticketKey || prefs.daySelectedKey || '' });
