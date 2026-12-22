@@ -270,6 +270,7 @@ try
         var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", default);
         Require(technical.Sources.Any(s => s.Ticket.Id != "310"));
     });
+    await Check("Tickets d’un GLPI ordinaire · solution et suivi sans marque lus par un technicien, privé jamais, date de résolution réelle", () => RelaisOrdinaryGlpiChecks.RunAsync(Path.Combine(root, "glpi-ordinaire")));
     await Check("Relais local · paraphrase française, sujet demandé et code de diagnostic", async () =>
     {
         var store = Store("relais-sujets");

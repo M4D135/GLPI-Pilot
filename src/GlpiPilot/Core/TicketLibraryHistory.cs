@@ -13,7 +13,7 @@ internal sealed class TicketLibraryHistory
         if (!TicketLibraryResolutionService.Eligible(document) || document.Conflicts != 0 ||
             document.Detail is not { } detail || detail.Tabs.Any(t => !t.Loaded)) return history;
         // A referenced attachment is intentionally not fetched. This advisory
-        // does not invalidate a completely read, explicit public timeline.
+        // does not invalidate a completely read timeline.
         if (detail.Warnings.Any(warning => warning != TicketLibraryAcquisition.AttachmentsReferenced)) return history;
         var timeline = detail.Sections.Where(s => s.Kind == "timeline").ToList();
         if (timeline.Any(s => !s.Data.Complete || s.Data.Warnings.Count != 0)) return history;
@@ -24,7 +24,7 @@ internal sealed class TicketLibraryHistory
             var row = section.Data.Rows[index];
             if (row.Length <= 3) return history;
             if (row[3].Length is > 0 and <= BrowserService.RelaisEvidenceCharacters
-                && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row)
+                && TicketLibrarySearch.IsSharedHistory(section.Data.Headers, row)
                 && RelaisHistoryProof.Confirmed(row[3]) && !RelaisAdministrativeClosure.Only(row[3]))
                 candidates.Add((section, index, row));
         }

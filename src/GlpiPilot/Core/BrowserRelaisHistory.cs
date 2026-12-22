@@ -6,7 +6,7 @@ public sealed partial class BrowserService
     // is inferred from free text. An outcome never grants access to the first event.
     internal static void IdentifyHistoryResolutions(List<RelaisLiveEvidence> timeline)
     {
-        if (!timeline.Any(e => e.PublicHistory)) return;
+        if (!timeline.Any(e => e.SessionHistory)) return;
         DateTime? lastDispute = null;
         var events = new List<(DateTime At, int Index)>();
         bool dated = true;
@@ -37,7 +37,7 @@ public sealed partial class BrowserService
                     i + 1 < events.Count && events[i + 1].At == after) continue;
                 var action = timeline[key];
                 var result = timeline[next];
-                if (!action.PublicHistory || !result.PublicHistory || action.Reserve.Length > 0 || result.Reserve.Length > 0 ||
+                if (!action.SessionHistory || !result.SessionHistory || action.Reserve.Length > 0 || result.Reserve.Length > 0 ||
                     !RelaisHistoryProof.Confirms(action.Body, result.Body) || RelaisAdministrativeClosure.Only(result.Body)) continue;
                 confirmations[key] = new(result.Event, result.Date, result.Body);
             }
@@ -45,7 +45,7 @@ public sealed partial class BrowserService
         for (int i = 0; i < timeline.Count; i++)
         {
             var entry = timeline[i];
-            if (!entry.PublicHistory || entry.Reserve.Length > 0 || RelaisAdministrativeClosure.Only(entry.Body) ||
+            if (!entry.SessionHistory || entry.Reserve.Length > 0 || RelaisAdministrativeClosure.Only(entry.Body) ||
                 lastDispute is { } disputed && (!TicketReadingService.TryDate(entry.Date, out var date) || date <= disputed))
                 continue;
             RelaisHistoryConfirmation? confirmation = null;

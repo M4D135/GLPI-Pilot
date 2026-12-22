@@ -302,11 +302,11 @@ public sealed partial class PilotApplication
 
         internal static string PublicDiagnostic(RelaisRemedyFit fit, string title, RelaisLiveDetail detail)
         {
-            // A public follow-up may clarify the symptom, but it cannot supply
+            // A follow-up may clarify the symptom, but it cannot supply
             // the action, its confirmation or a missing product for another row.
             if (fit.DiagnosticTerm.Length == 0 || detail.Reserve.Length > 0) return "";
             var report = detail.Evidence.FirstOrDefault(e =>
-                e.Event == "Suivi" && e.PublicHistory && e.Reserve.Length == 0 && !e.AdministrativeClosure &&
+                e.Event == "Suivi" && e.SessionHistory && e.Reserve.Length == 0 && !e.AdministrativeClosure &&
                 fit.MatchesDiagnostic(e.Body) && !RelaisAdministrativeClosure.Only(e.Body) &&
                 !GrantOnly(DashboardService.Normalize(title + " " + e.Body)));
             return report is null ? "" : RelaisLibraryTools.DiagnosticLine(fit, report.Body);
