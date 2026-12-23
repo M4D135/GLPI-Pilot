@@ -5,11 +5,19 @@ import faux_glpi
 
 pack = pathlib.Path(sys.argv[1]); out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); part = sys.argv[3]
 exe = pack / "GLPI-Pilot.exe"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"
-ASSISTANT = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.",
-    "Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil.",
-    "C'est quoi un VLAN ?", "Quelle commande pour vider le cache DNS de Windows ?",
-    "Écris un mail aux utilisateurs : le serveur de fichiers sera coupé demain de 12 h à 14 h.",
-    "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?", "Explique-moi la différence entre un switch et un routeur."]
+# (demande, attendu, mots dont un au moins par groupe doit venir) ; « suite » continue la conversation. Attendu : texte, réponse ou l'un des deux.
+ASSISTANT = [("Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "texte", [["imprimante"], ["répar", "fonctionn"]]),
+    ("suite", "Plus court", "texte", [["imprimante"]]), ("suite", "En anglais", "texte", [["printer"]]),
+    ("Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil.", "texte", [["computer"], ["ready"]]),
+    ("C'est quoi un VLAN ?", "texte", [["réseau"]]), ("C'est quoi un VPN ?", "réponse", []),
+    ("Quelle commande pour vider le cache DNS de Windows ?", "réponse", [["flushdns"]]),
+    ("Écris un mail aux utilisateurs : le serveur de fichiers sera coupé demain de 12 h à 14 h.", "texte", [["serveur"], ["12"], ["14"]]),
+    ("Le VPN coupe toutes les dix minutes en télétravail. Que faire ?", "réponse", [["VPN"]]),
+    ("suite", "Écris un message à l'utilisateur avec la marche à suivre", "texte", [["VPN"]]), ("suite", "Ça ne marche pas", "réponse", []),
+    ("Explique-moi la différence entre un switch et un routeur.", "texte", [["réseau"]]),
+    ("Corrige ce texte : Bonjour, votre PC et pret, vous pouvez venir le cherché a l'acceuil.", "texte", [["prêt"], ["chercher"], ["accueil"]]),
+    ("Un client espagnol nous a écrit ce matin. Traduis son message en français : La impresora no funciona desde ayer.", "texte", [["imprimante"], ["hier"]]),
+    ("C'est quoi ZORBEK-12 ?", "texte", [["ne connais pas"]])]
 ATELIER = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
     "Résume le ticket 42", "Le badge est refusé au portillon nord depuis ce matin."]
 for hive in ("HKLM", "HKCU"):
@@ -28,18 +36,30 @@ def assistant(page):
     try: print("INFO connexion :", json.dumps(page.evaluate(CALL, ["relais.agent.connect", {}]), ensure_ascii=False)[:300], flush=True)
     except Exception as e: print("INFO connexion refusée :", str(e)[:300], flush=True)
     time.sleep(15)
-    for index, question in enumerate(ASSISTANT, 1):
-        if index > 1: page.locator(".as-page [data-focus=fresh]").click(); time.sleep(1)
+    global red
+    for index, item in enumerate(ASSISTANT, 1):
+        suite = item[0] == "suite"; question, expected, words = item[1:] if suite else item
+        if index > 1 and not suite: page.locator(".as-page [data-focus=fresh]").click(); time.sleep(1)
         box = page.locator(".as-page textarea[data-focus=input]"); box.fill(question); t = time.time(); box.press("Enter")
         while True:
             time.sleep(1)
-            talk = page.evaluate("async()=>{const {talk}=await import('/js/pages/assistant/question.js');return JSON.parse(JSON.stringify({state:talk.state,view:talk.view||null,message:talk.message||'',notice:talk.notice||'',error:talk.error||''}))}")
-            if talk["state"] != "working" and time.time() - t > 3 or time.time() - t > 600: break
+            talk = page.evaluate("async()=>{const {talk}=await import('/js/pages/assistant/question.js');return JSON.parse(JSON.stringify({state:talk.state,view:talk.view||null,letter:talk.letter||null,message:talk.message||'',notice:talk.notice||'',error:talk.error||'',told:talk.thread?.problem?.told||''}))}")
+            if talk["state"] != "working" and time.time() - t > 3 or time.time() - t > 900: break
         text = page.locator(".as-page").inner_text(); page.screenshot(path=str(out / f"assistant-{index}.png")); (out / f"assistant-{index}.txt").write_text(text, "utf-8")
-        view = talk["view"] or {}
-        print(f"RESULTAT assistant {index} | {time.time() - t:.0f} s | {talk['state']} | {question}", flush=True)
-        print("   gestes :", " / ".join(s for g in view.get("gestures", []) for s in g["steps"])[:700], "| conseils :", json.dumps(view.get("advice", []), ensure_ascii=False)[:900], "| question :", view.get("question"), flush=True)
-        print("   message :", (talk["message"] or "")[:900].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"], flush=True)
+        view, letter = talk["view"] or {}, talk["letter"] or {}
+        # Après « ça ne marche pas », le texte écrit avant peut rester affiché : c'est la dernière réponse qui compte.
+        seen = "texte" if letter and not letter.get("draft") else "réponse"
+        said = letter.get("text", "") if seen == "texte" else json.dumps(view, ensure_ascii=False) + talk["message"]
+        missing = [group for group in words if not any(word.lower() in said.lower() for word in group)]
+        wrong = [] if seen == expected else [f"attendu {expected}, vu {seen}"]
+        if missing: wrong.append("manque " + ", ".join("/".join(group) for group in missing))
+        if talk["state"] in ("working", "failed") or talk["error"]: wrong.append("état " + talk["state"])
+        # Les mots d'un petit modèle varient : seule la voie prise rend l'essai rouge.
+        red += seen != expected or talk["state"] == "working"
+        print(f"RESULTAT assistant {index} | {time.time() - t:.0f} s | {'conforme' if not wrong else 'ÉCART : ' + ' ; '.join(wrong)} | {question}", flush=True)
+        if letter: print("   texte :", letter.get("text", "")[:900].replace("\n", " / "), "| note :", letter.get("note"), flush=True)
+        print("   gestes :", " / ".join(s for g in view.get("gestures", []) for s in g["steps"])[:600], "| conseils :", json.dumps(view.get("advice", []), ensure_ascii=False)[:600], "| question :", view.get("question"), flush=True)
+        print("   message :", (talk["message"] or "")[:500].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"], "| problème :", talk["told"][:200].replace("\n", " / "), flush=True)
 
 def atelier(page):
     global red
@@ -56,10 +76,12 @@ def atelier(page):
             pending = root.get_by_role("button", name="Arrêter", exact=True).count() > 0; started |= pending
             if started and not pending or not pending and time.time() - t > 40: break
         page.screenshot(path=str(out / f"atelier-{index}.png")); bubbles = root.locator(".assistant-bubble")
+        # Ce que la réponse garde replié : pourquoi une rédaction n'a pas été montrée, ce que le modèle a pensé.
+        page.evaluate("document.querySelectorAll('.page-content[data-page=relais] details').forEach(part => { part.open = true; })"); time.sleep(1)
         text = bubbles.last.inner_text() if bubbles.count() else root.inner_text(); (out / f"atelier-{index}.txt").write_text(text, "utf-8")
         cut = "temps prévu est dépassé" in text; red += cut
         print(f"RESULTAT atelier {index} | {time.time() - t:.0f} s | {'COUPÉ PAR LE TEMPS' if cut else 'pas de coupure'} | {question}", flush=True)
-        print("   " + " / ".join(l.strip() for l in text.splitlines() if l.strip())[:1300], flush=True)
+        print("   " + " / ".join(l.strip() for l in text.splitlines() if l.strip())[:3000], flush=True)
 
 try:
     for _ in range(120):
