@@ -713,6 +713,27 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); assert.equal(await told.count(), 0, 'it folds like the others');
         await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); await told.waitFor();
       },
+      'one word lists the problems already settled, and a click asks for that one': async () => {
+        await ask('messagerie');
+        await turn(t => t.resolve(H.view({ state: 'choice', gestures: [], advice: [], question: '', others: [H.sources.a, H.sources.c], work: { ...H.view().work, model: 'absent' } })));
+        const zone = page.locator('.as-zone.is-glpi'), pick = page.getByRole('button', { name: 'Messagerie qui redemande le mot de passe' });
+        await pick.waitFor();
+        assert.match(await zone.innerText(), /Un seul mot ne suffit pas pour trouver le bon remède/); assert.doesNotMatch(await zone.innerText(), /aucun retenu|Aucun ticket résolu/);
+        assert.match(await page.locator('.as-others').innerText(), /^Problèmes déjà réglés sur ce sujet/); assert.equal(await page.locator('.as-pick').count(), 2);
+        assert.equal(await act('Préparer un suivi').count() + await act('Message au demandeur').count(), 0, 'nothing was tried yet');
+        await shot('tech-mot-seul');
+        await pick.click(); await page.waitForFunction(() => H.asked.at(-1).args.question === 'Messagerie qui redemande le mot de passe');
+        await turn(t => t.resolve(H.view())); await act('A réglé').waitFor();
+        assert.match(await page.locator('.as-question').first().innerText(), /messagerie/i);
+      },
+      'what could not be remembered says so': async () => {
+        await ask('La messagerie redemande le mot de passe'); await turn(t => t.resolve(H.view()));
+        await page.evaluate(() => { localStorage.setItem('glpi-pilot:relais:memory', 'on'); H.replies['relais.memory.feedback'] = () => Promise.reject(new Error('Cette source n’est plus dans la conversation.')); });
+        try {
+          await act('Sans effet').click();
+          await page.locator('.as-side .as-notebook').getByText('Gardé dans cette conversation seulement.').waitFor();
+        } finally { await page.evaluate(() => { delete H.replies['relais.memory.feedback']; }); }
+      },
       'a user finds their order again, and a second problem has its own request': async () => {
         await page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
         await ask('Crée un ticket pour mon écran');

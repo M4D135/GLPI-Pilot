@@ -29,7 +29,7 @@ internal static class TrialReport
 
     private static readonly string[] Lengths = [TrialCodes.Short, TrialCodes.Full], Efforts = ["rapide", "equilibree", "approfondie"], Vectors = ["pret", "partiel", "preparation", "absent", "panne"],
         Memories = ["pret", "arret", "absent"], Powers = ["secteur", "batterie", "inconnue"], Amounts = ["0", "1-9", "10-59", "60-299", "300-999", "1000+"], Ages = ["0-1", "2-7", "8-30", "31+", "inconnue"],
-        Sizes = ["0-7", "8-15", "16-31", "32-63", "64+"], Processors = ["1-4", "5-8", "9-16", "17+"], States = [AnswerView.Settled, AnswerView.Close, AnswerView.Help, AnswerView.Nothing, AnswerView.Tried, AnswerView.Alert, Other],
+        Sizes = ["0-7", "8-15", "16-31", "32-63", "64+"], Processors = ["1-4", "5-8", "9-16", "17+"], States = [AnswerView.Settled, AnswerView.Close, AnswerView.Help, AnswerView.Nothing, AnswerView.Tried, AnswerView.Alert, AnswerView.Choice, Other],
         Writers = [ViewWork.Wrote, ViewWork.Failed, ViewWork.Absent, Other];
     private static readonly string[] ModelIds = [RelaisModelCatalog.DefaultId, RelaisModelCatalog.FastId, RelaisModelCatalog.PortableId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId,
         RelaisModelCatalog.ExpertId, RelaisModelCatalog.BonsaiId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id, Other];

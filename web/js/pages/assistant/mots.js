@@ -22,6 +22,7 @@ export const words = {
   close: 'cas proches, à comparer avec le vôtre',
   nothing: 'Je n’ai rien trouvé dans les tickets que votre session peut lire.', apart: 'Aucun ticket résolu ne décrit ce problème.', nothingNext: 'Une précision peut suffire : le message exact, l’application, depuis quand.',
   tried: 'Ce qui avait réglé les cas proches, vous l’avez déjà essayé.',
+  choice: 'Un seul mot ne suffit pas pour trouver le bon remède : dites ce qui se passe, ou choisissez un problème déjà réglé.', choices: 'Problèmes déjà réglés sur ce sujet', choose: title => `Chercher comment régler : ${title}`,
   advice: 'Conseil général, à vérifier', adviceNote: 'ne vient pas de vos tickets',
   caution: 'Avant d’agir :', decide: 'Pour trancher :', yes: 'Oui', no: 'Non', unknown: 'Je ne sais pas',
   worked: 'A réglé', failed: 'Sans effet', undo: 'Annuler', failedNote: 'Sans effet, noté dans le carnet',
@@ -47,7 +48,7 @@ export const words = {
   asideReason: { silent: 'ne dit pas comment il a été réglé', far: 'parle d’autre chose', tried: 'déjà essayé ici' },
   work: { aside: 'Tickets écartés', removed: 'Phrases retirées, faute de preuve', cut: 'Le texte du modèle dépassait la longueur prévue : seules ses phrases entières ont été gardées.', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
   engines: { opencode: 'OpenCode', kbza: 'KBZA', meaning: 'BGE', rerank: 'Reclasseur' },
-  notebook: 'Carnet d’essais', notebookHelp: 'Vos résultats remplissent le suivi.', notebookFold: count => 'Carnet : ' + plural(count, 'essai noté', 'essais notés'),
+  notebook: 'Carnet d’essais', notebookHelp: 'Vos résultats remplissent le suivi.', onlyHere: 'Gardé dans cette conversation seulement.', notebookFold: count => 'Carnet : ' + plural(count, 'essai noté', 'essais notés'),
   actions: { group: 'Que faire de cette réponse', copy: 'Copier', copied: 'Copié', notCopied: 'Le texte n’a pas pu être copié.', followUp: ['Préparer un suivi', 'Suivi'], message: ['Message au demandeur', 'Message'], another: ['Autre piste', 'Autre piste'] },
   sheet: { followUp: 'Relire le suivi', solution: 'Relire la solution', message: 'Relire le message au demandeur', label: 'Texte à relire',
     note: 'Rien n’est écrit dans GLPI avant votre confirmation.', alone: 'Copiez ce texte dans le ticket concerné.', later: 'GLPI ne répond pas. Copiez ce texte pour plus tard.',
@@ -88,7 +89,8 @@ export const stateLine = item => [item.status, shortDate(item.seen) && 'vu le ' 
 export function workLine(work, kept) {
   if (!work?.read) return 'Aucun ticket lu';
   const removed = work.removed?.length || 0;
-  return [plural(work.read, 'ticket lu', 'tickets lus'), kept ? plural(kept, 'retenu', 'retenus') : 'aucun retenu',
+  // Without a number, nothing was to be kept yet.
+  return [plural(work.read, 'ticket lu', 'tickets lus'), kept ? plural(kept, 'retenu', 'retenus') : kept === 0 ? 'aucun retenu' : '',
     removed ? plural(removed, 'phrase retirée', 'phrases retirées') : ''].filter(Boolean).join(', ');
 }
 /** How often a gesture settled this problem, and what was noted of it here. A close case is never told as a proof. */

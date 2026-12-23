@@ -60,11 +60,21 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
 /// proposed, the first one first, and those that did not help.</summary>
 public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<string> Offered, IReadOnlyList<string> Tried)
 {
-    internal const int ToldCharacters = 900, AskedCharacters = 240;
+    internal const int ToldCharacters = 900, AskedCharacters = 240, StepsKept = 12;
     /// <summary>The number of the ticket whose problem this is, when there is one.</summary>
     public string Ticket { get; init; } = "";
     /// <summary>Answered with what is published for everybody, or from the tickets: a requester never continues that one. Null before any answer.</summary>
     public bool? Published { get; init; }
+    /// <summary>What was proposed, in the words that the person read: the last answer, and before it what did not help.</summary>
+    public IReadOnlyList<RelaisStep> Steps { get; init; } = [];
+}
+
+/// <summary>One gesture, or one advice of the model, as it was told.</summary>
+public sealed record RelaisStep(string Key, string Text)
+{
+    internal const int KeyCharacters = 200, TextCharacters = 300;
+    /// <summary>What begins the key of an advice, which no ticket proves.</summary>
+    internal const string Advice = "advice:";
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>

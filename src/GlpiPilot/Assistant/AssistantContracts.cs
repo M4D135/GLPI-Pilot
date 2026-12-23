@@ -31,10 +31,26 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     internal IReadOnlyCollection<string> Failed { get; init; } = [];
     /// <summary>The ticket whose problem is asked about, when there is one.</summary>
     internal TicketInHand? Ticket { get; init; }
+    /// <summary>The message as it was meant, when some of its words were misspelled. An engine that reads sentences is given both.</summary>
+    internal string Meant { get; init; } = "";
+    /// <summary>One word, which names a thing and says nothing of what is wrong with it.</summary>
+    internal bool Bare { get; init; }
+    /// <summary>What was proposed in this conversation, in the words that the person read.</summary>
+    internal IReadOnlyList<RelaisStep> Proposed { get; init; } = [];
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
+    internal string Asking => Meant.Length > 0 ? Searched + "\n" + Meant : Searched;
+    /// <summary>What did not help, as it was told here: another ticket must not bring the same gesture back. « Ça ne marche pas » speaks of the gesture that
+    /// it names, else of the first one.</summary>
+    private IEnumerable<string> Unhelpful()
+    {
+        var said = new Attempts(Message);
+        var last = Proposed.Where(step => Offered.Contains(step.Key)).ToList();
+        var named = last.Where(step => said.Names(step.Text)).ToList();
+        return Proposed.Where(step => Tried.Contains(step.Key)).Concat(named.Count > 0 ? named : last.Where(step => step.Key == Offered[0])).Select(step => step.Text);
+    }
     /// <summary>What was tried: what the person says of it, what the ticket in hand says of it, and the remedies that did not help. What a settled ticket
     /// tells is what settled it.</summary>
-    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched, refused, Ticket is { Solved: false } open ? open.Steps : null, Ticket?.Refused);
+    internal Attempts AllTried(IEnumerable<string>? refused = null) => new(Searched, [.. refused ?? [], .. Unhelpful()], Ticket is { Solved: false } open ? open.Steps : null, Ticket?.Refused);
     /// <summary>What the person typed, now and before: a ticket is written by anybody, and proves no address, no command and no number to call.</summary>
     internal string? Typed { get; init; }
 }

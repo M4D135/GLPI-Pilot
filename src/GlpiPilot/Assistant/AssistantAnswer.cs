@@ -34,6 +34,8 @@ internal static class AssistantAnswer
             return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
+        // What the service noted about this thing is shown with the rest, the usual way.
+        if (question.Bare && alert.Length == 0 && question.Notes.Count == 0 && await ChoiceAsync(store, question, tools, ct).ConfigureAwait(false) is { } choice) return choice;
         CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
@@ -85,6 +87,25 @@ internal static class AssistantAnswer
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
         return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Work = Work(found, file, read, failed, attempts) }, found);
+    }
+
+    /// <summary>One word names a thing, and no trouble with it. What was settled about it is listed, the most frequent first, for the person to choose or to
+    /// say more: nothing is written of a problem that nobody told. Null when too little is known of this thing.</summary>
+    private static async Task<AssistantReply?> ChoiceAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
+    {
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Rank = null, Elsewhere = null, Published = null, Sheets = [] }, ct).ConfigureAwait(false);
+        var thing = TicketLibraryResolutionService.RelaisContentWords(TicketLibraryStore.RelaisCorrected(question.Message, await store.RelaisMeantAsync(question.Message, ct).ConfigureAwait(false)));
+        // A title that says no more than the message is no choice.
+        var known = found.Remedies.Where(remedy => TicketLibraryResolutionService.RelaisContentWords(remedy.Case.Title + "\n" + remedy.Case.Problem).Intersect(thing).Any() && !RelaisMessage.OnlyNames(remedy.Case.Title))
+            .OrderByDescending(remedy => remedy.Times).DistinctBy(remedy => WordRoots.Plain(remedy.Case.Title)).Take(Listed).ToList();
+        if (known.Count < 2) return null;
+        var answer = new RelaisLocalAnswer("describe", "Un seul mot ne suffit pas pour trouver le bon remède : dites ce qui se passe, ou choisissez un problème déjà réglé.\n" + List(known.Select(remedy => RelaisVectors.Flat(remedy.Case.Title))), [])
+        {
+            Similar = known.Select(remedy => Mention(remedy.Case)).ToList(), SimilarCount = known.Count, Examined = found.Opened, StopReason = "Description du problème demandée.",
+            Steps = [new($"Recherche : {Count(found.Opened, "ticket résolu lu", "tickets résolus lus")}, {Count(known.Count, "problème listé", "problèmes listés")}.")]
+        };
+        tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = AnswerView.Choice, remedes = Shown(answer) });
+        return new(answer, new(AnswerView.Choice) { Others = known.Select(ViewSource.Of).ToList(), Ongoing = found.Ongoing.Select(ViewOpen.Of).ToList(), Work = new(found.Opened, 0, found.Remedies.Count) }, found);
     }
 
     /// <summary>The tickets in the order in which the page shows their remedies: those of the answer, then the others.</summary>

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Core;
@@ -118,14 +119,33 @@ public sealed partial class TicketLibraryStore
     // A word that a few tickets hold is a word of this library. Another one is a mistake only when its correction is far more usual.
     private const int KnownWord = 3, MoreUsual = 20, Misspelled = 8;
 
-    /// <summary>The words of a question, followed by what its misspelled ones probably mean: one letter missing, added, changed or
-    /// exchanged with the next. The word as typed is still searched, for the name that no other ticket holds.</summary>
-    internal Task<string> RelaisSpelledAsync(string text, CancellationToken ct) => Run(c =>
+    /// <summary>The words of a question, followed by what its misspelled ones probably mean. The word as typed is still searched, for the name that no
+    /// other ticket holds.</summary>
+    internal async Task<string> RelaisSpelledAsync(string text, CancellationToken ct) => RelaisSpelled(text, await RelaisMeantAsync(text, ct).ConfigureAwait(false));
+
+    // The separator keeps two neighbours from being read as one word cut in two.
+    internal static string RelaisSpelled(string text, IReadOnlyDictionary<string, string> meant) => meant.Count == 0 ? text : text + " ; " + string.Join(" ; ", meant.Values.Distinct());
+
+    private static readonly Regex Letters = new(@"[\p{L}\p{M}]+", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>The same text with the words that were meant, for an engine that reads sentences: « limprimante nimprime plus » becomes « l'imprimante
+    /// n'imprime plus ».</summary>
+    internal static string RelaisCorrected(string text, IReadOnlyDictionary<string, string> meant) => meant.Count == 0 ? text : Letters.Replace(text, match =>
     {
-        if (!WordsReady(c)) return text;
+        var typed = TicketLibraryResolutionService.RelaisNormalize(match.Value);
+        if (!meant.TryGetValue(typed, out var word)) return match.Value;
+        return typed.Length == word.Length + 1 && typed.EndsWith(word, StringComparison.Ordinal) && "cdjlmnst".Contains(typed[0]) && "aeiouyh".Contains(word[0]) ? typed[0] + "'" + word : word;
+    });
+
+    /// <summary>What each misspelled word of a text probably means: one letter missing, added, changed or exchanged with the next, else the same sound
+    /// written in another way.</summary>
+    internal Task<IReadOnlyDictionary<string, string>> RelaisMeantAsync(string text, CancellationToken ct) => Run<IReadOnlyDictionary<string, string>>(c =>
+    {
+        var meant = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!WordsReady(c)) return meant;
         using var held = Command(c, null, "SELECT doc FROM relais_words_vocabulary WHERE term>=$from AND term<$to", ("$from", ""), ("$to", ""));
         using var one = Command(c, null, "SELECT doc FROM relais_words_vocabulary WHERE term=$term", ("$term", ""));
-        var (meant, unknown) = (new List<string>(), 0);
+        var unknown = 0;
         foreach (var (word, stem) in TicketLibraryResolutionService.RelaisSpellable(text))
         {
             ct.ThrowIfCancellationRequested();
@@ -135,18 +155,40 @@ public sealed partial class TicketLibraryStore
             if (tickets >= KnownWord) continue;
             if (++unknown > Misspelled) break;
             var (best, most) = ("", Math.Max(1, MoreUsual * tickets) - 1);
-            foreach (var near in Neighbours(word))
+            foreach (var written in new[] { Neighbours(word), Sounding(word) })
             {
-                one.Parameters["$term"].Value = near;
-                if (one.ExecuteScalar() is long usual && usual > most) (best, most) = (near, usual);
+                foreach (var near in written)
+                {
+                    one.Parameters["$term"].Value = near;
+                    if (one.ExecuteScalar() is long usual && usual > most) (best, most) = (near, usual);
+                }
+                if (best.Length > 0) break;
             }
-            if (best.Length > 0) meant.Add(best);
+            if (best.Length > 0) meant[word] = best;
         }
-        // The separator keeps two neighbours from being read as one word cut in two.
-        return meant.Count == 0 ? text : text + " ; " + string.Join(" ; ", meant);
+        return meant;
     }, ct);
 
-    private static IEnumerable<string> Neighbours(string word)
+    // What sounds the same in French, where one letter is not enough: « rezo », « telefone », « ekipement ».
+    private static readonly (string Typed, string Written)[] Sounds =
+        "o=eau o=au au=o eau=o z=s s=ss ss=s s=c c=ss k=c k=qu c=qu qu=c f=ph j=g g=j i=y an=en en=an in=ain ain=in e=ai ai=e ct=x".Split(' ').Select(pair => pair.Split('=')).Select(pair => (pair[0], pair[1])).ToArray();
+
+    /// <summary>The word written with one or two other spellings of the same sounds.</summary>
+    private static SortedSet<string> Sounding(string word)
+    {
+        static IEnumerable<string> Rewritten(string word)
+        {
+            foreach (var (typed, written) in Sounds)
+                for (var at = word.IndexOf(typed, StringComparison.Ordinal); at >= 0; at = word.IndexOf(typed, at + 1, StringComparison.Ordinal))
+                    yield return word[..at] + written + word[(at + typed.Length)..];
+        }
+        var near = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var once in Rewritten(word)) { near.Add(once); near.UnionWith(Rewritten(once)); }
+        near.Remove(word);
+        return near;
+    }
+
+    private static SortedSet<string> Neighbours(string word)
     {
         var near = new SortedSet<string>(StringComparer.Ordinal);
         for (var i = 0; i <= word.Length; i++)

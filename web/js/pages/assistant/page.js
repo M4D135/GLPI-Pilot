@@ -41,7 +41,7 @@ export async function renderAssistant(ctx) {
 
   const self = Object.assign(Object.create(null), { env, root: page, signal, navigate: ctx.navigate, paint, focus, stop, origin: '', request: null, sending: false,
     ticket: () => ticketHere(env.installation) ? talk.ticket : null, again: recheck, fresh, connect,
-    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, openOngoing, formerPage, connectNotice, worked, failed, undo: undone,
+    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, openOngoing, formerPage, connectNotice, choose, worked, failed, undo: undone,
     showProof(node, label) { page.querySelectorAll('.as-passage.is-shown').forEach(item => item.classList.remove('is-shown')); node.classList.add('is-shown'); node.scrollIntoView({ block: 'nearest' }); node.focus({ preventScroll: true }); announce(words.announce.shown(label)); } });
 
   // ----- Drawing -----
@@ -119,7 +119,7 @@ export async function renderAssistant(ctx) {
     const names = words.actions;
     tools.hidden = !tech || !over || !(view || talk.message);
     replaceChildren(tools, ...(tools.hidden ? [] : [act('layers', [names.copy, names.copy], async () => { await copy(self, answerText()); announce(names.copied); }, 'copy', 'Alt+C'),
-      ...(view && view.state !== 'alert' ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
+      ...(view && !['alert', 'choice'].includes(view.state) ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
       ...(view?.gestures.length ? [act('refresh', names.another, another, 'another')] : [])]));
     tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', names.group);
     const asked = tech && over && talk.state === 'answer' && !talk.decided ? view?.question : '';
@@ -175,6 +175,8 @@ export async function renderAssistant(ctx) {
     box.focus();
     await ask(env, text, { told });
   }
+  /** One of the problems listed is the one of the person. */
+  async function choose(source) { box.focus(); await ask(env, source.title, { told: source.title }); }
   async function another() { setAside(); await ask(env, words.anotherAsked, { lead: words.anotherLead }); }
   async function worked(gesture) {
     // A second click has nothing more to say, and would lose what « Annuler » must forget.
@@ -182,11 +184,12 @@ export async function renderAssistant(ctx) {
     const note = mark(gesture, 'worked');
     paint(); announce(words.announce.settled); focus(requester() ? 'fresh' : 'solution');
     // Kept for the next questions when the memory is on. The follow-up does not depend on it.
-    if (!requester()) await remember(env, note, gesture);
+    if (!requester()) await keepNote(note, gesture);
   }
+  async function keepNote(note, gesture) { await remember(env, note, gesture); if (note.here && talk.notes.includes(note)) paint(); }
   async function failed(gesture) {
     const note = mark(gesture, 'failed'); paint();
-    if (!requester()) void remember(env, note, gesture);
+    if (!requester()) void keepNote(note, gesture);
     if (requester()) { const next = current(); focus(next && page.querySelector('.as-verdict') ? 'worked:' + next.key : 'title'); return; }
     if (exhausted()) { box.focus(); await ask(env, words.exhaustedAsked, { lead: words.exhausted }); return; }
     announce(words.announce.noted); focus('worked:' + activeKey());

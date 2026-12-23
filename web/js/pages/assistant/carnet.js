@@ -7,7 +7,7 @@ import { talk, undo, citedSources } from './question.js';
 export function notebook(ctx) {
   return el('section', { class: 'as-notebook', 'aria-label': words.notebook }, el('h3', {}, icon('log'), el('span', { text: words.notebook })),
     talk.notes.length ? el('ol', {}, ...talk.notes.map(note => el('li', { class: note.verdict === 'worked' ? 'is-good' : '' },
-      el('div', {}, el('strong', { text: note.verdict === 'worked' ? words.worked : words.failed }), el('span', { text: note.text })),
+      el('div', {}, el('strong', { text: note.verdict === 'worked' ? words.worked : words.failed }), el('span', { text: note.text }), note.here ? el('span', { class: 'as-muted', text: words.onlyHere }) : null),
       button(words.undo, () => ctx.undo(note.key), { attributes: { class: 'button as-link', 'aria-label': words.undo + ' : ' + note.text, 'data-focus': 'note:' + note.key } })))) : null,
     el('p', { class: 'as-muted', text: words.notebookHelp }));
 }
@@ -21,8 +21,8 @@ export function remember(env, note, gesture) {
     key: source.key, works, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true })
     // What was already kept before this click is not this click's to forget.
     .then(saved => { if (!saved?.known) note.memory = saved?.item?.id || ''; });
-  // An article or a general sheet has no ticket to remember.
-  note.saving = note.saving?.catch(() => {});
+  // An article or a general sheet has no ticket to remember. Whatever could not be kept is told.
+  note.saving = note.saving?.catch(() => { note.here = true; });
   return note.saving;
 }
 export async function takeBack(env, key) {

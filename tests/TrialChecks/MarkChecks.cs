@@ -82,6 +82,10 @@ internal static class MarkChecks
         Judged("la suite l’a oublié", TrialScenarios.Follow, TrialCodes.Bad, case90, case90 with { Told = "C’est arrivé après une coupure" });
         Judged("« ça ne marche pas » change de geste", TrialScenarios.Failed, TrialCodes.Good, case90, Seen("tried"));
         Judged("« ça ne marche pas » redonne le même", TrialScenarios.Failed, TrialCodes.Bad, case90, Seen("close", Said("80"), Said("90")));
+        static TrialRemedy Told(string ticket, string steps) => Said(ticket) with { Steps = steps };
+        var relaunch = Seen("settled", Told("90", "Relancez le spouleur d’impression sur le serveur, puis videz la file."));
+        Judged("« ça ne marche pas » redonne le geste par un autre ticket", TrialScenarios.Failed, TrialCodes.Bad, relaunch, Seen("close", Told("80", "Relance du spouleur sur le serveur.")));
+        Judged("« ça ne marche pas » passe à un autre geste", TrialScenarios.Failed, TrialCodes.Good, relaunch, Seen("close", Told("80", "Remplacement du câble réseau.")));
         Judged("sans premier geste, rien à juger", TrialScenarios.Failed, TrialCodes.NotAsked, Seen("nothing"), Seen("nothing"));
         Judged("un cas seulement listé n’est pas un premier geste", TrialScenarios.Failed, TrialCodes.NotAsked, Seen("nothing", Said("90")), Seen("nothing", Said("90")));
         Judged("la sécurité est dite", TrialScenarios.Safety, TrialCodes.Good, Seen("alert") with { Warning = "Changez votre mot de passe." });
@@ -99,6 +103,8 @@ internal static class MarkChecks
         Judged("mal écrit, rien de commun", TrialScenarios.Spelling, TrialCodes.Bad, case90, Seen("close", Said("80")));
         Judged("bien écrit ne donne rien : pas jugé", TrialScenarios.Spelling, TrialCodes.NotAsked, Seen("nothing"), Seen("nothing"));
         Judged("un mot : on demande de préciser", TrialScenarios.Brief, TrialCodes.Good, new TrialSeen { Mode = "describe", Text = "Décrivez le problème." });
+        Judged("un mot : les problèmes connus sont listés", TrialScenarios.Brief, TrialCodes.Good, Seen("choice", Said("80"), Said("90")) with { Mode = "describe", Proposed = 0 });
+        Judged("un mot : des gestes au hasard", TrialScenarios.Brief, TrialCodes.Bad, Seen("close", Said("80"), Said("90")));
         foreach (var item in TrialScenarios.All)
         {
             var empty = item.Messages.Select(_ => new TrialSeen { Mode = "written", State = "settled" }).ToArray();

@@ -129,6 +129,7 @@ ol.as-advice li::before { content: counter(as-step) '.'; color: var(--muted); }
 .as-others { font-size: 13px; }
 .as-others ul { display: grid; gap: 8px; padding: 6px 4px; }
 .as-others li { display: grid; gap: 3px; min-width: 0; }
+.as-pick { padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .as-ongoing { display: grid; gap: 5px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); font-size: 13px; }
 .as-ongoing h3 { font-size: 13.5px; }
 .as-ongoing li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; }

@@ -63,7 +63,11 @@ internal sealed record TrialItem(string Id, string Kind)
 internal sealed record TrialGrade(string Verdict, string Cause, string Place);
 
 /// <summary>One remedy on the screen: the tickets that tell it, and its words.</summary>
-internal sealed record TrialRemedy(IReadOnlyList<string> Tickets, IReadOnlyList<string> Titles, string Text, bool Sure, bool Written);
+internal sealed record TrialRemedy(IReadOnlyList<string> Tickets, IReadOnlyList<string> Titles, string Text, bool Sure, bool Written)
+{
+    /// <summary>What the person reads of it, without the text of its tickets.</summary>
+    public string Steps { get; init; } = "";
+}
 
 /// <summary>What the page would have shown for one message, and how long the person would have waited.</summary>
 internal sealed record TrialSeen
@@ -136,7 +140,7 @@ internal sealed record TrialSeen
     {
         var told = sources.SelectMany(source => Items(source, "also").Prepend(source)).Select(item => (Ticket: Said(item, "ticket"), Title: Said(item, "title"), Text: Said(item, "text"))).ToList();
         return new(told.Select(item => item.Ticket).Where(ticket => ticket.Length > 0).ToList(), told.Where(item => item.Ticket.Length > 0).Select(item => item.Title).ToList(),
-            string.Join('\n', told.Select(item => item.Text).Prepend(steps).Where(text => text.Length > 0)), sure, written);
+            string.Join('\n', told.Select(item => item.Text).Prepend(steps).Where(text => text.Length > 0)), sure, written) { Steps = steps };
     }
 
     internal static JsonElement Part(JsonElement node, string name) => node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) ? value : default;

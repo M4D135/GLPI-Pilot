@@ -89,8 +89,8 @@ const heading = view => view.work?.unreachable ? words.source.copy
 export function answer(ctx) {
   const view = talk.view, list = notices(ctx);
   if (!view) return list;
-  const sources = citedSources(), kept = keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
-  const silent = view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : '';
+  const choice = view.state === 'choice', sources = citedSources(), kept = choice ? null : keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
+  const silent = choice ? words.choice : view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : '';
   const solved = talk.notes.some(note => note.verdict === 'worked');
   return [...list, el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
     view.state === 'alert' ? null : el('section', { class: 'as-zone is-glpi', 'aria-labelledby': 'as-source' },
@@ -98,7 +98,7 @@ export function answer(ctx) {
         over ? el('button', { type: 'button', class: 'as-work-line', 'data-focus': 'work', ...fold('as-work', open), onClick: () => toggle(ctx, 'work') }, el('span', { text: workLine(view.work, kept) })) : null),
       open && over ? workDetail() : null,
       silent ? el('p', { class: 'as-said', text: silent }) : null,
-      silent && !found && !view.advice.length ? el('p', { class: 'as-muted', text: words.nothingNext }) : null,
+      silent && !choice && !found && !view.advice.length ? el('p', { class: 'as-muted', text: words.nothingNext }) : null,
       found ? gestureList(ctx) : null),
     ongoing(ctx),
     view.advice.length && !solved ? el('section', { class: 'as-zone is-advice', 'aria-labelledby': 'as-advice' }, el('header', {}, el('h3', { id: 'as-advice' }, icon('help'), el('span', { text: words.advice })), el('p', { text: words.adviceNote })),
@@ -108,11 +108,13 @@ export function answer(ctx) {
   sources.length ? el('aside', { class: 'as-proofs', 'aria-label': words.proofs }, el('h3', { text: words.proofs }), ...sources.map(source => passage(ctx, source, 'side'))) : null)];
 }
 
-/** The cases that the answer does not use. Alone, they are all that the tickets say of this problem: they show at once. */
+/** The cases that the answer does not use. Alone, they are all that the tickets say of this problem: they show at once. To a message of one word,
+ * they are the problems to choose from. */
 function others(ctx, list, alone) {
-  const open = alone !== talk.open.has('others');
-  return el('section', { class: 'as-others' }, el('button', { type: 'button', class: 'as-fold', 'data-focus': 'others', ...fold('as-others', open), onClick: () => toggle(ctx, 'others') }, el('span', { text: alone ? words.closest(list.length) : words.others(list.length) })),
-    open ? el('ul', { id: 'as-others' }, ...list.map(source => el('li', {}, el('div', { class: 'as-row' }, reference(ctx, source), el('strong', { text: source.title }), el('small', { class: 'as-muted', text: shortDate(source.date) })),
+  const open = alone !== talk.open.has('others'), choice = talk.view.state === 'choice';
+  return el('section', { class: 'as-others' }, el('button', { type: 'button', class: 'as-fold', 'data-focus': 'others', ...fold('as-others', open), onClick: () => toggle(ctx, 'others') }, el('span', { text: choice ? words.choices : alone ? words.closest(list.length) : words.others(list.length) })),
+    open ? el('ul', { id: 'as-others' }, ...list.map(source => el('li', {}, el('div', { class: 'as-row' }, reference(ctx, source),
+      choice ? el('button', { type: 'button', class: 'as-pick', title: words.choose(source.title), 'data-focus': 'choose:' + source.key, onClick: () => ctx.choose(source), text: source.title }) : el('strong', { text: source.title }), el('small', { class: 'as-muted', text: shortDate(source.date) })),
       talk.open.has(source.key) ? passage(ctx, source) : el('p', { class: 'as-exact', text: excerpt(source.text) })))) : null);
 }
 
@@ -136,6 +138,6 @@ export function answerText() {
   const label = heading(view) + (view.state === 'close' ? ' : ' + words.close : '');
   return [[talk.title, ...(talk.told.length ? [words.told + ' ' + talk.told.join(' ')] : [])].join('\n'), warned.join('\n'),
     view.gestures.length ? [label, ...view.gestures.map((gesture, index) => [`${index + 1}. ${gesture.steps[0]}${refs(gesture)}${marks[talk.results.get(gesture.key)] || ''}`, ...gesture.steps.slice(1).map(step => '   - ' + step)].join('\n'))].join('\n')
-      : view.state === 'tried' ? words.tried : view.state === 'nothing' ? words.nothing : '',
+      : view.state === 'choice' ? [words.choice, ...(view.others || []).map(source => `- ${source.title} (#${source.ticket})`)].join('\n') : view.state === 'tried' ? words.tried : view.state === 'nothing' ? words.nothing : '',
     view.advice.length ? [`${words.advice} (${words.adviceNote})`, ...view.advice.map(line => '- ' + line)].join('\n') : '', view.question].filter(Boolean).join('\n\n');
 }

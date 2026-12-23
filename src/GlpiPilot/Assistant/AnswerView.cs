@@ -23,8 +23,9 @@ internal sealed record AnswerParts(string State, string Heading, IReadOnlyList<G
 /// <summary>What the page draws of an answer, and of the work behind it: facts, in a fixed vocabulary. The words around them belong to the page.</summary>
 internal sealed record AnswerView(string State)
 {
-    /// <summary>Settled before in this way; close cases only; a text of help; nothing known; all that is known was already tried; a security alert.</summary>
-    internal const string Settled = "settled", Close = "close", Help = "help", Nothing = "nothing", Tried = "tried", Alert = "alert";
+    /// <summary>Settled before in this way; close cases only; a text of help; nothing known; all that is known was already tried; a security alert; the
+    /// problems known of a thing that the message only names.</summary>
+    internal const string Settled = "settled", Close = "close", Help = "help", Nothing = "nothing", Tried = "tried", Alert = "alert", Choice = "choice";
 
     public IReadOnlyList<ViewGesture> Gestures { get; init; } = [];
     /// <summary>What the model advises by itself: no ticket proves it.</summary>

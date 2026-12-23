@@ -35,6 +35,12 @@ internal static class RelaisWordsChecks
         Require(await Finds("comande de fornitures", "12") && await Finds("lectuer de bagde", "11") && await store.RelaisSpelledAsync("lecteur de badge", default) == "lecteur de badge",
             "Une faute de frappe cache le ticket, ou un mot juste est corrigé.");
         Require(await store.RelaisSpelledAsync("tournesl", default) == "tournesl", "Une correction révèle un mot privé.");
+        // An article stuck to its word, and the same sound written in another way: the sentence is understood. A right one does not change.
+        await SaveAsync(store, "14", "Imprimante et téléphone coupés", "L’imprimante du hall n’imprime plus, et le téléphone ne trouve plus le réseau.", "Le commutateur a été relancé.");
+        async Task<string> Meant(string words) => TicketLibraryStore.RelaisCorrected(words, await store.RelaisMeantAsync(words, default));
+        string[] meant = [await Meant("limprimante nimprime plus"), await Meant("Le telefone na plus de rezo"), await Meant("Le lecteur de badge du hall")];
+        Require(meant.SequenceEqual(["l'imprimante n'imprime plus", "Le telephone na plus de reseau", "Le lecteur de badge du hall"]) && await Finds("telefone sans rezo", "14"),
+            "Une phrase mal écrite n’est pas comprise : " + string.Join(" ‖ ", meant));
 
         // Reopened: gone at once. Solved again: back with its new words.
         await SaveAsync(store, "11", "Lecteur de badge muet", "Le lecteur de badge du hall ne répond plus.", "", status: 2, day: 2);

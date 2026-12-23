@@ -182,7 +182,9 @@ public sealed partial class PilotApplication
             hand is not null && TicketInHand.FromGlpi(message) ? "" : message);
         var limits = new List<string>();
         // What was proposed here and did not help. An instruction of the service holds all the same.
-        IReadOnlyCollection<string> tried = [.. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : []];
+        IReadOnlyCollection<string> tried = [.. problem?.Tried ?? [], .. turn.Everything ? problem!.Offered.Concat(before!.Cited) : [],
+            // An answer of advice alone has no first gesture: all of it is what did not help.
+            .. turn.Failed && (turn.Everything || problem!.Offered.Count == 0) ? problem!.Steps.Select(step => step.Key).Where(key => key.StartsWith(RelaisStep.Advice, StringComparison.Ordinal)) : []];
         var notes = (talk.Recall?.Kept ?? []).Select(note => (note.Kind, Guide: new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date }))
             .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, hand is null || before is not null ? message : Joined(hand.Text, beside), access)
@@ -190,7 +192,9 @@ public sealed partial class PilotApplication
             Ticket = hand, Typed = typed,
             Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
             Adds = problem is null ? hand is null ? null : Joined(hand.Searched, beside) : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
-            Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? [], Failed = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[]]
+            // One word names a thing: what is wrong with it is asked, unless it is a code, which says it all.
+            Bare = before is null && hand is null && !access.PublishedOnly && RelaisMessage.OnlyNames(message) && RelaisSearch.PreciseQueries(message).Count == 0,
+            Proposed = problem?.Steps ?? [], Offered = turn is { Failed: true, Everything: false } ? problem!.Offered : [], Words = talk.Recall?.Meanings ?? [], Notes = notes, Tried = tried, Worked = talk.Recall?.Worked ?? [], Failed = [.. talk.Recall?.Failed ?? (IEnumerable<string>)[]]
         };
         // A technician who asks as a requester is answered in the words that the service wrote for its requesters.
         var asRequester = access.PublishedOnly && !ConversationOnly;
@@ -221,6 +225,10 @@ public sealed partial class PilotApplication
         // What was proposed is remembered with every ticket that says the same: « ça ne marche pas » must not bring it back under another number.
         var proposed = reply.Answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey));
         var refused = reply.Found.Dropped.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).Concat(question.Offered.Take(1).Where(key => !RelaisAnswer.IsTicket(key)));
+        List<string> given = [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)];
+        static RelaisStep Proposed(string key, string text) => new(RelaisVectors.Cut(key, RelaisStep.KeyCharacters), RelaisVectors.Cut(text, RelaisStep.TextCharacters));
+        var steps = (problem?.Steps ?? []).Where(step => given.Contains(step.Key)).Concat(reply.View.Gestures.Select(gesture => Proposed(gesture.Key, string.Join(' ', gesture.Steps))))
+            .Concat(reply.View.Advice.Select(line => Proposed(RelaisStep.Advice + line, line)));
         var added = RelaisVectors.Cut(problem is null && hand is not null ? Joined(hand.Said, beside) : question.Adds ?? message, problem is null ? RelaisProblem.ToldCharacters : RelaisProblem.ToldCharacters / 2);
         var told = problem is null ? added : string.Join('\n', new[] { RelaisVectors.Cut(problem.Told, RelaisProblem.ToldCharacters - added.Length - 1), added }.Where(part => part.Length > 0));
         return reply.Answer with
@@ -232,7 +240,7 @@ public sealed partial class PilotApplication
                 {
                     Shown = RelaisThread.ShownKeys(reply.Answer.Similar.Select(item => item.Key)),
                     Problem = new(told, RelaisVectors.Cut(reply.View.Question, RelaisProblem.AskedCharacters), reply.View.Gestures.Select(gesture => gesture.Key).ToList(),
-                        [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)]) { Ticket = hand is null ? "" : number, Published = access.PublishedOnly }
+                        given) { Ticket = hand is null ? "" : number, Published = access.PublishedOnly, Steps = [.. steps.TakeLast(RelaisProblem.StepsKept)] }
                 }
         };
     }
@@ -416,6 +424,10 @@ public sealed partial class PilotApplication
                 var detail = await Browser.ReadRelaisListedTicketAsync(settings, list, hit, ct, (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
                 read.Add(ticket);
+                if (_relaisRead.Count >= 256) _relaisRead.Clear();
+                _relaisRead[ticket.Key] = (ticket.Installation, ticket.ContentHash);
+                if (_relaisSeen.Count >= 64) _relaisSeen.Clear();
+                _relaisSeen[RelaisTicketSeen(scope, ticket.Key)] = (true, DateTimeOffset.UtcNow);
                 if (keep) await KeepReadAsync(question.Installation, stable, detail.Hit ?? hit, detail, ct).ConfigureAwait(false);
             }
             // One ticket that this session may not open, or that is slow, takes nothing from the others.

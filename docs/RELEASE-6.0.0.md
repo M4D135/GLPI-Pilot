@@ -14,11 +14,13 @@ Décrivez la panne en une phrase, avec ou sans numéro de ticket : « Ticket 451
 
 La réponse est une suite de gestes à essayer. Chacun donne le ticket ou l’article d’où il vient, avec le passage exact. Une phrase que rien n’appuie est retirée avant l’affichage. Ce qui ne vient pas de vos tickets est rangé à part, sous « Conseil général, à vérifier ».
 
-Notez « A réglé » ou « Sans effet » : la question suivante en tient compte. Aucune limite de temps ne coupe une réponse, et « Arrêter » garde ce qui est déjà trouvé.
+Un mot seul, comme « imprimante », ne dit pas ce qui ne va pas : l’Assistant montre les problèmes déjà réglés sur ce sujet, à choisir d’un clic.
+
+Notez « A réglé » ou « Sans effet » : la question suivante en tient compte. Après « Ça ne marche pas », le même geste ne revient pas par un autre ticket. Aucune limite de temps ne coupe une réponse, et « Arrêter » garde ce qui est déjà trouvé.
 
 ## Il cherche dans GLPI et dans les tickets déjà réglés
 
-L’Assistant lit les tickets résolus gardés sur le poste, puis GLPI et sa base de connaissances quand la session est ouverte. Il cherche par les mots, par le sens, et malgré une faute de frappe d’une lettre. Un suivi peut servir de preuve, pas seulement la solution.
+L’Assistant lit les tickets résolus gardés sur le poste, puis GLPI et sa base de connaissances quand la session est ouverte. Il cherche par les mots, par le sens, et malgré les fautes de frappe courantes. Un suivi peut servir de preuve, pas seulement la solution.
 
 Quand aucun ticket ne décrit la panne, l’Assistant le dit, et montre le cas le plus proche pour que vous compariez.
 

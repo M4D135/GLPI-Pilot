@@ -16,13 +16,23 @@ internal static class LibraryInquiry
     // Two remedies that share this part of their words are the same one.
     internal const double Same = .8;
     private const int SearchedCharacters = 2000, RankedProblem = 600, RankedRemedy = 500;
+    /// <summary>Up to this length, a message with misspelled words is read twice: as typed, and as meant. A longer one says enough without them.</summary>
+    private const int ShortMessage = 300;
     /// <summary>The note of the reranker from which this computer knows enough, and the number of remedies that is enough without it.</summary>
     internal const float Confident = 0f;
     private const int Several = 3, MostGuides = 2;
 
     internal static async Task<Findings> SearchAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
-        var searched = RelaisVectors.Cut(question.Searched, SearchedCharacters);
+        var typed = RelaisVectors.Cut(question.Searched, SearchedCharacters);
+        // A requester is answered without the tickets, and not even their vocabulary helps.
+        var meant = question.PublishedOnly ? new Dictionary<string, string>() : await store.RelaisMeantAsync(typed, ct).ConfigureAwait(false);
+        if (meant.Count > 0 && typed.Length <= ShortMessage)
+        {
+            question = question with { Meant = TicketLibraryStore.RelaisCorrected(typed, meant) };
+            tools.Note?.Invoke("recherche", () => new { ou = "message", compris = question.Meant });
+        }
+        var searched = RelaisVectors.Cut(question.Asking, SearchedCharacters);
         var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -30,7 +40,7 @@ internal static class LibraryInquiry
         var ongoing = question.PublishedOnly ? Task.FromResult<IReadOnlyList<OpenCase>>([]) : Task.Run(() => OngoingAsync(store, question, searched, vector, tools, ct), CancellationToken.None);
         Findings found;
         // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
-        try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, searched, vector, tools, ct).ConfigureAwait(false); }
+        try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, TicketLibraryStore.RelaisSpelled(searched, meant), searched, vector, tools, ct).ConfigureAwait(false); }
         catch { patience.Cancel(); throw; }
 
         // A requester has nothing but the articles. For a technician they come beside the cases, and a slow GLPI does not hold the answer.
@@ -102,7 +112,7 @@ internal static class LibraryInquiry
         return close.OrderByDescending(item => item.Closeness).Select(item => item.Guide).ToList();
     }
 
-    private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, string words, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
     {
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -116,7 +126,7 @@ internal static class LibraryInquiry
             }
         }
 
-        var match = TicketLibraryResolutionService.RelaisFts(await store.RelaisSpelledAsync(searched, ct).ConfigureAwait(false));
+        var match = TicketLibraryResolutionService.RelaisFts(words);
         var byWords = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(question.Installation, match, ct, false, Depth).ConfigureAwait(false);
         Add(byWords, WordsWeight);
         List<string> byMeaning = [], byProblem = [], exact = [];
@@ -318,7 +328,7 @@ internal static class LibraryInquiry
         tools.Progress?.Invoke(new(InquiryStep.Compare, "Je compare " + remedies.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + (further ? remedies.Count == 1 ? " autre remède" : " autres remèdes" : remedies.Count == 1 ? " remède" : " remèdes") + " avec le message") { Count = remedies.Count });
         float[]? scores;
-        try { scores = await tools.Rank!(RelaisVectors.Cut(question.Searched, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), ct).ConfigureAwait(false); }
+        try { scores = await tools.Rank!(RelaisVectors.Cut(question.Asking, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), ct).ConfigureAwait(false); }
         catch (Exception) when (!ct.IsCancellationRequested) { return false; }
         if (scores is null || scores.Length != remedies.Count || scores.Any(score => !float.IsFinite(score))) return false;
         foreach (var (remedy, score) in remedies.Zip(scores)) notes[remedy.Case.Key] = score;

@@ -188,6 +188,40 @@ internal static class AssistantDoorChecks
                 answer.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
             Require(Labels(f, "essai-3").Any(label => label.Contains("GLPI", StringComparison.Ordinal)), string.Join(" ‖ ", Labels(f, "essai-3")));
         }),
+        ("Assistant: one word lists the problems already settled, and the one chosen is answered", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            await f.App.SeedRelaisComposedFixtureAsync("102", "Badge du gardien refusé au portillon nord", "Remplacement du lecteur de badge du portillon par le fournisseur Orion.");
+            await f.App.SeedRelaisComposedFixtureAsync("202", "Scanner du comptoir en panne", "Changement du câble du scanner.");
+            var wrote = 0;
+            f.App.UseAssistantFixture((_, _) => { Interlocked.Increment(ref wrote); return "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]"; });
+            var word = await f.Call("assistant.ask", new { question = "badge", requestId = "essai-27", memory = false, history = false });
+            Require(word.GetProperty("mode").GetString() == "describe" && word.GetProperty("view").GetProperty("state").GetString() == "choice" && word.GetProperty("view").GetProperty("others").GetArrayLength() == 2
+                && wrote == 0 && !browser.Events.Any(item => item.StartsWith("read:", StringComparison.Ordinal)), word.GetRawText());
+            var chosen = await f.Call("assistant.ask", new { question = "Badge du gardien refusé au portillon", requestId = "essai-28", memory = false, history = false, thread = word.GetProperty("thread") });
+            Require(chosen.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal) && chosen.GetProperty("mode").GetString() == "written" && wrote == 1, chosen.GetRawText());
+        }),
+        ("Assistant: before any ticket is kept here, the GLPI that is open answers, with its memory", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            browser.Tickets.Add("303", ("Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil."));
+            f.App.SealRelaisMemoryFixture();
+            f.App.UseAssistantFixture((_, _) => "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]");
+            const string problem = "Le badge du gardien est refusé au portillon";
+            var installation = ObjectIdentity.Installation(SessionFixture.SourceA);
+            var answer = await f.Call("assistant.ask", new { question = problem, requestId = "essai-25", history = false });
+            Require(answer.GetProperty("message").GetString()!.Contains("poste d’accueil", StringComparison.Ordinal), answer.GetRawText());
+            var key = answer.GetProperty("points")[0].GetProperty("sourceKey").GetString()!;
+            var kept = await f.Call("relais.memory.feedback", new { confirmed = true, source = "cache", installation, key, works = true, question = problem, conversationId = "essai" });
+            Require(kept.GetProperty("item").GetProperty("works").GetBoolean(), kept.GetRawText());
+            // Another GLPI than the open one, of which nothing is kept here, still has no memory on this computer.
+            try { await f.Call("assistant.ask", new { question = problem, requestId = "essai-26", history = false, installation = "http://autre-glpi.test/glpi" }); }
+            catch (InvalidOperationException) { return; }
+            throw new InvalidOperationException("Un GLPI inconnu de ce poste a reçu une réponse.");
+        }),
         ("Assistant: a technician is answered from the knowledge base too, and a requester only from what is published", async () =>
         {
             var browser = new RelaisResponseBrowser();

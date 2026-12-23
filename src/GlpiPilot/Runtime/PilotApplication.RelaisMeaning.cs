@@ -277,12 +277,14 @@ public sealed partial class PilotApplication
         if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return history;
         List<string> Keys(string name, JsonElement? holder = null) => (holder ?? thread).TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
+        static List<RelaisStep> Steps(JsonElement holder) => holder.TryGetProperty("steps", out var steps) && steps.ValueKind == JsonValueKind.Array
+            ? steps.EnumerateArray().Take(RelaisProblem.StepsKept).Where(step => step.ValueKind == JsonValueKind.Object).Select(step => new RelaisStep(Text(step, "key", RelaisStep.KeyCharacters), Text(step, "text", RelaisStep.TextCharacters))).ToList() : [];
         var read = new RelaisThread(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
         {
             Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")),
             Problem = thread.TryGetProperty("problem", out var problem) && problem.ValueKind == JsonValueKind.Object
                 ? new(Text(problem, "told", RelaisProblem.ToldCharacters), Text(problem, "asked", RelaisProblem.AskedCharacters), Keys("offered", problem), Keys("tried", problem))
-                    { Ticket = HeldTicket(problem), Published = problem.TryGetProperty("published", out var published) && published.ValueKind != JsonValueKind.Null ? Flag(problem, "published") : null } : null
+                    { Ticket = HeldTicket(problem), Steps = Steps(problem), Published = problem.TryGetProperty("published", out var published) && published.ValueKind != JsonValueKind.Null ? Flag(problem, "published") : null } : null
         };
         if (history is null) return read;
         // The history gives the words back. Only the page knows what this conversation proposed, and it is believed for the same exchange alone.

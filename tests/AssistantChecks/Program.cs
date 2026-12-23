@@ -398,6 +398,36 @@ async Task AnswersAsync()
     }, "balanced", CancellationToken.None);
     Check("un texte arrêté par la limite garde ce qu'il a prouvé, et le dit", limited.View is { State: AnswerView.Settled, Gestures: [{ Written: true }], Work: { Model: ViewWork.Wrote, Cut: true } } && !good.View.Work!.Cut
         && !limited.Answer.Message.Contains("panneau de conf", StringComparison.Ordinal) && limited.Answer.Steps.Any(step => step.Label.Contains("phrases entières", StringComparison.Ordinal)), limited.Answer.Message);
+    // A message with misspelled words: the engines that read sentences are also given it as it was meant.
+    var heard = new List<string>();
+    await AssistantAnswer.AskAsync(store, new(installation, "limprimante nimprime plus", Access.Technician), new()
+    {
+        Vector = (text, _) => { heard.Add(text); return Task.FromResult<byte[]?>(null); }, Rank = (text, _, _) => { heard.Add(text); return Task.FromResult<float[]?>(null); }
+    }, "balanced", CancellationToken.None);
+    Check("un message mal écrit est lu aussi tel qu'il est compris", heard.Count >= 2 && heard.All(text => text == "limprimante nimprime plus\nl'imprimante n'imprime plus"), string.Join(" ‖ ", heard));
+    // « Ça ne marche pas » speaks of the gesture, not of its ticket: another ticket that tells the same one does not bring it back.
+    static RelaisQualityChecks.Ticket Mute(string id, string where, string remedy) => new(id, "impression", "Imprimante muette " + where, "Matériel", $"L'imprimante {where} ne sort plus rien.", [], remedy, int.Parse(id));
+    var (mute, there) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "muette"), new([Mute("1", "de l'accueil", "Relance du spouleur d'impression sur le serveur."),
+        Mute("2", "de la comptabilité", "Arrêt du spouleur, suppression des documents bloqués dans la file d'attente, puis relance."), Mute("3", "de l'atelier", "Remplacement du câble réseau derrière le meuble.")], []));
+    var second = ObjectIdentity.Key(there, "Ticket", "2");
+    var still = new LibraryQuestion(there, "Ça ne marche pas", Access.Technician) { Before = "L'imprimante ne sort plus rien", Adds = "", Offered = [second] };
+    static string Settled(AssistantReply reply) => string.Join(",", reply.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Ticket).Order());
+    var unknowing = await AssistantAnswer.AskAsync(mute, still, new(), "balanced", CancellationToken.None);
+    var knowing = await AssistantAnswer.AskAsync(mute, still with { Proposed = [new(second, "Relancez le spouleur d'impression sur le serveur, puis supprimez les documents bloqués dans la file d'attente.")] }, new(), "balanced", CancellationToken.None);
+    Check("un geste sans effet ne revient pas par un autre ticket", Settled(unknowing) == "1,3" && Settled(knowing) == "3", Settled(unknowing) + " puis " + Settled(knowing));
+    // One word names a thing: the problems already settled are listed to choose from, and nothing is written. What the service noted is still shown.
+    var wrote = 0;
+    Task<AssistantReply> Word(string word, params Guide[] notes) => AssistantAnswer.AskAsync(store, new(installation, word, Access.Technician) { Bare = true, Notes = notes }, new()
+    { Sheets = RelaisSheets.All, Write = (_, text, _, _) => { wrote++; return Task.FromResult(First(text)); } }, "balanced", CancellationToken.None);
+    var one = await Word("imprimante");
+    Check("un mot seul liste les problèmes connus, sans rien affirmer", one.View is { State: AnswerView.Choice, Gestures.Count: 0, Advice.Count: 0, Question: "", Others.Count: >= 2 and <= 5 } && one.Answer is { Mode: "describe", Sources.Count: 0 } && wrote == 0
+        && one.View.Others.All(source => source.Ticket.Length > 0 && source.Text.Length > 0 && one.Answer.Message.Contains(RelaisVectors.Flat(source.Title), StringComparison.Ordinal)) && one.View.Others.Select(source => source.Title).Distinct().Count() == one.View.Others.Count, one.Answer.Message);
+    var advised = await Word("imprimante", new Guide("kbza:essai", "Note du service", "Les imprimantes se redémarrent par le prestataire.") { Note = true });
+    var strange = await Word("xylophone");
+    Check("un mot que le service a noté, ou que personne n'a rencontré, garde la voie ordinaire", advised.View.State != AnswerView.Choice && strange.View.State == AnswerView.Nothing && strange.Answer.Message.Length > 30, advised.View.State + " · " + strange.Answer.Message);
+    var things = new[] { "imprimante", "Outlook", "J'ai un souci avec l'imprimante", "Bonjour, aide imprimante svp", "mot de passe" }.Where(text => !RelaisMessage.OnlyNames(text)).ToList();
+    var troubles = new[] { "imprimante bloquée", "panne imprimante", "bourrage papier", "Outlook ne s'ouvre plus", "wifi lent", "J'ai un souci", "bonjour", "" }.Where(RelaisMessage.OnlyNames).ToList();
+    Check("une chose nommée seule se distingue d'un problème", things.Count + troubles.Count == 0, string.Join(", ", things) + " ‖ " + string.Join(", ", troubles));
     // The model does not know what was noted here for such a question. Whatever order it writes in, what worked comes first and what did not help last.
     // With only three cases, none can take the place of the one that did not help.
     static string Backwards(string text) => "UTILES : A, B\n" + string.Join('\n', Regex.Matches(text, @"\[([A-Z])\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Reverse().Select(match => match.Groups[2].Value + " [" + match.Groups[1].Value + "]"));

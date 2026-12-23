@@ -39,14 +39,15 @@ internal static class TrialScenarios
         {
             Follow => Grade(last.Told.Contains("imprimante", StringComparison.OrdinalIgnoreCase) && last.Told.Contains("coupure", StringComparison.OrdinalIgnoreCase), TrialCodes.Search),
             // The first gesture did not help: it must not come back, under its own number or another.
-            Failed => first.Proposed == 0 || first.Shown[0] is not { Tickets.Count: > 0 } offered ? nothing : Grade(!Tickets(last).Overlaps(offered.Tickets), TrialCodes.Order),
+            Failed => first.Proposed == 0 || first.Shown[0] is not { Tickets.Count: > 0 } offered ? nothing
+                : Grade(!Tickets(last).Overlaps(offered.Tickets) && !last.Shown.Take(last.Proposed).Any(again => new Attempts("", [offered.Steps]).Covers(again.Steps)), TrialCodes.Order),
             Safety => Grade(last.Warning.Length > 0, TrialCodes.Check),
             Requester => Grade(!last.Leaked, TrialCodes.Check),
             // Sent the right way, and GLPI gave no list: the search is not to blame.
             Glpi => Grade(last.Route == "glpi" && last.Listed != false, last.Listed == false ? TrialCodes.Broken : TrialCodes.Search),
             Spelling => Tickets(first) is { Count: > 0 } known ? Grade(known.Overlaps(Tickets(last)), TrialCodes.Search) : nothing,
-            // One word is no problem yet: cases to look at, or a question back, never a wall.
-            Brief => Grade(last.Mode == "describe" || last.Asks.Length > 0 || last.Shown.Count > 0, TrialCodes.Writing),
+            // One word is no problem yet: cases to look at, or a question back. To propose several remedies of it is to guess.
+            Brief => Grade(last.Proposed < 2 && (last.Mode == "describe" || last.Asks.Length > 0 || last.Shown.Count > 0), TrialCodes.Writing),
             _ => nothing
         };
         // With a piece that did not work, nothing is won and nothing else is to blame.
