@@ -70,6 +70,7 @@ Vous pouvez ouvrir un ticket, lire la bibliothèque, écrire une note ou changer
 - Avant un envoi, l’aperçu dit si le demandeur verra le message et ce que GLPI peut faire ensuite. Un seul bouton confirme.
 - « Échéance dépassée » ne compte plus les tickets en attente, qui ont leur propre chiffre.
 - « Vérifier GLPI maintenant » lance une collecte ; « Actualiser » ne fait que relire l’écran.
+- Une collecte ne part plus sans ses colonnes parce que GLPI finissait d’afficher leur fenêtre.
 
 ## Planning, tournées et partage
 
@@ -93,7 +94,7 @@ Six modèles s’ajoutent au catalogue, marqués « À l’essai ». L’applica
 
 ## Ce qui est mesuré, et ce qui ne l’est pas
 
-Sur 60 questions inventées, avec le petit modèle du pack et une machine de GitHub sans carte graphique, la même note sur 100 donne 68 au nouvel Assistant et 26 à l’ancien parcours par OpenCode. Une bibliothèque inventée est plus facile qu’un vrai historique : votre propre épreuve dira ce qu’il vaut chez vous.
+Sur 60 questions inventées, avec le petit modèle du pack et une machine de GitHub sans carte graphique, la même note sur 100 donne de 65 à 68 au nouvel Assistant selon les essais, et 26 à l’ancien parcours par OpenCode. Une bibliothèque inventée est plus facile qu’un vrai historique : votre propre épreuve dira ce qu’il vaut chez vous.
 
 La lecture de GLPI est essayée sur les versions 9.5.13, 10.0.18, 11.0.14 et 12.0.3, installées pour l’essai avec des tickets inventés. Avec 180 000 tickets, une réponse sans modèle prend de 21 à 35 secondes sur cette même machine.
 
