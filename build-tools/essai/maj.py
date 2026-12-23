@@ -26,12 +26,17 @@ extra = [p.relative_to(pack).as_posix() for p in pack.rglob("*") if p.is_file() 
 print("INFO fichiers en plus :", [n for n in extra if not n.startswith("models/")][:12], flush=True)
 print("INFO processeur :", subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name"], capture_output=True, text=True).stdout.strip(), flush=True)
 
-state = tmp / "GLPI-Pilot-Checks-Essai"; state.mkdir()
+# Start as a person does: no test mode, which ignores the models folder of the pack. The profile is the one of this throwaway machine.
+state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"; check(not state.exists(), "profil vierge"); state.mkdir()
 (state / "settings.json").write_text(json.dumps({"PortalUrl": "http://127.0.0.1:18999/glpi/front/ticket.php", "Interface": {"OnboardingCompleted": True},
     "Automation": {"CollectOnStartup": False, "ScheduledExtraction": False, "ResumeAfterReconnect": False}, "History": {"RestoreLastOnStartup": False}}), "utf-8")
-env = os.environ | {"GLPI_PILOT_TEST_MODE": "1", "GLPI_PILOT_TEST_ROOT": str(state)}
+env = dict(os.environ)
+# The application clears the environment that would let another program drive it. On this throwaway machine only, the administration setting of WebView2 opens its page to the check.
+for hive in ("HKLM", "HKCU"):
+    subprocess.run(["reg", "add", hive + r"\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", "/v", "GLPI-Pilot.exe", "/t", "REG_SZ",
+        "/d", "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9333", "/f"], capture_output=True)
 faux_glpi.start(18999)
-p = subprocess.Popen([str(exe), "--test-port", "9333"], cwd=pack, env=env)
+p = subprocess.Popen([str(exe)], cwd=pack, env=env)
 QUESTIONS = ["Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
              "Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée."]
 page = None
@@ -39,6 +44,7 @@ try:
     for _ in range(120):
         try: urllib.request.urlopen("http://127.0.0.1:9333/json/version", timeout=2); break
         except OSError: time.sleep(1)
+    else: raise RuntimeError("la page de l'application n'est pas joignable en usage normal")
     with sync_playwright() as pw:
         browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
         for _ in range(60):
@@ -49,6 +55,13 @@ try:
         page.wait_for_selector("body[data-ready=true]", timeout=60000)
         call = "async name=>{const {api}=await import('/js/bridge.js');return await api.call(name)}"
         version = page.evaluate(call, "app.bootstrap")["version"]; check(version == "5.9.22", f"l'application annonce {version}")
+        def models(): return page.evaluate(call, "relais.agent.status")
+        for _ in range(60):
+            status = models(); mine = next((m for m in status["models"] if m["id"] == "qwen3.8-4b-distill"), {})
+            if mine.get("installed"): break
+            time.sleep(1)
+        print("INFO modèle :", {"choisi": status.get("selectedId"), "installé": mine.get("installed"), "remarque": status.get("selectionNotice")}, flush=True)
+        check(mine.get("installed") is True and status.get("selectedId") == "qwen3.8-4b-distill", "l'application reconnaît et choisit le modèle livré")
         page.locator("nav [data-page=relais], [data-page=relais]:not(.page-content)").first.click(timeout=15000)
         root = page.locator(".page-content[data-page=relais]"); root.wait_for(timeout=30000); time.sleep(4)
         def ask(number, question):
