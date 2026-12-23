@@ -43,7 +43,8 @@ module.exports = async ({ page, reset, ok, capture }) => {
         if (cacheDelayJournal) result.sections = [{ kind: 'timeline', key: 'timeline', index: 0 }];
         return result;
       }
-      if (op === 'workplace.ticket.section') return new Promise(resolve => { window.releaseCacheJournal = () => { cacheDelayJournal = false; resolve({ rows: [], total: 0, complete: true }); }; });
+      if (op === 'workplace.ticket.section') return new Promise(resolve => { window.releaseCacheJournal = () => { cacheDelayJournal = false; resolve({ headers: ['Type', 'Date', 'Auteur', 'Contenu', 'Informations', 'Visibilité'], total: 2, complete: true, rows: [
+        { index: 0, values: ['Suivi', '21/10/2026 10:00', 'Personne A', 'Note réservée au service', '', 'Privée'], withheld: 'Privé' }, { index: 1, values: ['Suivi', '21/10/2026 11:00', 'Personne A', 'Réponse au demandeur', '', ''], withheld: '' }] }); }; });
       if (op === 'workplace.ticket.position') return {};
       throw Error('Unexpected cache fixture operation ' + op);
     } };
@@ -80,6 +81,8 @@ module.exports = async ({ page, reset, ok, capture }) => {
   ok(await page.locator('.ticket-live-read').getAttribute('data-state') === 'reading', 'Focus resumed while applying an unchanged cache does not cancel the pending journal redraw');
   await page.evaluate(() => releaseCacheJournal());
   await page.locator('.ticket-live-read[data-state=fresh]').waitFor();
+  await page.locator('.tickets-journal-event').nth(1).waitFor();
+  ok(await page.evaluate(() => { const [kept, open] = [...document.querySelectorAll('.tickets-journal-event')].map(node => node.innerText); return /Privé/.test(kept) && kept.includes('Note réservée au service') && !/Privé/.test(open); }), 'A private follow-up is told apart in the chronology of a ticket');
   ok(await page.evaluate(() => { const reads = cacheCalls.filter(c => c.op === 'workplace.ticket.read'); return reads.length === 1 && reads[0].args.automatic === false && reads[0].args.ticketKey === 'cache-ticket-1'; }), 'Manual refresh remains explicit and sends the original ticket identity with automatic false');
   await page.getByRole('button', { name: 'Retour à la liste', exact: true }).click();
   ok(await page.getByLabel('Recherche du relevé', { exact: true }).inputValue() === 'Cache' && await page.getByLabel('Sélectionner la ligne 2', { exact: true }).isChecked(), 'Refreshing a ticket keeps the search and explicit selection on return');

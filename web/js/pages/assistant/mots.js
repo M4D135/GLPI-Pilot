@@ -98,3 +98,14 @@ export function timesLine(gesture) {
 }
 /** French spacing: a sign never starts a line alone. */
 export const spaced = text => String(text ?? '').replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+/** A text that tells its steps in one line, « 1. … 2. … », shows each on its own line. Not a word changes. */
+export function stepped(text) {
+  let rest = String(text ?? ''), shown = '';
+  for (let step = 1; ; step++) {
+    const found = new RegExp('(^|\\s)' + step + '[.)]\\s').exec(rest);
+    if (!found) return step > 2 ? shown + rest : String(text ?? '');
+    const at = found.index + found[1].length, end = found.index + found[0].length;
+    shown += rest.slice(0, at).trimEnd() + (shown || at ? '\n' : '') + rest.slice(at, end);
+    rest = rest.slice(end);
+  }
+}

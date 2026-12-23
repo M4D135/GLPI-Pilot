@@ -51,6 +51,14 @@ public static class WorkOperationChecks
             f.App.ReadFixture(WorkFixture.Detail()); var section = await f.Call("workplace.ticket.section", new { ticketKey = await f.Key(), sectionIndex = 1, type = "Suivi", from = "2026-10-21", to = "2026-10-22" });
             Check(I(section, "total") == 1 && I(section, "unreadableDates") == 1 && I(section.GetProperty("rows")[0], "index") == 0);
         });
+        Test("A private follow-up is told apart wherever the chronology is shown", async f =>
+        {
+            var detail = WorkFixture.Detail(); detail.Sections[1].Data.Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"];
+            detail.Sections[1].Data.Rows = [["Suivi", "21/10/2026 10:00", "Alice", "Note interne", "", "Privée"], ["Suivi", "21/10/2026 11:00", "Alice", "À vérifier", "", "Ambiguë"], ["Suivi", "21/10/2026 12:00", "Alice", "Réponse visible", "", ""], ["Tâche", "21/10/2026 13:00", "Alice", "Passage prévu", "", "Publique"]];
+            f.App.ReadFixture(detail);
+            var section = await f.Call("workplace.ticket.section", new { ticketKey = await f.Key(), sectionIndex = 1 });
+            Check(section.GetProperty("rows").EnumerateArray().Select(row => S(row, "withheld")).SequenceEqual(["Privé", "Visibilité à vérifier", "", ""]), section.GetRawText());
+        });
         Test("Read comparison highlights only changed rows", async f =>
         {
             f.App.ReadFixture(WorkFixture.Detail()); var updated = WorkFixture.Detail(); updated.ReadAt = WorkFixture.Observed.AddMinutes(5); updated.Sections[1].Data.Rows[0][3] = "Réponse nouvelle"; f.App.ReadFixture(updated);

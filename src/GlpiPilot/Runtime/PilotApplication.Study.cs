@@ -347,6 +347,8 @@ public sealed partial class PilotApplication
         if (SessionLocked || !StudyPossible) return new { available = false, message = "Le savoir du service se construit à partir des tickets gardés sur ce poste. Il n’y en a pas encore ici." };
         if (await AssistantInstallationAsync(ct).ConfigureAwait(false) is not { Length: > 0 } installation) return new { available = false, message = "Ouvrez le GLPI du service pour voir ce que ses tickets ont appris." };
         var (store, engine) = Study;
+        // Read first: once the work is over, all that it wrote is there to be read below. One that ends meanwhile is still shown at work, and says its end.
+        var now = StudyNow();
         var cards = await store.CardsAsync(installation, ct).ConfigureAwait(false);
         var topics = await store.TopicsAsync(installation, ct).ConfigureAwait(false);
         var marks = (await store.MarksAsync(installation, ct).ConfigureAwait(false)).Where(mark => mark.Alone != RelaisExam.Void && mark.Carded != RelaisExam.Void).ToLookup(mark => mark.TopicId);
@@ -356,8 +358,7 @@ public sealed partial class PilotApplication
         var allowed = await store.AtRestAsync(ct).ConfigureAwait(false);
         _studyAllowed = allowed;
         var next = await engine.NextAsync(installation, ct).ConfigureAwait(false);
-        // The one in progress is said above: this is what comes after it. Both are read at the same moment, or a study that has just ended is in neither.
-        var now = StudyNow();
+        // The one in progress is said above: this is what comes after it.
         var current = await store.CurrentAsync(installation, false, ct, now.Run is null ? "" : now.Step?.Topic.Id ?? "").ConfigureAwait(false);
         return new
         {

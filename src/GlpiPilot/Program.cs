@@ -78,7 +78,7 @@ internal static class Program
             };
             AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
             { if (eventArgs.ExceptionObject is Exception error) StartupDiagnostics.CaptureFailure(StartupDiagnostics.CurrentStage, error); };
-            TaskScheduler.UnobservedTaskException += (_, eventArgs) => { AppPaths.AppendLog("Traitement de fond : " + AppPaths.SafeError(eventArgs.Exception)); eventArgs.SetObserved(); };
+            TaskScheduler.UnobservedTaskException += (_, eventArgs) => { AppPaths.AppendLog("Traitement de fond : " + AppPaths.SafeError(eventArgs.Exception) + AppPaths.Origin(eventArgs.Exception)); eventArgs.SetObserved(); };
             StartupDiagnostics.Step("Ouverture de l’hôte Windows et de l’interface WebView2");
             try { Application.Run(window); }
             finally { window.AfterMessageLoop(); }

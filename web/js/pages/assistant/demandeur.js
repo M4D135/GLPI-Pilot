@@ -72,7 +72,7 @@ function step(ctx, gesture) {
   const source = gesture.sources[0];
   return el('section', { class: 'as-card' + (gesture.advice ? ' is-advice' : ''), dataset: { gesture: gesture.key } },
     el('h3', { text: gesture.advice ? plain.advice : plain.tryThis }),
-    gesture.steps.length > 1 ? el('ol', { class: 'as-plain-steps' }, ...gesture.steps.map(line => el('li', {}, el('span', { text: spaced(line) })))) : el('p', { class: 'as-said', text: spaced(gesture.steps[0]) }),
+    gesture.steps.length > 1 ? el('ol', { class: 'as-plain-steps' }, ...gesture.steps.map(line => el('li', {}, el('span', { text: spaced(line) })))) : el('p', { class: 'as-said', text: spaced(stepped(gesture.steps[0])) }),
     source ? el('p', { class: 'as-muted', text: spaced(`${plain.from} « ${source.title} »`) }) : null,
     talk.view.question ? el('p', { class: 'as-muted', text: spaced(talk.view.question) }) : null,
     el('div', { class: 'as-verdict' }, button(plain.works, () => ctx.worked(gesture), { icon: 'check', attributes: { class: 'button as-yes', 'data-focus': 'worked:' + gesture.key, 'aria-keyshortcuts': 'Alt+1' } }),

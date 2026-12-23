@@ -114,6 +114,10 @@ public static class TicketLibrarySearch
             || row.Count > 4 && row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(Private);
     }
 
+    /// <summary>What a technician must see beside such an event before repeating it. Empty when nothing holds it back.</summary>
+    internal static string Audience(IReadOnlyList<string> row) => !IsWithheld(row) ? ""
+        : row.Count > 5 && DashboardService.Normalize(row[5]) == "ambigue" ? "Visibilité à vérifier" : "Privé";
+
     private static bool IsExplicitlyPublic(IReadOnlyList<string> headers, IReadOnlyList<string> row)
     {
         // The native GLPI timeline reader owns this column. Old captures have no audience

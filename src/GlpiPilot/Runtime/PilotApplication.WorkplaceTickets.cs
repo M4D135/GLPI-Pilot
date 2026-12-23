@@ -76,7 +76,8 @@ public sealed partial class PilotApplication
             string Fields(params string[] labels) => string.Join("\n", fields.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
                 .Take(8).Select(r => WorkClip(r[0] + " · " + r[1], 500)));
             string Entries(params string[] labels) => string.Join("\n", timeline.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
-                .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4).Select(r => WorkClip(r[1] + " · " + r[3], 800)));
+                .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4)
+                .Select(r => WorkClip(r[1] + (TicketLibrarySearch.Audience(r) is { Length: > 0 } audience ? " · " + audience : "") + " · " + r[3], 800)));
             // Keep the surrounding product name. An isolated decimal or IP address is not a version.
             var evidence = new[] { detail.Title }.Concat(fields.Where(r => TicketReadingService.Contains(r[0], "description")
                 || TicketReadingService.Contains(r[0], "version") || TicketReadingService.Contains(r[0], "logiciel"))
@@ -234,7 +235,8 @@ public sealed partial class PilotApplication
                 index = v.rowIndex, values = v.row.Select(c => WorkClip(c)).ToArray(),
                 truncatedColumns = v.row.Select((c, column) => (c, column)).Where(c => c.c.Length > 12000).Select(c => c.column).ToArray(),
                 occurredAt = section.Kind == "timeline" && v.row.Length > 1 && TicketReadingService.TryDate(v.row[1], out var occurredAt) ? occurredAt : (DateTime?)null,
-                changed = highlights?.Contains(TicketReadingService.RowFingerprint(v.row)) == true
+                changed = highlights?.Contains(TicketReadingService.RowFingerprint(v.row)) == true,
+                withheld = section.Kind == "timeline" ? TicketLibrarySearch.Audience(v.row) : ""
             }).ToArray()
         };
     }

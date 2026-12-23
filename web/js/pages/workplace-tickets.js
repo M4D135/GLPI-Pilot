@@ -234,7 +234,7 @@ export async function renderTicketReader(ctx, { openingSignal, onTicketOpened, o
     if (!section) { body.append(note(ticket.loaded ? 'Aucun suivi ou tâche recueilli dans les rubriques lues.' : ctx.state.session?.cachedSource ? 'Aucune rubrique détaillée conservée pour ce ticket. Les données du relevé restent disponibles ci-dessus.' : 'La fiche n’a pas encore été lue. Actualisez-la explicitement pour recueillir ses rubriques.')); return body; }
     const result = await call(ctx, 'workplace.ticket.section', { ticketKey: ticket.personal.key, sectionIndex: section.index, page: 0 });
     for (const row of result.rows.slice(0, 4)) body.append(el('article', { class: 'tickets-journal-event' },
-      toolbar(badge(row.values[0] || 'Événement'), el('small', { text: row.values[1] || 'Date non renseignée' })),
+      toolbar(badge(row.values[0] || 'Événement'), row.withheld ? badge(row.withheld, 'warning') : null, el('small', { text: row.values[1] || 'Date non renseignée' })),
       el('strong', { text: row.values[2] || 'Auteur non renseigné' }), el('p', { text: (row.values[3] || row.values.join(' · ')).slice(0, 420) }),
       /suivi|followup/i.test(row.values[0]) ? button('Préparer un rappel local', () => personal?.promise(row)) : null,
       (row.values[3] || '').length > 420 || row.truncatedColumns?.length ? button('Lire le texte complet', run(ctx, async () => {
@@ -503,7 +503,7 @@ async function renderSections(ctx, root, ticket, state, savePosition, replaceTic
     const renderTimeline = () => {
       const items = result.rows.map(row => {
         const values = row.values; const item = el('article', { class: 'work-timeline-event' + (row.changed ? ' work-changed' : '') },
-          toolbar(badge(values[0] || 'Événement'), el('time', { text: values[1] || 'Date non recueillie' }), el('strong', { text: values[2] || 'Auteur non recueilli' }), row.changed ? badge('Nouveau ou modifié', 'warning') : null), pre(values[3] || values.join('\n')), ...(row.truncatedColumns || []).map(column => fullText(row, column)));
+          toolbar(badge(values[0] || 'Événement'), row.withheld ? badge(row.withheld, 'warning') : null, el('time', { text: values[1] || 'Date non recueillie' }), el('strong', { text: values[2] || 'Auteur non recueilli' }), row.changed ? badge('Nouveau ou modifié', 'warning') : null), pre(values[3] || values.join('\n')), ...(row.truncatedColumns || []).map(column => fullText(row, column)));
         if (/suivi|followup/i.test(values[0])) item.append(button('Préparer un rappel local', () => promise(row)));
         if (selectedRow === row.index) { item.tabIndex = -1; item.dataset.readingTarget = 'true'; }
         item.addEventListener('click', () => { selectedRow = row.index; run(ctx, persist)(); }); return { date: values[1] || 'Date inconnue', occurredAt: row.occurredAt ? Date.parse(row.occurredAt) : null, item };

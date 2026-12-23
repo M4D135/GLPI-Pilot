@@ -391,6 +391,25 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
     await readable('security'); await shot('tech-securite');
 
+    // ----- Long texts, as tickets and sheets have them: nothing is pushed out of the page, and each numbered step has its line -----
+    await page.evaluate(() => { H.long = 'Arrêt du service Spouleur d’impression sur le serveur d’impression, suppression des fichiers .shd et .spl dans C:\\Windows\\System32\\spool\\PRINTERS, puis redémarrage du service et nouvel essai avec la personne'; H.told = '1. Se rapprocher de la borne et comparer avec un câble. 2. Couper puis réactiver le Wi-Fi. 3. Noter le lieu et l’heure.';
+      H.sheet = { ...H.sources.b, key: 'fiche-1', kind: 'article', ticket: '', url: '', title: 'Wi-Fi lent ou instable', also: [] };
+      H.lengthy = () => H.view({ state: 'close', advice: [], question: '', gestures: [{ ...H.gestures()[0], key: 'long-1', written: false, steps: [H.long], sources: [{ ...H.sources.a, text: H.long }] }, { ...H.gestures()[1], key: 'long-2', written: false, steps: [H.long + '. Contrôle fait.'], sources: [{ ...H.sources.b, text: H.long }] }, { key: 'long-3', steps: [H.told], sources: [H.sheet], times: 1, sure: false, written: false }] }); });
+    const known = await page.evaluate(() => H.asked.length);
+    await act('Nouvelle question').click(); await ask('La file d’impression est bloquée'); assert.equal(await page.evaluate(() => H.asked.length), known + 1);
+    await turn(t => t.resolve(H.lengthy()));
+    await act('A réglé').waitFor();
+    for (const [width, height] of [[1008, 681], [1280, 800], [430, 760]]) {
+      await page.setViewportSize({ width, height }); await noOverflow(width + ' long texts');
+      const spilt = await page.evaluate(() => { const edge = document.querySelector('.as-zone.is-glpi').getBoundingClientRect(); return [...document.querySelectorAll('.as-gestures *')].filter(node => node.offsetParent && node.getBoundingClientRect().right > edge.right + 1).map(node => node.textContent.slice(0, 40)); });
+      assert.deepEqual(spilt, [], 'a gesture leaves its frame at ' + width);
+      await shot('tech-longs-' + width);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    assert.equal(await page.locator('.as-gesture.is-folded button > span').nth(3).innerText(), 'Wi-Fi lent ou instable', 'a sheet folds to its title');
+    await page.locator('[data-focus="gesture:long-3"]').click();
+    assert.deepEqual((await page.locator('.as-gesture.is-open h4 > span').last().innerText()).split('\n'), ['1. Se rapprocher de la borne et comparer avec un câble.', '2. Couper puis réactiver le Wi-Fi.', '3. Noter le lieu et l’heure.']);
+
     // ----- Every width, light and dark: nothing out of the window, letters that can be read, targets that can be hit -----
     await act('Nouvelle question').click(); await ask('La messagerie redemande le mot de passe');
     await turn(t => t.resolve(H.view({ cautions: ['Vérifiez d’abord l’identité : rappelez la personne à son numéro connu du service.'] })));

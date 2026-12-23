@@ -43,6 +43,11 @@ File.WriteAllText(Path.Combine(state, "settings.json"), JsonSerializer.Serialize
     Automation = new { CollectOnStartup = false, ScheduledExtraction = false, ResumeAfterReconnect = false }, History = new { RestoreLastOnStartup = false }
 }), new UTF8Encoding(false));
 Say(shipped.Tickets.Length + later.Tickets.Length + " tickets inventés, plus un encore ouvert");
+// A test never writes in the folder « models » of a pack, and the application does not read it either: this profile holds the model that the pack ships.
+var models = Directory.CreateDirectory(Path.Combine(state, "Relais", "models")).FullName;
+foreach (var file in new DirectoryInfo(Path.Combine(pack, "models")).EnumerateFiles("*.gguf")) file.CopyTo(Path.Combine(models, file.Name));
+File.Copy(Path.Combine(pack, "models", "selected-model.txt"), Path.Combine(state, "Relais", "selected-model.txt"));
+Say("modèle du pack : " + RelaisModelCatalog.SelectedId(Path.Combine(pack, "wad", "relais")) + (RelaisModelCatalog.WeightsPath(Path.Combine(pack, "wad", "relais"), RelaisModelCatalog.Language(RelaisModelCatalog.SelectedId(Path.Combine(pack, "wad", "relais")))) is null ? ", absent" : ", prêt"));
 
 Process? process = null;
 IPlaywright? playwright = null;

@@ -188,7 +188,9 @@ export function activeKey() {
   const list = gestures();
   return (list.find(gesture => gesture.key === talk.chosen) || list.find(gesture => talk.results.get(gesture.key) !== 'failed'))?.key || '';
 }
-export const nameOf = gesture => gesture.written || !gesture.sources[0]?.ticket ? gesture.steps[0] : gesture.steps[0].split(/(?<=[.!?])\s|\n/)[0];
+/** One line for a gesture: what the model wrote, the first sentence of a ticket, or the title of a sheet, whose text is a list of steps. */
+export const nameOf = gesture => gesture.written || !gesture.sources[0] ? gesture.steps[0]
+  : gesture.sources[0].ticket ? gesture.steps[0].split(/(?<=[.!?])\s|\n/)[0] : gesture.sources[0].title || gesture.steps[0];
 
 /** « Sans effet » or « A réglé »: the notebook keeps it, and the next question starts after it. */
 export function mark(gesture, verdict) {

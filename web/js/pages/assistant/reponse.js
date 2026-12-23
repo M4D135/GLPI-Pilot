@@ -1,5 +1,5 @@
 import { el, button, icon } from '../../ui.js';
-import { words, shortDate, stateLine, timesLine, workLine, spaced } from './mots.js';
+import { words, shortDate, stateLine, timesLine, workLine, spaced, stepped } from './mots.js';
 import { talk, activeKey, citedSources, keptTickets, exhausted, nameOf } from './question.js';
 import { workDetail } from './enquete.js';
 
@@ -48,7 +48,7 @@ export function gestureList(ctx, { drafts = false } = {}) {
       number, el('span', { text: spaced(nameOf(gesture)) }), el('small', { text: timesLine(gesture) }))));
     const told = !gesture.written && first?.ticket;
     return el('li', { class: 'as-gesture is-open', dataset: { gesture: gesture.key } },
-      el('h4', { class: told ? 'is-quoted' : '' }, number, el('span', { text: told ? spaced('« ' + gesture.steps[0] + ' »') : spaced(gesture.steps[0]) })),
+      el('h4', { class: gesture.written ? '' : 'is-quoted' }, number, el('span', { text: spaced(gesture.written ? gesture.steps[0] : told ? '« ' + stepped(gesture.steps[0]) + ' »' : stepped(gesture.steps[0])) })),
       el('p', { class: 'as-times' }, el('span', { text: timesLine(gesture) }), ...gesture.sources.map(source => reference(ctx, source))),
       gesture.steps.length > 1 ? el('ol', { class: 'as-steps', start: 2 }, ...gesture.steps.slice(1).map(step => el('li', { text: spaced(step) }))) : null,
       gesture.written && first && !gesture.sources.some(source => talk.open.has(source.key)) ? el('p', { class: 'as-proof' }, el('q', { text: excerpt(first.text) }), ' ' + [shortDate(first.date), words.kinds[first.kind]].filter(Boolean).join(', ')) : null,

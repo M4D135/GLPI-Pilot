@@ -86,8 +86,8 @@
 .as-trail li { display: flex; justify-content: space-between; gap: 12px; }
 .as-trail small { flex: none; color: var(--muted); }
 
-.as-gestures { display: grid; }
-.as-gesture { display: grid; gap: 5px; padding: 7px 0; }
+.as-gestures { display: grid; grid-template-columns: minmax(0, 1fr); }
+.as-gesture { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 0; }
 .as-gesture + .as-gesture { border-top: 1px solid var(--border); }
 .as-gesture > :not(h4) { margin-left: 31px !important; }
 .as-gesture h4 { display: flex; align-items: start; gap: 9px; font-size: 14.5px; font-weight: 650; overflow-wrap: anywhere; }
