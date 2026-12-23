@@ -115,6 +115,11 @@ internal static class KbzaRuntimeChecks
                 useModel = false, memory = false, learn = true, history = false, sheets = false, historyConversationId = "stable-history" });
             var read = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversation-read", arguments = new { conversation = "stable-history" } });
             Check(read.GetProperty("messages").GetArrayLength() == 4 && !read.GetRawText().Contains("Ce tour ne doit"), read.GetRawText());
+            // The page may go on with an older exchange than the last one: « merci », or a text to copy, came between.
+            Task<RelaisThread?> After(object? thread) => f.App.KbzaHistoryThreadFixture(JsonSerializer.SerializeToElement(new { installation = "poste-local", history = true, historyConversationId = "stable-history", thread }), false);
+            var (latest, earlier) = (await After(null), await After(new { question = "La recherche ne retourne aucun ticket, que faut-il contrôler ?" }));
+            Check(latest?.Question.StartsWith("Vérifions ensuite", StringComparison.Ordinal) == true && earlier?.Question.StartsWith("La recherche ne retourne", StringComparison.Ordinal) == true
+                && earlier.ConversationSources.Count == 4, "The history must give back the exchange that the page goes on with: " + latest?.Question + " / " + earlier?.Question);
             var learning = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "learn-status", arguments = new { } });
             Check(learning.GetProperty("proposals").GetInt32() == 0, learning.GetRawText());
             await MemoryCardsAsync(f);

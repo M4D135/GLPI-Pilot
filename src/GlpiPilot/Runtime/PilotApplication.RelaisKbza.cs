@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -200,7 +201,10 @@ public sealed partial class PilotApplication
         var result = await KbzaCallAsync(scope, "glpi-conversation-window", new { conversation = id }, live,
             new(Text(args, "conversationId", 64), Text(args, "requestId", 80)), ct).ConfigureAwait(false);
         var messages = (result["matches"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
-        var user = messages.LastOrDefault(row => row["role"]?.GetValue<string>() == "user");
+        // The page says which exchange it goes on with: it is not the last one when « merci », or a text to copy, came between.
+        var shown = args.TryGetProperty("thread", out var held) && held.ValueKind == JsonValueKind.Object ? Text(held, "question", RelaisThread.QuestionCharacters) : "";
+        var asked = messages.Where(row => row["role"]?.GetValue<string>() == "user").ToList();
+        var user = asked.LastOrDefault(row => SameExchange(row["excerpt"]?.GetValue<string>() ?? "", shown)) ?? asked.LastOrDefault();
         if (user is null) return null;
         var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => row["role"]?.GetValue<string>() == "assistant");
         var question = user["excerpt"]?.GetValue<string>() ?? "";
@@ -819,7 +823,8 @@ public sealed partial class PilotApplication
         // A request to retain something is still awaiting its explicit click.
         // Keeping that conversation must not silently confirm it through the
         // automatic learner, nor restore a token or an executable action.
-        learning &= memoryTurn is null;
+        // A text that the model wrote alone teaches nothing.
+        learning &= memoryTurn is null && answer["talk"]?.ToString() != InquiryStep.Text;
         object report = new { state = history ? "unavailable" : "off", message = history ? "KBZA n’a pas pu conserver cet échange. Vérifiez le moteur privé dans les réglages de l’Assistant." : "Historique désactivé : cet échange et ses dérivés ne sont pas conservés." };
         if (kbzaStarted && scope is null)
             report = new { state = "unavailable", message = "KBZA n’a pas conservé cet échange. Vérifiez l’installation GLPI et l’identité sélectionnées." };

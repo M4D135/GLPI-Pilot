@@ -75,8 +75,17 @@ export async function renderAssistant(ctx) {
     const head = [question(talk.title), toldLine(), handed];
     if (talk.state === 'working') return [...head, talk.lead ? notice(talk.lead, { symbol: 'search' }) : null, ...inquiry(self)];
     if (talk.state === 'resumed') return [...head, ...pastMessages()];
-    if (talk.state === 'said') return [...head, saidBlock()];
-    return [...head, ...answer(self), notes()];
+    if (talk.state === 'said') return [...head, letterCard() || saidBlock()];
+    return [...head, letterCard(), ...answer(self), notes()];
+  }
+  /** A text that the assistant wrote alone. The person reads it again, then copies it: nothing is sent from here. */
+  function letterCard() {
+    const { letter } = talk;
+    return letter ? el('section', { class: 'as-card as-letter', 'aria-label': words.letter.label }, talk.view ? el('p', { class: 'as-muted', text: spaced('« ' + letter.asked + ' »') }) : null,
+      el('p', { class: 'as-said as-letter-text', text: letter.text }), el('p', { class: 'as-muted', text: spaced(letter.note) }), el('div', { class: 'as-row' },
+        button(words.letter.copy, async () => { await copy(self, letter.text); announce(words.actions.copied); }, { icon: 'layers', primary: true, attributes: { 'data-focus': 'copyLetter', 'aria-keyshortcuts': 'Alt+C' } }),
+        letter.fresh ? button(words.letter.search, () => { box.focus(); return ask(env, letter.asked, { search: true }); }, { icon: 'search', attributes: { 'data-focus': 'searchLetter' } }) : null,
+        talk.view ? button(words.letter.close, () => { talk.letter = null; paint(); box.focus(); }, { attributes: { 'data-focus': 'closeLetter' } }) : null)) : null;
   }
   /** What the assistant says of itself, of its memory, or to have the problem described: words, without a source. */
   function saidBlock() {
@@ -113,7 +122,7 @@ export async function renderAssistant(ctx) {
   }
   function paintDock() {
     const view = talk.view, over = !talk.pending && talk.state !== 'empty', tech = !requester();
-    box.placeholder = !tech ? (talk.state === 'empty' ? words.hints.requester : words.hints.requesterMore) : words.hints[talk.state === 'empty' ? 'empty' : talk.state === 'working' ? 'working' : 'answer'];
+    box.placeholder = !tech ? (talk.state === 'empty' ? words.hints.requester : words.hints.requesterMore) : words.hints[talk.state === 'empty' ? 'empty' : talk.state === 'working' ? 'working' : talk.letter && !talk.view ? 'letter' : 'answer'];
     const act = (symbol, [long, short], run, id, keys) => el('button', { type: 'button', class: 'button', 'aria-label': long, title: long, 'data-focus': id, 'aria-keyshortcuts': keys, onClick: event => guard(event.currentTarget, run) },
       icon(symbol), el('span', { class: 'as-long', text: long }), el('span', { class: 'as-short', text: short }));
     const names = words.actions;
@@ -138,6 +147,11 @@ export async function renderAssistant(ctx) {
   function progress() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => { if (!signal.aborted && talk.state === 'working' && !requester()) paint(); });
+  }
+  /** A text grows word by word, in its place. */
+  function writing() {
+    const text = thread.querySelector('.as-letter-text');
+    if (text && talk.state === 'working') text.textContent = talk.letter.text; else progress();
   }
   /** The reflection grows by itself: to draw the whole page again would take its reader back to the first line. */
   function thinking() {
@@ -252,13 +266,13 @@ export async function renderAssistant(ctx) {
     if (page.hidden || !event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
     const active = talk.pending ? '' : requester() ? current()?.key : activeKey();
     const click = key => { const node = page.querySelector(`[data-focus="${CSS.escape(key)}"]`); if (node && !node.disabled) node.click(); return !!node; };
-    const done = { KeyQ: () => { box.focus(); return true; }, KeyS: () => click('stop'), KeyR: () => !!self.origin && focus(self.origin), KeyC: () => click('copy'),
+    const done = { KeyQ: () => { box.focus(); return true; }, KeyS: () => click('stop'), KeyR: () => !!self.origin && focus(self.origin), KeyC: () => click('copyLetter') || click('copy'),
       Digit1: () => !!active && click('worked:' + active), Digit2: () => !!active && click('failed:' + active) }[event.code]?.();
     if (done) event.preventDefault();
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, thinking, announce, focus, renewed: () => { self.request = null; }, settled: () => { if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
+  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 

@@ -286,9 +286,14 @@ public sealed partial class PilotApplication
                 ? new(Text(problem, "told", RelaisProblem.ToldCharacters), Text(problem, "asked", RelaisProblem.AskedCharacters), Keys("offered", problem), Keys("tried", problem))
                     { Ticket = HeldTicket(problem), Steps = Steps(problem), Published = problem.TryGetProperty("published", out var published) && published.ValueKind != JsonValueKind.Null ? Flag(problem, "published") : null } : null
         };
-        if (history is null) return read;
-        // The history gives the words back. Only the page knows what this conversation proposed, and it is believed for the same exchange alone.
-        var length = Math.Min(60, Math.Min(history.Question.Length, read.Question.Length));
-        return length > 0 && string.CompareOrdinal(history.Question, 0, read.Question, 0, length) == 0 ? history with { Problem = read.Problem } : history;
+        // The history gives the words back. Only the page knows what this conversation proposed. When the history no longer holds that exchange,
+        // its last one says nothing of the problem: « merci », or a mail to copy, came after it.
+        return history is null || read.Problem is not null && !SameExchange(history.Question, read.Question) ? read
+            : SameExchange(history.Question, read.Question) ? history with { Problem = read.Problem } : history;
+    }
+    private static bool SameExchange(string kept, string shown)
+    {
+        var length = Math.Min(60, Math.Min(kept.Length, shown.Length));
+        return length > 0 && string.CompareOrdinal(kept, 0, shown, 0, length) == 0;
     }
 }

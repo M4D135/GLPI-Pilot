@@ -187,7 +187,7 @@ internal sealed record AssistantTools
 /// <summary>The step in progress: its place in the inquiry, the same in words, and how far it went.</summary>
 internal sealed record InquiryStep(string Stage, string Label)
 {
-    internal const string Search = "search", Read = "read", Live = "live", Compare = "compare", Write = "write";
+    internal const string Search = "search", Read = "read", Live = "live", Compare = "compare", Write = "write", Text = "text";
     public int Count { get; init; }
     public int Total { get; init; }
     public string Ticket { get; init; } = "";

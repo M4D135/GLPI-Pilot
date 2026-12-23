@@ -78,7 +78,10 @@ public sealed partial class PilotApplication
     // What the person corrects or branches from a former answer belongs to the way that gave it.
     private bool AssistantServes(JsonElement args, string question) =>
         !args.TryGetProperty("branchRefs", out _) && !Flag(args, "correction")
-            && (TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
+            && (TextWanted(args, question) is not null || TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
+    /// <summary>A text that a technician asks for, and that no ticket settles. The button « Chercher dans les tickets résolus » refuses that reading.</summary>
+    private TextRequest? TextWanted(JsonElement args, string question) => ConversationOnly || Flag(args, "search") || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly
+        ? null : TextRequest.Read(question, Text(args, "draft", LongestMessage).Trim().Length > 0);
     // « Ferme-le », « Quel est son statut ? » : what is asked of the ticket that the page holds. With none, the way of GLPI asks which one.
     private static bool OrdersHeldTicket(string question, string held) => TicketInHand.OrdersInShort(question) || held.Length > 0 && RelaisAgentProtocol.NamesStatus(question);
 
@@ -118,7 +121,7 @@ public sealed partial class PilotApplication
     private InHand? _inHand;
 
     private const string WhatItDoes = "Je cherche comment un problème a déjà été réglé : dans les tickets résolus, la base de connaissances de GLPI et les fiches de ce poste. Je cite ce que j’utilise, et je tiens compte de ce que vous notez « A réglé » ou « Sans effet ». "
-        + "Un symptôme, un message d’erreur ou un numéro de ticket suffit pour commencer. Pour une liste, un comptage ou une action dans GLPI, demandez-le ici aussi : l’Atelier s’en charge.";
+        + "Un symptôme, un message d’erreur ou un numéro de ticket suffit pour commencer. Je peux aussi écrire, traduire ou corriger un texte, et expliquer un terme. Pour une liste, un comptage ou une action dans GLPI, demandez-le ici aussi : l’Atelier s’en charge.";
 
     /// <summary>What is said to the assistant itself, and tells no problem. In the middle of one, « aide-moi » and « ça va » are about it.</summary>
     private static string? SaidToAssistant(string message, bool alone) => RelaisMessage.Read(message) is { Kind: RelaisMessage.Social, Courtesy: var courtesy }
@@ -128,11 +131,15 @@ public sealed partial class PilotApplication
     {
         var message = Text(args, "question", LongestMessage);
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
+        var wanted = TextWanted(args, message);
+        // What a sheet of the application explains is given as it was written.
+        if (wanted is { Kind: TextRequest.Explain } && talk.Sheets.Any(sheet => TextRequest.Explained(sheet.Title, message).Same)) wanted = null;
         var number = TicketToSettle(args, message);
         // A ticket that this conversation did not speak of yet begins another problem.
         var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
-        if ((turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
+        // « Écris-lui que c'est réparé » asks for a message, and closes nothing.
+        if ((wanted is not null ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
             return new("chat", courtesy == "capabilities" && !access.PublishedOnly ? WhatItDoes : RelaisMessage.Fixed(courtesy, access.PublishedOnly ? "user" : talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
@@ -141,7 +148,7 @@ public sealed partial class PilotApplication
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
-        if (before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
+        if (wanted is null && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
         var requestId = Text(args, "requestId", 80);
         // The trial reads what the page shows, and when. It changes nothing.
         var watch = RelaisTurnWatch.Current;
@@ -166,6 +173,15 @@ public sealed partial class PilotApplication
         var open = reachable && Browser.HasMatchingBrowserContext(Settings);
         // A question of the trial, or of a person who refused that the assistant learns, leaves nothing behind.
         var keep = Flag(args, "learn", true);
+        if (wanted is not null)
+        {
+            // « Écris un message à l'utilisateur » speaks of the ticket that the page holds. « Écris un mail pour la coupure de lundi » does not.
+            var held = TextRequest.LeansOn(message, "") ? HeldTicket(args) : "";
+            var text = await WriteTextAsync(wanted, message, Text(args, "draft", LongestMessage).Trim(), thread, store, talk, requestId, Step, Thinking,
+                held.Length == 0 ? null : token => ReadInHandAsync(store, installation, held, open, true, Step, keep, token), ct).ConfigureAwait(false);
+            if (thought.Length > 0) Publish("assistant.thought", new { requestId, text = thought });
+            return text;
+        }
         var hand = number.Length == 0 ? null : await ReadInHandAsync(store, installation, number, open, before is not null, Step, keep, ct).ConfigureAwait(false);
         // The first message says what the ticket says, and what the person adds to it. The next ones speak for themselves.
         var beside = number.Length == 0 || before is not null ? "" : TicketInHand.Beside(message);
@@ -242,6 +258,67 @@ public sealed partial class PilotApplication
                     Problem = new(told, RelaisVectors.Cut(reply.View.Question, RelaisProblem.AskedCharacters), reply.View.Gestures.Select(gesture => gesture.Key).ToList(),
                         given) { Ticket = hand is null ? "" : number, Published = access.PublishedOnly, Steps = [.. steps.TakeLast(RelaisProblem.StepsKept)] }
                 }
+        };
+    }
+
+    // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
+    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200;
+    private static readonly Regex Presented = new(@"^\s*(?:réponse\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>A text that the model writes alone. No ticket is searched, nothing of it is learnt, and it is only shown: the person reads it again, copies it
+    /// and sends it. What was answered before stays as it was.</summary>
+    private async Task<RelaisLocalAnswer> WriteTextAsync(TextRequest wanted, string message, string draft, RelaisThread? thread, TicketLibraryStore store, RelaisTalk talk, string requestId,
+        Action<InquiryStep> progress, Action<string> thinking, Func<CancellationToken, Task<TicketInHand?>>? readTicket, CancellationToken ct)
+    {
+        static RelaisLocalAnswer Said(string text) => new("chat", text, []) { Talk = RelaisMessage.Greeting };
+        if (talk.Write is not { } write) return Said("Ce poste ne peut pas écrire de texte : aucun modèle local n’est prêt. Choisissez-en un dans Réglages › Assistant.");
+        if (wanted.Lacks && thread is null) return Said(wanted.Kind == TextRequest.Translate ? "Collez le texte à traduire après votre demande, par exemple « Traduis en anglais : … »." : "Collez le texte à changer après votre demande, par exemple « Corrige ce texte : … ».");
+        var given = message.Length + draft.Length;
+        if (given > GivenCharacters) return Said("Ce texte est trop long pour être traité en une fois sur ce poste. Donnez-le en plusieurs parties.");
+        // What was said before serves a message that leans on it, and would mislead any other: a mail about a server holds nothing of the last printer.
+        var context = new List<string>();
+        if (readTicket is not null && await readTicket(ct).ConfigureAwait(false) is { } ticket) context.Add($"Ticket {ticket.Id} : {ticket.Text}");
+        if (thread is not null && !wanted.OfDraft && (wanted.Lacks || TextRequest.LeansOn(message, thread.Text)))
+            context.Add("Problème : " + (thread.Problem is { Told.Length: > 0 } problem ? problem.Told : thread.Question) + "\nRéponse donnée : " + thread.Answer);
+        var notes = (talk.Recall?.Kept ?? []).OrderBy(note => note.Kind == RelaisMemoryItem.Instruction ? 0 : 1).Take(NotesGiven).Select(note => "Note du service : " + RelaisVectors.Cut(note.Text, NoteCharacters)).ToList();
+        context.AddRange(notes);
+        IReadOnlyList<Guide> sheets = [];
+        if (wanted.Steps && talk.Sheets.Count > 0)
+        {
+            var vector = await RelaisAnswer.VectorAsync(talk, RelaisVectors.Cut(message), ct).ConfigureAwait(false);
+            sheets = (await RelaisSheets.RankAsync(store, talk.Sheets, message, vector, ct, null, talk.Meaning).ConfigureAwait(false))
+                .Where(item => item.Closeness >= RelaisThresholds.Sheet).Take(SheetsGiven).Select(item => Guide.Of(item.Sheet)).ToList();
+        }
+        else if (wanted.Kind == TextRequest.Explain) sheets = talk.Sheets.Where(sheet => TextRequest.Explained(sheet.Title, message).Near).Take(1).Select(Guide.Of).ToList();
+        context.AddRange(sheets.Select(sheet => $"Fiche générale « {sheet.Title} » : {sheet.Answer}"));
+        progress(new(InquiryStep.Text, wanted.Kind == TextRequest.Explain ? "J’explique" : "J’écris le texte"));
+        // Nothing of the context can close it, or open another one.
+        var room = ContextCharacters - given;
+        var known = room <= 0 ? "" : RelaisVectors.Cut(HiddenCharacters.Removed(string.Join('\n', context)), room).Replace('‹', '<').Replace('›', '>');
+        var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (wanted.OfDraft ? "TEXTE\n" + draft + "\n" : "") + "DEMANDE\n" + message.Trim() + "\nRéponse :";
+        static string Clean(string text) => Presented.Replace(HiddenCharacters.Removed(text), "").Replace("**", "", StringComparison.Ordinal).Trim();
+        var cut = false;
+        string written;
+        try
+        {
+            written = Clean(await write(AssistantPrompts.For(wanted, message + draft, AssistantPrompts.Service(RelaisChatPolicy.Current)) with { Thought = requestId.Length == 0 ? null : thinking, Cut = () => cut = true }, input, ct,
+                requestId.Length == 0 ? null : soFar => Publish("assistant.text", new { requestId, text = Clean(soFar) })).ConfigureAwait(false));
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception or TimeoutException)
+        {
+            ct.ThrowIfCancellationRequested();
+            AppPaths.AppendLog("Assistant, texte : " + error.GetType().Name + AppPaths.Origin(error));
+            throw new InvalidOperationException("Le modèle de ce poste n’a pas pu écrire ce texte. Réessayez.", error);
+        }
+        if (written.Length == 0) throw new InvalidOperationException("Le modèle de ce poste n’a rien écrit. Réessayez, ou demandez-le autrement.");
+        var drawnFrom = sheets.Count > 0 ? "d’après " + string.Join(" et ", sheets.Select(sheet => $"« {sheet.Title} »")) + (sheets.Count > 1 ? ", fiches générales" : ", fiche générale") : "sans chercher dans vos tickets";
+        return new("chat", written, [])
+        {
+            // The page puts this text beside the answer in hand, with its own buttons.
+            Talk = InquiryStep.Text, Searchable = !wanted.OfDraft,
+            Mark = wanted.Kind != TextRequest.Explain ? $"Écrit {drawnFrom}. Relisez avant d’envoyer." : sheets.Count > 0 ? $"Expliqué {drawnFrom}. À vérifier." : "Explication générale, à vérifier : elle ne vient pas de vos tickets.",
+            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", written.Contains("[à compléter]", StringComparison.Ordinal) ? "Remplacez « [à compléter] »." : "" }.Where(part => part.Length > 0)),
+            StopReason = "Texte écrit par le modèle, sans recherche."
         };
     }
 

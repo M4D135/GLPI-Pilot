@@ -12,7 +12,8 @@ function stages() {
 }
 
 export function elapsedLine() {
-  const spent = performance.now() - (talk.pending?.started || performance.now()), known = usual();
+  // What a question usually takes says nothing of a text.
+  const spent = performance.now() - (talk.pending?.started || performance.now()), known = talk.letter ? 0 : usual();
   if (spent < 1000) return [known ? `En général ${seconds(known)} sur ce poste.` : '', words.wait].filter(Boolean).join(' ');
   return `${seconds(spent)}${known ? `, en général ${seconds(known)} sur ce poste` : ''}. ${words.wait}`;
 }
@@ -21,8 +22,9 @@ export function elapsedLine() {
 export function inquiry(ctx) {
   const list = talk.view?.gestures || [];
   const latest = talk.facts.slice(-6);
-  return [stages(),
-    el('div', { class: 'as-wait' }, el('span', { class: 'as-elapsed', text: elapsedLine() }), button(words.stop, stop, { icon: 'close', attributes: { 'data-focus': 'stop', 'aria-keyshortcuts': 'Alt+S' } })),
+  const wait = el('div', { class: 'as-wait' }, el('span', { class: 'as-elapsed', text: elapsedLine() }), button(words.stop, stop, { icon: 'close', attributes: { 'data-focus': 'stop', 'aria-keyshortcuts': 'Alt+S' } }));
+  if (talk.letter) return [wait, el('section', { class: 'as-card as-letter', 'aria-label': words.letter.label }, el('p', { class: 'as-muted', text: spaced((talk.facts.at(-1)?.label || '') + '…') }), el('p', { class: 'as-said as-letter-text', text: talk.letter.text })), reflection()];
+  return [stages(), wait,
     el('div', { class: 'as-columns' },
       list.length ? el('section', { class: 'as-zone is-glpi', 'aria-label': words.drafts },
         el('header', {}, el('h3', {}, icon('ticket'), el('span', { text: words.drafts })), el('p', { text: talk.stage === 3 ? words.writing : words.draftNote })), gestureList(ctx, { drafts: true }), ongoing(ctx)) : null,

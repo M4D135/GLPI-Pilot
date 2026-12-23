@@ -11,7 +11,7 @@ const USUAL = 'glpi-pilot:assistant:durees';
 export const shown = { page: null };
 const fresh = () => ({
   state: 'empty', id: crypto.randomUUID(), title: '', told: [], thread: null, asked: null, pending: null, view: null, message: '', memory: null, notice: '',
-  error: '', facts: [], thought: '', stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', passing: false, dropped: false, written: null, requested: false
+  error: '', facts: [], thought: '', stage: '', components: null, took: 0, results: new Map(), notes: [], tried: new Set(), open: new Set(), chosen: '', handed: '', messages: [], sheets: new Map(), request: false, decided: false, lead: '', passing: false, dropped: false, written: null, requested: false, letter: null
 });
 // The words typed and the mode belong to the person, not to the question.
 export const talk = { ...fresh(), mode: 'tech', scope: '', ticket: null, installation: '', typed: '' };
@@ -75,7 +75,7 @@ function added(result) {
 function another() { Object.assign(talk, { written: null, requested: false }); shown.page?.renewed(); }
 
 /** Sends one message. <code>told</code> is what the page adds under the title; without a title, the message is the title. */
-export async function ask(env, message, { told = '', lead = '', again = false } = {}) {
+export async function ask(env, message, { told = '', lead = '', again = false, search = false } = {}) {
   let text = String(message || '').trim();
   if (!text) return;
   talk.installation = env.installation;
@@ -90,7 +90,7 @@ export async function ask(env, message, { told = '', lead = '', again = false } 
   if (thread === undefined) thread = carried({ again });
   const root = talk.thread?.root || '';
   // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
-  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped', 'decided', 'letter'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
   // A request that GLPI already has, and that nobody searched for, is over: what follows is another one.
   if (talk.requested && !talk.thread) { talk.passing = true; another(); }
   // A greeting, or a conversation that is only read again, is not the title of what follows.
@@ -98,8 +98,13 @@ export async function ask(env, message, { told = '', lead = '', again = false } 
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
   const { api } = env, scope = sessionScope(env.state.session);
-  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead });
+  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead, letter: null });
   const current = () => talk.pending === pending && !controller.signal.aborted;
+  /** A text to copy is no answer to the problem in hand: what was on the screen stays under it. One that changes the former text keeps its title. */
+  function letter(written) {
+    const alone = { state: 'said', view: null, message: '', notice: '', passing: true, ...(!written.fresh && before.letter ? { title: before.title, told: before.told } : {}) };
+    Object.assign(talk, before.view ? before : alone, { letter: written });
+  }
   const watch = watching(api, pending, scope, current);
   shown.page?.paint(); shown.page?.announce(words.announce.search); showActivity('working');
   const requester = talk.mode === 'user', preview = requester && !env.user;
@@ -110,11 +115,14 @@ export async function ask(env, message, { told = '', lead = '', again = false } 
     const result = await api.call('assistant.ask', {
       question: text, requestId: pending.requestId, conversationId: talk.id, historyConversationId: talk.id, thread, memory: recall, rerank: true, history, learn: history && readPreference('learning') === 'on',
       sheets: readPreference('sheets') === 'on', documents: !requester && readPreference('documents') === 'on', ...readGenerationPreference(), ...(env.user ? {} : { reasoning: readPreference('reasoning') }),
-      ...(preview ? { mode: 'requester' } : {}), ...(number ? { ticket: number } : {})
+      ...(preview ? { mode: 'requester' } : {}), ...(number ? { ticket: number } : {}),
+      // « Plus court » changes the text on the screen. « Chercher dans les tickets résolus » wants no text at all.
+      ...(search ? { search: true } : before.letter && !requester ? { draft: cut(before.letter.text, LONGEST) } : {})
     }, { signal: controller.signal });
     if (!current()) return;
     talk.took = performance.now() - pending.started;
     if (result?.route === 'glpi') { Object.assign(talk, before, { handed: text }); return; }
+    if (result?.talk === 'text') { letter({ text: result.message, note: [result.mark, result.notice].filter(Boolean).join(' '), asked: text, fresh: !!result.searchable }); return; }
     // « Merci » is answered in a word: the answer stays, and the word enters neither the title nor what is written in GLPI.
     if (result.mode === 'chat' && before.view) { Object.assign(talk, before, { notice: result.message || '', decided: true }); return; }
     if (root && result.thread?.root && result.thread.root !== root) {
@@ -130,7 +138,10 @@ export async function ask(env, message, { told = '', lead = '', again = false } 
   } catch (error) {
     if (talk.pending !== pending || pending.replaced) return;
     // The host may drop a question by itself, on a lock or a new model: it is stopped, not broken.
-    const stopped = controller.signal.aborted || error?.name === 'AbortError' || error?.code === 'CANCELLED';
+    const stopped = controller.signal.aborted || error?.name === 'AbortError' || error?.code === 'CANCELLED', begun = talk.letter?.draft ? talk.letter.text : '';
+    // What was already written may be enough.
+    if (begun && stopped) { letter({ text: begun, note: words.letter.cut, asked: text, fresh: !before.letter }); return; }
+    talk.letter = before.letter;
     Object.assign(talk, { state: stopped ? 'stopped' : 'failed', dropped: stopped && !pending.stopped, error: stopped ? '' : error?.message || '', took: performance.now() - pending.started });
   } finally {
     watch();
@@ -149,6 +160,8 @@ function watching(api, pending, scope, current) {
   const stages = { search: 0, read: 1, live: 1, compare: 2, write: 3 };
   const off = [
     api.on('assistant.step', mine(event => {
+      // Nothing is searched for a text: none of the four steps is taken.
+      if (event.stage === 'text') talk.letter = { text: '', draft: true };
       talk.stage = Math.max(talk.stage || 0, stages[event.stage] ?? 0);
       if (event.label && talk.facts.at(-1)?.label !== event.label) talk.facts.push({ label: event.label, stage: event.stage, ticket: event.ticket || '', at: performance.now() - pending.started });
       shown.page?.progress();
@@ -158,6 +171,7 @@ function watching(api, pending, scope, current) {
       shown.page?.progress();
       if (first && talk.view?.gestures.length) shown.page?.announce(words.announce.found(talk.view.gestures.length));
     })),
+    api.on('assistant.text', mine(event => { talk.letter = { text: event.text || '', draft: true }; shown.page?.writing(); })),
     api.on('assistant.thought', mine(event => { talk.thought = event.text || ''; shown.page?.thinking(); })),
     api.on('relais.components', mine(event => { talk.components = event.components; })),
     api.on('relais.scope.changed', mine(() => retire())),

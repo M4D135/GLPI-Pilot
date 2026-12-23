@@ -21,8 +21,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     // What a text that stops too early had finished saying. The full stop of a version or of an address ends nothing.
     private static readonly Regex Ended = new(@"^.*(?:[.!?…](?=\s)|\])", Options);
     private static readonly Regex Imperative = new(@"(?<![\p{L}])(ne\s+|n['’])?(?:vous\s+)?(\p{L}{3,}ez)(?![\p{L}])", Options | RegexOptions.IgnoreCase);
-    // What only a ticket could tell: an advice that says it passes for one.
-    private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée])\b", Options | RegexOptions.IgnoreCase);
+    // What only a ticket or an article of the service could tell: an advice that says it passes for one.
+    private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée]|articles?|(?:fiches?|notes?|documentations?) (?:du service|de la base))\b", Options | RegexOptions.IgnoreCase);
     // « Si le poste est neuf, installez… » : what the line supposes, before what it asks to do.
     private static readonly Regex Supposed = new(@"^(?:Si|S['’]ils?|Lorsque|Lorsqu['’]|Quand)\s*(.{3,200}?),\s*(?:alors\s+)?(?=(?:ne\s+|n['’])?\p{L}{3,}ez\b|il s['’]agit|c['’]est|le probl[eè]me vient)", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Opening = new(@"^\p{Ll}[\p{L}'’]*\s+(?![/\\%-])", Options);

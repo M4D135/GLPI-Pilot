@@ -62,7 +62,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
             H.ops.push({ op, args: structuredClone(args) });
             if (op === 'assistant.ask') return new Promise((resolve, reject) => {
               const turn = { args, resolve: (view, extra) => resolve(H.answer(args, view, extra)), raw: resolve, fail: reject,
-                step: (stage, label) => H.emit('assistant.step', { requestId: args.requestId, stage, label, count: 0, total: 0, ticket: '' }), show: view => H.emit('assistant.view', { requestId: args.requestId, view }), think: text => H.emit('assistant.thought', { requestId: args.requestId, text }) };
+                step: (stage, label) => H.emit('assistant.step', { requestId: args.requestId, stage, label, count: 0, total: 0, ticket: '' }), show: view => H.emit('assistant.view', { requestId: args.requestId, view }), think: text => H.emit('assistant.thought', { requestId: args.requestId, text }), write: text => H.emit('assistant.text', { requestId: args.requestId, text }) };
               H.asked.push(turn);
               signal?.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true });
             });
@@ -589,6 +589,44 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await ask('Le badge est refusé'); await turn(t => t.resolve());
         await act('Copier').waitFor();
         assert.equal(await title.innerText(), 'Le badge est refusé'); assert.deepEqual(await told(), []);
+      },
+      'a text to send stands above the answer in hand, and changes on request': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        await ask('Rédige un mail pour dire au gardien que son badge est réparé');
+        await turn(t => { t.step('text', 'J’écris le texte'); t.write('Objet : Badge\n\nBonj'); });
+        await page.waitForFunction(() => document.querySelector('.as-letter-text')?.textContent.endsWith('Bonj'));
+        assert.equal(await page.locator('.as-stages').count(), 0, 'no ticket is searched for a text');
+        await turn(t => t.write('Objet : Badge\n\nBonjour,')); await page.getByText('Bonjour,').waitFor();
+        const text = 'Objet : Badge\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter].', written = (message, searchable) => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', view: null, thread: null, mark: 'Écrit sans chercher dans vos tickets. Relisez avant d’envoyer.', notice: 'Remplacez « [à compléter] ».', ...told }), { message, searchable });
+        await written(text, true); await act('Copier le texte').waitFor();
+        assert.equal(await page.locator('.as-letter-text').textContent(), text);
+        assert.match(await visible(), /Relisez avant d’envoyer\. Remplacez/);
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'the answer in hand stays under the text');
+        assert.equal(await title.innerText(), 'Le badge est refusé'); assert.deepEqual(await told(), []);
+        await noOverflow('with a text'); await readable('with a text'); assert.doesNotMatch(await visible(), engines); await shot('texte');
+        await act('Copier le texte').click(); await page.waitForFunction(() => H.copied); assert.equal(await page.evaluate(() => H.copied), text);
+        await ask('Plus court'); assert.equal((await last()).draft, text); assert.equal((await last()).thread.root, 'r1');
+        await written('Bonjour, votre badge est réparé.', false); await page.getByText('Bonjour, votre badge est réparé.').waitFor();
+        assert.equal(await act('Chercher dans les tickets résolus').count(), 0, 'a change of a text is no problem to search');
+        await act('Fermer ce texte').click(); assert.equal(await page.locator('.as-letter').count(), 0); assert.equal(await page.locator('.as-gesture').count(), 2);
+        await ask('Ça ne marche pas'); assert.equal((await last()).draft, undefined); assert.equal((await last()).thread.root, 'r1', 'the problem goes on');
+      },
+      'a text alone can be copied by its key, and searched instead': async () => {
+        await ask('Écris une consigne pour la salle de réunion'); await turn(t => t.raw({ mode: 'chat', talk: 'text', message: 'Éteignez l’écran en partant.', mark: 'Écrit sans chercher dans vos tickets. Relisez avant d’envoyer.', notice: '', searchable: true, view: null, thread: null }));
+        await act('Copier le texte').waitFor(); assert.equal(await title.innerText(), 'Écris une consigne pour la salle de réunion');
+        assert.equal(await act('Fermer ce texte').count(), 0); assert.match(await input.getAttribute('placeholder'), /plus court/);
+        await input.press('Alt+c'); await page.waitForFunction(() => H.copied === 'Éteignez l’écran en partant.');
+        const before = await page.evaluate(() => H.asked.length); await act('Chercher dans les tickets résolus').click(); await asks(before + 1);
+        const sent = await last(); assert.equal(sent.search, true); assert.equal(sent.draft, undefined); assert.equal(sent.question, 'Écris une consigne pour la salle de réunion');
+        await turn(t => t.resolve()); await act('A réglé').waitFor(); assert.equal(await page.locator('.as-letter').count(), 0);
+        assert.equal(await title.innerText(), 'Écris une consigne pour la salle de réunion'); assert.deepEqual(await told(), []);
+      },
+      'a text that was stopped is kept, and says that its end is missing': async () => {
+        await ask('Écris une annonce pour la coupure de lundi'); await turn(t => { t.step('text', 'J’écris le texte'); t.write('Lundi, le réseau sera'); });
+        await page.getByText('Lundi, le réseau sera').waitFor(); await act('Arrêter').click();
+        await page.getByText('ce texte est incomplet').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera');
+        await ask('Une phrase de plus'); await turn(t => t.step('text', 'J’écris le texte')); await act('Arrêter').click();
+        await act('Copier le texte').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera', 'the former text comes back');
       },
       'what was stopped is still known when the search goes on': async () => {
         await ask('Le badge est refusé au portillon'); await lead(); await act('Arrêter').click();

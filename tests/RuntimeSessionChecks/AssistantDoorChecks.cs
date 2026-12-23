@@ -79,6 +79,54 @@ internal static class AssistantDoorChecks
             Require(last.GetProperty("message").GetString()! is var end && end.Contains("vous l’avez déjà essayé", StringComparison.Ordinal) && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal) && last.GetProperty("view").GetProperty("state").GetString() == "tried"
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
+        ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
+        ("Assistant: the model writes a text alone, and the problem in hand goes on after it", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) =>
+            {
+                lock (asked) asked.Add(input);
+                return !input.Contains("DEMANDE\n", StringComparison.Ordinal) ? "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]"
+                    : input.Contains("TEXTE\n", StringComparison.Ordinal) ? "Votre badge est réparé." : "Voici le message :\n\n**Objet : Badge**\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter].";
+            });
+            Task<JsonElement> Ask(string question, string request, object? thread = null, string draft = "", bool search = false, string mode = "") =>
+                f.Call("assistant.ask", new { question, requestId = request, memory = false, history = false, thread, draft, search, mode });
+            const string mail = "Rédige un mail pour dire au gardien que son badge est réparé";
+            var text = await Ask(mail, "texte-1");
+            Require(text.GetProperty("mode").GetString() == "chat" && text.GetProperty("talk").GetString() == "text" && text.GetProperty("message").GetString() == "Objet : Badge\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter]."
+                && text.GetProperty("searchable").GetBoolean() && text.GetProperty("sources").GetArrayLength() == 0 && text.GetProperty("mark").GetString()!.Contains("Relisez", StringComparison.Ordinal)
+                && text.GetProperty("notice").GetString()!.Contains("[à compléter]", StringComparison.Ordinal), text.GetRawText());
+            Require(asked is [var alone] && !alone.Contains("Réencodage", StringComparison.Ordinal) && !alone.Contains("‹contexte›", StringComparison.Ordinal)
+                && Sent(f, "assistant.step", "texte-1").Select(item => item.GetProperty("stage").GetString()).SequenceEqual(["text"]) && Sent(f, "assistant.text", "texte-1").Count == 1, "Une seule rédaction, sans recherche : " + string.Join(" ‖ ", asked));
+            // A change of the text on the screen gives it back whole. Nothing is there to search.
+            var shorter = await Ask("Plus court", "texte-2", draft: text.GetProperty("message").GetString()!);
+            Require(shorter.GetProperty("talk").GetString() == "text" && shorter.GetProperty("message").GetString() == "Votre badge est réparé." && !shorter.GetProperty("searchable").GetBoolean()
+                && asked[^1].Contains("TEXTE\nObjet : Badge", StringComparison.Ordinal) && asked[^1].Contains("DEMANDE\nPlus court", StringComparison.Ordinal), asked[^1] + " ‖ " + shorter.GetRawText());
+            // A text that is not given is asked for, and nothing is written.
+            var lacking = await Ask("Traduis en anglais", "texte-3");
+            Require(asked.Count == 2 && lacking.GetProperty("mode").GetString() == "chat" && lacking.GetProperty("message").GetString()!.Contains("Collez le texte", StringComparison.Ordinal), lacking.GetRawText());
+            // The person wants the solved tickets, or asks as a requester: no text is written.
+            foreach (var refused in new[] { await Ask(mail, "texte-4", search: true), await Ask(mail, "texte-5", mode: "requester") })
+                Require(asked.Count(input => input.Contains("DEMANDE\n", StringComparison.Ordinal)) == 2 && refused.GetProperty("mode").GetString() != "chat", refused.GetRawText());
+            // A message that leans on the problem in hand is told of it. One about something else is not.
+            var problem = await Ask("Le badge du gardien est refusé au portillon", "texte-6");
+            var thread = problem.GetProperty("thread");
+            await Ask("Écris-lui un message avec la marche à suivre", "texte-7", thread);
+            Require(asked[^1].Contains("‹contexte›\nProblème : Le badge du gardien est refusé", StringComparison.Ordinal), asked[^1]);
+            await Ask("Écris une annonce pour la coupure de courant de lundi", "texte-8", thread);
+            Require(!asked[^1].Contains("badge", StringComparison.OrdinalIgnoreCase), asked[^1]);
+            // « … que c'est réparé » is what the message must say: it closes nothing.
+            Require((await Ask("Écris un message pour dire que c’est réglé", "texte-9", thread)).GetProperty("talk").GetString() == "text", "Un texte qui dit « c’est réglé » reste un texte.");
+            var next = await Ask("Ça ne marche toujours pas", "texte-10", thread);
+            Require(next.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), next.GetRawText());
+            // The history may only hold what came after: the page still says which problem goes on.
+            Require(f.App.ThreadAfterFixture(new("merci", "merci", "Avec plaisir.", [], []), thread) is { Question: "Le badge du gardien est refusé au portillon", Problem.Told.Length: > 0 }
+                && f.App.ThreadAfterFixture(new("Badge", "Le badge du gardien est refusé au portillon", "Texte relu", [], []), thread) is { Answer: "Texte relu", Problem.Told.Length: > 0 }
+                && f.App.ThreadAfterFixture(new("Badge", "Le badge du gardien est refusé au portillon", "Texte relu", [], []), null) is { Answer: "Texte relu", Problem: null }, "Le fil de la page et celui de l’historique");
+        }),
         ("Assistant: an open ticket named by its number is read, then its problem is searched among the solved ones", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -404,6 +452,13 @@ namespace GlpiPilot.Runtime
             return (KbzaVisibleAnswer(node), KbzaSources(null, node, false, "", null, "").Select(source => source.Key).ToArray());
         }
         internal void ForgetSeenFixture() => _relaisSeen.Clear();
+        internal RelaisThread? ThreadAfterFixture(RelaisThread history, JsonElement? shown)
+        {
+            var former = _relaisHistoryThread.Value;
+            _relaisHistoryThread.Value = history;
+            try { return RelaisThreadOf(shown is { } thread ? JsonSerializer.SerializeToElement(new { thread }, Json) : JsonSerializer.SerializeToElement(new { }, Json)); }
+            finally { _relaisHistoryThread.Value = former; }
+        }
         internal void SlowListsFixture() => _slowLists = new(ObjectIdentity.Installation(SessionFixture.SourceA), DateTimeOffset.UtcNow);
         internal async Task<int> ArticlesSeenFixtureAsync(string[] keys, bool requester) => (await KbzaArticlesSeenAsync(
             RelaisKbzaScope.Of(ObjectIdentity.Installation(SessionFixture.SourceA), requester, requester ? "essai" : ""),
