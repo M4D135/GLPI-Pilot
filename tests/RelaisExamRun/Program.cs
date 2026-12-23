@@ -79,6 +79,7 @@ if (engines)
     }
 }
 if (Option("fiches", "") is { Length: > 0 } messages) { await ExamSheets.RunAsync(app.ExamLibrary, messages, output, Say); return; }
+if (args.Contains("--cas")) { await ExamCases.RunAsync(app.ExamLibrary, app.ExamInstallation, part[0], part[1], output, Say); return; }
 // The door of the assistant takes every question of the invented library: none of them asks GLPI for a list or a change.
 var apart = core ? RelaisQualityChecks.Shipped().Questions.Where(question => !PilotApplication.AssistantAnswers(question.Texte)).Select(question => question.Texte).ToList() : [];
 if (apart.Count > 0) throw new InvalidOperationException(apart.Count + " questions laissées à GLPI : " + string.Join(" ‖ ", apart));
@@ -216,5 +217,6 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal TicketLibraryStore ExamLibrary => TicketLibrary;
+        internal string ExamInstallation => ObjectIdentity.Installation(Settings.PortalUrl);
     }
 }
