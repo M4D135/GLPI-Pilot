@@ -13,7 +13,7 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Proofs();
+Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Proofs();
 Phrases.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); }
@@ -34,6 +34,20 @@ void Words()
     Check("le nom d'une action et son impératif ont la même racine", apart.Count == 0, string.Join(" ; ", apart));
     foreach (var (one, other) in new[] { ("activer", "désactiver"), ("installer", "désinstaller"), ("compte", "compteur"), ("port", "portail"), ("serveur", "service"), ("disque", "discussion"), ("connecteur", "connecter") })
         Check($"« {one} » et « {other} » restent distincts", WordRoots.Of(one) != WordRoots.Of(other), WordRoots.Of(one));
+}
+
+// « son » is « his » most of the time, and the sound of the computer when someone complains of it.
+void Sound()
+{
+    string In(string text) => string.Join(' ', TicketLibraryResolutionService.RelaisContentWords(text));
+    foreach (var message in new[] { "Le son ne marche plus", "Je n'ai plus de son dans Teams", "Pas de son sur mon PC", "PLUS DE SON !", "problème de son en réunion", "Aucun son dans le casque", "Son coupé pendant la visio", "le son grésille", "vidéo sans son" })
+        Check("le son de l'ordinateur est compris : " + message, In(message).Split(' ').Contains("audio") && RelaisMessage.Distinctive(message).Length > 0, In(message));
+    foreach (var message in new[] { "Elle a perdu son badge", "Plus de son ordinateur portable", "Le mot de passe de son compte est expiré", "Il part sans son chargeur", "Son écran reste noir", "Un problème de son poste" })
+        Check("« son » qui dit seulement à qui est l'objet : " + message, !In(message).Split(' ').Contains("audio"), In(message));
+    var query = TicketLibraryResolutionService.RelaisFts("le son ne marche plus");
+    Check("« le son » cherche aussi « audio » et « plus de son »", query.Contains("\"audio\"", StringComparison.Ordinal) && query.Contains("\"plus-de-son\"", StringComparison.Ordinal), query);
+    Check("une expression se lit dans un passage à sa place", TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.").Any(item => item is (14, "audio")), string.Join(' ', TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.")));
+    Check("GLPI est interrogé avec les mots tels qu'ils s'écrivent", new[] { "le-son", "mot-de-passe", "vpn" }.Select(TicketLibraryResolutionService.RelaisWritten).SequenceEqual(["de son", "mot de passe", "vpn"]));
 }
 
 void Terms()

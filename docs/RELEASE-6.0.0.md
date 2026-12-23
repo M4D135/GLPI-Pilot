@@ -78,7 +78,7 @@ Vous pouvez ouvrir un ticket, lire la bibliothèque, écrire une note ou changer
 
 ## Confidentialité et sécurité
 
-- Un suivi privé, ou dont la visibilité n’est pas sûre, n’est jamais cité.
+- Un suivi privé, ou dont la visibilité n’est pas sûre, n’est jamais cité. Le journal d’un ticket et la comparaison de deux tickets le signalent : « Privé » ou « Visibilité à vérifier ».
 - Une mise à jour dont l’origine n’est pas prouvée demande une confirmation à part, avec son empreinte.
 - Les caractères invisibles et les ordres adressés à la machine, glissés dans un ticket, sont écartés avant la lecture par le modèle.
 - Pendant la lecture d’un ticket, les images et les cadres d’un autre site ne sont pas chargés.

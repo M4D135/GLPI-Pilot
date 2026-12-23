@@ -509,7 +509,7 @@ public sealed partial class PilotApplication
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(original).ToHashSet(StringComparer.Ordinal);
             var focus = new RelaisTitleFocus(original, new[] { incident, turn.Question, reading.Subject, reading.Search }.Concat(turn.Talk.Recall?.Widened ?? []));
-            var terms = focus.Terms;
+            var terms = focus.Terms.Select(TicketLibraryResolutionService.RelaisWritten).ToArray();
             var diagnostic = intent.Incident && !turn.Listing && requested.Count == 0 ? focus.Diagnostic : "";
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
             var indexed = new HashSet<string>(StringComparer.Ordinal);

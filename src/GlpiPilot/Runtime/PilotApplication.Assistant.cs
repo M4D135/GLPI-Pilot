@@ -326,8 +326,8 @@ public sealed partial class PilotApplication
         var words = new List<string>();
         foreach (var term in terms)
         {
-            // GLPI looks for the exact text: the expression that this computer indexes as one word is written with its spaces there.
-            var word = term.Equals("mot-de-passe", StringComparison.OrdinalIgnoreCase) ? "mot de passe" : term.Any(char.IsDigit) || term.All(char.IsUpper) ? term : Ending.Replace(term, "$1$2");
+            var word = TicketLibraryResolutionService.RelaisWritten(term);
+            if (word == term && !term.Any(char.IsDigit) && !term.All(char.IsUpper)) word = Ending.Replace(term, "$1$2");
             if (words.Count < LiveWords && !words.Any(kept => kept.Contains(word, StringComparison.OrdinalIgnoreCase) || word.Contains(kept, StringComparison.OrdinalIgnoreCase))) words.Add(word);
         }
         return words;
