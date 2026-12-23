@@ -125,8 +125,10 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
     if (result?.route === 'glpi') { Object.assign(talk, before, { handed: text }); return; }
     if (result?.talk === 'text') {
       // What is written here of a name is shown under one sentence, each source on its line. Copied, it goes whole.
-      const { named = '', others: sources = [] } = result.view || {};
-      letter({ text: named ? result.message.split('\n')[0] : result.message, whole: result.message, note: [result.mark, result.notice].filter(Boolean).join(' '), asked: text, fresh: !!result.searchable, named, sources });
+      const { named = '', others: sources = [], about = null, state = '' } = result.view || {};
+      letter({ text: named ? result.message.split('\n')[0] : result.message, whole: result.message, note: [result.mark, result.notice].filter(Boolean).join(' '), asked: text, fresh: !!result.searchable, named, sources, about, open: state === 'told' });
+      // What follows a ticket told in a few lines speaks of it, unless an answer is in hand.
+      if (about && !before.view) Object.assign(talk, { ticket: { id: about.ticket, title: about.title, url: about.url }, thread: null });
       return;
     }
     // « Merci » is answered in a word: the answer stays, and the word enters neither the title nor what is written in GLPI.

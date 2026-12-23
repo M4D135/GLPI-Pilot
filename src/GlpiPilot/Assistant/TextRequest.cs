@@ -335,6 +335,10 @@ internal sealed record TextRequest(string Kind)
     /// <summary>These sentences, as the person is told of them. A procedure or an explanation is all from the model, and a translation holds other words.</summary>
     internal static string Remark(TextRequest wanted, string written, string given) => wanted is { Steps: false, Kind: Write or Change }
         && Added(written, given, wanted.Kind == Change).Take(MostAdded).Select(sentence => $"« {RelaisVectors.Cut(sentence, LongestAdded)} »").ToList() is { Count: > 0 } added ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "";
+    /// <summary>The same of a ticket told in a few lines: each of them must hold something of the ticket.</summary>
+    internal static string Remark(TicketDigest digest, string lines) =>
+        Added(string.Join('\n', lines.Split('\n').Select(line => line[(line.IndexOf(" : ", StringComparison.Ordinal) is > 0 and < 12 and var label ? label + 3 : 0)..])), digest.Given).Take(MostAdded)
+            .Select(sentence => $"« {RelaisVectors.Cut(sentence, LongestAdded)} »").ToList() is { Count: > 0 } added ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "";
     private static readonly HashSet<string> Usual = new("bonjour bonsoir madame monsieur objet merci remercier remercions patience comprehension cooperation collaboration confiance attention avance excuser excuses gene genee occasionner occasionnee desole desoles regrettons prier prions veuillez bien vouloir cordialement salutations respectueuses distinguees agreer expression sentiments meilleures bonne journee soiree disposition disposer besoin question questions renseignement renseignements complementaire hesiter hesitez contacter contactez joindre repondre reponse equipe service support informatique technique rester restons reste revenir reviens vite bientot rapidement possible aide aider assistance suite demande message".Split(' ')
         .SelectMany(TicketLibraryResolutionService.RelaisContentWords), StringComparer.Ordinal);
 

@@ -70,7 +70,8 @@ export async function renderAssistant(ctx) {
   function inquiryOrAnswer() {
     const handed = talk.handed ? notice(words.notices.handed, { symbol: 'ticket', action: button(words.openWorkshop, handOver, { primary: true, attributes: { 'data-focus': 'notice' } }) }) : null;
     if (talk.state === 'empty') return [talk.notice ? notice(talk.notice) : null, handed, ...(talk.ticket ? [question(talk.ticket.title || `${words.ticket} #${talk.ticket.id}`), el('div', { class: 'as-row' },
-      talk.ticket.title || self.ticket() ? button(words.aboutTicket, () => submit(talk.ticket.title || words.ticketAsked(talk.ticket.id), false), { icon: 'search', primary: true, attributes: { 'data-focus': 'inquire' } }) : null)]
+      talk.ticket.title || self.ticket() ? button(words.aboutTicket, () => submit(talk.ticket.title || words.ticketAsked(talk.ticket.id), false), { icon: 'search', primary: true, attributes: { 'data-focus': 'inquire' } }) : null,
+      self.ticket() ? button(words.tellTicket, () => submit(words.tellAsked(talk.ticket.id), false), { icon: 'log', attributes: { 'data-focus': 'tell' } }) : null)]
       : [question(words.welcome), el('p', { class: 'as-muted', text: words.welcomeHelp })])];
     const head = [question(talk.title), toldLine(), handed];
     if (talk.state === 'working') return [...head, talk.lead ? notice(talk.lead, { symbol: 'search' }) : null, ...inquiry(self)];
@@ -84,6 +85,8 @@ export async function renderAssistant(ctx) {
     return letter ? el('section', { class: 'as-card as-letter', 'aria-label': words.letter.label }, talk.view ? el('p', { class: 'as-muted', text: spaced('« ' + letter.asked + ' »') }) : null,
       el('p', { class: 'as-said as-letter-text', text: letter.text }), letter.sources?.length ? naming(self, letter.sources, letter.named) : null, el('p', { class: 'as-muted', text: spaced(letter.note) }), el('div', { class: 'as-row' },
         button(words.letter.copy, async () => { await copy(self, letter.whole || letter.text); announce(words.actions.copied); }, { icon: 'layers', primary: true, attributes: { 'data-focus': 'copyLetter', 'aria-keyshortcuts': 'Alt+C' } }),
+        letter.open ? button(words.aboutTicket, () => submit(words.ticketAsked(letter.about.ticket), false), { icon: 'search', attributes: { 'data-focus': 'inquireLetter' } }) : null,
+        letter.about ? button(words.proof.open, () => openTicket({ ticket: letter.about.ticket, url: letter.about.url }), { icon: 'ticket', attributes: { 'data-focus': 'openLetter' } }) : null,
         letter.fresh ? button(words.letter.search, () => { box.focus(); return ask(env, letter.asked, { search: true }); }, { icon: 'search', attributes: { 'data-focus': 'searchLetter' } }) : null,
         letter.named ? button(words.letter.explain, () => { box.focus(); return ask(env, letter.asked, { explain: true }); }, { icon: 'help', attributes: { 'data-focus': 'explainLetter' } }) : null,
         talk.view ? button(words.letter.close, () => { talk.letter = null; paint(); box.focus(); }, { attributes: { 'data-focus': 'closeLetter' } }) : null)) : null;

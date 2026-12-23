@@ -191,6 +191,66 @@ internal static class AssistantDoorChecks
             Require(!browser.Events.Contains("read:4512", StringComparer.Ordinal) && next.GetProperty("message").GetString()! is var end && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal)
                 && next.GetProperty("thread").GetProperty("problem").GetProperty("ticket").GetString() == "4512", next.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
         }),
+        ("Assistant: a ticket is told in a few lines, from what GLPI says of it now", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            browser.Tickets.Add("4512", ("Portillon : badge refusé", ""));
+            browser.Pending.Add("4512",
+            [
+                ["Tâche", "2026-03-06 09:00", "Technicien", "Monter le nouveau lecteur dès sa livraison.", "À faire", ""],
+                ["Suivi", "2026-03-05 11:00", "Technicien", "Le code du coffre est ZX-81.", "Privé", "Privée"],
+                ["Suivi", "2026-03-05 10:00", "Technicien", "Le voyant du lecteur reste rouge.", "", ""],
+                ["Solution", "2026-03-04 09:00", "Technicien", "Badge réencodé.", "Solution refusée", ""],
+                ["Description initiale", "2026-03-04 08:00", "Demandeur", "Le badge du gardien est refusé au portillon depuis lundi.", "", ""]
+            ]);
+            const string head = "Ticket 4512 : Portillon : badge refusé\nÉtat : En cours (attribué), ouvert le 04/03/2026, dernier échange le 06/03/2026",
+                lines = "Problème : le badge du gardien est refusé au portillon depuis lundi.\nFait : le voyant du lecteur reste rouge.\nÀ suivre : monter le nouveau lecteur dès sa livraison.";
+            var asked = new List<string>();
+            f.App.UseAssistantFixture((_, input) => { lock (asked) asked.Add(input); return lines; });
+            Task<JsonElement> Ask(string question, string id, string ticket = "", string mode = "", bool useModel = true) => f.Call("assistant.ask", new { question, requestId = id, memory = false, history = false, ticket, mode, useModel });
+            string Everything(JsonElement answer) => answer.GetRawText() + string.Join(' ', asked) + string.Join(' ', f.Events.Select(item => Seen(item).GetRawText()));
+            var answer = await Ask("Résume le ticket 4512", "essai-60");
+            Require(answer.GetProperty("message").GetString() == head + "\n\n" + lines && answer.GetProperty("talk").GetString() == "text" && !answer.GetProperty("searchable").GetBoolean(), answer.GetRawText());
+            Require(asked is [var read] && read.Contains("04/03/2026, solution refusée : Badge réencodé.", StringComparison.Ordinal) && read.Contains("06/03/2026, tâche à faire : Monter le nouveau lecteur", StringComparison.Ordinal)
+                && read.IndexOf("solution refusée", StringComparison.Ordinal) < read.IndexOf("reste rouge", StringComparison.Ordinal) && read.IndexOf("reste rouge", StringComparison.Ordinal) < read.IndexOf("tâche à faire", StringComparison.Ordinal), string.Join(" ‖ ", asked));
+            Require(!Everything(answer).Contains("ZX-81", StringComparison.Ordinal) && answer.GetProperty("notice").GetString() is var notice && notice!.StartsWith("Un échange privé", StringComparison.Ordinal) && !notice.Contains("Ajouté", StringComparison.Ordinal), "Ce que GLPI garde privé reste privé : " + notice);
+            Require(answer.GetProperty("view") is var view && view.GetProperty("state").GetString() == "told" && view.GetProperty("about").GetProperty("ticket").GetString() == "4512" && view.GetProperty("about").GetProperty("url").GetString() == RelaisResponseBrowser.TicketUrl("4512")
+                && answer.GetProperty("sources").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "4512", answer.GetRawText());
+            Require(Labels(f, "essai-60").SequenceEqual(["Je lis le ticket 4512", "Je résume le ticket 4512"]) && Sent(f, "assistant.text", "essai-60").First().GetProperty("text").GetString() == head, string.Join(" ‖ ", Labels(f, "essai-60")));
+
+            // The model fails, or is not there: the ticket still speaks for itself.
+            f.App.UseAssistantFixture((_, _) => throw new InvalidOperationException("Moteur arrêté."));
+            var failed = await Ask("Où en est ce ticket ?", "essai-61", "4512");
+            var alone = await Ask("#4512 : on en est où ?", "essai-62", useModel: false);
+            foreach (var shown in new[] { failed, alone })
+                Require(shown.GetProperty("message").GetString()! is var message && message.StartsWith(head + "\n\nProblème : Le badge du gardien est refusé", StringComparison.Ordinal) && message.EndsWith("06/03/2026, tâche à faire : Monter le nouveau lecteur dès sa livraison.", StringComparison.Ordinal)
+                    && shown.GetProperty("mark").GetString()!.StartsWith("Extraits du ticket 4512", StringComparison.Ordinal) && !Everything(shown).Contains("ZX-81", StringComparison.Ordinal), shown.GetRawText());
+            Require(failed.GetProperty("notice").GetString()!.Contains("pas pu écrire", StringComparison.Ordinal) && !alone.GetProperty("notice").GetString()!.Contains("pas pu écrire", StringComparison.Ordinal), failed.GetRawText());
+
+            // What GLPI does not show to this account is not told from the copy of this computer either.
+            var gone = await Ask("Comment a été réglé le ticket 101 ?", "essai-63");
+            Require(gone.GetProperty("message").GetString()!.StartsWith("Je n’ai pas pu lire le ticket 101", StringComparison.Ordinal) && !gone.GetRawText().Contains("encodage", StringComparison.Ordinal), gone.GetRawText());
+            var unknown = await Ask("Résume le ticket 7777", "essai-64");
+            Require(unknown.GetProperty("message").GetString()!.StartsWith("Je n’ai pas pu lire le ticket 7777", StringComparison.Ordinal), unknown.GetRawText());
+
+            // A requester is told nothing of it, nor is it read.
+            browser.Events.Clear();
+            var refused = await Ask("Résume le ticket 4512", "essai-65", mode: "requester");
+            Require(!refused.GetRawText().Contains("voyant", StringComparison.Ordinal) && !refused.GetRawText().Contains("gardien", StringComparison.Ordinal) && !browser.Events.Contains("read:4512", StringComparer.Ordinal), refused.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+        }),
+        ("Assistant: with GLPI closed, the copy of this computer is told, and says how old it is", async () =>
+        {
+            await using var f = new SessionFixture();
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "Problème : rien de noté.\nFait : rien de noté.\nSolution : le badge du gardien a été réencodé depuis le poste d’accueil.");
+            var told = await f.Call("assistant.ask", new { question = "Comment a été réglé le ticket 101 ?", requestId = "essai-66", memory = false, history = false });
+            Require(told.GetProperty("message").GetString()! is var message && message.StartsWith("Ticket 101 : Badge du gardien refusé au portillon\nÉtat : Résolu, dernier échange le 01/03/2026\n\n", StringComparison.Ordinal) && message.EndsWith("Solution : le badge du gardien a été réencodé depuis le poste d’accueil.", StringComparison.Ordinal)
+                && told.GetProperty("notice").GetString() == "Le ticket 101 n’a pas été relu dans GLPI : ce résumé part de la copie de ce poste, du 01/03/2026." && told.GetProperty("view").GetProperty("state").GetString() == "settled", told.GetRawText());
+            var unknown = await f.Call("assistant.ask", new { question = "Résume le ticket 7777", requestId = "essai-67", memory = false, history = false });
+            Require(unknown.GetProperty("message").GetString()!.Contains("GLPI n’est pas ouvert", StringComparison.Ordinal), unknown.GetRawText());
+        }),
         ("Assistant: GLPI is asked for two words of the problem together, then for one alone", () =>
         {
             Require(PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"]).SequenceEqual(["imprimante", "bloqu", "0x80070005"]), string.Join(" ", PilotApplication.LivePieces(["imprimantes", "imprimante", "bloquée", "0x80070005", "quai"])));

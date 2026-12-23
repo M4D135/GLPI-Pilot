@@ -641,6 +641,31 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await ask('C’est quoi ZORBEK ?'); await named([], 'Je ne connais pas « ZORBEK », et rien ici n’en parle.'); await page.getByText('rien ici n’en parle').waitFor();
         await ask('Plus court'); assert.equal((await last()).draft, undefined, 'a name that is not known is no text to change');
       },
+      'a ticket told in a few lines is the one in hand, to be opened or looked into': async () => {
+        const url = 'https://glpi.example/front/ticket.form.php?id=91010', lines = 'Ticket 91010 : Badge refusé\nÉtat : En attente, ouvert le 04/03/2026\n\nProblème : le badge du gardien est refusé.\nFait : le voyant du lecteur reste rouge.\nÀ suivre : monter le nouveau lecteur.';
+        const tell = state => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: false, thread: null, message: told.lines, mark: 'Résumé écrit d’après le ticket 91010. Relisez avant de l’envoyer.', notice: 'Un échange privé, ou de visibilité inconnue, n’y figure pas.',
+          view: { ...H.view(), state: told.state, gestures: [], advice: [], question: '', others: [], about: { ticket: '91010', title: 'Badge refusé', url: told.url } } }), { state, lines, url });
+        await page.evaluate(address => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: address } }), url);
+        await act('Enquêter sur ce ticket').waitFor(); await act('Résumer ce ticket').click();
+        assert.equal((await last()).question, 'Résume le ticket 91010'); assert.equal((await last()).ticket, '91010');
+        await turn(t => { t.step('text', 'Je résume le ticket 91010'); t.write('Ticket 91010 : Badge refusé'); }); await page.getByText('Ticket 91010 : Badge refusé').first().waitFor();
+        assert.equal(await page.locator('.as-stages').count(), 0, 'no ticket is searched to tell one');
+        await tell('told'); await act('Copier le texte').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), lines);
+        assert.match(await visible(), /Relisez avant de l’envoyer\. Un échange privé/); assert.equal(await act('Chercher dans les tickets résolus').count(), 0);
+        await noOverflow('with a ticket told'); await readable('with a ticket told'); assert.doesNotMatch(await visible(), engines); await shot('resume');
+        const opened = (await calls('library.reference')).length; await act('Ouvrir le ticket').click(); await page.waitForFunction(count => H.calls('library.reference').length === count + 1 || H.navigations.length > 0, opened);
+        const before = await page.evaluate(() => H.asked.length); await act('Enquêter sur ce ticket').click(); await asks(before + 1);
+        assert.equal((await last()).question, 'Comment résoudre le ticket 91010 ?'); assert.equal((await last()).ticket, '91010');
+        await turn(t => t.resolve()); await act('A réglé').waitFor(); assert.equal(await page.locator('.as-letter').count(), 0);
+        // Asked in the middle of an answer, it stands above it and leaves it as it was.
+        await ask('Résume le ticket 91010'); await tell('settled'); await act('Ouvrir le ticket').first().waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'the answer in hand stays'); assert.equal(await act('Enquêter sur ce ticket').count(), 0, 'a settled ticket has nothing to look into');
+        await act('Fermer ce texte').click(); await ask('Ça ne marche pas'); assert.equal((await last()).thread.root, 'r1', 'the problem goes on'); await turn(t => t.resolve());
+        // Without an answer in hand, what follows speaks of the ticket that was told.
+        await act('Nouvelle question').click(); await page.evaluate(() => H.mount());
+        await ask('Résume le ticket 91010'); assert.equal((await last()).ticket, undefined); await tell('told'); await act('Copier le texte').waitFor(); await page.locator('.as-chip').getByText('#91010').waitFor();
+        await ask('Que faire ?'); assert.equal((await last()).ticket, '91010'); assert.equal((await last()).thread, null);
+      },
       'a text that was stopped is kept, and says that its end is missing': async () => {
         await ask('Écris une annonce pour la coupure de lundi'); await turn(t => { t.step('text', 'J’écris le texte'); t.write('Lundi, le réseau sera'); });
         await page.getByText('Lundi, le réseau sera').waitFor(); await act('Arrêter').click();

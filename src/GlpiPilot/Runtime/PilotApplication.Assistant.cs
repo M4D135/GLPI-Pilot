@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Text.Json;
@@ -78,15 +79,18 @@ public sealed partial class PilotApplication
     // What the person corrects or branches from a former answer belongs to the way that gave it.
     private bool AssistantServes(JsonElement args, string question) =>
         !args.TryGetProperty("branchRefs", out _) && !Flag(args, "correction")
-            && (TextWanted(args, question) is not null || TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
+            && (TextWanted(args, question) is not null || TicketToTell(args, question).Length > 0 || TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
     /// <summary>A text that a technician asks for, and that no ticket settles. The button « Chercher dans les tickets résolus » refuses that reading.</summary>
     private TextRequest? TextWanted(JsonElement args, string question) => ConversationOnly || Flag(args, "search") || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly
         ? null : TextRequest.Read(question, Text(args, "draft", LongestMessage).Trim().Length > 0);
+    /// <summary>« Résume le ticket 42 », « Où en est-on ? » : the ticket that a technician wants told in a few lines.</summary>
+    private string TicketToTell(JsonElement args, string question) => ConversationOnly || Flag(args, "search") || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly ? "" : TicketToTell(question, HeldTicket(args));
+    internal static string TicketToTell(string question, string held) => NewTicketRequest.IsMatch(question) || SplitRelaisRequest(question).Action.Length > 0 ? "" : TicketAsked.Of(question, held);
     // « Ferme-le », « Quel est son statut ? » : what is asked of the ticket that the page holds. With none, the way of GLPI asks which one.
     private static bool OrdersHeldTicket(string question, string held) => TicketInHand.OrdersInShort(question) || held.Length > 0 && RelaisAgentProtocol.NamesStatus(question);
 
-    /// <summary>« Comment résoudre le ticket 42 ? » asks for help, and « Ticket 42 : l'imprimante est muette » tells a problem. « Résume le ticket 42 »,
-    /// « Où en est le ticket 42 ? » and « Ferme le ticket 42 » do neither.</summary>
+    /// <summary>« Comment résoudre le ticket 42 ? » asks for help, and « Ticket 42 : l'imprimante est muette » tells a problem. « Résume le ticket 42 »
+    /// and « Ferme le ticket 42 » do neither.</summary>
     internal static bool AssistantHelpsWith(string question) => (TicketInHand.AsksForHelp(question) || TicketInHand.TellsAProblem(question) && (TicketInHand.FromGlpi(question) || AssistantAnswers(TicketInHand.Beside(question)))) && !NewTicketRequest.IsMatch(question)
         && (TicketInHand.FromGlpi(question) || !RelaisConversationEvidence.Requested(question)) && SplitRelaisRequest(question).Action.Length == 0
         && ParseRelaisCommand(question).Kind is var kind && (kind == "search" || kind == "clarify" && DashboardService.Normalize(question).StartsWith("propos", StringComparison.Ordinal));
@@ -121,7 +125,7 @@ public sealed partial class PilotApplication
     private InHand? _inHand;
 
     private const string WhatItDoes = "Je cherche comment un problème a déjà été réglé : dans les tickets résolus, la base de connaissances de GLPI et les fiches de ce poste. Je cite ce que j’utilise, et je tiens compte de ce que vous notez « A réglé » ou « Sans effet ». "
-        + "Un symptôme, un message d’erreur ou un numéro de ticket suffit pour commencer. Je peux aussi écrire, traduire ou corriger un texte, et expliquer un terme. Pour une liste, un comptage ou une action dans GLPI, demandez-le ici aussi : l’Atelier s’en charge.";
+        + "Un symptôme, un message d’erreur ou un numéro de ticket suffit pour commencer. Je peux aussi résumer un ticket, écrire, traduire ou corriger un texte, et expliquer un terme. Pour une liste, un comptage ou une action dans GLPI, demandez-le ici aussi : l’Atelier s’en charge.";
 
     /// <summary>What is said to the assistant itself, and tells no problem. In the middle of one, « aide-moi » and « ça va » are about it.</summary>
     private static string? SaidToAssistant(string message, bool alone) => RelaisMessage.Read(message) is { Kind: RelaisMessage.Social, Courtesy: var courtesy }
@@ -134,12 +138,13 @@ public sealed partial class PilotApplication
         var wanted = TextWanted(args, message);
         // What a sheet of the application explains is given as it was written.
         if (wanted is { Kind: TextRequest.Explain } && talk.Sheets.Any(sheet => TextRequest.Explained(sheet.Title, message).Same)) wanted = null;
-        var number = TicketToSettle(args, message);
+        var told = wanted is null ? TicketToTell(args, message) : "";
+        var number = told.Length > 0 ? "" : TicketToSettle(args, message);
         // A ticket that this conversation did not speak of yet begins another problem.
         var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
         // « Écris-lui que c'est réparé » asks for a message, and closes nothing.
-        if ((wanted is not null ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
+        if ((wanted is not null || told.Length > 0 ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
             return new("chat", courtesy == "capabilities" && !access.PublishedOnly ? WhatItDoes : RelaisMessage.Fixed(courtesy, access.PublishedOnly ? "user" : talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
@@ -148,7 +153,7 @@ public sealed partial class PilotApplication
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
-        if (wanted is null && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
+        if (wanted is null && told.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
         var requestId = Text(args, "requestId", 80);
         // The trial reads what the page shows, and when. It changes nothing.
         var watch = RelaisTurnWatch.Current;
@@ -173,6 +178,12 @@ public sealed partial class PilotApplication
         var open = reachable && Browser.HasMatchingBrowserContext(Settings);
         // A question of the trial, or of a person who refused that the assistant learns, leaves nothing behind.
         var keep = Flag(args, "learn", true);
+        if (told.Length > 0)
+        {
+            var digest = await TellTicketAsync(told, store, installation, talk, requestId, open, keep, Step, Thinking, ct).ConfigureAwait(false);
+            if (thought.Length > 0) Publish("assistant.thought", new { requestId, text = thought });
+            return digest;
+        }
         // The name of a tool, of a server or of a person of this service: the model would make its meaning up. The page may ask for it all the same.
         if (wanted is { Kind: TextRequest.Explain } && !Flag(args, "explain") && Notions.Unknown(message) is { Length: > 0 } name)
             return await NamedAsync(name, store, installation, access, talk, reachable, open, keep, Step, ct).ConfigureAwait(false);
@@ -189,7 +200,7 @@ public sealed partial class PilotApplication
         // The first message says what the ticket says, and what the person adds to it. The next ones speak for themselves.
         var beside = number.Length == 0 || before is not null ? "" : TicketInHand.Beside(message);
         if (number.Length > 0 && hand is null && before is null && beside.Length == 0)
-            return Describe(open ? $"Je n’ai pas pu lire le ticket {number} : il n’existe pas, votre compte n’y a pas accès, ou GLPI n’a pas répondu. Décrivez le problème ici : ce qui ne marche pas, le message affiché, et depuis quand."
+            return Describe(open ? Unread(number) + " Décrivez le problème ici : ce qui ne marche pas, le message affiché, et depuis quand."
                 : $"Le ticket {number} n’est pas sur ce poste, et GLPI n’est pas ouvert. Ouvrez votre session GLPI, ou décrivez le problème ici : ce qui ne marche pas, le message affiché, et depuis quand.");
         if (hand is not null && TicketInHand.FromGlpi(message)) beside = "";
         if (hand is not null && before is null && TicketLibraryResolutionService.RelaisContentWords(hand.Searched + "\n" + beside).Length < 2)
@@ -276,6 +287,55 @@ public sealed partial class PilotApplication
             Elsewhere = reachable ? (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, progress, keep, missed.Add, token) : null
         }, ct).ConfigureAwait(false);
         return answer with { Notice = string.Join(' ', missed.Prepend(answer.Notice).Where(part => part.Length > 0)) };
+    }
+
+    private static string Unread(string id) => $"Je n’ai pas pu lire le ticket {id} : il n’existe pas, votre compte n’y a pas accès, ou GLPI n’a pas répondu.";
+
+    /// <summary>A ticket told in three lines. GLPI is read again when it is open, for only GLPI knows where a ticket stands. Nothing is searched, and what was
+    /// answered before stays as it was. Without a model, or when it fails, the words of the ticket are given.</summary>
+    private async Task<RelaisLocalAnswer> TellTicketAsync(string id, TicketLibraryStore store, string installation, RelaisTalk talk, string requestId, bool open, bool keep,
+        Action<InquiryStep> progress, Action<string> thinking, CancellationToken ct)
+    {
+        if (await ReadInHandAsync(store, installation, id, open, false, progress, keep, ct, now: true).ConfigureAwait(false) is not { } ticket)
+            return new("chat", open ? Unread(id) : $"Le ticket {id} n’est pas sur ce poste, et GLPI n’est pas ouvert. Ouvrez votre session GLPI, puis redemandez-le.", []) { Talk = RelaisMessage.Greeting };
+        var digest = TicketDigest.Read(ticket);
+        progress(new(InquiryStep.Text, "Je résume le ticket " + id) { Ticket = id });
+        // What GLPI says is on the screen while the model writes.
+        void Show(string lines) { if (requestId.Length > 0) Publish("assistant.text", new { requestId, text = digest.With(lines) }); }
+        static string Clean(string text) => HiddenCharacters.Removed(text).Replace("**", "", StringComparison.Ordinal).Trim();
+        var (lines, cut, failed) = ("", false, false);
+        if (talk.Write is { } write && digest.Tells)
+        {
+            Show("");
+            try
+            {
+                lines = Clean(await write(AssistantPrompts.For(digest, AssistantPrompts.Service(RelaisChatPolicy.Current)) with { Thought = requestId.Length == 0 ? null : thinking, Cut = () => cut = true },
+                    AssistantPrompts.Asked(digest), ct, soFar => Show(Clean(soFar))).ConfigureAwait(false));
+            }
+            catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception or TimeoutException)
+            {
+                ct.ThrowIfCancellationRequested();
+                AppPaths.AppendLog("Assistant, résumé : " + error.GetType().Name + AppPaths.Origin(error));
+                failed = true;
+            }
+        }
+        var written = lines.Length > 0;
+        var read = ticket.Document.ReadAt ?? ticket.Document.Seed.ObservedAt;
+        var notices = new List<string>();
+        if (ticket.Kept) notices.Add($"Le ticket {id} n’a pas été relu dans GLPI : ce résumé part de la copie de ce poste, du {read.ToLocalTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.");
+        if (failed) notices.Add("Le modèle n’a pas pu écrire : voici les mots du ticket.");
+        if (cut) notices.Add("Le résumé dépassait la longueur prévue : sa fin manque.");
+        if (digest.Withheld > 0) notices.Add(digest.Withheld > 1 ? $"{digest.Withheld} échanges privés, ou de visibilité inconnue, n’y figurent pas." : "Un échange privé, ou de visibilité inconnue, n’y figure pas.");
+        if (digest.Left > 0) notices.Add(digest.Left > 1 ? $"Ses {digest.Left} échanges les plus anciens n’ont pas été lus." : "Son échange le plus ancien n’a pas été lu.");
+        if (ticket.Ordered) notices.Add("Ce ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie.");
+        if (written && TextRequest.Remark(digest, lines) is { Length: > 0 } added) notices.Add(added);
+        return new("chat", digest.With(written ? lines : digest.Tells ? digest.Extracts : "Ce ticket ne dit rien de plus."),
+            [new(ticket.Key, ticket.Document.Seed.Ticket, ticket.Title, "Ticket", read, "", "", "") { SolvedAt = ticket.Document.Seed.LastModifiedAt }])
+        {
+            Talk = InquiryStep.Text, Mark = written ? $"Résumé écrit d’après le ticket {id}. Relisez avant de l’envoyer." : $"Extraits du ticket {id}, sans rédaction.",
+            Notice = string.Join(' ', notices), StopReason = "Ticket résumé, sans recherche.",
+            View = new AnswerView(digest.Settled ? AnswerView.Settled : AnswerView.Told) { About = new(ticket.Id, ticket.Title, ticket.Url) }
+        };
     }
 
     // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
@@ -406,7 +466,8 @@ public sealed partial class PilotApplication
 
     /// <summary>The ticket in hand: what this computer keeps of it when it is settled or when GLPI is closed, else what GLPI says of it now, for an open
     /// ticket moves. Null when neither has it.</summary>
-    private async Task<TicketInHand?> ReadInHandAsync(TicketLibraryStore store, string installation, string id, bool open, bool known, Action<InquiryStep> progress, bool keep, CancellationToken ct)
+    /// <param name="now">What matters is where the ticket stands: a settled one may have been opened again.</param>
+    private async Task<TicketInHand?> ReadInHandAsync(TicketLibraryStore store, string installation, string id, bool open, bool known, Action<InquiryStep> progress, bool keep, CancellationToken ct, bool now = false)
     {
         var revision = Revision;
         if (known && _inHand is { } last && last.Installation == installation && last.Id == id && last.Revision == revision && DateTimeOffset.UtcNow - last.At < InHandFor) return last.Ticket;
@@ -417,7 +478,7 @@ public sealed partial class PilotApplication
             return ticket;
         }
         var kept = await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", id), ct).ConfigureAwait(false) is { Detail: not null } document ? TicketInHand.Read(document) : null;
-        if (kept is { Solved: true }) return Held(kept);
+        if (kept is { Solved: true } && !now) return Held(kept);
         var old = kept is null ? null : kept with { Kept = true };
         if (!open) return old is null ? null : Held(old);
         try

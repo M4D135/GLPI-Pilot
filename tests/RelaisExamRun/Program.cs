@@ -66,7 +66,7 @@ if (engines)
         await RelaisModelCatalog.InstallAsync(RelaisModelCatalog.PackDirectory, model, CancellationToken.None);
         Say("poids vérifiés");
     }
-    if (Option("textes", "") is { Length: > 0 } requests) { await ExamTexts.RunAsync(Call, requests, part[0], part[1], output, Say); return; }
+    if (Option("textes", "") is { Length: > 0 } requests) { await ExamTexts.FillAsync(app.ExamLibrary); await ExamTexts.RunAsync(Call, requests, part[0], part[1], output, Say); return; }
     await Call("relais.warm", new { useModel = false });
     var said = "";
     for (var waiting = Stopwatch.StartNew(); ; await Task.Delay(2000))

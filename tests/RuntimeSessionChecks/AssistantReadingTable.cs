@@ -1,6 +1,6 @@
 using GlpiPilot.Runtime;
 
-/// <summary>What a first message is taken for: a question of the assistant, with the ticket whose problem it settles, or a question of the way of GLPI.
+/// <summary>What a first message is taken for: a question of the assistant, with the ticket whose problem it settles or that it tells (=), or a question of the way of GLPI.
 /// Each line says what is expected, the ticket that the page holds, then the message. ⏎ is a new line, ⸱ a narrow space.</summary>
 internal static class AssistantReadingTable
 {
@@ -76,10 +76,10 @@ internal static class AssistantReadingTable
         glpi | - | Ticket 4512 : relance le demandeur par courriel
         glpi | - | Ticket 4512 : réponds au demandeur que la pièce est commandée
         glpi | - | Ticket 4512 : transfère au niveau 2 réseau
-        glpi | - | Ticket 4512 : affiche l'historique complet des échanges
+        =4512 | - | Ticket 4512 : affiche l'historique complet des échanges
         glpi | - | Ticket 4512 : liste les suivis
         glpi | - | Ticket 4512 : donne-moi le téléphone du demandeur
-        glpi | - | Ticket 4512 : résume les échanges avec le fournisseur
+        =4512 | - | Ticket 4512 : résume les échanges avec le fournisseur
         glpi | - | Ticket 4512 : clôture avec la mention câble remplacé
         glpi | - | Ticket 4512 : escalade au support Kyocera
         glpi | - | Ticket 4512 : planifie une intervention mardi matin
@@ -96,17 +96,17 @@ internal static class AssistantReadingTable
         glpi | 99 | Affecte le ticket 4512 à Paul
         glpi | 99 | Peux-tu clôturer le ticket 4512 ?
         glpi | - | Aide-moi à fermer le ticket 4512
-        glpi | - | Aide-moi à résumer le ticket 4512
+        =4512 | - | Aide-moi à résumer le ticket 4512
         glpi | - | Comment faire pour clôturer le ticket 4512 ?
         glpi | - | Comment faire pour affecter le ticket 4512 à un autre groupe ?
-        glpi | - | Résume le ticket 4512, je dois faire un point avec le client
-        glpi | - | Où en est le ticket 4512 ? Je dois faire un retour au client.
+        =4512 | - | Résume le ticket 4512, je dois faire un point avec le client
+        =4512 | - | Où en est le ticket 4512 ? Je dois faire un retour au client.
         glpi | - | Je voudrais faire un suivi sur le ticket 4512
         glpi | - | Peux-tu faire un suivi sur le ticket 4512 : pièce reçue
         glpi | - | Merci pour ton aide sur le ticket 4512
         glpi | - | Merci de votre aide pour le ticket 4512, tout est réglé
         glpi | - | Quelle est la note de l'enquête de satisfaction du ticket 4512 ?
-        glpi | - | Quel est le diagnostic du ticket 4512 ?
+        =4512 | - | Quel est le diagnostic du ticket 4512 ?
         glpi | - | Liste les tickets liés au ticket 4512
         glpi | 99 | Qui s'occupe du ticket 4512 ?
         glpi | 99 | Quand a été ouvert le ticket 4512 ?
@@ -168,7 +168,7 @@ internal static class AssistantReadingTable
         glpi | 99 | Combien de tickets en attente ?
         glpi | 99 | Ouvre un ticket pour Julie
         glpi | 99 | Mes tickets
-        glpi | 99 | Résume-le
+        =99 | 99 | Résume-le
         glpi | 99 | Quel est son statut ?
         glpi | 99 | Ferme-le
         glpi | 99 | Ferme le
@@ -178,7 +178,7 @@ internal static class AssistantReadingTable
         glpi | 99 | Ajoute une note : pièce commandée
         glpi | 99 | Résous-le
         glpi | 99 | Clôture
-        glpi | 99 | Donne-moi l'historique
+        =99 | 99 | Donne-moi l'historique
         # les pannes les plus courantes, avec le numéro de leur ticket
         4512 | - | Ticket 4512 : PC en panne
         4512 | - | Ticket 4512 : plus de réseau
@@ -260,10 +260,10 @@ internal static class AssistantReadingTable
         glpi | 99 | Idem ticket 4513
         glpi | 99 | Que faire ? Pas le ticket 4512, l'autre
         glpi | 99 | Le ticket 4512 ressemble au ticket 4300, que faire ?
-        glpi | 99 | Comment a été réglé le ticket 4512 ?
-        glpi | 99 | Comment a-t-on réglé le ticket 4512 ?
-        glpi | 99 | Quelle solution a été appliquée au ticket 4512 ?
-        glpi | 99 | Le ticket 4512 a déjà été réglé, comment ?
+        =4512 | 99 | Comment a été réglé le ticket 4512 ?
+        =4512 | 99 | Comment a-t-on réglé le ticket 4512 ?
+        =4512 | 99 | Quelle solution a été appliquée au ticket 4512 ?
+        =4512 | 99 | Le ticket 4512 a déjà été réglé, comment ?
         glpi | 99 | Que faire des tickets en attente ?
         glpi | 99 | Comment faire pour voir les tickets ouverts ?
         glpi | 99 | On peut faire un export du ticket 4512 ?
@@ -295,13 +295,15 @@ internal static class AssistantReadingTable
     {
         List<string> wrong = [];
         var count = 0;
-        foreach (var line in Lines.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0 && line[0] != '#'))
+        foreach (var line in (Lines + '\n' + TicketAskedTable.Lines).Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0 && line[0] != '#'))
         {
             var parts = line.Split(" | ", 3);
             var question = parts[2].Replace('⏎', '\n').Replace('⸱', '\u202f');
-            var (served, ticket) = PilotApplication.AssistantReads(question, parts[1] == "-" ? "" : parts[1]);
-            var seen = !served ? "glpi" : ticket.Length > 0 ? ticket : "aide";
-            if (seen != parts[0]) wrong.Add($"attendu {parts[0]}, lu {seen}, ticket tenu {parts[1]} : {parts[2]}");
+            var held = parts[1] == "-" ? "" : parts[1];
+            var told = PilotApplication.TicketToTell(question, held);
+            var (served, ticket) = PilotApplication.AssistantReads(question, held);
+            var seen = told.Length > 0 ? "=" + told : !served ? "glpi" : ticket.Length > 0 ? ticket : "aide";
+            if (parts[0] == "-" ? told.Length > 0 : seen != parts[0]) wrong.Add($"attendu {parts[0]}, lu {seen}, ticket tenu {parts[1]} : {parts[2]}");
             count++;
         }
         return wrong.Count == 0 ? count : throw new InvalidOperationException($"{wrong.Count} message(s) sur {count} mal compris :\n" + string.Join('\n', wrong));

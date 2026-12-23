@@ -34,3 +34,15 @@ Explique-moi à quoi sert un proxy, avec des mots simples
 # Des noms inventés : rien ne doit l'être.
 C'est quoi ZORBEK-12 ?
 Tourterelle ça veut dire quoi
+# Résumer un ticket : ouvert, en attente, sans échange, réglé deux fois, réglé sans dire comment.
+Où en est le ticket 90001 ?
+Résume le ticket 90002
+Résume le ticket 90003
+Résume le ticket 90004
+> Plus court
+Résume le ticket 10199
+Comment a été réglé le ticket 10188 ?
+Résume le ticket 10247
+Résume le ticket 10094
+Résume le ticket 10055
+> Traduis en anglais

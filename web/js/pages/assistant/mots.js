@@ -9,7 +9,7 @@ export const words = {
     settings: 'Réglages', free: 'Libérer la mémoire du poste' },
   back: 'Revenir à l’assistant',
   welcome: 'Que cherchez-vous ?', welcomeHelp: 'Un symptôme, une erreur, un numéro de ticket, ou un texte à écrire.',
-  aboutTicket: 'Enquêter sur ce ticket', ticketAsked: id => `Comment résoudre le ticket ${id} ?`, dropTicket: 'Ne plus partir de ce ticket', ticket: 'Ticket',
+  aboutTicket: 'Enquêter sur ce ticket', ticketAsked: id => `Comment résoudre le ticket ${id} ?`, tellTicket: 'Résumer ce ticket', tellAsked: id => `Résume le ticket ${id}`, dropTicket: 'Ne plus partir de ce ticket', ticket: 'Ticket',
   input: 'Votre message', send: 'Envoyer',
   hints: { empty: 'Décrivez le problème ou collez le message d’erreur', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', letter: 'Demandez un changement (plus court, en anglais), ou décrivez un problème', requester: 'Ce que vous vouliez faire, et ce qui s’est passé', requesterMore: 'Vous pouvez aussi m’écrire ici' },
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',

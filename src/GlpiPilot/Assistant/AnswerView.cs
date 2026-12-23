@@ -24,8 +24,8 @@ internal sealed record AnswerParts(string State, string Heading, IReadOnlyList<G
 internal sealed record AnswerView(string State)
 {
     /// <summary>Settled before in this way; close cases only; a text of help; nothing known; all that is known was already tried; a security alert; the
-    /// problems known of a thing that the message only names.</summary>
-    internal const string Settled = "settled", Close = "close", Help = "help", Nothing = "nothing", Tried = "tried", Alert = "alert", Choice = "choice";
+    /// problems known of a thing that the message only names; a ticket still open, told in a few lines.</summary>
+    internal const string Settled = "settled", Close = "close", Help = "help", Nothing = "nothing", Tried = "tried", Alert = "alert", Choice = "choice", Told = "told";
 
     public IReadOnlyList<ViewGesture> Gestures { get; init; } = [];
     /// <summary>What the model advises by itself: no ticket proves it.</summary>
