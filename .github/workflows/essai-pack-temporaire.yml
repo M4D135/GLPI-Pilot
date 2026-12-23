@@ -1,82 +1,62 @@
-name: Essai temporaire du correctif 5.9.22 sur d’anciens packs
+name: Essai temporaire, trois versions sur la meme machine
 on:
   push:
     branches: [agent/claude-essai-pack-5922]
 permissions:
   contents: read
 jobs:
-  essai:
-    name: ${{ matrix.base }} mise à jour ${{ matrix.n }}
+  comparer:
+    name: ordre ${{ matrix.ordre }}
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        base: [5.9.20, 5.9.21]
-        n: [1, 2, 3, 4]
+        ordre: ['5.9.20 5.9.21 5.9.22', '5.9.22 5.9.21 5.9.20']
     permissions:
       contents: write # A draft release is readable only with this right; nothing is written.
-    env:
-      BASE: ${{ matrix.base }}
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Regarder le processeur
-        id: machine
-        run: |
-          $nom = (Get-CimInstance Win32_Processor).Name; "Processeur : $nom"
-          $amx = $nom -match 'PLATINUM 8[45]\d\d|6[79]\d\dP'
-          $suite = $amx -or '${{ matrix.n }}' -eq '1'
-          "suite=$($suite.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-      - if: steps.machine.outputs.suite == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - if: steps.machine.outputs.suite == 'true'
-        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
         with:
           python-version: '3.12'
-      - name: Télécharger l’ancien pack public et le correctif du brouillon
-        if: steps.machine.outputs.suite == 'true'
+      - name: Télécharger un pack et les trois correctifs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $d = Join-Path $env:RUNNER_TEMP 'ancien'; $n = Join-Path $env:RUNNER_TEMP 'brouillon'
-          gh release download "v$env:BASE" --repo $env:GITHUB_REPOSITORY --dir $d --pattern "GLPI-Pilot_$($env:BASE)_Windows-x64.zip.00*" --pattern Assembler.cmd --pattern SHA256SUMS.txt
-          if ($LASTEXITCODE) { throw 'Telechargement du pack precedent impossible.' }
-          gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir $n --pattern '*vers*.zip' --pattern SHA256SUMS.txt
-          if ($LASTEXITCODE) { throw 'Téléchargement du correctif impossible.' }
-      - name: Assembler l’ancien pack
-        if: steps.machine.outputs.suite == 'true'
+          $d = Join-Path $env:RUNNER_TEMP 'ancien'; $c = Join-Path $env:RUNNER_TEMP 'correctifs'
+          gh release download v5.9.21 --repo $env:GITHUB_REPOSITORY --dir $d --pattern 'GLPI-Pilot_5.9.21_Windows-x64.zip.00*' --pattern Assembler.cmd --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Telechargement du pack impossible.' }
+          foreach ($v in '5.9.20', '5.9.21', '5.9.22') {
+            gh release download "v$v" --repo $env:GITHUB_REPOSITORY --dir $c --pattern '*vers*.zip'
+            if ($LASTEXITCODE) { throw "Telechargement du correctif $v impossible." }
+          }
+      - name: Assembler le pack
         shell: cmd
         run: |
           cd /d "%RUNNER_TEMP%\ancien"
           call Assembler.cmd < NUL
-      - name: Poser le correctif par-dessus, comme un utilisateur
-        if: steps.machine.outputs.suite == 'true'
+      - name: Extraire
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'ancien'; $pack = Join-Path $env:RUNNER_TEMP 'pack'
-          Remove-Item "$d/*.zip.00?"
-          New-Item -ItemType Directory $pack | Out-Null
-          $zip = Get-Item "$d/GLPI-Pilot_$($env:BASE)_Windows-x64.zip"
-          tar.exe -xf $zip.FullName -C $pack
+          Remove-Item "$d/*.zip.00?"; New-Item -ItemType Directory $pack | Out-Null
+          tar.exe -xf "$d/GLPI-Pilot_5.9.21_Windows-x64.zip" -C $pack
           if ($LASTEXITCODE) { throw 'Extraction impossible.' }
-          Remove-Item $zip.FullName
-          "Avant : " + (Get-Content "$pack/wad/version.json" -Raw | ConvertFrom-Json).version
-          Expand-Archive (Get-Item (Join-Path $env:RUNNER_TEMP 'brouillon/*vers*.zip')).FullName $pack -Force
-          "Après : " + (Get-Content "$pack/wad/version.json" -Raw | ConvertFrom-Json).version
-      - name: Ouvrir l’application et poser deux vraies questions
-        if: steps.machine.outputs.suite == 'true'
+          Remove-Item "$d/GLPI-Pilot_5.9.21_Windows-x64.zip"
+      - name: Poser les memes demandes aux trois versions
         run: |
           python -m pip install -q playwright==1.56.0
           if ($LASTEXITCODE) { throw 'Playwright absent.' }
           $env:TMP = $env:TEMP = $env:RUNNER_TEMP
-          python -X utf8 build-tools/essai/maj.py
-          if ($LASTEXITCODE) { throw 'Essai en échec.' }
-      - if: always() && steps.machine.outputs.suite == 'true'
+          python -X utf8 build-tools/essai/comparer.py ${{ matrix.ordre }}
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: essai-maj-${{ matrix.base }}-${{ matrix.n }}
+          name: comparaison-${{ strategy.job-index }}
           path: ${{ runner.temp }}/preuves/
           retention-days: 3
