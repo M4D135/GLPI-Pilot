@@ -249,7 +249,7 @@ internal static class HarnessJourney
             // A text to write is no fact to prove: it is shown as written, once, without a search. A trouble that quotes one is still looked up.
             const string letter = "Rédige un message pour prévenir un collègue que son accès est modifié [[lettre]]", lettered = "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid.";
             reply = await Ask(letter);
-            Ensure(Text(reply) == lettered && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread
+            Ensure(Text(reply) == lettered && reply.GetProperty("mark").GetString()!.StartsWith(RelaisHarnessAnswer.Proofread, StringComparison.Ordinal)
                 && reply.GetProperty("sources").GetArrayLength() == 0 && read.Count == 0 && State(reply) == "used" && Component(reply).GetProperty("calls").GetInt32() == 0, "a requested text is shown as written", Trace(reply));
             Pass("texte demandé : écrit par OpenCode, montré tel quel, à relire");
 
@@ -383,7 +383,7 @@ internal static class HarnessJourney
             reply = await Kept("[[appel]] combien ? ((compter_tickets {}))");
             Ensure(reply.GetProperty("message").GetString()!.Contains("Total : 2 tickets conservés sur ce poste.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "counted", Trace(reply));
             reply = await Kept(letter);
-            Ensure(reply.GetProperty("message").GetString() == lettered && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread && reply.GetProperty("sources").GetArrayLength() == 0
+            Ensure(reply.GetProperty("message").GetString() == lettered && reply.GetProperty("mark").GetString()!.StartsWith(RelaisHarnessAnswer.Proofread, StringComparison.Ordinal) && reply.GetProperty("sources").GetArrayLength() == 0
                 && Component(reply).GetProperty("calls").GetInt32() == 0 && asked.Count == 0, "a requested text needs no kept ticket", Trace(reply));
             reply = await Kept("[[appel]] ferme le ticket 42 ((preparer_action {\"demande\":\"Ferme le ticket #42\"}))");
             Ensure(reply.GetProperty("message").GetString() == RelaisChatPolicy.Unknown && (!reply.TryGetProperty("action", out var none) || none.ValueKind == JsonValueKind.Null)

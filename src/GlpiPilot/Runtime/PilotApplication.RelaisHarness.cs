@@ -456,7 +456,7 @@ public sealed partial class PilotApplication
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
-            sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
+            sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = tools.FreeText && used.Count == 0 ? Proofread(RelaisHarnessAnswer.Mark(tools, 0, result), turn.Question, named + "\n" + previous, text) : RelaisHarnessAnswer.Mark(tools, used.Count, result),
             similar,
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
@@ -670,12 +670,17 @@ public sealed partial class PilotApplication
         {
             ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
             var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps, talk.Recall);
+            if (tools.FreeText && answer.Sources.Count == 0) answer = answer with { Mark = Proofread(answer.Mark, question, named + "\n" + previous, answer.Message) };
             if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || answer.Points.Any(point => point.Document is not null) || tools.Counted && answer.Message != RelaisChatPolicy.Unknown; probe.Figures = null; }
             return (answer, "");
         }
         talk.Recall?.Reopen();
         return (null, RelaisHarnessAnswer.Failed(result.Stop));
     }
+
+    /// <summary>What is said beside a text without a source, with the sentences that the model wrote on its own.</summary>
+    private static string Proofread(string mark, string question, string given, string text) =>
+        GlpiPilot.Assistant.TextRequest.Read(question) is { } wanted && GlpiPilot.Assistant.TextRequest.Remark(wanted, text, given) is { Length: > 0 } remark ? mark + " " + remark : mark;
 
     // Final drafting cannot call a tool or change a source, filter, preview or permission.
     private sealed class RelaisReviewTools : RelaisToolbox
