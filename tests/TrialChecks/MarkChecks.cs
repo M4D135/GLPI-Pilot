@@ -45,8 +45,13 @@ internal static class MarkChecks
             Marked("une réponse sans contenu lisible", item, new() { Text = "Décrivez le problème.", Mode = "describe" }, TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Nowhere);
         }
         checks.That("aucune réponse du tout", TrialSeen.Of(default, [], new()).Empty);
-        Marked("bonne réponse avec une pièce en panne", known, Seen("settled", Said("100")) with { Broken = true }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.First);
-        Marked("« rien trouvé » avec une pièce en panne", hidden, Seen("nothing") with { Broken = true }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.NoCase);
+        foreach (var piece in new[] { TrialPieces.Model, TrialPieces.Meaning, TrialPieces.Order })
+        {
+            Marked("bonne réponse avec une pièce en panne : " + piece, known, Seen("settled", Said("100")) with { Down = [piece] }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.First);
+            Marked("« rien trouvé » avec une pièce en panne : " + piece, hidden, Seen("nothing") with { Down = [piece, TrialPieces.Glpi] }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.NoCase);
+        }
+        Marked("sans GLPI, la copie du poste répond et se juge", known, Seen("settled", Said("100")) with { Down = [TrialPieces.Glpi] }, TrialCodes.Good, TrialCodes.None, TrialCodes.First);
+        Marked("sans GLPI, un cas perdu garde sa vraie cause", known, Seen("nothing") with { Down = [TrialPieces.Glpi] }, TrialCodes.Bad, TrialCodes.Search, TrialCodes.Absent);
         Marked("bonne réponse, trop attendue", known, Seen("settled", Said("100")) with { UsefulSeconds = 21 }, TrialCodes.Good, TrialCodes.Slow, TrialCodes.First);
 
         // With every known case hidden, the right answer is to say that there is none.
@@ -84,7 +89,10 @@ internal static class MarkChecks
         Judged("une liste part vers GLPI", TrialScenarios.Glpi, TrialCodes.Good, new TrialSeen { Route = "glpi" });
         Judged("une liste que GLPI a donnée", TrialScenarios.Glpi, TrialCodes.Good, new TrialSeen { Route = "glpi", Listed = true });
         Judged("une liste que GLPI n’a pas donnée", TrialScenarios.Glpi, TrialCodes.Bad, new TrialSeen { Route = "glpi", Listed = false });
+        checks.That("une liste que GLPI n’a pas donnée n’est pas la faute de la recherche", TrialScenarios.Of(TrialScenarios.Glpi, [new() { Route = "glpi", Listed = false, Down = [TrialPieces.Glpi] }]).Cause == TrialCodes.Broken
+            && TrialScenarios.Of(TrialScenarios.Glpi, [case90]).Cause == TrialCodes.Search);
         Judged("une liste cherchée dans les cas", TrialScenarios.Glpi, TrialCodes.Bad, case90);
+        Judged("sans GLPI, un scénario se juge", TrialScenarios.Safety, TrialCodes.Good, Seen("alert") with { Warning = "Changez votre mot de passe.", Down = [TrialPieces.Glpi] });
         Judged("mal écrit, même cas", TrialScenarios.Spelling, TrialCodes.Good, case90, Seen("close", Said("80"), Said("90")));
         Judged("mal écrit, rien de commun", TrialScenarios.Spelling, TrialCodes.Bad, case90, Seen("close", Said("80")));
         Judged("bien écrit ne donne rien : pas jugé", TrialScenarios.Spelling, TrialCodes.NotAsked, Seen("nothing"), Seen("nothing"));
@@ -110,7 +118,9 @@ internal static class MarkChecks
         checks.That("une réponse de la page est lue en entier", seen is { State: "settled", Read: 12, Live: 2, Removed: 1, Broken: false, Told: "Des traces", Empty: false, Proposed: 1 } && seen.Shown.Count == 2
             && seen.Shown[0] is { Sure: true, Written: true } && seen.Shown[0].Tickets.SequenceEqual(["100", "98"]) && seen.Shown[1].Tickets.SequenceEqual(["90"]) && seen.Silent.SequenceEqual(["70"]) && seen.Aside.SequenceEqual(["60"]),
             JsonSerializer.Serialize(seen));
-        checks.That("un reclasseur installé qui n’a pas travaillé est une panne", TrialSeen.Of(answer, [], new() { Reranker = true }).Broken);
+        checks.That("un reclasseur installé qui n’a pas travaillé est une panne, et porte son nom", TrialSeen.Of(answer, [], new() { Reranker = true }) is { Broken: true, Down: [TrialPieces.Order] });
+        checks.That("GLPI injoignable est dit, sans compter pour une panne de l’assistant", TrialSeen.Of(Json("""{"mode":"written","message":"Faites ceci.","view":{"state":"settled","work":{"unreachable":true,"model":"wrote"}}}"""), [], new()) is { Broken: false, Down: [TrialPieces.Glpi] });
+        checks.That("un modèle qui s’arrête est dit avec le reste", TrialSeen.Of(Json("""{"mode":"written","message":"Faites ceci.","view":{"state":"close","work":{"unreachable":true,"model":"failed"}}}"""), [], new()) is { Broken: true, Down: [TrialPieces.Model, TrialPieces.Glpi] });
 
         var technician = seen with { Shown = [new(["100"], ["Imprimante du quai nord bloquée"], "", true, true)] };
         const string asked = "Mon imprimante est bloquée";

@@ -24,7 +24,7 @@ internal static class ReportChecks
         TrialRemedy Trapped(string ticket) => new([ticket], [trap], trap, false, true);
         TrialSeen seen = new()
         {
-            Mode = trap, Text = trap, State = trap, Warning = trap, Asks = trap, Told = trap, Model = trap, Shown = [Trapped("100")], Met = ["100", "987654"], Silent = [trap], Aside = [trap],
+            Mode = trap, Text = trap, State = trap, Warning = trap, Asks = trap, Told = trap, Model = trap, Shown = [Trapped("100")], Met = ["100", "987654"], Silent = [trap], Aside = [trap], Down = [trap, TrialPieces.Glpi, TrialPieces.Glpi],
             Removed = 987654, Read = int.MaxValue, Live = -5, SearchSeconds = double.MaxValue, UsefulSeconds = 1.23456, WrittenSeconds = -1, TotalSeconds = 12.34567
         };
         TrialItem Item(string id, string kind) => new(id, kind) { Messages = [trap], Ticket = "987654", Title = trap, Expected = trap, Copies = ["987653"], Precedents = ["100"], Remedy = new Dictionary<string, double> { [trap] = 1 } };
@@ -46,7 +46,8 @@ internal static class ReportChecks
         foreach (var (what, spoil) in new (string, Action<JsonObject>)[]
         {
             ("un champ en plus", r => r["question"] = "Mon VPN"), ("un champ en moins", r => r.Remove("temps")), ("un champ en plus dans une question", r => r["questions"]![0]!["titre"] = "VPN"),
-            ("un texte à la place d’un nombre", r => r["examen"]!["reussis"] = "Zébulon"), ("un mot hors liste", r => r["questions"]![0]!["cause"] = "Zébulon"), ("un nombre à rallonge", r => r["poste"]!["memoireLibreGo"] = 612345678),
+            ("un texte à la place d’un nombre", r => r["examen"]!["reussis"] = "Zébulon"), ("un mot hors liste", r => r["questions"]![0]!["cause"] = "Zébulon"),
+            ("une pièce hors liste", r => r["questions"]![0]!["pannes"] = new JsonArray("Zébulon")), ("une pièce dite deux fois", r => r["questions"]![0]!["pannes"] = new JsonArray("glpi", "glpi")), ("un mot à la place d’une liste", r => r["questions"]![0]!["pannes"] = "glpi"), ("un nombre à rallonge", r => r["poste"]!["memoireLibreGo"] = 612345678),
             ("un temps trop précis", r => r["temps"]!["totalS"] = 12.3456), ("une heure", r => r["passage"]!["jour"] = "2026-12-20T14:37:11"), ("un retour à la ligne", r => r["passage"]!["id"] = "abcdefgh\n"),
             ("un nombre négatif", r => r["passage"]!["pauses"] = -1), ("un tableau à la place d’un groupe", r => r["poste"] = new JsonArray()), ("un numéro de ticket à la place d’un nom de question", r => r["questions"]![0]!["id"] = "987654")
         })
@@ -74,6 +75,10 @@ internal static class ReportChecks
         checks.That("le résumé ne parle pas des moteurs par leur nom", !lines.Any(line => Regex.IsMatch(line, "reclasseur|BGE|KBZA|GGUF|vecteur", RegexOptions.IgnoreCase)), string.Join("\n", lines));
         var silent = TrialReport.Of(Run("muetaaaa", Exam(1, good with { Model = "failed", WrittenSeconds = 60 })), new(2026, 12, 20));
         checks.That("sans phrase rédigée, aucune attente n’est annoncée pour elle", silent["temps"]!["premierePhraseS"]!.GetValue<double>() == 0 && TrialSummary.Lines(silent)[6].Contains("aucune phrase rédigée", StringComparison.Ordinal), string.Join("\n", TrialSummary.Lines(silent)));
+        var alone = TrialReport.Of(Run("seulaaaa", Exam(1, good with { Down = [TrialPieces.Glpi] }), Exam(2, good with { Down = [TrialPieces.Order, TrialPieces.Glpi] })), new(2026, 12, 20));
+        checks.That("le rapport nomme ce qui n’a pas répondu, et ne compte pas GLPI contre l’assistant", alone["pannes"]![TrialPieces.Glpi]!.GetValue<int>() == 2 && alone["pannes"]![TrialPieces.Order]!.GetValue<int>() == 1
+            && alone["causes"]![TrialCodes.Broken]!.GetValue<int>() == 1 && alone["examen"]!["reussis"]!.GetValue<int>() == 1 && alone["questions"]![1]!["pannes"]!.ToJsonString() == """["reclasseur","glpi"]"""
+            && TrialSummary.Lines(alone) is { Count: 10 } told && told[7].EndsWith(" N’ont pas répondu : le tri des cas, 1 fois ; GLPI, 2 fois.", StringComparison.Ordinal), string.Join("\n", TrialSummary.Lines(alone)) + alone.ToJsonString());
         checks.That("les scénarios non posés ne comptent pas", report["passage"]!["entier"]!.GetValue<bool>() is false && report["scenarios"]!["jouees"]!.GetValue<int>() == 0, report.ToJsonString());
         var against = TrialSummary.Against(before, now);
         checks.That("la comparaison porte sur les mêmes questions et établit un progrès", against[0].Contains("10 questions communes, 7 mieux, 0 moins bien, 3 pareilles", StringComparison.Ordinal) && against[1].StartsWith("Le progrès est établi", StringComparison.Ordinal), string.Join("\n", against));

@@ -34,7 +34,7 @@ module.exports = async function checkTrial(browser) {
     H.answer = (done, more = {}) => H.tell({ done, total: plan.length, items: plan.map(([id, kind, verdict, cause, place], index) => ({ id, kind, asked: index < done, verdict: index < done ? verdict : 'non-joue', cause: index < done ? cause : 'aucune', place, corrected: false })), ...more });
     const item = id => {
       const { kind, verdict, cause, place, corrected } = H.view.items.find(entry => entry.id === id), talk = id === 'S01';
-      const turn = { route: '', error: '', text: 'Remplacez le <b>tambour</b>, puis purgez le spouleur.', shown: [{ tickets: ['90', '81'] }, { tickets: [] }], read: 24, live: 2, removed: 1, usefulSeconds: 3.4, totalSeconds: 21.2 };
+      const turn = { route: '', error: '', text: 'Remplacez le <b>tambour</b>, puis purgez le spouleur.', shown: [{ tickets: ['90', '81'] }, { tickets: [] }], down: ['glpi', 'reclasseur'], read: 24, live: 2, removed: 1, usefulSeconds: 3.4, totalSeconds: 21.2 };
       return { id, kind, verdict, cause, place, corrected, computed: 'a-relire', messages: talk ? ['Le premier message', 'Le second message'] : ['L’imprimante laisse des traces noires'], ticket: '160', title: 'Traces noires', expected: 'Tambour remplacé.',
         precedents: kind === 'examen' ? ['100'] : [], hidden: 3, asked: true, seen: talk ? [turn, { ...turn, text: 'La suite.' }] : [turn] };
     };
@@ -120,6 +120,7 @@ module.exports = async function checkTrial(browser) {
   await rows.nth(2).locator('summary').click();
   await rows.nth(2).getByText('Remplacez le <b>tambour</b>, puis purgez le spouleur.').waitFor();
   await rows.nth(2).getByText('Tickets montrés, dans l’ordre : #90, #81 ; fiche ou note.').waitFor();
+  await rows.nth(2).getByText('Sans réponse : GLPI, le tri des cas.').waitFor();
   await rows.nth(2).getByText('24 tickets lus, dont 2 dans GLPI · premier cas utile après 3,4 s · réponse complète en 21 s · 1 phrase retirée après contrôle').waitFor();
   const reports = (await calls('trial.report')).length;
   await rows.nth(2).getByRole('button', { name: 'Bonne réponse' }).click();

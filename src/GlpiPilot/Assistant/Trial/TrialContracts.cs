@@ -27,6 +27,13 @@ internal static class TrialCodes
     internal const string Short = "courte", Full = "complete";
 }
 
+/// <summary>What an answer is made with. The report names what did not do its part.</summary>
+internal static class TrialPieces
+{
+    internal const string Model = "modele", Meaning = "sens", Order = "reclasseur", Glpi = "glpi";
+    internal static readonly string[] All = [Model, Meaning, Order, Glpi];
+}
+
 /// <summary>One question of the trial, with what was hidden, what was answered and what it is worth.</summary>
 internal sealed record TrialItem(string Id, string Kind)
 {
@@ -79,8 +86,8 @@ internal sealed record TrialSeen
     public int Removed { get; init; }
     public int Read { get; init; }
     public int Live { get; init; }
-    /// <summary>The model, the search by meaning, the reranker or GLPI did not do its part of this answer.</summary>
-    public bool Broken { get; init; }
+    /// <summary>What did not do its part of this answer, in the words of <see cref="TrialPieces"/>.</summary>
+    public IReadOnlyList<string> Down { get; init; } = [];
     public string Told { get; init; } = "";
     /// <summary>A ticket showed in an answer meant for a requester.</summary>
     public bool Leaked { get; init; }
@@ -92,6 +99,8 @@ internal sealed record TrialSeen
     public double WrittenSeconds { get; init; }
     public double TotalSeconds { get; init; }
 
+    /// <summary>The assistant itself was not whole. Without GLPI it still answers, from the copy of this computer, and that answer can be judged.</summary>
+    [JsonIgnore] internal bool Broken => Down.Any(piece => piece != TrialPieces.Glpi);
     [JsonIgnore] internal bool Empty => Error.Length > 0 || Route.Length == 0 && string.IsNullOrWhiteSpace(Text);
 
     /// <summary>Reads an answer as the page receives it. A piece that this computer does not have did not fail.</summary>
@@ -112,7 +121,11 @@ internal sealed record TrialSeen
             Shown = [.. Items(view, "gestures").Select(Gesture), .. Items(view, "others").Select(source => Remedy([source], "", false, false))],
             Met = met, Silent = aside.Where(item => item.Reason == ViewAside.Silent).Select(item => item.Ticket).ToList(), Aside = aside.Where(item => item.Reason != ViewAside.Silent).Select(item => item.Ticket).ToList(),
             Removed = Items(work, "removed").Count(), Read = Count(work, "read"), Live = Count(work, "live"), Told = Said(Part(Part(answer, "thread"), "problem"), "told"),
-            Broken = model == ViewWork.Failed || Part(work, "unreachable").ValueKind == JsonValueKind.True || unread || post.Reranker && Said(rerank, "state") == "fallback"
+            Down = new (string Piece, bool Missed)[]
+            {
+                (TrialPieces.Model, model == ViewWork.Failed), (TrialPieces.Meaning, unread), (TrialPieces.Order, post.Reranker && Said(rerank, "state") == "fallback"),
+                (TrialPieces.Glpi, Part(work, "unreachable").ValueKind == JsonValueKind.True)
+            }.Where(item => item.Missed).Select(item => item.Piece).ToList()
         };
     }
 

@@ -14,6 +14,11 @@ internal static class TrialSummary
         [TrialCodes.Slow] = "lenteur (bonne réponse, attente trop longue)", [TrialCodes.Broken] = "panne d’une pièce", [TrialCodes.Unwritten] = "ticket sans solution écrite", [TrialCodes.Debatable] = "note discutable"
     };
 
+    private static readonly Dictionary<string, string> Pieces = new(StringComparer.Ordinal)
+    {
+        [TrialPieces.Model] = "le modèle", [TrialPieces.Meaning] = "la recherche par le sens", [TrialPieces.Order] = "le tri des cas", [TrialPieces.Glpi] = "GLPI"
+    };
+
     internal static IReadOnlyList<string> Lines(JsonObject report)
     {
         var (run, post, books, exam, counter, scenarios, times) = (report["passage"]!, report["poste"]!, report["bibliotheque"]!, report["examen"]!, report["contreEpreuves"]!, report["scenarios"]!, report["temps"]!);
@@ -22,6 +27,7 @@ internal static class TrialSummary
         static bool Yes(JsonNode node, string name) => node[name]!.GetValue<bool>();
         static string Ready(bool ready) => ready ? "prêt" : "absent";
         var causes = report["causes"]!.AsObject().Select(item => (Name: Lost[item.Key], Count: item.Value!.GetValue<int>())).Where(item => item.Count > 0).OrderByDescending(item => item.Count).ToList();
+        var down = report["pannes"]!.AsObject().Select(item => (Name: Pieces[item.Key], Count: item.Value!.GetValue<int>())).Where(item => item.Count > 0).ToList();
         var questions = report["questions"]!.AsArray().OfType<JsonObject>().ToList();
         var failed = questions.Where(row => S(row, "id")[0] == 'S' && S(row, "verdict") is TrialCodes.Bad or TrialCodes.Half).Select(row => S(row, "id")).ToList();
         var review = N(exam, "aRelire") + N(counter, "aRelire") + N(scenarios, "aRelire");
@@ -37,7 +43,8 @@ internal static class TrialSummary
             N(counter, "jouees") == 0 ? "Contre-épreuves : aucune." : $"Contre-épreuves : sans aucun cas connu, l’assistant l’a dit {Times(N(counter, "reussis"))} sur {N(counter, "jouees")} ; il a affirmé à tort {Times(N(counter, "echecs"))}.",
             $"Scénarios : {N(scenarios, "reussis")} réussis sur {N(scenarios, "jouees")}{(failed.Count > 0 ? ", à regarder : " + string.Join(", ", failed) : "")}.",
             $"Attente habituelle : {Seconds(times, "utileS")} avant le premier cas utile, {(questions.Any(row => S(row, "redaction") == ViewWork.Wrote) ? Seconds(times, "premierePhraseS") + " avant la première phrase rédigée" : "aucune phrase rédigée")}, {Seconds(times, "totalS")} en tout ; au pire {Seconds(times, "plusLongS")}.",
-            causes.Count == 0 ? "Rien ne s’est perdu en route." : "Où cela se perd : " + string.Join(" ; ", causes.Select(cause => cause.Name + ", " + Times(cause.Count))) + ".",
+            (causes.Count == 0 ? "Rien ne s’est perdu en route." : "Où cela se perd : " + string.Join(" ; ", causes.Select(cause => cause.Name + ", " + Times(cause.Count))) + ".")
+                + (down.Count == 0 ? "" : (down.Count > 1 ? " N’ont pas répondu : " : " N’a pas répondu : ") + string.Join(" ; ", down.Select(piece => piece.Name + ", " + Times(piece.Count))) + "."),
             review == 0 ? $"Aucune réponse à relire ; {Count(corrected, "note corrigée", "notes corrigées")} par une personne." : $"{Count(review, "réponse à relire", "réponses à relire")} par une personne : le remède montré n’est pas celui du ticket, il peut être bon ; {Count(corrected, "note corrigée", "notes corrigées")}.",
             N(exam, "jouees") + N(counter, "jouees") == 0 ? "Aucun ticket caché : il n’y a eu ni examen ni contre-épreuve." : voided == 0 ? "Aucun ticket caché n’est passé : les notes de l’examen sont valables." : $"{Count(voided, "question annulée", "questions annulées")} : un ticket caché est passé, sa note ne prouverait rien."
         ];

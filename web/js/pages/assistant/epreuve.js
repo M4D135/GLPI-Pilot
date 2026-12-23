@@ -13,6 +13,7 @@ const CAUSES = {
   'sans-solution': ['Ticket muet', 'Le bon ticket est revenu, mais il ne dit pas comment il a été réglé.'],
   discutable: ['Note à vérifier', 'Le remède montré n’est pas celui du ticket. Il est peut-être bon : vous seul pouvez le dire.']
 };
+const PIECES = { modele: 'le modèle', sens: 'la recherche par le sens', reclasseur: 'le tri des cas', glpi: 'GLPI' };
 const UNJUDGED = { nul: 'Un ticket qui devait rester caché est passé : cette note ne prouverait rien.', 'non-joue': 'Le premier message n’a ramené aucun cas : la suite ne se juge pas.' };
 const KINDS = { examen: 'Ticket résolu', contre: 'Sans aucun cas connu', scenario: 'Message inventé' };
 const SCENARIOS = { S01: 'Suite d’une conversation', S02: '« Ça ne marche pas »', S03: 'Alerte de sécurité', S04: 'Vu par un demandeur', S05: 'Demande pour GLPI', S06: 'Message mal écrit', S07: 'Message très court' };
@@ -126,6 +127,7 @@ export function renderEpreuve(ctx) {
       part(item.messages.length > 1 ? `Message ${index + 1}` : 'Question posée', quote(item.messages[index])),
       part('Réponse', turn.error ? quote('Aucune : une erreur est survenue.') : turn.route ? quote('Confiée à la recherche dans GLPI.') : quote(turn.text || 'Vide.'),
         turn.shown.length ? el('p', { class: 'help', text: 'Tickets montrés, dans l’ordre : ' + turn.shown.slice(0, 5).map(remedy => remedy.tickets.length ? '#' + remedy.tickets.join(', #') : 'fiche ou note').join(' ; ') + '.' }) : null,
+        turn.down.length ? el('p', { class: 'help', text: 'Sans réponse : ' + turn.down.map(piece => PIECES[piece] || piece).join(', ') + '.' }) : null,
         turn.route || turn.error ? null : el('p', { class: 'help', text: `${turn.read} tickets lus${turn.live ? `, dont ${turn.live} dans GLPI` : ''} · premier cas utile après ${seconds(turn.usefulSeconds)} · réponse complète en ${seconds(turn.totalSeconds)}${turn.removed ? ` · ${turn.removed} phrase${turn.removed > 1 ? 's' : ''} retirée${turn.removed > 1 ? 's' : ''} après contrôle` : ''}` }))
     ]);
     const expected = item.kind === 'scenario' ? null

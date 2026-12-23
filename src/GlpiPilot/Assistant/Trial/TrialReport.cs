@@ -19,6 +19,7 @@ internal static class TrialReport
 
     private abstract record Field;
     private sealed record Code(params string[] Words) : Field;
+    private sealed record Several(params string[] Words) : Field;
     private sealed record Whole : Field;
     private sealed record Seconds : Field;
     private sealed record YesNo : Field;
@@ -45,8 +46,10 @@ internal static class TrialReport
         ("examen", new Group([.. Totals.Fields, ("avecCasConnu", new Whole()), (TrialCodes.First, new Whole()), (TrialCodes.Three, new Whole()), (TrialCodes.Five, new Whole()), (TrialCodes.Absent, new Whole())])),
         ("contreEpreuves", Totals), ("scenarios", Totals),
         ("causes", new Group([.. TrialCodes.Causes.Where(cause => cause != TrialCodes.None).Select(cause => (cause, (Field)new Whole()))])),
+        // How many questions did without each piece. Without GLPI, the answer comes from the copy of this computer.
+        ("pannes", new Group([.. TrialPieces.All.Select(piece => (piece, (Field)new Whole()))])),
         ("temps", new Group(("rechercheS", new Seconds()), ("utileS", new Seconds()), ("premierePhraseS", new Seconds()), ("totalS", new Seconds()), ("plusLongS", new Seconds()))),
-        ("questions", new Rows(new(("id", new Shape(@"\A[ECS][0-9]{2}\z")), ("verdict", new Code(TrialCodes.Verdicts)), ("cause", new Code(TrialCodes.Causes)), ("place", new Code(TrialCodes.Places)), ("corrigee", new YesNo()), ("casConnus", new Whole()),
+        ("questions", new Rows(new(("id", new Shape(@"\A[ECS][0-9]{2}\z")), ("verdict", new Code(TrialCodes.Verdicts)), ("cause", new Code(TrialCodes.Causes)), ("pannes", new Several(TrialPieces.All)), ("place", new Code(TrialCodes.Places)), ("corrigee", new YesNo()), ("casConnus", new Whole()),
             ("etat", new Code([.. States, TrialCodes.None])), ("redaction", new Code([.. Writers, TrialCodes.None])), ("lus", new Whole()), ("lusDansGlpi", new Whole()), ("retires", new Whole()),
             ("rechercheS", new Seconds()), ("utileS", new Seconds()), ("premierePhraseS", new Seconds()), ("totalS", new Seconds())))));
 
@@ -80,6 +83,7 @@ internal static class TrialReport
             ["examen"] = Total(exam, ("avecCasConnu", known.Count), (TrialCodes.First, Placed(TrialCodes.First)), (TrialCodes.Three, Placed(TrialCodes.Three)), (TrialCodes.Five, Placed(TrialCodes.Five)), (TrialCodes.Absent, Placed(TrialCodes.Absent))),
             ["contreEpreuves"] = Total(run.Items.Where(item => item.Kind == TrialCodes.Counter)), ["scenarios"] = Total(run.Items.Where(item => item.Kind == TrialCodes.Scenario)),
             ["causes"] = new JsonObject(TrialCodes.Causes.Where(cause => cause != TrialCodes.None).Select(cause => KeyValuePair.Create(cause, (JsonNode?)Number(asked.Count(item => item.Cause == cause))))),
+            ["pannes"] = new JsonObject(TrialPieces.All.Select(piece => KeyValuePair.Create(piece, (JsonNode?)Number(run.Items.Count(item => Missed(item).Contains(piece)))))),
             ["temps"] = new JsonObject
             {
                 ["rechercheS"] = Middle(timed, turn => turn.SearchSeconds), ["utileS"] = Middle(timed, turn => turn.UsefulSeconds), ["premierePhraseS"] = Middle(written, turn => turn.WrittenSeconds),
@@ -96,12 +100,15 @@ internal static class TrialReport
         var last = item.Seen.Count > 0 ? item.Seen[^1] : new();
         return new()
         {
-            ["id"] = item.Id, ["verdict"] = item.Verdict, ["cause"] = item.Cause, ["place"] = item.Grade?.Place ?? TrialCodes.Nowhere, ["corrigee"] = item.Corrected.Length > 0, ["casConnus"] = Number(item.Precedents.Count),
+            ["id"] = item.Id, ["verdict"] = item.Verdict, ["cause"] = item.Cause, ["pannes"] = new JsonArray([.. Missed(item).Select(piece => (JsonNode?)piece)]), ["place"] = item.Grade?.Place ?? TrialCodes.Nowhere, ["corrigee"] = item.Corrected.Length > 0, ["casConnus"] = Number(item.Precedents.Count),
             ["etat"] = last.State.Length == 0 ? TrialCodes.None : Word(States, last.State), ["redaction"] = last.Model.Length == 0 ? TrialCodes.None : Word(Writers, last.Model),
             ["lus"] = Number(item.Seen.Sum(turn => turn.Read)), ["lusDansGlpi"] = Number(item.Seen.Sum(turn => turn.Live)), ["retires"] = Number(item.Seen.Sum(turn => turn.Removed)),
             ["rechercheS"] = Second(last.SearchSeconds), ["utileS"] = Second(last.UsefulSeconds), ["premierePhraseS"] = last.Model == ViewWork.Wrote ? Second(last.WrittenSeconds) : 0, ["totalS"] = Second(item.Seen.Sum(turn => turn.TotalSeconds))
         };
     }
+
+    /// <summary>What did not do its part for one of its messages at least.</summary>
+    private static IEnumerable<string> Missed(TrialItem item) => TrialPieces.All.Where(piece => item.Seen.Any(turn => turn.Down.Contains(piece)));
 
     private static JsonObject Total(IEnumerable<TrialItem> of, params (string Name, int Count)[] more)
     {
@@ -139,6 +146,8 @@ internal static class TrialReport
         var right = field switch
         {
             Code code => Text() is { } word && code.Words.Contains(word, StringComparer.Ordinal),
+            Several several => node is JsonArray list && list.Select(item => item?.GetValueKind() == JsonValueKind.String ? item.GetValue<string>() : "").ToList() is var said
+                && said.All(word => several.Words.Contains(word, StringComparer.Ordinal)) && said.Distinct(StringComparer.Ordinal).Count() == said.Count,
             Shape shape => Text() is { } text && Regex.IsMatch(text, shape.Pattern, RegexOptions.CultureInvariant),
             YesNo => kind is JsonValueKind.True or JsonValueKind.False,
             Whole => Figure() is { } value && value == Math.Floor(value),

@@ -60,6 +60,7 @@ internal static class RunChecks
         var report = JsonNode.Parse(text)!.AsObject();
         TrialReport.Check(report);
         checks.That("le rapport d’une vraie épreuve ne contient aucun texte de ticket", ReportChecks.Free(text) && ReportChecks.Free(Everything(shown)) && !Leaks(text), text);
+        checks.That("quand tout répond, aucune panne n’est comptée", report["pannes"]!.AsObject().Count == TrialPieces.All.Length && report["pannes"]!.AsObject().All(piece => (int)piece.Value! == 0), text);
         checks.That("GLPI n’est pas dit ouvert quand aucune session ne l’est", !(bool)report["poste"]!["glpiOuvert"]!, text);
         checks.That("le rapport dit l’état de la bibliothèque", (string?)report["bibliotheque"]!["resolus"] == "300-999" && (string?)report["bibliotheque"]!["fraicheurJours"] != "inconnue", text);
         var rows = report["questions"]!.AsArray().OfType<JsonObject>().ToDictionary(row => (string)row["id"]!, row => (string)row["verdict"]!);
@@ -162,6 +163,7 @@ internal static class RunChecks
             var report = JsonNode.Parse(Said(await post.Call("trial.report"), "text"))!;
             var asked = report["questions"]!.AsArray().OfType<JsonObject>().Where(row => (string?)row["redaction"] == "failed").ToList();
             checks.That("modèle qui rend " + what + " : aucune réussite", asked.Count > 8 && asked.All(row => (string?)row["verdict"] != TrialCodes.Good && (string?)row["cause"] == TrialCodes.Broken), report["questions"]!.ToJsonString());
+            checks.That("modèle qui rend " + what + " : le rapport le nomme", asked.All(row => row["pannes"]!.AsArray().Any(piece => (string?)piece == TrialPieces.Model)) && (int)report["pannes"]![TrialPieces.Model]! >= asked.Count, report["pannes"]!.ToJsonString());
         }
         await using var last = new Post();
         var erased = await last.Call("trial.erase");

@@ -178,9 +178,10 @@ public sealed partial class PilotApplication
                 var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, recorded: false, question.Token).ConfigureAwait(false), Json);
                 // What is asked of GLPI is worth what GLPI answers: with a session open, the list is asked for real.
                 bool? listed = item.Id == TrialScenarios.Glpi && run.Post!.Glpi && TrialSeen.Said(answer, "route") == "glpi" ? await TrialListAsync(asked, question.Token).ConfigureAwait(false) : null;
-                var seen = TrialSeen.Of(answer, watch.Turn?.Met().Candidates ?? [], run.Post!) with
+                var read = TrialSeen.Of(answer, watch.Turn?.Met().Candidates ?? [], run.Post!);
+                var seen = read with
                 {
-                    Listed = listed,
+                    Listed = listed, Down = listed == false ? [TrialPieces.Glpi] : read.Down,
                     SearchSeconds = watch.Searched, UsefulSeconds = watch.Useful, WrittenSeconds = watch.Written, TotalSeconds = watch.Elapsed,
                     Leaked = TrialScenarios.AsRequester(item.Id, turn) && TrialScenarios.Shows(answer, before[0], item.Messages[turn])
                 };
