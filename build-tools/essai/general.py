@@ -17,7 +17,11 @@ ASSISTANT = [("Rédige un message de deux phrases pour prévenir un collègue qu
     ("Explique-moi la différence entre un switch et un routeur.", "texte", [["réseau"]]),
     ("Corrige ce texte : Bonjour, votre PC et pret, vous pouvez venir le cherché a l'acceuil.", "texte", [["prêt"], ["chercher"], ["accueil"]]),
     ("Un client espagnol nous a écrit ce matin. Traduis son message en français : La impresora no funciona desde ayer.", "texte", [["imprimante"], ["hier"]]),
-    ("C'est quoi ZORBEK-12 ?", "texte", [["ne connais pas"]])]
+    ("C'est quoi ZORBEK-12 ?", "texte", [["ne connais pas"]]),
+    # Cette phrase figeait l'application le 23/12 ; la consigne qui suit le texte est lue depuis.
+    ("Mon VPN coupe en télétravail, problème de connexion", "réponse", [["VPN"]]),
+    ('Un client m\'a écrit : "My laptop does not start since this morning", traduis', "texte", [["ordinateur", "portable", "PC"], ["matin"]]),
+    ("Relance pour le retour du badge perdu, rédige quelque chose de direct", "texte", [["badge"]])]
 ATELIER = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
     "Résume le ticket 42", "Le badge est refusé au portillon nord depuis ce matin."]
 for hive in ("HKLM", "HKCU"):
