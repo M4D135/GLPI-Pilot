@@ -13,7 +13,7 @@ namespace GlpiPilot.Runtime;
 // page. Explicit instructions keep their confirmation flow; KBZA separately captures conversations when history is enabled.
 public sealed partial class PilotApplication
 {
-    private static readonly TimeSpan RelaisSeenLife = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RelaisSeenLife = TimeSpan.FromMinutes(5), RelaisSeenTime = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan RelaisProposalLife = TimeSpan.FromHours(12);
     private readonly AsyncLocal<RelaisRecall?> _relaisRecall = new();
     private RelaisMemoryStore? _relaisMemory;
@@ -36,11 +36,14 @@ public sealed partial class PilotApplication
         public bool ScopeChanged { get; set; }
         public int Checks { get; set; }
         public int Skipped { get; set; }
+        public System.Diagnostics.Stopwatch Asking { get; } = new();
     }
     // Windows locks the session on its own thread.
     private readonly ConcurrentDictionary<string, RelaisProposal> _relaisProposals = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RelaisErasure> _relaisErasures = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (bool Seen, DateTimeOffset At)> _relaisSeen = new(StringComparer.Ordinal);
+    // The solved tickets that the assistant read in GLPI. A person says of one « A réglé » before this computer keeps it.
+    private readonly ConcurrentDictionary<string, (string Installation, string Passage)> _relaisRead = new(StringComparer.Ordinal);
     // The texts shown lately, by audience: a sentence to keep is read against them.
     private readonly ConcurrentQueue<(bool Public, string Text)> _relaisShown = new();
 
@@ -70,7 +73,7 @@ public sealed partial class PilotApplication
         _lastInterrupted = null;
         lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
         _relaisMemory?.Close();
-        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
+        _relaisSeen.Clear(); _relaisRead.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
     }
 
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)
@@ -211,17 +214,33 @@ public sealed partial class PilotApplication
     private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight, bool rerank = false, string omitted = "") => new(RelaisMemory)
     {
         Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn, Owner = owner,
-        Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync,
+        Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : (item, ct) => SeesKeptTicketAsync(item, sight, ct),
         Omitted = omitted, KeepsFailed = Way == AnswerWay.Assistant,
         Episodes = (installation, published, question, ct) => KbzaRecallAsync(installation, published, question, owner, live, sight, ct, rerank)
     };
-    private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>
+    private async Task<bool> KeepsTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>
         item.Ticket.Length == 0 || await TicketLibrary.GetAsync(item.Ticket, ct).ConfigureAwait(false) is { } kept && kept.Installation == item.Installation;
+
+    /// <summary>A ticket that this computer keeps, else one that the open GLPI still shows to this account: the assistant answers from both.</summary>
+    private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, RelaisSight sight, CancellationToken ct)
+    {
+        if (await KeepsTicketAsync(item, ct).ConfigureAwait(false)) return true;
+        if (ConversationOnly || !RelaisOnline || item.Installation != ObjectIdentity.Installation(Settings.PortalUrl) || !Browser.HasMatchingBrowserContext(Settings)) return false;
+        // What a slow GLPI could not tell in time does not serve this time.
+        if (sight.Asking.Elapsed > RelaisSeenTime) { sight.Skipped++; return false; }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(RelaisSeenTime - sight.Asking.Elapsed);
+        sight.Asking.Start();
+        try { return await SeesRelaisTicketAsync(item, sight, limit.Token).ConfigureAwait(false); }
+        catch (Exception error) when (error is Microsoft.Playwright.PlaywrightException or OperationCanceledException) { ct.ThrowIfCancellationRequested(); sight.Skipped++; return false; }
+        finally { sight.Asking.Stop(); }
+    }
+
+    private string RelaisTicketSeen(string scope, string ticket) => Settings.ActiveSourceId + "|" + Revision + "|" + scope + "|" + ticket;
 
     // The first answer of GLPI to a question tells under which rights it is asked: what was seen before counts only under the same ones.
     private async Task<bool> SeesRelaisTicketAsync(RelaisMemoryItem item, RelaisSight sight, CancellationToken ct)
     {
-        string Session(string scope) => Settings.ActiveSourceId + "|" + Revision + "|" + scope + "|" + item.Ticket;
+        string Session(string scope) => RelaisTicketSeen(scope, item.Ticket);
         if (sight.Scope.Length > 0 && _relaisSeen.TryGetValue(Session(sight.Scope), out var known) && known.At > DateTimeOffset.UtcNow - RelaisSeenLife) return known.Seen;
         if (sight.Checks == RelaisMemoryThresholds.Checks) { sight.Skipped++; return false; }
         if (sight.Checks++ == 0 && sight.RequestId.Length > 0) Publish("relais.agent.progress", new { requestId = sight.RequestId, tool = "stage", label = "Vérification de ce qui est retenu" });
@@ -298,7 +317,7 @@ public sealed partial class PilotApplication
         var mine = new List<RelaisMemoryItem>();
         var tied = 0;
         foreach (var item in items.Where(item => item.IsActive && item.Installation == installation && IsMine(item, owner)))
-            if (item.Ticket.Length == 0 || !live && await SeesKeptTicketAsync(item, ct).ConfigureAwait(false)) mine.Add(item); else tied++;
+            if (item.Ticket.Length == 0 || !live && await KeepsTicketAsync(item, ct).ConfigureAwait(false)) mine.Add(item); else tied++;
         return (items, mine, tied);
     }
 
@@ -612,7 +631,10 @@ public sealed partial class PilotApplication
             var chunk = Text(args, "chunkKey", 200);
             origin = Kept(origin, key, key, (solutions.FirstOrDefault(s => s.ChunkKey == chunk) ?? solutions.FirstOrDefault())?.Excerpt ?? document.ContentHash);
         }
-        return origin;
+        if (origin.Found || !RelaisAnswer.IsTicket(key)) return origin;
+        // The assistant also answers from the tickets that it reads in GLPI. After a restart, GLPI says again that this account sees this one.
+        if (_relaisRead.TryGetValue(key, out var read) && read.Installation == installation) return Kept(origin, key, key, read.Passage);
+        return await SeesKeptTicketAsync(new() { Installation = installation, Ticket = key }, new(conversation, ""), ct).ConfigureAwait(false) ? Kept(origin, key, key, key) : origin;
 
         static RelaisOrigin Kept(RelaisOrigin origin, string target, string ticket, string passage)
         {
@@ -632,7 +654,7 @@ public sealed partial class PilotApplication
         var installation = Text(args, "installation", 3000);
         if (installation.Length == 0 && !RelaisPublic) return RelaisKbzaScope.LocalInstallation;
         if (installation == RelaisKbzaScope.LocalInstallation && !RelaisPublic) return installation;
-        if (!(await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Contains(installation, StringComparer.Ordinal))
+        if (!(await RelaisMemoryInstallationsAsync(ct).ConfigureAwait(false)).Contains(installation, StringComparer.Ordinal))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
         return installation;
     }

@@ -119,6 +119,19 @@ internal static class KbzaRuntimeChecks
             Check(learning.GetProperty("proposals").GetInt32() == 0, learning.GetRawText());
             await MemoryCardsAsync(f);
         }),
+        ("KBZA: the assistant keeps its exchanges from the first one, before any ticket of the open GLPI is kept here", async () =>
+        {
+            await using var f = new SessionFixture();
+            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
+            var installation = ObjectIdentity.Installation(SessionFixture.SourceA);
+            var answer = await f.Call("assistant.ask", new { question = "Bonjour", useModel = false, memory = false, learn = false, sheets = false, conversationId = "premier", requestId = Guid.NewGuid().ToString("N") });
+            var kept = await KeptAsync(f, answer);
+            Check(kept.GetProperty("state").GetString() == "stored" && kept.GetProperty("events").GetInt32() == 2, answer.GetRawText() + " ‖ " + kept.GetRawText());
+            var read = await f.Call("relais.kbza.operation", new { source = "cache", installation, action = "glpi-conversation-read", arguments = new { conversation = "premier" } });
+            Check(read.GetProperty("messages").GetArrayLength() == 2, read.GetRawText());
+            var status = await f.Call("relais.kbza.status", new { source = "cache", installation });
+            Check(status.GetProperty("installation").GetString() == installation && status.GetProperty("spaces").EnumerateArray().Any(space => space.GetString() == installation), status.GetRawText());
+        }),
         ("KBZA: archive tools revalidate exact sources and user profile cannot read technical history", async () =>
         {
             await ForegroundHistoryPriorityAsync();

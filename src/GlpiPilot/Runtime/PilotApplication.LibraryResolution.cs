@@ -101,4 +101,11 @@ public sealed partial class PilotApplication
         var active = CachedCollectionInstallation();
         return sources.Contains(active, StringComparer.Ordinal) ? [active] : [];
     }
+
+    /// <summary>The GLPI whose exchanges this computer keeps: those of its tickets, and the one that is open, which may have no ticket here yet.</summary>
+    private async Task<IReadOnlyList<string>> RelaisMemoryInstallationsAsync(CancellationToken ct)
+    {
+        var kept = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+        return RelaisOnline && ObjectIdentity.Installation(Settings.PortalUrl) is var open && !kept.Contains(open, StringComparer.Ordinal) ? [.. kept, open] : kept;
+    }
 }

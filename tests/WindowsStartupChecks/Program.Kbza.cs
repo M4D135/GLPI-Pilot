@@ -7,6 +7,8 @@ internal sealed partial class WindowsWebViewFixture
     private static readonly TimeSpan KbzaBudget = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan KbzaOperationBudget = TimeSpan.FromSeconds(20);
     private readonly Stopwatch _kbzaElapsed = new();
+    // The GLPI of the profile. No ticket of it is kept here yet: its memory begins with the first exchange.
+    private const string KbzaInstallation = "https://glpi.example.invalid";
     private readonly string _kbzaConversation = Guid.NewGuid().ToString("N");
     private readonly List<KbzaMessage> _kbzaMessages = new();
     private readonly string _secondConversation = Guid.NewGuid().ToString("N");
@@ -74,7 +76,7 @@ internal sealed partial class WindowsWebViewFixture
                 && KbzaFlag(status, "installed", true) && KbzaFlag(status, "available", true)
                 && KbzaFlag(status, "private", true) && KbzaText(status, "network") == "not_used"
                 && KbzaFlag(status, "conversation_model_required", false)
-                && KbzaText(status, "installation") == "poste-local"
+                && KbzaText(status, "installation") == KbzaInstallation
                 && KbzaFlag(status.GetProperty("capabilities"), "history", true),
                 restarted
                     ? "After a real EXE restart, the persisted private KBZA runtime answers its journal status without a chat model."
@@ -158,14 +160,14 @@ internal sealed partial class WindowsWebViewFixture
         {
             if (page.IsClosed) return;
             var snapshot = await page.EvaluateAsync<JsonElement>("""
-                async ({timeoutMs})=>{
+                async ({timeoutMs,installation})=>{
                   const {api}=await import('/js/bridge.js');
                   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
                   try{return await api.call('relais.kbza.status',
-                    {source:'cache',installation:'poste-local'},{signal:controller.signal});}
+                    {source:'cache',installation},{signal:controller.signal});}
                   finally{clearTimeout(timer);}
                 }
-                """, new { timeoutMs = (int)KbzaOperationBudget.TotalMilliseconds }).WaitAsync(KbzaOperationBudget);
+                """, new { installation = KbzaInstallation, timeoutMs = (int)KbzaOperationBudget.TotalMilliseconds }).WaitAsync(KbzaOperationBudget);
             Diagnostic("KBZA_STATUS: " + JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow.ToString("O"), context, snapshot }));
         }
         catch (Exception error)
@@ -177,7 +179,7 @@ internal sealed partial class WindowsWebViewFixture
 
     private async Task<JsonElement> NativeKbzaReadyAsync(IPage page)
     {
-        var status = await NativeKbzaCallAsync(page, "relais.kbza.status", new { source = "cache", installation = "poste-local" });
+        var status = await NativeKbzaCallAsync(page, "relais.kbza.status", new { source = "cache", installation = KbzaInstallation });
         Check(KbzaFlag(status, "available", true), "The native KBZA journal is available from its first call: " + KbzaText(status, "state") + " " + KbzaText(status, "message"));
         return status;
     }
@@ -204,11 +206,11 @@ internal sealed partial class WindowsWebViewFixture
     }
 
     private Task<JsonElement> NativeKbzaOperationAsync(IPage page, string action, object arguments) =>
-        NativeKbzaCallAsync(page, "relais.kbza.operation", new { source = "cache", installation = "poste-local", action, arguments });
+        NativeKbzaCallAsync(page, "relais.kbza.operation", new { source = "cache", installation = KbzaInstallation, action, arguments });
 
     private async Task<string> NativeKbzaAskAsync(IPage page, string conversation, string question, bool resume)
     {
-        // The door of the assistant of version 6, as its page reaches it. With no ticket kept and no GLPI open, its exchanges belong to poste-local.
+        // The door of the assistant of version 6, as its page reaches it. The exchange belongs to the GLPI of the profile.
         var answer = await NativeKbzaCallAsync(page, "assistant.ask", new
         {
             question, conversationId = conversation, historyConversationId = resume ? conversation : "",
@@ -225,7 +227,7 @@ internal sealed partial class WindowsWebViewFixture
             && learning.GetProperty("events").GetInt32() == 2 && learning.GetProperty("proposals").GetInt32() == 0
             && KbzaText(components.GetProperty("opencode"), "state") == "skipped"
             && answer.GetProperty("sources").GetArrayLength() == 0,
-            "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration.");
+            "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration: " + KbzaText(learning, "state") + " " + KbzaText(learning, "message"));
         return message;
     }
 

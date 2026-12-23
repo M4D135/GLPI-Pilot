@@ -52,7 +52,7 @@ public sealed partial class PilotApplication
             if (KbzaSimulation) return new { installed = Kbza.Installed, available = false, state = "simulation", spaces = Array.Empty<string>(),
                 message = "La démonstration ne prépare ni ne consulte la mémoire réelle du poste. Revenez aux données réelles pour utiliser KBZA.", upstreamCommit = RelaisKbza.UpstreamCommit };
             if (RelaisSleeping) return SleepingKbzaStatus();
-            var spaces = RelaisPublic ? [] : (await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Prepend(RelaisKbzaScope.LocalInstallation).Distinct().ToArray();
+            var spaces = RelaisPublic ? [] : (await RelaisMemoryInstallationsAsync(ct).ConfigureAwait(false)).Prepend(RelaisKbzaScope.LocalInstallation).Distinct().ToArray();
             if (RelaisSleeping) return SleepingKbzaStatus();
             if (!Kbza.Installed) return new { installed = false, available = false, state = "not_installed", spaces,
                 message = "La mémoire KBZA n’est pas présente dans ce pack.", upstreamCommit = RelaisKbza.UpstreamCommit };
@@ -257,7 +257,7 @@ public sealed partial class PilotApplication
                     var local = new RelaisRecall(RelaisMemory)
                     {
                         Owner = scope.Owner, Omitted = _relaisRecall.Value?.Omitted ?? "",
-                        Sees = live ? (item, token) => SeesRelaisTicketAsync(item, sight, token) : SeesKeptTicketAsync
+                        Sees = live ? (item, token) => SeesRelaisTicketAsync(item, sight, token) : (item, token) => SeesKeptTicketAsync(item, sight, token)
                     };
                     await local.OpenAsync(scope.Installation, scope.Public, question, ct).ConfigureAwait(false);
                     aliases = local.Aliases(question, scope) ?? [];
@@ -520,7 +520,6 @@ public sealed partial class PilotApplication
         return new { profile = RelaisKbza.RankingProfile, scores };
     }
 
-    private static readonly TimeSpan KbzaArticlesTime = TimeSpan.FromSeconds(6);
     private string KbzaArticleSeen(string url) => Settings.ActiveSourceId + "|" + Revision + "|" + KbzaArticleKey + url;
     private void KeepArticleSeen(string url, bool seen)
     {
@@ -543,7 +542,7 @@ public sealed partial class PilotApplication
             .Select(article => (article.Url, Query: SupportSearchText(TicketLibraryResolutionService.RelaisTerms(article.Title)))).ToList();
         if (asked.Count > 0)
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(KbzaArticlesTime);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(RelaisSeenTime);
             try { await Browser.CheckArticlesAsync(Settings.Copy(), asked, KeepArticleSeen, limit.Token).ConfigureAwait(false); }
             // Not proven is not seen.
             catch (Exception error) when (error is InvalidOperationException or InvalidDataException or TimeoutException or OperationCanceledException or Microsoft.Playwright.PlaywrightException)
@@ -595,7 +594,7 @@ public sealed partial class PilotApplication
         // The user chat does not gain access to ticket details through history.
         if (scope.Public) return false;
         var item = new RelaisMemoryItem { Installation = scope.Installation, Ticket = ticket };
-        return live ? await SeesRelaisTicketAsync(item, sight, ct).ConfigureAwait(false) : await SeesKeptTicketAsync(item, ct).ConfigureAwait(false);
+        return live ? await SeesRelaisTicketAsync(item, sight, ct).ConfigureAwait(false) : await SeesKeptTicketAsync(item, sight, ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
