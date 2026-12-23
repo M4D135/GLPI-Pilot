@@ -15,6 +15,32 @@ internal static class KbzaRuntimeChecks
         catch (Exception error) when (error is InvalidOperationException or InvalidDataException) { return; }
         throw new InvalidOperationException("An inaccessible KBZA source/scope was accepted.");
     }
+    /// <summary>What needs no component: these always run.</summary>
+    internal static IReadOnlyList<(string, Func<Task>)> CreateWithoutComponent() => [
+        ("KBZA: the component of an earlier version leaves an updated pack, and nothing else does", async () =>
+        {
+            const string receipt = """{"schema":"glpi-kbza-component/1"}""";
+            await using var f = new SessionFixture();
+            var shelf = Path.Combine(f.Root, "wad", "components");
+            string Folder(string name, string? declared = receipt)
+            {
+                var folder = Path.Combine(shelf, name);
+                Directory.CreateDirectory(Path.Combine(folder, "upstream"));
+                File.WriteAllText(Path.Combine(folder, "upstream", "noyau.py"), "# essai");
+                if (declared is not null) File.WriteAllText(Path.Combine(folder, "component.json"), declared);
+                return folder;
+            }
+            var current = Folder(RelaisKbza.Folder);
+            string[] earlier = [Folder("kbza"), Folder("kbza-2.36.2")];
+            string[] others = [current, Folder("kbza-99.0.0"), Folder("kbza-notes"), Folder("kbza-1.0.0", null), Folder("kbza-1.0.1", "{}"), Folder("kbza-1.0.2", "illisible"), Folder("opencode-2.4.2")];
+            foreach (var folder in earlier) File.SetAttributes(Path.Combine(folder, "upstream", "noyau.py"), FileAttributes.ReadOnly);
+            RelaisKbzaWindows.RemoveFormerComponents(Path.Combine(shelf, "kbza-2.36.2"));
+            Check(earlier.All(Directory.Exists), "Another version than the running one decided what to remove.");
+            RelaisKbzaWindows.RemoveFormerComponents(current);
+            Check(!earlier.Any(Directory.Exists), "The former component still weighs on the pack.");
+            Check(others.All(folder => File.Exists(Path.Combine(folder, "upstream", "noyau.py"))), "Something other than an earlier KBZA component was removed.");
+        })
+    ];
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
         ("KBZA: protocol frames preserve Unicode across buffers and enforce a byte limit including LF", async () =>
         {

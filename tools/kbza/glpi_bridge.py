@@ -25,7 +25,7 @@ import uuid
 
 SCHEMA = "glpi-kbza/1"
 UPSTREAM = "1b553e8c8ede001b24e7371fd9442e1df656a889"
-SOURCE_MANIFEST_SHA256 = "7ca523672d1ffd9aba4878b878363b64bf465c55681a69c78ab9a12494987ed6"
+SOURCE_MANIFEST_SHA256 = "fde6b8b8870cc6746a76e675243f0cdb50546adbf890c12541127b603cb6bac2"
 VECTOR_PROFILE = "glpi-bge-m3-q4_k_m-int8-normalized/1"
 # The reranker GLPI serves beside BGE. Its scores only order one answer and are never stored.
 RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"

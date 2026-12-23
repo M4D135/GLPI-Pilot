@@ -30,6 +30,9 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     internal const string VectorProfile = "glpi-bge-m3-q4_k_m-int8-normalized/1";
     internal const string RankingProfile = "glpi-bge-reranker-v2-m3/1";
     internal const string UpstreamCommit = "1b553e8c8ede001b24e7371fd9442e1df656a889";
+    internal const string Version = "2.36.16";
+    /// <summary>An update lays its files over the pack and removes none: each version has its own folder, so that two never mix.</summary>
+    internal const string Folder = "kbza-" + Version;
     internal const int MaximumWireBytes = 2 * 1024 * 1024;
     private const int MaximumCallbacks = 64;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -75,7 +78,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
                     if (testPython is null && !_formerRemoved)
                     {
                         _formerRemoved = true;
-                        _ = Task.Run(() => RelaisKbzaWindows.RemoveFormerRuntime(DataRoot), CancellationToken.None);
+                        _ = Task.Run(() => { RelaisKbzaWindows.RemoveFormerRuntime(DataRoot); RelaisKbzaWindows.RemoveFormerComponents(Root); }, CancellationToken.None);
                     }
                     return result;
                 }

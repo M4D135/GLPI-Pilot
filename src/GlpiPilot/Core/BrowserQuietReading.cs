@@ -28,11 +28,13 @@ public sealed partial class BrowserService
     {
         if (!_quietPages.TryAdd(page, 0)) return;
         page.Close += (_, _) => _quietPages.TryRemove(page, out _);
+        var quiet = false;
         try
         {
             if (_channel == BrowserChannels.Firefox)
             {
                 await page.AddInitScriptAsync("(" + FirefoxRule + ")(" + JsonSerializer.Serialize(Origin(address)) + ")").WaitAsync(ct);
+                quiet = true;
                 return;
             }
             // Not RouteAsync: it turns off the cache, and each ticket would load the whole of GLPI again.
@@ -49,11 +51,13 @@ public sealed partial class BrowserService
                 _ = AnswerAsync(session, request.GetProperty("requestId").GetString()!, asked.Length > 0 && asked != glpi && shown == glpi);
             };
             await session.SendAsync("Fetch.enable", new() { ["patterns"] = EmbeddedKinds.Select(kind => new Dictionary<string, object> { ["resourceType"] = kind }).ToArray() }).WaitAsync(ct);
+            quiet = true;
         }
         catch (PlaywrightException) when (!page.IsClosed)
         {
             Log?.Invoke("LECTURE · les images d’autres sites ne peuvent pas être bloquées dans cette page.");
         }
+        finally { if (!quiet) _quietPages.TryRemove(page, out _); } // Failed or cancelled: the next reading tries again.
     }
 
     private static async Task AnswerAsync(ICDPSession session, string request, bool refused)

@@ -301,6 +301,7 @@ tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
 tests.AddRange(RelaisJournalRuntimeChecks.Create());
 tests.AddRange(KbzaRankingChecks.Create());
+tests.AddRange(KbzaRuntimeChecks.CreateWithoutComponent());
 if (args.Contains("--kbza-only", StringComparer.Ordinal) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GLPI_KBZA_PACK")))
     tests.AddRange(KbzaRuntimeChecks.Create());
 tests.AddRange(RelaisMeaningRuntimeChecks.Create());

@@ -134,7 +134,7 @@
   {
    "path": "product/src/kbza_core/conversation_api.py",
    "gitSha": "076d57db27d33a5ea97024d0a5e9f268bae12130",
-   "sha256": "8e534427bf7e60530d764a263f895241ea7706cecd6d26398ff035c5e2e86ff9"
+   "sha256": "3cc9c0d79ac592fe4455cfdc45c6d2ee0c9a10fc681a87272000a816945acc0c"
   },
   {
    "path": "product/src/kbza_core/conversation_changes.py",

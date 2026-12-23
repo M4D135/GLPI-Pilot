@@ -5,15 +5,28 @@
 ```text
 python tools/kbza/prepare.py --source SOURCES --destination COMPOSANT --private-terms LISTE
 python build-tools/python_embarque.py --component COMPOSANT
+python tools/kbza/deliver.py --component COMPOSANT --archive composant-kbza-VERSION.zip
+```
+
+L’archive va dans une publication GitHub en brouillon nommée `kbza-VERSION`, que seuls les responsables du dépôt voient. Le workflow « Qualifier le moteur de mémoire KBZA sous Windows » la reprend et lance ces essais ; ils se lancent aussi à la main sur un poste Windows :
+
+```text
 dotnet run --project tests/KbzaWindowsChecks -- COMPOSANT DONNEES MOTEUR application.json
 python tools/kbza/windows/qualify.py --component COMPOSANT --report rapport.json --application application.json
-python tools/kbza/stage.py --component COMPOSANT --runtime-manifest-sha256 EMPREINTE --qualification rapport.json --require-windows-qualified
 ```
+
+Le rapport revient ensuite à l’outil de livraison :
+
+```text
+python tools/kbza/deliver.py --component COMPOSANT --archive composant-kbza-VERSION.zip --qualification rapport.json
+```
+
+Il écrit `tools/kbza/delivery.json`, à garder dans le dépôt : l’empreinte de l’archive et celle de chacun de ses fichiers. La préparation d’un pack s’arrête sans ce reçu, et refuse toute autre archive. Un essai échoue si le composant change après sa qualification.
 
 - `SOURCES` : l’arborescence du commit inscrit dans `tools/kbza/upstream.json`. Elle est privée et ne va jamais dans ce dépôt.
 - `LISTE` : les noms propres et internes à refuser, une ligne `catégorie<TAB>terme`. Elle reste privée elle aussi ; la construction s’arrête sans elle.
 - `MOTEUR` : le dossier `wad/relais` d’un pack, avec les poids BGE à côté dans `wad/knowledge`.
-- `EMPREINTE` : `python -c "import sys; sys.path.insert(0,'build-tools'); import python_embarque as p; print(p.manifest_sha256())"`. La même valeur est inscrite dans `RelaisKbzaWindows.ApprovedRuntimeManifestSha256`.
+- `VERSION` : `kbzaVersion` dans `tools/kbza/upstream.json`.
 
 ## Ce que chaque ligne du rapport prouve
 

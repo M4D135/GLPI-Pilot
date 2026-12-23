@@ -42,6 +42,7 @@ foreach (var scenario in cases)
         await page.Locator("#app[data-fixture-ready='true']").WaitForAsync();
         var waitingForRead = scenario is "pending-read" or "escape" or "repeated-close" or "failed-render";
         if (waitingForRead) await page.EvaluateAsync("window.terrainCloseFixture.holdRead=true");
+        await page.Locator("details.maps-workspace-actions > summary").ClickAsync();
         await page.Locator("[data-open-panel='review']").ClickAsync();
         var panel = page.Locator("dialog[open][data-workspace-panel='review']"); await panel.WaitForAsync();
         await panel.EvaluateAsync("node=>node.addEventListener('pilot:closed',()=>window.terrainCloseFixture.closed++)");

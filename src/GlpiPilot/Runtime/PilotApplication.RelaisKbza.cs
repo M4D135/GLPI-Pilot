@@ -11,7 +11,7 @@ public sealed partial class PilotApplication
 {
     private RelaisKbza? _relaisKbza;
     private RelaisKbza? RelaisKbzaTest { get; set; }
-    private RelaisKbza Kbza => RelaisKbzaTest ?? LazyInitializer.EnsureInitialized(ref _relaisKbza, () => new(Path.Combine(AppContext.BaseDirectory, "wad", "components", "kbza"), DataPath("kbza")));
+    private RelaisKbza Kbza => RelaisKbzaTest ?? LazyInitializer.EnsureInitialized(ref _relaisKbza, () => new(Path.Combine(AppContext.BaseDirectory, "wad", "components", RelaisKbza.Folder), DataPath("kbza")));
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _kbzaProjections = new(StringComparer.Ordinal);
     private readonly HashSet<Task> _kbzaWorkers = [];
     private const string KbzaSleepingMessage = "KBZA est en veille. La prochaine question réactivera la mémoire selon vos réglages.";

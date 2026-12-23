@@ -20,9 +20,10 @@ PROGRAMS = ("glpi_bridge.py", "glpi_forgetting.py", "glpi_learning.py", "windows
 # without repeating the name here. Each pattern must match exactly once; the delivered
 # file has its own SHA-256.
 NEUTRAL = {
-    "product/src/kbza_core/conversation_api.py": (rb"'llm', '[a-z]+', 'memoire'", b"'llm', 'memoire'"),
-    "product/src/kbza_core/conversation_journal.py": (rb"as private [A-Z]+ and\n", b"as private exchange and\n"),
-    "client/spark_learning.py": (rb"by the Spark, [^,.\n]+ local brain\.", b"by the local model."),
+    "product/src/kbza_core/conversation_api.py": ((rb"'llm', '[a-z]+', 'memoire'", b"'llm', 'memoire'"),
+                                                  (rb"programmes\), par exemple [a-z]+ ;", b"programmes) ;")),
+    "product/src/kbza_core/conversation_journal.py": ((rb"as private [A-Z]+ and\n", b"as private exchange and\n"),),
+    "client/spark_learning.py": ((rb"by the Spark, [^,.\n]+ local brain\.", b"by the local model."),),
 }
 
 
@@ -43,12 +44,11 @@ def source_file(root, name):
 
 
 def delivered(name, data):
-    if name not in NEUTRAL:
-        return data
-    changed, found = re.subn(*NEUTRAL[name], data)
-    if found != 1:
-        raise ValueError("A private name moved upstream; review it: " + name)
-    return changed
+    for pattern, neutral in NEUTRAL.get(name, ()):
+        data, found = re.subn(pattern, neutral, data)
+        if found != 1:
+            raise ValueError("A private name moved upstream; review it: " + name)
+    return data
 
 
 def build(source, destination, private_terms):
@@ -94,17 +94,17 @@ def build(source, destination, private_terms):
 
 
 def pin(source, commit, version):
-    """Rewrite upstream.json for a reviewed commit, then the pins that repeat it."""
+    """Rewrite upstream.json for a reviewed commit, then the pins that repeat it: the commit, the manifest and the version, which names the folder."""
     path = HERE / "upstream.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    before = (manifest["commit"], hashlib.sha256(path.read_bytes()).hexdigest())
+    before = (manifest["commit"], hashlib.sha256(path.read_bytes()).hexdigest(), manifest["kbzaVersion"])
     rows = []
     for name in sorted(row["path"] for row in manifest["files"]):
         data = source_file(Path(source).absolute(), name)
         rows.append({"path": name, "gitSha": git_blob(data), "sha256": hashlib.sha256(delivered(name, data)).hexdigest()})
     manifest.update(commit=commit, kbzaVersion=version, files=rows)
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
-    after = (commit, hashlib.sha256(path.read_bytes()).hexdigest())
+    after = (commit, hashlib.sha256(path.read_bytes()).hexdigest(), version)
     for target in (HERE / "glpi_bridge.py", HERE.parents[1] / "src/GlpiPilot/Core/RelaisKbza.cs"):
         text = target.read_text(encoding="utf-8")
         for old, new in zip(before, after):

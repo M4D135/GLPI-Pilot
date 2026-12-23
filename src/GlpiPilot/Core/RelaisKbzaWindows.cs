@@ -135,14 +135,47 @@ internal static class RelaisKbzaWindows
     /// <summary>The former runtime copied 1.3 GB beside the memory. It is only removed once the memory has been read without it.</summary>
     internal static void RemoveFormerRuntime(string dataRoot)
     {
-        var former = dataRoot.TrimEnd(Path.DirectorySeparatorChar) + "-runtime";
+        try { Remove(dataRoot.TrimEnd(Path.DirectorySeparatorChar) + "-runtime"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // The next start tries again.
+    }
+
+    /// <summary>The component of an earlier version stays in a pack that was updated over itself, 1.3 GB for the first. It goes the same way:
+    /// after the memory has been read without it, and only when the folder says it is that component.</summary>
+    internal static void RemoveFormerComponents(string componentRoot)
+    {
+        var current = Path.GetFullPath(componentRoot).TrimEnd(Path.DirectorySeparatorChar);
+        if (Path.GetFileName(current) != RelaisKbza.Folder || Path.GetDirectoryName(current) is not { } shelf) return;
         try
         {
-            if (!Directory.Exists(former) || (File.GetAttributes(former) & FileAttributes.ReparsePoint) != 0) return;
-            foreach (var file in new DirectoryInfo(former).EnumerateFiles("*", SearchOption.AllDirectories))
-                if (file.IsReadOnly) file.IsReadOnly = false;
-            Directory.Delete(former, recursive: true);
+            foreach (var folder in Directory.GetDirectories(shelf, "kbza*"))
+                if (Earlier(Path.GetFileName(folder)) && IsComponent(folder)) Remove(folder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // The next start tries again.
+    }
+
+    private static bool Earlier(string name) => name.Equals("kbza", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("kbza-", StringComparison.OrdinalIgnoreCase) && Version.TryParse(name["kbza-".Length..], out var version)
+            && version < Version.Parse(RelaisKbza.Version);
+
+    private static bool IsComponent(string folder)
+    {
+        var receipt = new FileInfo(Path.Combine(folder, "component.json"));
+        if (!receipt.Exists || receipt.Length > 1024 * 1024) return false;
+        try
+        {
+            using var value = JsonDocument.Parse(File.ReadAllBytes(receipt.FullName));
+            return value.RootElement.GetProperty("schema").GetString()?.StartsWith("glpi-kbza-component/", StringComparison.Ordinal) == true;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException) { return false; }
+    }
+
+    private static void Remove(string folder)
+    {
+        if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) return;
+        foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories))
+            if (file.IsReadOnly) file.IsReadOnly = false;
+        // What says that this folder is a component sits at its root and goes last: a removal cut short is taken up at the next start.
+        foreach (var child in Directory.GetDirectories(folder)) Directory.Delete(child, recursive: true);
+        Directory.Delete(folder, recursive: true);
     }
 }

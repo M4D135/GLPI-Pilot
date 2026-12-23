@@ -111,7 +111,7 @@ L’historique KBZA est un journal privé SQLite ; **le noyau ne chiffre pas ce 
 
 ## Moteur Windows
 
-Disposition du composant, dans `wad/components/kbza` : le pont (`glpi_bridge.py`), l’oubli en cascade (`glpi_forgetting.py`), l’apprentissage (`glpi_learning.py`), la couche Windows (`windows_layer.py`), `upstream/`, la notice, les manifestes et `python/`. Ce dernier dossier est le Python 3.14.11 officiel de python.org : `build-tools/python_embarque.py` porte l’adresse, l’empreinte de l’archive et la liste des 27 fichiers gardés. Le réseau, OpenSSL et l’installateur n’y sont pas. Rien n’est installé, copié ni inscrit sur le poste.
+Disposition du composant, dans `wad/components/kbza-2.36.16` (le dossier porte la version : une mise à jour extraite par-dessus un pack ne mélange pas deux moteurs) : le pont (`glpi_bridge.py`), l’oubli en cascade (`glpi_forgetting.py`), l’apprentissage (`glpi_learning.py`), la couche Windows (`windows_layer.py`), `upstream/`, la notice, les manifestes et `python/`. Ce dernier dossier est le Python 3.14.11 officiel de python.org : `build-tools/python_embarque.py` porte l’adresse, l’empreinte de l’archive et la liste des 27 fichiers gardés. Le réseau, OpenSSL et l’installateur n’y sont pas. Rien n’est installé, copié ni inscrit sur le poste.
 
 | | Avant (Cygwin) | Maintenant |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ Durées médianes d’une même course sur une machine Windows de GitHub, avec l
 
 **La couche Windows.** Le noyau attend quelques appels de POSIX. `windows_layer.py` les rend au-dessus de Windows sans modifier le noyau : verrous réels (`LockFileEx`), dossiers ouverts sans suivre un lien, et propriétaire lu dans les droits NTFS à chaque opération. Une entrée ouverte à un autre compte apparaît au noyau comme une permission trop large, qu’il refuse avec ses propres erreurs. Aucune permission n’est simulée.
 
-**Avant le premier appel**, `RelaisKbzaWindows` compare les 27 fichiers de Python à l’empreinte approuvée dans l’application, ferme le dossier de données au seul compte Windows et rend privés les fichiers écrits par l’ancien moteur, sans toucher à leur contenu. Après la première réponse, il supprime l’ancienne copie `kbza-runtime`.
+**Avant le premier appel**, `RelaisKbzaWindows` compare les 27 fichiers de Python à l’empreinte approuvée dans l’application, ferme le dossier de données au seul compte Windows et rend privés les fichiers écrits par l’ancien moteur, sans toucher à leur contenu. Après la première réponse, il supprime l’ancienne copie `kbza-runtime`, et le dossier d’une version précédente du composant s’il est resté dans le pack.
 
 **Un seul processus.** Il reste ouvert et reçoit une demande à la fois ; deux écritures ne se croisent donc jamais. S’il tombe, un autre le remplace et la lecture en cours est reposée ; une capture reposée n’est écrite qu’une fois. Arrêter une recherche arrête son processus. Un travail de fond laisse la place à une question. La veille et la fermeture attendent la fin d’une conservation, puis libèrent le processus.
 

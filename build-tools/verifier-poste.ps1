@@ -106,7 +106,10 @@ foreach ($entry in @{'Pack' = $Pack; 'Données' = $models; 'Temporaire' = $env:T
 }
 
 Write-Host '--- Pack Windows x64 autonome (.NET 10 inclus) ---'
-foreach ($item in @('GLPI-Pilot.exe', 'wad\web\index.html', 'wad\components\kbza\runtime.json',
+# Depuis la 6.0, le dossier de KBZA porte sa version.
+$kbza = @(Get-ChildItem -LiteralPath "$Pack\wad\components" -Directory -Filter 'kbza-*' -ErrorAction SilentlyContinue)[-1]
+$kbzaFolder = if ($kbza) { $kbza.Name } else { 'kbza' }
+foreach ($item in @('GLPI-Pilot.exe', 'wad\web\index.html', "wad\components\$kbzaFolder\runtime.json",
     'wad\relais\bin\llama-completion.exe', 'wad\relais\bin\llama.dll', 'wad\relais\bin\ggml.dll',
     'wad\relais\bin\ggml-base.dll', 'wad\relais\bin\ggml-cpu-x64.dll', 'wad\relais\bin\libomp.dll',
     'wad\relais\graphics\ggml-vulkan.dll', 'wad\relais\decision\runtime\openvino_intel_npu_plugin.dll')) {

@@ -59,7 +59,7 @@ public static partial class UpdateService
             _ when name.StartsWith("wad/web/", StringComparison.Ordinal) => "Interface",
             _ when name.StartsWith("wad/runtime/", StringComparison.Ordinal) => "WebView2",
             _ when name.StartsWith("wad/.playwright/", StringComparison.Ordinal) => "Pilote du navigateur",
-            _ when name.StartsWith("wad/components/kbza/", StringComparison.Ordinal) => "Moteur de mémoire KBZA",
+            _ when name.StartsWith("wad/components/kbza", StringComparison.Ordinal) => "Moteur de mémoire KBZA",
             _ when name.StartsWith("wad/relais/", StringComparison.Ordinal) => "Moteur de l’assistant",
             _ => "Autres fichiers du pack"
         };

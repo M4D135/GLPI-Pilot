@@ -33,7 +33,9 @@ internal sealed partial class WindowsWebViewFixture
         }
         // The canonical pack verifier owns the complete inventory and hashes.
         // Here a missing 5.8 component must fail, never turn this proof into a skip.
-        var root = Path.Combine(folder, "wad", "components", "kbza");
+        // Since 6.0 the folder of the component carries its version.
+        var shelf = new DirectoryInfo(Path.Combine(folder, "wad", "components"));
+        var root = shelf.Exists && shelf.GetDirectories("kbza-*") is [var versioned] ? versioned.FullName : Path.Combine(shelf.FullName, "kbza");
         Check(KbzaText(provenance, "knowledge_pack") == "glpi-knowledge-pack/1"
             && new[] { "component.json", "runtime.json", "qualification-manifest.json", "glpi_bridge.py", "upstream/upstream.json" }
                 .All(file => File.Exists(Path.Combine(root, file.Replace('/', Path.DirectorySeparatorChar)))),
