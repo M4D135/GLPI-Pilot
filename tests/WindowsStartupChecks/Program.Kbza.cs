@@ -208,13 +208,12 @@ internal sealed partial class WindowsWebViewFixture
 
     private async Task<string> NativeKbzaAskAsync(IPage page, string conversation, string question, bool resume)
     {
-        // An empty cache installation is the ordinary chat's local-only path;
-        // its production KBZA wrapper establishes the poste-local scope.
-        var answer = await NativeKbzaCallAsync(page, "library.relais.ask", new
+        // The door of the assistant of version 6, as its page reaches it. With no ticket kept and no GLPI open, its exchanges belong to poste-local.
+        var answer = await NativeKbzaCallAsync(page, "assistant.ask", new
         {
-            installation = "", question, conversationId = conversation, historyConversationId = resume ? conversation : "",
+            question, conversationId = conversation, historyConversationId = resume ? conversation : "",
             requestId = Guid.NewGuid().ToString("N"), useModel = false, history = true, memory = false, learn = false,
-            sheets = false, documents = false, plain = true
+            sheets = false, documents = false
         });
         var learning = answer.GetProperty("learning");
         var components = answer.GetProperty("components");

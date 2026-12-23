@@ -284,6 +284,28 @@ internal static class AssistantDoorChecks
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Une demande vide a été acceptée.");
         }),
+        ("Assistant: what is said to the assistant itself is answered in a word, without any search", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            var written = 0;
+            f.App.UseAssistantFixture((_, _) => { written++; return "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]"; });
+            foreach (var (said, told) in new[] { ("Bonjour", "Bonjour"), ("Merci beaucoup", ""), ("Au revoir", "Au revoir"), ("Que peux-tu faire ?", "« A réglé »"), ("Bonjour, tu peux m'aider ?", "« A réglé »"), ("Ça va ?", "Tout fonctionne") })
+            {
+                var answer = await f.Call("assistant.ask", new { question = said, requestId = "mot", memory = false, history = false });
+                Require(answer.GetProperty("mode").GetString() == "chat" && answer.GetProperty("message").GetString()!.Contains(told, StringComparison.Ordinal) && answer.GetProperty("sources").GetArrayLength() == 0, said + " : " + answer.GetRawText());
+            }
+            var requester = await f.Call("assistant.ask", new { question = "Que peux-tu faire ?", mode = "requester", requestId = "mot", history = false });
+            Require(requester.GetProperty("message").GetString() is { } offered && offered.Contains("demande", StringComparison.Ordinal) && !offered.Contains("ticket", StringComparison.Ordinal), requester.GetRawText());
+            Require(written == 0 && browser.Events.Count == 0 && Sent(f, "assistant.step", "mot").Count == 0, "Une politesse a lancé une recherche.");
+            // In the middle of a problem, « au revoir » still ends it, and « aide-moi » is about it.
+            var problem = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "mot-1", memory = false, history = false });
+            var bye = await f.Call("assistant.ask", new { question = "Au revoir", requestId = "mot-2", memory = false, history = false, thread = problem.GetProperty("thread") });
+            Require(bye.GetProperty("mode").GetString() == "chat" && written == 1, bye.GetRawText());
+            var more = await f.Call("assistant.ask", new { question = "Aide-moi", requestId = "mot-3", memory = false, history = false, thread = problem.GetProperty("thread") });
+            Require(more.GetProperty("mode").GetString() != "chat" && written == 2, more.GetRawText());
+        }),
         ("Assistant: the reflection of the model reaches the page apart from the answer, and never a requester", async () =>
         {
             var browser = new RelaisResponseBrowser();

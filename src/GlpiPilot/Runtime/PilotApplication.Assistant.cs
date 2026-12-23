@@ -117,6 +117,13 @@ public sealed partial class PilotApplication
     private sealed record InHand(string Installation, string Id, long Revision, DateTimeOffset At, TicketInHand Ticket);
     private InHand? _inHand;
 
+    private const string WhatItDoes = "Je cherche comment un problème a déjà été réglé : dans les tickets résolus, la base de connaissances de GLPI et les fiches de ce poste. Je cite ce que j’utilise, et je tiens compte de ce que vous notez « A réglé » ou « Sans effet ». "
+        + "Un symptôme, un message d’erreur ou un numéro de ticket suffit pour commencer. Pour une liste, un comptage ou une action dans GLPI, demandez-le ici aussi : l’Atelier s’en charge.";
+
+    /// <summary>What is said to the assistant itself, and tells no problem. In the middle of one, « aide-moi » and « ça va » are about it.</summary>
+    private static string? SaidToAssistant(string message, bool alone) => RelaisMessage.Read(message) is { Kind: RelaisMessage.Social, Courtesy: var courtesy }
+        && (courtesy is "greeting" or "thanks" or "farewell" || alone && courtesy is "capabilities" or "wellbeing") ? courtesy : null;
+
     private async Task<RelaisLocalAnswer> AnswerAssistantAsync(JsonElement args, TicketLibraryStore store, string installation, RelaisTalk talk, string reasoning, Action<string>? progress, CancellationToken ct)
     {
         var message = Text(args, "question", LongestMessage);
@@ -125,7 +132,8 @@ public sealed partial class PilotApplication
         // A ticket that this conversation did not speak of yet begins another problem.
         var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
-        if ((turn.Solved ? "thanks" : RelaisMessage.Alone(message)) is { } courtesy) return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), []) { Talk = RelaisMessage.Greeting };
+        if ((turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
+            return new("chat", courtesy == "capabilities" && !access.PublishedOnly ? WhatItDoes : RelaisMessage.Fixed(courtesy, access.PublishedOnly ? "user" : talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
         if (before?.Problem is { } same && number.Length == 0 && !access.PublishedOnly) number = same.Ticket;
