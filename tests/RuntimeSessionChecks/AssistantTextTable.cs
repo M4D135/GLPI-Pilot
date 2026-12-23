@@ -1261,6 +1261,18 @@ internal static class AssistantTextTable
         - | texte affiché | Plus moyen d'imprimer
         - | texte affiché | Moins de papier dans le bac 2
         - | texte affiché | En anglais, ça ne marche pas
+        explain | - | tu peux me dire c'est quoi le chiffrement AES
+        explain | - | rappelle-moi la différence entre NTFS et FAT32
+        explain | - | peux-tu me dire ce qu'est un VPN ?
+        explain | - | dis moi ce que veut dire MFA
+        explain | - | je voudrais savoir c'est quoi le SPF
+        explain | - | tu peux me rappeler à quoi sert un proxy ?
+        - | - | dis-moi ce que signifie ce message
+        - | - | tu peux me dire à quoi sert ce bouton ?
+        - | - | dites-moi quelle est la différence entre les deux tickets
+        - | - | rappelle-moi la procédure pour les badges
+        - | - | tu peux me dire pourquoi le VPN coupe
+        - | - | dis au client que c'est réparé
         - | texte affiché | En français l’application ne démarre plus
         """;
 
