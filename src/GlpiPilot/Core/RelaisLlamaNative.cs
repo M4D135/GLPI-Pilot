@@ -324,11 +324,11 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         var head = Resume(request, prompt, tokens);
         var said = Complete(tokens, head.Start, request, clock, piece, thought);
         if (said.Full) return new("context-full", []);
-        if (said.Limited) return new("token-limit", [], GeneratedTokens: said.Tokens);
         var perf = _perf(_context);
         // What the grammar imposed is read several tokens at a time: the engine would count it with the prompt.
         if (request.Plain) perf = perf with { PromptTokens = tokens.Length - head.Reused, PromptMs = said.ReadMs, EvalRuns = said.Tokens, EvalMs = said.WriteMs };
-        return new("ok", request.Plain ? said.Output.ToArray() : Printed(said.Output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
+        // Stopped by its limit, a text is given for what it is: whoever asked decides whether what is whole of it is worth something.
+        return new(said.Limited ? "token-limit" : "ok", request.Plain ? said.Output.ToArray() : Printed(said.Output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
             Math.Round(perf.EvalMs, 2), Math.Round(said.FirstMs, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1),
             ThoughtTokens: said.Thought, ThoughtCut: said.Cut, Preference: said.Preference);
     }

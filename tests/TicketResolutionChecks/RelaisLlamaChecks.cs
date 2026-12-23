@@ -29,6 +29,8 @@ internal static class RelaisLlamaChecks
             if (mode == "exits" || mode == "fails-writing" && request.Texts is null) Environment.Exit(3);
             if (mode == "full") return new("context-full", "Début"u8.ToArray());
             if (mode == "token-limit") return new("token-limit", "recherche | réseau | Coupure du réseau"u8.ToArray());
+            // The reflection passes its bound, then goes on instead of the answer until the limit.
+            if (mode == "endless") return request.Thought > 0 ? new("token-limit", "Suite privée"u8.ToArray(), ThoughtCut: true) : new("ok", "Réponse directe."u8.ToArray());
             if (mode == "allocation" || mode == "recovers" && weights is null)
             {
                 weights = request.Weights;
@@ -351,8 +353,8 @@ internal static class RelaisLlamaChecks
         var natural = Generate(first, title, [.. line[..^1], 0]);
         Require(natural.Status == "ok" && natural.Output.Length > 0, "La fin naturelle au dernier jeton reste valide.");
         var truncated = Generate(first, title, line);
-        Require(truncated.Status == "token-limit" && truncated.Output.Length == 0 && truncated.GeneratedTokens == first.Tokens,
-            "Un titre coupé au plafond laisse la question originale.");
+        Require(truncated.Status == "token-limit" && Encoding.UTF8.GetString(truncated.Output).StartsWith(title[1], StringComparison.Ordinal) && truncated.GeneratedTokens == first.Tokens,
+            "Un texte coupé au plafond est rendu, et donné pour coupé.");
         Require(Generate(first, title, line, ends: true).Status == "ok", "La grammaire peut finir au dernier jeton.");
         Require(Generate(first with { Tokens = 0 }, title, []).Status == "ok", "Le préchauffage ne produit aucun texte.");
 
@@ -870,6 +872,18 @@ internal static class RelaisLlamaChecks
                 throw new InvalidOperationException("Une rédaction coupée ne doit pas être acceptée.");
             }
             catch (InvalidDataException e) when (e.Message.Contains("génération", StringComparison.Ordinal)) { }
+            int cuts = 0;
+            var stopped = await local.WriteAsync(RelaisPrompts.Talk with { Cut = () => cuts++ }, "Message", default);
+            Require(stopped == "recherche | réseau | Coupure du réseau" && cuts == 1 && starts == 1 && RelaisLocalModel.ResidentStops == 0,
+                "Qui sait lire une rédaction coupée la reçoit, et l’apprend : " + stopped);
+
+            Use("endless");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high")))
+            {
+                cuts = 0;
+                var final = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.Talk with { Cut = () => cuts++ }, "Message", default);
+                Require(final == "Réponse directe." && cuts == 0, "Une réflexion qui déborde jusqu’à la limite n’est jamais prise pour la réponse : " + final);
+            }
 
             Use("full");
             try

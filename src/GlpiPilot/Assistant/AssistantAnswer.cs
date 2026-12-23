@@ -56,6 +56,8 @@ internal static class AssistantAnswer
             {
                 ct.ThrowIfCancellationRequested();
                 failed = true;
+                // The page says that the model failed. Only the journal of this computer says where, and never with a word of a ticket.
+                AppPaths.AppendLog("Assistant, rédaction : " + error.GetType().Name + AppPaths.Origin(error));
                 tools.Note?.Invoke("echec", () => new { ou = "redaction", erreur = error.GetType().Name });
             }
         }
@@ -67,7 +69,7 @@ internal static class AssistantAnswer
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
         var steps = new List<RelaisLocalStep> { new($"Recherche : {Count(found.Opened, "ticket résolu lu", "tickets résolus lus")}{(found.Live > 0 ? ", dont " + found.Live.ToString(French) + " dans GLPI à l’instant" : "")}, {Count(found.Remedies.Count, "remède distinct", "remèdes distincts")}.") };
         if (read is not null)
-            steps.Add(new("Rédaction : " + Count(read.Lines.Count, "ligne gardée", "lignes gardées") + (read.Refused.Count == 0 ? "." : ", " + Count(read.Refused.Count, "passage retiré", "passages retirés") + " après contrôle.")));
+            steps.Add(new("Rédaction : " + Count(read.Lines.Count, "ligne gardée", "lignes gardées") + (read.Refused.Count == 0 ? "." : ", " + Count(read.Refused.Count, "passage retiré", "passages retirés") + " après contrôle.") + (read.Cut ? " Le modèle écrivait trop : seules ses phrases entières ont été lues." : "")));
         else if (failed) steps.Add(new("Le modèle n’a pas pu rédiger : les remèdes sont montrés tels que les tickets les racontent."));
         var notices = new[]
         {
@@ -103,7 +105,8 @@ internal static class AssistantAnswer
 
     private static async Task<AnswerCheck> WriteAsync(CaseFile file, LibraryQuestion question, Attempts attempts, bool tried, AssistantTools tools, CancellationToken ct)
     {
-        var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought };
+        var cut = false;
+        var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought, Cut = () => cut = true };
         // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
         var said = question.Searched + "\n" + question.Message;
         var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
@@ -119,10 +122,10 @@ internal static class AssistantAnswer
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Le modèle n’a rien écrit.");
         // What is kept is judged on the whole text, whatever came piece by piece.
         var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
-        read.Read(text, over: true);
+        read.Read(text, over: true, cut);
         tools.Note?.Invoke("controle", () => new
         {
-            pieces = file.Pieces.Select(piece => new { lettre = piece.Letter.ToString(), cle = piece.Key }), utiles = string.Join(", ", read.Useful),
+            coupee = cut, pieces = file.Pieces.Select(piece => new { lettre = piece.Letter.ToString(), cle = piece.Key }), utiles = string.Join(", ", read.Useful),
             gardees = read.Lines.Select(line => new { genre = line.Kind.ToString(), texte = line.Text, lettres = string.Join(", ", line.Letters) }), retirees = read.Refused.Select(item => new { texte = item.Text, raison = item.Reason })
         });
         return read;
@@ -253,7 +256,7 @@ internal static class AssistantAnswer
             Model = read is not null ? ViewWork.Wrote : failed ? ViewWork.Failed : ViewWork.Absent, Unreachable = found.Unreachable, Ordered = file.Ordered,
             Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy) && remedy != found.Closest), ViewAside.Far),
                 .. found.Silent.Select(item => new ViewAside(item.Ticket.Id, item.Title, item.Ticket.Url, ViewAside.Silent))],
-            Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? []
+            Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? [], Cut = read is { Cut: true }
         };
     }
 

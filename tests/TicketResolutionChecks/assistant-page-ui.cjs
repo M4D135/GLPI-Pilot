@@ -51,7 +51,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           { key: 'g1', steps: ['Supprimer le mot de passe enregistré', 'Fermez la messagerie.', 'Ouvrez le gestionnaire d’identification.', 'Supprimez la ligne de la messagerie, puis rouvrez-la.'], sources: [H.sources.a], times: 2, sure: true, written: true },
           { key: 'g2', steps: ['Recréer le profil de messagerie', 'Ouvrez le panneau de configuration.', 'Supprimez le profil, puis créez-le de nouveau.'], sources: [H.sources.b], times: 1, sure: true, written: true }];
         H.view = (extra = {}) => ({ state: 'settled', gestures: H.gestures(), advice: ['Un téléphone qui garde l’ancien mot de passe peut aussi bloquer le compte.'], cautions: [], question: 'Le mot de passe a-t-il changé récemment ?', warning: '', others: [H.sources.c], draft: false,
-          work: { read: 9, live: 2, remedies: 4, model: 'wrote', aside: [{ ticket: '91005', title: 'Imprimante en panne', url: '', reason: 'far' }], removed: [{ text: 'Redémarrer le serveur.', reason: 'aucun cas cité' }], unreachable: false, ordered: false }, ...extra });
+          work: { read: 9, live: 2, remedies: 4, model: 'wrote', aside: [{ ticket: '91005', title: 'Imprimante en panne', url: '', reason: 'far' }], removed: [{ text: 'Redémarrer le serveur.', reason: 'aucun cas cité' }], cut: true, unreachable: false, ordered: false }, ...extra });
         H.answer = (args, view = H.view(), extra = {}) => ({ mode: 'written', message: 'texte', sources: [], points: (view?.gestures || []).flatMap(gesture => gesture.sources.map(item => ({ sourceKey: item.key, also: item.also.map(other => 'essai-' + other.ticket) }))),
           thread: { subject: 's', question: args.question, answer: '', cited: [], said: [], root: 'r1', shown: [], problem: { told: args.question, asked: view?.question || '', offered: (view?.gestures || []).flatMap(gesture => gesture.sources.map(item => item.key)), tried: [] } },
           components: { opencode: { state: 'used', detail: 'Rédaction locale.' }, meaning: { state: 'used', detail: '' } }, view, ...extra });
@@ -225,6 +225,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const work = await page.locator('.as-work').innerText();
     assert.match(work, /#91005 Imprimante en panne : parle d’autre chose/);
     assert.match(work, /Redémarrer le serveur\./);
+    assert.match(work, /dépassait la longueur prévue : seules ses phrases entières/);
     assert.match(work, /OpenCode/);
     assert.match(work, /Réflexion de l’assistant/); assert.match(work, /Le premier convient\./);
     await page.getByRole('button', { name: /9 tickets lus/ }).click();

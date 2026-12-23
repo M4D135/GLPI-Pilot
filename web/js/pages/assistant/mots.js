@@ -44,7 +44,7 @@ export const words = {
   retry: 'Réessayer', resume: 'Reprendre', recheck: 'Vérifier de nouveau', configure: 'Régler l’assistant', openWorkshop: 'Ouvrir l’atelier',
   openOrder: id => `Ouvre le ticket #${id}`,
   asideReason: { silent: 'ne dit pas comment il a été réglé', far: 'parle d’autre chose', tried: 'déjà essayé ici' },
-  work: { aside: 'Tickets écartés', removed: 'Phrases retirées, faute de preuve', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
+  work: { aside: 'Tickets écartés', removed: 'Phrases retirées, faute de preuve', cut: 'Le texte du modèle dépassait la longueur prévue : seules ses phrases entières ont été gardées.', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
   engines: { opencode: 'OpenCode', kbza: 'KBZA', meaning: 'BGE', rerank: 'Reclasseur' },
   notebook: 'Carnet d’essais', notebookHelp: 'Vos résultats remplissent le suivi.', notebookFold: count => 'Carnet : ' + plural(count, 'essai noté', 'essais notés'),
   actions: { group: 'Que faire de cette réponse', copy: 'Copier', copied: 'Copié', notCopied: 'Le texte n’a pas pu être copié.', followUp: ['Préparer un suivi', 'Suivi'], message: ['Message au demandeur', 'Message'], another: ['Autre piste', 'Autre piste'] },

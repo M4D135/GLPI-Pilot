@@ -48,6 +48,7 @@ export function workDetail() {
     talk.facts.length ? block(words.facts, el('ol', { class: 'as-trail' }, ...talk.facts.map(fact => el('li', {}, el('span', { text: spaced(fact.label) }), el('small', { text: seconds(fact.at) }))))) : null,
     aside.length ? block(words.work.aside, el('ul', {}, ...aside.map(item => el('li', {}, el('strong', { text: '#' + item.ticket }), ' ' + item.title + ' : ', el('span', { class: 'as-muted', text: words.asideReason[item.reason] || item.reason }))))) : null,
     removed.length ? block(words.work.removed, el('ul', {}, ...removed.map(item => el('li', {}, spaced('« ' + item.text + ' » '), el('span', { class: 'as-muted', text: '(' + item.reason + ')' }))))) : null,
+    work.cut ? el('p', { class: 'as-muted', text: words.work.cut }) : null,
     reflection(),
     !aside.length && !removed.length ? el('p', { class: 'as-muted', text: words.work.none }) : null,
     block(words.work.engines, el('ul', {}, el('li', { text: `${words.work.took} : ${seconds(talk.took)}` }),

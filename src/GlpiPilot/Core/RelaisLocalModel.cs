@@ -409,7 +409,7 @@ internal sealed class RelaisLocalModel
     private async Task<(string Text, double? Preference)> WriteOnceAsync(RelaisWriting writing, string text, string effort, CancellationToken ct, Action<string>? written)
     {
         using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model, effort) : writing.Whole ? RelaisGenerationSettings.Copying(_model) : null;
-        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens) { Thought = writing.Thought };
+        if (!writing.Whole) writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens) { Thought = writing.Thought, Cut = writing.Cut };
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null)
@@ -429,15 +429,16 @@ internal sealed class RelaisLocalModel
         {
             TakeBack();
             if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, piece is not null, reviewing ? sampling!.ThoughtTokens : 0),
-                _model.GenerationLimit, ct, piece, thought: thought).ConfigureAwait(false) is { } reply)
+                _model.GenerationLimit, ct, piece, thought: thought, cut: writing.Cut is not null).ConfigureAwait(false) is { } reply)
             {
                 var final = Written(Encoding.UTF8.GetString(reply.Output));
-                if (reply.ThoughtCut && !RelaisGenerationOutput.Complete(final, writing.Grammar))
+                // Without an end either, the text may be the reflection that goes on.
+                if (reply.ThoughtCut && (reply.Status != "ok" || !RelaisGenerationOutput.Complete(final, writing.Grammar)))
                 {
                     using var direct = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model)
                         : RelaisGenerationSettings.Direct();
                     var retry = Plain(writing, prompt, weights, writing.Tokens, streamed: false);
-                    if (await AskResidentAsync(_packRoot, retry, _model.GenerationLimit, ct).ConfigureAwait(false) is { } next)
+                    if (await AskResidentAsync(_packRoot, retry, _model.GenerationLimit, ct, cut: writing.Cut is not null).ConfigureAwait(false) is { } next)
                     {
                         final = Written(Encoding.UTF8.GetString(next.Output));
                         reply = next;
@@ -446,10 +447,12 @@ internal sealed class RelaisLocalModel
                     {
                         StopResident();
                         final = Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false));
+                        reply = reply with { Status = "ok" };
                     }
                     if (!RelaisGenerationOutput.Complete(final, writing.Grammar))
                         throw new InvalidDataException("Le modèle local a rendu une réponse incomplète après la reprise sans réflexion.");
                 }
+                if (reply.Status != "ok") writing.Cut?.Invoke();
                 if (reviewing && final.Length > 0) written?.Invoke(final);
                 return (final, reply.Preference);
             }
@@ -660,8 +663,9 @@ internal sealed class RelaisLocalModel
 
     // Under Inference. Null when the resident engine does not answer: not here, refused weights, a request it declines, or an
     // unexpected stop. The short process answers the request that met the stop; the next one starts the engine again, once: after a
-    // second stop the short process answers until the application restarts.
-    internal static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null, bool processor = false, Action<byte[]>? thought = null)
+    // second stop the short process answers until the application restarts. A text that its limit stopped is an error, unless the caller
+    // reads one that is cut: its status then says so.
+    internal static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null, bool processor = false, Action<byte[]>? thought = null, bool cut = false)
     {
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -686,7 +690,7 @@ internal sealed class RelaisLocalModel
             ct.ThrowIfCancellationRequested();
             var remaining = interactive ? allowed : allowed - clock.Elapsed;
             if (!interactive && remaining <= TimeSpan.Zero) throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
-            return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true, thought);
+            return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true, thought, cut);
         }
         RelaisLlamaReply reply;
         try
@@ -743,7 +747,7 @@ internal sealed class RelaisLocalModel
             StopResident();
             return null;
         }
-        if (reply.Status != "ok")
+        if (reply.Status != "ok" && !(cut && reply.Status == "token-limit"))
         {
             if (reply.AllocationFailed) RelaisTurnFacts.Current?.Instrument("load-failure", 1);
             if (reply.Status == "context-full") throw new InvalidDataException("La réponse du moteur local est incomplète car la limite du contexte a été atteinte.");

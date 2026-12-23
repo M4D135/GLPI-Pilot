@@ -29,7 +29,7 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
     bool Gemma = false, bool Reflected = false);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
-/// "context-full" or "token-limit" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),
+/// "context-full" or "token-limit" for an incomplete answer (the second holds what was written until then), "declined" for a refusal (AllocationFailed when memory may return),
 /// "unsupported" for incompatible weights, or "cancelled" when the
 /// parent asked the engine to stop. Besides the output, numbers only: NeededBytes and FreeBytes tell why the model does not fit on the
 /// chip, ReusedTokens came from a snapshot of the constant head,

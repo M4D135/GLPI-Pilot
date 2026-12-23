@@ -18,6 +18,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly Regex Named = new(@"\b([Cc])as ([A-Z])\b", Options);
     private static readonly Regex Label = new(@"^(?:UTILES|R[ée]ponse|MESSAGE|EXEMPLE|CAS R[ÉE]SOLUS)\b\s*:?", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Sentence = new(@"(?<=[.!?;])\s+(?=[\p{Lu}«\d])", Options);
+    // What a text that stops too early had finished saying. The full stop of a version or of an address ends nothing.
+    private static readonly Regex Ended = new(@"^.*(?:[.!?…](?=\s)|\])", Options);
     private static readonly Regex Imperative = new(@"(?<![\p{L}])(ne\s+|n['’])?(?:vous\s+)?(\p{L}{3,}ez)(?![\p{L}])", Options | RegexOptions.IgnoreCase);
     // What only a ticket could tell: an advice that says it passes for one.
     private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée])\b", Options | RegexOptions.IgnoreCase);
@@ -61,19 +63,23 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     internal IReadOnlyList<char> Useful => _useful;
     internal IReadOnlyList<CheckedLine> Lines => _lines;
     internal IReadOnlyList<(string Text, string Reason)> Refused => _refused;
+    /// <summary>The limit of the model stopped this text: only its whole sentences were read.</summary>
+    internal bool Cut { get; private set; }
 
-    /// <summary>Reads the lines completed since the last call, and the last one too once the text is over. True when a line was kept.</summary>
-    internal bool Read(string text, bool over = false)
+    /// <summary>Reads the lines completed since the last call, and the last one too once the text is over: all of it, or its whole sentences when
+    /// the text was cut. True when a line was kept.</summary>
+    internal bool Read(string text, bool over = false, bool cut = false)
     {
         var before = _lines.Count;
+        Cut |= cut;
         while (_read < text.Length)
         {
             var end = text.IndexOf('\n', _read);
             if (end < 0 && !over) break;
             var line = text[_read..(end < 0 ? text.Length : end)];
             _read = end < 0 ? text.Length : end + 1;
-            // Stopped by its limit, a long text ends in the middle of a sentence: half a remedy is worse than none.
-            if (end < 0 && text.Length > Suspect && !Regex.IsMatch(line, @"[.!?\])»]\s*$", RegexOptions.CultureInvariant)) line = Whole(line);
+            // Stopped by its limit, a text ends in the middle of a sentence: half a remedy is worse than none. The short process does not tell.
+            if (end < 0 && (cut || text.Length > Suspect && !Regex.IsMatch(line, @"[.!?\])»]\s*$", RegexOptions.CultureInvariant))) line = Ended.Match(line).Value;
             Take(line);
         }
         if (over) End();
@@ -92,12 +98,6 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             _refused.Add((line.Text, "annonce sans suite"));
             _lines.RemoveAt(index);
         }
-    }
-
-    private static string Whole(string line)
-    {
-        var end = line.LastIndexOfAny(['.', '!', '?', ']']);
-        return end < 0 ? "" : line[..(end + 1)];
     }
 
     private void Take(string line)
@@ -154,7 +154,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         foreach (var waiting in _waiting)
             if (Part(waiting, named) is { Text.Length: > 0 } known) Keep(known); else _refused.Add((waiting, Unnamed));
         _waiting.Clear();
-        if (part.Text.Length > 0) Keep(part); else _refused.Add((line, part.Fault));
+        // Letters alone name the case of the steps before them, and say nothing more.
+        if (part.Text.Length > 0) Keep(part); else if (line.Length > 0) _refused.Add((line, part.Fault));
     }
 
     /// <summary>What these pieces prove of a line: all of it, else the sentences that hold, as long as one of them says something of the remedy.</summary>

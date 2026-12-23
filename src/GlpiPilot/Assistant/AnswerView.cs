@@ -100,6 +100,8 @@ internal sealed record ViewWork(int Read, int Live, int Remedies)
     public string Model { get; init; } = Absent;
     public IReadOnlyList<ViewAside> Aside { get; init; } = [];
     public IReadOnlyList<ViewRemoved> Removed { get; init; } = [];
+    /// <summary>The model reached its limit before it ended: only its whole sentences were read.</summary>
+    public bool Cut { get; init; }
     /// <summary>GLPI could not be read when it was needed.</summary>
     public bool Unreachable { get; init; }
     /// <summary>A ticket held a sentence that spoke to the assistant. It was not followed.</summary>

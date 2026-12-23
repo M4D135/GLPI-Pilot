@@ -118,6 +118,19 @@ void Sentences()
     Check("un demandeur ne reçoit jamais un geste réservé au technicien", reserved.Lines is [{ Text: "Vérifiez que le câble est bien branché." }], Seen(reserved));
     var tried = Read("UTILES : B\nInstallez le pilote ZDesigner 8.6 sur le poste. [B]", said: "Les étiquettes de la balance sortent vides. J'ai déjà installé le pilote ZDesigner 8.6 sur le poste, sans effet.");
     Check("un geste que la personne a déjà essayé n'est pas proposé", tried.Lines.Count == 0 && tried.Refused is [{ Reason: "déjà essayé" }], Seen(tried));
+    // The limit of the model stops its text anywhere, even inside a version number.
+    AnswerCheck Stopped(string text) { var check = new AnswerCheck(file, message, Access.Technician, new(message)); check.Read(text, over: true, cut: true); return check; }
+    foreach (var (name, end, kept) in new[]
+    {
+        ("au milieu d'un mot", "\nInstallez le pilote ZDes", 1), ("au milieu d'une version", "\nInstallez le pilote ZDesigner 8.", 1), ("après une phrase entière", "\n" + second + " Désactivez la file « Atte", 2),
+        ("juste après la lettre", "\n" + second + " [B]", 2), ("au milieu d'une question", "\nQUESTION : Le poste est-il ne", 1), ("sur une annonce", "\nInstallez le pilote ZDesigner 8.6, puis : [B]\nDésacti", 1), ("sur la lettre seule", "\n[B]", 1)
+    })
+    {
+        var ended = Stopped("UTILES : A, B\nRemettez le rouleau face thermique vers le haut. [A]" + end);
+        Check("texte coupé " + name + " : seules ses phrases entières sont lues", ended.Cut && ended.Lines.Count == kept && ended.Lines[0].Text == "Remettez le rouleau face thermique vers le haut." && (kept == 1 || ended.Lines[1].Text == second)
+            && ended.Refused.All(item => item.Text.Length > 0), Seen(ended));
+    }
+    Check("un texte coupé dès sa première phrase garde le choix du modèle", Stopped("UTILES : B\nInstallez le pil") is { Useful: ['B'], Lines.Count: 0, Refused.Count: 0 });
     Check("un texte vide ou sans forme ne casse rien", Read("").Lines.Count == 0 && Read("\n\n```\n[A]\n**").Lines.Count == 0 && Read("UTILES :").Useful.Count == 0);
 
     // Read as it comes, one character at a time, the text gives the same lines.
@@ -378,6 +391,13 @@ async Task AnswersAsync()
             && told.View.Gestures.SelectMany(gesture => gesture.Sources).Select(source => source.Key).Distinct().SequenceEqual(answer.Points.Select(point => point.SourceKey)) && told.View.Work!.Model == (writer is null ? ViewWork.Absent : name.Contains("panne", StringComparison.Ordinal) || name.Contains("vide", StringComparison.Ordinal) ? ViewWork.Failed : ViewWork.Wrote), told.View.ToString());
         Check("jamais vide quand " + name, answer.Message.Length > 30 && Numbered(answer) && !answer.Message.Contains("xyz", StringComparison.Ordinal), answer.Mode + " · " + answer.Message);
     }
+    // Stopped by its limit, the model had proven a remedy: it stays, the page says that the text was longer, and the half sentence never shows.
+    var limited = await AssistantAnswer.AskAsync(store, new(installation, asked, Access.Technician), new()
+    {
+        Sheets = RelaisSheets.All, Write = (writing, text, _, _) => { writing.Cut!(); return Task.FromResult(First(text) + "\nOuvrez ensuite le panneau de conf"); }
+    }, "balanced", CancellationToken.None);
+    Check("un texte arrêté par la limite garde ce qu'il a prouvé, et le dit", limited.View is { State: AnswerView.Settled, Gestures: [{ Written: true }], Work: { Model: ViewWork.Wrote, Cut: true } } && !good.View.Work!.Cut
+        && !limited.Answer.Message.Contains("panneau de conf", StringComparison.Ordinal) && limited.Answer.Steps.Any(step => step.Label.Contains("phrases entières", StringComparison.Ordinal)), limited.Answer.Message);
     // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
     const string Former = "Faites remplacer la carte réseau par le prestataire Orion.";
     var next = new LibraryQuestion(installation, "Ça ne marche toujours pas", Access.Technician) { Before = asked, Adds = "", Answered = Former };
