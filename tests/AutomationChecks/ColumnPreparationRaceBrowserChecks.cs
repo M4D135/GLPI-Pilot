@@ -20,6 +20,7 @@ internal static class ColumnPreparationRaceBrowserChecks
         yield return ("Colonnes GLPI : contexte renouvelé · tableau remplacé avant fermeture, aucun ancien repère attendu", () => Check(browser, "table-renewed"));
         yield return ("Colonnes GLPI : contexte renouvelé · deux tableaux de remplacement, collecte refusée", () => Check(browser, "table-ambiguous"));
         yield return ("Colonnes GLPI : activité native · corps personnel temporairement vide puis chargé en Ajax", () => Check(browser, "body-loading"));
+        yield return ("Colonnes GLPI : activité native · vue personnelle arrivée juste après la première lecture, un seul ajout", () => Check(browser, "body-late"));
         yield return ("Colonnes GLPI : activité native · lecture de préférences plus lente que le délai de liste", () => Check(browser, "slow-get"));
         yield return ("Colonnes GLPI : activité native · ajout encore en cours au-delà du délai de liste, un POST", () => Check(browser, "slow-post"));
         yield return ("Colonnes GLPI : activité native · refus HTTP 403 sans attente ni export", () => Check(browser, "http-failure"));
@@ -90,6 +91,28 @@ internal static class ColumnPreparationRaceBrowserChecks
                 """ : "";
             if (scenario == "unrelated-polling")
                 return Html("<div id='tabsbody' aria-busy='true'>Chargement de la vue personnelle…</div>");
+            // The host's first reading finds a page still without its view;
+            // everything is there right after. What that reading missed must
+            // never be taken for a view GLPI does not offer.
+            if (scenario == "body-late" && !priority && removals == 0)
+                return Html("<script>const personalView=" + JsonSerializer.Serialize(PersonalBody()) + ";" + """
+                    let columnReader, arrived=false;
+                    Object.defineProperty(window,'__glpiPilotColumns',{
+                      configurable:true,get(){return columnReader;},set(value){
+                        const inspect=value.inspectPreferences;
+                        value.inspectPreferences=()=>{
+                          const snapshot=inspect();
+                          if(!arrived){
+                            arrived=true;parent.sessionStorage.setItem('lateBodyObserved',snapshot.supported?'':'1');
+                            const view=document.createElement('div');view.id='tabsbody';view.innerHTML=personalView;document.body.append(view);
+                          }
+                          return snapshot;
+                        };
+                        columnReader=value;
+                      }
+                    });
+                    </script>
+                    """);
             if (scenario != "body-loading" || priority || removals > 0)
                 return Html("<div id='tabsbody' data-priority='" + (priority ? "true" : "false") + "'>" + PersonalBody() + "</div>" + retainTableClone);
             // Let the host observe the real loading state once, then let the
@@ -401,6 +424,8 @@ internal static class ColumnPreparationRaceBrowserChecks
                 Require(await page.EvaluateAsync<string>("sessionStorage.getItem('columnRaceObserved')||''") == "1", "The stale-reference race must actually occur.");
             if (scenario == "body-loading")
                 Require(await page.EvaluateAsync<string>("sessionStorage.getItem('emptyBodyObserved')||''") == "1", "The empty Ajax state must actually be observed before loading completes.");
+            if (scenario == "body-late")
+                Require(await page.EvaluateAsync<string>("sessionStorage.getItem('lateBodyObserved')||''") == "1", "The first reading must actually miss the view that arrives right after it.");
             if (scenario is "slow-get" or "slow-post")
                 Require(diagnostics.Any(message => message.Contains("requête GLPI est encore en cours", StringComparison.Ordinal)),
                     "The native activity observer must report the still-pending request after the configured list delay, rather than hiding the wait inside a locator action.");

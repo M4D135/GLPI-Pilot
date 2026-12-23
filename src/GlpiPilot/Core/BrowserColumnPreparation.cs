@@ -40,10 +40,13 @@ public sealed partial class BrowserService
         return result;
     }
 
-    private static bool PersonalColumnScope(NativeColumnPreferences preferences) => preferences.Supported && preferences.PersonalScope
+    // A view read before its page has finished arriving may lack some of its
+    // columns or commands: it is neither accepted nor refused.
+    private static bool PersonalColumnScope(NativeColumnPreferences preferences) => !preferences.Loading
+        && preferences.Supported && preferences.PersonalScope
         && preferences.ItemType == "Ticket" && long.TryParse(preferences.UsersId, out var id) && id > 0;
 
-    private static bool PersonalColumnTabAvailable(NativeColumnPreferences preferences) => preferences.Supported
+    private static bool PersonalColumnTabAvailable(NativeColumnPreferences preferences) => !preferences.Loading && preferences.Supported
         && preferences.Proof == "native-personal-tab"
         && (preferences.PersonalTabSelector.Length > 0 || preferences.PersonalTabSelectSelector.Length > 0);
 
@@ -231,11 +234,14 @@ public sealed partial class BrowserService
                 {
                     if (preferencesFrame.ParentFrame != frame || Origin(preferencesFrame.Url) != table.FrameOrigin)
                         throw new InvalidOperationException("La fenêtre des colonnes ne provient pas du cadre GLPI sélectionné.");
+                    // A request still under way is bringing another view: what
+                    // is read before it ends cannot refuse the preparation.
+                    var busy = activity.HasPendingRequest;
                     try { preferences = await InspectColumnPreferencesAsync(preferencesFrame, table.FrameOrigin, ct); }
                     catch (PlaywrightException) { await Task.Delay(120, ct); continue; }
                     preferencesObserved = true;
                     activity.Observe(windowObservation + "|vue|" + preferences.Proof + "|" + preferences.PersonalScope + "|" + preferences.UsersId
-                        + "|" + preferences.Selected.Count + "|" + preferences.Options.Count);
+                        + "|" + preferences.Selected.Count + "|" + preferences.Options.Count + "|" + preferences.Loading);
                     if (PersonalColumnScope(preferences))
                     {
                         if (!activity.HasPendingRequest) { activity.ThrowIfFailed(); return (preferencesFrame, preferences); }
@@ -255,12 +261,9 @@ public sealed partial class BrowserService
                             await Task.Delay(120, ct);
                             continue;
                         }
-                        if (!PersonalColumnTabAvailable(fresh))
-                        {
-                            if (activity.HasPendingRequest) { await Task.Delay(120, ct); continue; }
-                            activity.ThrowIfFailed();
-                            return (preferencesFrame, fresh);
-                        }
+                        // The tab went away between these two reads. The next
+                        // one decides, once the page has finished arriving.
+                        if (!PersonalColumnTabAvailable(fresh)) { await Task.Delay(120, ct); continue; }
                         if (fresh.PersonalTabSelector != preferences.PersonalTabSelector
                             || fresh.PersonalTabSelectSelector != preferences.PersonalTabSelectSelector
                             || fresh.PersonalTabValue != preferences.PersonalTabValue)
@@ -305,27 +308,19 @@ public sealed partial class BrowserService
                             Log?.Invoke("COLONNES · chargement de la vue personnelle en cours ; attente sans nouvelle sélection.");
                         }
                     }
-                    else if (!preferences.Supported && preferences.Reason.Length > 0 && !personalTabRequested)
-                    {
-                        // An empty AJAX body is a loading state, not an absent
-                        // permission. Explicit global/foreign/invalid controls
-                        // still return the adapter's refusal without an action.
-                        var loading = await preferencesFrame.EvaluateAsync<bool>("""
-                            () => {
-                              const body = document.querySelector('#tabsbody');
-                              return document.readyState === 'loading' || !body || body.getAttribute('aria-busy') === 'true' ||
-                                (!body.querySelector('form,input[name="itemtype"],input[name="users_id"],select,button') && !body.textContent.trim());
-                            }
-                            """).WaitAsync(ct);
-                        if (!loading && !activity.HasPendingRequest) return (preferencesFrame, preferences);
-                    }
+                    // An empty AJAX body is a loading state, not an absent
+                    // permission. Explicit global/foreign/invalid controls
+                    // still return the adapter's refusal without an action.
+                    else if (!preferences.Supported && preferences.Reason.Length > 0 && !personalTabRequested
+                        && !preferences.Loading && !busy && !activity.HasPendingRequest)
+                        return (preferencesFrame, preferences);
                 }
             }
             if (!preferencesObserved) activity.Observe(windowObservation);
             await Task.Delay(120, ct);
         }
         return (preferencesFrame, new() { Reason = personalTabRequested ? "La vue personnelle n’est pas devenue disponible dans le délai prévu."
-            : preferences.Reason.Length > 0 ? preferences.Reason : "La vue personnelle n’est pas devenue disponible dans le délai prévu." });
+            : !preferences.Loading && preferences.Reason.Length > 0 ? preferences.Reason : "La vue personnelle n’est pas devenue disponible dans le délai prévu." });
     }
 
     private async Task<ColumnCommandResult> SubmitColumnControlAsync(IFrame frame, string origin, NativeColumnPreferences before,

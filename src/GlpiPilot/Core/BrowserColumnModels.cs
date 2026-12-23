@@ -19,6 +19,7 @@ public sealed class NativeColumnInspection
 public sealed class NativeColumnPreferences
 {
     [JsonPropertyName("supported")] public bool Supported { get; set; }
+    [JsonPropertyName("loading")] public bool Loading { get; set; }
     [JsonPropertyName("reason")] public string Reason { get; set; } = "";
     [JsonPropertyName("proof")] public string Proof { get; set; } = "";
     [JsonPropertyName("ambiguousRole")] public string AmbiguousRole { get; set; } = "";
