@@ -456,7 +456,7 @@ try {
                 @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 600 },
                 @{ Project = 'SharedWorkspaceChecks'; Log = 'shared-workspace-checks.log'; Summary = ''; Pattern = '(?m)^25/25 shared workspace checks passed\.\r?$' },
                 @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^56/56 contrôles calendrier réussis\.\r?$' },
-                @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^60/60 Calendar bridge checks passed\.\r?$' },
+                @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^61/61 Calendar bridge checks passed\.\r?$' },
                 @{ Project = 'SharedFolderChecks'; Log = 'shared-folder-checks.log'; Summary = ''; Pattern = '(?m)^27/27 shared folder checks passed\.\r?$' },
                 @{ Project = 'SharedBusinessChecks'; Log = 'shared-business-checks.log'; Summary = ''; Pattern = '(?m)^23/23 shared business checks passed\.\r?$' }
             )
