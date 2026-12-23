@@ -107,8 +107,9 @@ def findings(root, terms):
 def content_digest(root):
     """Identity of every file of the component but its receipt and the pinned runtime."""
     root = Path(root)
-    rows = [[path.relative_to(root).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()]
-            for path in sorted(root.rglob("*")) if path.is_file()]
+    # Ordered by their exact names: Windows compares paths without their letter case, and the same files would get another identity there.
+    names = sorted((path.relative_to(root) for path in root.rglob("*") if path.is_file()), key=lambda name: name.parts)
+    rows = [[name.as_posix(), hashlib.sha256((root / name).read_bytes()).hexdigest()] for name in names]
     outside = ("component.json", "runtime.json", "qualification-manifest.json")
     return hashlib.sha256(json.dumps([row for row in rows if row[0] not in outside and not row[0].startswith(RUNTIME)],
                                      separators=(",", ":")).encode()).hexdigest()
