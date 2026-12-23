@@ -32,6 +32,8 @@ internal sealed record TicketInHand(TicketLibraryDocument Document, string Title
     internal string Text => Said + (Steps.Count == 0 ? "" : "\nDepuis : " + Since);
     /// <summary>What this computer keeps of it: GLPI could not say it again.</summary>
     internal bool Kept { get; init; }
+    /// <summary>The exchanges that GLPI keeps private: they were left out when it was read.</summary>
+    internal int Withheld { get; init; }
 
     internal static TicketInHand Read(TicketLibraryDocument document)
     {

@@ -27,7 +27,6 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
     {
         var rows = TicketInHand.Rows(ticket.Document);
         // An old copy has no column that says who may read a follow-up: nothing is known of it.
-        static bool Spoken(string[] row) => row[0] is "Suivi" or "Tâche" or "Solution";
         static bool Hidden(string[] row) => TicketLibrarySearch.IsWithheld(row) || row[0] != "Solution" && row.Length < 6;
         var steps = rows.Where(row => Spoken(row) && !Hidden(row)).OrderBy(TicketInHand.At)
             .Select(row => (Row: row, Text: RelaisVectors.Flat(Safeguards.Calm(row[3]).Text))).Where(step => step.Text.Length > 0).ToList();
@@ -55,10 +54,13 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
         var head = $"Ticket {ticket.Id}" + (ticket.Title.Length == 0 ? "" : " : " + ticket.Title) + (string.Join(", ", facts.Where(fact => fact.Length > 0)) is { Length: > 0 } said ? "\n" + char.ToUpper(said[0], CultureInfo.InvariantCulture) + said[1..] : "");
         return new(head, string.Join('\n', given), string.Join('\n', extracts.Where(line => line.Length > 0)), ticket.Solved)
         {
-            Withheld = rows.Count(row => Spoken(row) && Hidden(row)), Left = steps.Count - read.Count, Tells = problem.Length > 0 || read.Count > 0
+            Withheld = ticket.Withheld + rows.Count(row => Spoken(row) && Hidden(row)), Left = steps.Count - read.Count, Tells = problem.Length > 0 || read.Count > 0
         };
     }
 
+    /// <summary>How many exchanges of a ticket just read in GLPI are private.</summary>
+    internal static int Private(TicketDetailResult read) => read.Sections.Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows).Count(row => row.Length > 3 && Spoken(row) && TicketLibrarySearch.IsWithheld(row));
+    private static bool Spoken(string[] row) => row[0] is "Suivi" or "Tâche" or "Solution";
     private static bool Refused(string[] row) => row.Length > 4 && BrowserService.Dispute("Solution", "", row[4]).Length > 0;
     private static string Day(DateTime date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
     // « 04/03/2026, solution refusée : … ». A task says whether it is done.

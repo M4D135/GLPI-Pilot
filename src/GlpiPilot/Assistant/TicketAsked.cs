@@ -13,7 +13,7 @@ internal static class TicketAsked
     private const int LongestOrder = 300, Strangers = 1, Near = 4;
 
     // Read on a text without accents nor signs.
-    private const string Kind = "(?:tickets?|incidents?|demandes?|fiches?|interventions?)", Numbered = Kind + "(?: ticket)?(?: glpi)?(?: (?:nº?|no|numero|id))? ?[0-9]+",
+    private const string Kind = "(?:tickets?|incidents?|demandes?|fiches?|interventions?)", Numbered = Kind + "(?: ticket)?(?: glpi)?(?: (?:nº?|no|numero|id))? ?(?<id>[0-9]+)",
         Polite = "(?:(?:bonjour|bonsoir|salut|hello|stp|svp|s il (?:te|vous) plait|ok|et|alors|bon|dis|du coup|maintenant|d abord) )*",
         Asked = "(?:(?:est ce que )?(?:peux tu|tu peux|pourrais tu|tu pourrais|pouvez vous|vous pouvez|pourriez vous|vous pourriez|tu sais|sais tu|vous savez|savez vous) |(?:aide|aidez) moi a |merci de |(?:je|on|j) (?:veux|veut|voudrais|voudrait|aimerais|aimerait|dois|doit) |(?:il|ce qu il) (?:me|nous) faut(?:drait)? |j ai besoin (?:de |d )?)?"
             + "(?:(?:dis|dites|dire|rappelle|rappeler|explique|expliquer|montre|montrer|donne|donner) (?:moi |nous )?|(?:me |nous )?(?:dire |rappeler |expliquer |faire savoir )?|savoir )",
@@ -120,15 +120,12 @@ internal static class TicketAsked
                 var sentence = sentences[index];
                 string rest, ticket;
                 int least, strangers = Strangers;
-                if (number.Length > 0)
-                {
-                    if (!Reference.IsMatch(sentence)) continue;
-                    (rest, ticket, least) = (Reference.Replace(sentence, " "), number, 1);
-                }
-                else if (index == 0 && Label.Match(question) is { Success: true } label) (rest, ticket, least) = (sentence[(sentence.IndexOf(label.Groups["id"].Value, StringComparison.Ordinal) + label.Groups["id"].Length)..], Id(label), 2);
-                else if (Bare.Match(sentence) is { Success: true } alone) (rest, ticket, least) = (sentence.Remove(alone.Index, alone.Length), Id(alone), 2);
+                bool Named(string id) => number.Length == 0 || number == id;
+                if (number.Length > 0 && Reference.IsMatch(sentence)) (rest, ticket, least) = (Reference.Replace(sentence, " "), number, 1);
+                else if (index == 0 && Label.Match(question) is { Success: true } label && Named(Id(label))) (rest, ticket, least) = (sentence[(sentence.IndexOf(label.Groups["id"].Value, StringComparison.Ordinal) + label.Groups["id"].Length)..], Id(label), 2);
+                else if (Bare.Match(sentence) is { Success: true } alone && Named(Id(alone))) (rest, ticket, least) = (sentence.Remove(alone.Index, alone.Length), Id(alone), 2);
                 // Without a number, less is certain: the answer on the screen may be what the message speaks of.
-                else if (held.Length > 0 && index == 0 && !sentence.Any(char.IsAsciiDigit)) (rest, ticket, least, strangers) = (sentence, held, Meant.IsMatch(sentence) ? 1 : 3, 0);
+                else if (number.Length == 0 && held.Length > 0 && index == 0 && !sentence.Any(char.IsAsciiDigit)) (rest, ticket, least, strangers) = (sentence, held, Meant.IsMatch(sentence) ? 1 : 3, 0);
                 else continue;
                 // « Plus de VPN, erreur de connexion. Test, ticket 42. » tells a problem before its number.
                 if (Other.IsMatch(sentence) || sentences.Take(index).Sum(Foreign) > Strangers + 1) return "";

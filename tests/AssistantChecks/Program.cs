@@ -261,7 +261,7 @@ void Digests()
     {
         var (hit, detail) = Shown("912", "Barrière du quai bloquée", "", []);
         detail.Sections[0].Data.Rows = [.. rows];
-        return TicketDigest.Read(TicketInHand.Read(TicketLibraryStore.ObservedTicket(ObjectIdentity.Installation(Site.Url + "/front/ticket.form.php?id=1"), hit with { Status = status }, detail)!));
+        return TicketDigest.Read(TicketInHand.Read(TicketLibraryStore.ObservedTicket(ObjectIdentity.Installation(Site.Url + "/front/ticket.form.php?id=1"), hit with { Status = status }, detail)!) with { Withheld = TicketDigest.Private(detail) });
     }
     static string All(TicketDigest digest) => digest.Head + digest.Given + digest.Extracts;
     var told = Row("Description initiale", "04-03-2026 08:00", "La barrière du quai ne se lève plus depuis lundi.");

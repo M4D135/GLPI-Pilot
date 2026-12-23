@@ -487,7 +487,7 @@ public sealed partial class PilotApplication
             if (SessionLocked || revision != Revision) throw new RelaisScopeChangedException("La session a changé pendant la lecture de GLPI.");
             if (detail is not { Document: { } read, Hit: { } hit } || TicketLibraryStore.ObservedTicket(installation, hit, read) is not { } ticket) return old;
             if (keep) await KeepReadAsync(installation, detail.StableScope, hit, detail, ct).ConfigureAwait(false);
-            return Held(TicketInHand.Read(ticket));
+            return Held(TicketInHand.Read(ticket) with { Withheld = TicketDigest.Private(read) });
         }
         // What this computer keeps of the ticket is better than nothing. It may be older than what GLPI says.
         catch (Exception error) when (error is InvalidOperationException and not RelaisScopeChangedException or InvalidDataException or TimeoutException or Microsoft.Playwright.PlaywrightException)
