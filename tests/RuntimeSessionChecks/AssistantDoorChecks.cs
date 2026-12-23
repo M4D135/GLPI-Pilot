@@ -80,6 +80,7 @@ internal static class AssistantDoorChecks
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
+        ("Assistant: every expression that .NET compiles reads as the interpreted one", () => { ExpressionChecks.Check(); return Task.CompletedTask; }),
         ("Assistant: the model writes a text alone, and the problem in hand goes on after it", async () =>
         {
             var browser = new RelaisResponseBrowser();

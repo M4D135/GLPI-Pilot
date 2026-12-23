@@ -16,7 +16,10 @@ internal sealed record TextRequest(string Kind)
     /// <summary>The message orders something about a text, and gives none.</summary>
     internal bool Lacks { get; private init; }
 
-    private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
+    // Never RegexOptions.Compiled here: for some of these forms (« {0,2}? » in an optional group), .NET 10 compiles code that never ends or leaves its bounds.
+    // ExpressionChecks compares both ways for the whole application. And no message may hold the assistant: past this time, it asks for no text.
+    private const RegexOptions Options = RegexOptions.CultureInvariant;
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(1);
     // All are read on a plain text: lower case, no accent, one kind of apostrophe and of quote.
     private const string Polite = @"(?:(?:bonjour|bonsoir|salut|hello|stp|svp|s'il (?:te|vous) plait|please|ok|et|alors|donc|du coup|maintenant|ensuite|puis|merci|super|parfait|tres bien|bien|d'accord|assistant)[ ,!.]*)*",
         // « Peux-tu », « il me faut », « j'ai besoin de » before what is asked.
@@ -29,22 +32,25 @@ internal sealed record TextRequest(string Kind)
         Before = @"(?:un|une|des|de|d'|du|le|la|les|l'|mon|ma|mes|ce|cet|cette|ces|quelques|deux|trois|quatre|cinq|\d+) ?(?:(?!(?:qui|que|quand|ou|dans|sur|avec|boite|adresse|serveur|client|compte|liste)\b)[\w-]+ ){0,2}?";
     // At the beginning of the message, or of one of its sentences: « le serveur sera coupé demain, rédige un mail ». « Quand j'écris un mail » orders nothing.
     private const string Begin = @"(?:^|[.!?;:,\n] ?(?:et |donc |alors |puis )?)";
-    private static readonly Regex Writes = new(Begin + Polite + Asked + @"(?:(?:redig|ecri|prepar|compos|gener|formul|propos|imagin|invent|trouv|cre)\w*|fais|faire|faites|fasses?|donne[rz]?|envoie|envoye[rz]?|pondre|ponds)" + Self + " " + Before + "(?:" + Texts + "|(?<guide>" + Guides + @"))\b", Options);
+    private static readonly Regex Writes = new(Begin + Polite + Asked + @"(?:(?:redig|ecri|prepar|compos|gener|formul|propos|imagin|invent|trouv|cre)\w*|fais|faire|faites|fasses?|donne[rz]?|envoie|envoye[rz]?|pondre|ponds)" + Self + " " + Before + "(?:" + Texts + "|(?<guide>" + Guides + @"))\b", Options, Longest);
     // « Il me faut un mail pour prévenir… », « un message pour dire que… », « mail aux utilisateurs : … »: without a verb, what follows tells that it is to be written.
-    private static readonly Regex Wanted = new(Begin + Polite + @"(?:(?:il (?:me|nous) faut(?:drait)?|j'(?:ai|aurais) besoin|(?:je|on) (?:veux|veut|voudrais|voudrait)|j'aimerais) )?(?:" + Before + ")?(?:" + Texts + "|(?<guide>" + Guides + @"))(?: [\w'-]+){0,4}? (?:pour (?:que |leur |lui |les |le |la |l')?(?:dire|prevenir|annoncer|informer|expliquer|demander|relancer|remercier|rappeler|avertir|s'excuser|inviter|confirmer|repondre|signaler|presenter|indiquer|rassurer|accueillir)\b|(?:aux?|a (?:tous|toutes|l'|un|une|mon|ma|mes)|destinee? aux?)\b[^:?]{0,60}:)"
-        + "|" + Begin + Polite + @"(?:(?:il (?:me|nous) faut(?:drait)?|(?:je|on|j') ?(?:veux|veut|voudrais|voudrait)|j'aimerais) |j'(?:ai|aurais) besoin d')(?:une?|deux|trois|quelques) (?:(?!(?:boite|adresse)\b)[\w-]+ )?(?:(?:messages?|textos?|sms|textes?|annonces?|lettres?|notes?|relances?|comptes?[- ]rendus?|affiches?|modeles? de (?:e-?mail|mail|message|reponse|courriel|lettre)|mots?(?= (?:pour|de (?:remerciement|bienvenue)|d'excuse)))\b(?! (?:d'erreur|de frais|vocal))|(?:e-?mails?|mails?|courriels?|reponses?|courriers?)(?= (?:de |d'|type\b|a (?:envoyer|garder|copier)|sur |pour (?:dire|prevenir|annoncer|informer|expliquer)))\b)", Options);
+    private static readonly Regex Wanted = new(Begin + Polite + @"(?:(?:il (?:me|nous) faut(?:drait)?|(?:j'(?:ai|aurais) )?besoin|(?:je|on) (?:veux|veut|voudrais|voudrait)|j'aimerais) )?(?:" + Before + ")?(?:" + Texts + "|(?<guide>" + Guides + @"))(?: [\w'-]+){0,4}? (?:pour (?:que |leur |lui |les |le |la |l')?(?:dire|prevenir|annoncer|informer|expliquer|demander|relancer|remercier|rappeler|avertir|s'excuser|inviter|confirmer|repondre|signaler|presenter|indiquer|rassurer|accueillir)\b|(?:aux?|a (?:tous|toutes|l'|un|une|mon|ma|mes)|destinee? aux?)(?! ?(?:demarrage|redemarrage|boot|lancement|allumage|debut|moment|niveau|login|ouverture|ecran|arret|extinction|impression|installation|execution|envoi|affichage|connexion|enregistrement|scan|reveil|logon)\b)\b[^:?]{0,60}:)"
+        + "|" + Begin + Polite + @"(?:(?:il (?:me|nous) faut(?:drait)?|(?:je|on|j') ?(?:veux|veut|voudrais|voudrait)|j'aimerais) |j'(?:ai|aurais) besoin d')(?:une?|deux|trois|quelques) (?:(?!(?:boite|adresse)\b)[\w-]+ )?(?:(?:messages?|textos?|sms|textes?|annonces?|lettres?|notes?|relances?|comptes?[- ]rendus?|affiches?|modeles? de (?:e-?mail|mail|message|reponse|courriel|lettre)|mots?(?= (?:pour|de (?:remerciement|bienvenue)|d'excuse)))\b(?! (?:d'erreur|de frais|vocal))|(?:e-?mails?|mails?|courriels?|reponses?|courriers?)(?= (?:de |d'|type\b|a (?:envoyer|garder|copier)|sur |pour (?:dire|prevenir|annoncer|informer|expliquer)))\b)", Options, Longest);
     // A few words, as one types them in a search box: « mail relance fournisseur ». « Mail de confirmation non reçu » tells a trouble.
-    private static readonly Regex InShort = new("^" + Polite + @"(?:un |une )?(?:e-?mails?|mails?|messages?|sms|textos?|annonces?|textes?|lettres?|courriers?) (?:d'|(?:de|pour|sur) (?:la |le |l'|une? )?)?(?:relance|bienvenue|excuses?|remerciements?|confirmation|rappel|invitation|reunion|formation|retard|depart|felicitations?|annulation|report)\b(?: [\w'-]+){0,3}$", Options);
-    private static readonly Regex Amiss = new(@"\b(?:non|jamais|pas|plus|sans|recue?s?|arrive\w*|doubles?|spams?|indesirables?|vides?|lente?s?|bloque\w*|disparu\w*|perdue?s?|supprime\w*|envoye\w*|affiche\w*|qui|ne|ou|erreurs?|impossible|teams|outlook|zoom|salle)\b", Options);
+    private static readonly Regex InShort = new("^" + Polite + @"(?:un |une )?(?:e-?mails?|mails?|messages?|sms|textos?|annonces?|textes?|lettres?|courriers?) (?:d'|(?:de|pour|sur) (?:la |le |l'|une? )?)?(?:relance|bienvenue|excuses?|remerciements?|confirmation|rappel|invitation|reunion|formation|retard|depart|felicitations?|annulation|report)\b(?: [\w'-]+){0,3}$", Options, Longest);
+    private static readonly Regex Amiss = new(@"\b(?:non|jamais|pas|plus|sans|recue?s?|arrive\w*|doubles?|spams?|indesirables?|vides?|lente?s?|bloque\w*|disparu\w*|perdue?s?|supprime\w*|envoye\w*|affiche\w*|qui|ne|ou|erreurs?|impossible|teams|outlook|zoom|salle)\b", Options, Longest);
     // The first person may only tell what they were doing: « je veux écrire un mail mais Outlook se ferme ».
-    private static readonly Regex Personal = new(@"(?:^|[.!?;:,\n] ?)(?:\w+ )?(?:je|on|j'aimerais|j'ai|j'aurais)\b", Options);
-    private static readonly Regex Hindered = new(@"\bmais\b|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:impossible|erreur|bloque|plante|refuse|se ferme|arrive pas)\b", Options);
+    private static readonly Regex Personal = new(@"(?:^|[.!?;:,\n] ?)(?:\w+ )?(?:je|on|j'aimerais|j'ai|j'aurais)\b", Options, Longest);
+    private static readonly Regex Hindered = new(@"\bmais\b|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:impossible|erreur|bloque|plante|refuse|se ferme|arrive pas)\b", Options, Longest);
 
     private const string Verbs = @"(?:traduis|traduit|traduire|traduisez|traduises?|translate)";
-    private static readonly Regex Translates = new("^" + Polite + Asked + "(?:" + Verbs + "|(?:(?:fais|faire|donne|donner)" + Self + @" )?(?:la |une )?traduction (?=en\b|de\b|d'|du\b|pour\b|francaise\b|anglaise\b)|(?:une |la )?traduction(?= ?(?:urgente?|stp|svp)?$)|quelle est la traduction (?=de\b|d'|du\b)|comment (?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit)" + @")\b", Options);
+    private static readonly Regex Translates = new("^" + Polite + Asked + "(?:" + Verbs + "|(?:(?:fais|faire|donne|donner)" + Self + @" )?(?:la |une )?traduction (?=en\b|de\b|d'|du\b|pour\b|francaise\b|anglaise\b)|(?:une |la )?traduction(?= ?(?:urgente?|stp|svp)?$)|quelle est la traduction (?=de\b|d'|du\b)|comment (?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit)" + @")\b", Options, Longest);
     // « Traduire un mot dans un PDF » asks how.
-    private static readonly Regex OfTool = new(@"^traduire (?:(?:une?|le|la|les|des|du) )?(?:mots?|pages?|documents?|fichiers?|pdf|sites?|word|excel|powerpoint|outlook|mails?)\b", Options);
-    private static readonly Regex Language = new(@"\ben (?:anglais|francais|allemand|espagnol|italien|portugais|neerlandais|polonais|roumain|russe|ukrainien|arabe|turc|chinois|japonais)\b|\b(?:in|into) (?:english|french)\b", Options);
+    private static readonly Regex OfTool = new(@"^traduire (?:(?:une?|le|la|les|des|du) )?(?:mots?|pages?|documents?|fichiers?|pdf|sites?|word|excel|powerpoint|outlook|mails?)\b", Options, Longest);
+    private const string Tongue = "en (?:anglais|francais|allemand|espagnol|italien|portugais|neerlandais|polonais|roumain|russe|ukrainien|arabe|turc|chinois|japonais)";
+    // « La traduction du site affiche des mots incompréhensibles » orders nothing.
+    private static readonly Regex Nominal = new("^" + Polite + @"(?:la |une )?traduction\b", Options, Longest);
+    private static readonly Regex Language = new(@"\b" + Tongue + @"\b|\b(?:in|into) (?:english|french)\b", Options, Longest);
 
     // « Corrige ce texte », « résume : … », « rends ce mail plus poli ». « Corrige l'erreur d'impression » names no text.
     private const string Reworks = "(?:corrig|reformul|resum|raccourci|rallong|simplifi|amelior|reecri|adouci|clarifi|developp|synthetis)",
@@ -54,48 +60,117 @@ internal sealed record TextRequest(string Kind)
         + "|^" + Polite + Asked + "(?:(?:fais|faire|donne|donner|ecris|redige)" + Self + " )?une version (?:plus |moins )?[\\w-]+ (?:et [\\w-]+ )?(?:de |du )(?:ce |cet |cette |ces |mon |ma |mes )?(?:" + Texts + "|" + Guides + @")\b"
         // « Reprends ce texte », « reformule plus clair », « une version plus polie » : with a text on the screen, or given beside.
         + "|^" + Polite + Asked + @"repren\w+" + Self + " (?:ce|cet|cette|ces|mon|ma|mes) (?:" + Texts + @"|passages?|extraits?|brouillons?|jet)\b"
-        + "|^" + Polite + Asked + "(?:" + Reworks + @"\w*" + Self + " (?:en )?(?:plus|moins) " + Style + "|(?:(?:fais|faire|donne|donner|ecris|redige|propose)" + Self + " )?(?:une )?version (?:plus |moins )?" + Style + ")(?: stp| svp)?$", Options);
+        + "|^" + Polite + Asked + "(?:" + Reworks + @"\w*" + Self + " (?:en )?(?:plus|moins) " + Style + "|(?:(?:fais|faire|donne|donner|ecris|redige|propose)" + Self + " )?(?:une )?version (?:plus |moins )?" + Style + ")(?: stp| svp)?$", Options, Longest);
     // « Ce courrier est trop sec. Corrige-le »: the sentence before says what.
-    private static readonly Regex ChangesIt = new("^" + Polite + Asked + "(?:(?:le|la|les) " + Reworks + @"\w*|" + Reworks + @"\w*-(?:le|la|les))\b", Options);
-    private static readonly Regex Named = new(@"\b(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet|explications?|documents?|mots?)\b", Options);
-    private static readonly Regex Broken = new(@"\b(?:ne|n') ?(?:part|partent|s'ouvre\w*|fonctionne\w*|marche\w*|s'affiche\w*|arrive\w*|repond\w*|demarre\w*|s'envoie\w*|veut|veulent)\b.{0,20}\b(?:pas|plus)\b|\b(?:bloque|plante|refuse)\w*\b", Options);
+    private static readonly Regex ChangesIt = new("^" + Polite + Asked + "(?:(?:le|la|les) " + Reworks + @"\w*|" + Reworks + @"\w*-(?:le|la|les))\b", Options, Longest);
+    private static readonly Regex Named = new(@"\b(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet|explications?|documents?|mots?)\b", Options, Longest);
+    private static readonly Regex Broken = new(@"\b(?:ne|n') ?(?:part|partent|s'ouvre\w*|fonctionne\w*|marche\w*|s'affiche\w*|arrive\w*|repond\w*|demarre\w*|s'envoie\w*|veut|veulent)\b.{0,20}\b(?:pas|plus)\b|\b(?:bloque|plante|refuse)\w*\b", Options, Longest);
     // With a text on the screen, a few words are enough. « Plus de réseau » is none of them.
     private static readonly Regex OnDraft = new("^" + Polite + Asked + @"(?:(?:(?:fais|rends|mets|c'est|un peu|beaucoup|encore|en|le|la|et)[- ]?(?:le |la )?)*(?:plus|moins|trop) " + Style + @"\b|(?:une )?version " + Style + @"\b"
         + @"|(?:mets?|mettez|fais|refais|ecris|reecris|donne|et|la meme chose|pareil)?(?:[- ](?:le|la|moi|ca|moi[- ]ca))?(?: tout)? ?en (?:une|deux|trois|quatre|\d+) (?:phrase|ligne|mot|point|paragraphe)s?\b"
         + @"|(?:refais|recommence|reessaie|reecris|reformule|raccourcis|rallonge|simplifie|corrige|developpe|adoucis|resume|abrege|ameliore)(?:[- ](?:le|la|moi|ca|moi[- ]ca))?\b|(?:une )?(?:autre|nouvelle|deuxieme) (?:version|proposition|formulation|tournure)\b|(?:vouvoie|tutoie)\w*|(?:avec|sans) (?:le |du )?(?:tutoiement|vouvoiement|formule|objet|bonjour|signature|jargon|politesse)\b"
         + @"|(?:r?ajoute|precise|indique|mentionne|dis|dites|signale|rappelle)[rz]?(?:[- ](?:y|lui|leur))? (?:aussi |bien |plutot )?(?:que |qu'|une? (?:phrase|ligne|mot|objet|titre|formule|excuse|signature)|des excuses|la (?:date|duree|raison|signature)|l'(?:heure|objet)|le (?:numero|nom|lieu)|mon nom|les horaires|"")"
         + @"|(?:enleve|retire|supprime|garde|change|remplace|ote|coupe|modifie)[rz]? (?:juste |seulement )?(?:""|(?:[\w'-]+ ){0,3}(?:phrases?|lignes?|paragraphes?|mots?|formules?|titre|objet|signature|fin|debut|date|heure|bonjour|cordialement|politesse|ton|intro\w*|conclusion)\b|.+ par .+)"
-        + @"|(?:commence|termine|finis|signe)[rz]? (?:par|avec|au nom|de la part)\b)", Options);
+        + @"|(?:commence|termine|finis|signe)[rz]? (?:par|avec|au nom|de la part)\b)", Options, Longest);
 
     // What a thing is: never what this screen says, nor what fails.
     private static readonly Regex Explains = new("^" + Polite + Asked + @"(?:(?:c'est quoi|c koi|c quoi|kesako|c'etait quoi|qu'est[- ]ce que c'est(?: que)?|qu'est[- ]ce qu(?:e |')(?!(?:on|ils?|elles?|je|tu|vous|nous|ca|cela)\b|[jt]'))(?: exactement| au juste| en fait)? ?(?=\S)|(?:que|ca) (?:veut|veulent) dire(?: quoi)? |que signifie(?:nt)? |(?:donne[- ]moi )?(?:la |une )?(?:definition|signification) (?:de |d'|du |des )|defini(?:s|ssez)(?:[- ]moi)? (?:ce qu'(?:est|un|une) |(?:le|la|les) (?:termes?|mots?|notions?|sigles?) )|a quoi (?:ca |cela )?(?:sert|servent) "
-        + @"|(?:quelle (?:est )?|quelles sont |c'est quoi |il y a quoi comme |y a quoi comme )?(?:la |les |une )?differences? entre |comment (?:fonctionne|marche) une? )", Options);
+        + @"|(?:quelle (?:est )?|quelles sont |c'est quoi |il y a quoi comme |y a quoi comme )?(?:la |les |une )?differences? entre |comment (?:fonctionne|marche) une? )", Options, Longest);
     // An order to explain is one wherever it stands: « le chef demande pourquoi. Explique-moi à quoi sert un proxy ».
-    private static readonly Regex Explaining = new("^" + Polite + Asked + @"(?:expliqu\w*" + Self + @" (?:en (?:une|deux|trois|quelques) (?:phrases?|mots) )?(?:(?:tres )?(?:simplement|clairement|brievement) )?(?:ce qu'(?:est|un|une) |ce que (?:c'est qu|sont |fait |font |veut dire |signifie )|a quoi (?:sert|servent) |comment (?:fonctionne|marche)(?:nt)? "
-        + @"|(?:la |les |le |l')?(?:differences?|notions?|principes?|roles?|concepts?|fonctionnement|interet|avantages|inconvenients|limites|bases)\b|une? )|(?:fais|faire|donne|donner)" + Self + @" (?:une |l')explication\b)", Options);
+    private static readonly Regex Explaining = new("^" + Polite + Asked + @"(?:expliqu\w*" + Self + @" (?:en (?:une|deux|trois|quelques) (?:phrases?|mots) )?(?:(?:tres )?(?:simplement|clairement|brievement) )?(?:c'est quoi |ce qu'(?:est|un|une) |ce que (?:c'est (?:qu|une? |les? |la |l')|sont |fait |font |veut dire |signifie )|a quoi (?:sert|servent) |comment (?:fonctionne|marche)(?:nt)? "
+        + @"|(?:la |les |le |l')?(?:differences?|notions?|principes?|roles?|concepts?|fonctionnement|interet|avantages|inconvenients|limites|bases)\b|une? )|(?:fais|faire|donne|donner)" + Self + @" (?:une |l')explication\b)", Options, Longest);
     // « Explique le cloud »: a name of a few words. « Explique la deuxième étape » speaks of the answer in hand.
-    private static readonly Regex ExplainsName = new("^" + Polite + Asked + "expliqu\\w*" + Self + @" (?:(?:le|la|les|une?|des|du) |l')?(?!(?:comment|pourquoi|quoi|ca|cela|ce|tout|bien|encore|mieux|plus|moins|autrement|davantage|simple\w*|clair\w*|brievement|rapidement|vite|aussi|pas|stp|svp|s'il|moi|nous|lui|leur|en|a|au|aux|que|qu|si)\b)[\w./+-]+(?: [\w./+-]+){0,3}?(?: (?:stp|svp|s'il (?:te|vous) plait|simplement|simple))*(?: je (?:ne )?comprends (?:rien|pas)\b.*)?$", Options);
-    private static readonly Regex OfAnswer = new(@"\b(?:etapes?|pistes?|manip\w*|gestes?|demarche|points?|suite|premier\w*|deuxiemes?|second\w*|dernier\w*|marche a suivre|commandes?|lignes?|reglages?|options?|operations?|actions?|phrases?|conseils?|fiches?|articles?|methodes?|choix|raisonnement|resultats?)\b", Options);
+    private static readonly Regex ExplainsName = new("^" + Polite + Asked + "expliqu\\w*" + Self + @" (?:(?:le|la|les|une?|des|du) |l')?(?!(?:comment|pourquoi|quoi|ca|cela|ce|tout|bien|encore|mieux|plus|moins|autrement|davantage|simple\w*|clair\w*|brievement|rapidement|vite|aussi|pas|stp|svp|s'il|moi|nous|lui|leur|en|a|au|aux|que|qu|si)\b)[\w./+-]+(?: [\w./+-]+){0,3}?(?: (?:stp|svp|s'il (?:te|vous) plait|simplement|simple))*(?: je (?:ne )?comprends (?:rien|pas)\b.*)?$", Options, Longest);
+    private static readonly Regex OfAnswer = new(@"\b(?:etapes?|pistes?|manip\w*|gestes?|demarche|points?|suite|premier\w*|deuxiemes?|second\w*|dernier\w*|marche a suivre|commandes?|lignes?|reglages?|options?|operations?|actions?|phrases?|conseils?|fiches?|articles?|methodes?|choix|raisonnement|resultats?)\b", Options, Longest);
     // « Différence http https ».
-    private static readonly Regex Compares = new("^" + Polite + @"(?:la |les )?differences? (?:entre )?[\w.+/-]+ (?:(?:et|vs|ou|/) )?[\w.+/-]+(?: stp| svp)?$", Options);
+    private static readonly Regex Compares = new("^" + Polite + @"(?:la |les )?differences? (?:entre )?[\w.+/-]+ (?:(?:et|vs|ou|/) )?[\w.+/-]+(?: stp| svp)?$", Options, Longest);
     // « Outlook, ça veut dire quoi ? », « un VLAN c'est quoi ».
-    private static readonly Regex ExplainsLast = new(@"^(?:et )?(?:un |une |le |la |les |l'|des )?[\w ./+-]{2,40}?,? (?:c'est quoi|ca veut dire quoi|ca sert a quoi|veut dire quoi|signifie quoi|c'est quoi exactement)$", Options);
+    private static readonly Regex ExplainsLast = new(@"^(?:et )?(?:un |une |le |la |les |l'|des )?[\w ./+-]{2,40}?,? (?:c'est quoi|ca veut dire quoi|ca sert a quoi|veut dire quoi|signifie quoi)(?: (?:exactement|au juste|en fait|deja))?$", Options, Longest);
     private static readonly Regex Shown = new(@"\b(?:ce|cet|cette|ces|mon|ma|mes|notre|nos|votre|vos)\b|(?<!\bun )(?<!\bune )\b(?:erreurs?|codes?|messages?|voyants?|alertes?|problemes?|soucis?|pannes?|bugs?|icones?|symboles?|logos?|bips?|ecrans?|solutions?|procedures?|remede|reponse|cause|raison|statut|tickets?|incidents?|demandes?|prenom|nom|boutons?|lumieres?|lampes?|diodes?|leds?|touches?|fenetres?|bruits?|cables?|trucs?|machins?|couleurs?)\b"
-        + @"|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:bloque|plante|clignote|affiche|refuse|coupe)\w*\b|0x|\d{4,}|\bles (?:deux|trois|quatre|\d+)\b|""[^"" ]+ [^""]+""", Options);
+        + @"|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:bloque|plante|clignote|affiche|refuse|coupe)\w*\b|0x|\d{4,}|\bles (?:deux|trois|quatre|\d+)\b|""[^"" ]+ [^""]+""", Options, Longest);
 
-    private static readonly Regex Forms = new("^.{0,12}c'est quoi|ce qu'est|ce que|qu'est[- ]ce|chaque solution", Options);
-    private static readonly Regex Troubled = new(@"\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:bloque|plante|refuse|coupe)\w*\b|\b(?:erreurs?|pannes?)\b", Options);
+    private static readonly Regex Forms = new("^.{0,12}c'est quoi|ce qu'est|ce que|qu'est[- ]ce|chaque solution", Options, Longest);
+    private static readonly Regex Troubled = new(@"\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:bloque|plante|refuse|coupe)\w*\b|\b(?:erreurs?|pannes?)\b", Options, Longest);
 
     // GLPI is asked for these: a follow-up, a solution, a record.
-    private static readonly Regex InGlpi = new(@"\b(?:suivi|suivis|solution|solutions|commentaire|commentaires|tache|taches)\b|\bdans (?:le |la |les |ce |cette |mon |ma )?(?:tickets?|glpi|demandes?|incidents?|fiches?)\b", Options);
-    private static readonly Regex HowTo = new(@"^(?:\W*(?:bonjour|salut|et|ok|svp|stp)\W+)*(?:comment (?!(?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit|fonctionne|marche)\b)|pourquoi|ou |impossible|je n'arrive|on n'arrive|probleme|erreur)", Options);
+    private static readonly Regex InGlpi = new(@"\b(?:suivi|suivis|solution|solutions|commentaire|commentaires|tache|taches)\b|\bdans (?:le |la |les |ce |cette |mon |ma )?(?:tickets?|glpi|demandes?|incidents?|fiches?)\b", Options, Longest);
+    private static readonly Regex HowTo = new(@"^(?:\W*(?:bonjour|salut|et|ok|svp|stp)\W+)*(?:comment (?!(?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit|fonctionne|marche)\b)|pourquoi|ou |impossible|je n'arrive|on n'arrive|probleme|erreur)", Options, Longest);
     private const int LongestHead = 220, LongestNotion = 140, LongestOrder = 300, LeastText = 12, MostBefore = 4;
-    private static readonly Regex Ended = new(@"[.!?…]+\s+|\s*\n\s*", Options);
+    private static readonly Regex Ended = new(@"[.!?…]+\s+|\s*\n\s*", Options, Longest);
     // The text that follows a comma, and not one more wish: « …, en gardant les dates ».
-    private static readonly Regex Follows = new(@"[.!?]\s+(.+)$|,\s+(?!(?:en|et|sans|pour|avec|dans|mais|puis|tout|qui|que|de|stp|svp|merci|s'il)\b)(.+)$", Options);
+    private static readonly Regex Follows = new(@"[.!?]\s+(.+)$|,\s+(?!(?:en|et|sans|pour|avec|dans|mais|puis|tout|qui|que|de|stp|svp|merci|s'il)\b)(.+)$", Options, Longest);
+
+    // An order that comes last: « Il écrit : "Gracias por su mensaje", traduis », « Relance pour le badge perdu, rédige quelque chose de direct ».
+    private static readonly Regex Quoted = new(@"^(?<before>[^""]{0,200})""(?<text>.{8,})""[ ,.;:!?-]*(?<after>[^""]{4,100})$", Options | RegexOptions.Singleline, Longest);
+    private static readonly Regex LastTranslates = new("^" + Polite + Asked + "(?:" + Verbs + @"\b|(?:donne|fais|envoie)\w*" + Self + @" (?:la |une )?traduction\b|(?:mets?|passe)\w*" + Self + "[- ](?:ca|cela|ceci|le|la|tout)(?: ca)? " + Tongue + @"\b)", Options, Longest);
+    // « Corrige » after what a screen says is an order to repair it. « Reformule » or « rends ça plus poli » only speaks of a text.
+    private static readonly Regex LastChanges = new("^" + Polite + Asked + "(?:(?:reformul|raccourci|rallong|reecri|adouci|simplifi|synthetis|clarifi|resum|abreg)\\w*" + Self + @"(?:-(?:le|la|les)| (?:ca|cela|ceci|tout))?(?! ?(?:le|la|les|l'|un|une|du|des|mon|ma|mes) ?(?!(?:ton|style|phrase|texte|tout)\b))|(?:rends?|mets?|fais|refais)\w*" + Self + "[- ](?:ca|cela|ceci|le|la|les) (?:(?:un peu|bien|beaucoup) )?(?:(?:plus|moins) |au propre)" + @")", Options, Longest);
+    private static readonly Regex LastCorrects = new("^" + Polite + Asked + @"(?:corrig|amelior|repren)\w*" + Self + @"(?:[- ](?:ca|cela|ceci|le|la|les))?(?: (?:(?:les |mes )?fautes|l'orthographe|le ton|le style|la phrase|la formulation|et \w+.*|stp|svp|vite|(?:un peu|bien)|proprement))*$", Options, Longest);
+    private static readonly Regex OnScreen = new(@"\b(?:affiche\w*|ecrans?|erreurs?|alertes?|fenetres?|pop-?up|codes?|bandeau|notifications?|imprimantes?|pc|postes?|serveurs?)\b", Options, Longest);
+    private static readonly Regex LastWrites = new(@"[,.;:!?""] ?(?:et |puis |donc |alors )?" + Polite + Asked + @"(?:(?:redige|redigez|rediger|compose|composez)\b(?:.{0,80})|(?:ecris|ecrivez|ecrire|formule|formulez)(?:[- ](?:moi|nous|le|la|les|ca))*(?: (?:court|vite|bref|simple\w*|brievement|clair\w*|propre\w*|poliment|quelque chose|un truc|en|sans|avec)\b(?:.{0,60}))?|(?:prepare|propose|fais|donne|sors)[rz]?" + Self + @" (?:un (?:petit )?brouillon|une (?:premiere |petite )?version (?:(?:plus |moins |tres )?" + Style + @"|a (?:valider|envoyer|diffuser|relire|coller|afficher|imprimer)))\b(?:.{0,60})|(?:mets?|transforme|passe)[rz]?" + Self + @"[- ](?:ca|cela|le|la|tout)(?: ca)? (?:au propre|en (?:forme|(?:une? )?(?:petite? )?(?:" + Texts + "|" + Guides + @")))\b(?:.{0,60})|annonce[rz]?[- ](?:ca|cela|le|la)\b(?:.{0,60}))$", Options, Longest);
+    private static readonly Regex LastExplains = new(@"(?:, ?| )(?:et )?(?:(?:peux[- ]tu|tu peux) )?(?:m'|nous )?expliqu\w*(?:[- ](?:moi|nous))?(?: (?:ca|simplement|clairement|brievement|vite|sans jargon|en (?:simple|gros|bref|deux mots|une phrase)|la difference|les differences|stp|svp))*$", Options, Longest);
+    private static readonly Regex Orders = new("^" + Polite + Asked + Verbs + @"\b", Options, Longest);
+    // The spelling or the tone is that of a text. A person speaks in it, where a screen does not.
+    private static readonly Regex Worded = new(@"\b(?:fautes|orthographe|ton|style|phrase|formulation)\b", Options, Longest);
+    private static readonly Regex Spoken = new(@"\b(?:bonjour|bonsoir|salut|merci|cordialement|je|nous|on)\b|\bj'", Options, Longest);
+    private static readonly Regex Reworked = new(@"\b(?:reformul|raccourci|rallong|reecri|adouci|synthetis|resum|abreg)\w*|\b" + Style + @"\b", Options, Longest);
+    // « Je ne sais pas, explique-moi ce qu'est un VLAN », « on parle de latence, explique-moi ce que ça veut dire ».
+    private static readonly Regex Unsure = new(@"^(?:\w+ )?(?:je|on|j'y) (?:ne |n')?(?:sais|sait|connais|connait|comprends|comprend)\b.{0,30}$", Options, Longest);
+    private static readonly Regex Heard = new(@"^(?:et )?(?:on|j'|ils?|elles?|tout le monde|(?:le|la|les|mon|ma|mes|une?) \w+) (?:me |nous |m'|n')?(?:parle|parlent|dit|disent|entend parler|entends parler)\b", Options, Longest);
+    private static readonly Regex ExplainsIt = new("^" + Polite + Asked + @"expliqu\w*" + Self + @" (?:ce que (?:c'est|(?:ca|cela) (?:veut dire|signifie|fait|change))|a quoi (?:ca|cela) sert|comment (?:ca|cela) (?:marche|fonctionne))$", Options, Longest);
+    private static readonly Regex Repairs = new(@"\b(?:(?:quoi|que) faire|comment|resou\w*|regl\w*|repar\w*|depann\w*|cause|solution|vient|probleme|marche)\b", Options, Longest);
+    private static readonly Regex Pair = new(@"^(?:(?:entre )?[\w.+/-]+(?: [\w.+/-]+)?) (?:et|vs|ou|/|contre) [\w.+/-]+(?: [\w.+/-]+)?$", Options, Longest);
+
+    // Read when nothing before told a text. What stands before the order is the text itself, or what it must say.
+    private static TextRequest? ReadLast(string message)
+    {
+        var plain = WordRoots.Plain(message);
+        if (HowTo.IsMatch(plain) || RelaisMessage.NamesTicket(message)) return null;
+        if (Quoted.Match(plain) is { Success: true } quoted)
+        {
+            var (before, after) = (quoted.Groups["before"].Value, quoted.Groups["after"].Value.TrimEnd(' ', '.', '!', '?'));
+            // « Traduis et dis-moi quoi faire » wants the trouble settled.
+            if (Repairs.IsMatch(after)) return null;
+            if (LastTranslates.IsMatch(after)) return new(Translate);
+            if (!OnScreen.IsMatch(before) && (LastChanges.IsMatch(after) || LastCorrects.IsMatch(after)
+                && (Named.IsMatch(before) || Worded.IsMatch(after) || before.Length == 0 && Spoken.IsMatch(quoted.Groups["text"].Value)))) return new(Change);
+        }
+        // « Ce message, traduis-le en anglais : attention, sauvegarde en cours », « votre demande est en cours de traitement, traduis en espagnol ».
+        var sign = plain.IndexOfAny([':', '"']);
+        foreach (var end in sign < 0 ? new[] { plain.Length } : [sign, plain.Length])
+        {
+            var order = plain[..end].Trim(' ', ',', '.', '!', '?');
+            if (order.LastIndexOf(',') is not (> 0 and var cut)) continue;
+            var (head, asked, text) = (order[..cut].Trim(), order[(cut + 1)..].Trim(), end == plain.Length ? "" : plain[(end + 1)..].Trim(' ', '"'));
+            if (Repairs.IsMatch(asked)) continue;
+            if (Orders.IsMatch(asked) && (text.Length > 0 || head.Length >= LeastText && !Language.IsMatch(head))) return new(Translate);
+            if (text.Length >= LeastText && !OnScreen.IsMatch(head) && !Broken.IsMatch(head) && (LastChanges.IsMatch(asked) && (Named.IsMatch(head) || Reworked.IsMatch(asked))
+                || LastCorrects.IsMatch(asked) && (Named.IsMatch(head) || Worded.IsMatch(asked) || Spoken.IsMatch(text)))) return new(Change);
+        }
+        var told = plain.TrimEnd(' ', '.', '!', '?');
+        if (LastWrites.IsMatch(told) && !InGlpi.IsMatch(told) && !OfRecords.IsMatch(told)) return new(Write) { Steps = Regex.IsMatch(told, @"\b" + Guides + @"\b", RegexOptions.CultureInvariant) };
+        if (told.LastIndexOf(", ", StringComparison.Ordinal) is > 0 and var comma)
+        {
+            var (head, asked) = (told[..comma], told[(comma + 2)..]);
+            var clear = !Shown.IsMatch(head) && !Troubled.IsMatch(head);
+            if (Explaining.IsMatch(asked) && (clear || Unsure.IsMatch(head)) && !Shown.IsMatch(Forms.Replace(asked, " ")) && !Troubled.IsMatch(asked) || clear && Heard.IsMatch(head) && ExplainsIt.IsMatch(asked)) return new(Explain);
+        }
+        if (told.Length <= LongestNotion && LastExplains.Match(told) is { Success: true } explains)
+        {
+            var notion = told[..explains.Index].Trim(' ', ',');
+            if (!Shown.IsMatch(Forms.Replace(notion, " ")) && !Troubled.IsMatch(notion) && (ExplainsLast.IsMatch(notion) || explains.Value.Contains("difference", StringComparison.Ordinal) && Pair.IsMatch(notion))) return new(Explain);
+        }
+        return null;
+    }
 
     /// <param name="draft">The page shows a text that this assistant wrote.</param>
     internal static TextRequest? Read(string message, bool draft = false)
+    {
+        try { return ReadOrder(message, draft) ?? ReadLast(message); }
+        catch (RegexMatchTimeoutException) { return null; }
+    }
+
+    private static TextRequest? ReadOrder(string message, bool draft)
     {
         if (ReadFrom(message, "", draft) is { } asked) return asked;
         // « J'ai reçu ce mail d'un client espagnol. Traduis-le en français : … »: the order may come after what it is about, and never from inside a text given.
@@ -123,7 +198,7 @@ internal sealed record TextRequest(string Kind)
         var text = given.Length >= LeastText || head.Length >= LeastText && !Named.IsMatch(head);
         if (draft && plain.Length <= LongestOrder && !InGlpi.IsMatch(order) && !text && (OnDraft.IsMatch(plain) || Translates.IsMatch(order) || Changes.IsMatch(order) || Language.IsMatch(plain) && plain.Length < 40 && !Hindered.IsMatch(plain)))
             return new(Translates.IsMatch(order) || Language.IsMatch(plain) ? Translate : Change) { OfDraft = true };
-        if (Translates.IsMatch(order) && !(given.Length == 0 && OfTool.IsMatch(order)))
+        if (Translates.IsMatch(order) && !(given.Length == 0 && (OfTool.IsMatch(order) || Nominal.IsMatch(order) && Amiss.IsMatch(order))))
         {
             // « Traduis en anglais bonne journée » holds its text without a sign before it.
             var left = Language.Replace(Translates.Replace(order, ""), " ").Trim(' ', ',', '.', '?', '!', '-');
@@ -149,8 +224,8 @@ internal sealed record TextRequest(string Kind)
     }
 
     // « Donne-moi la procédure pour changer un toner » asks for what is known, and « le mail de Paul » for a thing that exists.
-    private static readonly Regex Known = new(@"\b(?:donne|trouve|envoie|envoye|propose|fais|faire|faites|cherche)\w*(?:[- ](?:moi|nous))? (?:le|la|les|l'|ce|cet|cette|mon|ma|mes) ?(?:[\w-]+ ){0,2}?\w+$|\b(?:donne|trouve|cherche|propose)\w*(?:[- ](?:moi|nous))? (?:une?|des|la|le|les) (?:[\w-]+ ){0,2}?" + Guides + "$", Options);
-    private static readonly Regex OfRecords = new(@"\b(?:resumes?|rapports?|bulletins?|comptes?[- ]rendus?)\b.*\b(?:tickets?|incidents?|demandes?)\b", Options);
+    private static readonly Regex Known = new(@"\b(?:donne|trouve|envoie|envoye|propose|fais|faire|faites|cherche)\w*(?:[- ](?:moi|nous))? (?:le|la|les|l'|ce|cet|cette|mon|ma|mes) ?(?:[\w-]+ ){0,2}?\w+$|\b(?:donne|trouve|cherche|propose)\w*(?:[- ](?:moi|nous))? (?:une?|des|la|le|les) (?:[\w-]+ ){0,2}?" + Guides + "$", Options, Longest);
+    private static readonly Regex OfRecords = new(@"\b(?:resumes?|rapports?|bulletins?|comptes?[- ]rendus?)\b.*\b(?:tickets?|incidents?|demandes?)\b", Options, Longest);
     private static bool Refused(string plain, Match order)
     {
         var after = plain[(order.Index + order.Length)..];

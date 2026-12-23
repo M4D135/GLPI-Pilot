@@ -2,7 +2,7 @@ using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 
 /// <summary>What a technician's message asks the model alone: a text to write, to translate or to change, a notion to explain, or none of them (-).
-/// Two thirds of these sentences were written without knowing how they are read. ⏎ is a new line.</summary>
+/// Most of these sentences were written without knowing how they are read. ⏎ is a new line.</summary>
 internal static class AssistantTextTable
 {
     private const string Lines = """
@@ -33,6 +33,8 @@ internal static class AssistantTextTable
         write steps | - | fais moi un tuto pour ajouter une imprimante
         write steps | - | Prépare une fiche pour les nouveaux arrivants
         write steps | - | Rédige une procédure pas à pas pour réinitialiser un mot de passe
+        write | - | Bienvenue aux nouveaux, fais une version courte
+        write | - | On change de salle demain, prépare un brouillon
         write | - | Rédige un mail pour prévenir les utilisateurs de la maintenance ce soir
         write | - | il me faut une annonce pour l'écran d'accueil sur la coupure wifi
         write | - | tu peux écrire un sms de relance pour un mot de passe non renouvelé ?
@@ -102,6 +104,56 @@ internal static class AssistantTextTable
         write | - | rédige une note interne sur le télétravail stp
         write | - | mail bienvenue stag
         write | - | Un nouvel arrivant démarre lundi et son manager veut lui envoyer un mail de bienvenue avec les accès et les premiers rendez-vous. Rédige ce mail pour moi, en laissant des champs vides pour le prénom, le mot de passe temporaire et le nom du tuteur.
+        write | - | Il vient de prendre congé, faut prévenir les clients, rédige un mail d'absence propre
+        write | - | Suite réunion hier, il faut envoyer le compte-rendu à tout le monde, prépare ça
+        write | - | Nouveau tél de permanence, mets ça en annonce pour tout le personnel
+        write | - | Besoin d'un SMS pour dire que la réunion de 14h est reportée, écris court
+        write | - | Client pas encore répondu depuis mardi, prépare une relance polie
+        write steps | - | On ouvre une nouvelle procédure de sauvegarde, rédige la version à valider
+        write | - | Message à afficher sur les écrans d'accueil ce week-end, formule simple
+        write | - | Faut prévenir les stagiaires du mot de passe temporaire, prépare un mail clair
+        write | - | Note interne : rappel des horaires d'ouverture du helpdesk, rédige-la
+        write | - | Réponse à un fournisseur qui demande un devis urgent, prépare un brouillon
+        write | - | Il part en télétravail demain, annonce ça aux collègues concernés
+        write | - | Besoin d'un texte pour refuser une demande de congés, rédige sans être sec
+        write | - | Mail de bienvenue pour les nouveaux arrivants, prépare une version courte
+        write | - | Suite à la panne hier, il faut rassurer les équipes, écris un message
+        write steps | - | Procédure de demande de matériel, mets ça en note propre à diffuser
+        write | - | Relance pour le retour du badge perdu, rédige quelque chose de direct
+        write | - | Annonce de la maintenance dimanche soir, prépare le mail à envoyer
+        write | - | SMS collectif pour l'annulation de la formation, écris-le vite
+        write | - | Réponse à un utilisateur qui demande plus de droits, prépare une réponse neutre
+        write | - | Note pour le tableau d'affichage : changement de salle de réunion, rédige
+        write | - | redige un mail pour dire que la salle de pause sera fermée demain pour travaux
+        write | - | ecrire un message a l'utilisateur pour lui dire de redémarrer son poste
+        write | - | rédige une annonce pour l'arrêt de l'imprimante du 3e étage
+        write steps | - | fais-moi une procédure simple pour changer un mot de passe
+        write | - | rédige un sms pour prévenir que la réunion est reportée
+        write | - | écris une note interne sur la nouvelle règle des mots de passe
+        write | - | rédige une réponse pour un utilisateur qui demande une augmentation de quota
+        write | - | fais un mail de relance pour un ticket toujours ouvert
+        write | - | rédige un message pour informer que le vpn tombe ce soir de 22h à 23h
+        write | - | ecrit une annonce courte pour la coupure réseau de vendredi
+        write | - | pour demain matin, rédige un mail aux utilisateurs sur la maintenance planifiée
+        write | - | j'ai une réunion à annuler, ecris-moi un message poli pour prévenir tout le monde
+        write | - | concernant l'imprimante, rédige une annonce pour dire qu'elle est hors service
+        write | - | il faut prévenir les gens, fais un sms sur le changement d'horaire
+        write | - | pour le nouveau stagiaire, rédige une note d'accueil avec les accès de base
+        write | - | suite à la panne hier, ecris une réponse pour expliquer aux utilisateurs
+        write steps | - | j'ai besoin d'un texte, rédige une procédure pour installer le navigateur
+        write | - | pour les absents, fais un mail de relance sur le point sécurité de ce matin
+        write | - | urgent, rédige une annonce pour le retard de livraison des postes
+        write | - | le chef veut un document, ecrit une note sur la sauvegarde hebdomadaire
+        write | - | la salle 204 est fermée pour travaux demain, rédige un mail pour prévenir tout le monde
+        write | - | l'utilisateur attend une réponse depuis ce matin, écris un message pour dire qu'on s'occupe de son poste
+        write | - | il faut annoncer la maintenance du serveur de fichiers, fais une annonce pour les utilisateurs
+        write steps | - | je dois expliquer comment réinitialiser le badge, rédige une procédure simple
+        write | - | la réunion de 14h est annulée, écris un sms pour prévenir les participants
+        write | - | nouveau mot de passe obligatoire pour tous, rédige une note interne pour le service
+        write | - | l'utilisateur demande un accès au dossier compta, écris une réponse pour dire que c'est en cours
+        write | - | le ticket client est resté sans réponse deux jours, fais une relance par mail
+        write | - | le wifi du rez-de-chaussée tombe ce soir, rédige un message pour informer les gens
+        write | - | je dois laisser une trace écrite, rédige une note sur l'incident d'hier
         translate | - | Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil.
         translate | - | traduis moi ça en anglais : merci de redémarrer votre poste
         translate | - | Peux-tu traduire en espagnol « votre mot de passe a expiré » ?
@@ -113,6 +165,11 @@ internal static class AssistantTextTable
         translate lacks | - | traduis en anglais
         translate lacks | - | Traduis-moi ça en allemand
         translate lacks | - | peux-tu traduire ce mail en anglais ?
+        translate | - | Ce message, traduis-le en anglais : attention, sauvegarde en cours
+        translate | - | La coupure est à 12:30, traduis en anglais
+        translate | - | Votre poste sera redémarré ce soir, traduis en anglais
+        translate | - | Traduction de ce mail reçu en espagnol : gracias por todo
+        translate | - | La traduction de ce message en anglais stp
         translate | - | Traduis ce texte en anglais : bonjour je suis en panne
         translate | - | traduis "imprimante" en allemand stp
         translate | - | peux-tu traduire ce message en espagnol ? merci de votre aide
@@ -141,6 +198,31 @@ internal static class AssistantTextTable
         translate lacks | - | traduire ce texte
         translate | - | Je dois préparer une affiche pour les visiteurs étrangers qui arrivent demain, et le texte doit être en anglais comme en français. Peux-tu traduire en anglais cette phrase sans changer le sens : Attention, la porte de secours ne doit pas être bloquée ?
         translate | - | stp traduit "good morning" en français
+        translate | - | Il m'a envoyé ça en anglais : "Your license expires next week", traduis-moi ça svp
+        translate | - | Texte reçu du support : "Please restart the service", mets ça en français
+        translate | - | Elle me demande en espagnol : "Necesito ayuda con mi cuenta", traduis
+        translate | - | Message en allemand copié tel quel : "Der Drucker ist offline", donne la traduction
+        translate | - | Voici l'erreur en anglais "Access denied for this user", traduis en français
+        translate | - | Il dit en italien : "Non riesco ad aprire il file", traduis-moi
+        translate | - | Note en portugais : "A rede está instável", traduis ça
+        translate | - | Reçu en anglais : "We will contact you shortly", traduis en français stp
+        translate | - | Phrase en néerlandais : "De update is voltooid", traduis
+        translate | - | Ce mail est en espagnol : "Gracias por su mensaje", traduis en français
+        translate | - | traduis en anglais : "votre poste va redémarrer dans quelques minutes"
+        translate | - | traduire en espagnol ce message : merci de patienter pendant la mise à jour
+        translate | - | traduis ça en anglais please : le réseau est indisponible
+        translate | - | translate en français : your session has expired, please log in again
+        translate | - | traduis en allemand : bienvenue sur le nouveau poste
+        translate | - | ce texte en anglais, traduis-le : "la maintenance est terminée, vous pouvez vous reconnecter"
+        translate | - | j'ai reçu ça en anglais, traduis en français : please restart your computer
+        translate | - | pour l'utilisateur, traduis en espagnol : votre mot de passe expire demain
+        translate | - | ce message, traduis-le en anglais : attention, sauvegarde en cours
+        translate | - | le client a écrit en allemand, traduis en français : ich kann mich nicht anmelden
+        translate | - | "your printer is out of paper" , traduis ça en français
+        translate | - | merci de bien vouloir patienter , traduis en anglais
+        translate | - | "el servidor no responde" , traduis en français
+        translate | - | votre demande est en cours de traitement , traduis en espagnol
+        translate | - | "network cable unplugged" , traduis en français
         change | - | Corrige ce texte : bonjour je vous ecrit pour vous dire que limprimante marche plus
         change | - | Reformule : votre demande a été refusée car hors périmètre
         change | - | Corrige les fautes : les utilisateur on été prévenu
@@ -152,6 +234,12 @@ internal static class AssistantTextTable
         change lacks | - | reformule ce message
         change lacks | - | Résume ce mail
         change lacks | - | Rends ce message plus poli
+        change | - | Brouillon : "Je suis débordé, rappelez demain", résume
+        change | - | Texte : "Votre poste est prêt", raccourcis-le
+        change | - | Il écrit "Votre poste est prêt", reformule ça
+        change | - | Ce mail, corrige-le : bonjour, votre poste est pret
+        change | - | Ce mail n'est pas clair, corrige-le : "bonjour, votre poste est la"
+        change | - | "Bonjour, votre poste est pret", corrige ça
         change | - | Corrige ce texte stp : bonjour je voudrais savoir si la panne est réparée
         change lacks | - | peux-tu reformuler ce message pour qu'il soit plus poli ?
         change | - | raccourcis ce texte : nous vous informons que la maintenance aura lieu...
@@ -190,6 +278,31 @@ internal static class AssistantTextTable
         change lacks | - | peux tu résumer ce mail stp
         change lacks | - | simplifie ce texte
         change | - | L'utilisateur a copié une longue procédure depuis un site externe et il me la demande en version courte. Reprends ce texte, raccourcis-le et garde uniquement les étapes qu'il doit faire, dans l'ordre.
+        change | - | Il a écrit au client : "Vous devez tout recommencer de zéro, c'est normal", rends ça plus poli
+        change | - | Brouillon trop long : "Bonjour, suite à votre demande concernant le poste, nous avons vérifié plusieurs choses sans succès", raccourcis
+        change | - | Sa phrase : "Le système bug, on ne peut rien faire", reformule proprement
+        change | - | Texte à corriger : "Merci pour votre mail, je regarde sa quand j'ai le temps", corrige les fautes
+        change | - | Il veut envoyer : "Impossible de vous aider sans plus d'infos", rends ça plus gentil
+        change | - | Phrase à reprendre : "Tout est cassé depuis ce matin, personne ne travaille", reformule calmement
+        change | - | Brouillon : "Je suis débordé, appelez plus tard", raccourcis et corrige le ton
+        change | - | Voici son texte : "Votre demande a été prise en compte, merci", corrige et améliore
+        change | - | Phrase mal écrite : "Le wifi ne marche pas chez moi depuis hier soir", reformule en français correct
+        change | - | Il a tapé : "On a perdu vos données, contactez le support", rends ça moins brutal
+        change | - | corrige ce texte : "je suis desole pour la panne, on regarde ca le plus vite possible"
+        change | - | reformule ça plus poliment : "ce n'est pas de notre faute, le serveur était down"
+        change | - | raccourcis ce mail : bonjour, je vous écris pour vous informer que la maintenance aura lieu demain entre 22h et minuit, merci de sauvegarder vos fichiers avant, cordialement
+        change | - | rends ce texte plus clair : "le poste est lent a cause du disque plein et des appli qui tournent en fond"
+        change | - | corrige l'orthographe de : "merci de redémarer votre poste et de nous dire si sa marche"
+        change | - | ce brouillon, corrige-le : "bonjour, suite a votre demande, nous avons remis en place votre accès ce matin"
+        change | - | je veux reformuler ça, rends-le plus poli : "arrête de spammer le support, fais une demande propre"
+        change | - | ce texte est trop long, raccourcis-le : "l'utilisateur signale que depuis hier il ne peut plus ouvrir ses documents partagés et que tout est très lent au démarrage"
+        change | - | pour l'envoyer, reformule ça : "le technicien est passé, il a changé le câble, tout devrait être ok"
+        change | - | ce mail, rends-le plus professionnel : "salut, on a fait la mise à jour, si y'a un problème dis le"
+        change | - | "je suis desole, le serveur etait en panne, on a tout réparé" , corrige ça
+        change | - | "merci de patienter, nous traitons votre demande dans les plus brefs délais" , reformule ça plus court
+        change | - | "l'accès a été réinitialisé, merci de changer votre mot de passe" , rends ça plus poli
+        change | - | "bonjour, votre poste sera redémarré ce soir pour maintenance" , corrige l'orthographe
+        change | - | "suite a votre appel, nous avons vérifié le réseau" , reformule ça en plus clair
         explain | - | C'est quoi un VLAN ?
         explain | - | c quoi le DHCP
         explain | - | Qu'est-ce qu'un proxy ?
@@ -206,6 +319,9 @@ internal static class AssistantTextTable
         explain | - | C'est quoi l'Active Directory ?
         explain | - | explique moi comment fonctionne un VPN
         explain | - | ça veut dire quoi RDP ?
+        explain | - | On entend parler de zero trust, explique ce que c'est
+        explain | - | On me parle de VLAN, explique-moi ce que c'est
+        explain | - | Je connais pas trop, explique-moi c'est quoi un proxy
         explain | - | explique-moi ce qu'est un serveur de fichiers
         explain | - | c'est quoi la différence entre un virus et un malware ?
         explain | - | à quoi sert un pare-feu ?
@@ -275,6 +391,43 @@ internal static class AssistantTextTable
         explain | - | qu'est ce qu'un serveur stp
         explain | - | explique le wifi 5ghz
         explain | - | Le nouveau point d'accès propose deux bandes, et les gens choisissent au hasard. Explique-moi la différence entre le Wi-Fi 2,4 GHz et 5 GHz, en parlant de portée, de vitesse et d'obstacles, pour qu'on sache quand choisir l'une ou l'autre.
+        explain | - | Bon, je sais plus trop, explique-moi ce que c'est un serveur en simple
+        explain | - | Différence entre RAM et disque dur, quelqu'un peut m'expliquer ?
+        explain | - | C'est quoi exactement un pare-feu, on m'en parle partout
+        explain | - | Qu'est-ce qu'une sauvegarde incrémentielle par rapport à une complète ?
+        explain | - | DNS ça sert à quoi au juste, explique simplement
+        explain | - | Différence entre un antivirus et un anti-malware, explique
+        explain | - | Qu'est-ce qu'un VPN et à quoi il sert vraiment ?
+        explain | - | HTTPS vs HTTP, explique la différence
+        explain | - | C'est quoi un cookie, et pourquoi on en voit partout ?
+        explain | - | Explique-moi ce qu'est un hyperviseur en clair
+        explain | - | Différence entre RAM vive et stockage SSD, explique
+        explain | - | Qu'est-ce qu'un certificat SSL, et pourquoi le cadenas ?
+        explain | - | Explique la notion de bande passante sans formule compliquée
+        explain | - | C'est quoi une clé SSH, explique simplement
+        explain | - | Différence entre logiciel propriétaire et open source, explique
+        explain | - | Qu'est-ce qu'un phishing, donne l'explication de base
+        explain | - | Explique-moi ce qu'est un conteneur Docker en langage simple
+        explain | - | Différence entre intranet et extranet, explique
+        explain | - | C'est quoi l'authentification à deux facteurs, explique
+        explain | - | explique-moi ce qu'est un pare-feu en simple
+        explain | - | explique c'est quoi un dns et à quoi ça sert
+        explain | - | explique-moi la différence entre ram et disque dur
+        explain | - | explique ce qu'est un certificat ssl
+        explain | - | explique-moi comment marche le wifi en gros
+        explain | - | explique c'est quoi une adresse ip
+        explain | - | explique-moi la différence entre un virus et un ransomware
+        explain | - | je veux comprendre, explique-moi ce qu'est une sauvegarde incrémentale
+        explain | - | pour un utilisateur, explique-moi ce qu'est un cookie
+        explain | - | j'ai une question de base, explique-moi ce qu'est le cloud
+        explain | - | on parle de latence, explique-moi ce que ça veut dire
+        explain | - | je ne sais pas, explique-moi ce qu'est un vlan
+        explain | - | pour expliquer à un collègue, explique ce qu'est un proxy
+        explain | - | j'ai besoin de comprendre, explique-moi ce qu'est une clé publique
+        explain | - | on parle de phishing tout le temps, explique ce que c'est
+        explain | - | les gens confondent tout, explique la différence entre logiciel et système
+        explain | - | je dois expliquer à un non technicien, explique ce qu'est un serveur
+        explain | - | on dit que le poste est en cache, explique-moi ce que ça veut dire
         - | - | plus court
         - | - | en anglais
         - | - | Impossible d'écrire sur la clé USB
@@ -331,6 +484,84 @@ internal static class AssistantTextTable
         - | - | Mettre une annonce sur l'intranet ne marche pas
         - | - | Changer la langue du correcteur
         - | - | résumé des tickets de la semaine
+        - | - | Le scanner envoie des pages vides, corrige ça
+        - | - | Outlook est en anglais, remets-le en français
+        - | - | Le clavier est passé en anglais, mets-le en français
+        - | - | Windows est en anglais, passe-le en français
+        - | - | Word affiche "document verrouillé", corrige ça
+        - | - | L'utilisateur dit : "mon écran est tout noir", résume le problème
+        - | - | Le site affiche "Service Unavailable", traduis et dis-moi quoi faire
+        - | - | Le message "Your disk is full" s'affiche, que veut dire ce message ?
+        - | - | Elle a reçu "Mailbox full", corrige
+        - | - | Le client a écrit : "plus de réseau depuis midi", trouve la cause
+        - | - | Session bloquée, rends-la plus rapide
+        - | - | Le PC rame, rends-le plus rapide
+        - | - | L'affichage est trop petit, mets-le en plus grand
+        - | - | Le texte est trop petit dans Teams, mets-le plus grand
+        - | - | La police est trop petite dans Outlook, mets ça plus gros
+        - | - | Le son est trop fort, mets-le moins fort
+        - | - | Imprimante lente, simplifie la configuration
+        - | - | Le tableau croisé est faux, reprends-le
+        - | - | Excel arrondit mal, corrige la formule
+        - | - | Il m'a dit "ça marche plus depuis la mise à jour", explique-moi quoi faire
+        - | - | Fichier corrompu, propose une version antérieure
+        - | - | Le document est perdu, retrouve une version
+        - | - | Mon fichier est écrasé, donne une version précédente
+        - | - | Le client a rappelé, rédige un suivi
+        - | - | Le câble est changé, écris-le dans le ticket
+        - | - | Intervention finie, rédige la solution
+        - | - | La pièce est commandée, mets ça en suivi
+        - | - | C'est réglé, mets ça en note dans le ticket
+        - | - | Le pilote est trop vieux, mets-le à jour
+        - | - | Le compte est verrouillé, passe-le en actif
+        - | - | Le mode est en sombre, mets-le en clair
+        - | - | L'heure est fausse, mets-la en 24 h
+        - | - | Le PDF est en paysage, mets-le en portrait
+        - | - | Le wifi coupe, explique-moi
+        - | - | L'écran clignote, explique simplement
+        - | - | Pourquoi le PC redémarre, explique-moi
+        - | - | Le micro ne marche pas, explique la différence avec hier
+        - | - | Le poste est en DHCP, mets-le en IP fixe
+        - | - | Le téléphone est en espagnol, mets-le en français
+        - | - | Le correcteur est en anglais, passe-le en français
+        - | - | Les menus sont en allemand, remets tout en français
+        - | - | Le partage est en lecture seule, passe-le en écriture
+        - | - | La boîte mail est pleine, fais une version allégée
+        - | - | La sauvegarde est vieille, fais une nouvelle version
+        - | - | Le PowerPoint plante, propose une version compatible
+        - | - | Il dit "mon mail est parti deux fois", corrige
+        - | - | Le bandeau dit "Licence expirée", raccourcis la procédure
+        - | - | Outlook est en anglais, traduis
+        - | - | Le menu est passé en anglais, traduis-le en français
+        - | - | La traduction de l'interface ne marche plus
+        - | - | la traduction automatique de Teams affiche n'importe quoi
+        - | - | Le traducteur plante, corrige ça : écran blanc
+        - | - | Le PC rame, rends-le plus rapide : il met 10 minutes à démarrer
+        - | - | Word est lent, simplifie : trop de modules
+        - | - | Le site est en panne, reformule la règle du pare-feu : port 443 bloqué
+        - | - | L'imprimante boucle, corrige : elle répète la même page
+        - | - | Le voyant est orange, explique-moi ce que ça veut dire
+        - | - | Mon PC est infecté, explique-moi ce que ça veut dire
+        - | - | On me dit que mon compte est bloqué, explique-moi ce que ça veut dire
+        - | - | On me dit que la session a expiré, explique-moi quoi faire
+        - | - | Je ne sais pas, explique-moi comment réparer mon écran
+        - | - | Je ne comprends pas cette erreur, explique-moi
+        - | - | L'utilisateur dit que ça coupe, explique-moi comment ça marche
+        - | - | Le poste est hors domaine, explique-moi comment le remettre
+        - | - | Le partage réseau, explique-moi pourquoi il est vide
+        - | - | Le serveur est arrêté, traduis l'erreur et règle le problème
+        - | - | Erreur 1603, traduis et dis-moi comment réparer
+        - | - | "Erreur d'accès au disque", corrige ça
+        - | - | "Disk boot failure", corrige
+        - | - | "Votre session a expiré", corrige ça
+        - | - | Le badge ne passe pas, corrige-le : lecteur du hall
+        - | - | Ticket 42, traduis le suivi
+        - | - | Le ticket 12 est en anglais, traduis-le
+        - | - | La licence est expirée, mets-la à jour : Office 2019
+        - | - | La file est bloquée, raccourcis-la : 40 documents en attente
+        - | - | Le document est bloqué, corrige-le : accès refusé au partage
+        - | - | Message au démarrage : "Boot device not found"
+        - | - | Message à l'ouverture de session : profil temporaire
         - | - | Mon mail ne s'envoie plus depuis ce matin
         - | - | Le message d'erreur s'affiche tout le temps à l'ouverture
         - | - | Comment écrire un mot de passe qui passe la politique ?
@@ -528,10 +759,271 @@ internal static class AssistantTextTable
         - | - | Avant de déplacer des postes, je dois vérifier ce qui est enregistré au niveau matériel. Liste le matériel affecté au bureau 3 dans GLPI, avec les numéros de série et l'utilisateur associé, pour préparer l'inventaire.
         - | - | nouvel ordinateur dans glpi stp
         - | - | Le nouveau poste livré ce matin doit être ajouté à l'inventaire avant sa mise en service. Crée une fiche matériel dans GLPI avec la marque, le modèle et le numéro de série, et lie-la au nouvel utilisateur qui va le recevoir.
+        - | - | Elle dit : "Mon écran reste noir au démarrage"
+        - | - | Sur l'écran ça affiche : "No bootable device found"
+        - | - | Il me répète : "Le mot de passe ne passe plus"
+        - | - | Message affiché : "Échec de connexion au serveur"
+        - | - | Elle dit qu'elle voit : "Erreur 0x80070057"
+        - | - | Il m'a dit : "Le clavier ne répond plus du tout"
+        - | - | À l'écran : "Windows n'a pas pu démarrer"
+        - | - | Utilisateur dit : "Internet va hyper lent depuis ce matin"
+        - | - | Fenêtre pop-up : "Impossible de se connecter au disque réseau"
+        - | - | Il répète : "Ça plante dès que j'ouvre Excel"
+        - | - | Sur l'écran ça écrit : "Disk boot failure"
+        - | - | Elle dit : "Mon imprimante affiche erreur papier alors qu'il y en a"
+        - | - | Message : "Accès refusé à ce dossier partagé"
+        - | - | Il dit : "Le son ne sort plus de l'ordinateur"
+        - | - | Écran figé sur : "Veuillez patienter..."
+        - | - | Elle m'a envoyé : "Outlook se ferme tout seul"
+        - | - | Affichage : "Connexion VPN interrompue"
+        - | - | Il dit : "Mon portable ne charge plus"
+        - | - | Message d'erreur : "Code 43 périphérique inconnu"
+        - | - | Elle dit : "La caméra ne s'allume plus en réunion"
+        - | - | À l'écran : "Session expirée, reconnectez-vous"
+        - | - | Il répète : "Le Wi-Fi se coupe toutes les cinq minutes"
+        - | - | Fenêtre : "Fichier introuvable C:\données\rapport.xlsx"
+        - | - | Elle dit : "Je ne peux plus imprimer en couleur"
+        - | - | Message : "Serveur DNS introuvable"
+        - | - | Il dit : "La souris rame et se déconnecte"
+        - | - | Écran bleu avec : "CRITICAL_PROCESS_DIED"
+        - | - | Elle dit : "Mon dossier partagé a disparu"
+        - | - | Affichage au boot : "PXE-E53 : No bootable device"
+        - | - | Il m'a dit : "Le disque fait un bruit bizarre"
+        - | - | Message : "Impossible d'ouvrir cette pièce jointe"
+        - | - | Elle dit : "L'heure de l'ordinateur est toujours fausse"
+        - | - | À l'écran : "Mise à jour en échec, code 0x80070422"
+        - | - | Il dit : "Mon casque Bluetooth ne se connecte plus"
+        - | - | Fenêtre d'erreur : "Permission denied"
+        - | - | Elle répète : "Ça me dit que le disque est plein"
+        - | - | Message au démarrage : "SMART Failure Predicted"
+        - | - | Il dit : "Je ne peux plus ouvrir le navigateur"
+        - | - | Écran : "No signal" sur le moniteur
+        - | - | Elle dit : "Le scanner ne trouve plus l'imprimante"
+        - | - | Fais voir pourquoi le poste de l'étage 3 ne veut plus démarrer
+        - | - | Donne-moi la marche à suivre pour réinitialiser un compte
+        - | - | Explique pourquoi l'écran reste noir après la mise à jour
+        - | - | Propose une solution pour le réseau qui coupe en fin de journée
+        - | - | Prépare un poste neuf avec les logiciels habituels
+        - | - | Vérifie pourquoi l'imprimante réseau est hors ligne
+        - | - | Réinitialise le mot de passe de l'utilisateur bloqué
+        - | - | Donne-moi la procédure pour installer le pilote manquant
+        - | - | Fais un diagnostic sur le PC qui rame depuis hier
+        - | - | Explique comment réparer le démarrage qui boucle
+        - | - | Propose une solution au disque qui fait des bruits suspects
+        - | - | Prépare la salle de réunion pour la visioconférence de demain
+        - | - | Configure le nouveau poste sur le domaine
+        - | - | Donne-moi les étapes pour migrer les favoris d'un poste à l'autre
+        - | - | Fais voir si le serveur de fichiers répond encore
+        - | - | Explique pourquoi les postes ne voient plus le partage
+        - | - | Propose une solution pour le VPN qui ne se connecte plus
+        - | - | Réinstalle le système sur le poste qui plante sans arrêt
+        - | - | Donne-moi la marche à suivre pour changer un disque défectueux
+        - | - | Fais un test de débit sur la liaison de l'antenne
+        - | - | Explique comment brancher correctement le second écran
+        - | - | Propose une solution pour la borne Wi-Fi qui tombe en panne
+        - | - | Prépare un nouvel accès réseau pour le local technique
+        - | - | Vérifie la configuration réseau du poste qui ping pas
+        - | - | Donne-moi les étapes pour restaurer une sauvegarde de test
+        - | - | Fais voir ce qui bloque l'installation du logiciel métier
+        - | - | Explique pourquoi le BIOS ne détecte plus le SSD
+        - | - | Propose une solution pour les postes qui redémarrent tout seuls
+        - | - | Répare la connexion du scanner au réseau local
+        - | - | Donne-moi la procédure pour désinstaller la mise à jour fautive
+        - | - | Sa messagerie est pleine et il ne peut plus envoyer de mail
+        - | - | La signature de mail s'affiche mal, le logo est coupé
+        - | - | Le modèle Word perd la mise en forme quand on l'enregistre
+        - | - | Le publipostage envoie la même adresse à tout le monde
+        - | - | La page web ne veut pas se traduire automatiquement dans le navigateur
+        - | - | La dictée vocale en français comprend mal les noms propres
+        - | - | Le correcteur orthographique souligne tout en rouge dans Word
+        - | - | Ses mails arrivent en double dans la messagerie
+        - | - | La signature de mail n'apparaît plus dans les réponses
+        - | - | Le modèle Word par défaut a disparu du dossier
+        - | - | Le publipostage Word met les codes au lieu des prénoms
+        - | - | La traduction de page bloque le navigateur pendant le chargement
+        - | - | La dictée ne démarre plus dans l'application de traitement de texte
+        - | - | Le correcteur de la messagerie ne détecte plus les fautes
+        - | - | Le dossier envoyé de sa messagerie est toujours vide
+        - | - | La signature de mail est en anglais alors qu'elle doit être en français
+        - | - | Le modèle Word met tout en italique dès l'ouverture
+        - | - | Le publipostage saute les lignes de l'annuaire
+        - | - | La page traduite affiche du texte incompréhensible
+        - | - | La dictée vocale envoie des espaces partout
+        - | - | Le correcteur orthographique de Word est désactivé
+        - | - | Il ne peut plus ouvrir ses anciens mails dans la messagerie
+        - | - | La signature de mail affiche l'ancien numéro de téléphone
+        - | - | Le modèle Word ne garde pas les marges demandées
+        - | - | Le publipostage envoie les mails à des adresses test
+        - | - | La traduction automatique de page donne des résultats bizarres
+        - | - | La dictée confond les chiffres et les lettres
+        - | - | Le correcteur grammaire de la messagerie plante à l'envoi
+        - | - | Sa messagerie se déconnecte dès qu'il change de réseau
+        - | - | Le modèle Word partagé est en lecture seule pour tout le monde
+        - | - | PC ne démarre plus ?
+        - | - | Imprimante étage 2 en panne ?
+        - | - | Wi-Fi coupé salle réunion ?
+        - | - | Écran noir après démarrage ?
+        - | - | Mot de passe refusé ce matin ?
+        - | - | Outlook plante à l'ouverture ?
+        - | - | Disque plein poste compta ?
+        - | - | VPN ne connecte plus ?
+        - | - | Son coupé sur le portable ?
+        - | - | Clavier ne répond plus ?
+        - | - | Dossier partagé introuvable ?
+        - | - | Batterie ne charge plus ?
+        - | - | Caméra coupée en visio ?
+        - | - | Mise à jour bloquée à 50% ?
+        - | - | Réseau lent depuis hier ?
+        - | - | Souris Bluetooth déconnectée ?
+        - | - | Moniteur sans signal ?
+        - | - | Scanner hors ligne ?
+        - | - | Navigateur ne s'ouvre plus ?
+        - | - | Accès refusé dossier serveur ?
+        - | - | Dans GLPI, y a combien de tickets ouverts en ce moment ?
+        - | - | Liste-moi les tickets assignés à l'équipe support cette semaine
+        - | - | Crée un ticket pour le PC qui ne démarre plus au premier étage
+        - | - | Change le statut du ticket de l'imprimante en résolu
+        - | - | Dans GLPI, ajoute un suivi sur le ticket du VPN en panne
+        - | - | Affiche le matériel associé à ce poste, dans GLPI
+        - | - | Combien de tickets en attente depuis plus de 3 jours dans GLPI ?
+        - | - | Crée un nouveau ticket pour un utilisateur sans accès au partage
+        - | - | Modifie la priorité du ticket de la messagerie, mets-la en haute
+        - | - | Liste les tickets fermés hier dans GLPI
+        - | - | Dans GLPI, ajoute un commentaire au ticket ouvert ce matin
+        - | - | Crée un ticket matériel pour l'écran cassé du bureau 12
+        - | - | Change l'utilisateur demandeur sur ce ticket GLPI
+        - | - | Affiche tous les tickets en cours pour ce service
+        - | - | Dans GLPI, compte les tickets par statut
+        - | - | Modifie la description du ticket, elle est incomplète
+        - | - | Liste le matériel informatique de ce local dans GLPI
+        - | - | Crée un ticket suivi pour la maintenance de dimanche
+        - | - | Dans GLPI, ferme le ticket de la borne Wi-Fi réparée
+        - | - | Affiche l'historique des suivis de ce ticket
+        - | - | liste les tickets ouverts en panne réseau
+        - | - | crée un ticket pour un poste qui ne démarre plus
+        - | - | compte les tickets en attente depuis plus de 3 jours
+        - | - | affiche les tickets assignés à moi cette semaine
+        - | - | crée un suivi sur le ticket 4521 pour dire que le câble a été changé
+        - | - | liste le matériel attribué à l'utilisateur du bureau 12
+        - | - | change le statut du ticket 3890 en résolu
+        - | - | pour ce matin, liste les tickets critiques non traités
+        - | - | j'ai besoin de compter, donne le nombre de tickets fermés en avril
+        - | - | sur le ticket 1204, ajoute un suivi sur la vérification faite
+        - | - | concernant le poste p-118, affiche sa fiche matériel dans glpi
+        - | - | pour l'inventaire, liste les imprimantes du 2e étage
+        - | - | je veux modifier, change le technicien assigné au ticket 777 en supervision
+        - | - | dans glpi, crée un ticket pour la salle de réunion sans son
+        - | - | le ticket 901 est toujours en cours, passe-le en résolu
+        - | - | j'ai 12 tickets ouverts, liste ceux en panne depuis hier
+        - | - | le suivi n'a pas été ajouté, ajoute-le au ticket 556
+        - | - | ce poste a changé de service, modifie son affectation dans glpi
+        - | - | l'utilisateur a un nouvel écran, enregistre ce matériel dans glpi
+        - | - | le ticket est en attente trop longtemps, change son statut en en cours
+        - | - | le poste de l'utilisateur ne démarre plus, corrige ça
+        - | - | le wifi est coupé dans toute la salle, règle ça
+        - | - | l'imprimante ne répond plus depuis hier, remets ça en place
+        - | - | le navigateur est devenu très lent, rends-le plus rapide
+        - | - | windows affiche des erreurs de mise à jour, mets ça à jour
+        - | - | je ne sais pas quoi faire avec ce poste qui freeze, explique-moi quoi faire
+        - | - | le réseau ne passe plus du tout, dis-moi d'où ça vient
+        - | - | le clavier ne répond plus sur le poste, fais une vérification
+        - | - | l'accès au serveur de fichiers est bloqué, trouve la cause
+        - | - | l'écran reste noir au démarrage, donne-moi les étapes
+        - | - | le vpn se coupe toutes les 5 minutes, corrige ça
+        - | - | outlook ne synchronise plus les mails, règle ça
+        - | - | le son ne sort plus du poste, remets ça en place
+        - | - | le poste rame en ouvrant excel, rends-le plus rapide
+        - | - | java est en vieille version partout, mets ça à jour
+        - | - | l'utilisateur ne peut plus imprimer, explique-moi quoi faire
+        - | - | le disque est plein à 100%, dis-moi d'où ça vient
+        - | - | la webcam ne marche plus en visio, fais une vérification
+        - | - | le badge ne s'ouvre plus la porte, trouve la cause
+        - | - | le poste affiche un écran bleu, donne-moi les étapes
+        - | - | la connexion internet est très lente ce matin, corrige ça
+        - | - | l'antivirus est désactivé sur plusieurs postes, règle ça
+        - | - | la souris ne bouge plus, remets ça en place
+        - | - | le logiciel métier lag partout, rends-le plus rapide
+        - | - | les pilotes de l'imprimante sont obsolètes, mets ça à jour
+        - | - | je suis perdu avec ce pc qui ne boot pas, explique-moi quoi faire
+        - | - | le pare-feu bloque l'accès externe, dis-moi d'où ça vient
+        - | - | la batterie du portable ne charge plus, fais une vérification
+        - | - | les utilisateurs ne voient plus le partage, trouve la cause
+        - | - | le démarrage prend 10 minutes, donne-moi les étapes
+        - | - | l'utilisateur dit "mon pc est lent depuis ce matin", que je dois faire ?
+        - | - | il affiche "the system has detected a problem" au démarrage, quoi faire ?
+        - | - | message sur l'écran : "network cable unplugged", comment régler ça ?
+        - | - | l'utilisateur me dit "impossible d'ouvrir outlook", que je lui dis ?
+        - | - | écran bleu avec "inaccessible_boot_device", quoi faire ?
+        - | - | elle dit "je n'arrive plus à me connecter au wifi", aide ?
+        - | - | message : "your password has expired", que je dois lui répondre ?
+        - | - | il voit "access denied" sur le dossier partagé, quoi faire ?
+        - | - | l'écran affiche "no bootable device", que je fais ?
+        - | - | l'utilisateur dit "l'imprimante est en attente", quoi faire ?
+        - | - | message en anglais : "the printer is out of paper" mais il y a du papier, que je fais ?
+        - | - | elle dit "mon écran reste noir", que je dois vérifier ?
+        - | - | il me dit "le site ne s'ouvre pas", quoi faire ?
+        - | - | message : "update failed, error 0x80070005", que je fais ?
+        - | - | l'utilisateur dit "je perds la connexion tout le temps", comment je règle ça ?
+        - | - | écran : "windows could not complete the installation", quoi faire ?
+        - | - | elle dit "le clavier ne répond plus du tout", que je fais ?
+        - | - | message : "drive c: is full", que je dis à l'utilisateur ?
+        - | - | il dit "la visio coupe sans arrêt", que je vérifie ?
+        - | - | l'écran affiche "domain controller not available", quoi faire ?
+        - | - | l'utilisateur dit "je ne reçois plus aucun mail", que je fais ?
+        - | - | message : "invalid username or password", mais le mot de passe est bon, quoi faire ?
+        - | - | elle dit "le poste fait un bruit bizarre", que je dois faire ?
+        - | - | écran : "blue screen stop code memory_management", que je fais ?
+        - | - | il me dit "je n'ai plus de son", quoi faire ?
+        - | - | message : "connection timed out", sur le vpn, que je fais ?
+        - | - | l'utilisateur dit "excel se ferme tout seul", quoi faire ?
+        - | - | écran : "disk error detected", que je dois vérifier ?
+        - | - | elle dit "je ne peux plus imprimer en couleur", que je fais ?
+        - | - | message : "service unavailable", sur l'intranet, que je fais ?
+        - | - | le mail de l'utilisateur ne s'envoie plus, il reste bloqué dans l'envoi
+        - | - | outlook dit que la boîte mail est corrompue, plus aucun mail ne part
+        - | - | la traduction automatique dans le navigateur affiche tout en anglais, comment remettre en français ?
+        - | - | le texte du mail arrive tronqué chez le destinataire, que je vérifie ?
+        - | - | l'utilisateur ne peut plus ouvrir ses mails depuis hier matin
+        - | - | la note de service affichée sur l'écran d'accueil est illisible, c'est quoi le problème ?
+        - | - | le mail de rappel ne part jamais, il reste en file d'attente
+        - | - | l'utilisateur a perdu tous ses brouillons de mail après le redémarrage
+        - | - | la langue du clavier est passée en qwerty et les touches sont fausses
+        - | - | le pdf de la procédure s'ouvre avec des caractères bizarres, que je fais ?
+        - | - | les mails entrants arrivent en double depuis ce matin
+        - | - | la traduction du site interne affiche des mots incompréhensibles
+        - | - | l'utilisateur ne voit plus le texte de ses documents partagés, juste des cases
+        - | - | le mail automatique de bienvenue ne s'envoie plus aux nouveaux
+        - | - | la note écrite sur le tableau blanc ne s'affiche plus sur l'écran partagé
+        - | - | le logiciel traduit tout en espagnol tout seul, comment le remettre ?
+        - | - | les pièces jointes des mails sont corrompues à l'ouverture
+        - | - | l'utilisateur dit que son texte tapé disparaît dès qu'il enregistre
+        - | - | la langue du système est redevenue en anglais après la mise à jour
+        - | - | le mail de l'administrateur ne s'affiche plus dans la messagerie
+        - | - | comment installer chrome sur un poste neuf ?
+        - | - | comment connecter une clé usb qui n'est pas reconnue ?
+        - | - | comment vider le cache du navigateur sur ce poste ?
+        - | - | le poste rame depuis la mise à jour de ce matin, comment je le teste ?
+        - | - | comment réinitialiser le mot de passe d'un compte local ?
+        - | - | comment partager un dossier en lecture seule sur le serveur ?
+        - | - | le portable ne se connecte plus au projecteur, comment je fais ?
+        - | - | comment changer la résolution d'écran sur ce poste ?
+        - | - | comment désinstaller un logiciel qui bloque à la fin ?
+        - | - | comment activer le bluetooth sur ce portable ?
+        - | - | le disque externe ne s'affiche pas, comment je le retrouve ?
+        - | - | comment mettre un poste en maintenance sans le couper ?
+        - | - | comment exporter les favoris d'internet explorer vers chrome ?
+        - | - | comment bloquer un site sur le poste d'un utilisateur ?
+        - | - | comment sauvegarder les documents d'un poste avant réinstall ?
+        - | - | comment changer l'heure automatique sur tout le parc ?
+        - | - | comment vérifier si une imprimante est en réseau ou usb ?
+        - | - | comment ouvrir le gestionnaire de tâches quand tout freeze ?
+        - | - | comment brancher deux écrans sur ce poste ?
+        - | - | comment tester la vitesse de connexion sur un poste ?
         translate draft | texte affiché | en anglais
         translate draft | texte affiché | Traduis-le en anglais
         translate draft | texte affiché | et en espagnol ?
         translate draft | texte affiché | mets-le en anglais
+        translate draft | texte affiché | et en espagnol
         change draft | texte affiché | plus court
         change draft | texte affiché | Plus poli stp
         change draft | texte affiché | en deux phrases
@@ -560,17 +1052,19 @@ internal static class AssistantTextTable
         - | texte affiché | Moins de papier dans le bac 2
         - | texte affiché | En anglais, ça ne marche pas
         - | texte affiché | En français l’application ne démarre plus
-        translate draft | texte affiché | et en espagnol
         """;
+
+    private static IEnumerable<string[]> Rows => Lines.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0).Select(line => line.Split(" | ", 3));
+    private static string Message(string[] parts) => parts[2].Replace('⏎', '\n');
+    internal static IEnumerable<string> Messages => Rows.Select(Message);
 
     internal static int Check()
     {
         List<string> wrong = [];
         var count = 0;
-        foreach (var line in Lines.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0))
+        foreach (var parts in Rows)
         {
-            var parts = line.Split(" | ", 3);
-            var message = parts[2].Replace('⏎', '\n');
+            var message = Message(parts);
             var read = TextRequest.Read(message, parts[1] != "-");
             var seen = read is null ? "-" : read.Kind + (read.Steps ? " steps" : "") + (read.Lacks ? " lacks" : "") + (read.OfDraft ? " draft" : "");
             if (seen != parts[0]) wrong.Add($"attendu {parts[0]}, lu {seen} : {parts[2]}");
