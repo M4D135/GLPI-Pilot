@@ -641,8 +641,9 @@ public sealed partial class PilotApplication
         }
     }
 
-    // A text to write, to translate or to correct, or a notion to explain. Without the text it is about, nothing can be written.
-    private static bool AsksText(string question) => GlpiPilot.Assistant.TextRequest.Read(question) is { Lacks: false };
+    // A text to write, to translate or to correct, or a notion to explain. Without the text it is about, nothing can be written. A name that nothing general
+    // explains is looked up.
+    private static bool AsksText(string question) => GlpiPilot.Assistant.TextRequest.Read(question) is { Lacks: false } text && (text.Kind != GlpiPilot.Assistant.TextRequest.Explain || GlpiPilot.Assistant.Notions.Unknown(question).Length == 0);
 
     // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
 

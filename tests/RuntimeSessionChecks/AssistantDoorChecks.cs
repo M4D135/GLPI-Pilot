@@ -80,6 +80,8 @@ internal static class AssistantDoorChecks
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
+        ("Assistant: the text of a message is told from what is asked of it", () => { AssistantGivenTable.Check(); return Task.CompletedTask; }),
+        ("Assistant: a name that nothing general explains is told from a notion of the trade", () => { AssistantNotionTable.Check(); return Task.CompletedTask; }),
         ("Assistant: every expression that .NET compiles reads as the interpreted one", () => { ExpressionChecks.Check(); return Task.CompletedTask; }),
         ("Assistant: the model writes a text alone, and the problem in hand goes on after it", async () =>
         {
@@ -91,10 +93,11 @@ internal static class AssistantDoorChecks
             {
                 lock (asked) asked.Add(input);
                 return !input.Contains("DEMANDE\n", StringComparison.Ordinal) ? "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]"
+                    : input.Contains("My laptop", StringComparison.Ordinal) ? "DEMANDE\nMy laptop does not start\nRéponse :\nVotre badge est réparé."
                     : input.Contains("TEXTE\n", StringComparison.Ordinal) ? "Votre badge est réparé." : "Voici le message :\n\n**Objet : Badge**\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter].";
             });
-            Task<JsonElement> Ask(string question, string request, object? thread = null, string draft = "", bool search = false, string mode = "") =>
-                f.Call("assistant.ask", new { question, requestId = request, memory = false, history = false, thread, draft, search, mode });
+            Task<JsonElement> Ask(string question, string request, object? thread = null, string draft = "", bool search = false, string mode = "", bool explain = false) =>
+                f.Call("assistant.ask", new { question, requestId = request, memory = false, history = false, thread, draft, search, mode, explain });
             const string mail = "Rédige un mail pour dire au gardien que son badge est réparé";
             var text = await Ask(mail, "texte-1");
             Require(text.GetProperty("mode").GetString() == "chat" && text.GetProperty("talk").GetString() == "text" && text.GetProperty("message").GetString() == "Objet : Badge\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter]."
@@ -106,6 +109,20 @@ internal static class AssistantDoorChecks
             var shorter = await Ask("Plus court", "texte-2", draft: text.GetProperty("message").GetString()!);
             Require(shorter.GetProperty("talk").GetString() == "text" && shorter.GetProperty("message").GetString() == "Votre badge est réparé." && !shorter.GetProperty("searchable").GetBoolean()
                 && asked[^1].Contains("TEXTE\nObjet : Badge", StringComparison.Ordinal) && asked[^1].Contains("DEMANDE\nPlus court", StringComparison.Ordinal), asked[^1] + " ‖ " + shorter.GetRawText());
+            // Beside its order, a letter would be answered. The model gets it apart, with the language that nobody said, and what it copies of all this is taken out.
+            var foreign = await Ask("Un client m'a écrit : \"My laptop does not start since this morning\", traduis", "texte-14");
+            Require(asked[^1].EndsWith("TEXTE\nMy laptop does not start since this morning\nDEMANDE\nTraduis ce texte en français.\nTraduction :", StringComparison.Ordinal)
+                && foreign.GetProperty("message").GetString() == "Votre badge est réparé." && foreign.GetProperty("searchable").GetBoolean(), asked[^1] + " ‖ " + foreign.GetRawText());
+            asked.RemoveAt(asked.Count - 1);
+            // A name that nothing general explains is looked up here, and the model is not asked for it: it would make its meaning up. The person may want it all the same.
+            var house = await Ask("C'est quoi le portillon ?", "nom-1");
+            var stranger = await Ask("ZORBEK-12, ça veut dire quoi ?", "nom-2");
+            Require(asked.Count == 2 && house.GetProperty("talk").GetString() == "text" && house.GetProperty("view") is var speaking && speaking.GetProperty("named").GetString() == "portillon" && speaking.GetProperty("state").GetString() == "choice"
+                && speaking.GetProperty("others")[0].GetProperty("ticket").GetString() == "101" && house.GetProperty("message").GetString()!.Contains("(ticket 101)", StringComparison.Ordinal) && !house.GetProperty("searchable").GetBoolean(), house.GetRawText());
+            Require(asked.Count == 2 && stranger.GetProperty("message").GetString() == "Je ne connais pas « ZORBEK-12 », et rien ici n’en parle." && stranger.GetProperty("view").GetProperty("others").GetArrayLength() == 0, stranger.GetRawText());
+            var general = await Ask("ZORBEK-12, ça veut dire quoi ?", "nom-3", explain: true);
+            Require(asked.Count == 3 && general.GetProperty("talk").GetString() == "text" && general.GetProperty("mark").GetString()!.StartsWith("Explication générale", StringComparison.Ordinal), asked[^1] + " ‖ " + general.GetRawText());
+            asked.RemoveAt(asked.Count - 1);
             // A text that is not given is asked for, and nothing is written.
             var lacking = await Ask("Traduis en anglais", "texte-3");
             Require(asked.Count == 2 && lacking.GetProperty("mode").GetString() == "chat" && lacking.GetProperty("message").GetString()!.Contains("Collez le texte", StringComparison.Ordinal), lacking.GetRawText());

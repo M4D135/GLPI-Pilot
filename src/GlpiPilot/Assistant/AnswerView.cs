@@ -33,6 +33,8 @@ internal sealed record AnswerView(string State)
     public IReadOnlyList<string> Cautions { get; init; } = [];
     public string Question { get; init; } = "";
     public string Warning { get; init; } = "";
+    /// <summary>The name that was asked about, and that nothing general explains. The sources are then what speaks of it here.</summary>
+    public string Named { get; init; } = "";
     /// <summary>The close cases that the answer does not cite, each with its remedy.</summary>
     public IReadOnlyList<ViewSource> Others { get; init; } = [];
     /// <summary>The tickets not settled yet that tell the same problem. They prove nothing: the page shows them apart.</summary>
@@ -77,8 +79,9 @@ internal sealed record ViewSource(string Key, string Kind, string Title, string 
     /// <summary>The other tickets settled in the same way.</summary>
     public IReadOnlyList<ViewTicket> Also { get; init; } = [];
 
-    internal static ViewSource Of(CasePiece piece) => piece.Remedy is { } remedy ? Of(remedy)
-        : new(piece.Key, piece.Guide!.Note ? Note : piece.Guide.Url.Length > 0 ? Article : Sheet, piece.Guide.Title, RelaisVectors.Cut(piece.Guide.Answer, Longest)) { Url = piece.Guide.Url, Date = piece.Guide.Date };
+    internal static ViewSource Of(CasePiece piece) => piece.Remedy is { } remedy ? Of(remedy) : Of(piece.Guide!);
+
+    internal static ViewSource Of(Guide guide) => new(guide.Key, guide.Note ? Note : guide.Url.Length > 0 ? Article : Sheet, guide.Title, RelaisVectors.Cut(guide.Answer, Longest)) { Url = guide.Url, Date = guide.Date };
 
     internal static ViewSource Of(KnownRemedy remedy) => new(remedy.Case.Key, remedy.Case.Proof == RemedyProof.Solution ? Solution : FollowUp, remedy.Case.Title, RelaisVectors.Cut(remedy.Case.Remedy, Longest))
     {

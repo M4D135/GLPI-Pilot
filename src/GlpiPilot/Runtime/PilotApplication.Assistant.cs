@@ -173,6 +173,9 @@ public sealed partial class PilotApplication
         var open = reachable && Browser.HasMatchingBrowserContext(Settings);
         // A question of the trial, or of a person who refused that the assistant learns, leaves nothing behind.
         var keep = Flag(args, "learn", true);
+        // The name of a tool, of a server or of a person of this service: the model would make its meaning up. The page may ask for it all the same.
+        if (wanted is { Kind: TextRequest.Explain } && !Flag(args, "explain") && Notions.Unknown(message) is { Length: > 0 } name)
+            return await NamedAsync(name, store, installation, access, talk, reachable, open, keep, Step, ct).ConfigureAwait(false);
         if (wanted is not null)
         {
             // « Écris un message à l'utilisateur » speaks of the ticket that the page holds. « Écris un mail pour la coupure de lundi » does not.
@@ -261,9 +264,26 @@ public sealed partial class PilotApplication
         };
     }
 
+    /// <summary>What is written here of a name that nothing general explains. It comes as a text does, beside the answer in hand, and changes nothing of it.</summary>
+    private async Task<RelaisLocalAnswer> NamedAsync(string name, TicketLibraryStore store, string installation, Access access, RelaisTalk talk, bool reachable, bool open, bool keep, Action<InquiryStep> progress, CancellationToken ct)
+    {
+        var missed = new List<string>();
+        var taught = (talk.Recall?.Meanings ?? []).Select(word => new Guide("kbza:" + word.From, "Note du service", $"« {word.From} » veut dire « {word.To} ».") { Note = true });
+        var noted = (talk.Recall?.Kept ?? []).Select(note => new Guide("kbza:" + note.Id, "Note du service", note.Text) { Note = true, Date = note.Date });
+        var answer = await AssistantAnswer.NamedAsync(store, new(installation, name, access) { Notes = [.. taught, .. noted] }, new()
+        {
+            Progress = progress, Note = RelaisJournal.Note, Published = open ? SearchKnowledgeBaseAsync : null,
+            Elsewhere = reachable ? (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, progress, keep, missed.Add, token) : null
+        }, ct).ConfigureAwait(false);
+        return answer with { Notice = string.Join(' ', missed.Prepend(answer.Notice).Where(part => part.Length > 0)) };
+    }
+
     // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
     private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200;
-    private static readonly Regex Presented = new(@"^\s*(?:réponse\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Presented = new(@"^\s*(?:(?:réponse|traduction|nouveau texte|texte (?:traduit|corrigé|réécrit))\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // A small model sometimes begins by copying what it was given, up to the line where its own text was expected.
+    private static readonly Regex Copied = new(@"^\s*(?:TEXTE|DEMANDE)[ \t]*\r?\n(?:[\s\S]*?\n[ \t]*(?:Réponse|Traduction|Nouveau texte)[ \t]*:\s*)?", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>A text that the model writes alone. No ticket is searched, nothing of it is learnt, and it is only shown: the person reads it again, copies it
     /// and sends it. What was answered before stays as it was.</summary>
@@ -275,10 +295,12 @@ public sealed partial class PilotApplication
         if (wanted.Lacks && (thread is null || TextRequest.OfAnother(message))) return Said(wanted.Kind == TextRequest.Translate ? "Collez le texte à traduire après votre demande, par exemple « Traduis en anglais : … »." : "Collez le texte à changer après votre demande, par exemple « Corrige ce texte : … ».");
         var given = message.Length + draft.Length + 3 * (message.Count(AssistantPrompts.Foreign) + draft.Count(AssistantPrompts.Foreign)) / 2;
         if (given > GivenCharacters) return Said("Ce texte est trop long pour être traité en une fois sur ce poste. Donnez-le en plusieurs parties.");
-        // What was said before serves a message that leans on it, and would mislead any other: a mail about a server holds nothing of the last printer.
+        // What was said before serves a message that leans on it, and would mislead any other: a mail about a server holds nothing of the last printer, and
+        // « traduis ça » speaks of the text that it gives.
         var context = new List<string>();
-        if (readTicket is not null && await readTicket(ct).ConfigureAwait(false) is { } ticket) context.Add($"Ticket {ticket.Id} : {ticket.Text}");
-        if (thread is not null && !wanted.OfDraft && (wanted.Lacks || TextRequest.LeansOn(message, thread.Text)))
+        var parted = GivenText.Of(wanted, message);
+        if (parted is null && readTicket is not null && await readTicket(ct).ConfigureAwait(false) is { } ticket) context.Add($"Ticket {ticket.Id} : {ticket.Text}");
+        if (parted is null && thread is not null && !wanted.OfDraft && (wanted.Lacks || TextRequest.LeansOn(message, thread.Text)))
             context.Add("Problème : " + (thread.Problem is { Told.Length: > 0 } problem ? problem.Told : thread.Question) + "\nRéponse donnée : " + thread.Answer);
         var notes = (talk.Recall?.Kept ?? []).OrderBy(note => note.Kind == RelaisMemoryItem.Instruction ? 0 : 1).Take(NotesGiven).Select(note => "Note du service : " + RelaisVectors.Cut(note.Text, NoteCharacters)).ToList();
         context.AddRange(notes);
@@ -295,8 +317,11 @@ public sealed partial class PilotApplication
         // Nothing of the context can close it, or open another one.
         var room = ContextCharacters - given;
         var known = room <= 0 ? "" : RelaisVectors.Cut(HiddenCharacters.Removed(string.Join('\n', context)), room).Replace('‹', '<').Replace('›', '>');
-        var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (wanted.OfDraft ? "TEXTE\n" + draft + "\n" : "") + "DEMANDE\n" + message.Trim() + "\nRéponse :";
-        static string Clean(string text) => Presented.Replace(HiddenCharacters.Removed(text), "").Replace("**", "", StringComparison.Ordinal).Trim();
+        // Beside its order, a letter to translate gets an answer instead. The text goes apart, and the last line says what is expected.
+        var (piece, order) = wanted.OfDraft ? (draft, message.Trim()) : parted is null ? ("", message.Trim()) : (parted.Text, parted.Order);
+        var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + order
+            + (piece.Length == 0 ? "\nRéponse :" : wanted.Kind == TextRequest.Translate ? "\nTraduction :" : "\nNouveau texte :");
+        static string Clean(string text) => Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal).Trim();
         var cut = false;
         string written;
         try

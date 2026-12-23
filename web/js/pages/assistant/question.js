@@ -75,7 +75,7 @@ function added(result) {
 function another() { Object.assign(talk, { written: null, requested: false }); shown.page?.renewed(); }
 
 /** Sends one message. <code>told</code> is what the page adds under the title; without a title, the message is the title. */
-export async function ask(env, message, { told = '', lead = '', again = false, search = false } = {}) {
+export async function ask(env, message, { told = '', lead = '', again = false, search = false, explain = false } = {}) {
   let text = String(message || '').trim();
   if (!text) return;
   talk.installation = env.installation;
@@ -117,12 +117,18 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
       sheets: readPreference('sheets') === 'on', documents: !requester && readPreference('documents') === 'on', ...readGenerationPreference(), ...(env.user ? {} : { reasoning: readPreference('reasoning') }),
       ...(preview ? { mode: 'requester' } : {}), ...(number ? { ticket: number } : {}),
       // « Plus court » changes the text on the screen. « Chercher dans les tickets résolus » wants no text at all.
-      ...(search ? { search: true } : before.letter && !requester ? { draft: cut(before.letter.text, LONGEST) } : {})
+      // « Expliquer quand même » wants the general meaning of a name that nothing here explains.
+      ...(search ? { search: true } : explain ? { explain: true } : before.letter && !before.letter.named && !requester ? { draft: cut(before.letter.text, LONGEST) } : {})
     }, { signal: controller.signal });
     if (!current()) return;
     talk.took = performance.now() - pending.started;
     if (result?.route === 'glpi') { Object.assign(talk, before, { handed: text }); return; }
-    if (result?.talk === 'text') { letter({ text: result.message, note: [result.mark, result.notice].filter(Boolean).join(' '), asked: text, fresh: !!result.searchable }); return; }
+    if (result?.talk === 'text') {
+      // What is written here of a name is shown under one sentence, each source on its line. Copied, it goes whole.
+      const { named = '', others: sources = [] } = result.view || {};
+      letter({ text: named ? result.message.split('\n')[0] : result.message, whole: result.message, note: [result.mark, result.notice].filter(Boolean).join(' '), asked: text, fresh: !!result.searchable, named, sources });
+      return;
+    }
     // « Merci » is answered in a word: the answer stays, and the word enters neither the title nor what is written in GLPI.
     if (result.mode === 'chat' && before.view) { Object.assign(talk, before, { notice: result.message || '', decided: true }); return; }
     if (root && result.thread?.root && result.thread.root !== root) {

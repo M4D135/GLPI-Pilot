@@ -438,6 +438,14 @@ async Task AnswersAsync()
     var advised = await Word("imprimante", new Guide("kbza:essai", "Note du service", "Les imprimantes se redémarrent par le prestataire.") { Note = true });
     var strange = await Word("xylophone");
     Check("un mot que le service a noté, ou que personne n'a rencontré, garde la voie ordinaire", advised.View.State != AnswerView.Choice && strange.View.State == AnswerView.Nothing && strange.Answer.Message.Length > 30, advised.View.State + " · " + strange.Answer.Message);
+    // A name that nothing general explains: what is written here of it is shown as it is, whatever its accents, and nothing is made up.
+    Task<RelaisLocalAnswer> Naming(string name) => AssistantAnswer.NamedAsync(mute, new(there, name, Access.Technician)
+    { Notes = [new("kbza:paie", "Note du service", "ZORBEK est le serveur de la paie.") { Note = true }, new("kbza:badge", "Note du service", "Les badges se refont à l'accueil.") { Note = true }] }, new(), CancellationToken.None);
+    static string Speaking(RelaisLocalAnswer answer) => answer.View is AnswerView view ? $"{view.State} {view.Named} {string.Join(",", view.Others.Select(source => source.Ticket.Length > 0 ? source.Ticket : source.Key))}" : "";
+    var (workshop, accounts, paying, unheard) = (await Naming("Atelier"), await Naming("COMPTABILITE"), await Naming("Zorbek"), await Naming("ORION-9"));
+    Check("un nom inconnu est cherché dans ce qui est écrit ici, jamais inventé", Speaking(workshop) == "choice Atelier 3" && Speaking(accounts) == "choice COMPTABILITE 2" && Speaking(paying) == "help Zorbek kbza:paie" && Speaking(unheard) == "nothing ORION-9 "
+        && workshop.Message.Contains("Imprimante muette de l'atelier (ticket 3)", StringComparison.Ordinal) && paying.Message.EndsWith("1. ZORBEK est le serveur de la paie.", StringComparison.Ordinal) && unheard.Message == "Je ne connais pas « ORION-9 », et rien ici n’en parle.",
+        string.Join(" · ", new[] { workshop, accounts, paying, unheard }.Select(answer => Speaking(answer) + " : " + answer.Message)));
     var things = new[] { "imprimante", "Outlook", "J'ai un souci avec l'imprimante", "Bonjour, aide imprimante svp", "mot de passe" }.Where(text => !RelaisMessage.OnlyNames(text)).ToList();
     var troubles = new[] { "imprimante bloquée", "panne imprimante", "bourrage papier", "Outlook ne s'ouvre plus", "wifi lent", "J'ai un souci", "bonjour", "" }.Where(RelaisMessage.OnlyNames).ToList();
     Check("une chose nommée seule se distingue d'un problème", things.Count + troubles.Count == 0, string.Join(", ", things) + " ‖ " + string.Join(", ", troubles));

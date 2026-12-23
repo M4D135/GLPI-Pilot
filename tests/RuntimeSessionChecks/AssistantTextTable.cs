@@ -322,7 +322,7 @@ internal static class AssistantTextTable
         change lacks | - | Ce paragraphe mélange trois idées différentes et personne ne comprend ce qu'on attend. Reformule-le pour moi en le séparant en deux ou trois phrases claires, en gardant toutes les informations importantes.
         change lacks | - | peux tu résumer ce mail stp
         change lacks | - | simplifie ce texte
-        change | - | L'utilisateur a copié une longue procédure depuis un site externe et il me la demande en version courte. Reprends ce texte, raccourcis-le et garde uniquement les étapes qu'il doit faire, dans l'ordre.
+        change lacks | - | L'utilisateur a copié une longue procédure depuis un site externe et il me la demande en version courte. Reprends ce texte, raccourcis-le et garde uniquement les étapes qu'il doit faire, dans l'ordre.
         change | - | Il a écrit au client : "Vous devez tout recommencer de zéro, c'est normal", rends ça plus poli
         change | - | Brouillon trop long : "Bonjour, suite à votre demande concernant le poste, nous avons vérifié plusieurs choses sans succès", raccourcis
         change | - | Sa phrase : "Le système bug, on ne peut rien faire", reformule proprement

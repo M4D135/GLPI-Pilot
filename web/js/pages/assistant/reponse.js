@@ -111,6 +111,15 @@ export function answer(ctx) {
   sources.length ? el('aside', { class: 'as-proofs', 'aria-label': words.proofs }, el('h3', { text: words.proofs }), ...sources.map(source => passage(ctx, source, 'side'))) : null)];
 }
 
+const bare = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** What speaks of a name: each source with the sentence that says it. */
+export function naming(ctx, sources, name) {
+  const said = source => [source.problem, source.text].filter(Boolean).join('\n').split(/(?<=[.!?])\s+|\n+/).find(part => bare(part).includes(bare(name))) || source.text;
+  return el('div', { class: 'as-others' }, el('ul', {}, ...sources.map(source => el('li', {}, el('div', { class: 'as-row' }, reference(ctx, source),
+    source.ticket ? el('strong', { text: source.title }) : null, el('small', { class: 'as-muted', text: [shortDate(source.date), words.kinds[source.kind]].filter(Boolean).join(', ') })),
+    talk.open.has(source.key) ? passage(ctx, source) : el('p', { class: 'as-exact', text: excerpt(said(source)) })))));
+}
+
 /** The cases that the answer does not use. Alone, they are all that the tickets say of this problem: they show at once. To a message of one word,
  * they are the problems to choose from. */
 function others(ctx, list, alone) {

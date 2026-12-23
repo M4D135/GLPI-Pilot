@@ -621,6 +621,26 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await turn(t => t.resolve()); await act('A réglé').waitFor(); assert.equal(await page.locator('.as-letter').count(), 0);
         assert.equal(await title.innerText(), 'Écris une consigne pour la salle de réunion'); assert.deepEqual(await told(), []);
       },
+      'a name that nothing explains is shown with what speaks of it here, and explained only on request': async () => {
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        const named = (others, message) => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: false, thread: null, notice: '', mark: 'Une explication générale pourrait être fausse : ce nom est peut-être propre à votre service.', message: told.message,
+          view: { ...H.view(), state: told.others.length ? 'choice' : 'nothing', named: 'Émetteur', gestures: [], advice: [], question: '', others: told.others.map(name => H.named[name]) } }), { others, message });
+        await page.evaluate(() => { H.named = { ticket: { ...H.sources.c, problem: 'Panne depuis lundi. Le voyant de l’EMETTEUR du quai est éteint.\nAucun autre message.' }, note: { ...H.sources.c, key: 'kbza:quai', kind: 'note', ticket: '', url: '', title: 'Note du service', problem: '', text: 'L’émetteur du quai appelle le poste de garde.' } }; });
+        await ask('C’est quoi l’Émetteur ?'); await named(['ticket', 'note'], 'Voici ce qui est écrit ici sur « Émetteur ».\n1. L’émetteur du quai appelle le poste de garde.\n2. Voyant éteint (ticket 91003)');
+        await act('Expliquer quand même').waitFor();
+        assert.equal(await page.locator('.as-letter-text').textContent(), 'Voici ce qui est écrit ici sur « Émetteur ».', 'each source has its line: the text does not say it twice');
+        assert.deepEqual(await page.locator('.as-letter .as-exact').allInnerTexts(), ['Le voyant de l’EMETTEUR du quai est éteint.', 'L’émetteur du quai appelle le poste de garde.']);
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'the answer in hand stays'); assert.equal(await act('Chercher dans les tickets résolus').count(), 0);
+        await noOverflow('with a name'); await readable('with a name'); assert.doesNotMatch(await visible(), engines); await shot('nom');
+        await page.locator('.as-letter .as-ref').first().click(); await act('Ouvrir le ticket').first().waitFor();
+        await act('Copier le texte').click(); await page.waitForFunction(() => /ticket 91003/.test(H.copied || ''));
+        const before = await page.evaluate(() => H.asked.length); await act('Expliquer quand même').click(); await asks(before + 1);
+        const sent = await last(); assert.equal(sent.explain, true); assert.equal(sent.draft, undefined); assert.equal(sent.question, 'C’est quoi l’Émetteur ?'); assert.equal(sent.thread.root, 'r1');
+        await turn(t => t.raw({ mode: 'chat', talk: 'text', searchable: true, view: null, thread: null, notice: '', mark: 'Explication générale, à vérifier : elle ne vient pas de vos tickets.', message: 'Un émetteur envoie un signal.' }));
+        await page.getByText('Un émetteur envoie un signal.').waitFor(); assert.equal(await act('Expliquer quand même').count(), 0); assert.equal(await page.locator('.as-letter .as-others').count(), 0);
+        await ask('C’est quoi ZORBEK ?'); await named([], 'Je ne connais pas « ZORBEK », et rien ici n’en parle.'); await page.getByText('rien ici n’en parle').waitFor();
+        await ask('Plus court'); assert.equal((await last()).draft, undefined, 'a name that is not known is no text to change');
+      },
       'a text that was stopped is kept, and says that its end is missing': async () => {
         await ask('Écris une annonce pour la coupure de lundi'); await turn(t => { t.step('text', 'J’écris le texte'); t.write('Lundi, le réseau sera'); });
         await page.getByText('Lundi, le réseau sera').waitFor(); await act('Arrêter').click();

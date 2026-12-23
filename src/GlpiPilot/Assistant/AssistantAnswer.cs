@@ -108,6 +108,35 @@ internal static class AssistantAnswer
         return new(answer, new(AnswerView.Choice) { Others = known.Select(ViewSource.Of).ToList(), Ongoing = found.Ongoing.Select(ViewOpen.Of).ToList(), Work = new(found.Opened, 0, found.Remedies.Count) }, found);
     }
 
+    /// <summary>What is written here of a name that nothing general explains: a note, an article, then the tickets that say it, each to be read. When there is
+    /// nothing, it is said: a model that was never told what this name is would make it up.</summary>
+    internal static async Task<RelaisLocalAnswer> NamedAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
+    {
+        tools.Progress?.Invoke(new(InquiryStep.Search, $"Je cherche ce qui est écrit ici sur « {question.Message} »"));
+        var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
+        var meant = TicketLibraryStore.RelaisCorrected(question.Message, await store.RelaisMeantAsync(question.Message, ct).ConfigureAwait(false));
+        var (name, guides, cases) = (question.Message, new List<Guide>(), new List<KnownRemedy>());
+        foreach (var said in new[] { question.Message, meant }.Distinct(StringComparer.Ordinal))
+        {
+            guides = question.Notes.Concat(found.Guides).Where(guide => Notions.Named(guide.Title + "\n" + guide.Answer, said)).DistinctBy(guide => guide.Key).Take(Composed).ToList();
+            cases = found.Remedies.Where(remedy => Notions.Named(remedy.Case.Title + "\n" + remedy.Case.Problem + "\n" + remedy.Case.Remedy, said)).DistinctBy(remedy => WordRoots.Plain(remedy.Case.Title)).Take(Listed).ToList();
+            if (guides.Count + cases.Count == 0) continue;
+            name = said;
+            break;
+        }
+        var (state, text) = guides.Count > 0 ? (AnswerView.Help, $"Voici ce qui est écrit ici sur « {name} ».") : cases.Count > 0 ? (AnswerView.Choice, $"Je ne connais pas « {name} ». Ces tickets en parlent.") : (AnswerView.Nothing, $"Je ne connais pas « {name} », et rien ici n’en parle.");
+        var lines = guides.Select(guide => guide.Note ? Start(RelaisVectors.Flat(guide.Answer)) : guide.Title + " : " + Start(RelaisVectors.Flat(guide.Answer))).Concat(cases.Select(remedy => $"{RelaisVectors.Flat(remedy.Case.Title)} (ticket {remedy.Case.Id})")).ToList();
+        var answer = new RelaisLocalAnswer("chat", lines.Count == 0 ? text : text + "\n" + List(lines), [])
+        {
+            Talk = InquiryStep.Text, Mark = "Une explication générale pourrait être fausse : ce nom est peut-être propre à votre service.", Similar = cases.Select(remedy => Mention(remedy.Case)).ToList(), SimilarCount = cases.Count, Examined = found.Opened,
+            Notice = found.Unreachable ? "GLPI n’a pas pu être lu : seuls les tickets copiés sur ce poste ont été cherchés." : "", StopReason = "Nom cherché dans ce qui est écrit ici.",
+            Steps = [new($"Recherche de « {name} » : {Count(found.Opened, "ticket résolu lu", "tickets résolus lus")}, {Count(cases.Count, "ticket le nomme", "tickets le nomment")}.")],
+            View = new AnswerView(state) { Named = name, Others = [.. guides.Select(ViewSource.Of), .. cases.Select(ViewSource.Of)], Work = new(found.Opened, found.Live, found.Remedies.Count) { Unreachable = found.Unreachable } }
+        };
+        tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = state, remedes = Shown(answer) });
+        return answer;
+    }
+
     /// <summary>The tickets in the order in which the page shows their remedies: those of the answer, then the others.</summary>
     private static List<string> Shown(RelaisLocalAnswer answer) =>
         [.. answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey)).Concat(answer.Similar.Select(item => item.Key)).Distinct(StringComparer.Ordinal).Select(key => key[(key.LastIndexOf(':') + 1)..])];

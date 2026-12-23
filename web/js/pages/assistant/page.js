@@ -5,7 +5,7 @@ import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
 import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
-import { answer, answerText, notice } from './reponse.js';
+import { answer, answerText, notice, naming } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
 import { openSheet, copy, freeMemory, previousQuestions, moreMenu } from './actions.js';
 import { guide, under, current } from './demandeur.js';
@@ -82,9 +82,10 @@ export async function renderAssistant(ctx) {
   function letterCard() {
     const { letter } = talk;
     return letter ? el('section', { class: 'as-card as-letter', 'aria-label': words.letter.label }, talk.view ? el('p', { class: 'as-muted', text: spaced('« ' + letter.asked + ' »') }) : null,
-      el('p', { class: 'as-said as-letter-text', text: letter.text }), el('p', { class: 'as-muted', text: spaced(letter.note) }), el('div', { class: 'as-row' },
-        button(words.letter.copy, async () => { await copy(self, letter.text); announce(words.actions.copied); }, { icon: 'layers', primary: true, attributes: { 'data-focus': 'copyLetter', 'aria-keyshortcuts': 'Alt+C' } }),
+      el('p', { class: 'as-said as-letter-text', text: letter.text }), letter.sources?.length ? naming(self, letter.sources, letter.named) : null, el('p', { class: 'as-muted', text: spaced(letter.note) }), el('div', { class: 'as-row' },
+        button(words.letter.copy, async () => { await copy(self, letter.whole || letter.text); announce(words.actions.copied); }, { icon: 'layers', primary: true, attributes: { 'data-focus': 'copyLetter', 'aria-keyshortcuts': 'Alt+C' } }),
         letter.fresh ? button(words.letter.search, () => { box.focus(); return ask(env, letter.asked, { search: true }); }, { icon: 'search', attributes: { 'data-focus': 'searchLetter' } }) : null,
+        letter.named ? button(words.letter.explain, () => { box.focus(); return ask(env, letter.asked, { explain: true }); }, { icon: 'help', attributes: { 'data-focus': 'explainLetter' } }) : null,
         talk.view ? button(words.letter.close, () => { talk.letter = null; paint(); box.focus(); }, { attributes: { 'data-focus': 'closeLetter' } }) : null)) : null;
   }
   /** What the assistant says of itself, of its memory, or to have the problem described: words, without a source. */

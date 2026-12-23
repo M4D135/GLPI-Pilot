@@ -45,6 +45,8 @@ internal sealed record TextRequest(string Kind)
 
     private const string Verbs = @"(?:traduis|traduit|traduire|traduisez|traduises?|translate)";
     private static readonly Regex Translates = new("^" + Polite + Asked + "(?:" + Verbs + "|(?:(?:fais|faire|donne|donner)" + Self + @" )?(?:la |une )?traduction (?=en\b|de\b|d'|du\b|pour\b|francaise\b|anglaise\b)|(?:une |la )?traduction(?= ?(?:urgente?|stp|svp)?$)|quelle est la traduction (?=de\b|d'|du\b)|comment (?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit)" + @")\b", Options, Longest);
+    // « Traduis ce message d'erreur : … » names what is given, and tells no trouble.
+    private static readonly Regex OfError = new(@"\b(?:cette|l'|(?:ce |le )?(?:message|texte|code) d'|ces) ?erreurs?\b", Options, Longest);
     // « Traduire un mot dans un PDF » asks how.
     private static readonly Regex OfTool = new(@"^traduire (?:(?:une?|le|la|les|des|du) )?(?:mots?|pages?|documents?|fichiers?|pdf|sites?|word|excel|powerpoint|outlook|mails?)\b", Options, Longest);
     private const string Tongue = "en (?:anglais|francais|allemand|espagnol|italien|portugais|neerlandais|polonais|roumain|russe|ukrainien|arabe|turc|chinois|japonais)";
@@ -86,8 +88,10 @@ internal sealed record TextRequest(string Kind)
     private static readonly Regex OfAnswer = new(@"\b(?:etapes?|pistes?|manip\w*|gestes?|demarche|points?|suite|premier\w*|deuxiemes?|second\w*|dernier\w*|marche a suivre|commandes?|lignes?|reglages?|options?|operations?|actions?|phrases?|conseils?|fiches?|articles?|methodes?|choix|raisonnement|resultats?)\b", Options, Longest);
     // « Différence http https ».
     private static readonly Regex Compares = new("^" + Polite + @"(?:la |les )?differences? (?:entre )?[\w.+/-]+ (?:(?:et|vs|ou|/) )?[\w.+/-]+(?: stp| svp)?$", Options, Longest);
-    // « Outlook, ça veut dire quoi ? », « un VLAN c'est quoi ».
-    private static readonly Regex ExplainsLast = new(@"^(?:et )?(?:un |une |le |la |les |l'|des )?[\w ./+-]{2,40}?,? (?:c'est quoi|ca veut dire quoi|ca sert a quoi|veut dire quoi|signifie quoi)(?: (?:exactement|au juste|en fait|deja))?$", Options, Longest);
+    // « Outlook, ça veut dire quoi ? », « un VLAN c'est quoi », « RAID kesako ? ». « Le scan vers mail, comment ça marche ? » may ask how to do it.
+    private static readonly Regex ExplainsLast = new(@"^(?:et )?(?:un |une |le |la |les |l'|des )?[\w ./+'-]{2,40}?,? (?:c'est quoi|k[ei][sz]ako|quesaco|(?:ca |cela )?(?:veut dire|signifie) quoi|(?:ca|cela) (?:sert a|fait) quoi|a quoi (?:(?:ca|cela) )?(?:sert|servent)|(?:la |une )?(?:definition|signification)(?: de)?)(?: (?:exactement|au juste|en fait|deja|stp|svp))*$", Options, Longest);
+    // « NTFS vs FAT32, différence ? »
+    private static readonly Regex ComparesLast = new(@"^(?<pair>.{3,60}?),? (?:(?:c'est quoi|quelle est|quelles sont|(?:il )?y a quoi comme) )?(?:la |les |une )?differences?(?: entre(?: les (?:deux|2)| eux)?)?$", Options, Longest);
     private static readonly Regex Shown = new(@"\b(?:ce|cet|cette|ces|mon|ma|mes|notre|nos|votre|vos)\b|(?<!\bun )(?<!\bune )\b(?:erreurs?|codes?|messages?|voyants?|alertes?|problemes?|soucis?|pannes?|bugs?|icones?|symboles?|logos?|bips?|ecrans?|solutions?|procedures?|remede|reponse|cause|raison|statut|tickets?|incidents?|demandes?|prenom|nom|boutons?|lumieres?|lampes?|diodes?|leds?|touches?|fenetres?|bruits?|cables?|trucs?|machins?|couleurs?)\b"
         + @"|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:bloque|plante|clignote|affiche|refuse|coupe)\w*\b|0x|\d{4,}|\bles (?:deux|trois|quatre|\d+)\b|""[^"" ]+ [^""]+""", Options, Longest);
 
@@ -161,7 +165,8 @@ internal sealed record TextRequest(string Kind)
         if (told.Length <= LongestNotion && LastExplains.Match(told) is { Success: true } explains)
         {
             var notion = told[..explains.Index].Trim(' ', ',');
-            if (!Shown.IsMatch(Forms.Replace(notion, " ")) && !Troubled.IsMatch(notion) && (ExplainsLast.IsMatch(notion) || explains.Value.Contains("difference", StringComparison.Ordinal) && Pair.IsMatch(notion))) return new(Explain);
+            // « RAID, explique-moi » names a thing that the trade knows. Of another name alone, nothing says that it is no trouble.
+            if (!Shown.IsMatch(Forms.Replace(notion, " ")) && !Troubled.IsMatch(notion) && (ExplainsLast.IsMatch(notion) || explains.Value.Contains("difference", StringComparison.Ordinal) && Pair.IsMatch(notion) || !notion.Contains(' ') && Notions.Holds(notion))) return new(Explain);
         }
         return null;
     }
@@ -206,13 +211,15 @@ internal sealed record TextRequest(string Kind)
         {
             // « Traduis en anglais bonne journée » holds its text without a sign before it.
             var left = Language.Replace(Translates.Replace(order, ""), " ").Trim(' ', ',', '.', '?', '!', '-');
-            return Hindered.IsMatch(order) ? null : new(Translate) { Lacks = given.Length == 0 && !text && (left.Length < 3 || Regex.IsMatch(left, "^(?:ce|cet|cette|le|la|mon|ta|ton) " + Texts + "$|^(?:ca|cela|ceci|moi ca)$", RegexOptions.CultureInvariant)) };
+            return Hindered.IsMatch(given.Length == 0 ? order : OfError.Replace(order, " ")) ? null : new(Translate) { Lacks = given.Length == 0 && !text && (left.Length < 3 || Regex.IsMatch(left, "^(?:ce|cet|cette|le|la|mon|ta|ton) " + Texts + "$|^(?:ca|cela|ceci|moi ca)$", RegexOptions.CultureInvariant)) };
         }
         if ((Changes.IsMatch(at >= 0 ? order + " :" : order) || Named.IsMatch(head) && !Broken.IsMatch(head) && ChangesIt.IsMatch(order)) && !InGlpi.IsMatch(order))
         {
             // « Corrige ce texte. Bonjour, … »: the text may follow without any sign.
             var follows = Follows.Match(plain);
-            return new(Change) { Lacks = !text && !(follows.Success && follows.Groups[1].Length + follows.Groups[2].Length >= LeastText) };
+            var next = follows.Groups[1].Value + follows.Groups[2].Value;
+            // « Reprends ce texte, raccourcis-le » only orders twice.
+            return new(Change) { Lacks = !text && (next.Length < LeastText || IsOrder(next.TrimEnd('.', '!', '?'), false)) };
         }
         // What the thing does wrong, told after the order, makes it a trouble again. The rest of the sentence only says how to explain.
         var stop = plain.IndexOfAny(['.', '!', '?']);
@@ -220,11 +227,33 @@ internal sealed record TextRequest(string Kind)
         if ((Explaining.IsMatch(sentence) || ExplainsName.IsMatch(sentence) && !OfAnswer.IsMatch(sentence)) && sentence.Length <= LongestHead && !Shown.IsMatch(Forms.Replace(sentence.Split(',')[0], " ")) && !Troubled.IsMatch(tail)) return new(Explain);
         // Every sentence was read for what follows, the first time.
         if (head.Length > 0) return null;
-        if (plain.Length <= LongestNotion && (Compares.IsMatch(plain.Trim(' ', '?', '.', '!')) || Explains.IsMatch(plain) || ExplainsLast.IsMatch(plain.Trim(' ', '?', '.', '!'))) && !Shown.IsMatch(Forms.Replace(plain, " "))) return new(Explain);
+        var bare = plain.Trim(' ', '?', '.', '!');
+        if (plain.Length <= LongestNotion && (Compares.IsMatch(bare) || Explains.IsMatch(plain) || ExplainsLast.IsMatch(bare)) && !Shown.IsMatch(Forms.Replace(plain, " "))) return new(Explain);
+        if (ComparesLast.Match(bare) is { Success: true } compares && Pair.IsMatch(compares.Groups["pair"].Value) && !Shown.IsMatch(compares.Groups["pair"].Value)) return new(Explain);
         // What is told before the order, or after it, may hold any word: only the order itself is read. « Un mail d'excuses : le ticket a été clos trop tôt » is written too.
         if (Writes.Match(plain) is { Success: true } writes && !Refused(plain, writes) && !(Personal.IsMatch(writes.Value) && Hindered.IsMatch(plain))) return new(Write) { Steps = writes.Groups["guide"].Success };
         if (Wanted.Match(plain) is { Success: true } wanted && !Refused(plain, wanted)) return new(Write) { Steps = wanted.Groups["guide"].Success };
         return InShort.IsMatch(plain.TrimEnd(' ', '.', '!', '?')) && !Amiss.IsMatch(plain) ? new(Write) : null;
+    }
+
+    /// <summary>Whether these words, read as a plain text, begin by ordering a translation or a change.</summary>
+    internal static bool IsOrder(string plain, bool translate) => translate ? Translates.IsMatch(plain) || LastTranslates.IsMatch(plain) || InTongue.IsMatch(plain)
+        : Changes.IsMatch(plain + " :") || ChangesIt.IsMatch(plain) || LastChanges.IsMatch(plain) || LastCorrects.IsMatch(plain);
+    /// <summary>What such an order says beside its verb and its language.</summary>
+    internal static string BesideOrder(string plain, bool translate) => translate
+        ? Language.Replace(FirstSaid.Replace(LastTranslates.Replace(Translates.Replace(plain, " "), " "), " "), " ")
+        : Tone.Replace(Head.Replace(plain, " "), " ");
+    private static readonly Regex Head = new("^" + Polite + Asked + "(?:" + Reworks + @"|relis|relire|relisez|mets|mettre|mettez|rends|rendre|rendez|transform|adapt|ortho|repren|fais|faire|donne|ecris|redige|propose|refais)\w*(?:-(?:le|la|les))?" + Self, Options, Longest);
+    private static readonly Regex Tone = new(@"\b(?:fautes?|orthographe|grammaire|ponctuation|conjugaison|accords|ton|style|formulation|version|un peu|bien|beaucoup|plus|moins|trop|au propre|propres?|proprement|correct\w*|calme\w*|" + Style + "|(?:" + Reworks + @"|relis|rends|mets|refais|repren)\w*(?:-(?:le|la|les))?)\b", Options, Longest);
+    // « Un mail reçu en espagnol » says in which language it was written, and « la traduction française » in which one it is wanted.
+    private static readonly Regex FirstSaid = new(@"\b(?:recue?s?|ecrite?s?|redigee?s?|arrivee?s?) " + Tongue + @"\b|\b(?:francaise|anglaise|allemande|espagnole|italienne)\b", Options, Longest);
+    internal static int Tongues(string plain) => Language.Count(FirstSaid.Replace(plain, " "));
+    /// <summary>The language that these words ask for, written as it is.</summary>
+    internal static string? TongueIn(string plain)
+    {
+        if (Regex.Match(plain, @"\btraduction (francais|anglais|allemand|espagnol|italien)(?:e|ne)\b", Options, Longest) is { Success: true } named) return Accented(named.Groups[1].Value);
+        return Language.Match(FirstSaid.Replace(plain, " ")) is { Success: true, Value: var said } ? Accented(said[(said.LastIndexOf(' ') + 1)..]) : null;
+        static string Accented(string name) => name switch { "francais" or "french" => "français", "english" => "anglais", "neerlandais" => "néerlandais", _ => name };
     }
 
     // « Donne-moi la procédure pour changer un toner » asks for what is known, and « le mail de Paul » for a thing that exists.
