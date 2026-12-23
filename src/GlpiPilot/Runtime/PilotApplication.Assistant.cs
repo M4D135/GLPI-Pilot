@@ -327,7 +327,7 @@ public sealed partial class PilotApplication
         string Asking(string what) => (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + what
             + (piece.Length == 0 ? "\nRéponse :" : wanted.Kind == TextRequest.Translate ? "\nTraduction :" : "\nNouveau texte :");
         // What is pasted in a mail holds no mark of a page, unless the text given had some.
-        var marked = message.Contains('`') || draft.Contains('`') || message.Contains("\n#", StringComparison.Ordinal);
+        var marked = $"{message}\n{draft}" is var said && (said.Contains('`') || said.Contains("\n#", StringComparison.Ordinal));
         string Clean(string text)
         {
             var plain = Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal);

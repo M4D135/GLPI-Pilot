@@ -16,7 +16,7 @@ La réponse est une suite de gestes à essayer. Chacun donne le ticket ou l’ar
 
 Un mot seul, comme « imprimante », ne dit pas ce qui ne va pas : l’Assistant montre les problèmes déjà réglés sur ce sujet, à choisir d’un clic.
 
-Il écrit aussi des textes : « Rédige un message… », « Traduis… », « Corrige ce texte : … », ou « C’est quoi un VLAN ? » pour une explication. Le modèle les écrit seul, sans chercher dans les tickets : relisez avant d’envoyer. Une phrase qu’il ajoute de lui-même est signalée sous le texte. « Plus court » ou « En anglais » reprend le dernier texte, et la panne en cours reste affichée au-dessous.
+Il écrit aussi des textes : « Rédige un message… », « Traduis… », « Corrige ce texte : … », ou « C’est quoi un VLAN ? » pour une explication. Le modèle les écrit seul, sans chercher dans les tickets : relisez avant d’envoyer. Une phrase, une date ou un nombre qu’il ajoute de lui-même sont signalés sous le texte. « Plus court » ou « En anglais » reprend le dernier texte, et la panne en cours reste affichée au-dessous.
 
 Le nom d’un serveur ou d’un outil de votre service n’est pas expliqué au hasard. L’Assistant cherche ce nom dans vos notes, l’aide et les tickets, et montre la phrase où il apparaît. S’il ne trouve rien, il le dit. « Expliquer quand même » demande une explication générale au modèle.
 
