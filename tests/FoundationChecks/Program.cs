@@ -425,7 +425,7 @@ Check("Configuration: portable migration accepts known and current releases and 
     Equal(ConfigurationTransferService.ApplicationVersion, envelope["AppVersion"]!.GetValue<string>());
 
     var running = Version.Parse(ConfigurationTransferService.ApplicationVersion);
-    foreach (var compatible in new[] { "1.5", "2.1", "3.11.0", "3.12.0", "3.15.1", "4.0.0", ConfigurationTransferService.ApplicationVersion }.Distinct())
+    foreach (var compatible in new[] { "1.5", "2.1", "3.11.0", "3.12.0", "3.15.1", "4.0.0", "5.9.21", ConfigurationTransferService.ApplicationVersion }.Distinct())
     {
         envelope["AppVersion"] = compatible;
         File.WriteAllText(path, envelope.ToJsonString());

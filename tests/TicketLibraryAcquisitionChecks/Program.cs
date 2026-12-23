@@ -113,8 +113,9 @@ string ListHtml(Uri uri, FixtureOptions options)
     // GLPI keeps the order of the list for the session: a search that asks for none of its own is shown in its usual one, and the next one too.
     if (options.Order.Length > 0) options.Order = Query(uri, "sort[0]") is { Length: > 0 } asked ? asked + Query(uri, "order[0]") : all ? "1ASC" : options.Order;
     string Head(string id, string label) => "<th data-searchopt-id='" + id + "'" + (options.Order.StartsWith(id, StringComparison.Ordinal) && options.Order[id.Length..] is "ASC" or "DESC" ? " data-sort-order='" + options.Order[id.Length..] + "' data-sort-num='0'" : "") + ">" + label + "</th>";
-    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter.
-    var narrowed = Query(uri, "nodefault") != "1";
+    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter: it still applies.
+    var ticked = Query(uri, "nodefault") != "1";
+    var narrowed = options.DefaultFilter is "locked" || options.DefaultFilter is "open" && ticked;
     var count = options.Empty ? 0 : options.NativeIdField.Length > 0 ? 180000 : all ? 3 : 1;
     var items = options.Empty ? Array.Empty<int>() : !all ? new[] { 41 } : start == 0 ? new[] { 41, 42 } : new[] { options.Duplicate ? 42 : 43 };
     var value = all ? "all" : "notold";
@@ -140,7 +141,7 @@ string ListHtml(Uri uri, FixtureOptions options)
     var pager = all && start == 0 && count > 2 ? "<div class='search-pager'><p class='page-infos'>1-2/3</p><a class='page-link-next' data-start='2' href='" + Escape(next.Uri.AbsoluteUri) + "'>Suivant</a></div>" : "";
     return $$"""
         <!doctype html><html lang="fr"><meta charset="utf-8"><title>GLPI bibliothèque synthétique</title>{{(needsStatus && options.DeferredStatusHandler ? "<script defer src='/glpi/js/library-search-fixture.js'></script>" : "")}}<body><div class="page"><header class="navbar">Entité {{(options.ChangeScope && start > 0 ? "B" : options.CurrentEntity)}}</header></div>
-        <a href="/glpi/front/logout.php">Déconnexion</a>{{(options.DefaultFilter.Length > 0 ? "<input type='checkbox' class='default-filter'" + (narrowed ? " checked" : "") + (options.DefaultFilter == "locked" ? " disabled" : "") + ">" : "")}}
+        <a href="/glpi/front/logout.php">Déconnexion</a>{{(options.DefaultFilter.Length > 0 ? "<input type='checkbox' class='default-filter'" + (ticked ? " checked" : "") + (options.DefaultFilter == "locked" ? " disabled" : "") + ">" : "")}}
         <form name="searchformticket" class="search-form-container" method="get" action="/glpi/front/ticket.php{{(options.SearchInAction ? Escape("?sort[0]=19&order[0]=DESC&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=" + value) : "")}}">
           <select id="criterion-field" name="criteria[0][field]" {{(options.NativeIdSelect2 ? "class='select2-hidden-accessible' style='display:none'" : "")}}><option value="12" {{(needsStatus ? "" : "selected")}}>Statut</option><option value="19" {{(needsStatus ? "selected" : "")}}>Dernière modification</option>{{(options.NativeIdField.Length > 0 ? "<option value='" + Escape(options.NativeIdField) + "'>ID</option>" : "")}}</select>{{(options.NativeIdSelect2 ? "<span class='select2-container'>Critère natif</span>" : "")}}
           <span id="native-status-fields">{{statusControls}}</span>

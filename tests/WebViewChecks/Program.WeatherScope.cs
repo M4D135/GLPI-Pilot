@@ -164,7 +164,8 @@ internal static partial class Program
         }
         async Task MapStock(int count)
         {
-            await WaitForPageAsync(page, "count=>document.querySelector('.maps-selection-panel')?.dataset.total===String(count)&&document.querySelector('.maps-workload-total strong')?.textContent.trim()===String(count)", count);
+            await WaitForPageAsync(page, "count=>document.querySelector('.maps-selection-panel')?.dataset.total===String(count)&&document.querySelector('.maps-workload-total strong')?.textContent.trim()===String(count)", count,
+                "()=>['.maps-selection-panel','.maps-workload-total strong','.ticket-context-summary','.maps-scope-summary','.toast,.notice'].map(s=>s+' : '+[...document.querySelectorAll(s)].map(n=>(n.dataset.total??'')+' '+n.innerText.slice(0,90)).join(' / ')).join(' | ')");
             await Settled();
         }
         async Task<int[]> MapIds()

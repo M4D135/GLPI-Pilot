@@ -602,7 +602,7 @@ internal static partial class RelaisModelCatalog
         const long chunk = 256L * 1024 * 1024;
         var end = segmented ? Math.Min(model.Bytes, offset + chunk) - 1 : model.Bytes - 1;
         using var request = new HttpRequestMessage(HttpMethod.Get, model.DownloadUrl);
-        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/5.9.9");
+        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/" + AppPaths.ApplicationVersion);
         request.Headers.AcceptEncoding.ParseAdd("identity");
         if (segmented || offset > 0) request.Headers.Range = new RangeHeaderValue(offset, segmented ? end : null);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);

@@ -361,7 +361,7 @@ internal static class RelaisLlamaChecks
         var writing = Request(weights.Path, "test");
         Require(Engine("memory").Generate(writing, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 512L << 20 },
             "La mémoire insuffisante du modèle principal est un refus temporaire, qui dit ce qui manque.");
-        Require(Engine("card").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 1L << 30 },
+        Require(Engine("card").Generate(writing, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 1L << 30 },
             "La carte NVIDIA trop pleine dit aussi ce qui manque, au lieu d’un arrêt sans cause.");
         const long kept = (512L + RelaisCudaRuntime.ReserveMiB + 900 + 500) << 20;
         foreach (var (room, pattern) in new (long, string?)[] { (190L, ""), (189L, RelaisLlamaNative.ExpertPattern(1)), (100L, RelaisLlamaNative.ExpertPattern(3)), (69L, null) })
