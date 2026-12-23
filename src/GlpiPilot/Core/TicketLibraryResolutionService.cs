@@ -213,6 +213,8 @@ public static class TicketLibraryResolutionService
     {
         /// <summary>The words that hold this one together with its neighbour, separated by a space.</summary>
         internal string Joined { get; init; } = "";
+        /// <summary>What a person reads: an expression held as one word is shown as it is written.</summary>
+        internal string Shown => Text switch { "le-son" => "son", "mot-de-passe" => "mot de passe", _ => Text };
         /// <summary>An error code or a named device, product or service: a ticket must be about it.</summary>
         public bool Subject => Code || RelaisSubjectKeys.Contains(Key);
         public bool Broad => Key is "réseau" or "serveur" or "restaurer";
@@ -254,7 +256,7 @@ public static class TicketLibraryResolutionService
 
     /// <summary>The surface form of each distinctive word of a text, by comparison key, for labels shown to the operator.</summary>
     internal static Dictionary<string, string> RelaisForms(string text) => RelaisWords(text)
-        .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+        .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text is var form && form == "le-son" ? "audio" : form, StringComparer.Ordinal);
 
     internal static string RelaisNormalize(string text) => Normalize(text);
 

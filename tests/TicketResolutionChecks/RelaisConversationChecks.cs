@@ -56,7 +56,7 @@ internal static class RelaisConversationChecks
             && vpn.Steps[0].Label.Contains("« vpn »", StringComparison.Ordinal) && !vpn.Steps[0].Label.Contains("salut", StringComparison.OrdinalIgnoreCase),
             "La salutation est retirée de la recherche du VPN : " + Describe(vpn));
         var thanked = await Ask("Bonjour, le casque n’a plus de son, merci d’avance");
-        Require(thanked.Sources.Select(s => s.Ticket.Id).SequenceEqual(["5701"]) && thanked.Steps[0].Label.Contains("« casque »", StringComparison.Ordinal),
+        Require(thanked.Sources.Select(s => s.Ticket.Id).SequenceEqual(["5701"]) && thanked.Steps[0].Label.Contains("« casque son »", StringComparison.Ordinal),
             "Une demande encadrée de politesse cherche sa demande seule : " + Describe(thanked));
 
         // A message naming nothing: a request for a description, with the subjects the library knows best, and no search.

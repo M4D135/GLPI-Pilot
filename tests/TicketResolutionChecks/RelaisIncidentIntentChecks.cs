@@ -559,7 +559,7 @@ internal static class RelaisIncidentIntentChecks
         Check(twins is "9531,9532 1" or "9532,9531 1","Deux tickets au même texte sont tous deux montrés après une seule lecture : "+twins);
         // None of the nearest is the problem asked about: the meaning then brings more.
         for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
-        await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
+        await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle reste silencieux.");
         Task<byte[][]?> Staged(IReadOnlyList<string> texts,CancellationToken _)=>Task.FromResult<byte[][]?>(texts.Select(t=>
             t.Contains("gie",StringComparison.Ordinal) ? new byte[]{127,1} : t.Contains("pupitre",StringComparison.Ordinal) ? new byte[]{120,60} : new byte[]{1,127}).ToArray());
         var staged=new RelaisVectorIndex(()=>store,Staged) { Sheets=()=>[] };

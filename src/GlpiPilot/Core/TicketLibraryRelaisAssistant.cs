@@ -582,7 +582,7 @@ public static class TicketLibraryRelaisAssistant
         if (primary.Length == 0) { primary = context; context = []; meaning = previous; }
         if (primary.Length == 0) return new("empty", "Précisez le symptôme, le logiciel ou le code d’erreur.", []) { StopReason = "Question sans terme distinctif." };
         var ways = others.Prepend(primary).Select(terms => new Way(terms, context)).ToList();
-        var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
+        var asked = "« " + string.Join(' ', primary.Select(t => t.Shown)) + " »";
         progress?.Invoke("Je cherche");
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
         talk.FoundDocuments = !publicOnly && talk.Documents is { } documents
