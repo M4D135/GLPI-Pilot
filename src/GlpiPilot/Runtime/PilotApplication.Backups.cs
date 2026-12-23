@@ -24,7 +24,7 @@ public sealed partial class PilotApplication
             return new
             {
                 hasWorkspace = files.ContainsKey(StartupBackupService.WorkspaceEntry), hasSettings = files.ContainsKey("settings.json"),
-                missing = plan.Missing.Count, deleted = plan.Deleted.Count, changed = plan.Changed.Count, plan.Same, plan.Unknown,
+                missing = plan.Missing.Count, deleted = plan.Deleted.Count, changed = plan.Changed.Count, plan.Same, plan.Unknown, plan.Newer,
                 missingRows = Rows(plan.Missing), deletedRows = Rows(plan.Deleted), changedRows = Rows(plan.Changed)
             };
         });
@@ -37,9 +37,9 @@ public sealed partial class PilotApplication
             IEnumerable<TeamWorkspaceItem> chosen = Flag(a, "missing", true) ? plan.Missing : [];
             if (Flag(a, "deleted")) chosen = chosen.Concat(plan.Deleted);
             if (Flag(a, "changed")) chosen = chosen.Concat(plan.Changed);
-            var restored = await WorkspaceBackup.RestoreAsync(chosen, TeamWorkspace, ct).ConfigureAwait(false);
+            var (restored, left) = await WorkspaceBackup.RestoreAsync(chosen, TeamWorkspace, ct).ConfigureAwait(false);
             Publish("calendar.changed", new { restored }); Publish("library.changed", new { restored });
-            return new { restored };
+            return new { restored, left };
         });
         Register("backup.settings", (a, _) =>
         {
@@ -60,7 +60,7 @@ public sealed partial class PilotApplication
         var copies = StartupBackupService.List(AppPaths.DataRoot);
         return new
         {
-            copies, maximum = StartupBackupService.MaximumBackups, requested = StartupBackupService.RequestedRestore(AppPaths.DataRoot),
+            copies, maximum = StartupBackupService.MaximumBackups, requested = StartupBackupService.RequestedRestore(AppPaths.DataRoot), refused = StartupBackupService.RefusedRestore(AppPaths.DataRoot),
             upToDate = StartupBackupService.PreviousVersion(AppPaths.DataRoot) == AppPaths.ApplicationVersion
         };
     }

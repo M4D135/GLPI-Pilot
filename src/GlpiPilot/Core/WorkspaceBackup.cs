@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Core;
 
-public sealed record WorkspaceRestorePlan(IReadOnlyList<TeamWorkspaceItem> Missing, IReadOnlyList<TeamWorkspaceItem> Deleted, IReadOnlyList<TeamWorkspaceItem> Changed, int Same, int Unknown);
+public sealed record WorkspaceRestorePlan(IReadOnlyList<TeamWorkspaceItem> Missing, IReadOnlyList<TeamWorkspaceItem> Deleted, IReadOnlyList<TeamWorkspaceItem> Changed, int Same, int Unknown, int Newer);
 
 /// <summary>The work that exists nowhere else: visits, preparations, notes. Collected records are read again from GLPI and stay out.</summary>
 public static class WorkspaceBackup
@@ -29,7 +29,7 @@ public static class WorkspaceBackup
     }
     public static async Task<WorkspaceRestorePlan> PlanAsync(byte[] content, TeamWorkspaceStore store, CancellationToken ct)
     {
-        List<TeamWorkspaceItem> missing = [], deleted = [], changed = []; int same = 0, unknown = 0;
+        List<TeamWorkspaceItem> missing = [], deleted = [], changed = []; int same = 0, unknown = 0, newer = 0;
         using var reader = new StreamReader(new MemoryStream(content), Encoding.UTF8);
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
@@ -39,21 +39,25 @@ public static class WorkspaceBackup
             try { item = TeamWorkspaceCodec.Read(line); } catch (InvalidDataException) { unknown++; continue; }
             var current = await store.GetAsync(item.Id, ct).ConfigureAwait(false);
             if (current is null) missing.Add(item);
+            // Written since by a newer version: this one cannot replace what it cannot read.
+            else if (current.Unreadable && !item.Unreadable) newer++;
             else if (current.Deleted) deleted.Add(item);
             else if (TeamWorkspaceCodec.ContentHash(current) == TeamWorkspaceCodec.ContentHash(item)) same++;
             else changed.Add(item);
         }
-        return new(missing, deleted, changed, same, unknown);
+        return new(missing, deleted, changed, same, unknown, newer);
     }
-    /// <summary>A restored contribution is an ordinary new revision: sharing carries it like any other change, and nothing later is overwritten in silence.</summary>
-    public static async Task<int> RestoreAsync(IEnumerable<TeamWorkspaceItem> items, TeamWorkspaceStore store, CancellationToken ct)
+    /// <summary>A restored contribution is an ordinary new revision: sharing carries it like any other change, and nothing later is overwritten in silence.
+    /// One that the store refuses, because the team changed it meanwhile, stays as it is and does not hold back the others.</summary>
+    public static async Task<(int Restored, int Left)> RestoreAsync(IEnumerable<TeamWorkspaceItem> items, TeamWorkspaceStore store, CancellationToken ct)
     {
-        var restored = 0;
+        int restored = 0, left = 0;
         foreach (var item in items)
         {
             var current = await store.GetAsync(item.Id, ct).ConfigureAwait(false);
-            await store.SaveAsync(item, current?.Revision, ct).ConfigureAwait(false); restored++;
+            try { await store.SaveAsync(item, current?.Revision, ct).ConfigureAwait(false); restored++; }
+            catch (InvalidOperationException) { left++; }
         }
-        return restored;
+        return (restored, left);
     }
 }

@@ -69,13 +69,16 @@ try
     Check("Nothing changes before the next opening", File.ReadAllText(At("settings.json")) == "second" && StartupBackupService.RequestedRestore(restoreRoot) == firstName);
     Check("The next opening gives the settings and notes back", StartupBackupService.ApplyRequest(restoreRoot, "3.1.0").Length > 0 && File.ReadAllText(At("settings.json")) == "first" && File.ReadAllText(At("workplace.json")) == "notes" && !File.Exists(At(StartupBackupService.WorkspaceEntry)));
     Check("The state before the restoration was saved too", StartupBackupService.List(restoreRoot).Any(copy => Encoding.UTF8.GetString(StartupBackupService.Read(restoreRoot, copy.Name)["settings.json"]) == "second"));
-    Check("A restoration is done once", StartupBackupService.ApplyRequest(restoreRoot, "3.1.0") == "");
+    Check("A restoration is done once", StartupBackupService.ApplyRequest(restoreRoot, "3.1.0") == "" && StartupBackupService.RefusedRestore(restoreRoot) == "");
     Reject("A path is not a copy", () => StartupBackupService.Read(restoreRoot, "../settings.json"));
     using (var damaged = ZipFile.Open(first.Path, ZipArchiveMode.Update))
     { damaged.GetEntry("settings.json")!.Delete(); using var output = damaged.CreateEntry("settings.json").Open(); output.Write("wrong"u8); }
     File.WriteAllText(At("restore-request.txt"), firstName); File.WriteAllText(At("settings.json"), "present");
     Reject("A damaged copy is refused before anything is replaced", () => StartupBackupService.ApplyRequest(restoreRoot, "3.1.0"));
     Check("The refused restoration changed nothing and does not come back", File.ReadAllText(At("settings.json")) == "present" && StartupBackupService.RequestedRestore(restoreRoot) == "");
+    Check("The refused restoration is told until another one is asked for", StartupBackupService.RefusedRestore(restoreRoot) == firstName);
+    StartupBackupService.RequestRestore(restoreRoot, StartupBackupService.List(restoreRoot).First(copy => copy.Readable && copy.Name != firstName).Name);
+    Check("Another request takes its place", StartupBackupService.RefusedRestore(restoreRoot) == "");
     using (var alerts = File.Create(Path.Combine(extendedRoot, "alerts.json"))) alerts.SetLength(17 * 1024 * 1024);
     var larger = StartupBackupService.Prepare(extendedRoot, "2.1.0");
     using (var archive = ZipFile.OpenRead(larger.Path))

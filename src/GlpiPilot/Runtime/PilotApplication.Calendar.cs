@@ -166,7 +166,7 @@ public sealed partial class PilotApplication
         return new { from = view.Window.FromDate, to = view.Window.ToDate, timeZoneId = view.Window.Zone, sourceRevision = Revision, revision = Revision,
             sourceLoaded = Result is not null, personalTechnician = Settings.Dashboard.PersonalTechnician, scope = Text(a, "scope", 20, "all"),
             identityRequired = Text(a, "scope", 20, "all") == "mine" && Settings.Dashboard.PersonalTechnician.Length == 0,
-            occurrences = view.Visible, outsideSearch = view.OutsideSearch, summary, issues = view.Issues, dueReminders = due, sync, sites, teams,
+            occurrences = view.Visible, outsideSearch = view.OutsideSearch, newer = await TeamWorkspace.NewerCountAsync(ct, "calendar-").ConfigureAwait(false), summary, issues = view.Issues, dueReminders = due, sync, sites, teams,
             cities = reference.Cities.Select(city => new { city.Id, label = city.Name, city.Name, city.PostalCode, city.Latitude, city.Longitude }),
             resources = view.Resources.Select(resource => new { resource.Key, resource.Label, resource.TeamKeys, resource.TimeZoneId, resource.Active, resource.WorkPeriods, resource.CapacityDays,
                 id = CalendarWorkspaceDocuments.ResourceId(resource.Key), revision = stored.GetValueOrDefault(resource.Key)?.Revision ?? 0,

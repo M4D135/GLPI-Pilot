@@ -150,11 +150,11 @@ public sealed partial class TeamWorkspaceStore
         await using var db = await Open(ct); await using var query = Command(db, null, "SELECT (SELECT COUNT(*) FROM gp_team_items WHERE deleted=0),(SELECT COUNT(*) FROM gp_team_outbox),(SELECT COUNT(*) FROM gp_team_conflicts)");
         await using var reader = await query.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
     }
-    /// <summary>What a newer version wrote and this one cannot open. After an update, what has become readable leaves the count.</summary>
-    public async Task<int> NewerCountAsync(CancellationToken ct = default)
+    /// <summary>What a newer version wrote and this one cannot open, of every kind or of those that begin the same way. After an update, what has become readable leaves the count.</summary>
+    public async Task<int> NewerCountAsync(CancellationToken ct = default, string kinds = "")
     {
         await using var db = await Open(ct); var ids = new List<string>();
-        await using (var query = Command(db, null, "SELECT item_id FROM gp_team_newer LIMIT 500"))
+        await using (var query = Command(db, null, "SELECT item_id FROM gp_team_newer WHERE item_id IN (SELECT id FROM gp_team_items WHERE kind GLOB @kinds) LIMIT 500", ("@kinds", kinds + "*")))
         await using (var reader = await query.ExecuteReaderAsync(ct)) while (await reader.ReadAsync(ct)) ids.Add(reader.GetString(0));
         var count = 0;
         foreach (var id in ids)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
@@ -28,6 +29,20 @@ internal static class BackupChecks
             f.App.MoveLibraryFixture(Path.Combine(f.Root, "NewLibrary")); Check((await Titles(f)).Length == 0);
             Check((await f.Call("backup.preview", new { name })).GetProperty("missing").GetInt32() == 1);
             await f.Call("backup.restore", new { name, confirmed = true }); Check((await Titles(f)).SequenceEqual(new[] { "Visite unique" }));
+        });
+        yield return ("A visit written since by a newer version stays, and does not hold back the others", async f =>
+        {
+            var first = CalendarFixture.Entry(await f.Save(f.Event("Visite A"))); var second = CalendarFixture.Entry(await f.Save(f.Event("Visite B", "2026-11-03T09:00", "2026-11-03T10:00")));
+            await f.Call("backup.create"); var name = Copies(await f.Call("backup.list"))[0].GetProperty("name").GetString();
+            foreach (var entry in new[] { first, second }) { entry.Title += " changée"; await f.Save(entry, entry.Revision); }
+            var store = f.App.CalendarStoreFixture; var known = (await store.GetAsync(first.Id))!;
+            var node = JsonNode.Parse(TeamWorkspaceCodec.Write(known))!; node["payload"]!["state"] = "paused"; await store.SaveAsync(TeamWorkspaceCodec.Read(node.ToJsonString()), known.Revision);
+            Check((await f.Call("calendar.get", f.Range())).GetProperty("newer").GetInt32() == 1, "the planning says that one visit is missing from it");
+            var preview = await f.Call("backup.preview", new { name });
+            Check(preview.GetProperty("newer").GetInt32() == 1 && preview.GetProperty("changed").GetInt32() == 1, "the preview says what cannot come back");
+            var back = await f.Call("backup.restore", new { name, changed = true, confirmed = true });
+            Check(back.GetProperty("restored").GetInt32() == 1 && back.GetProperty("left").GetInt32() == 0 && (await Titles(f)).SequenceEqual(new[] { "Visite B" }));
+            Check((await store.GetAsync(first.Id))!.Unreadable, "the newer document is untouched");
         });
         yield return ("The demonstration does not touch the backups of the computer", async f =>
         {

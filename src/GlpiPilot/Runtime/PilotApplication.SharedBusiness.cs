@@ -140,7 +140,7 @@ public sealed partial class PilotApplication
             pair.Value.Hash = "deleted";
         }
         if (units.Count(item => item.Kind == "team-tour") > ScheduledTourStore.EarlierVersionTours)
-            _sharedBusinessWarnings.Add("Plus de 100 tournées sont partagées. Les postes restés en version 5 ne peuvent plus échanger : mettez-les à jour, ou supprimez les tournées terminées.");
+            _sharedBusinessWarnings.Add("Plus de 100 tournées sont partagées. Un poste resté en version 5 ne peut plus échanger : mettez-le à jour, ou supprimez les tournées terminées.");
         WriteBusinessLocalState(state);
         if (stagedSource is not null) { _sharedDatasetSource = stagedSource; _sharedDatasetSourceRevision = stagedRevision; _sharedDatasetBinding = state.Binding; }
     }

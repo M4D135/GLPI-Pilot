@@ -9,7 +9,7 @@ namespace GlpiPilot.Core;
 public static partial class StartupBackupService
 {
     public const string WorkspaceEntry = "workspace.jsonl";
-    private const string RequestName = "restore-request.txt";
+    private const string RequestName = "restore-request.txt", RefusedName = "restore-refused.txt";
     private sealed record ManifestFile(string Name, long Bytes, string Sha256);
     private sealed record Manifest(int Version, string BeforeApplicationVersion, string PreviousApplicationVersion, DateTimeOffset CreatedAt, ManifestFile[] Files);
     private static readonly JsonSerializerOptions ManifestJson = new() { PropertyNameCaseInsensitive = true };
@@ -62,10 +62,14 @@ public static partial class StartupBackupService
     {
         if (!Read(root, name).Keys.Any(Names.Contains)) throw new InvalidDataException("Cette sauvegarde ne contient aucun réglage.");
         File.WriteAllText(Path.Combine(root, RequestName), name, new UTF8Encoding(false));
+        File.Delete(Path.Combine(root, RefusedName));
     }
-    public static string RequestedRestore(string root)
+    public static string RequestedRestore(string root) => Named(root, RequestName);
+    /// <summary>The copy whose settings were asked for and did not come back.</summary>
+    public static string RefusedRestore(string root) => Named(root, RefusedName);
+    private static string Named(string root, string note)
     {
-        var path = Path.Combine(root, RequestName);
+        var path = Path.Combine(root, note);
         return File.Exists(path) && new FileInfo(path).Length <= 400 ? File.ReadAllText(path).Trim() : "";
     }
     /// <summary>The present state is saved first, so that a restoration can itself be undone. A refused restoration changes nothing.</summary>
@@ -73,8 +77,8 @@ public static partial class StartupBackupService
     {
         var name = RequestedRestore(root);
         if (name.Length == 0) return "";
-        // One attempt: a damaged copy must not come back at every opening.
-        File.Delete(Path.Combine(root, RequestName));
+        // One attempt: a damaged copy must not come back at every opening. Until the settings are back, the page says that they are not.
+        File.Move(Path.Combine(root, RequestName), Path.Combine(root, RefusedName), true);
         var files = Read(root, name).Where(file => Names.Contains(file.Key)).ToArray();
         Create(root, version, additions);
         foreach (var (file, content) in files)
@@ -83,6 +87,7 @@ public static partial class StartupBackupService
             try { File.WriteAllBytes(temporary, content); File.Move(temporary, path, true); }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
+        File.Delete(Path.Combine(root, RefusedName));
         return "Réglages repris de la sauvegarde " + name + " : " + files.Length + " fichier(s).";
     }
 }
