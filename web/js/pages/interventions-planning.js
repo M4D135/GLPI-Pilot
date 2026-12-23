@@ -1,6 +1,7 @@
 import {el,replaceChildren,button,toolbar,badge,empty,input,select,field,formatNumber,formatDate,confirm,icon} from '../ui.js';
 import {readWorkspaceView,saveWorkspaceView} from '../work-context.js';
 import {addDays,addMonths,atMinute,calendarRange,dateLabel,daySegment,displayOccurrence,intersectsDay,localDay,localTime,minuteLabel,minuteOf,summaryFor,today,wallAdd,wallMinutes,arrangeOverlaps} from '../calendar-layout.js';
+import {searchNarrows} from '../ticket-search-context.js';
 import {mountMap} from './maps.js';
 
 const stateLabels={planned:'Planifiée',confirmed:'Confirmée',inProgress:'En cours',done:'Effectuée',cancelled:'Annulée'};
@@ -31,8 +32,10 @@ export async function renderInterventionsWorkspace(ctx){
  let mapChoice=['planning','tickets'].includes(remembered.mapChoice)?remembered.mapChoice:'',mapMode='';
  const mapDefault=(entry={})=>entry.ticketMap||entry.panel?'tickets':mapChoice||(mapMode==='tickets'||state.session?.loaded===true?'tickets':'planning');
  mapMode=mapDefault(initial);
- let filters={technicians:readKeys(initial.technicianKeys||(initial.ticketSearch?[]:remembered.technicians)),teams:readKeys(initial.teamKeys||(initial.ticketSearch?[]:remembered.teams)),mine:initial.mine??(initial.ticketSearch?false:remembered.mine)??false};
- let followSearch=!!initial.ticketSearch;
+ // A search without a filter reaches the map only: it neither filters the planning nor replaces the people and teams kept there.
+ const narrowed=searchNarrows(initial.ticketSearch);
+ let filters={technicians:readKeys(initial.technicianKeys||(narrowed?[]:remembered.technicians)),teams:readKeys(initial.teamKeys||(narrowed?[]:remembered.teams)),mine:initial.mine??(narrowed?false:remembered.mine)??false};
+ let followSearch=narrowed;
  let model=null,occurrences=[],editor=null,disposed=false,readController=null,loadVersion=0,mutation=false,refreshPending=false,undo=null;
  let childCleanup=null,childController=null,childSourceLoaded=false,childEntryParams={...initial},map=null,mapHost=null,tabVersion=0,panelMode='',dragKey='',dragFrom=null,dragTicket=null;
  let gridScroll=typeof remembered.scroll==='number'?remembered.scroll:null;
@@ -137,7 +140,7 @@ export async function renderInterventionsWorkspace(ctx){
    days.append(button(String(Number(day.slice(8))),action(async()=>{date=day;await periodChanged();}),{attributes:{class:`button calendar-mini-day ${current?'selected':''} ${isToday?'today':''} ${day.slice(0,7)!==date.slice(0,7)?'outside':''}`,'aria-label':dateLabel(day),'aria-pressed':String(current),'aria-current':isToday?'date':undefined}}));
   }
   const agendas=el('div',{class:'calendar-mini-agendas'});
-  if(initial.ticketSearch){const linked=input('',{type:'checkbox',checked:followSearch,'aria-label':'Limiter aux tickets de la recherche'});linked.addEventListener('change',action(async()=>{followSearch=linked.checked;await load();}));agendas.append(el('label',{},linked,el('span',{text:'Liés à la recherche'})));}
+  if(narrowed){const linked=input('',{type:'checkbox',checked:followSearch,'aria-label':'Limiter aux tickets de la recherche'});linked.addEventListener('change',action(async()=>{followSearch=linked.checked;await load();}));agendas.append(el('label',{},linked,el('span',{text:'Liés à la recherche'})));}
   const all=input('',{type:'checkbox',checked:!filters.mine&&!filters.technicians.length,'aria-label':'Tous les agendas'});
   all.addEventListener('change',action(async()=>{filters.mine=false;filters.technicians=[];await load();}));
   agendas.append(el('label',{},all,el('span',{text:'Tous les agendas'})));

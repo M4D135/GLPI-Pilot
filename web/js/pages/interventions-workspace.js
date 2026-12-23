@@ -2,12 +2,9 @@ import {el} from '../ui.js';
 import {renderInterventionsWorkspace as renderPlanning} from './interventions-planning.js';
 import {renderFieldPreparation} from './field-preparation.js';
 import {currentScope} from '../work-context.js';
-import {ticketToolNavigation,searchForTools,publishTicketSearch} from '../ticket-search-context.js';
+import {ticketToolNavigation,searchForTools,publishTicketSearch,searchNarrows} from '../ticket-search-context.js';
 
 export const pages=[{id:'interventions',title:'Interventions',group:'Interventions',icon:'calendar',render:renderInterventionsWorkspace}];
-// Without a filter, a search only hides: visits whose ticket left the current record, and the filters kept by the planning.
-const narrows=query=>!!(query.search||query.mine||query.basketOnly||query.statusScope||query.focusKeys?.length||query.technicianKeys?.length
- ||Array.isArray(query.indices)||query.selectedRows?.length||query.transform?.filters?.length);
 export async function renderInterventionsWorkspace(ctx){
  const params={...ctx.params,toolsShell:true};
  if(!params.ticketSearch&&ctx.state.session?.loaded){
@@ -23,8 +20,10 @@ export async function renderInterventionsWorkspace(ctx){
   }
   params.ticketSearch=search;
  }
- if(params.ticketSearch&&!narrows(params.ticketSearch))delete params.ticketSearch;
- const active=params.tab||'planning',navigation=ticketToolNavigation(ctx,active),host=el('div',{class:'ticket-tool-screen'});
+ const active=params.tab||'planning';
+ // The map shows exactly what the search found. Elsewhere a search without a filter would only hide the visits whose ticket left the record.
+ if(active!=='map'&&!searchNarrows(params.ticketSearch))delete params.ticketSearch;
+ const navigation=ticketToolNavigation(ctx,active),host=el('div',{class:'ticket-tool-screen'});
  ctx.root.append(navigation,host);
  const local={...ctx,root:host,params,refreshTicketSearch:()=>navigation.refresh(),navigate:(id,args={})=>ctx.navigate(id,args)};
  try{

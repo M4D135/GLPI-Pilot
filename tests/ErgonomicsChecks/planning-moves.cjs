@@ -22,6 +22,7 @@ module.exports=async({page,reset,ok,capture})=>{
    if(op==='calendar.item')return{intervention:args.id===series.id?series:meeting};
    if(op==='calendar.save')return{saved:true,undoToken:'t'.repeat(32),item:{intervention:args.intervention}};
    if(op==='calendar.reminders.check')return{items:[]};
+   if(op==='maps.workspace.get')throw Error('Carte arrêtée après sa demande');
    throw Error('Unexpected planning operation '+op);
   }};
   planning.open=async(params,view)=>{
@@ -61,6 +62,15 @@ module.exports=async({page,reset,ok,capture})=>{
  ok(await page.getByText('2 interventions hors de la recherche',{exact:true}).count()===0,'One gesture shows the visits the search left out');
  saved=await move(meeting,'[data-slot="2026-11-12T16:00"]');
  ok(saved.intervention.startLocal==='2026-11-12T16:00','On the hour grid the slot still decides the hour');
+ await page.evaluate(()=>planning.open({search:'',mine:false},'week'));await page.getByLabel('Sam',{exact:true}).uncheck();
+ await page.waitForFunction(()=>planning.calls.at(-1).args.technicians?.join()==='alex,lou');
+ await page.evaluate(()=>planning.open({tab:'map'},'week').catch(()=>{}));
+ const map=await page.evaluate(()=>planning.calls.find(c=>c.op==='maps.workspace.get')?.args.ticketSearch);
+ ok(map&&!map.search&&!map.focusKeys.length&&!map.technicianKeys.length&&!map.indices,'The map receives an empty search too: it shows every ticket found, closed ones included');
+ await page.evaluate(()=>planning.open({},'week'));
+ ok(await page.evaluate(()=>{const {args}=planning.calls.find(c=>c.op==='calendar.get');return !args.ticketSearch&&args.technicians.join()==='alex,lou';}),'Back from the map, the planning keeps its own people');
+ await page.getByLabel('Tous les agendas',{exact:true}).check();
+ await page.waitForFunction(()=>!planning.calls.at(-1).args.technicians?.length);
  await page.evaluate(()=>{planning.stale=true;});await move(meeting,'[data-slot="2026-11-12T16:00"]');
  await page.waitForFunction(()=>/C’est enregistré/.test(planning.messages.at(-1)));ok(!(await page.locator('#root').innerText()).includes('Les données ont changé'),'A saved move is never announced as a failure');
  await page.evaluate(()=>planning.cleanup());

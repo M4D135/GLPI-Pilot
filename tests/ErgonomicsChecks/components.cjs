@@ -33,9 +33,11 @@ module.exports = async ({page,reset,ok}) => {
   await path.fill('  C:\\Fictif\\composant.zip  '); await install.click();
   await page.getByRole('alert').filter({hasText:'Saisir l’empreinte'}).waitFor();
   ok(await page.evaluate(()=>componentRequests.length)===0,'No component is installed without its published checksum');
+  // The next message takes the place of this one.
+  await page.getByRole('alert').evaluate(node=>{node.dataset.previous='';});
   await sum.fill('invalid');
-  await install.click(); await page.getByRole('alert').nth(1).waitFor();
-  ok(await page.evaluate(()=>componentRequests.length)===0 && await install.isEnabled(),
+  await install.click(); await page.locator('[role=alert]:not([data-previous])').waitFor();
+  ok(await page.evaluate(()=>componentRequests.length)===0 && await install.isEnabled() && await page.getByRole('alert').count()===1,
     'A malformed checksum is rejected before any component operation');
   await sum.fill('a'.repeat(64)); await install.click();
   await page.waitForFunction(()=>componentRequests.length===1);
