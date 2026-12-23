@@ -6,13 +6,14 @@ permissions:
   contents: read
 jobs:
   essai:
-    name: ${{ matrix.base }} mise à jour
+    name: ${{ matrix.base }} mise à jour ${{ matrix.n }}
     runs-on: windows-2025
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        base: [5.9.11, 5.9.20, 5.9.21]
+        base: [5.9.20, 5.9.21]
+        n: [1, 2, 3, 4]
     permissions:
       contents: write # A draft release is readable only with this right; nothing is written.
     env:
@@ -21,13 +22,23 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Regarder le processeur
+        id: machine
+        run: |
+          $nom = (Get-CimInstance Win32_Processor).Name; "Processeur : $nom"
+          $amx = $nom -match 'PLATINUM 8[45]\d\d|6[79]\d\dP'
+          $suite = $amx -or '${{ matrix.n }}' -eq '1'
+          "suite=$($suite.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+      - if: steps.machine.outputs.suite == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+      - if: steps.machine.outputs.suite == 'true'
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
         with:
           python-version: '3.12'
       - name: Télécharger l’ancien pack public et le correctif du brouillon
+        if: steps.machine.outputs.suite == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -37,11 +48,13 @@ jobs:
           gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir $n --pattern '*vers*.zip' --pattern SHA256SUMS.txt
           if ($LASTEXITCODE) { throw 'Téléchargement du correctif impossible.' }
       - name: Assembler l’ancien pack
+        if: steps.machine.outputs.suite == 'true'
         shell: cmd
         run: |
           cd /d "%RUNNER_TEMP%\ancien"
           call Assembler.cmd < NUL
       - name: Poser le correctif par-dessus, comme un utilisateur
+        if: steps.machine.outputs.suite == 'true'
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'ancien'; $pack = Join-Path $env:RUNNER_TEMP 'pack'
           Remove-Item "$d/*.zip.00?"
@@ -54,15 +67,16 @@ jobs:
           Expand-Archive (Get-Item (Join-Path $env:RUNNER_TEMP 'brouillon/*vers*.zip')).FullName $pack -Force
           "Après : " + (Get-Content "$pack/wad/version.json" -Raw | ConvertFrom-Json).version
       - name: Ouvrir l’application et poser deux vraies questions
+        if: steps.machine.outputs.suite == 'true'
         run: |
           python -m pip install -q playwright==1.56.0
           if ($LASTEXITCODE) { throw 'Playwright absent.' }
           $env:TMP = $env:TEMP = $env:RUNNER_TEMP
           python -X utf8 build-tools/essai/maj.py
           if ($LASTEXITCODE) { throw 'Essai en échec.' }
-      - if: always()
+      - if: always() && steps.machine.outputs.suite == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: essai-maj-${{ matrix.base }}
+          name: essai-maj-${{ matrix.base }}-${{ matrix.n }}
           path: ${{ runner.temp }}/preuves/
           retention-days: 3

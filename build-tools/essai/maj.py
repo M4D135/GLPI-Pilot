@@ -1,5 +1,6 @@
 import hashlib, json, os, pathlib, subprocess, time, urllib.request
 from playwright.sync_api import sync_playwright
+import faux_glpi
 
 tmp = pathlib.Path(os.environ["RUNNER_TEMP"]); pack = tmp / "pack"; out = tmp / "preuves"; out.mkdir(exist_ok=True)
 exe = pack / "GLPI-Pilot.exe"; failed = []
@@ -26,12 +27,13 @@ print("INFO fichiers en plus :", [n for n in extra if not n.startswith("models/"
 print("INFO processeur :", subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name"], capture_output=True, text=True).stdout.strip(), flush=True)
 
 state = tmp / "GLPI-Pilot-Checks-Essai"; state.mkdir()
-(state / "settings.json").write_text(json.dumps({"PortalUrl": "https://glpi.example.invalid/front/ticket.php", "Interface": {"OnboardingCompleted": True},
+(state / "settings.json").write_text(json.dumps({"PortalUrl": "http://127.0.0.1:18999/glpi/front/ticket.php", "Interface": {"OnboardingCompleted": True},
     "Automation": {"CollectOnStartup": False, "ScheduledExtraction": False, "ResumeAfterReconnect": False}, "History": {"RestoreLastOnStartup": False}}), "utf-8")
 env = os.environ | {"GLPI_PILOT_TEST_MODE": "1", "GLPI_PILOT_TEST_ROOT": str(state)}
+faux_glpi.start(18999)
 p = subprocess.Popen([str(exe), "--test-port", "9333"], cwd=pack, env=env)
-QUESTIONS = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.",
-             "Rédige une phrase polie pour demander à un collègue le numéro d’inventaire de son ordinateur."]
+QUESTIONS = ["Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
+             "Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée."]
 page = None
 try:
     for _ in range(120):
@@ -63,7 +65,8 @@ try:
             (out / f"reponse-{number}.txt").write_text(text, "utf-8"); page.screenshot(path=str(out / f"reponse-{number}.png"))
             print(f"INFO question {number} : {time.time() - t:.0f} s, moteurs {engines()}, réponse {text[:900]!r}", flush=True)
             return text
-        first = ask(1, QUESTIONS[0]); check("imprimante" in first.lower() and len(first) > 60, "le modèle livré rédige une première réponse")
+        first = ask(1, QUESTIONS[0]); check("version 7" in first and "indisponible" not in first, "la panne reçoit une réponse rédigée, avec la solution du ticket clos 42")
+        print("INFO demandes reçues par le faux GLPI :", len(faux_glpi.seen), "dont écritures", sum(x.startswith("POST") for x in faux_glpi.seen), flush=True)
         root.get_by_role("button", name="Tout décharger").first.click(timeout=15000); time.sleep(2)
         dialog = page.locator("dialog[open] button", has_text="Tout décharger")
         if dialog.count(): dialog.last.click()
@@ -74,7 +77,7 @@ try:
         check(p.poll() is None and engines()["llama-server.exe"] == 0, f"« Tout décharger » arrête les moteurs, l'application reste ouverte {engines()}")
         back = root.get_by_role("button", name="Réactiver l’IA")
         if back.count(): back.first.click(); time.sleep(3)
-        second = ask(2, QUESTIONS[1]); check("inventaire" in second.lower() and len(second) > 60, "après le déchargement, une seconde réponse est rédigée")
+        second = ask(2, QUESTIONS[1]); check("imprimante" in second.lower() and "indisponible" not in second and len(second) > 60, "après le déchargement, une seconde réponse est rédigée")
         check(not errors, f"aucune erreur JavaScript {errors[:3]}")
 except Exception as e:
     check(False, f"parcours interrompu : {e!r}"[:900])
