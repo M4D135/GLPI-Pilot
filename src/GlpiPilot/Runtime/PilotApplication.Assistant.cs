@@ -138,13 +138,13 @@ public sealed partial class PilotApplication
         var wanted = TextWanted(args, message);
         // What a sheet of the application explains is given as it was written.
         if (wanted is { Kind: TextRequest.Explain } && talk.Sheets.Any(sheet => TextRequest.Explained(sheet.Title, message).Same)) wanted = null;
-        var told = wanted is null ? TicketToTell(args, message) : "";
-        var number = told.Length > 0 ? "" : TicketToSettle(args, message);
+        var summed = wanted is null ? TicketToTell(args, message) : "";
+        var number = summed.Length > 0 ? "" : TicketToSettle(args, message);
         // A ticket that this conversation did not speak of yet begins another problem.
         var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
         // « Écris-lui que c'est réparé » asks for a message, and closes nothing.
-        if ((wanted is not null || told.Length > 0 ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
+        if ((wanted is not null || summed.Length > 0 ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
             return new("chat", courtesy == "capabilities" && !access.PublishedOnly ? WhatItDoes : RelaisMessage.Fixed(courtesy, access.PublishedOnly ? "user" : talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
@@ -153,7 +153,7 @@ public sealed partial class PilotApplication
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
-        if (wanted is null && told.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
+        if (wanted is null && summed.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
         var requestId = Text(args, "requestId", 80);
         // The trial reads what the page shows, and when. It changes nothing.
         var watch = RelaisTurnWatch.Current;
@@ -178,9 +178,9 @@ public sealed partial class PilotApplication
         var open = reachable && Browser.HasMatchingBrowserContext(Settings);
         // A question of the trial, or of a person who refused that the assistant learns, leaves nothing behind.
         var keep = Flag(args, "learn", true);
-        if (told.Length > 0)
+        if (summed.Length > 0)
         {
-            var digest = await TellTicketAsync(told, store, installation, talk, requestId, open, keep, Step, Thinking, ct).ConfigureAwait(false);
+            var digest = await TellTicketAsync(summed, store, installation, talk, requestId, open, keep, Step, Thinking, ct).ConfigureAwait(false);
             if (thought.Length > 0) Publish("assistant.thought", new { requestId, text = thought });
             return digest;
         }

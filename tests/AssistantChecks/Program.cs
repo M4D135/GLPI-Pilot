@@ -283,8 +283,8 @@ void Digests()
     foreach (var digest in new[] { solved, open })
     {
         var writing = AssistantPrompts.For(digest, "Appelle le quai « zone B ».");
-        Check("les trois lignes sont imposées au modèle : " + digest.Last, writing.Whole && writing.Grammar.Contains(digest.Settled ? "\"Solution : \" line" : "\"\\u00C0 suivre : \" line", StringComparison.Ordinal) && writing.Grammar.Contains("\"Probl\\u00E8me : \" line", StringComparison.Ordinal)
-            && writing.Prompt.Contains("zone B", StringComparison.Ordinal) && AssistantPrompts.Asked(digest).Contains(digest.Given, StringComparison.Ordinal), writing.Grammar);
+        Check("les trois lignes sont imposées au modèle : " + digest.Last, writing is { Whole: true, Grammar: { } grammar } && grammar.Contains(digest.Settled ? "\"Solution : \" line" : "\"\\u00C0 suivre : \" line", StringComparison.Ordinal) && grammar.Contains("\"Probl\\u00E8me : \" line", StringComparison.Ordinal)
+            && writing.Instructions.Contains("zone B", StringComparison.Ordinal) && AssistantPrompts.Asked(digest).Contains(digest.Given, StringComparison.Ordinal), writing.Grammar ?? "");
     }
     Check("ce que le ticket ne dit pas est signalé", TextRequest.Remark(solved, "Problème : la barrière du quai ne se lève plus.\nFait : le moteur tourne.\nSolution : la carte de commande a été remplacée.").Length == 0
         && TextRequest.Remark(solved, "Problème : la barrière du quai ne se lève plus.\nFait : le pilote du scanner a été réinstallé.\nSolution : la carte de commande a été remplacée.").Contains("scanner", StringComparison.Ordinal));
