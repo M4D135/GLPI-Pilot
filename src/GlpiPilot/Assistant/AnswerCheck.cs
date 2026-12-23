@@ -23,6 +23,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly Regex Reported = new(@"\b(?:chez vous|la derni[eè]re fois|dans (?:un|ce|le|les) (?:tickets?|cas)|d['’]apr[eè]s (?:un|le|les) (?:tickets?|cas)|d[ée]j[aà] (?:[ée]t[ée] )?r[ée]gl[ée])\b", Options | RegexOptions.IgnoreCase);
     // « Si le poste est neuf, installez… » : what the line supposes, before what it asks to do.
     private static readonly Regex Supposed = new(@"^(?:Si|S['’]ils?|Lorsque|Lorsqu['’]|Quand)\s*(.{3,200}?),\s*(?:alors\s+)?(?=(?:ne\s+|n['’])?\p{L}{3,}ez\b|il s['’]agit|c['’]est|le probl[eè]me vient)", Options | RegexOptions.IgnoreCase);
+    private static readonly Regex Opening = new(@"^\p{Ll}[\p{L}'’]*\s+(?![/\\%-])", Options);
     // What was left around the letters once they are taken out.
     private static readonly Regex Loose = new(@"(?:\s*[,;])+\s*(?=$|[.!?…])|(?<=[.!?…])(?:\s*[,;.])+", Options);
     // What stays with a technician, whoever wrote it.
@@ -114,15 +115,18 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (Label.Match(line) is { Success: true } label) line = line[label.Length..].Trim();
         if (line.Length < 3) return;
         var advice = Prefixed(ref line, "CONSEIL");
-        if (Prefixed(ref line, "QUESTION")) { Ask(line); return; }
+        if (Prefixed(ref line, "QUESTION")) { Ask(Begun(line)); return; }
 
         var cited = Letters.Matches(line).SelectMany(match => match.Groups[1].Value.Where(char.IsAsciiLetterUpper))
             .Concat(Named.Matches(line).Select(match => match.Groups[2].Value[0])).Distinct().Where(letter => file[letter] is not null).ToList();
-        line = Loose.Replace(Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal), "").Trim();
+        line = Begun(Loose.Replace(Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal), "").Trim());
         // Where the model kept no case, what it writes without a letter is its own knowledge.
         if (cited.Count == 0 && (advice || _chosen && _useful.Count == 0)) Advise(line);
         else Remedy(line, cited);
     }
+
+    /// <summary>« CONSEIL : vérifiez… » : what follows a label begins a sentence. A command or a name in lower case keeps its letters.</summary>
+    private static string Begun(string line) => Opening.IsMatch(line) ? char.ToUpper(line[0], CultureInfo.InvariantCulture) + line[1..] : line;
 
     private static bool Prefixed(ref string line, string word)
     {

@@ -110,6 +110,8 @@ void Sentences()
     Check("une question toute simple est posée", plain.Lines is [_, { Kind: LineKind.Question }], Seen(plain));
     var advice = Read("UTILES : aucun\nCONSEIL : Imprimez une page de test : si elle sort blanche, la tête est en cause.\nCONSEIL : Lancez sfc /scannow en administrateur.\nCONSEIL : Chez vous, la dernière fois, c'était le câble.");
     Check("un conseil simple est gardé, une commande ou un faux souvenir non", advice.Lines is [{ Kind: LineKind.Advice }] && advice.Refused.Count == 2, Seen(advice));
+    var begun = Read("UTILES : aucun\nCONSEIL : vérifiez que le câble est bien branché.\nQUESTION : depuis quand ?");
+    Check("un conseil et une question commencent par une majuscule", begun.Lines is [{ Text: "Vérifiez que le câble est bien branché." }, { Text: "Depuis quand ?" }], Seen(begun));
     var stranger = Read("UTILES : Z\nRemettez le rouleau face thermique vers le haut. [Z]");
     Check("une lettre inconnue ne passe jamais", stranger.Useful.Count == 0 && stranger.Lines.All(line => !line.Letters.Contains('Z')), Seen(stranger));
     var reserved = Read("UTILES : aucun\nCONSEIL : Désinstallez l'antivirus.\nCONSEIL : Vérifiez que le câble est bien branché.", requester: true);

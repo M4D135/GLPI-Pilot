@@ -102,7 +102,8 @@
 .as-gesture.is-over h4 { align-items: center; color: var(--muted); font-weight: 500; }
 .as-gesture.is-over h4 .icon { width: 16px; height: 16px; margin: 0 3px; color: var(--danger); flex: none; }
 .as-times { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; color: var(--muted); font-size: 13px; }
-.as-steps { counter-reset: as-step; display: grid; gap: 3px; }
+/* The first step is the title of the gesture. */
+.as-steps { counter-reset: as-step 1; display: grid; gap: 3px; }
 .as-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); counter-increment: as-step; overflow-wrap: anywhere; }
 .as-steps li::before { content: counter(as-step) '.'; color: var(--muted); }
 .as-proof { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
