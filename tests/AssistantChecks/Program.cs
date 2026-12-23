@@ -456,13 +456,13 @@ async Task AnswersAsync()
     // What worked here is told first even when the model leaves it out: in what it writes, when it finds nothing useful, and while it is still writing.
     foreach (var (name, says) in new (string, Func<string, string>)[] { ("écarté par le modèle", text => Regex.Replace(Backwards(text), @"\n[^\n]*\[A\]", "")), ("jugé inutile", _ => "UTILES : aucun\nCONSEIL : Comparez avec un autre poste.") })
     {
-        var drawn = new List<AnswerView>();
+        var sketches = new List<AnswerView>();
         var kept = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Worked = [order[^1]] }, new()
         {
-            Sheets = RelaisSheets.All, Drawn = drawn.Add, Write = (_, text, _, show) => { var said = says(text); show?.Invoke(said + "\n"); return Task.FromResult(said); }
+            Sheets = RelaisSheets.All, Drawn = sketches.Add, Write = (_, text, _, show) => { var said = says(text); show?.Invoke(said + "\n"); return Task.FromResult(said); }
         }, "balanced", CancellationToken.None);
         static bool Heads(AnswerView view, string key) => view.Gestures is [{ Past: ViewGesture.Worked, Written: false } first, ..] && first.Key == key && view.Gestures.Count(gesture => gesture.Key == key) == 1;
-        Check("un remède noté « a réglé » reste en premier, " + name, Heads(kept.View, order[^1]) && drawn.Count > 0 && drawn.All(view => Heads(view, order[^1])), kept.Answer.Message + " ‖ " + string.Join(" · ", drawn.Select(view => string.Join(",", view.Gestures.Select(gesture => gesture.Key)))));
+        Check("un remède noté « a réglé » reste en premier, " + name, Heads(kept.View, order[^1]) && sketches.Count > 0 && sketches.All(view => Heads(view, order[^1])), kept.Answer.Message + " ‖ " + string.Join(" · ", sketches.Select(view => string.Join(",", view.Gestures.Select(gesture => gesture.Key)))));
     }
     // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
     const string Former = "Faites remplacer la carte réseau par le prestataire Orion.";
