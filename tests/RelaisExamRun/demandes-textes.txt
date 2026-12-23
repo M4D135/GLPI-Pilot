@@ -1,0 +1,30 @@
+# Traduire : le texte et la consigne dans tous les ordres.
+Un client espagnol nous a écrit ce matin. Traduis son message en français : La impresora no funciona desde ayer.
+Un client m'a écrit : "My laptop does not start since this morning", traduis
+Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil entre 9:00 et 17:30.
+Tu peux me traduire ça stp ? Der Drucker druckt nicht mehr seit gestern.
+Bonjour,⏎votre badge est prêt.⏎Merci de passer à l'accueil avec une pièce d'identité.⏎⏎Traduis en anglais
+Traduis ce message d'erreur en français : The disk is full. Free some space, then try again.
+Peux-tu traduire en espagnol « votre mot de passe a expiré » ?
+Traduis en anglais et ajoute une formule de politesse : le poste est réparé
+# Corriger, réécrire, résumer.
+Corrige les fautes : les utilisateur on été prévenu que le serveur serais coupé demain matin
+Corrige ce mail :⏎Bonjour,⏎je vous informes que le badge et pret, vous pouvez venir le cherché.⏎Cordialement
+Rends ce message plus poli : vous n'avez toujours pas rendu le portable, rendez-le demain
+Résume ce mail en une phrase : Bonjour, suite à la panne de ce matin sur le serveur de fichiers, tout est rentré dans l'ordre à 11 h. Aucune donnée n'a été perdue. Le service reste vigilant cette semaine.
+Il a écrit au client : "Vous devez tout recommencer de zéro, c'est normal", rends ça plus poli
+# Rédiger, puis changer.
+Rédige un mail pour prévenir les utilisateurs que le réseau sera coupé lundi de 12 h à 13 h
+> Plus court
+> En anglais
+Écris un message à une utilisatrice pour lui dire que son écran est réparé et l'attend à l'accueil
+Mail de relance au fournisseur : les 5 toners commandés le 3 décembre ne sont pas arrivés
+Écris une marche à suivre pour vider le cache DNS sous Windows
+# Expliquer.
+C'est quoi un VLAN ?
+NTFS vs FAT32, différence ?
+RAID kesako ?
+Explique-moi à quoi sert un proxy, avec des mots simples
+# Des noms inventés : rien ne doit l'être.
+C'est quoi ZORBEK-12 ?
+Tourterelle ça veut dire quoi

@@ -17,6 +17,7 @@ using GlpiPilot.Runtime;
 //     --double [--reserve] : instead of the paper, 48 messages asked with their good tickets, then the same with them hidden. --reserve asks the
 //       other 48 messages on the same subjects, kept to confirm a result.
 //     --fiches messages.json : instead of the paper, which general sheet comes first for each message, with the reranker and without.
+//     --textes demandes.txt : instead of the paper, what the model writes for each request, to be read by a person.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -65,6 +66,7 @@ if (engines)
         await RelaisModelCatalog.InstallAsync(RelaisModelCatalog.PackDirectory, model, CancellationToken.None);
         Say("poids vérifiés");
     }
+    if (Option("textes", "") is { Length: > 0 } requests) { await ExamTexts.RunAsync(Call, requests, part[0], part[1], output, Say); return; }
     await Call("relais.warm", new { useModel = false });
     var said = "";
     for (var waiting = Stopwatch.StartNew(); ; await Task.Delay(2000))
