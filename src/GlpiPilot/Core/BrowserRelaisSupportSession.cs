@@ -60,10 +60,14 @@ public sealed partial class BrowserService
                 catch{return false;}
               });
               if(!logout)return '';
-              const read=e=>[e.textContent.trim().replace(/\s+/g,' '),e.getAttribute('title')||'',e.getAttribute('aria-label')||''];
+              // GLPI moves the title of a tooltip to another attribute just after it shows the page, and may repeat it as a label: the menu must read the same before and after.
+              const read=e=>{
+                const title=e.getAttribute('title')||e.getAttribute('data-bs-original-title')||'',label=e.getAttribute('aria-label')||'';
+                return [e.textContent.trim().replace(/\s+/g,' '),title,label===title?'':label];
+              };
               const menu=document.querySelector('.user-menu');
               const legacy=document.querySelector('#header_top');
-              const account=menu?[...menu.querySelectorAll('.dropdown-header,.user-menu-dropdown-toggle .pe-2,.user-menu-dropdown-toggle [title],.dropdown-item.active[href*="newprofile="]')].map(read):
+              const account=menu?[...menu.querySelectorAll('.dropdown-header,.user-menu-dropdown-toggle .pe-2,.user-menu-dropdown-toggle [title],.user-menu-dropdown-toggle [data-bs-original-title],.dropdown-item.active[href*="newprofile="]')].map(read):
                 legacy?[read(legacy),...[...legacy.querySelectorAll('[title]')].map(e=>e.title)]:[];
               const scopes=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id],#global_entity_select')].map(e=>[e.name||e.id,e.value||e.textContent.trim(),e.title||'']);
               const value=JSON.stringify([account,scopes]);

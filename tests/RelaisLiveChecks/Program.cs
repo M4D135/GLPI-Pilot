@@ -63,7 +63,12 @@ await context.RouteAsync("**/*", async r =>
     calls.Add(uri.PathAndQuery);
     string Q(int i,string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
     bool filtered = Q(0,"value") != "" && Q(0,"value") != "notold";
-    var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope) + "</div>";
+    // GLPI moves the titles of its tooltips and redraws its lists just after it shows a page. One page out of two is read before that, the other after: the session is the same.
+    var settled = calls.Count % 2 == 0;
+    string Tip(string text) => settled ? "title='' data-bs-original-title='" + text + "'" : "title='" + text + "'";
+    var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope)
+        + "<b data-bs-toggle='tooltip' " + Tip("Entité de la personne") + ">·</b><i data-bs-toggle='tooltip' " + Tip("Aide") + (settled ? " aria-label='Aide'" : "") + "></i>"
+        + "<span style='display:none'><select><option>English</option><option selected>Français</option></select>" + (settled ? "<span class='select2-container'><span title='Français'>Français</span></span>" : "") + "</span></div>";
     if(uri.AbsolutePath.EndsWith("helpdesk.public.php"))
     {
         await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body=header+"<nav><a href='logout.php'>Déconnexion</a></nav><h1>Assistance</h1>" });

@@ -13,9 +13,12 @@ internal static class SupportLoginChecks
         foreach(var (landing,accepted) in new[]{("/Helpdesk",true),("/Helpdesk/Autre",false),("/helpdesk",false),("/Central",false)})
         {
             await using var context=await browser.NewContextAsync();
+            // The title of a tooltip moves to another attribute just after the page is shown. It is read before that once, and after it the next time.
+            var shown=0;
+            string Tip()=>shown++%2==0?"title='Entité du portail'":"data-bs-original-title='Entité du portail'";
             await context.RouteAsync("**/*",route=>route.Request.Url==root+"/front/helpdesk.public.php"
                 ? route.FulfillAsync(new(){ContentType="text/html",Body="<script>location.replace('"+root+landing+"')</script>"})
-                : route.Request.Url==root+landing ? route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><a href='/glpi/front/logout.php?noAUTO=1'>Quitter</a></div>"})
+                : route.Request.Url==root+landing ? route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='user-menu-dropdown-toggle'><span data-bs-toggle='tooltip' "+Tip()+">Portail</span></div><div class='dropdown-header'>Personne fictive</div><a href='/glpi/front/logout.php?noAUTO=1'>Quitter</a></div>"})
                 : route.AbortAsync());
             await context.NewPageAsync();
             await using var service=new BrowserService(_=>Task.FromResult(context));
