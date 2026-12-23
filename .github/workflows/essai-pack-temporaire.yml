@@ -1,0 +1,55 @@
+name: Essai temporaire du pack 5.9.22 en brouillon
+on:
+  push:
+    branches: [agent/claude-essai-pack-5922]
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: write # A draft release is readable only with this right; nothing is written.
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Télécharger le brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'brouillon'; New-Item -ItemType Directory $d | Out-Null
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free
+          gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir $d
+          if ($LASTEXITCODE) { throw 'Téléchargement du brouillon impossible.' }
+      - name: Assembler avec Assembler.cmd, comme un utilisateur
+        run: |
+          Set-Location (Join-Path $env:RUNNER_TEMP 'brouillon')
+          cmd /d /c "Assembler.cmd < nul"
+          if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+          Remove-Item *.zip.00?
+          $zip = Get-Item 'GLPI-Pilot_5.9.22_Windows-x64.zip'
+          $pack = Join-Path $env:RUNNER_TEMP 'pack'
+          New-Item -ItemType Directory $pack | Out-Null
+          tar.exe -xf $zip.FullName -C $pack
+          if ($LASTEXITCODE) { throw 'Extraction impossible.' }
+          Remove-Item $zip.FullName
+      - name: Démarrer l'application du pack
+        run: |
+          python -m pip install -q playwright==1.56.0
+          if ($LASTEXITCODE) { throw 'Playwright absent.' }
+          $env:TMP = $env:TEMP = $env:RUNNER_TEMP
+          python -X utf8 build-tools/essai/essai.py
+          if ($LASTEXITCODE) { throw 'Essai du pack en échec.' }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: essai-pack-5922
+          path: ${{ runner.temp }}/preuves/
+          retention-days: 3
