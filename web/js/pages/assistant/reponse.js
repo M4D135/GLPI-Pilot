@@ -90,7 +90,7 @@ export function answer(ctx) {
   const view = talk.view, list = notices(ctx);
   if (!view) return list;
   const sources = citedSources(), kept = keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
-  const silent = view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? words.nothing : '';
+  const silent = view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : '';
   const solved = talk.notes.some(note => note.verdict === 'worked');
   return [...list, el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
     view.state === 'alert' ? null : el('section', { class: 'as-zone is-glpi', 'aria-labelledby': 'as-source' },

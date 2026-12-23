@@ -706,6 +706,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         const list = page.locator('.as-others'), told = page.getByText('Désactivation d’un complément.');
         await told.waitFor();
         assert.match(await list.innerText(), /^Le cas le plus proche, à comparer avec le vôtre/);
+        assert.match(await page.locator('.as-zone.is-glpi').innerText(), /Aucun ticket résolu ne décrit ce problème\./);
+        await shot('tech-plus-proche');
         await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); assert.equal(await told.count(), 0, 'it folds like the others');
         await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); await told.waitFor();
       },

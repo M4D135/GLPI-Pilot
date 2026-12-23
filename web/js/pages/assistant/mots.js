@@ -20,7 +20,7 @@ export const words = {
   told: 'Vous avez précisé :',
   source: { glpi: 'D’après GLPI', copy: 'D’après votre copie de GLPI', help: 'D’après l’aide', notes: 'D’après les notes du service' },
   close: 'cas proches, à comparer avec le vôtre',
-  nothing: 'Je n’ai rien trouvé dans les tickets que votre session peut lire.', nothingNext: 'Une précision peut suffire : le message exact, l’application, depuis quand.',
+  nothing: 'Je n’ai rien trouvé dans les tickets que votre session peut lire.', apart: 'Aucun ticket résolu ne décrit ce problème.', nothingNext: 'Une précision peut suffire : le message exact, l’application, depuis quand.',
   tried: 'Ce qui avait réglé les cas proches, vous l’avez déjà essayé.',
   advice: 'Conseil général, à vérifier', adviceNote: 'ne vient pas de vos tickets',
   caution: 'Avant d’agir :', decide: 'Pour trancher :', yes: 'Oui', no: 'Non', unknown: 'Je ne sais pas',
