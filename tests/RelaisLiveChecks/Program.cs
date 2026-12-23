@@ -213,6 +213,9 @@ mode="search-error";await Reject(()=>Search(new(Text:"Imprimante")),"An error th
     Require(seen.SequenceEqual([180000,0,180000])&&asked.Count(call=>call.Contains("reset=reset",StringComparison.Ordinal)&&call.Contains("notold",StringComparison.Ordinal)&&!call.Contains("contains",StringComparison.Ordinal))==1&&asked[^1].Contains("notold",StringComparison.Ordinal)&&context.Pages.Count==1,
         "Three lists for one question, and the search of the person put back once");
     Console.WriteLine("     pages of GLPI for three lists: "+asked.Count);
+    var shown=await Search(new(Text:"Imprimante"));
+    await service.SearchRelaisListsAsync(settings,Enumerable.Repeat(new RelaisLiveQuery(Text:"Imprimante"),17),list=>seen.Add(list.Rows.Count),default);
+    Require(seen.Count==20&&(await Search(new(Text:"Imprimante"),shown.NextCursor)).Start==shown.Rows.Count,"The lists of the assistant leave the person the next page of their own search");
 }
 await Reject(()=>Search(new(StatusCode:1,StatusGroup:"active")),"Conflicting status rejected");
 mode="size25"; var pagedQuery=new RelaisLiveQuery(Text:"Imprimante"); var slice=await Search(pagedQuery);

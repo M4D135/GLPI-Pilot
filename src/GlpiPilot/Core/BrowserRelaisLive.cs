@@ -294,7 +294,7 @@ public sealed partial class BrowserService
         return VisitTicketListAsync(settings, source, async visit =>
         {
             if (showScope != null && showScope != visit.Scope || next != null && next.Scope != visit.Scope) throw new InvalidOperationException("Le périmètre de la recherche GLPI a changé.");
-            var page = await ReadLiveListAsync(visit, settings, source, q, next, showScope is null, native, ct);
+            var page = await ReadLiveListAsync(visit, settings, source, q, next, showScope is null, showScope is null, native, ct);
             if (cursor != null) _relaisContinuations.Remove(cursor);
             if (showScope != null)
             {
@@ -308,19 +308,20 @@ public sealed partial class BrowserService
         });
     }
 
-    /// <summary>Several lists for one question, in turn, for as long as it asks for another one.</summary>
+    /// <summary>Several lists for one question, in turn, for as long as it asks for another one. Nobody continues them: a following page is
+    /// remembered only for the searches that a person goes through.</summary>
     internal Task SearchRelaisListsAsync(AppSettings settings, IEnumerable<RelaisLiveQuery> queries, Action<RelaisLivePage> found, CancellationToken ct)
     {
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
         return VisitTicketListAsync(settings, source, async visit =>
         {
             foreach (var query in queries)
-                found(await ObservedPageAsync(query, () => ReadLiveListAsync(visit, settings, source, NormalizeLiveQuery(query), null, true, true, ct), ct));
+                found(await ObservedPageAsync(query, () => ReadLiveListAsync(visit, settings, source, NormalizeLiveQuery(query), null, false, true, true, ct), ct));
             return true;
         }, ct);
     }
 
-    private async Task<RelaisLivePage> ReadLiveListAsync(LiveVisit visit, AppSettings settings, Uri source, RelaisLiveQuery q, LiveContinuation? next, bool continues, bool native, CancellationToken ct)
+    private async Task<RelaisLivePage> ReadLiveListAsync(LiveVisit visit, AppSettings settings, Uri source, RelaisLiveQuery q, LiveContinuation? next, bool continues, bool scoped, bool native, CancellationToken ct)
     {
         var page = visit.Page;
         var criteria = await ResolveLiveCriteriaAsync(q, visit.Initial, page, source, settings, visit.Scope, () => visit.Searched = true, ct);
@@ -370,7 +371,7 @@ public sealed partial class BrowserService
             _relaisContinuations[token] = new(q, visit.Context, visit.Scope, data.Total, following, following / data.Size * data.Size,
                 data.Size, pageNumber + 1, seen, cursorExpires.Value);
         }
-        var stableScope = continues ? await VerifiedObservedScopeAsync(page, source, visit.Scope, ct) : "";
+        var stableScope = scoped ? await VerifiedObservedScopeAsync(page, source, visit.Scope, ct) : "";
         // Before the detailed lookup only an explicit UTC offset is unambiguous.
         for (var i = 0; i < fresh.Count; i++)
             fresh[i] = WithRelaisVersion(fresh[i], "", "");
