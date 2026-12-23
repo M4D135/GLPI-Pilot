@@ -118,6 +118,11 @@ internal static class AssistantDoorChecks
             Require(asked[^1].Contains("‹contexte›\nProblème : Le badge du gardien est refusé", StringComparison.Ordinal), asked[^1]);
             await Ask("Écris une annonce pour la coupure de courant de lundi", "texte-8", thread);
             Require(!asked[^1].Contains("badge", StringComparison.OrdinalIgnoreCase), asked[^1]);
+            // « Ce mail » is none of what was answered: it is asked for. « Ça » is the answer in hand.
+            var given = asked.Count;
+            Require((await Ask("Corrige ce mail", "texte-11", thread)).GetProperty("message").GetString()!.Contains("Collez le texte", StringComparison.Ordinal) && asked.Count == given, asked[^1]);
+            await Ask("Traduis ça en anglais", "texte-12", thread);
+            Require(asked.Count == given + 1 && asked[^1].Contains("Réponse donnée : ", StringComparison.Ordinal), asked[^1]);
             // « … que c'est réparé » is what the message must say: it closes nothing.
             Require((await Ask("Écris un message pour dire que c’est réglé", "texte-9", thread)).GetProperty("talk").GetString() == "text", "Un texte qui dit « c’est réglé » reste un texte.");
             var next = await Ask("Ça ne marche toujours pas", "texte-10", thread);

@@ -257,8 +257,9 @@ public sealed partial class PilotApplication
             passeFinale = finalPass, reussi = result.Answered, arret = result.Stop, appels = result.Calls,
             demarrageMs = Math.Round(result.StartMs), premierMotMs = Math.Round(result.FirstWordMs), duree = Math.Round(result.TotalMs)
         });
-        if (result.Answered && !result.Claimed && result.Refused == 0 && result.Unverified.Count == 0 && _relaisExecution.Value is { } execution)
+        if (result.Answered && !result.Claimed && result.Refused == 0 && (result.Unverified.Count == 0 || tools.FreeText) && _relaisExecution.Value is { } execution)
         {
+            execution.FreeText = tools.FreeText;
             execution.ModelWording.Clear();
             execution.ModelWording.Add(result.Text.Trim());
             execution.ModelWording.Add(RelaisHarnessText.Numbered(result.Text, tools.SourceIds).Text.Trim());
@@ -337,12 +338,12 @@ public sealed partial class PilotApplication
         await RelaisRecall.SettleAsync(turn.Talk, chat.Installation, publicOnly: false, turn.Question, ct);
         var kept = turn.Talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(chat.PreviousQuestion).Prepend(turn.Question));
-        var tools = new RelaisLiveTools(this, turn, new(named, cited));
+        var tools = new RelaisLiveTools(this, turn, new(named, cited)) { FreeText = !turn.User && AsksText(turn.Question) };
         // Perform the first native search through the *same* MCP toolbox as the
         // model. It runs under the GLPI budget, outside the LLM's silence timer.
         // The results and their evidence are available even if generation stalls.
-        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept, past: turn.Talk.Recall?.Past);
-        if (OpenCodeControlsChat && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
+        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept, past: turn.Talk.Recall?.Past) + (tools.FreeText ? RelaisHarnessConfig.TextOnly : "");
+        if (OpenCodeControlsChat && !tools.FreeText && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
             turn.Stage("Recherche des précédents et vérification des solutions dans GLPI");
@@ -428,7 +429,7 @@ public sealed partial class PilotApplication
             return await FindRelaisLiveEvidenceAsync(turn, subject, result.Calls, ct);
         var hasVerifiedReading = tools.Initial is not null && tools.CurrentReadings().Any(p => IsRecordedSolution(p.Source));
         var citedObservations = used.Any(s => s.Ticket is { IndexOnly: false } t && (t.Attempt.Length > 0 || t.Exchanges.Count > 0));
-        if (tools.Initial is { } prepared && tools.Action is null && result.Refused == 0 && !result.Claimed &&
+        if (tools.Initial is { } prepared && !tools.FreeText && tools.Action is null && result.Refused == 0 && !result.Claimed &&
             (text == RelaisChatPolicy.Unknown || used.All(s => s.Conversation is not null || s.Ticket is { Solution.Length: 0 })
                 && (hasVerifiedReading || !citedObservations)))
         {
@@ -640,6 +641,9 @@ public sealed partial class PilotApplication
         }
     }
 
+    // A text to write, to translate or to correct, or a notion to explain. Without the text it is about, nothing can be written.
+    private static bool AsksText(string question) => GlpiPilot.Assistant.TextRequest.Read(question) is { Lacks: false };
+
     // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
 
     /// <summary>The answer of the component from the kept tickets, or why there is none.</summary>
@@ -655,8 +659,8 @@ public sealed partial class PilotApplication
         var kept = talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
         var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited))
-            { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports };
-        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept, past: talk.Recall?.Past), named + "\n" + previous, tools, label =>
+            { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports, FreeText = OperatorView().Active != "user" && AsksText(question) };
+        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept, past: talk.Recall?.Past) + (tools.FreeText ? RelaisHarnessConfig.TextOnly : ""), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);
             if (label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) steps.Add(new(label));

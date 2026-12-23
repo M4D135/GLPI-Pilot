@@ -12,7 +12,7 @@ internal static class RelaisHarnessText
     // What the component adds at its last step, and the reflection of a model that thinks.
     private static readonly Regex Thought = new(@"<think>.*?(?:</think>|\z)", Options | RegexOptions.Singleline);
 
-    private static string Plain(string text) => Thought.Replace(RelaisLocalModel.Unsealed(text), "").Trim();
+    internal static string Plain(string text) => Thought.Replace(RelaisLocalModel.Unsealed(text), "").Trim();
 
     // First-person announcements, checked on whole sentences only. A question, a quotation or an explanation alongside
     // an announcement can be a useful answer in its own right.

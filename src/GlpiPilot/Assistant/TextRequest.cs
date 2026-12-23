@@ -121,7 +121,7 @@ internal sealed record TextRequest(string Kind)
         if (HowTo.IsMatch(order) || RelaisMessage.NamesTicket(order)) return null;
         // What stands before the order is the text itself, unless it speaks of one: « ce courrier est trop sec ».
         var text = given.Length >= LeastText || head.Length >= LeastText && !Named.IsMatch(head);
-        if (draft && plain.Length <= LongestOrder && !InGlpi.IsMatch(order) && !text && (OnDraft.IsMatch(plain) || Translates.IsMatch(order) || Changes.IsMatch(order) || Language.IsMatch(plain) && plain.Length < 40))
+        if (draft && plain.Length <= LongestOrder && !InGlpi.IsMatch(order) && !text && (OnDraft.IsMatch(plain) || Translates.IsMatch(order) || Changes.IsMatch(order) || Language.IsMatch(plain) && plain.Length < 40 && !Hindered.IsMatch(plain)))
             return new(Translates.IsMatch(order) || Language.IsMatch(plain) ? Translate : Change) { OfDraft = true };
         if (Translates.IsMatch(order) && !(given.Length == 0 && OfTool.IsMatch(order)))
         {
@@ -176,6 +176,9 @@ internal sealed record TextRequest(string Kind)
         var told = TicketLibraryResolutionService.RelaisContentWords(before).ToHashSet(StringComparer.Ordinal);
         return TicketLibraryResolutionService.RelaisContentWords(message).Any(word => told.Contains(word) && !Common.Contains(word));
     }
+    /// <summary>« Corrige ce mail » speaks of a mail that nobody gave. « Traduis ça » or « résume ta réponse » speaks of the answer in hand.</summary>
+    internal static bool OfAnother(string message) => Another.IsMatch(WordRoots.Plain(message));
+    private static readonly Regex Another = new(@"\b(?:ce|cet|cette|ces|mon|ma|mes|notre|nos|le|la|les) (?:petit |dernier |derniere )?(?!(?:reponses?|explications?|informations?)\b)" + Texts + @"\b", Options);
     private static readonly Regex Pointing = new(@"\b(?:ca|cela|ceci|lui|celle-ci|celui-ci|ci-dessus)\b|\b(?:ce|cette|la|le|l') ?(?:probleme|panne|incident|solution|reponse|manipulations?|demarche|marche a suivre|explication|demandeur|demandeuse|utilisateur|utilisatrice|personne|agent|geste|remede)\b|\bau demandeur\b|\ba l'utilisat\w+", Options);
     // Words of any such request, that the exchange before may hold by chance.
     private static readonly HashSet<string> Common = new("message messages mail mails texte phrase phrases reponse utilisateur utilisateurs informatique service equipe collegue prevenir dire expliquer demain matin heure heures jour".Split(' ')

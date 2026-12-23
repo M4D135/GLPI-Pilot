@@ -170,6 +170,17 @@ internal static class EvidenceChecks
             var sourced = RelaisHarnessAnswer.Sourced(Result("Le service écoute sur le port 8443."), tools);
             MasterCheck.Require(sourced.Cited.Count == 0 && sourced.Text == RelaisChatPolicy.Unknown, "an unverified remembered proposition became a technical fact");
         });
+        await MasterCheck.Run("a text that a technician asked for is kept as written, and said to need proofreading", () =>
+        {
+            const string letter = "Bonjour,\n\nNous avons fermé votre demande : l’imprimante du [à compléter] est réparée.";
+            var tools = new FixtureTools { FreeText = true };
+            var sourced = RelaisHarnessAnswer.Sourced(Result(letter), tools);
+            MasterCheck.Require(sourced.Cited.Count == 0 && sourced.Text == letter && RelaisHarnessAnswer.Mark(tools, 0, Result(letter)) == RelaisHarnessAnswer.Proofread,
+                "a requested text was replaced by a refusal, or shown without its warning: " + sourced.Text);
+            var read = new FixtureTools { FreeText = true }; read.Tickets.Add(FixtureTools.Detail);
+            var cited = RelaisHarnessAnswer.Sourced(Result("Le service écoute sur le port 8443. [42]"), read);
+            MasterCheck.Require(!cited.Text.Contains("8443", StringComparison.Ordinal), "a false value was shown under the name of a read ticket");
+        });
         await MasterCheck.Run("OpenCode invented numeric output is replaced by the exact read passage", () =>
         {
             var tools = new FixtureTools(); tools.Tickets.Add(FixtureTools.Detail);

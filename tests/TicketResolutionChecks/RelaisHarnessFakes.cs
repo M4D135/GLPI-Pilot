@@ -151,6 +151,7 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "lettre": Say(prompt.EndsWith(RelaisHarnessConfig.TextOnly, StringComparison.Ordinal) ? "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid." : "Consigne absente."); End(); break;
                     case "redaction-clarification": Say("Le profil est incorrect (Z)."); End(); break;
                     case "redaction-clarification-suite": Say("Je ne peux pas confirmer ce cas. À quelle étape cela bloque-t-il ?"); End(); break;
                     case "redaction-sans-source": Say("Le profil est incorrect (A)."); End(); break;

@@ -211,6 +211,8 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal IReadOnlyCollection<int>? DraftPositions { get; init; }
     internal bool ClarificationOnly { get; init; }
     internal bool RequireEvidence { get; init; }
+    /// <summary>The person asked for a text, not for a fact: what the model writes is theirs to proofread, and needs no source.</summary>
+    internal bool FreeText { get; init; }
     internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];

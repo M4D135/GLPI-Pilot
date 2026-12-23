@@ -558,6 +558,9 @@ internal static class AssistantTextTable
         - | texte affiché | Remplacer le toner du copieur
         - | texte affiché | Plus moyen d'imprimer
         - | texte affiché | Moins de papier dans le bac 2
+        - | texte affiché | En anglais, ça ne marche pas
+        - | texte affiché | En français l’application ne démarre plus
+        translate draft | texte affiché | et en espagnol
         """;
 
     internal static int Check()

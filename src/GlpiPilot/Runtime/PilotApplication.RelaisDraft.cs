@@ -178,7 +178,7 @@ public sealed partial class PilotApplication
         Check();
         if (RelaisModelBarrier() is { } problem) { await Unavailable(problem); return; }
         if (prior.State == "used" && original.Length is >= 3 and <= 6000 && run.ModelWording.Contains(original) &&
-            !Regex.IsMatch(original, @"https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
+            (run.FreeText || !Regex.IsMatch(original, @"https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) &&
             !original.StartsWith("Voici les passages vérifiés", StringComparison.Ordinal))
         {
             if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);

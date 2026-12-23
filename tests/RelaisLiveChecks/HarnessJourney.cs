@@ -246,6 +246,13 @@ internal static class HarnessJourney
                 && State(reply) == "skipped" && State(reply, "meaning") == "fallback" && Component(reply, "meaning").GetProperty("tickets").GetInt32() == 0 && components.All(c => State(c) != "used"), "courtesy alone resets the previous component evidence", Trace(reply));
             Pass("cherché et lu dans GLPI, cité, étapes visibles, source ouverte");
 
+            // A text to write is no fact to prove: it is shown as written, once, without a search. A trouble that quotes one is still looked up.
+            reply = await Ask("Rédige un message pour prévenir un collègue que son accès est modifié [[lettre]]");
+            Ensure(Text(reply) == "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid." && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread
+                && reply.GetProperty("sources").GetArrayLength() == 0 && read.Count == 0 && State(reply) == "used" && Component(reply).GetProperty("calls").GetInt32() == 0
+                && reply.GetProperty("modelDraft").GetBoolean() && !reply.TryGetProperty("draftIssue", out _), "a requested text is shown as written", Trace(reply));
+            Pass("texte demandé : écrit par OpenCode, montré tel quel, à relire");
+
             // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named. A count goes to the
             // component when it starts with « combien », even where the decision model of the pack reads it as a list.
             reply = await Ask("combien de tickets ? [[appel]] ((compter_tickets {}))");
