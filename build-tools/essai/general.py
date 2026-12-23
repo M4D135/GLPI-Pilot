@@ -24,7 +24,8 @@ ASSISTANT = [("Rédige un message de deux phrases pour prévenir un collègue qu
     # Cette phrase figeait l'application le 23/12 ; la consigne qui suit le texte est lue depuis.
     ("Mon VPN coupe en télétravail, problème de connexion", "réponse", [["VPN"]]),
     ('Un client m\'a écrit : "My laptop does not start since this morning", traduis', "texte", [["ordinateur", "portable", "PC"], ["matin"]], LABELS),
-    ("Relance pour le retour du badge perdu, rédige quelque chose de direct", "texte", [["badge"]])]
+    ("Relance pour le retour du badge perdu, rédige quelque chose de direct", "texte", [["badge"]]),
+    ("Résume le ticket 42", "texte", [["Ticket 42 : VPN coupé en télétravail"], ["Problème : "], ["Solution : "], ["réinstall", "version 7"]], [])]
 ATELIER = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
     "Résume le ticket 42", "Le badge est refusé au portillon nord depuis ce matin."]
 for hive in ("HKLM", "HKCU"):
