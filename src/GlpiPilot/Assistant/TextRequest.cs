@@ -62,7 +62,8 @@ internal sealed record TextRequest(string Kind)
     private const string Reworks = "(?:corrig|reformul|resum|raccourci|rallong|simplifi|amelior|reecri|adouci|clarifi|developp|synthetis|shorten|rephras|rewrit|proofread|summari)",
         Style = @"(?:courte?s?|long(?:ue)?s?|bref|breve|polie?s?|poliment|simples?|simplement|pro|formel\w*|familier\w*|directe?s?|claire?s?|clairement|precise?s?|detaillee?s?|chaleureu\w*|aimables?|professionnel\w*|neutres?|fermes?|sec|seche|techniques?|concise?s?|gentil\w*|serieu\w*|leger\w*|sobres?)";
     private static readonly Regex Changes = new("^" + Polite + Asked + "(?:" + Reworks + @"|relis|relire|relisez|mets|mettre|mettez|rends|rendre|rendez|transform|adapt|ortho)\w*(?: et \w+)?" + Self
-        + @"(?=(?: (?:juste|bien|un peu|seulement))?(?: ?:| (?:(?:les |mes |l')?(?:fautes|orthographe|la grammaire|la ponctuation|la conjugaison|les accords|le ton|le style)\b|(?:ce|cet|cette|ces|mon|ma|mes|ton|ta|le|la|les) (?:petit |dernier |derniere |premier |premiere |deux |trois |quatre )?(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet)\b|(?:ca|cela|ceci)\b)))"
+        // « Résume en deux phrases : … », « simplifie pour un débutant : … » say how, or for whom, before they give the text.
+        + @"(?=(?: (?:juste|bien|un peu|seulement))?(?: ?:| en (?:une?|deux|trois|quatre|cinq|quelques|\d{1,3}) (?:phrases?|lignes?|mots?|points?|paragraphes?)\b[^:]{0,20}:| (?:tres )?(?:brievement|rapidement|simplement|clairement|poliment|proprement) ?:| pour (?:(?:une?|le|la|les|des|mon|ma|mes|notre|nos) |l')[\w'-]+(?: [\w'-]+){0,3} ?:| (?:(?:les |mes |l')?(?:fautes|orthographe|la grammaire|la ponctuation|la conjugaison|les accords|le ton|le style)\b|(?:ce|cet|cette|ces|mon|ma|mes|ton|ta|le|la|les) (?:petit |dernier |derniere |premier |premiere |deux |trois |quatre )?(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet)\b|(?:ca|cela|ceci)\b)))"
         + "|^" + Polite + Asked + "(?:(?:fais|faire|donne|donner|ecris|redige)" + Self + " )?une version (?:plus |moins )?[\\w-]+ (?:et [\\w-]+ )?(?:de |du )(?:ce |cet |cette |ces |mon |ma |mes )?(?:" + Texts + "|" + Guides + @")\b"
         // « Reprends ce texte », « reformule plus clair », « une version plus polie » : with a text on the screen, or given beside.
         + "|^" + Polite + Asked + @"repren\w+" + Self + " (?:ce|cet|cette|ces|mon|ma|mes) (?:" + Texts + @"|passages?|extraits?|brouillons?|jet)\b"
@@ -299,26 +300,41 @@ internal sealed record TextRequest(string Kind)
 
     // « Dès demain matin », « avant vendredi », « 45 minutes »: a day, an hour or a number is a promise or a fact. « Bonne soirée » is none, and « 2) » only counts lines.
     private static readonly Regex Moment = new(@"(?<!^|\d)\d+|^\d+(?!\d*\))|(?<!\bbon |\bbonne )\b(?:demain|aujourd'hui|hier|matin(?:ee)?|midi|soir(?:ee)?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|week-?end|semaines?|mois|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b", Options, Longest);
-    private static readonly string[] Spoken = "zero un deux trois quatre cinq six sept huit neuf dix onze douze".Split(' ');
+    private static readonly string[] Counted = "zero un deux trois quatre cinq six sept huit neuf dix onze douze".Split(' ');
     private static IEnumerable<string> Moments(string plain) => Moment.Matches(plain).Select(found => found.Value switch { "matinee" => "matin", "soiree" => "soir", "midi" => "12", "weekend" => "week-end", var value => value.TrimStart('0').TrimEnd('s') }).Where(value => value.Length > 0);
     // « Pourriez-vous », « veuillez », « nous vous remercions » ask or greet: they tell nothing that could be false.
-    private static readonly Regex Asks = new(@"^(?:et )?(?:veuillez|merci|n'hesitez|[\w']+-vous|(?:je|nous) vous (?:\w+ )?(?:invit|pri|remerci|souhait|recommand|demand)\w*)\b", Options, Longest);
-    /// <summary>What the model told on its own: a sentence that holds no word of what was asked or given, or a day, an hour, a number that nobody said.</summary>
-    internal static IEnumerable<string> Added(string written, string given)
+    private static readonly Regex Asks = new(@"^(?:et )?(?:veuillez|merci|n'hesitez|[\w']+-vous|(?:je|nous) (?:rest|demeur)\w+|(?:je|nous) vous (?:\w+ )?(?:invit|pri|remerci|souhait|recommand|demand)\w*)\b", Options, Longest);
+    /// <summary>What the model told on its own: a sentence that holds no word of what was asked or given, or a day, an hour, a number that nobody said. A text
+    /// that is changed says the same with other words: there, only the day, the hour and the number tell.</summary>
+    internal static IEnumerable<string> Added(string written, string given, bool reworded = false)
     {
         var known = TicketLibraryResolutionService.RelaisContentWords(given).ToHashSet(StringComparer.Ordinal);
         var told = WordRoots.Plain(given);
-        var moments = Moments(told).Concat(told.Split(' ', '\n', ',', '.', '\'', '-').Select(word => Array.IndexOf(Spoken, word)).Where(number => number > 0).Select(number => number.ToString(CultureInfo.InvariantCulture))).ToHashSet(StringComparer.Ordinal);
+        var moments = Moments(told).Concat(told.Split(' ', '\n', ',', '.', '\'', '-').Select(word => Array.IndexOf(Counted, word)).Where(number => number > 0).Select(number => number.ToString(CultureInfo.InvariantCulture))).ToHashSet(StringComparer.Ordinal);
         foreach (var sentence in Ended.Split(written).Select(part => part.Trim(' ', '.', '!', '-', '•')).Where(part => part.Any(char.IsLetter)))
         {
             var plain = WordRoots.Plain(sentence);
-            if (Moments(plain).Any(moment => !moments.Contains(moment)) || !Asks.IsMatch(plain) && TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains))
+            if (Moments(plain).Any(moment => !moments.Contains(moment)) || !reworded && !Asks.IsMatch(plain) && TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains))
                 yield return sentence;
         }
     }
+    // « Corrige » may find nothing to change. Any other order gives other words.
+    private static readonly Regex Corrects = new(@"\b(?:corrig\w*|correct\w*|fautes?|orthograph\w*|grammair\w*|relis\w*|relire|proofread\w*|verifi\w*|accents?|ponctuation)\b", Options, Longest);
+    private static readonly Regex NoWord = new(@"[^\p{L}\p{N}]+", Options, Longest);
+    private const int LeastCompared = 3;
+    /// <summary>The model gave back what it had to translate, or to say otherwise.</summary>
+    internal static bool Unchanged(TextRequest wanted, string order, string given, string written)
+    {
+        static string[] Words(string text) => NoWord.Split(WordRoots.Plain(text)).Where(word => word.Length > 0).ToArray();
+        var (before, after) = (Words(given), Words(written));
+        if (after.Length < LeastCompared || wanted.Kind is not (Translate or Change) || wanted.Kind == Change && Corrects.IsMatch(WordRoots.Plain(order))) return false;
+        var known = before.ToHashSet(StringComparer.Ordinal);
+        // A name, a number or a word like « service » is the same in both languages. Nine words out of ten are not.
+        return wanted.Kind == Change ? before.SequenceEqual(after) : after.Count(known.Contains) * 10 >= after.Length * 9;
+    }
     /// <summary>These sentences, as the person is told of them. A procedure or an explanation is all from the model, and a translation holds other words.</summary>
     internal static string Remark(TextRequest wanted, string written, string given) => wanted is { Steps: false, Kind: Write or Change }
-        && Added(written, given).Take(MostAdded).Select(sentence => $"« {RelaisVectors.Cut(sentence, LongestAdded)} »").ToList() is { Count: > 0 } added ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "";
+        && Added(written, given, wanted.Kind == Change).Take(MostAdded).Select(sentence => $"« {RelaisVectors.Cut(sentence, LongestAdded)} »").ToList() is { Count: > 0 } added ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "";
     private static readonly HashSet<string> Usual = new("bonjour bonsoir madame monsieur objet merci remercier remercions patience comprehension cooperation collaboration confiance attention avance excuser excuses gene genee occasionner occasionnee desole desoles regrettons prier prions veuillez bien vouloir cordialement salutations respectueuses distinguees agreer expression sentiments meilleures bonne journee soiree disposition disposer besoin question questions renseignement renseignements complementaire hesiter hesitez contacter contactez joindre repondre reponse equipe service support informatique technique rester restons reste revenir reviens vite bientot rapidement possible aide aider assistance suite demande message".Split(' ')
         .SelectMany(TicketLibraryResolutionService.RelaisContentWords), StringComparer.Ordinal);
 

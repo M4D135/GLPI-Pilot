@@ -445,6 +445,13 @@ async Task AnswersAsync()
     Check("la phrase ajoutée par le modèle est montrée, et « plus court » dit combien", beside.SequenceEqual(["Cette maintenance est nécessaire pour effectuer des mises à jour de sécurité", "Prévoyez un arrêt de 45 minutes", "Merci de finir avant vendredi"])
         && measured.SequenceEqual(["Plus court : 45 mots au plus", "raccourcis stp : 45 mots au plus", "en deux phrases, plus court", "plus long", "corrige les fautes"]) && TextRequest.Measured("Plus court", "Votre badge est prêt.") == "Plus court",
         string.Join(" | ", beside) + " · " + string.Join(" | ", measured));
+    // A text that is changed says the same with other words: only a day, an hour or a number that nobody said is told. What comes back as it was is known too.
+    var (change, translation) = (new TextRequest(TextRequest.Change), new TextRequest(TextRequest.Translate));
+    var reworded = TextRequest.Remark(change, "Bonjour, votre ordinateur est en panne. Le remplacement prendra environ deux semaines, dès lundi.", "Reformule plus pro : ton pc est mort, faut en commander un autre, compte 2 semaines");
+    Check("un texte changé ne signale que la date inventée", reworded == "Ajouté par le modèle, à vérifier : « Le remplacement prendra environ deux semaines, dès lundi »" && TextRequest.Remark(change, "Bonjour, votre ordinateur est en panne.", "ton pc est mort").Length == 0, reworded);
+    Check("un texte rendu sans être traduit ni changé est reconnu", TextRequest.Unchanged(translation, "Traduis ce texte en français.", "La impresora no funciona desde ayer.", "La impresora no funciona desde ayer")
+        && !TextRequest.Unchanged(translation, "Traduis en anglais", "Le service réseau est coupé", "The network service is down") && !TextRequest.Unchanged(translation, "Traduis en anglais", "VPN", "VPN")
+        && TextRequest.Unchanged(change, "rends ça plus poli", "Rendez le portable demain", "Rendez le portable demain.") && !TextRequest.Unchanged(change, "corrige les fautes", "Votre badge est prêt.", "Votre badge est prêt."), "");
     // A name that nothing general explains: what is written here of it is shown as it is, whatever its accents, and nothing is made up.
     Task<RelaisLocalAnswer> Naming(string name) => AssistantAnswer.NamedAsync(mute, new(there, name, Access.Technician)
     { Notes = [new("kbza:paie", "Note du service", "ZORBEK est le serveur de la paie.") { Note = true }, new("kbza:badge", "Note du service", "Les badges se refont à l'accueil.") { Note = true }] }, new(), CancellationToken.None);

@@ -94,6 +94,8 @@ internal static class AssistantDoorChecks
                 lock (asked) asked.Add(input);
                 return !input.Contains("DEMANDE\n", StringComparison.Ordinal) ? "UTILES : A\nRéencodez le badge depuis le poste d’accueil. [A]"
                     : input.Contains("My laptop", StringComparison.Ordinal) ? "DEMANDE\nMy laptop does not start\nRéponse :\nVotre badge est réparé."
+                    : input.Contains("Ne recopie pas", StringComparison.Ordinal) && input.Contains("impresora", StringComparison.Ordinal) ? "L'imprimante ne fonctionne pas depuis hier."
+                    : input.Contains("impresora", StringComparison.Ordinal) || input.Contains("Das Büro", StringComparison.Ordinal) ? input[(input.IndexOf("TEXTE\n", StringComparison.Ordinal) + 6)..input.IndexOf("\nDEMANDE", StringComparison.Ordinal)]
                     : input.Contains("TEXTE\n", StringComparison.Ordinal) ? "Votre badge est réparé." : "Voici le message :\n\n**Objet : Badge**\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter].";
             });
             Task<JsonElement> Ask(string question, string request, object? thread = null, string draft = "", bool search = false, string mode = "", bool explain = false) =>
@@ -114,6 +116,13 @@ internal static class AssistantDoorChecks
             Require(asked[^1].EndsWith("TEXTE\nMy laptop does not start since this morning\nDEMANDE\nTraduis ce texte en français.\nTraduction :", StringComparison.Ordinal)
                 && foreign.GetProperty("message").GetString() == "Votre badge est réparé." && foreign.GetProperty("searchable").GetBoolean(), asked[^1] + " ‖ " + foreign.GetRawText());
             asked.RemoveAt(asked.Count - 1);
+            // What comes back untranslated is asked for once more. When it comes back again, the person is told.
+            var again = await Ask("Traduis son message en français : La impresora no funciona desde ayer.", "texte-15");
+            Require(asked.Count == 4 && asked[^1].Contains("Ne recopie pas", StringComparison.Ordinal) && again.GetProperty("message").GetString() == "L'imprimante ne fonctionne pas depuis hier."
+                && !again.GetProperty("notice").GetString()!.Contains("sans le traduire", StringComparison.Ordinal), asked[^1] + " ‖ " + again.GetRawText());
+            var stuck = await Ask("Traduis en français : Das Büro ist heute geschlossen", "texte-16");
+            Require(asked.Count == 6 && stuck.GetProperty("notice").GetString()!.Contains("sans le traduire", StringComparison.Ordinal), asked[^1] + " ‖ " + stuck.GetRawText());
+            asked.RemoveRange(2, 4);
             // A name that nothing general explains is looked up here, and the model is not asked for it: it would make its meaning up. The person may want it all the same.
             var house = await Ask("C'est quoi le portillon ?", "nom-1");
             var stranger = await Ask("ZORBEK-12, ça veut dire quoi ?", "nom-2");

@@ -324,7 +324,7 @@ public sealed partial class PilotApplication
         // Beside its order, a letter to translate gets an answer instead. The text goes apart, and the last line says what is expected.
         var (piece, order) = wanted.OfDraft ? (draft, message.Trim()) : parted is null ? ("", message.Trim()) : (parted.Text, parted.Order);
         if (wanted.Kind == TextRequest.Change && piece.Length > 0) order = TextRequest.Measured(order, piece);
-        var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + order
+        string Asking(string what) => (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + what
             + (piece.Length == 0 ? "\nRéponse :" : wanted.Kind == TextRequest.Translate ? "\nTraduction :" : "\nNouveau texte :");
         // What is pasted in a mail holds no mark of a page, unless the text given had some.
         var marked = message.Contains('`') || draft.Contains('`') || message.Contains("\n#", StringComparison.Ordinal);
@@ -335,11 +335,23 @@ public sealed partial class PilotApplication
             return (marked ? plain : plain.Contains("```", StringComparison.Ordinal) ? Fence.Replace(plain, "") : Heading.Replace(plain, "").Replace("`", "", StringComparison.Ordinal)).Trim();
         }
         var cut = false;
+        async Task<string> Written(string what)
+        {
+            cut = false;
+            return Clean(await write(AssistantPrompts.For(wanted, message + draft, AssistantPrompts.Service(RelaisChatPolicy.Current)) with { Thought = requestId.Length == 0 ? null : thinking, Cut = () => cut = true }, Asking(what), ct,
+                requestId.Length == 0 ? null : soFar => Publish("assistant.text", new { requestId, text = Clean(soFar) })).ConfigureAwait(false));
+        }
+        var (source, same) = (piece.Length > 0 ? piece : message + "\n" + known, false);
         string written;
         try
         {
-            written = Clean(await write(AssistantPrompts.For(wanted, message + draft, AssistantPrompts.Service(RelaisChatPolicy.Current)) with { Thought = requestId.Length == 0 ? null : thinking, Cut = () => cut = true }, input, ct,
-                requestId.Length == 0 ? null : soFar => Publish("assistant.text", new { requestId, text = Clean(soFar) })).ConfigureAwait(false));
+            written = await Written(order).ConfigureAwait(false);
+            // A small model sometimes gives back, as it was, what it had to translate or to say otherwise. It is asked once more, and told so.
+            if (TextRequest.Unchanged(wanted, order, source, written))
+            {
+                written = await Written(order.TrimEnd(' ', '.', ':') + ". Ne recopie pas le texte donné : écris " + (wanted.Kind == TextRequest.Translate ? "sa traduction." : "autre chose, avec le même sens.")).ConfigureAwait(false);
+                same = TextRequest.Unchanged(wanted, order, source, written);
+            }
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception or TimeoutException)
         {
@@ -359,7 +371,7 @@ public sealed partial class PilotApplication
             // The page puts this text beside the answer in hand, with its own buttons.
             Talk = InquiryStep.Text, Searchable = !wanted.OfDraft,
             Mark = wanted.Kind != TextRequest.Explain ? $"Écrit {drawnFrom}. Relisez avant d’envoyer." : sheets.Count > 0 ? $"Expliqué {drawnFrom}. À vérifier." : "Explication générale, à vérifier : elle ne vient pas de vos tickets.",
-            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", blanks.Count > 0 ? "Remplacez " + string.Join(", ", blanks) + "." : "",
+            Notice = string.Join(' ', new[] { same ? "Le modèle a rendu le texte sans le " + (wanted.Kind == TextRequest.Translate ? "traduire" : "changer") + ". Réessayez, ou demandez-le autrement." : "", cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", blanks.Count > 0 ? "Remplacez " + string.Join(", ", blanks) + "." : "",
                 // A mail that announces a cut may give a reason that nobody told. The person sees it before anyone else does.
                 TextRequest.Remark(wanted, written, message + "\n" + draft + "\n" + known) }.Where(part => part.Length > 0)),
             StopReason = "Texte écrit par le modèle, sans recherche."

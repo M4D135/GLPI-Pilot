@@ -1366,6 +1366,18 @@ internal static class AssistantTextTable
         translate | - | Trad en fr stp : the disk is full
         translate | - | corrige et traduis en anglais : le poste et prêt
         change | - | la connexion plante tout le temps, reformule
+        change | - | Résume en deux phrases : Bonjour, l'imprimante du 2e étage ne sort que des pages blanches depuis mardi. J'ai changé la cartouche, sans effet.
+        change | - | Résume en une phrase : l'écran de Paul est noir depuis hier et il a changé le câble
+        change | - | Résume-moi ça en une phrase : l'écran de Paul est noir depuis hier et il a changé le câble
+        change | - | Résume en 3 points : la réunion a porté sur les imprimantes et les badges
+        change | - | Raccourcis en 20 mots : Nous vous informons que le Wi-Fi sera coupé
+        change | - | Résume brièvement : le serveur a planté cette nuit
+        change | - | Simplifie pour un débutant : Purgez le spouleur d'impression puis relancez le service avant de réinstaller le pilote.
+        change | - | Reformule pour l'utilisatrice : purge ton cache et relance
+        change | - | Résume pour mon chef : le serveur a été remplacé hier et tout fonctionne
+        - | - | Corrige pour demain : l'imprimante est en panne
+        - | - | Corrige l'erreur 43 : imprimante introuvable
+        - | - | Résume en deux phrases le ticket 42
         - | - | j'ai perdu mon résumé
         - | - | Word ne trouve plus mes raccourcis
         - | - | Windows est en fr et je veux en eng
