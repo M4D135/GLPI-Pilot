@@ -5,7 +5,9 @@ import faux_glpi
 
 pack = pathlib.Path(sys.argv[1]); out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); part = sys.argv[3]
 exe = pack / "GLPI-Pilot.exe"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"
-# (demande, attendu, mots dont un au moins par groupe doit venir) ; « suite » continue la conversation. Attendu : texte, réponse ou l'un des deux.
+# (demande, attendu, mots dont un au moins par groupe doit venir[, mots interdits]) ; « suite » continue la conversation, « bouton » appuie sur un bouton.
+# Avec une liste de mots interdits, même vide, un mot absent ou interdit rend l'essai rouge : ce qui était faux dans le pack du 23/12 au soir.
+LABELS = ["DEMANDE", "TEXTE\n", "Réponse :", "Traduction :", "Nouveau texte", "traduis"]
 ASSISTANT = [("Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "texte", [["imprimante"], ["répar", "fonctionn"]]),
     ("suite", "Plus court", "texte", [["imprimante"]]), ("suite", "En anglais", "texte", [["printer"]]),
     ("Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil.", "texte", [["computer"], ["ready"]]),
@@ -16,11 +18,12 @@ ASSISTANT = [("Rédige un message de deux phrases pour prévenir un collègue qu
     ("suite", "Écris un message à l'utilisateur avec la marche à suivre", "texte", [["VPN"]]), ("suite", "Ça ne marche pas", "réponse", []),
     ("Explique-moi la différence entre un switch et un routeur.", "texte", [["réseau"]]),
     ("Corrige ce texte : Bonjour, votre PC et pret, vous pouvez venir le cherché a l'acceuil.", "texte", [["prêt"], ["chercher"], ["accueil"]]),
-    ("Un client espagnol nous a écrit ce matin. Traduis son message en français : La impresora no funciona desde ayer.", "texte", [["imprimante"], ["hier"]]),
-    ("C'est quoi ZORBEK-12 ?", "texte", [["ne connais pas"]]),
+    ("Un client espagnol nous a écrit ce matin. Traduis son message en français : La impresora no funciona desde ayer.", "texte", [["imprimante"], ["hier"]], LABELS),
+    ("C'est quoi ZORBEK-12 ?", "texte", [["ne connais pas « ZORBEK-12 »"]], []), ("bouton", "Expliquer quand même", "texte", [["Explication générale"]], LABELS),
+    ("C'est quoi le portillon ?", "texte", [["portillon"], ["58"]], []),
     # Cette phrase figeait l'application le 23/12 ; la consigne qui suit le texte est lue depuis.
     ("Mon VPN coupe en télétravail, problème de connexion", "réponse", [["VPN"]]),
-    ('Un client m\'a écrit : "My laptop does not start since this morning", traduis', "texte", [["ordinateur", "portable", "PC"], ["matin"]]),
+    ('Un client m\'a écrit : "My laptop does not start since this morning", traduis', "texte", [["ordinateur", "portable", "PC"], ["matin"]], LABELS),
     ("Relance pour le retour du badge perdu, rédige quelque chose de direct", "texte", [["badge"]])]
 ATELIER = ["Rédige un message de deux phrases pour prévenir un collègue que son imprimante est réparée.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?",
     "Résume le ticket 42", "Le badge est refusé au portillon nord depuis ce matin."]
@@ -42,9 +45,11 @@ def assistant(page):
     time.sleep(15)
     global red
     for index, item in enumerate(ASSISTANT, 1):
-        suite = item[0] == "suite"; question, expected, words = item[1:] if suite else item
-        if index > 1 and not suite: page.locator(".as-page [data-focus=fresh]").click(); time.sleep(1)
-        box = page.locator(".as-page textarea[data-focus=input]"); box.fill(question); t = time.time(); box.press("Enter")
+        kind = item[0] if item[0] in ("suite", "bouton") else ""; question, expected, words, *never = item[1:] if kind else item
+        if index > 1 and not kind: page.locator(".as-page [data-focus=fresh]").click(); time.sleep(1)
+        t = time.time()
+        if kind == "bouton": page.locator(".as-page").get_by_role("button", name=question, exact=True).first.click(timeout=15000)
+        else: box = page.locator(".as-page textarea[data-focus=input]"); box.fill(question); box.press("Enter")
         while True:
             time.sleep(1)
             talk = page.evaluate("async()=>{const {talk}=await import('/js/pages/assistant/question.js');return JSON.parse(JSON.stringify({state:talk.state,view:talk.view||null,letter:talk.letter||null,message:talk.message||'',notice:talk.notice||'',error:talk.error||'',told:talk.thread?.problem?.told||''}))}")
@@ -53,15 +58,17 @@ def assistant(page):
         view, letter = talk["view"] or {}, talk["letter"] or {}
         # Après « ça ne marche pas », le texte écrit avant peut rester affiché : c'est la dernière réponse qui compte.
         seen = "texte" if letter and not letter.get("draft") else "réponse"
-        said = letter.get("text", "") if seen == "texte" else json.dumps(view, ensure_ascii=False) + talk["message"]
+        said = (letter.get("whole") or letter.get("text", "")) + " | " + (letter.get("note") or "") if seen == "texte" else json.dumps(view, ensure_ascii=False) + talk["message"]
         missing = [group for group in words if not any(word.lower() in said.lower() for word in group)]
         wrong = [] if seen == expected else [f"attendu {expected}, vu {seen}"]
         if missing: wrong.append("manque " + ", ".join("/".join(group) for group in missing))
+        copied = [word.strip() for word in (never[0] if never else []) if word in said]
+        if copied: wrong.append("contient " + ", ".join(copied))
         if talk["state"] in ("working", "failed") or talk["error"]: wrong.append("état " + talk["state"])
-        # Les mots d'un petit modèle varient : seule la voie prise rend l'essai rouge.
-        red += seen != expected or talk["state"] == "working"
+        # Les mots d'un petit modèle varient : ailleurs, seule la voie prise rend l'essai rouge.
+        red += bool(seen != expected or talk["state"] == "working" or never and (missing or copied))
         print(f"RESULTAT assistant {index} | {time.time() - t:.0f} s | {'conforme' if not wrong else 'ÉCART : ' + ' ; '.join(wrong)} | {question}", flush=True)
-        if letter: print("   texte :", letter.get("text", "")[:900].replace("\n", " / "), "| note :", letter.get("note"), flush=True)
+        if letter: print("   texte :", (letter.get("whole") or letter.get("text", ""))[:900].replace("\n", " / "), "| note :", letter.get("note"), flush=True)
         print("   gestes :", " / ".join(s for g in view.get("gestures", []) for s in g["steps"])[:600], "| conseils :", json.dumps(view.get("advice", []), ensure_ascii=False)[:600], "| question :", view.get("question"), flush=True)
         print("   message :", (talk["message"] or "")[:500].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"], "| problème :", talk["told"][:200].replace("\n", " / "), flush=True)
 
