@@ -162,8 +162,8 @@ export async function renderActions(ctx, root, ticket, onApplied, { reply = fals
           }
         }) }
       ]);
-      // Who will read it comes before what it says.
-      if (result.audience) content.prepend(el('p', { class: 'notice' }, el('strong', { text: result.audience })));
+      // Who will read it, and what GLPI does then, come before what it says.
+      if (result.audience || result.effect) content.prepend(el('div', { class: 'notice' }, el('div', {}, result.audience ? el('strong', { text: result.audience }) : null, result.effect ? el('p', { text: result.effect }) : null)));
       previewDialog.element.addEventListener('pilot:closed', () => { previewDialog = null; invalidate(); }, { once: true });
     } finally { preparing = false; editor.removeAttribute('aria-busy'); }
   }

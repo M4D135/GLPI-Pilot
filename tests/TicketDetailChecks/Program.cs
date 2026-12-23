@@ -647,6 +647,8 @@ async Task AssistedPreviewAndOneWrite()
         var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidates[0].Adapter, value, value), session.Settings, CancellationToken.None);
         Require(preview.Audience == kind switch { "assignment" => "", "solution" => "Visible par le demandeur", _ => "Privé : le demandeur ne verra pas ce message" }
             && (kind == "assignment" || preview.Text.StartsWith(preview.Audience, StringComparison.Ordinal)), "L’aperçu ne dit pas d’abord qui verra le message : " + kind);
+        Require(preview.Effect.Contains("GLPI peut envoyer un courriel", StringComparison.Ordinal) && preview.Effect.Contains("Résolu", StringComparison.Ordinal) == (kind == "solution")
+            && preview.Text.IndexOf(preview.Effect, StringComparison.Ordinal) is >= 0 and var said && said < preview.Text.IndexOf("Valeur à envoyer", StringComparison.Ordinal), "L’aperçu ne dit pas ce que GLPI fera ensuite : " + kind);
         Require(submissions == 0 && (kind == "assignment" ? await session.Service.TicketPage!.Locator("#actor").InputValueAsync() == "7" : await session.Service.TicketPage!.Locator("#action-content").InputValueAsync() == ""), "Prévisualiser a modifié ou soumis un champ.");
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, false, session.Settings, CancellationToken.None), "confirmation explicite");
         Require(submissions == 0, "Envoi sans confirmation.");
@@ -806,7 +808,8 @@ async Task AssistedAudience()
         await Read(session); var ticket = new TicketReference("42", detailUrl);
         var candidate = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, CancellationToken.None)).Single();
         var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidate.Adapter, "Test", "Test"), session.Settings, CancellationToken.None);
-        Require(preview.Audience == expected && preview.Text.StartsWith(expected, StringComparison.Ordinal), "Destinataire annoncé : " + preview.Audience);
+        Require(preview.Audience == expected && preview.Text.StartsWith(expected, StringComparison.Ordinal)
+            && preview.Effect == (expected.StartsWith("Privé", StringComparison.Ordinal) ? "GLPI peut envoyer un courriel aux techniciens du ticket." : "GLPI peut envoyer un courriel au demandeur."), "Destinataire annoncé : " + preview.Audience + " " + preview.Effect);
     }
 }
 

@@ -27,7 +27,9 @@ public sealed record TicketActionPreview(string Token, TicketReference Ticket, s
 {
     /// <summary>Who will read the message, in words. Empty for a change that is no message.</summary>
     public string Audience { get; init; } = "";
-    public string Text => (Audience.Length == 0 ? "" : Audience + "\n\n") + $"Ticket {Ticket.Id}\n{Ticket.Url}\n\n{Operation}\nValeur actuelle : {Before}\n\nValeur à envoyer :\n{After}\n\nAutres champs du formulaire :\n{OtherFields}\n\nCette confirmation autorise une seule soumission du formulaire GLPI. Validité : {ExpiresAt.LocalDateTime:HH:mm:ss}.";
+    /// <summary>What GLPI may do by itself once this is sent: write to people, or change the state of the ticket.</summary>
+    public string Effect { get; init; } = "";
+    public string Text => string.Concat(new[] { Audience, Effect }.Where(line => line.Length > 0).Select(line => line + "\n\n")) + $"Ticket {Ticket.Id}\n{Ticket.Url}\n\n{Operation}\nValeur actuelle : {Before}\n\nValeur à envoyer :\n{After}\n\nAutres champs du formulaire :\n{OtherFields}\n\nCette confirmation autorise une seule soumission du formulaire GLPI. Validité : {ExpiresAt.LocalDateTime:HH:mm:ss}.";
 }
 public sealed record TicketActionOutcome(bool Verified, string Message);
 
@@ -68,6 +70,14 @@ public static class TicketActionService
     /// <summary>What the « is_private » field of the form will send. A solution has none: the requester always reads it.</summary>
     public static string Audience(string kind, string visibility) => UsesChoices(kind) ? "" : kind == "solution" || visibility == "public" ? AudienceRequester
         : visibility == "private" ? AudiencePrivate : AudienceUnknown;
+    /// <summary>The settings of GLPI decide about the messages it sends: the application cannot read them, and says what is possible.</summary>
+    public static string Effect(string kind, string visibility) => kind switch
+    {
+        "solution" => "Le ticket passera à Résolu, ou à Clos si GLPI est réglé ainsi. GLPI peut envoyer un courriel au demandeur.",
+        "assignment" => "GLPI peut envoyer un courriel à la personne affectée.",
+        "status" or "priority" => "GLPI peut envoyer un courriel aux personnes du ticket.",
+        _ => visibility == "private" ? "GLPI peut envoyer un courriel aux techniciens du ticket." : "GLPI peut envoyer un courriel au demandeur."
+    };
     public static string ValidateValue(string kind, string value)
     {
         value = (value ?? "").Replace("\r\n", "\n").Trim();

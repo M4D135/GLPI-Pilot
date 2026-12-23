@@ -9,7 +9,7 @@ module.exports = async ({ page, reset, ok, capture }) => {
     window.audience = 'Visible par le demandeur'; window.confirmed = 0;
     const api = { call: async (op, args) => {
       if (op === 'workplace.actions.get') return { canWrite: true, adapters: [], receipts: [], candidates: [candidate] };
-      if (op === 'workplace.actions.preview') return { token: 't' + Math.random(), ticket: { id: '42', url: ticket.personal.url }, operation: 'Ajouter un suivi GLPI', audience, before: '(vide)',
+      if (op === 'workplace.actions.preview') return { token: 't' + Math.random(), ticket: { id: '42', url: ticket.personal.url }, operation: 'Ajouter un suivi GLPI', audience, effect: 'GLPI peut envoyer un courriel au demandeur.', before: '(vide)',
         after: args.value, otherFields: candidate.otherFields, expiresAt: new Date(Date.now() + 120000).toISOString() };
       if (op === 'workplace.actions.confirm') confirmed++;
       return {};
@@ -21,6 +21,7 @@ module.exports = async ({ page, reset, ok, capture }) => {
     await page.evaluate(value => { window.audience = value; }, said);
     await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
     ok((await preview.locator('.work-write-plan').innerText()).trim().startsWith(said) && await page.evaluate(() => confirmed) === 0, `The preview first says who will read the message: ${said}`);
+    ok((await preview.locator('.notice').first().innerText()).includes('GLPI peut envoyer un courriel'), 'The preview says that GLPI may write to people');
     await capture(said.startsWith('Privé') ? 'audience-private' : 'audience-requester');
     await page.keyboard.press('Escape'); await preview.waitFor({ state: 'detached' });
   }
