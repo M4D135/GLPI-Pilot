@@ -1,6 +1,6 @@
 import { el, button, icon } from '../../ui.js';
 import { words, shortDate, stateLine, timesLine, workLine, spaced, stepped } from './mots.js';
-import { talk, activeKey, citedSources, keptTickets, exhausted, nameOf } from './question.js';
+import { talk, activeKey, citedSources, keptTickets, exhausted, nameOf, isSheet } from './question.js';
 import { workDetail } from './enquete.js';
 
 const EXCERPT = 150;
@@ -46,11 +46,13 @@ export function gestureList(ctx, { drafts = false } = {}) {
     const open = gesture.key === active || gesture.sources.some(source => talk.open.has(source.key));
     if (!open) return el('li', { class: 'as-gesture is-folded' }, el('h4', {}, el('button', { type: 'button', 'aria-expanded': 'false', 'data-focus': 'gesture:' + gesture.key, onClick: () => { talk.chosen = gesture.key; ctx.paint(); ctx.focus('worked:' + gesture.key); } },
       number, el('span', { text: spaced(nameOf(gesture)) }), el('small', { text: words.past[gesture.past] || timesLine(gesture) }))));
-    const told = !gesture.written && first?.ticket;
+    const told = !gesture.written && first?.ticket, sheet = isSheet(gesture), steps = sheet ? gesture.steps : gesture.steps.slice(1);
     return el('li', { class: 'as-gesture is-open', dataset: { gesture: gesture.key } },
-      el('h4', { class: gesture.written ? '' : 'is-quoted' }, number, el('span', { text: spaced(gesture.written ? gesture.steps[0] : told ? '« ' + stepped(gesture.steps[0]) + ' »' : stepped(gesture.steps[0])) })),
-      el('p', { class: 'as-times' }, el('span', { text: timesLine(gesture) }), ...gesture.sources.map(source => reference(ctx, source))),
-      gesture.steps.length > 1 ? el('ol', { class: 'as-steps', start: 2 }, ...gesture.steps.slice(1).map(step => el('li', { text: spaced(step) }))) : null,
+      el('h4', { class: gesture.written || sheet ? '' : 'is-quoted' }, number, el('span', { text: spaced(sheet ? nameOf(gesture) : gesture.written ? gesture.steps[0] : told ? '« ' + stepped(gesture.steps[0]) + ' »' : stepped(gesture.steps[0])) })),
+      // A sheet is there whole: nothing is left to open.
+      el('p', { class: 'as-times' }, el('span', { text: timesLine(gesture) }), ...(sheet ? [] : gesture.sources.map(source => reference(ctx, source)))),
+      sheet && steps.length === 1 ? el('p', { class: 'as-said', text: spaced(steps[0]) })
+        : steps.length ? el('ol', { class: 'as-steps' + (sheet ? ' is-whole' : ''), start: sheet ? 1 : 2 }, ...steps.map(step => el('li', { text: spaced(step) }))) : null,
       gesture.written && first && !gesture.sources.some(source => talk.open.has(source.key)) ? el('p', { class: 'as-proof' }, el('q', { text: excerpt(first.text) }), ' ' + [shortDate(first.date), words.kinds[first.kind]].filter(Boolean).join(', ')) : null,
       ...gesture.sources.filter(source => talk.open.has(source.key)).map(source => passage(ctx, source)),
       drafts ? null : el('div', { class: 'as-row' },
@@ -81,16 +83,17 @@ function notices(ctx) {
   return list;
 }
 
-const heading = view => view.work?.unreachable ? words.source.copy
-  : citedSources(view).some(source => source.ticket) || view.state !== 'help' ? words.source.glpi
-    : citedSources(view).every(source => source.kind === 'note') ? words.source.notes : words.source.help;
+const onlyNotes = view => citedSources(view).every(source => source.kind === 'note');
+/** Help that no ticket gave comes from no copy of GLPI either. */
+const onlyHelp = view => view.gestures.length > 0 && !citedSources(view).some(source => source.ticket);
+const heading = view => onlyHelp(view) ? onlyNotes(view) ? words.source.notes : words.source.help : view.work?.unreachable ? words.source.copy : words.source.glpi;
 
 /** The answer, at the place of the search: gestures with their proof, then what no ticket proves, each under its own label. */
 export function answer(ctx) {
   const view = talk.view, list = notices(ctx);
   if (!view) return list;
-  const choice = view.state === 'choice', sources = citedSources(), kept = choice ? null : keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
-  const silent = choice ? words.choice : view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : '';
+  const choice = view.state === 'choice', sheets = new Set(view.gestures.filter(isSheet).map(gesture => gesture.sources[0].key)), sources = citedSources().filter(source => !sheets.has(source.key)), kept = choice ? null : keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
+  const silent = choice ? words.choice : view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : onlyHelp(view) && !onlyNotes(view) && view.work?.read ? words.apart : '';
   const solved = talk.notes.some(note => note.verdict === 'worked');
   return [...list, el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
     view.state === 'alert' ? null : el('section', { class: 'as-zone is-glpi', 'aria-labelledby': 'as-source' },
@@ -137,7 +140,8 @@ export function answerText() {
     view.cautions?.length ? words.caution + ' ' + view.cautions.join(' ') : ''].filter(Boolean);
   const label = heading(view) + (view.state === 'close' ? ' : ' + words.close : '');
   return [[talk.title, ...(talk.told.length ? [words.told + ' ' + talk.told.join(' ')] : [])].join('\n'), warned.join('\n'),
-    view.gestures.length ? [label, ...view.gestures.map((gesture, index) => [`${index + 1}. ${gesture.steps[0]}${refs(gesture)}${marks[talk.results.get(gesture.key)] || ''}`, ...gesture.steps.slice(1).map(step => '   - ' + step)].join('\n'))].join('\n')
+    view.gestures.length ? [label, ...view.gestures.map((gesture, index) => [`${index + 1}. ${isSheet(gesture) ? `${nameOf(gesture)} (${words.kinds.sheet})` : gesture.steps[0] + refs(gesture)}${marks[talk.results.get(gesture.key)] || ''}`,
+      ...gesture.steps.slice(isSheet(gesture) ? 0 : 1).map(step => '   - ' + step)].join('\n'))].join('\n')
       : view.state === 'choice' ? [words.choice, ...(view.others || []).map(source => `- ${source.title} (#${source.ticket})`)].join('\n') : view.state === 'tried' ? words.tried : view.state === 'nothing' ? words.nothing : '',
     view.advice.length ? [`${words.advice} (${words.adviceNote})`, ...view.advice.map(line => '- ' + line)].join('\n') : '', view.question].filter(Boolean).join('\n\n');
 }

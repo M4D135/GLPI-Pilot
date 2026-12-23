@@ -476,6 +476,30 @@ async Task AnswersAsync()
         var spent = await AssistantAnswer.AskAsync(store, next with { Tried = all }, new() { Sheets = [new(1, "Réseau", [asked], "Notez le nom de la prise murale. Essayez une autre prise.")], Write = write }, "balanced", CancellationToken.None);
         Check("quand tout a été essayé, l'aide générale est donnée pour ce qu'elle est" + (write is null ? "" : ", par le modèle aussi"), spent.View is { State: AnswerView.Tried, Gestures: [{ Sources: [{ Kind: ViewSource.Sheet }] }] } && spent.Answer.Message.StartsWith("Ce qui avait réglé les cas proches, vous l’avez déjà essayé. Ce que dit l’aide", StringComparison.Ordinal), spent.View.State + " · " + spent.Answer.Message);
     }
+    // A sheet is a short procedure that somebody wrote with care. The model says that it fits, and the application gives it in its own words.
+    const string Procedure = "Garder l'ancien téléphone. 1. Installer l'application sur le nouveau. 2. Scanner le code, loin d'une clé USB 3. 3. Tester, puis retirer l'ancien.";
+    string[] whole = ["Garder l'ancien téléphone.", "Installer l'application sur le nouveau.", "Scanner le code, loin d'une clé USB 3.", "Tester, puis retirer l'ancien."];
+    async Task<AssistantReply> Guided(string message, bool requester = false, Action<AnswerView>? shown = null) => await AssistantAnswer.AskAsync(store, new(installation, message, requester ? Access.Requester : Access.Technician), new()
+    {
+        Sheets = [new(1, "Changer de téléphone", ["changer de téléphone pour la double authentification"], Procedure)], Drawn = shown, Write = (_, text, _, show) =>
+        {
+            var letter = Regex.Match(text, @"\[([A-Z])\] Fiche générale : ").Groups[1].Value;
+            var said = $"UTILES : {letter}\nTestez, puis retirez l'ancien téléphone. [{letter}]\nErreur 0x80072F0D : scannez le code. [{letter}]";
+            show?.Invoke(said + "\n"); return Task.FromResult(said);
+        }
+    }, "balanced", CancellationToken.None);
+    var handed = new List<AnswerView>();
+    var sheet = await Guided("Changer de téléphone pour la double authentification, erreur 0x80072F0D", shown: handed.Add);
+    Check("une fiche est donnée entière et mot pour mot, quoi que le modèle en ait écrit", sheet.View is { State: AnswerView.Help, Gestures: [{ Written: false, Sources: [{ Kind: ViewSource.Sheet }] } guided] } && guided.Steps.SequenceEqual(whole)
+        && sheet.Answer.Message.EndsWith("« Changer de téléphone » :\n" + string.Join('\n', whole.Select((step, index) => index + 1 + ". " + step)) + " [1]", StringComparison.Ordinal) && Numbered(sheet.Answer), sheet.Answer.Message);
+    Check("elle l'est déjà pendant l'écriture", handed is [.., { Draft: true, Gestures: [{ Written: false } drafted] }] && drafted.Steps.SequenceEqual(whole), handed.Count + " vues");
+    var begun = await Guided("Changer de téléphone pour la double authentification : j'ai déjà installé l'application sur le nouveau");
+    Check("l'étape déjà faite n'est pas redite", begun.View.Gestures is [{ Written: false } remaining] && remaining.Steps.SequenceEqual(whole.Where((_, index) => index != 1)), begun.Answer.Message);
+    var helped = await Guided("Je veux changer de téléphone pour la double authentification", requester: true);
+    Check("un demandeur la reçoit de la même façon", helped.View is { State: AnswerView.Help, Gestures: [{ Written: false } simple] } && simple.Steps.SequenceEqual(whole), helped.Answer.Message);
+    static string Bare(string text) => Regex.Replace(text, @"\s|\d{1,2}\.", "");
+    var torn = RelaisSheets.All.Where(item => Bare(string.Concat(Guide.Of(item).Steps)) != Bare(item.Answer) || item.Answer.StartsWith("1. ", StringComparison.Ordinal) && Guide.Of(item).Steps.Count < 2 || Guide.Of(item).Steps.Any(step => step.Length < 8)).Select(item => item.Title).ToList();
+    Check("chaque fiche se découpe en étapes sans perdre un mot", RelaisSheets.All.Count > 200 && torn.Count == 0, string.Join(", ", torn));
     var unknown = await Ask(null, "zzz qqq xyzzy");
     Check("jamais vide quand la bibliothèque ne sait rien", unknown.Answer is { Mode: "advice", Sources.Count: 0 } && unknown.Answer.Message.Length > 30, unknown.Answer.Message);
     using var stop = new CancellationTokenSource(); stop.Cancel();

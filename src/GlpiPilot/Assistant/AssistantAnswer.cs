@@ -75,7 +75,7 @@ internal static class AssistantAnswer
         else if (failed) steps.Add(new("Le modèle n’a pas pu rédiger : les remèdes sont montrés tels que les tickets les racontent."));
         var notices = new[]
         {
-            alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste.",
+            alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : seuls les tickets copiés sur ce poste ont été cherchés.",
             file.Ordered || question.Ticket is { Ordered: true } ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
         var (sources, points) = Sourced(cited);
@@ -118,8 +118,8 @@ internal static class AssistantAnswer
         var open = file.Pieces.Where(piece => piece.Remedy is not null && !attempts.Covers(piece.Answer)).ToList();
         if (open.Count == 0) return;
         var sure = open.Where(piece => piece.Remedy!.Score >= Sure || Praised(question, piece)).ToList();
-        var parts = sure.Count > 0 ? new AnswerParts(AnswerView.Settled, "Déjà réglé ainsi, en attendant la réponse :", Told(sure.Take(Composed)))
-            : new(AnswerView.Close, "Cas proches, à comparer avec le vôtre, en attendant la réponse :", Told(open.Take(Composed)));
+        var parts = sure.Count > 0 ? new AnswerParts(AnswerView.Settled, "Déjà réglé ainsi, en attendant la réponse :", Told(sure.Take(Composed), attempts))
+            : new(AnswerView.Close, "Cas proches, à comparer avec le vôtre, en attendant la réponse :", Told(open.Take(Composed), attempts));
         parts = Learned(question, parts);
         tools.Early?.Invoke(Text(parts));
         tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
@@ -135,7 +135,7 @@ internal static class AssistantAnswer
         void Show(string text)
         {
             if (!coming.Read(text)) return;
-            var parts = Warned(question, Learned(question, Written(question, coming, file, LeftOut(question, coming, file, attempts, over: false), tried)));
+            var parts = Warned(question, Learned(question, Written(question, coming, file, LeftOut(question, coming, file, attempts, over: false), attempts, tried)));
             tools.Written?.Invoke(Text(parts));
             tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
         }
@@ -156,7 +156,7 @@ internal static class AssistantAnswer
     /// <summary>What is answered: what the model wrote and its cases prove, else what the tickets say, else what to check and what to tell.</summary>
     private static AnswerParts Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, int near, Attempts attempts, bool tried)
     {
-        if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy)) return Written(question, read, file, LeftOut(question, read, file, attempts, over: true), tried);
+        if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy)) return Written(question, read, file, LeftOut(question, read, file, attempts, over: true), attempts, tried);
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
         var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
         // A note of the service takes the place of no case.
@@ -172,7 +172,7 @@ internal static class AssistantAnswer
                 // Close by their words is all that is known of cases that no engine has read.
                 : read is null && !found.Judged ? (AnswerView.Close, chosen.Count > 1 ? "Cas proches, à comparer avec le vôtre :" : "Cas proche, à comparer avec le vôtre :")
                 : (chosen.Any(piece => piece.Remedy?.Score >= Sure) ? AnswerView.Settled : AnswerView.Close, chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :");
-            return new(state, heading, Told(chosen));
+            return new(state, heading, Told(chosen, attempts));
         }
         return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near switch { 0 => "", 1 => " Le plus proche est listé dessous.", _ => " Les plus proches sont listés dessous." }), [])
         {
@@ -201,17 +201,20 @@ internal static class AssistantAnswer
 
     /// <summary>What the model wrote. A case that it left out is told as its ticket tells it: at its rank when the model had named it useful, at the end
     /// otherwise.</summary>
-    private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten, bool tried)
+    private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten, Attempts attempts, bool tried)
     {
         var gestures = new List<Gesture>();
         foreach (var line in read.Lines.Where(line => line.Kind == LineKind.Remedy))
         {
             var from = line.Letters.Select(letter => file[letter]!).ToList();
+            // The model says that a sheet fits. It does not tell it again in its own way: a small model leaves out the first step, or lends the sheet what
+            // the message said.
+            if (from.All(piece => piece.Guide is { Sheet: true })) { gestures.AddRange(Told(from.Where(piece => !gestures.Any(gesture => gesture.From.Contains(piece))), attempts)); continue; }
             // The lines that follow one another on the same case are the steps of one remedy.
             if (gestures.Count > 0 && gestures[^1].From.SequenceEqual(from)) gestures[^1] = gestures[^1] with { Steps = [.. gestures[^1].Steps, line.Text] };
             else gestures.Add(new(from, [gestures.Count == 0 ? Alone(line.Text) : line.Text], true));
         }
-        foreach (var gesture in Told(forgotten))
+        foreach (var gesture in Told(forgotten, attempts))
         {
             var before = read.Useful.Contains(gesture.From[0].Letter) ? gestures.FindIndex(other => other.Score < gesture.Score) : -1;
             gestures.Insert(before < 0 ? gestures.Count : before, gesture);
@@ -239,8 +242,10 @@ internal static class AssistantAnswer
         return parts with { Gestures = gestures };
     }
 
-    /// <summary>Each piece in the words of its ticket.</summary>
-    private static List<Gesture> Told(IEnumerable<CasePiece> pieces) => pieces.Select(piece => new Gesture([piece], [Start(piece.Answer)], false)).ToList();
+    /// <summary>Each piece in its own words: those of its ticket, or the steps of a sheet, without what the person already tried.</summary>
+    private static List<Gesture> Told(IEnumerable<CasePiece> pieces, Attempts attempts) =>
+        pieces.Select(piece => new Gesture([piece], piece.Guide is { Sheet: true } sheet ? Left(sheet.Steps, attempts) : [Start(piece.Answer)], false)).ToList();
+    private static IReadOnlyList<string> Left(IReadOnlyList<string> steps, Attempts attempts) => steps.Where(step => !attempts.Covers(step)).ToList() is { Count: > 0 } left ? left : steps;
     private static string Asked(AnswerCheck read) => read.Lines.FirstOrDefault(line => line.Kind == LineKind.Question)?.Text ?? "";
 
     /// <summary>The same answer, with what a technician must know before doing what it says.</summary>
@@ -254,7 +259,8 @@ internal static class AssistantAnswer
         string Marks(Gesture gesture) => string.Concat(gesture.From.Select(piece => " [" + (cited.IndexOf(piece) + 1).ToString(CultureInfo.InvariantCulture) + "]"));
         static string Past(Gesture gesture) => gesture.Past switch { ViewGesture.Worked => " (« A réglé » déjà noté ici)", ViewGesture.Failed => " (« Sans effet » déjà noté ici)", _ => "" };
         string Line(Gesture gesture) => (gesture.Written ? string.Join(' ', gesture.Steps) : Quote(gesture)) + Past(gesture) + Marks(gesture);
-        var gestures = parts.Gestures is [{ Written: true } only] ? (only.Steps.Count == 1 ? only.Steps[0] : List(only.Steps)) + Past(only) + Marks(only) : List(parts.Gestures.Select(Line));
+        var gestures = parts.Gestures is [var only] && (only.Written || only.Steps.Count > 1)
+            ? (only.Written ? "" : Named(only) + "\n") + (only.Steps.Count == 1 ? only.Steps[0] : List(only.Steps)) + Past(only) + Marks(only) : List(parts.Gestures.Select(Line));
         return string.Join("\n\n", new[]
         {
             string.Join('\n', new[] { parts.Heading, gestures }.Where(part => part.Length > 0)),
@@ -263,11 +269,9 @@ internal static class AssistantAnswer
         }.Where(part => part.Length > 0));
     }
 
-    private static string Quote(Gesture gesture)
-    {
-        var piece = gesture.From[0];
-        return "« " + RelaisVectors.Flat(piece.Remedy?.Case.Title ?? piece.Guide!.Title) + " » : " + RelaisVectors.Flat(gesture.Steps[0]) + (piece.Remedy is { Times: > 1 and var times } ? " (" + times.ToString(French) + " tickets)" : "");
-    }
+    private static string Named(Gesture gesture) => "« " + RelaisVectors.Flat(gesture.From[0].Remedy?.Case.Title ?? gesture.From[0].Guide!.Title) + " » :";
+    private static string Quote(Gesture gesture) =>
+        Named(gesture) + " " + RelaisVectors.Flat(string.Join(' ', gesture.Steps)) + (gesture.From[0].Remedy is { Times: > 1 and var times } ? " (" + times.ToString(French) + " tickets)" : "");
 
     private static (List<RelaisSolutionSource> Sources, List<RelaisLocalPoint> Points) Sourced(IReadOnlyList<CasePiece> pieces)
     {

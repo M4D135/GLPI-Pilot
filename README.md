@@ -97,7 +97,7 @@ La réponse sépare trois choses :
 
 | Ce que vous lisez | D’où cela vient |
 | --- | --- |
-| **D’après GLPI**, **D’après votre copie de GLPI**, **D’après l’aide** ou **D’après les notes du service** | Des gestes numérotés, chacun avec sa source et le passage exact. Une phrase que rien n’appuie est retirée avant l’affichage. |
+| **D’après GLPI**, **D’après votre copie de GLPI**, **D’après l’aide** ou **D’après les notes du service** | Des gestes numérotés, chacun avec sa source et le passage exact. Une phrase que rien n’appuie est retirée avant l’affichage. Une fiche générale est donnée mot pour mot, avec toutes ses étapes. |
 | Les tickets encore ouverts qui parlent de ce problème | Leur titre, leur état et le jour où GLPI l’a montré. Ils ne disent pas encore comment le régler. |
 | **Conseil général, à vérifier** | Le modèle de langue. Ce conseil ne vient pas de vos tickets. |
 

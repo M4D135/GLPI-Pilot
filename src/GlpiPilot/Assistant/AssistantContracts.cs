@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Assistant;
@@ -94,6 +96,27 @@ internal sealed record Guide(string Key, string Title, string Answer)
     internal bool Note { get; init; }
     internal DateTimeOffset? Date { get; init; }
     internal static Guide Of(RelaisSheet sheet) => new(sheet.Key, sheet.Title, sheet.Answer);
+    /// <summary>A sheet of the application: a few steps that somebody wrote with care.</summary>
+    internal bool Sheet => Url.Length == 0 && !Note;
+
+    // « … d'une clé USB 3. 3. Bluetooth »: a number that ends a sentence opens no step.
+    private static readonly Regex Number = new(@"(?<=^|[.;:!?»)]\s)(\d{1,2})\. ", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    /// <summary>The steps of a text that numbers them in one line, « 1. … 2. … », without their numbers. What it says before the first is one of them.</summary>
+    internal IReadOnlyList<string> Steps
+    {
+        get
+        {
+            var (steps, from, next) = (new List<string>(), 0, 1);
+            foreach (Match number in Number.Matches(Answer))
+            {
+                if (number.Groups[1].Value != next.ToString(CultureInfo.InvariantCulture)) continue;
+                if (Answer[from..number.Index].Trim() is { Length: > 0 } before) steps.Add(before);
+                (from, next) = (number.Index + number.Length, next + 1);
+            }
+            if (Answer[from..].Trim() is { Length: > 0 } last) steps.Add(last);
+            return steps;
+        }
+    }
 }
 
 /// <summary>Keeps, among the texts listed, those that speak of what is asked, the closest first.</summary>

@@ -36,11 +36,11 @@ export const words = {
   closest: count => count > 1 ? 'Les cas les plus proches, à comparer avec le vôtre' : 'Le cas le plus proche, à comparer avec le vôtre',
   ongoing: count => count > 1 ? `${count} tickets encore ouverts parlent de ce problème` : 'Un ticket encore ouvert parle de ce problème',
   ongoingNote: count => count > 1 ? 'Aucun ne dit encore comment le régler.' : 'Il ne dit pas encore comment le régler.',
-  kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' },
+  kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' }, sheetNamed: title => `Fiche « ${title} »`,
   notices: {
     failed: 'Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.', failedAlone: 'Je n’ai pas pu répondre cette fois.',
     absent: 'Ce poste ne peut pas rédiger. Voici ce que disent vos tickets.', stopped: 'Arrêté à votre demande. Voici ce que j’avais déjà trouvé.', stoppedAlone: 'Arrêté à votre demande.', dropped: 'La recherche a été interrompue. Voici ce que j’avais déjà trouvé.', droppedAlone: 'La recherche a été interrompue.',
-    copy: 'GLPI ne répond pas. Cette réponse vient de votre copie.', forgotten: 'Je n’ai pas pu relire nos échanges précédents. Seul ce que montre cette page a compté.',
+    copy: 'GLPI ne répond pas. Seuls les tickets copiés sur ce poste ont été cherchés.', forgotten: 'Je n’ai pas pu relire nos échanges précédents. Seul ce que montre cette page a compté.',
     changed: 'La session a changé : la réponse précédente a été retirée.', handed: 'Cette demande vise GLPI lui-même.'
   },
   retry: 'Réessayer', resume: 'Reprendre', recheck: 'Vérifier de nouveau', configure: 'Régler l’assistant', openWorkshop: 'Ouvrir l’atelier',

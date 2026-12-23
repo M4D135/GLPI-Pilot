@@ -412,6 +412,24 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.locator('[data-focus="gesture:long-3"]').click();
     assert.deepEqual((await page.locator('.as-gesture.is-open h4 > span').last().innerText()).split('\n'), ['1. Se rapprocher de la borne et comparer avec un câble.', '2. Couper puis réactiver le Wi-Fi.', '3. Noter le lieu et l’heure.']);
 
+    // ----- A sheet of the application: whole, in its own words, and never said to come from the tickets, with GLPI there or away -----
+    await page.evaluate(() => { H.guide = { ...H.sources.b, key: 'fiche:44', kind: 'sheet', ticket: '', url: '', title: 'Wi-Fi lent ou instable', text: H.told, also: [], date: null };
+      H.guided = more => H.view({ state: 'help', advice: [], question: '', gestures: [{ key: 'fiche:44', steps: ['Se rapprocher de la borne et comparer avec un câble.', 'Couper puis réactiver le Wi-Fi.', 'Noter le lieu et l’heure.'], sources: [H.guide], times: 0, sure: false, written: false }], ...more }); });
+    await act('Nouvelle question').click(); await ask('Le Wi-Fi est lent');
+    await turn(t => t.resolve(H.guided({ work: { ...H.view().work, unreachable: true } })));
+    await act('A réglé').waitFor();
+    assert.equal(await page.locator('#as-source').innerText(), 'D’après l’aide');
+    assert.match(await page.locator('.as-zone.is-glpi').innerText(), /Aucun ticket résolu ne décrit ce problème\./);
+    assert.ok(await page.getByText('GLPI ne répond pas. Seuls les tickets copiés sur ce poste ont été cherchés.').isVisible());
+    assert.equal(await page.locator('.as-gesture.is-open h4 > span').last().innerText(), 'Wi-Fi lent ou instable');
+    assert.deepEqual(await page.locator('.as-gesture.is-open .as-steps li').allInnerTexts(), ['Se rapprocher de la borne et comparer avec un câble.', 'Couper puis réactiver le Wi-Fi.', 'Noter le lieu et l’heure.']);
+    assert.equal(await page.locator('.as-gesture.is-open .as-steps').evaluate(list => [getComputedStyle(list).counterReset, list.start].join(' ')), 'as-step 0 1', 'the steps of a sheet are numbered from the first');
+    assert.equal(await page.locator('.as-gesture .as-ref').count(), 0, 'a sheet that is there whole opens nothing');
+    await noOverflow('1280 sheet'); await readable('sheet'); await shot('tech-fiche');
+    await page.setViewportSize({ width: 1920, height: 1080 }); assert.equal(await page.locator('.as-proofs').count(), 0, 'nor is it repeated beside'); await page.setViewportSize({ width: 1280, height: 800 });
+    await act('Sans effet').click();
+    assert.match(await page.locator('.as-notebook').innerText(), /Fiche « Wi-Fi lent ou instable »/);
+
     // ----- Every width, light and dark: nothing out of the window, letters that can be read, targets that can be hit -----
     await act('Nouvelle question').click(); await ask('La messagerie redemande le mot de passe');
     await turn(t => t.resolve(H.view({ cautions: ['Vérifiez d’abord l’identité : rappelez la personne à son numéro connu du service.'] })));

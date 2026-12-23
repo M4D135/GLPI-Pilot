@@ -67,7 +67,7 @@ export function ticketHere(installation = talk.installation) {
 /** What the host adds to an answer, without what the page draws in its own words. */
 function added(result) {
   const said = String(result.notice || ''), warning = result.view?.warning || '';
-  return [(warning ? said.replace(warning, '') : said).replace(talk.mode === 'tech' && result.view?.work?.unreachable ? /GLPI n’a pas pu être lu : cette réponse vient de la copie de ce poste\./ : '', '').trim(),
+  return [(warning ? said.replace(warning, '') : said).replace(talk.mode === 'tech' && result.view?.work?.unreachable ? /GLPI n’a pas pu être lu : seuls les tickets copiés sur ce poste ont été cherchés\./ : '', '').trim(),
     result.historyNotice ? words.notices.forgotten : ''].filter(Boolean).join('\n');
 }
 
@@ -192,11 +192,14 @@ export function activeKey() {
 export const nameOf = gesture => gesture.written || !gesture.sources[0] ? gesture.steps[0]
   : gesture.sources[0].ticket ? gesture.steps[0].split(/(?<=[.!?])\s|\n/)[0] : gesture.sources[0].title || gesture.steps[0];
 
+/** A sheet of the application, given in its own words: its title names it, and all its steps follow. */
+export const isSheet = gesture => !gesture.written && gesture.sources[0]?.kind === 'sheet';
+
 /** « Sans effet » or « A réglé »: the notebook keeps it, and the next question starts after it. */
 export function mark(gesture, verdict) {
   undo(gesture.key);
   talk.results.set(gesture.key, verdict); talk.chosen = verdict === 'worked' ? gesture.key : '';
-  const note = { key: gesture.key, keys: keysOf(gesture), verdict, text: nameOf(gesture), memory: '' };
+  const note = { key: gesture.key, keys: keysOf(gesture), verdict, text: isSheet(gesture) ? words.sheetNamed(nameOf(gesture)) : nameOf(gesture), memory: '' };
   talk.notes.push(note);
   if (verdict === 'failed') for (const key of note.keys) if (!key.startsWith('advice:')) talk.tried.add(key);
   return note;
