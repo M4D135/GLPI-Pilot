@@ -38,8 +38,8 @@ public sealed partial class BrowserService
                 return;
             }
             // Not RouteAsync: it turns off the cache, and each ticket would load the whole of GLPI again.
-            var session = await page.Context.NewCDPSessionAsync(page).WaitAsync(ct);
-            var frames = await session.SendAsync("Page.getFrameTree").WaitAsync(ct);
+            var session = await Watched(CdpSessionAsync(page.Context.NewCDPSessionAsync(page))).WaitAsync(ct);
+            var frames = await Watched(session.SendAsync("Page.getFrameTree")).WaitAsync(ct);
             var main = frames!.Value.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
             string glpi = Origin(address), shown = Origin(page.Url);
             session.Event("Fetch.requestPaused").OnEvent += (_, paused) =>
@@ -50,7 +50,7 @@ public sealed partial class BrowserService
                 if (request.GetProperty("resourceType").GetString() == "Document" && request.GetProperty("frameId").GetString() == main) shown = asked;
                 _ = AnswerAsync(session, request.GetProperty("requestId").GetString()!, asked.Length > 0 && asked != glpi && shown == glpi);
             };
-            await session.SendAsync("Fetch.enable", new() { ["patterns"] = EmbeddedKinds.Select(kind => new Dictionary<string, object> { ["resourceType"] = kind }).ToArray() }).WaitAsync(ct);
+            await Watched(session.SendAsync("Fetch.enable", new() { ["patterns"] = EmbeddedKinds.Select(kind => new Dictionary<string, object> { ["resourceType"] = kind }).ToArray() })).WaitAsync(ct);
             quiet = true;
         }
         catch (PlaywrightException) when (!page.IsClosed)
