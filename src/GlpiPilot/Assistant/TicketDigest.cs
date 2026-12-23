@@ -17,8 +17,15 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
     internal int Left { get; private init; }
     /// <summary>It says something beyond its title.</summary>
     internal bool Tells { get; private init; }
+    /// <summary>The last exchange, as it was written.</summary>
+    internal string Latest { get; private init; } = "";
+    /// <summary>« Quel est le dernier message du ticket 42 ? » is answered by that message itself, before the three lines.</summary>
+    internal TicketDigest Saying(string question) => Latest.Length > 0 && AsksForLast.IsMatch(DashboardService.Normalize(question)) ? this with { Head = Head + "\n\nDernier échange : " + Latest } : this;
     /// <summary>The last line says how it was settled, or what it waits for.</summary>
     internal string Last => Settled ? Remedy : Next;
+
+    // Never RegexOptions.Compiled: see TextRequest.
+    private static readonly Regex AsksForLast = new(@"\bderni(?:er|ere|ers|eres) (?:\w+ )?(?:message|suivi|echange|reponse|commentaire|retour|note|tache|action|evenement|truc|chose)s?\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>The whole text: what GLPI says, then these lines.</summary>
     internal string With(string lines) => lines.Length == 0 ? Head : Head + "\n\n" + lines;
@@ -54,7 +61,9 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
         var head = $"Ticket {ticket.Id}" + (ticket.Title.Length == 0 ? "" : " : " + ticket.Title) + (string.Join(", ", facts.Where(fact => fact.Length > 0)) is { Length: > 0 } said ? "\n" + char.ToUpper(said[0], CultureInfo.InvariantCulture) + said[1..] : "");
         return new(head, string.Join('\n', given), string.Join('\n', extracts.Where(line => line.Length > 0)), ticket.Solved)
         {
-            Withheld = ticket.Withheld + rows.Count(row => Spoken(row) && Hidden(row)), Left = steps.Count - read.Count, Tells = problem.Length > 0 || read.Count > 0
+            Withheld = ticket.Withheld + rows.Count(row => Spoken(row) && Hidden(row)), Left = steps.Count - read.Count, Tells = problem.Length > 0 || read.Count > 0,
+            // Without dates, nothing says which one is the last.
+            Latest = steps.Count == 0 || steps.Count > 1 && TicketInHand.At(steps[^1].Row) == DateTime.MinValue ? "" : Dated(steps[^1], RemedyCharacters)
         };
     }
 
@@ -64,13 +73,14 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
     private static bool Refused(string[] row) => row.Length > 4 && BrowserService.Dispute("Solution", "", row[4]).Length > 0;
     private static string Day(DateTime date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
     // « 04/03/2026, solution refusée : … ». A task says whether it is done.
-    private static string Line((string[] Row, string Text) step)
+    private static string Line((string[] Row, string Text) step) => Dated(step, step.Row[0] == "Solution" ? RemedyCharacters : StepCharacters);
+    private static string Dated((string[] Row, string Text) step, int length)
     {
         var (row, text) = step;
         var kind = row[0] == "Solution" ? Refused(row) ? "solution refusée" : "solution" : row[0] == "Suivi" ? "suivi"
             : row.Length > 4 && row[4].Split('\n').Select(DashboardService.Normalize).Any(mark => mark is "a faire" or "to do") ? "tâche à faire" : "tâche";
         var date = TicketInHand.At(row);
-        return (date > DateTime.MinValue ? Day(date) + ", " : "") + kind + " : " + Short(text, row[0] == "Solution" ? RemedyCharacters : StepCharacters);
+        return (date > DateTime.MinValue ? Day(date) + ", " : "") + kind + " : " + Short(text, length);
     }
     private static string Short(string text, int length) => text.Length <= length ? text : RelaisVectors.Cut(text, length - 1).TrimEnd() + "…";
 }

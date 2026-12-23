@@ -230,6 +230,9 @@ internal static class AssistantDoorChecks
                     && shown.GetProperty("mark").GetString()!.StartsWith("Extraits du ticket 4512", StringComparison.Ordinal) && !Everything(shown).Contains("ZX-81", StringComparison.Ordinal), shown.GetRawText());
             Require(failed.GetProperty("notice").GetString()!.Contains("pas pu écrire", StringComparison.Ordinal) && !alone.GetProperty("notice").GetString()!.Contains("pas pu écrire", StringComparison.Ordinal), failed.GetRawText());
 
+            var last = await Ask("Quel est le dernier message du ticket 4512 ?", "essai-68", useModel: false);
+            Require(last.GetProperty("message").GetString()!.StartsWith(head + "\n\nDernier échange : 06/03/2026, tâche à faire : Monter le nouveau lecteur dès sa livraison.\n\nProblème : ", StringComparison.Ordinal), last.GetRawText());
+
             // What GLPI does not show to this account is not told from the copy of this computer either.
             var gone = await Ask("Comment a été réglé le ticket 101 ?", "essai-63");
             Require(gone.GetProperty("message").GetString()!.StartsWith("Je n’ai pas pu lire le ticket 101", StringComparison.Ordinal) && !gone.GetRawText().Contains("encodage", StringComparison.Ordinal), gone.GetRawText());

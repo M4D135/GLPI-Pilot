@@ -180,7 +180,7 @@ public sealed partial class PilotApplication
         var keep = Flag(args, "learn", true);
         if (summed.Length > 0)
         {
-            var digest = await TellTicketAsync(summed, store, installation, talk, requestId, open, keep, Step, Thinking, ct).ConfigureAwait(false);
+            var digest = await TellTicketAsync(summed, message, store, installation, talk, requestId, open, keep, Step, Thinking, ct).ConfigureAwait(false);
             if (thought.Length > 0) Publish("assistant.thought", new { requestId, text = thought });
             return digest;
         }
@@ -293,12 +293,12 @@ public sealed partial class PilotApplication
 
     /// <summary>A ticket told in three lines. GLPI is read again when it is open, for only GLPI knows where a ticket stands. Nothing is searched, and what was
     /// answered before stays as it was. Without a model, or when it fails, the words of the ticket are given.</summary>
-    private async Task<RelaisLocalAnswer> TellTicketAsync(string id, TicketLibraryStore store, string installation, RelaisTalk talk, string requestId, bool open, bool keep,
+    private async Task<RelaisLocalAnswer> TellTicketAsync(string id, string message, TicketLibraryStore store, string installation, RelaisTalk talk, string requestId, bool open, bool keep,
         Action<InquiryStep> progress, Action<string> thinking, CancellationToken ct)
     {
         if (await ReadInHandAsync(store, installation, id, open, false, progress, keep, ct, now: true).ConfigureAwait(false) is not { } ticket)
             return new("chat", open ? Unread(id) : $"Le ticket {id} n’est pas sur ce poste, et GLPI n’est pas ouvert. Ouvrez votre session GLPI, puis redemandez-le.", []) { Talk = RelaisMessage.Greeting };
-        var digest = TicketDigest.Read(ticket);
+        var digest = TicketDigest.Read(ticket).Saying(message);
         progress(new(InquiryStep.Text, "Je résume le ticket " + id) { Ticket = id });
         // What GLPI says is on the screen while the model writes.
         void Show(string lines) { if (requestId.Length > 0) Publish("assistant.text", new { requestId, text = digest.With(lines) }); }
