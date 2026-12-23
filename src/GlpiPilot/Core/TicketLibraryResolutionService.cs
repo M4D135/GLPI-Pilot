@@ -95,10 +95,10 @@ public static class TicketLibraryResolutionService
     };
 
     // « son » is most often « his » or « her », and says nothing. After an article, in « plus de son » or before what a sound does, it is the
-    // sound of the computer.
-    private const string Sound = @"(?<=\b(?:le|du|un|aucun|quel|ce)\s+)son\b"
-        + @"|(?<=\b(?:pas|plus|peu|sans|probl[eèé]mes?|soucis?|pannes?|coupures?|cartes?|qualit[eé]|sortie)\s+(?:de\s+)?)son\b(?=\s*(?:$|[^\s\p{L}\p{N}]|(?:dans|sur|avec|en|quand|lorsqu\w*|pendant|et|ni|depuis|du|des|au|aux|[aà]|chez|pour|c[oô]t[eé]|via|apr[eè]s|mais|alors|m[eê]me|sous|merci|svp)\b))"
-        + @"|\bson\b(?=\s+(?:ne|n['’]|qui|coup[eé]|absent|inexistant|inaudible|gr[eé]sill\w*|satur\w*|hach\w*|hs|ko)\b)";
+    // sound of the computer. The word comes first in the pattern: a long ticket is then read as fast as before.
+    private const string Sound = @"\bson\b(?:(?<=\b(?:le|du|un|aucun|quel|ce)\s+son)"
+        + @"|(?<=\b(?:pas|plus|peu|sans|probl[eèé]mes?|soucis?|pannes?|coupures?|cartes?|qualit[eé]|sortie)\s+(?:de\s+)?son)(?=\s*(?:$|[^\s\p{L}\p{N}]|(?:dans|sur|avec|en|quand|lorsqu\w*|pendant|et|ni|depuis|du|des|au|aux|[aà]|chez|pour|c[oô]t[eé]|via|apr[eè]s|mais|alors|m[eê]me|sous|merci|svp)\b))"
+        + @"|(?=\s+(?:ne|n['’]|qui|coup[eé]|absent|inexistant|inaudible|gr[eé]sill\w*|satur\w*|hach\w*|hs|ko)\b))";
 
     private static IEnumerable<Word> RelaisWords(string text) =>
         Words(Regex.Replace(Regex.Replace(text, @"\bmots?\s+de\s+passe\b", "mot-de-passe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
