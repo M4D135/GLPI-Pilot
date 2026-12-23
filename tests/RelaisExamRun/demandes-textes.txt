@@ -13,6 +13,12 @@ Corrige ce mail :⏎Bonjour,⏎je vous informes que le badge et pret, vous pouve
 Rends ce message plus poli : vous n'avez toujours pas rendu le portable, rendez-le demain
 Résume ce mail en une phrase : Bonjour, suite à la panne de ce matin sur le serveur de fichiers, tout est rentré dans l'ordre à 11 h. Aucune donnée n'a été perdue. Le service reste vigilant cette semaine.
 Il a écrit au client : "Vous devez tout recommencer de zéro, c'est normal", rends ça plus poli
+Résume en deux phrases : Bonjour, l'imprimante du 2e étage ne sort que des pages blanches depuis mardi. J'ai changé la cartouche et redémarré l'appareil, sans effet. Trois collègues l'utilisent chaque jour et nous devons imprimer les contrats vendredi. Pouvez-vous passer avant jeudi soir ?
+Raccourcis : Nous vous informons par la présente que, dans le cadre du remplacement des équipements du réseau, une interruption du service Wi-Fi aura lieu au rez-de-chaussée du bâtiment B le jeudi 14 janvier de 8 h à 9 h 30, et que les postes reliés par un câble ne seront pas concernés.
+Simplifie pour un débutant : Purgez le spouleur d'impression puis relancez le service avant de réinstaller le pilote.
+Reformule plus pro : ton pc est mort, faut en commander un autre, compte 2 semaines
+Corrige : L'ordinateurs portable à été rendus hier, il manquent le chargeur
+Traduis en anglais : J'ai perdu mon identifiant et je ne peux plus ouvrir ma session sur le poste de l'accueil.
 # Rédiger, puis changer.
 Rédige un mail pour prévenir les utilisateurs que le réseau sera coupé lundi de 12 h à 13 h
 > Plus court

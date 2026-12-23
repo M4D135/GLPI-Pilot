@@ -296,12 +296,18 @@ internal sealed record TextRequest(string Kind)
     }
     private const int LeastShortened = 14, LeastAdded = 3, MostAdded = 2, LongestAdded = 160;
 
-    /// <summary>The sentences that the model wrote on its own: they hold no word of what was asked or given. « Merci de votre patience » says nothing.</summary>
+    private static readonly Regex Number = new(@"\d+", Options, Longest);
+    // « Pourriez-vous », « veuillez », « nous vous remercions » ask or greet: they tell nothing that could be false.
+    private static readonly Regex Asks = new(@"^(?:et )?(?:veuillez|merci|n'hesitez|[\w']+-vous|(?:je|nous) vous (?:\w+ )?(?:invit|pri|remerci|souhait|recommand|demand)\w*)\b", Options, Longest);
+    /// <summary>What the model told on its own: a sentence that holds no word of what was asked or given, or a number that nobody said.</summary>
     internal static IEnumerable<string> Added(string written, string given)
     {
         var known = TicketLibraryResolutionService.RelaisContentWords(given).ToHashSet(StringComparer.Ordinal);
+        var numbers = Number.Matches(given).Select(number => number.Value.TrimStart('0')).ToHashSet(StringComparer.Ordinal);
+        bool Counts(string sentence) => sentence.Any(char.IsLetter) && Number.Matches(sentence).Any(number => number.Value.TrimStart('0') is { Length: > 0 } value && !numbers.Contains(value));
         foreach (var sentence in Ended.Split(written).Select(part => part.Trim(' ', '.', '!', '-', '•')))
-            if (TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains)) yield return sentence;
+            if (Counts(sentence) || !Asks.IsMatch(WordRoots.Plain(sentence)) && TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains))
+                yield return sentence;
     }
     /// <summary>These sentences, as the person is told of them. A procedure or an explanation is all from the model, and a translation holds other words.</summary>
     internal static string Remark(TextRequest wanted, string written, string given) => wanted is { Steps: false, Kind: Write or Change }

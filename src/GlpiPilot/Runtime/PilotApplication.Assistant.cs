@@ -279,9 +279,10 @@ public sealed partial class PilotApplication
     }
 
     // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
-    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, BlanksShown = 4;
+    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, BlanksShown = 4, WordsTaken = 4;
     private static readonly Regex Presented = new(@"^\s*(?:(?:réponse|traduction|nouveau texte|texte (?:traduit|corrigé|réécrit))\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex Heading = new(@"(?<=^|\n)#{1,6}[ \t]+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     // « [à compléter] », « [Votre nom] ».
     private static readonly Regex Blank = new(@"\[[^\[\]\n]{2,40}\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     // A small model sometimes begins by copying what it was given, up to the line where its own text was expected.
@@ -324,7 +325,13 @@ public sealed partial class PilotApplication
         if (wanted.Kind == TextRequest.Change && piece.Length > 0) order = TextRequest.Measured(order, piece);
         var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + order
             + (piece.Length == 0 ? "\nRéponse :" : wanted.Kind == TextRequest.Translate ? "\nTraduction :" : "\nNouveau texte :");
-        static string Clean(string text) => Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal).Trim();
+        // What is pasted in a mail holds no mark of a page, unless the text given had some.
+        var marked = message.Contains('`') || draft.Contains('`') || message.Contains("\n#", StringComparison.Ordinal);
+        string Clean(string text)
+        {
+            var plain = Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal);
+            return (marked ? plain : Heading.Replace(plain, "").Replace("`", "", StringComparison.Ordinal)).Trim();
+        }
         var cut = false;
         string written;
         try
@@ -340,6 +347,10 @@ public sealed partial class PilotApplication
         }
         if (written.Length == 0) throw new InvalidOperationException("Le modèle de ce poste n’a rien écrit. Réessayez, ou demandez-le autrement.");
         var blanks = Blank.Matches(written).Select(blank => blank.Value).Where(blank => !message.Contains(blank, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).Take(BlanksShown).Select(blank => $"« {blank} »").ToList();
+        // A sheet that was near the request is only named when the text took something from it.
+        var asked = TicketLibraryResolutionService.RelaisContentWords(message).ToHashSet(StringComparer.Ordinal);
+        var told = TicketLibraryResolutionService.RelaisContentWords(written).Where(word => !asked.Contains(word)).ToHashSet(StringComparer.Ordinal);
+        sheets = sheets.Where(sheet => TicketLibraryResolutionService.RelaisContentWords(sheet.Answer).Count(told.Contains) >= WordsTaken).ToList();
         var drawnFrom = sheets.Count > 0 ? "d’après " + string.Join(" et ", sheets.Select(sheet => $"« {sheet.Title} »")) + (sheets.Count > 1 ? ", fiches générales" : ", fiche générale") : "sans chercher dans vos tickets";
         return new("chat", written, [])
         {
