@@ -10,17 +10,15 @@ public sealed partial class BrowserService
           const controls=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id]')].map(e=>[e.name,e.value]);
           // GLPI replaces its tooltips and its lists just after it shows the page: the title of an element moves to another attribute, and a list gets a box that
           // repeats its value. The menu must read the same before and after, or a session that nobody changed would look like another one.
-          const tip=x=>x.title||x.getAttribute('data-bs-original-title')||'';
-          const says=x=>{
-            if(x.matches('select')){const o=x.selectedOptions[0];return o?o.title||o.textContent:'';}
-            const name=x.getAttribute('aria-label')||'';
-            return !x.matches('[data-bs-toggle=tooltip],[data-bs-original-title]')?x.title||name:name&&name!==tip(x)?name:x.textContent.trim()?'':tip(x);
-          };
+          const tooltip=x=>x.matches('[data-bs-toggle=tooltip],[data-bs-original-title]');
+          const title=x=>tooltip(x)?'':x.title||'';
+          const name=x=>x.getAttribute('aria-label')||(!tooltip(x)||x.textContent.trim()?'':x.title||x.getAttribute('data-bs-original-title')||'');
+          const says=x=>{const o=x.matches('select')&&x.selectedOptions[0];return o?o.title||o.textContent:title(x)||name(x);};
           const context=[...document.querySelectorAll('#header_top,#global_entity_select,.user-menu,.user-dropdown,.user-actions,[data-testid=user-menu],#profile-selector,.entity-select,.entity-dropdown')].filter(visible)
-            .map(e=>[e.innerText.trim(),e.title||'',e.getAttribute('aria-label')||'',...[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2,.dropdown-header,.dropdown-item.active[href*="newprofile="]')].map(x=>(x.textContent||'').trim()),...[...e.querySelectorAll('[title],[aria-label],[data-bs-original-title],select')].filter(x=>!x.closest('.select2-container')).map(says).filter(Boolean)]);
+            .map(e=>[e.innerText.trim(),title(e),name(e),...[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2,.dropdown-header,.dropdown-item.active[href*="newprofile="]')].map(x=>(x.textContent||'').trim()),...[...e.querySelectorAll('[title],[aria-label],[data-bs-original-title],select')].filter(x=>!x.closest('.select2-container')).map(says).filter(Boolean)]);
           if(!context.length)for(const e of document.querySelectorAll('body>.page>header.navbar,body>.page>aside.navbar')) {
             const user=e.querySelector('.dropdown-toggle-split .avatar,.avatar,.navbar-nav .dropdown-user,.user-menu');
-            if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',user.title||'',user.getAttribute('aria-label')||'']);
+            if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',title(user),name(user)]);
           }
           if(!controls.some(c=>c[1])&&!context.some(c=>c.some(Boolean)))return '';
           if(a.observed){
