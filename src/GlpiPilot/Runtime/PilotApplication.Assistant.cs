@@ -282,7 +282,8 @@ public sealed partial class PilotApplication
     private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, BlanksShown = 4, WordsTaken = 4;
     private static readonly Regex Presented = new(@"^\s*(?:(?:réponse|traduction|nouveau texte|texte (?:traduit|corrigé|réécrit))\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex Heading = new(@"(?<=^|\n)#{1,6}[ \t]+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex Heading = new(@"(?<=^|\n)#{1,6}[ \t]+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
+        Fence = new(@"(?<=^|\n)[ \t]*```[\w+-]*[ \t]*(?:\n|$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     // « [à compléter] », « [Votre nom] ».
     private static readonly Regex Blank = new(@"\[[^\[\]\n]{2,40}\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     // A small model sometimes begins by copying what it was given, up to the line where its own text was expected.
@@ -330,7 +331,8 @@ public sealed partial class PilotApplication
         string Clean(string text)
         {
             var plain = Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal);
-            return (marked ? plain : Heading.Replace(plain, "").Replace("`", "", StringComparison.Ordinal)).Trim();
+            // In a block of commands, « # » begins a remark: only the lines around the block go.
+            return (marked ? plain : plain.Contains("```", StringComparison.Ordinal) ? Fence.Replace(plain, "") : Heading.Replace(plain, "").Replace("`", "", StringComparison.Ordinal)).Trim();
         }
         var cut = false;
         string written;

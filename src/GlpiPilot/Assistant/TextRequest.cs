@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
@@ -294,20 +295,26 @@ internal sealed record TextRequest(string Kind)
         var plain = WordRoots.Plain(order);
         return words < LeastShortened || !Shorter.IsMatch(plain) || Sized.IsMatch(plain) ? order : $"{order.TrimEnd(' ', '.', '!', ':')} : {(words + 9) / 10 * 5} mots au plus";
     }
-    private const int LeastShortened = 14, LeastAdded = 3, MostAdded = 2, LongestAdded = 160;
+    private const int LeastShortened = 14, LeastAdded = 3, MostAdded = 3, LongestAdded = 160;
 
-    private static readonly Regex Number = new(@"\d+", Options, Longest);
+    // « Dès demain matin », « avant vendredi », « 45 minutes »: a day, an hour or a number is a promise or a fact. « Bonne soirée » is none, and « 2) » only counts lines.
+    private static readonly Regex Moment = new(@"(?<!^|\d)\d+|^\d+(?!\d*\))|(?<!\bbon |\bbonne )\b(?:demain|aujourd'hui|hier|matin(?:ee)?|midi|soir(?:ee)?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|week-?end|semaines?|mois|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b", Options, Longest);
+    private static readonly string[] Spoken = "zero un deux trois quatre cinq six sept huit neuf dix onze douze".Split(' ');
+    private static IEnumerable<string> Moments(string plain) => Moment.Matches(plain).Select(found => found.Value switch { "matinee" => "matin", "soiree" => "soir", "midi" => "12", "weekend" => "week-end", var value => value.TrimStart('0').TrimEnd('s') }).Where(value => value.Length > 0);
     // « Pourriez-vous », « veuillez », « nous vous remercions » ask or greet: they tell nothing that could be false.
     private static readonly Regex Asks = new(@"^(?:et )?(?:veuillez|merci|n'hesitez|[\w']+-vous|(?:je|nous) vous (?:\w+ )?(?:invit|pri|remerci|souhait|recommand|demand)\w*)\b", Options, Longest);
-    /// <summary>What the model told on its own: a sentence that holds no word of what was asked or given, or a number that nobody said.</summary>
+    /// <summary>What the model told on its own: a sentence that holds no word of what was asked or given, or a day, an hour, a number that nobody said.</summary>
     internal static IEnumerable<string> Added(string written, string given)
     {
         var known = TicketLibraryResolutionService.RelaisContentWords(given).ToHashSet(StringComparer.Ordinal);
-        var numbers = Number.Matches(given).Select(number => number.Value.TrimStart('0')).ToHashSet(StringComparer.Ordinal);
-        bool Counts(string sentence) => sentence.Any(char.IsLetter) && Number.Matches(sentence).Any(number => number.Value.TrimStart('0') is { Length: > 0 } value && !numbers.Contains(value));
-        foreach (var sentence in Ended.Split(written).Select(part => part.Trim(' ', '.', '!', '-', '•')))
-            if (Counts(sentence) || !Asks.IsMatch(WordRoots.Plain(sentence)) && TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains))
+        var told = WordRoots.Plain(given);
+        var moments = Moments(told).Concat(told.Split(' ', '\n', ',', '.', '\'', '-').Select(word => Array.IndexOf(Spoken, word)).Where(number => number > 0).Select(number => number.ToString(CultureInfo.InvariantCulture))).ToHashSet(StringComparer.Ordinal);
+        foreach (var sentence in Ended.Split(written).Select(part => part.Trim(' ', '.', '!', '-', '•')).Where(part => part.Any(char.IsLetter)))
+        {
+            var plain = WordRoots.Plain(sentence);
+            if (Moments(plain).Any(moment => !moments.Contains(moment)) || !Asks.IsMatch(plain) && TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains))
                 yield return sentence;
+        }
     }
     /// <summary>These sentences, as the person is told of them. A procedure or an explanation is all from the model, and a translation holds other words.</summary>
     internal static string Remark(TextRequest wanted, string written, string given) => wanted is { Steps: false, Kind: Write or Change }
