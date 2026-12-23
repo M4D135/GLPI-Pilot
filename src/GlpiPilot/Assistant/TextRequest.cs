@@ -284,6 +284,28 @@ internal sealed record TextRequest(string Kind)
     private static readonly HashSet<string> Asking = new("quoi sert servent servir utile difference differences entre explique expliquer expliquez definition definis signifie signification veut veulent dire fonctionne marche simplement exactement comprends".Split(' ')
         .SelectMany(TicketLibraryResolutionService.RelaisContentWords), StringComparer.Ordinal);
 
+    // « Plus court », said alone, takes two words out of a small model. A number of words is followed.
+    private static readonly Regex Shorter = new(@"\b(?:plus (?:court\w*|bref|breves?|concis\w*|resserre\w*)|(?:trop|moins) long\w*|raccourci\w*|abrege\w*|synthetis\w*|shorten\w*)\b", Options, Longest);
+    private static readonly Regex Sized = new(@"\d|\b(?:une?|deux|trois|quatre|cinq|dix|quelques) (?:phrases?|lignes?|mots?|points?|paragraphes?)\b", Options, Longest);
+    /// <summary>The order that changes a text, with the length that a shorter one may have.</summary>
+    internal static string Measured(string order, string text)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        var plain = WordRoots.Plain(order);
+        return words < LeastShortened || !Shorter.IsMatch(plain) || Sized.IsMatch(plain) ? order : $"{order.TrimEnd(' ', '.', '!', ':')} : {(words + 9) / 10 * 5} mots au plus";
+    }
+    private const int LeastShortened = 14, LeastAdded = 3;
+
+    /// <summary>The sentences that the model wrote on its own: they hold no word of what was asked or given. « Merci de votre patience » says nothing.</summary>
+    internal static IEnumerable<string> Added(string written, string given)
+    {
+        var known = TicketLibraryResolutionService.RelaisContentWords(given).ToHashSet(StringComparer.Ordinal);
+        foreach (var sentence in Ended.Split(written).Select(part => part.Trim(' ', '.', '!', '-', '•')))
+            if (TicketLibraryResolutionService.RelaisContentWords(sentence).Where(word => !Usual.Contains(word)).ToList() is { Count: >= LeastAdded } words && !words.Any(known.Contains)) yield return sentence;
+    }
+    private static readonly HashSet<string> Usual = new("bonjour bonsoir madame monsieur objet merci remercier remercions patience comprehension cooperation collaboration confiance attention avance excuser excuses gene genee occasionner occasionnee desole desoles regrettons prier prions veuillez bien vouloir cordialement salutations respectueuses distinguees agreer expression sentiments meilleures bonne journee soiree disposition disposer besoin question questions renseignement renseignements complementaire hesiter hesitez contacter contactez joindre repondre reponse equipe service support informatique technique rester restons reste revenir reviens vite bientot rapidement possible aide aider assistance suite demande message".Split(' ')
+        .SelectMany(TicketLibraryResolutionService.RelaisContentWords), StringComparer.Ordinal);
+
     /// <summary>The message leans on what was just said, or on the ticket in hand: « rédige un message pour lui expliquer ».</summary>
     internal static bool LeansOn(string message, string before)
     {

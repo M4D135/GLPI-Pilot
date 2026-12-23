@@ -102,7 +102,7 @@ internal static class AssistantDoorChecks
             var text = await Ask(mail, "texte-1");
             Require(text.GetProperty("mode").GetString() == "chat" && text.GetProperty("talk").GetString() == "text" && text.GetProperty("message").GetString() == "Objet : Badge\n\nBonjour,\n\nVotre badge est réparé depuis [à compléter]."
                 && text.GetProperty("searchable").GetBoolean() && text.GetProperty("sources").GetArrayLength() == 0 && text.GetProperty("mark").GetString()!.Contains("Relisez", StringComparison.Ordinal)
-                && text.GetProperty("notice").GetString()!.Contains("[à compléter]", StringComparison.Ordinal), text.GetRawText());
+                && text.GetProperty("notice").GetString() == "Remplacez « [à compléter] ».", text.GetRawText());
             Require(asked is [var alone] && !alone.Contains("Réencodage", StringComparison.Ordinal) && !alone.Contains("‹contexte›", StringComparison.Ordinal)
                 && Sent(f, "assistant.step", "texte-1").Select(item => item.GetProperty("stage").GetString()).SequenceEqual(["text"]) && Sent(f, "assistant.text", "texte-1").Count == 1, "Une seule rédaction, sans recherche : " + string.Join(" ‖ ", asked));
             // A change of the text on the screen gives it back whole. Nothing is there to search.
@@ -136,8 +136,10 @@ internal static class AssistantDoorChecks
             var thread = problem.GetProperty("thread");
             await Ask("Écris-lui un message avec la marche à suivre", "texte-7", thread);
             Require(asked[^1].Contains("‹contexte›\nProblème : Le badge du gardien est refusé", StringComparison.Ordinal), asked[^1]);
-            await Ask("Écris une annonce pour la coupure de courant de lundi", "texte-8", thread);
+            var elsewhere = await Ask("Écris une annonce pour la coupure de courant de lundi", "texte-8", thread);
             Require(!asked[^1].Contains("badge", StringComparison.OrdinalIgnoreCase), asked[^1]);
+            // What the model wrote on its own is shown to the person.
+            Require(elsewhere.GetProperty("notice").GetString()!.Contains("Ajouté par le modèle, à vérifier : « Votre badge est réparé", StringComparison.Ordinal), elsewhere.GetRawText());
             // « Ce mail » is none of what was answered: it is asked for. « Ça » is the answer in hand.
             var given = asked.Count;
             Require((await Ask("Corrige ce mail", "texte-11", thread)).GetProperty("message").GetString()!.Contains("Collez le texte", StringComparison.Ordinal) && asked.Count == given, asked[^1]);

@@ -438,6 +438,13 @@ async Task AnswersAsync()
     var advised = await Word("imprimante", new Guide("kbza:essai", "Note du service", "Les imprimantes se redémarrent par le prestataire.") { Note = true });
     var strange = await Word("xylophone");
     Check("un mot que le service a noté, ou que personne n'a rencontré, garde la voie ordinaire", advised.View.State != AnswerView.Choice && strange.View.State == AnswerView.Nothing && strange.Answer.Message.Length > 30, advised.View.State + " · " + strange.Answer.Message);
+    // What a small model adds to a mail is shown to the person, and politeness is not taken for it. « Plus court » says how short.
+    const string cutMail = "Objet : Coupure du réseau – lundi 12 h – 13 h\n\nBonjour,\n\nLe réseau sera coupé lundi de 12 h à 13 h.\n\nCette maintenance est nécessaire pour effectuer des mises à jour de sécurité.\n\nVeuillez nous excuser pour la gêne occasionnée. N’hésitez pas à nous contacter si vous avez des questions.\n\nMerci de votre compréhension.\n\nCordialement,\nLe support informatique";
+    var beside = TextRequest.Added(cutMail, "Rédige un mail pour prévenir les utilisateurs que le réseau sera coupé lundi de 12 h à 13 h").ToList();
+    var measured = new[] { "Plus court", "raccourcis stp.", "en deux phrases, plus court", "plus long", "corrige les fautes" }.Select(order => TextRequest.Measured(order, cutMail)).ToList();
+    Check("la phrase ajoutée par le modèle est montrée, et « plus court » dit combien", beside.SequenceEqual(["Cette maintenance est nécessaire pour effectuer des mises à jour de sécurité"])
+        && measured.SequenceEqual(["Plus court : 35 mots au plus", "raccourcis stp : 35 mots au plus", "en deux phrases, plus court", "plus long", "corrige les fautes"]) && TextRequest.Measured("Plus court", "Votre badge est prêt.") == "Plus court",
+        string.Join(" | ", beside) + " · " + string.Join(" | ", measured));
     // A name that nothing general explains: what is written here of it is shown as it is, whatever its accents, and nothing is made up.
     Task<RelaisLocalAnswer> Naming(string name) => AssistantAnswer.NamedAsync(mute, new(there, name, Access.Technician)
     { Notes = [new("kbza:paie", "Note du service", "ZORBEK est le serveur de la paie.") { Note = true }, new("kbza:badge", "Note du service", "Les badges se refont à l'accueil.") { Note = true }] }, new(), CancellationToken.None);

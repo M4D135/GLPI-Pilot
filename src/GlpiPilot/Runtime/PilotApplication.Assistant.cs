@@ -279,7 +279,7 @@ public sealed partial class PilotApplication
     }
 
     // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
-    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200;
+    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, SentencesShown = 2, SentenceCharacters = 160;
     private static readonly Regex Presented = new(@"^\s*(?:(?:réponse|traduction|nouveau texte|texte (?:traduit|corrigé|réécrit))\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     // A small model sometimes begins by copying what it was given, up to the line where its own text was expected.
@@ -319,6 +319,7 @@ public sealed partial class PilotApplication
         var known = room <= 0 ? "" : RelaisVectors.Cut(HiddenCharacters.Removed(string.Join('\n', context)), room).Replace('‹', '<').Replace('›', '>');
         // Beside its order, a letter to translate gets an answer instead. The text goes apart, and the last line says what is expected.
         var (piece, order) = wanted.OfDraft ? (draft, message.Trim()) : parted is null ? ("", message.Trim()) : (parted.Text, parted.Order);
+        if (wanted.Kind == TextRequest.Change && piece.Length > 0) order = TextRequest.Measured(order, piece);
         var input = (known.Length == 0 ? "" : "‹contexte›\n" + known + "\n‹/contexte›\n") + (piece.Length == 0 ? "" : "TEXTE\n" + piece + "\n") + "DEMANDE\n" + order
             + (piece.Length == 0 ? "\nRéponse :" : wanted.Kind == TextRequest.Translate ? "\nTraduction :" : "\nNouveau texte :");
         static string Clean(string text) => Presented.Replace(Copied.Replace(HiddenCharacters.Removed(text), ""), "").Replace("**", "", StringComparison.Ordinal).Trim();
@@ -336,13 +337,16 @@ public sealed partial class PilotApplication
             throw new InvalidOperationException("Le modèle de ce poste n’a pas pu écrire ce texte. Réessayez.", error);
         }
         if (written.Length == 0) throw new InvalidOperationException("Le modèle de ce poste n’a rien écrit. Réessayez, ou demandez-le autrement.");
+        // A mail that announces a cut may give a reason that nobody told. The person sees what was added before anyone else does.
+        var added = (wanted.Steps || wanted.Kind is TextRequest.Translate or TextRequest.Explain) ? [] : TextRequest.Added(written, message + "\n" + draft + "\n" + known).Take(SentencesShown).Select(sentence => $"« {RelaisVectors.Cut(sentence, SentenceCharacters)} »").ToList();
         var drawnFrom = sheets.Count > 0 ? "d’après " + string.Join(" et ", sheets.Select(sheet => $"« {sheet.Title} »")) + (sheets.Count > 1 ? ", fiches générales" : ", fiche générale") : "sans chercher dans vos tickets";
         return new("chat", written, [])
         {
             // The page puts this text beside the answer in hand, with its own buttons.
             Talk = InquiryStep.Text, Searchable = !wanted.OfDraft,
             Mark = wanted.Kind != TextRequest.Explain ? $"Écrit {drawnFrom}. Relisez avant d’envoyer." : sheets.Count > 0 ? $"Expliqué {drawnFrom}. À vérifier." : "Explication générale, à vérifier : elle ne vient pas de vos tickets.",
-            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", written.Contains("[à compléter]", StringComparison.Ordinal) ? "Remplacez « [à compléter] »." : "" }.Where(part => part.Length > 0)),
+            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", written.Contains("[à compléter]", StringComparison.Ordinal) ? "Remplacez « [à compléter] »." : "",
+                added.Count > 0 ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "" }.Where(part => part.Length > 0)),
             StopReason = "Texte écrit par le modèle, sans recherche."
         };
     }
