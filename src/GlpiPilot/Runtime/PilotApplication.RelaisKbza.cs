@@ -924,13 +924,23 @@ public sealed partial class PilotApplication
             _kbzaCapture = Task.Run(async () =>
             {
                 using (active)
+                {
+                    object kept;
                     try
                     {
                         await previous.ConfigureAwait(false);
-                        Publish("relais.kbza.stored", new { turn, learning = await keep().ConfigureAwait(false) });
+                        kept = await keep().ConfigureAwait(false);
                     }
-                    // The next reader only waits for the end of this one: it must never inherit its failure.
-                    catch (Exception error) { Log("Conservation d’un échange KBZA interrompue : " + error.GetType().Name); }
+                    // The next reader only waits for the end of this one: it must never inherit its failure. The person who saw the
+                    // storing begin is told how it ended.
+                    catch (Exception error)
+                    {
+                        Log("Conservation d’un échange KBZA interrompue : " + error.GetType().Name);
+                        kept = new { state = "unavailable", message = "KBZA n’a pas confirmé la conservation de cet échange." };
+                    }
+                    try { Publish("relais.kbza.stored", new { turn, learning = kept }); }
+                    catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { } // The window closed meanwhile.
+                }
             });
         }
     }

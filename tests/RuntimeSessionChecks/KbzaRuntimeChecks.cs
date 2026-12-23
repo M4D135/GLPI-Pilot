@@ -39,9 +39,17 @@ internal static class KbzaRuntimeChecks
             RelaisKbzaWindows.RemoveFormerComponents(current);
             Check(!earlier.Any(Directory.Exists), "The former component still weighs on the pack.");
             Check(others.All(folder => File.Exists(Path.Combine(folder, "upstream", "noyau.py"))), "Something other than an earlier KBZA component was removed.");
-        })
-    ];
-    internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        }),
+        ("KBZA: an exchange whose storing breaks is told, and the next one is stored", async () =>
+        {
+            await using var f = new SessionFixture(loadResult: false);
+            f.App.KeepKbzaFixture("broken", () => throw new KeyNotFoundException("invented"));
+            f.App.KeepKbzaFixture("next", () => Task.FromResult<object>(new { state = "stored" }));
+            await f.App.KeptKbzaFixture();
+            var told = f.Events.Where(item => item.Name == "relais.kbza.stored").Select(item => JsonSerializer.SerializeToElement(item.Data, PilotApplication.Json))
+                .Select(item => item.GetProperty("turn").GetString() + "=" + item.GetProperty("learning").GetProperty("state").GetString());
+            Check(told.SequenceEqual(["broken=unavailable", "next=stored"]), "A page keeps « Conservation de l’échange en cours » for ever: " + string.Join(", ", told));
+        }),
         ("KBZA: protocol frames preserve Unicode across buffers and enforce a byte limit including LF", async () =>
         {
             var first = new string('a', 8191) + "é";
@@ -64,7 +72,9 @@ internal static class KbzaRuntimeChecks
                 && user.Id != RelaisKbzaScope.Of("https://other.test/glpi", true, "proven-one").Id
                 && user.Id != RelaisKbzaScope.Of("https://fixture.test/glpi", false, "proven-one").Id, "KBZA scope collision.");
             return Refuse(() => Task.FromResult(RelaisKbzaScope.Of("", true, "")));
-        }),
+        })
+    ];
+    internal static IReadOnlyList<(string, Func<Task>)> Create() => [
         ("KBZA: the real pipe advertises optional ranking and preserves fusion after a refused score", RankingHostAsync),
         ("KBZA: actual isolated Python pipe captures and reopens exact history without a model", async () =>
         {
@@ -488,6 +498,7 @@ namespace GlpiPilot.Runtime
         internal void UseKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
         internal void UseKbzaFixture(RelaisKbza component) => RelaisKbzaTest = component;
         internal Task KeptKbzaFixture() { lock (_kbzaGate) return _kbzaCapture; }
+        internal void KeepKbzaFixture(string turn, Func<Task<object>> keep) => KeepAfterDisplay(turn, keep);
         internal IDisposable QuietKbzaFixture() => QuietRelais();
         internal int KbzaDocumentPausesFixture { get { lock (_relaisDocumentsGate) return _relaisDocumentPauses; } }
         internal RelaisVectorIndex UseKbzaBackgroundFixture(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
