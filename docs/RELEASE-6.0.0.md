@@ -20,6 +20,8 @@ Notez « A réglé » ou « Sans effet » : la question suivante en tient compte
 
 L’Assistant lit les tickets résolus gardés sur le poste, puis GLPI et sa base de connaissances quand la session est ouverte. Il cherche par les mots, par le sens, et malgré une faute de frappe d’une lettre. Un suivi peut servir de preuve, pas seulement la solution.
 
+Quand aucun ticket ne décrit la panne, l’Assistant le dit, et montre le cas le plus proche pour que vous compariez.
+
 Les tickets encore ouverts qui parlent du même problème sont montrés à part, avec leur état et le jour où GLPI l’a montré. Ils ne disent pas comment régler la panne, mais ils peuvent révéler qu’elle est en cours.
 
 Sur GLPI 11 et 12, un filtre imposé par l’administrateur peut cacher des tickets. L’Assistant le dit au lieu de faire croire qu’il a tout lu.
