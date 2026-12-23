@@ -81,10 +81,11 @@ internal static partial class Program
             if (await control.GetAttributeAsync("aria-current") != "page") await control.ClickAsync();
             await WaitForPageAsync(page,"async()=>!(await import('/js/bridge.js')).api.pending");
         }
-        if (id == "interventions" && parameters.TryGetProperty("ticketMap", out var sourceMap) && sourceMap.GetBoolean()
-            && await page.Locator(".terrain-map-page").CountAsync() == 0)
+        if (id == "interventions" && parameters.TryGetProperty("ticketMap", out var sourceMap) && sourceMap.GetBoolean())
         {
-            await page.Locator("[data-calendar-action=ticket-map]").ClickAsync();
+            // The tab opens on one map or the other, and a slow computer draws it late: what shows up says which one.
+            await page.Locator(".terrain-map-page,[data-calendar-action=ticket-map]").First.WaitForAsync();
+            if (await page.Locator(".terrain-map-page").CountAsync() == 0) await page.Locator("[data-calendar-action=ticket-map]").ClickAsync();
             await page.Locator(".terrain-map-page[data-ready=true]").WaitForAsync();
         }
         if (parameters.TryGetProperty("panel", out var panelValue))
