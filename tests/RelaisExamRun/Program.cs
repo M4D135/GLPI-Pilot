@@ -16,6 +16,7 @@ using GlpiPilot.Runtime;
 //     --coeur : the assistant of version 6 answers, with the same engines and without OpenCode.
 //     --double [--reserve] : instead of the paper, 48 messages asked with their good tickets, then the same with them hidden. --reserve asks the
 //       other 48 messages on the same subjects, kept to confirm a result.
+//     --fiches messages.json : instead of the paper, which general sheet comes first for each message, with the reranker and without.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -77,6 +78,7 @@ if (engines)
         if (state is "absent" or "unavailable" or "failed" || waiting.Elapsed > TimeSpan.FromMinutes(40)) throw new InvalidOperationException("Vecteurs absents : " + detail);
     }
 }
+if (Option("fiches", "") is { Length: > 0 } messages) { await ExamSheets.RunAsync(app.ExamLibrary, messages, output, Say); return; }
 // The door of the assistant takes every question of the invented library: none of them asks GLPI for a list or a change.
 var apart = core ? RelaisQualityChecks.Shipped().Questions.Where(question => !PilotApplication.AssistantAnswers(question.Texte)).Select(question => question.Texte).ToList() : [];
 if (apart.Count > 0) throw new InvalidOperationException(apart.Count + " questions laissées à GLPI : " + string.Join(" ‖ ", apart));
