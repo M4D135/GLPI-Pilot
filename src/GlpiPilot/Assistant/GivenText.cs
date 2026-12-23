@@ -106,7 +106,7 @@ internal sealed record GivenText(string Text, string Order)
     private static readonly Regex Word = new("[a-z]+", Options, Longest);
 
     /// <summary>Whether this text is written in French. Null when its small words do not tell.</summary>
-    private static bool? French(string text)
+    internal static bool? French(string text)
     {
         if (text.Count(AssistantPrompts.Foreign) * 3 > text.Length) return false;
         var words = Word.Matches(WordRoots.Plain(text)).Select(word => word.Value).ToList();

@@ -1273,6 +1273,104 @@ internal static class AssistantTextTable
         - | - | rappelle-moi la procédure pour les badges
         - | - | tu peux me dire pourquoi le VPN coupe
         - | - | dis au client que c'est réparé
+        explain | - | c'est quoi un VPN
+        explain | - | à quoi sert le DNS ?
+        explain | - | différence entre HTTP et HTTPS
+        explain | - | tu peux m'expliquer le protocole SMTP
+        explain | - | définition de phishing
+        explain | - | c'est quoi un pare-feu
+        explain | - | à quoi sert une adresse IP
+        explain | - | le format PDF ça veut dire quoi
+        explain | - | différence entre RAM et ROM
+        explain | - | qu'est ce qu'un cookie ?
+        explain | - | à quoi sert la commande ipconfig
+        explain | - | c'est quoi le protocole FTP
+        explain | - | explique moi la différence entre un switch et un routeur
+        explain | - | définition de malware
+        explain | - | à quoi sert le WiFi 6 ?
+        explain | - | c'est quoi un script PowerShell
+        explain | - | difference entre jpg et png
+        explain | - | à quoi sert un SSD par rapport à un disque dur
+        explain | - | définition de sauvegarde incrémentielle
+        explain | - | c'est quoi le protocole SSH
+        explain | - | à quoi sert l'antivirus ?
+        explain | - | différence entre intranet et internet
+        explain | - | qu'est-ce que le format CSV
+        explain | - | explique le DNSSEC svp
+        explain | - | c'est quoi un hyperviseur
+        explain | - | à quoi sert la commande ping
+        explain | - | définition de spoofing
+        explain | - | différence entre IPv4 et IPv6
+        explain | - | c'est quoi le protocole IMAP
+        translate | - | traduis ca en francais "The server is down"
+        change | - | corrige : Je est arrive trop tard
+        change | - | reformule ca stp⏎Le client attend depuis ce matin et il est fache
+        translate | - | The meeting is moved to next week. traduis en francais
+        change | - | raccourcis "Nous vous informons que la maintenance prevue aura lieu cette semaine"
+        translate | - | trad en francais : Die Datei ist beschädigt
+        change | - | raccourcis Ciao, volevo dirti che il problema e risolto grazie
+        change | - | La connexion plante tout le temps reformule plus pro
+        change | - | corrige "El informe esta listo para manana"
+        change | - | shorten: We would like to inform you that the system will be unavailable during the update
+        - | - | La sauvegarde a echoue a 3h du matin⏎corrige stp
+        change | - | salut corrige ca : Bonjour je vous ecrit au sujet du dossier
+        translate | - | traduis en espagnol "The printer is out of paper"
+        translate | - | "Ich habe die Datei nicht gefunden" traduis en francais
+        change | - | reformule ca⏎Grazie mille per la vostra risposta veloce
+        change | - | corrige : Nous vous confirmons la reception de votre demande
+        change | - | raccourcis : The user cannot connect to the network since this morning
+        translate | - | stp traduis en allemand La machine est en panne depuis hier
+        translate | - | "La réunion est annulée" traduis en italien
+        change | - | corrige El equipo no arranca desde ayer por la manana
+        change | - | reformule plus court : Bonjour, je fais suite a mon appel d'hier concernant le probleme
+        translate | - | traduis en francais⏎Bitte laden Sie die Datei neu hoch
+        change | - | raccourcis "Dear team, please find attached the final version of the document for your review"
+        change | - | corrige : L'imprimante ne répond plus depuis ce matin
+        translate | - | trad en anglais : El acceso a la red esta caido
+        change | - | reformule ca stp "Je suis desole pour le retard, je m'en occupe des que possible"
+        change | - | shorten: Please be advised that the next update will require a brief interruption of the service
+        translate | - | "Der Drucker funktioniert nicht mehr" corrige et traduis en francais
+        translate | - | traduis en francais : Scusi, non ho capito la sua richiesta
+        change | - | raccourcis⏎Merci de bien vouloir confirmer la reception de ce message au plus tot
+        - | - | le serveur ATLAS-7 ne demarre plus depuis ce matin
+        - | - | l'appli GESTCOM plante quand j'ouvre les factures
+        - | - | la borne KIOSK-12 de l'entree affiche une erreur rouge
+        - | - | plus de reseau dans la salle B2 depuis la coupure
+        - | - | le serveur HELIX-3 fait un bruit bizarre et s'eteint tout seul
+        - | - | GESTCOM me dit acces refuse sur les dossiers clients
+        - | - | la borne POSTE-04 ne prend plus les badges
+        - | - | la salle SERVEUR-C est a 35 degres depuis hier soir
+        - | - | l'appli ORBITAL ne se connecte plus au serveur NEBULA-2
+        - | - | le serveur PANDORA-1 est en maintenance bloquee
+        - | - | la borne KIOSK-07 ecran noir au demarrage
+        - | - | GESTCOM charge a l'infini sur la page rapports
+        - | - | pas de wifi dans la salle REUNION-3 depuis 9h
+        - | - | le serveur QUARK-5 perd les connexions toutes les 5 min
+        - | - | l'appli MAINTENANCE-APP ne sauvegarde plus les interventions
+        - | - | la borne SCAN-11 ne lit plus les codes barres
+        - | - | le serveur ATLAS-7 affiche disque plein sur le log
+        - | - | erreur 503 sur GESTCOM quand je change de page
+        - | - | la salle DATACENTER-B a perdu l'alimentation il y a 10 min
+        - | - | la borne KIOSK-12 redemarre en boucle
+        - | - | l'appli ORBITAL supprime les brouillons tout seul
+        - | - | le serveur HELIX-3 refuse les connexions depuis la mise a jour
+        - | - | pas d'impression depuis la borne POSTE-02
+        - | - | GESTCOM reste fige sur l'ecran de chargement
+        - | - | le serveur NEBULA-2 a une alerte ventilateur en permanence
+        - | - | la borne TICKET-09 ne distribue plus les tickets
+        - | - | la salle SERVEUR-A sent le chaud et les ventilos tournent fort
+        - | - | l'appli MAINTENANCE-APP ne trouve plus le serveur QUARK-5
+        - | - | le serveur PANDORA-1 est inaccessible en ping
+        - | - | la borne SCAN-11 bloque sur l'ecran de connexion
+        translate | - | trad fr : the disk is full
+        translate | - | Trad en fr stp : the disk is full
+        translate | - | corrige et traduis en anglais : le poste et prêt
+        change | - | la connexion plante tout le temps, reformule
+        - | - | j'ai perdu mon résumé
+        - | - | Word ne trouve plus mes raccourcis
+        - | - | Windows est en fr et je veux en eng
+        - | - | corrige l'erreur sur le poste de la compta
+        - | - | raccourcis windows qui ne marchent pas
         - | texte affiché | En français l’application ne démarre plus
         """;
 

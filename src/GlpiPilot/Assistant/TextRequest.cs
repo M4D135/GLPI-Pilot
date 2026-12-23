@@ -43,13 +43,14 @@ internal sealed record TextRequest(string Kind)
     private static readonly Regex Personal = new(@"(?:^|[.!?;:,\n] ?)(?:\w+ )?(?:je|on|j'aimerais|j'ai|j'aurais)\b", Options, Longest);
     private static readonly Regex Hindered = new(@"\bmais\b|\b(?:ne|n') ?\S+.{0,40}\b(?:pas|plus|rien)\b|\b(?:impossible|erreur|bloque|plante|refuse|se ferme|arrive pas)\b", Options, Longest);
 
-    private const string Verbs = @"(?:traduis|traduit|traduire|traduisez|traduises?|translate)";
+    // « Trad en fr : … » is how it is typed in a hurry. « Corrige et traduis » is a translation.
+    private const string Verbs = @"(?:(?:(?:corrig|reformul|relis|resum|raccourci)\w* et )?(?:traduis|traduit|traduire|traduisez|traduises?|translate|trads?))";
     private static readonly Regex Translates = new("^" + Polite + Asked + "(?:" + Verbs + "|(?:(?:fais|faire|donne|donner)" + Self + @" )?(?:la |une )?traduction (?=en\b|de\b|d'|du\b|pour\b|francaise\b|anglaise\b)|(?:une |la )?traduction(?= ?(?:urgente?|stp|svp)?$)|quelle est la traduction (?=de\b|d'|du\b)|comment (?:dit-on|on dit|dire|dis-tu|tu dis|vous dites|se dit)" + @")\b", Options, Longest);
     // « Traduis ce message d'erreur : … » names what is given, and tells no trouble.
     private static readonly Regex OfError = new(@"\b(?:cette|l'|(?:ce |le )?(?:message|texte|code) d'|ces) ?erreurs?\b", Options, Longest);
     // « Traduire un mot dans un PDF » asks how.
     private static readonly Regex OfTool = new(@"^traduire (?:(?:une?|le|la|les|des|du) )?(?:mots?|pages?|documents?|fichiers?|pdf|sites?|word|excel|powerpoint|outlook|mails?)\b", Options, Longest);
-    private const string Tongue = "en (?:anglais|francais|allemand|espagnol|italien|portugais|neerlandais|polonais|roumain|russe|ukrainien|arabe|turc|chinois|japonais)";
+    private const string Tongue = "en (?:anglais|francais|allemand|espagnol|italien|portugais|neerlandais|polonais|roumain|russe|ukrainien|arabe|turc|chinois|japonais|fr|ang|eng|esp)";
     // « En anglais : votre demande a bien été reçue », « "Please wait" en français svp ».
     private static readonly Regex InTongue = new("^" + Polite + Tongue + @"(?:[ ,]+(?:stp|svp|s'il (?:te|vous) plait|(?:cette|la) phrase|(?:ce|le) (?:texte|message|mail)))*$", Options, Longest);
     // « La traduction du site affiche des mots incompréhensibles » orders nothing.
@@ -57,7 +58,7 @@ internal sealed record TextRequest(string Kind)
     private static readonly Regex Language = new(@"\b" + Tongue + @"\b|\b(?:in|into) (?:english|french)\b", Options, Longest);
 
     // « Corrige ce texte », « résume : … », « rends ce mail plus poli ». « Corrige l'erreur d'impression » names no text.
-    private const string Reworks = "(?:corrig|reformul|resum|raccourci|rallong|simplifi|amelior|reecri|adouci|clarifi|developp|synthetis)",
+    private const string Reworks = "(?:corrig|reformul|resum|raccourci|rallong|simplifi|amelior|reecri|adouci|clarifi|developp|synthetis|shorten|rephras|rewrit|proofread|summari)",
         Style = @"(?:courte?s?|long(?:ue)?s?|bref|breve|polie?s?|poliment|simples?|simplement|pro|formel\w*|familier\w*|directe?s?|claire?s?|clairement|precise?s?|detaillee?s?|chaleureu\w*|aimables?|professionnel\w*|neutres?|fermes?|sec|seche|techniques?|concise?s?|gentil\w*|serieu\w*|leger\w*|sobres?)";
     private static readonly Regex Changes = new("^" + Polite + Asked + "(?:" + Reworks + @"|relis|relire|relisez|mets|mettre|mettez|rends|rendre|rendez|transform|adapt|ortho)\w*(?: et \w+)?" + Self
         + @"(?=(?: (?:juste|bien|un peu|seulement))?(?: ?:| (?:(?:les |mes |l')?(?:fautes|orthographe|la grammaire|la ponctuation|la conjugaison|les accords|le ton|le style)\b|(?:ce|cet|cette|ces|mon|ma|mes|ton|ta|le|la|les) (?:petit |dernier |derniere |premier |premiere |deux |trois |quatre )?(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet)\b|(?:ca|cela|ceci)\b)))"
@@ -65,6 +66,8 @@ internal sealed record TextRequest(string Kind)
         // « Reprends ce texte », « reformule plus clair », « une version plus polie » : with a text on the screen, or given beside.
         + "|^" + Polite + Asked + @"repren\w+" + Self + " (?:ce|cet|cette|ces|mon|ma|mes) (?:" + Texts + @"|passages?|extraits?|brouillons?|jet)\b"
         + "|^" + Polite + Asked + "(?:" + Reworks + @"\w*" + Self + " (?:en )?(?:plus|moins) " + Style + "|(?:(?:fais|faire|donne|donner|ecris|redige|propose)" + Self + " )?(?:une )?version (?:plus |moins )?" + Style + ")(?: stp| svp)?(?: ?:)?$", Options, Longest);
+    // « Corrige El equipo no arranca desde ayer »: another language right after the order is the text itself.
+    private static readonly Regex ChangesThis = new("^" + Polite + Asked + Reworks + @"\w*" + Self + " ", Options, Longest);
     // « Ce courrier est trop sec. Corrige-le »: the sentence before says what.
     private static readonly Regex ChangesIt = new("^" + Polite + Asked + "(?:(?:le|la|les) " + Reworks + @"\w*|" + Reworks + @"\w*-(?:le|la|les))\b", Options, Longest);
     private static readonly Regex Named = new(@"\b(?:" + Texts + "|" + Guides + @"|passages?|extraits?|brouillons?|jet|explications?|documents?|mots?)\b", Options, Longest);
@@ -114,6 +117,8 @@ internal sealed record TextRequest(string Kind)
     private static readonly Regex LastCorrects = new("^" + Polite + Asked + @"(?:corrig|amelior|repren)\w*" + Self + @"(?:[- ](?:ca|cela|ceci|le|la|les))?(?: (?:(?:les |mes )?fautes|l'orthographe|le ton|le style|la phrase|la formulation|et \w+.*|stp|svp|vite|(?:un peu|bien)|proprement))*$", Options, Longest);
     private static readonly Regex OnScreen = new(@"\b(?:affiche\w*|ecrans?|erreurs?|alertes?|fenetres?|pop-?up|codes?|bandeau|notifications?|imprimantes?|pc|postes?|serveurs?)\b", Options, Longest);
     private static readonly Regex LastWrites = new(@"[,.;:!?""] ?(?:et |puis |donc |alors )?" + Polite + Asked + @"(?:(?:redige|redigez|rediger|compose|composez)\b(?:.{0,80})|(?:ecris|ecrivez|ecrire|formule|formulez)(?:[- ](?:moi|nous|le|la|les|ca))*(?: (?:court|vite|bref|simple\w*|brievement|clair\w*|propre\w*|poliment|quelque chose|un truc|en|sans|avec)\b(?:.{0,60}))?|(?:prepare|propose|fais|donne|sors)[rz]?" + Self + @" (?:un (?:petit )?brouillon|une (?:premiere |petite )?version (?:(?:plus |moins |tres )?" + Style + @"|a (?:valider|envoyer|diffuser|relire|coller|afficher|imprimer)))\b(?:.{0,60})|(?:mets?|transforme|passe)[rz]?" + Self + @"[- ](?:ca|cela|le|la|tout)(?: ca)? (?:au propre|en (?:forme|(?:une? )?(?:petite? )?(?:" + Texts + "|" + Guides + @")))\b(?:.{0,60})|annonce[rz]?[- ](?:ca|cela|le|la)\b(?:.{0,60}))$", Options, Longest);
+    // « La connexion plante tout le temps reformule plus pro »: nobody tells a trouble with these words. « Mes raccourcis » and « le résumé » are names.
+    private static readonly Regex EndsReworded = new(@" (?:(?:reformule[rz]?|reecris|reecrivez|adoucis|synthetise[rz]?|abrege[rz]?)(?:[- ](?:moi|nous|le|la|les|ca|cela|ceci|tout))*|(?:resume|raccourcis)(?:[- ](?:moi|nous|ca|cela|ceci|tout))+)(?: (?:(?:un peu |bien )?(?:plus|moins) |en (?:plus |moins )?|de (?:maniere|facon) (?:plus |moins )?)" + Style + ")?(?: (?:stp|svp|vite))*$", Options, Longest);
     private static readonly Regex LastExplains = new(@"(?:, ?| )(?:et )?(?:(?:peux[- ]tu|tu peux) )?(?:m'|nous )?expliqu\w*(?:[- ](?:moi|nous))?(?: (?:ca|simplement|clairement|brievement|vite|sans jargon|en (?:simple|gros|bref|deux mots|une phrase)|la difference|les differences|stp|svp))*$", Options, Longest);
     private static readonly Regex Orders = new("^" + Polite + Asked + Verbs + @"\b", Options, Longest);
     private static readonly Regex Guiding = new(@"\b" + Guides + @"\b", Options, Longest);
@@ -155,6 +160,7 @@ internal sealed record TextRequest(string Kind)
                 || LastCorrects.IsMatch(asked) && (Named.IsMatch(head) || Worded.IsMatch(asked)))) return new(Change);
         }
         var told = plain.TrimEnd(' ', '.', '!', '?');
+        if (EndsReworded.Match(told) is { Success: true, Index: >= LeastText }) return new(Change);
         if (LastWrites.IsMatch(told) && !InGlpi.IsMatch(told) && !OfRecords.IsMatch(told)) return new(Write) { Steps = Guiding.IsMatch(told) };
         if (told.LastIndexOf(", ", StringComparison.Ordinal) is > 0 and var comma)
         {
@@ -221,6 +227,7 @@ internal sealed record TextRequest(string Kind)
             // « Reprends ce texte, raccourcis-le » only orders twice.
             return new(Change) { Lacks = !text && (next.Length < LeastText || IsOrder(next.TrimEnd('.', '!', '?'), false)) };
         }
+        if (at < 0 && head.Length == 0 && ChangesThis.Match(plain) is { Success: true } direct && GivenText.French(plain[direct.Length..]) == false) return new(Change);
         // What the thing does wrong, told after the order, makes it a trouble again. The rest of the sentence only says how to explain.
         var stop = plain.IndexOfAny(['.', '!', '?']);
         var (sentence, tail) = stop < 0 ? (plain, "") : (plain[..stop], plain[stop..]);
@@ -253,7 +260,7 @@ internal sealed record TextRequest(string Kind)
     {
         if (Regex.Match(plain, @"\btraduction (francais|anglais|allemand|espagnol|italien)(?:e|ne)\b", Options, Longest) is { Success: true } named) return Accented(named.Groups[1].Value);
         return Language.Match(FirstSaid.Replace(plain, " ")) is { Success: true, Value: var said } ? Accented(said[(said.LastIndexOf(' ') + 1)..]) : null;
-        static string Accented(string name) => name switch { "francais" or "french" => "français", "english" => "anglais", "neerlandais" => "néerlandais", _ => name };
+        static string Accented(string name) => name switch { "francais" or "french" or "fr" => "français", "english" or "ang" or "eng" => "anglais", "esp" => "espagnol", "neerlandais" => "néerlandais", _ => name };
     }
 
     // « Donne-moi la procédure pour changer un toner » asks for what is known, and « le mail de Paul » for a thing that exists.

@@ -165,6 +165,33 @@ internal static class AssistantNotionTable
         SRV01 | Qu'est-ce qu'un serveur SRV01 ?
         - | c'est quoi Office 365
         - | Que veut dire MFA ?
+        KOBALT-7 | c'est quoi le serveur KOBALT-7 ?
+        Brelan | à quoi sert l'appli Brelan ?
+        ZEPHYR | c'est quoi l'équipe ZEPHYR
+        Moustache | à quoi sert le script Moustache ?
+        Totem | qu'est ce que la borne Totem ?
+        Plume | explique moi l'appli Plume
+        ORANGE-42 | c'est quoi le serveur ORANGE-42
+        Kiki | à quoi sert l'outil Kiki ?
+        projet Zorro | tu peux me dire c'est quoi le projet Zorro
+        Bouleau | définition de la salle Bouleau
+        Poules | c'est quoi l'équipe des Poules
+        Pipistrelle | à quoi sert le script Pipistrelle ?
+        Pépé | qu'est-ce que la borne Pépé
+        Fonceur | explique moi l'appli Fonceur
+        MIO-3 | c'est quoi le serveur MIO-3 ?
+        projet Carotte | à quoi sert le projet Carotte
+        Cactus | définition de la salle du Cactus
+        Bravo | c'est quoi l'équipe Bravo
+        Vache | à quoi sert le script Vache ?
+        Loustic | qu'est ce que la borne Loustic ?
+        Nougat | explique moi l'appli Nougat
+        TILT-9 | c'est quoi le serveur TILT-9
+        projet Hérisson | à quoi sert le projet Hérisson ?
+        Lapins | définition de la salle des Lapins
+        Louis | c'est quoi l'équipe Louis
+        Chaussette | à quoi sert le script Chaussette ?
+        Zigzag | explique moi l'appli Zigzag
         """;
 
     internal static void Check()

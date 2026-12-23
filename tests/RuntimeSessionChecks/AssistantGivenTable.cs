@@ -52,6 +52,13 @@ internal static class AssistantGivenTable
         Corrige ce mail :⏎Bonjour,⏎je vous informes que le badge et pret.⏎Merci : Paul ‖ Corrige ce mail ‖ Bonjour,⏎je vous informes que le badge et pret.⏎Merci : Paul
         Corrige ce mail. Garde un ton poli. ‖ -
         Corrige « je vous informes » dans ce mail : Bonjour, je vous informes que tout va bien ‖ -
+        Trad en fr stp : the disk is full ‖ Traduis ce texte en français. ‖ the disk is full
+        "Der Drucker funktioniert nicht mehr" corrige et traduis en francais ‖ Traduis ce texte en français. ‖ Der Drucker funktioniert nicht mehr
+        traduis ca en francais "The server is down" ‖ Traduis ce texte en français. ‖ The server is down
+        reformule ca stp⏎Le client attend depuis ce matin et il est fache ‖ reformule ca stp ‖ Le client attend depuis ce matin et il est fache
+        corrige El equipo no arranca desde ayer por la manana ‖ -
+        La connexion plante tout le temps reformule plus pro ‖ -
+        shorten: We would like to inform you that the system will be unavailable during the update ‖ shorten ‖ We would like to inform you that the system will be unavailable during the update
         """;
 
     internal static void Check()
