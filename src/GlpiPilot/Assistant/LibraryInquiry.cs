@@ -148,8 +148,8 @@ internal static class LibraryInquiry
             if (holders.Count <= ExactHolders) exact.AddRange(holders);
         }
         Add(exact.Distinct(StringComparer.Ordinal), ExactWeight);
-        // Opened whatever the search brings back: this message speaks of them.
-        Add(question.Offered.Where(RelaisAnswer.IsTicket), ExactWeight);
+        // Opened whatever the search brings back: this message speaks of them, or a person noted that they settled such a problem.
+        Add(question.Offered.Concat(question.Worked).Where(RelaisAnswer.IsTicket), ExactWeight);
         // A stable sort: equal scores keep the order in which they were proposed.
         // An open ticket is no precedent of itself. Once settled, it says best how it was, wherever it was read.
         var hand = question.Ticket;
@@ -164,9 +164,11 @@ internal static class LibraryInquiry
             else silent.Add(new(document.Key, document.Seed.Ticket, Safeguards.Title(document.Seed).Text, document.Seed.LastModifiedAt));
         }
         if (hand is { Solved: true } && Read(hand.Document, Solutions(hand.Document), closures) is { } own) { cases.Add(own); opened++; }
+        // What worked here may have been read in GLPI, and not be kept: this computer holds it only once it is opened here.
+        var missing = question.Worked.Except(question.Offered).ToHashSet(StringComparer.Ordinal);
         foreach (var part in keys.Chunk(12))
         {
-            foreach (var (document, solutions) in await store.RelaisTicketsAsync(question.Installation, part, ct).ConfigureAwait(false)) Open(document, solutions, cases);
+            foreach (var (document, solutions) in await store.RelaisTicketsAsync(question.Installation, part, ct).ConfigureAwait(false)) { missing.Remove(document.Key); Open(document, solutions, cases); }
             if (cases.Count >= Opened) break;
         }
         cases = cases.Take(Opened).ToList();
@@ -187,7 +189,7 @@ internal static class LibraryInquiry
             try
             {
                 var fresh = new List<SolvedCase>();
-                foreach (var document in await tools.Elsewhere(question, keys.Concat(question.Tried).Append(hand?.Key ?? "").ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false))
+                foreach (var document in await tools.Elsewhere(question, keys.Where(key => !missing.Contains(key)).Concat(question.Tried).Append(hand?.Key ?? "").ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false))
                 {
                     live++;
                     Open(document, Solutions(document), fresh);
@@ -296,7 +298,8 @@ internal static class LibraryInquiry
         var named = question.Offered.Count == 0 ? [] : remedies.Where(remedy => remedy.ToldBy(question.Offered) && said.Names(remedy.Case.Remedy)).ToList();
         bool Refused(KnownRemedy remedy) => remedy.ToldBy(question.Tried) || (named.Count > 0 ? named.Contains(remedy) : question.Offered.Count > 0 && remedy.ToldBy([question.Offered[0]]));
         var dropped = remedies.Where(Refused).ToList();
-        var kept = await JudgedAsync(remedies.Where(remedy => !Refused(remedy)).ToList(), question, notes, tools, ct).ConfigureAwait(false);
+        // The reranker reads the first ones only: what worked here is among them.
+        var kept = await JudgedAsync(remedies.Where(remedy => !Refused(remedy)).OrderByDescending(remedy => remedy.ToldBy(question.Worked)).ToList(), question, notes, tools, ct).ConfigureAwait(false);
         return (kept.OrderBy(remedy => attempts.Covers(remedy.Case.Remedy) ? 3 : remedy.ToldBy(question.Worked) ? 0 : remedy.ToldBy(question.Failed) ? 2 : 1).ToList(), dropped);
     }
 

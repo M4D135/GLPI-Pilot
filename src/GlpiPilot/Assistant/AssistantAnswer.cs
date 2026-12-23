@@ -117,7 +117,7 @@ internal static class AssistantAnswer
     {
         var open = file.Pieces.Where(piece => piece.Remedy is not null && !attempts.Covers(piece.Answer)).ToList();
         if (open.Count == 0) return;
-        var sure = open.Where(piece => piece.Remedy!.Score >= Sure).ToList();
+        var sure = open.Where(piece => piece.Remedy!.Score >= Sure || Praised(question, piece)).ToList();
         var parts = sure.Count > 0 ? new AnswerParts(AnswerView.Settled, "Déjà réglé ainsi, en attendant la réponse :", Told(sure.Take(Composed)))
             : new(AnswerView.Close, "Cas proches, à comparer avec le vôtre, en attendant la réponse :", Told(open.Take(Composed)));
         parts = Learned(question, parts);
@@ -135,7 +135,7 @@ internal static class AssistantAnswer
         void Show(string text)
         {
             if (!coming.Read(text)) return;
-            var parts = Warned(question, Learned(question, Written(question, coming, file, [], tried)));
+            var parts = Warned(question, Learned(question, Written(question, coming, file, LeftOut(question, coming, file, attempts, over: false), tried)));
             tools.Written?.Invoke(Text(parts));
             tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
         }
@@ -156,15 +156,12 @@ internal static class AssistantAnswer
     /// <summary>What is answered: what the model wrote and its cases prove, else what the tickets say, else what to check and what to tell.</summary>
     private static AnswerParts Compose(LibraryQuestion question, Findings found, CaseFile file, AnswerCheck? read, int near, Attempts attempts, bool tried)
     {
-        if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy))
-        {
-            var told = read.Lines.SelectMany(line => line.Letters).ToHashSet();
-            return Written(question, read, file, file.Pieces.Where(piece => piece.Remedy?.Score >= Sure && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer)).OrderByDescending(piece => piece.Remedy!.Score).Take(Forgotten).ToList(), tried);
-        }
+        if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy)) return Written(question, read, file, LeftOut(question, read, file, attempts, over: true), tried);
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
         var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
         // A note of the service takes the place of no case.
-        var chosen = read is null ? open.Take(Composed + open.Count(piece => piece.Guide is { Note: true })).ToList() : open.Where(piece => read.Useful.Contains(piece.Letter)).OrderBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
+        var chosen = read is null ? open.Take(Composed + open.Count(piece => piece.Guide is { Note: true })).ToList()
+            : open.Where(piece => Praised(question, piece) || read.Useful.Contains(piece.Letter)).OrderByDescending(piece => Praised(question, piece)).ThenBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
         // It kept none where the reranker is sure of one: the case is shown for what it is, the closest.
         var closest = chosen.Count == 0 ? open.FirstOrDefault(piece => piece.Remedy?.Score >= Sure) : null;
         if (closest is not null) chosen = [closest];
@@ -190,8 +187,20 @@ internal static class AssistantAnswer
     private static string Missing(LibraryQuestion question, bool tried) => question.PublishedOnly ? tried ? "Ce que l’aide propose pour ce problème, vous l’avez déjà essayé." : "Je n’ai pas trouvé d’aide publiée pour ce problème."
         : tried ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : "Aucun ticket résolu ne décrit ce problème.";
 
-    /// <summary>What the model wrote. A case that the reranker is sure of, and that the model left out or wrote badly, is told as its ticket tells it:
-    /// at its rank when the model had named it useful, at the end otherwise.</summary>
+    /// <summary>What a person noted here as the remedy of such a problem.</summary>
+    private static bool Praised(LibraryQuestion question, CasePiece piece) => !question.PublishedOnly && piece.ToldBy(question.Worked);
+
+    /// <summary>The cases that the model left out or wrote badly, and that the answer tells all the same: what worked here, which the model does not
+    /// know, then what the reranker is sure of, once the model has written everything.</summary>
+    private static List<CasePiece> LeftOut(LibraryQuestion question, AnswerCheck read, CaseFile file, Attempts attempts, bool over)
+    {
+        var told = read.Lines.SelectMany(line => line.Letters).ToHashSet();
+        return file.Pieces.Where(piece => (Praised(question, piece) || over && piece.Remedy?.Score >= Sure) && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer))
+            .OrderByDescending(piece => Praised(question, piece)).ThenByDescending(piece => piece.Remedy?.Score).Take(Forgotten).ToList();
+    }
+
+    /// <summary>What the model wrote. A case that it left out is told as its ticket tells it: at its rank when the model had named it useful, at the end
+    /// otherwise.</summary>
     private static AnswerParts Written(LibraryQuestion question, AnswerCheck read, CaseFile file, IReadOnlyList<CasePiece> forgotten, bool tried)
     {
         var gestures = new List<Gesture>();

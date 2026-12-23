@@ -318,6 +318,19 @@ async Task SearchAsync()
     var praised = first.Remedies[^1].Case.Key;
     var worked = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Worked = [praised] }, new(), CancellationToken.None);
     Check("une solution notée « a réglé » passe devant", worked.Remedies[0].Also.Prepend(worked.Remedies[0].Case).Any(item => item.Key == praised), worked.Remedies[0].Case.Key + " / " + praised);
+    // The search did not bring this ticket back, or brought it far down: it is opened and judged all the same.
+    var known = first.Remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Key).ToHashSet();
+    var away = library.Tickets.Where(ticket => ticket.Solution.Length > 40).Select(ticket => ObjectIdentity.Key(installation, "Ticket", ticket.Id)).First(key => !known.Contains(key));
+    foreach (var key in new[] { away, praised })
+    {
+        var kept = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Worked = [key] }, new() { Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(_ => 6f).ToArray()) }, CancellationToken.None);
+        Check("une solution notée « a réglé » est rouverte et jugée, où qu'elle soit" + (key == away ? "" : " dans la liste"), kept.Near.Count > 0 && kept.Near[0].ToldBy([key]), kept.Near.Count + " proches, première : " + (kept.Near.Count > 0 ? kept.Near[0].Case.Key : "aucune"));
+    }
+    IReadOnlySet<string> held = new HashSet<string>();
+    var outside = ObjectIdentity.Key(installation, "Ticket", "987654");
+    await LibraryInquiry.SearchAsync(store, new(installation, "Le portillon du parking reste levé", Access.Technician) { Worked = [outside, away] },
+        new() { Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(_ => -9f).ToArray()), Elsewhere = (_, keys, _) => { held = keys; return Task.FromResult<IReadOnlyList<TicketLibraryDocument>>([]); } }, CancellationToken.None);
+    Check("un ticket noté que seul GLPI possède y est relu", held.Contains(away) && !held.Contains(outside), string.Join(", ", held));
     var doubted = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician) { Failed = [first.Remedies[0].Case.Key] }, new(), CancellationToken.None);
     Check("une solution notée « sans effet » passe après les autres, sans disparaître", doubted.Dropped.Count == 0 && doubted.Remedies.Count == first.Remedies.Count
         && doubted.Remedies[^1].Case.Key == first.Remedies[0].Case.Key && doubted.Remedies[0].Case.Key == first.Remedies[1].Case.Key, string.Join(", ", doubted.Remedies.Select(remedy => remedy.Case.Key)));
@@ -440,6 +453,17 @@ async Task AnswersAsync()
     Check("ce qui a été noté ici ordonne la réponse, et se lit", order.Count == 3 && backwards.View.Gestures.All(gesture => gesture.Past.Length == 0)
         && learned.View.Gestures.Select(gesture => gesture.Key).SequenceEqual(order.AsEnumerable().Reverse()) && learned.View.Gestures is [{ Past: ViewGesture.Worked }, .., { Past: ViewGesture.Failed }] && Numbered(learned.Answer)
         && learned.Answer.Message.IndexOf("« A réglé » déjà noté ici", StringComparison.Ordinal) is > 0 and var praisedAt && praisedAt < learned.Answer.Message.IndexOf("« Sans effet » déjà noté ici", StringComparison.Ordinal), string.Join(", ", order) + " ‖ " + learned.Answer.Message);
+    // What worked here is told first even when the model leaves it out: in what it writes, when it finds nothing useful, and while it is still writing.
+    foreach (var (name, says) in new (string, Func<string, string>)[] { ("écarté par le modèle", text => Regex.Replace(Backwards(text), @"\n[^\n]*\[A\]", "")), ("jugé inutile", _ => "UTILES : aucun\nCONSEIL : Comparez avec un autre poste.") })
+    {
+        var drawn = new List<AnswerView>();
+        var kept = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Worked = [order[^1]] }, new()
+        {
+            Sheets = RelaisSheets.All, Drawn = drawn.Add, Write = (_, text, _, show) => { var said = says(text); show?.Invoke(said + "\n"); return Task.FromResult(said); }
+        }, "balanced", CancellationToken.None);
+        static bool Heads(AnswerView view, string key) => view.Gestures is [{ Past: ViewGesture.Worked, Written: false } first, ..] && first.Key == key && view.Gestures.Count(gesture => gesture.Key == key) == 1;
+        Check("un remède noté « a réglé » reste en premier, " + name, Heads(kept.View, order[^1]) && drawn.Count > 0 && drawn.All(view => Heads(view, order[^1])), kept.Answer.Message + " ‖ " + string.Join(" · ", drawn.Select(view => string.Join(",", view.Gestures.Select(gesture => gesture.Key)))));
+    }
     // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
     const string Former = "Faites remplacer la carte réseau par le prestataire Orion.";
     var next = new LibraryQuestion(installation, "Ça ne marche toujours pas", Access.Technician) { Before = asked, Adds = "", Answered = Former };

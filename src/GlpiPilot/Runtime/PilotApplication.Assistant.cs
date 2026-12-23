@@ -405,10 +405,12 @@ public sealed partial class PilotApplication
             hidden |= page.Narrowed;
             foreach (var hit in page.Rows)
             {
-                if (held.Contains(TicketLibraryRules.Key(new TicketReference(hit.Id, hit.Url)))) continue;
+                var key = TicketLibraryRules.Key(new TicketReference(hit.Id, hit.Url));
+                if (held.Contains(key)) continue;
                 // A title names the problem better than a description that quotes a whole mail. A solution that says something is worth opening first.
                 var weight = 2 * Close(hit.Title) + Close(string.Join('\n', hit.Title, hit.Told, hit.Settled));
-                if (weight > 0) listed.TryAdd(hit.Id, (page, hit, weight + (hit.Settled is { Length: > 0 } settled && !RelaisAdministrativeClosure.Only(settled) ? 3 : 0)));
+                // What a person noted as the remedy of such a problem is read before all the others.
+                if (weight > 0) listed.TryAdd(hit.Id, (page, hit, weight + (question.Worked.Contains(key) ? 1000 : hit.Settled is { Length: > 0 } settled && !RelaisAdministrativeClosure.Only(settled) ? 3 : 0)));
             }
         }
         if (hidden) limited("GLPI cache des tickets à ce compte par un filtre par défaut : des cas déjà réglés ont pu m’échapper.");
