@@ -176,8 +176,11 @@ public sealed partial class PilotApplication
             try
             {
                 var answer = JsonSerializer.SerializeToElement(await AskAssistantAsync(asked, recorded: false, question.Token).ConfigureAwait(false), Json);
+                // What is asked of GLPI is worth what GLPI answers: with a session open, the list is asked for real.
+                bool? listed = item.Id == TrialScenarios.Glpi && run.Post!.Glpi && TrialSeen.Said(answer, "route") == "glpi" ? await TrialListAsync(asked, question.Token).ConfigureAwait(false) : null;
                 var seen = TrialSeen.Of(answer, watch.Turn?.Met().Candidates ?? [], run.Post!) with
                 {
+                    Listed = listed,
                     SearchSeconds = watch.Searched, UsefulSeconds = watch.Useful, WrittenSeconds = watch.Written, TotalSeconds = watch.Elapsed,
                     Leaked = TrialScenarios.AsRequester(item.Id, turn) && TrialScenarios.Shows(answer, before[0], item.Messages[turn])
                 };
@@ -196,6 +199,14 @@ public sealed partial class PilotApplication
                 await watching.ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>The list that the page would open. It starts no engine, and its conversation is forgotten at once.</summary>
+    private async Task<bool> TrialListAsync(JsonElement asked, CancellationToken ct)
+    {
+        var answer = JsonSerializer.SerializeToElement(await AnswerWithChatPolicyAsync(asked, live: true, AskRelaisAgentAsync, ct).ConfigureAwait(false), Json);
+        _relaisChats.Remove(TrialSeen.Said(answer, "conversationId"));
+        return TrialSeen.Part(answer, "listed").ValueKind == JsonValueKind.True;
     }
 
     /// <summary>Keeps a plugged computer awake for the question, and puts the question down when it slept all the same: its time would mean nothing.</summary>

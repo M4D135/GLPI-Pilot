@@ -23,6 +23,13 @@ public sealed partial class PilotApplication
         // A targeted, host-authored clarification is already the outcome. It
         // must reach the operator before any search or model drafting pass.
         if (Read(answer, "talk") == "describe" && (live && Read(answer, "stopReason") == "conversation" || !live && Read(answer, "mode") == "describe")) return;
+        // GLPI gave the list or the count, and the application wrote it down. A second writing would only keep the person waiting,
+        // and its failure would take the right answer away.
+        if (live && answer["listed"]?.GetValue<bool>() == true)
+        {
+            ReportRelaisComponent("opencode", "skipped", "Liste donnée par GLPI : rien à rédiger.");
+            return;
+        }
         var revision = Revision;
         var audience = OperatorView().Active;
         var space = RelaisMemorySpace();

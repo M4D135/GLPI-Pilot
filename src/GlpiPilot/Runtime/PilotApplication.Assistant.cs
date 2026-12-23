@@ -62,7 +62,7 @@ public sealed partial class PilotApplication
         if (plain is "suite" or "la suite" or "suivant" or "page suivante" or "continuer" or "reprendre la recherche" or "continuer la recherche" or "modules" or "liste des modules") return false;
         return !RelaisDocumentsOnly(plain) && !AskedOfGlpi.IsMatch(plain) && !RelaisAgentProtocol.NamesStatus(question)
             && SplitRelaisRequest(question).Action.Length == 0 && !Orders(ParseRelaisCommand(question).Kind, plain)
-            && RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) is null && RelaisAgentProtocol.StatusList(question) is null;
+            && RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) is null && RelaisAgentProtocol.StatusList(question) is null && RelaisAgentProtocol.OwnList(question) is null;
     }
     // « Supprimer un profil Windows corrompu » asks how; « résous ce ticket » gives an order, that the way of GLPI understands or has made precise.
     private static bool Orders(string command, string plain) => command != "search" && (command != "clarify" || WrittenInGlpi.IsMatch(plain));

@@ -19,7 +19,7 @@ internal static class AssistantDoorChecks
             }) Require(PilotApplication.AssistantAnswers(question), "À traiter avec les cas résolus : " + question);
             foreach (var question in new[]
             {
-                "Liste les tickets ouverts", "Combien de tickets en attente ?", "Mes tickets", "Mes tickets en cours", "Où en est ma demande ?", "Tickets résolus hier", "Que dit le ticket 4512 ?", "#4512", "Ferme ce ticket",
+                "Liste les tickets ouverts", "Combien de tickets en attente ?", "Mes tickets", "Mes tickets en cours", "J’ai combien de tickets en attente ?", "Les tickets qui me sont attribués", "Où en est ma demande ?", "Tickets résolus hier", "Que dit le ticket 4512 ?", "#4512", "Ferme ce ticket",
                 "Commente le ticket 42 : pièce commandée", "Résous ce ticket", "Crée un ticket pour une panne d'imprimante", "Montre-moi les ordinateurs du siège", "Donne la liste des imprimantes", "Quels sont les derniers tickets ?",
                 "Cherche seulement dans les documents", "Continuer", "Suite", "Mets la priorité du ticket 42 à haute"
             }) Require(!PilotApplication.AssistantAnswers(question) && !PilotApplication.AssistantHelpsWith(question), "À laisser au chemin de GLPI : " + question);

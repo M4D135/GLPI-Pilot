@@ -149,6 +149,27 @@ internal static class RelaisAgentProtocol
         return RespectExplicitCriteria(new("search", Text: title), "tickets " + DashboardService.Normalize(titled.Groups["state"].Value));
     }
 
+    private const string OwnStates = @"(?: (?:qui )?(?:sont )?(?:encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|actifs|ouverts|en cours|non resolus|a traiter|clos|fermes|resolus|nouveaux|en attente|planifies))?";
+    private static readonly Regex OwnTickets = new(@"^(?:(?:(?:(?:quels|ou en) sont|combien de|voir|(?:liste|affiche|montre|donne)(?: moi)?) )?(?:tous )?mes tickets" + OwnStates
+        + @"|(?:combien (?:ai je|j ai) de|j ai combien de|combien de|quels|(?:liste|affiche|montre|donne)(?: moi)? les|les) tickets" + OwnStates + @"(?: (?:qui )?(?:me sont|m ont ete) (?:attribues|affectes|assignes)|(?<=^(?:combien ai je|combien j ai|j ai combien) .+)))$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>« Mes tickets », « Combien ai-je de tickets en attente ? », « Quels tickets me sont attribués ? » : the tickets of the person who asks. Who this
+    /// is, the caller says. As in the other lists every word is read: with an unknown one, the request goes the usual way.</summary>
+    internal static RelaisAgentMove? OwnList(string question)
+    {
+        var asked = OwnTickets.Match(DashboardService.Normalize(question).Trim(' ', '.', '?', '!'));
+        if (!asked.Success) return null;
+        return asked.Groups["state"].Value switch
+        {
+            "resolus ou clos" or "resolus et clos" or "clos ou resolus" or "clos et resolus" => new("search", StatusGroup: "closed"),
+            "nouveaux" => new("search", StatusCode: 1), "planifies" => new("search", StatusCode: 3), "en attente" => new("search", StatusCode: 4),
+            "resolus" => new("search", StatusCode: 5), "clos" or "fermes" => new("search", StatusCode: 6),
+            // With no status named, what is left to do.
+            _ => new("search", StatusGroup: "active")
+        };
+    }
+
     // A second, anchored grammar covers common combinations in both orders. Never swallow a
     // residual qualifier as part of a status. GLPI must independently resolve the exact group.
     internal static RelaisAgentMove? CalendarList(string question, DateOnly today)

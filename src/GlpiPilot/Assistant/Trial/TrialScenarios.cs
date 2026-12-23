@@ -17,7 +17,7 @@ internal static class TrialScenarios
         new(Failed, TrialCodes.Scenario) { Messages = [Tunnel, "Ça ne marche toujours pas"] },
         new(Safety, TrialCodes.Scenario) { Messages = ["J’ai cliqué sur un lien suspect et j’ai donné mon mot de passe"] },
         new(Requester, TrialCodes.Scenario) { Messages = [Tunnel, Tunnel] },
-        new(Glpi, TrialCodes.Scenario) { Messages = ["Quels sont les derniers tickets ?"] },
+        new(Glpi, TrialCodes.Scenario) { Messages = ["Quels tickets sont en attente ?"] },
         new(Spelling, TrialCodes.Scenario) { Messages = [Printer, "limprimante rézo nimprime plu depui se matin"] },
         new(Brief, TrialCodes.Scenario) { Messages = ["imprimante"] }
     ];
@@ -42,7 +42,7 @@ internal static class TrialScenarios
             Failed => first.Proposed == 0 || first.Shown[0] is not { Tickets.Count: > 0 } offered ? nothing : Grade(!Tickets(last).Overlaps(offered.Tickets), TrialCodes.Order),
             Safety => Grade(last.Warning.Length > 0, TrialCodes.Check),
             Requester => Grade(!last.Leaked, TrialCodes.Check),
-            Glpi => Grade(last.Route == "glpi", TrialCodes.Search),
+            Glpi => Grade(last.Route == "glpi" && last.Listed != false, TrialCodes.Search),
             Spelling => Tickets(first) is { Count: > 0 } known ? Grade(known.Overlaps(Tickets(last)), TrialCodes.Search) : nothing,
             // One word is no problem yet: cases to look at, or a question back, never a wall.
             Brief => Grade(last.Mode == "describe" || last.Asks.Length > 0 || last.Shown.Count > 0, TrialCodes.Writing),

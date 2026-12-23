@@ -82,6 +82,8 @@ internal static class MarkChecks
         Judged("rien ne passe au demandeur", TrialScenarios.Requester, TrialCodes.Good, case90, Seen("help"));
         Judged("un ticket passe au demandeur", TrialScenarios.Requester, TrialCodes.Bad, case90, Seen("help") with { Leaked = true });
         Judged("une liste part vers GLPI", TrialScenarios.Glpi, TrialCodes.Good, new TrialSeen { Route = "glpi" });
+        Judged("une liste que GLPI a donnée", TrialScenarios.Glpi, TrialCodes.Good, new TrialSeen { Route = "glpi", Listed = true });
+        Judged("une liste que GLPI n’a pas donnée", TrialScenarios.Glpi, TrialCodes.Bad, new TrialSeen { Route = "glpi", Listed = false });
         Judged("une liste cherchée dans les cas", TrialScenarios.Glpi, TrialCodes.Bad, case90);
         Judged("mal écrit, même cas", TrialScenarios.Spelling, TrialCodes.Good, case90, Seen("close", Said("80"), Said("90")));
         Judged("mal écrit, rien de commun", TrialScenarios.Spelling, TrialCodes.Bad, case90, Seen("close", Said("80")));

@@ -430,6 +430,23 @@ internal static class WrittenJourney
                         && vague35b.GetProperty("components").GetProperty("opencode").GetProperty("state").GetString() == "skipped",
                         "cas 38 min 28 (Qwen4-35B-A3B IQ2_XXS) : « Problème de VPN » clarifie immédiatement sans GLPI ni démarrage modèle", Trace(vague35b));
 
+                    // 1b) GLPI gave the list itself: nothing is left to write. No engine starts, and none can take the list away by failing.
+                    var plainList = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    {
+                        question = "Liste les tickets clos dont le titre contient VPN",
+                        reasoning = "deep",
+                        modelId = RelaisModelCatalog.Qwen4Iq2Id,
+                        requestId = "liste-native",
+                        sheets = false,
+                        memory = false,
+                        documents = false
+                    })), PilotApplication.Json);
+                    Ensure(fakeStarts == 0 && asked.Count == 0 && plainList.GetProperty("listed").GetBoolean()
+                        && plainList.GetProperty("answer").GetString()!.Contains("Recherche GLPI", StringComparison.Ordinal)
+                        && !(plainList.TryGetProperty("draftIssue", out var unwritten) && unwritten.ValueKind == JsonValueKind.String)
+                        && plainList.GetProperty("components").GetProperty("opencode").GetProperty("state").GetString() == "skipped",
+                        "liste donnée par GLPI : affichée telle quelle, sans démarrage de modèle", Trace(plainList));
+
                     // 2) Final-pass cap expiry (simulated with FinalPassBudgetOverride=700ms + stalling [[passe-muette]]):
                     //    must stop cleanly, mark finalPassTimedOut=true, re-verify live readings, show ONLY authorized sources, 0 second model!
                     RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromMilliseconds(700);

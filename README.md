@@ -109,7 +109,7 @@ Vous pouvez travailler dans les autres pages pendant qu’il répond. Changer de
 
 ## L’Atelier
 
-L’Atelier garde la conversation d’avant la 6.0, avec OpenCode, les documents et les actions dans GLPI. Une demande qui vise GLPI lui-même (compter, lister, ouvrir, modifier) y arrive depuis l’Assistant, déjà écrite. **Arrêter** interrompt la question. **Nouvelle conversation** repart de zéro. Les réglages sont dans **Réglages › Assistant**.
+L’Atelier garde la conversation d’avant la 6.0, avec OpenCode, les documents et les actions dans GLPI. Une demande qui vise GLPI lui-même (compter, lister, ouvrir, modifier) y arrive depuis l’Assistant, déjà écrite. Ce que GLPI liste ou compte lui-même (« Quels tickets sont en attente ? », « Mes tickets en attente ») s’affiche aussitôt, sans modèle. Pour « mes tickets », l’application utilise le nom choisi avec **Choisir l’identité**, en haut de l’écran. **Arrêter** interrompt la question. **Nouvelle conversation** repart de zéro. Les réglages sont dans **Réglages › Assistant**.
 
 La **mémoire locale** garde les consignes, les corrections, le vocabulaire et les retours sur les solutions. Tout reste dans un fichier chiffré par le compte Windows, un filtre refuse les secrets, et l’oubli vérifie qu’aucun fragment ne reste dans le fichier. Voir les [notes 5.6.0](docs/RELEASE-5.6.0.md).
 

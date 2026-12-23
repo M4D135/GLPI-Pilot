@@ -84,6 +84,8 @@ internal sealed record TrialSeen
     public string Told { get; init; } = "";
     /// <summary>A ticket showed in an answer meant for a requester.</summary>
     public bool Leaked { get; init; }
+    /// <summary>Whether GLPI gave the list asked of it. Nothing when it was not open.</summary>
+    public bool? Listed { get; init; }
     public string Error { get; init; } = "";
     public double SearchSeconds { get; init; }
     public double UsefulSeconds { get; init; }
