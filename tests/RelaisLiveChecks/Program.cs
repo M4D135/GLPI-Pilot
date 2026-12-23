@@ -96,8 +96,8 @@ await context.RouteAsync("**/*", async r =>
         {
             if (mode == "reset-status" && val == "all") val = "notold";
             statusFilter = val;
-            // As in GLPI, a list limited to a status shows that status.
-            shown = val is "notold" or "1" ? "Nouveau" : val == "5" ? "Résolu" : "Clos";
+            // As in GLPI, a list of open tickets shows open ones. The others stay « Clos »: a check below opposes them to a solved-only filter.
+            shown = val is "notold" or "1" ? "Nouveau" : "Clos";
         }
         var op=Q(i,"searchtype"); if(op=="")op="equals";
         controls+=Select(prefix+"[field]",field,fields);
