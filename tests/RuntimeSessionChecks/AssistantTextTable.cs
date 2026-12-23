@@ -647,6 +647,9 @@ internal static class AssistantTextTable
         - | - | L'écran dit "Please wait" en anglais, le poste est figé
         - | - | La version pro de Windows : clé refusée
         - | - | Simplement : le wifi coupe
+        - | - | La page est vide, corrige : je vois rien
+        - | - | "Je vois rien à l'écran", corrige ça
+        - | - | "On n'arrive plus à imprimer", corrige
         - | - | Message au démarrage : "Boot device not found"
         - | - | Message à l'ouverture de session : profil temporaire
         - | - | Mon mail ne s'envoie plus depuis ce matin

@@ -112,9 +112,10 @@ internal sealed record TextRequest(string Kind)
     private static readonly Regex LastWrites = new(@"[,.;:!?""] ?(?:et |puis |donc |alors )?" + Polite + Asked + @"(?:(?:redige|redigez|rediger|compose|composez)\b(?:.{0,80})|(?:ecris|ecrivez|ecrire|formule|formulez)(?:[- ](?:moi|nous|le|la|les|ca))*(?: (?:court|vite|bref|simple\w*|brievement|clair\w*|propre\w*|poliment|quelque chose|un truc|en|sans|avec)\b(?:.{0,60}))?|(?:prepare|propose|fais|donne|sors)[rz]?" + Self + @" (?:un (?:petit )?brouillon|une (?:premiere |petite )?version (?:(?:plus |moins |tres )?" + Style + @"|a (?:valider|envoyer|diffuser|relire|coller|afficher|imprimer)))\b(?:.{0,60})|(?:mets?|transforme|passe)[rz]?" + Self + @"[- ](?:ca|cela|le|la|tout)(?: ca)? (?:au propre|en (?:forme|(?:une? )?(?:petite? )?(?:" + Texts + "|" + Guides + @")))\b(?:.{0,60})|annonce[rz]?[- ](?:ca|cela|le|la)\b(?:.{0,60}))$", Options, Longest);
     private static readonly Regex LastExplains = new(@"(?:, ?| )(?:et )?(?:(?:peux[- ]tu|tu peux) )?(?:m'|nous )?expliqu\w*(?:[- ](?:moi|nous))?(?: (?:ca|simplement|clairement|brievement|vite|sans jargon|en (?:simple|gros|bref|deux mots|une phrase)|la difference|les differences|stp|svp))*$", Options, Longest);
     private static readonly Regex Orders = new("^" + Polite + Asked + Verbs + @"\b", Options, Longest);
-    // The spelling or the tone is that of a text. A person speaks in it, where a screen does not.
+    private static readonly Regex Guiding = new(@"\b" + Guides + @"\b", Options, Longest);
+    // The spelling or the tone is that of a text. « Je vois rien » is a trouble, and « bonjour, nous avons… » a letter.
     private static readonly Regex Worded = new(@"\b(?:fautes|orthographe|ton|style|phrase|formulation)\b", Options, Longest);
-    private static readonly Regex Spoken = new(@"\b(?:bonjour|bonsoir|salut|merci|cordialement|je|nous|on)\b|\bj'", Options, Longest);
+    private static readonly Regex Spoken = new(@"\b(?:bonjour|bonsoir|salut|cordialement|desolee?s?|nous (?:avons|vous)|je vous|merci (?:de votre|pour|d'avance|beaucoup|a vous))\b", Options, Longest);
     private static readonly Regex Reworked = new(@"\b(?:reformul|raccourci|rallong|reecri|adouci|synthetis|resum|abreg)\w*|\b" + Style + @"\b", Options, Longest);
     // « Je ne sais pas, explique-moi ce qu'est un VLAN », « on parle de latence, explique-moi ce que ça veut dire ».
     private static readonly Regex Unsure = new(@"^(?:\w+ )?(?:je|on|j'y) (?:ne |n')?(?:sais|sait|connais|connait|comprends|comprend)\b.{0,30}$", Options, Longest);
@@ -147,10 +148,10 @@ internal sealed record TextRequest(string Kind)
             if (Repairs.IsMatch(asked)) continue;
             if (Orders.IsMatch(asked) && (text.Length > 0 || head.Length >= LeastText && !Language.IsMatch(head))) return new(Translate);
             if (text.Length >= LeastText && !OnScreen.IsMatch(head) && !Broken.IsMatch(head) && (LastChanges.IsMatch(asked) && (Named.IsMatch(head) || Reworked.IsMatch(asked))
-                || LastCorrects.IsMatch(asked) && (Named.IsMatch(head) || Worded.IsMatch(asked) || Spoken.IsMatch(text)))) return new(Change);
+                || LastCorrects.IsMatch(asked) && (Named.IsMatch(head) || Worded.IsMatch(asked)))) return new(Change);
         }
         var told = plain.TrimEnd(' ', '.', '!', '?');
-        if (LastWrites.IsMatch(told) && !InGlpi.IsMatch(told) && !OfRecords.IsMatch(told)) return new(Write) { Steps = Regex.IsMatch(told, @"\b" + Guides + @"\b", RegexOptions.CultureInvariant) };
+        if (LastWrites.IsMatch(told) && !InGlpi.IsMatch(told) && !OfRecords.IsMatch(told)) return new(Write) { Steps = Guiding.IsMatch(told) };
         if (told.LastIndexOf(", ", StringComparison.Ordinal) is > 0 and var comma)
         {
             var (head, asked) = (told[..comma], told[(comma + 2)..]);
