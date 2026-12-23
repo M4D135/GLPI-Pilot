@@ -400,11 +400,11 @@ async Task AnswersAsync()
         && !limited.Answer.Message.Contains("panneau de conf", StringComparison.Ordinal) && limited.Answer.Steps.Any(step => step.Label.Contains("phrases entières", StringComparison.Ordinal)), limited.Answer.Message);
     // A message with misspelled words: the engines that read sentences are also given it as it was meant.
     var heard = new List<string>();
-    await AssistantAnswer.AskAsync(store, new(installation, "limprimante nimprime plus", Access.Technician), new()
+    await AssistantAnswer.AskAsync(store, new(installation, "limprimante du bureau na plus de rezo", Access.Technician), new()
     {
         Vector = (text, _) => { heard.Add(text); return Task.FromResult<byte[]?>(null); }, Rank = (text, _, _) => { heard.Add(text); return Task.FromResult<float[]?>(null); }
     }, "balanced", CancellationToken.None);
-    Check("un message mal écrit est lu aussi tel qu'il est compris", heard.Count >= 2 && heard.All(text => text == "limprimante nimprime plus\nl'imprimante n'imprime plus"), string.Join(" ‖ ", heard));
+    Check("un message mal écrit est lu aussi tel qu'il est compris", heard.Count >= 2 && heard.All(text => text == "limprimante du bureau na plus de rezo\nl'imprimante du bureau na plus de reseau"), string.Join(" ‖ ", heard));
     // « Ça ne marche pas » speaks of the gesture, not of its ticket: another ticket that tells the same one does not bring it back.
     static RelaisQualityChecks.Ticket Mute(string id, string where, string remedy) => new(id, "impression", "Imprimante muette " + where, "Matériel", $"L'imprimante {where} ne sort plus rien.", [], remedy, int.Parse(id));
     var (mute, there) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "muette"), new([Mute("1", "de l'accueil", "Relance du spouleur d'impression sur le serveur."),
