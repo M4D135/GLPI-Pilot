@@ -331,10 +331,13 @@ public sealed partial class PilotApplication
 
     // ── What the page shows ──────────────────────────────────────────────────
 
-    private object StudyProgress()
+    private (StudyRun? Run, StudyStep? Step, bool Failed) StudyNow() { lock (_studyGate) return (_studyRun, _studyStep, _studyFailed is not null); }
+
+    private object StudyProgress() => StudyProgress(StudyNow());
+
+    private object StudyProgress((StudyRun? Run, StudyStep? Step, bool Failed) now)
     {
-        StudyRun? run; StudyStep? step; bool failed;
-        lock (_studyGate) (run, step, failed) = (_studyRun, _studyStep, _studyFailed is not null);
+        var (run, step, failed) = now;
         return new { working = run is not null, failed, asked = run?.Asked ?? false, waits = run is null ? "" : StudyWaits(run.Asked, true), subject = step?.Topic.Subject ?? "", stage = step?.Stage ?? "", done = step?.Done ?? 0, total = step?.Total ?? 0 };
     }
 
@@ -353,13 +356,12 @@ public sealed partial class PilotApplication
         var allowed = await store.AtRestAsync(ct).ConfigureAwait(false);
         _studyAllowed = allowed;
         var next = await engine.NextAsync(installation, ct).ConfigureAwait(false);
-        // The one in progress is said above: this is what comes after it.
-        string studied;
-        lock (_studyGate) studied = _studyRun is null ? "" : _studyStep?.Topic.Id ?? "";
-        var current = await store.CurrentAsync(installation, false, ct, studied).ConfigureAwait(false);
+        // The one in progress is said above: this is what comes after it. Both are read at the same moment, or a study that has just ended is in neither.
+        var now = StudyNow();
+        var current = await store.CurrentAsync(installation, false, ct, now.Run is null ? "" : now.Step?.Topic.Id ?? "").ConfigureAwait(false);
         return new
         {
-            available = true, tickets = ObjectIdentity.InstallationKey(installation) + ":ticket:", now = StudyProgress(), atRest = new { allowed, waits = StudyWaits(asked: false, allowed) },
+            available = true, tickets = ObjectIdentity.InstallationKey(installation) + ":ticket:", now = StudyProgress(now), atRest = new { allowed, waits = StudyWaits(asked: false, allowed) },
             cards = cards.Where(card => card.Status == StudyCardRow.Proposed).Select(card => new { card = View(card), reason = topics.FirstOrDefault(topic => topic.Id == card.TopicId)?.Reason ?? "", exam = Exam(card.TopicId) }),
             next = current is not null ? new { current.Subject, current.Reason, begun = current.Stage != StudyTopic.Waiting } : next is null ? null : new { next.Subject, next.Reason, begun = false },
             full = cards.Count(card => card.Status == StudyCardRow.Proposed) >= StudyTopics.Waiting,
