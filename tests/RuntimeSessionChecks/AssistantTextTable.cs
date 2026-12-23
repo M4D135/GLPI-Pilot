@@ -154,6 +154,36 @@ internal static class AssistantTextTable
         write | - | le ticket client est resté sans réponse deux jours, fais une relance par mail
         write | - | le wifi du rez-de-chaussée tombe ce soir, rédige un message pour informer les gens
         write | - | je dois laisser une trace écrite, rédige une note sur l'incident d'hier
+        write | - | rédige un mail pour prévenir que la messagerie sera coupée ce soir
+        write | - | il faut un message pour dire à l'équipe de ne pas éteindre les pc avant 18h, rédige ça
+        write | - | prépare une annonce pour l'intranet sur la nouvelle procédure de connexion
+        write | - | rédige une note rapide pour expliquer aux stagiaires comment ouvrir un ticket
+        write | - | un sms de relance pour un technicien absent depuis ce matin, tu peux rédiger ?
+        write | - | écris moi une réponse polie pour refuser un accès supplémentaire
+        write | - | prépare un mail de bienvenue pour un nouvel arrivant en informatique
+        write steps | - | rédige une procédure simple pour réinitialiser son mot de passe
+        write | - | faut un message court pour dire que la salle de réunion est fermée, rédige
+        write | - | prépare une relance pour un fournisseur qui n'a pas répondu depuis lundi
+        write | - | rédige un mail pour annoncer la maintenance du serveur ce week-end
+        write | - | écris une note à coller sur les postes : pensez à sauvegarder vos fichiers
+        write | - | prépare un texte pour prévenir les usagers de la coupure wifi prévue
+        write | - | rédige une réponse pour dire que la demande est en cours de traitement
+        write | - | il me faut un mail d'excuse pour un retard de livraison de matériel
+        write | - | prépare une annonce courte pour la réunion de lundi matin
+        write | - | rédige un sms pour rappeler le rendez-vous technique de cet après-midi
+        write | - | écris un message pour demander à l'utilisateur de tester la nouvelle appli
+        write steps | - | prépare une procédure écrite pour brancher un écran externe
+        write | - | rédige un mail pour informer qu'un poste va être remplacé demain
+        write | - | il faut rédiger une note de service sur l'utilisation du VPN en télétravail
+        write | - | prépare une réponse pour un utilisateur qui demande un logiciel non autorisé
+        write | - | écris un mail de remerciement après une intervention sur site
+        write | - | rédige une annonce pour rappeler la fin des congés du support
+        write | - | prépare un message pour prévenir d'un bug connu sur l'imprimante du 2e étage
+        write | - | rédige une relance gentille pour un ticket resté sans réponse
+        write steps | - | écris une procédure pour créer un compte invité temporaire
+        write | - | prépare un mail pour demander des accès à un dossier partagé
+        write | - | rédige un petit texte pour expliquer aux gens de ne pas cliquer sur les liens bizarres
+        write | - | il me faut un sms pour prévenir que l'intervention est décalée à demain
         translate | - | Traduis en anglais : votre ordinateur est prêt, vous pouvez venir le chercher à l'accueil.
         translate | - | traduis moi ça en anglais : merci de redémarrer votre poste
         translate | - | Peux-tu traduire en espagnol « votre mot de passe a expiré » ?
@@ -223,6 +253,21 @@ internal static class AssistantTextTable
         translate | - | "el servidor no responde" , traduis en français
         translate | - | votre demande est en cours de traitement , traduis en espagnol
         translate | - | "network cable unplugged" , traduis en français
+        translate | - | traduit "your session has expired, please log in again" en français
+        translate | - | en anglais, cette phrase : merci de patienter pendant la mise à jour
+        translate | - | traduit en français : "the printer is out of paper"
+        translate | - | "please contact your system administrator" en français svp
+        translate | - | traduit cette phrase en anglais : le poste ne démarre plus
+        translate | - | en français stp : "connection failed, check your network"
+        translate | - | traduit en anglais : bonjour, je rencontre un problème avec mon pc
+        translate | - | "password must contain at least 8 characters" traduit en français
+        translate | - | traduit en français ce message : "update available, restart required"
+        translate | - | en anglais : votre demande a bien été reçue
+        translate | - | traduit "access denied" en français
+        translate | - | en français : "please wait while the system restarts"
+        translate | - | traduit en anglais : l'imprimante ne répond plus depuis ce matin
+        translate | - | "your password will expire in 7 days" en français svp
+        translate | - | traduit en anglais cette phrase : merci de redémarrer votre poste
         change | - | Corrige ce texte : bonjour je vous ecrit pour vous dire que limprimante marche plus
         change | - | Reformule : votre demande a été refusée car hors périmètre
         change | - | Corrige les fautes : les utilisateur on été prévenu
@@ -303,6 +348,21 @@ internal static class AssistantTextTable
         change | - | "l'accès a été réinitialisé, merci de changer votre mot de passe" , rends ça plus poli
         change | - | "bonjour, votre poste sera redémarré ce soir pour maintenance" , corrige l'orthographe
         change | - | "suite a votre appel, nous avons vérifié le réseau" , reformule ça en plus clair
+        change | - | reprends ce brouillon et corrige les fautes : "je ne sais pas pourquoi le pc plante tout le temps"
+        change | - | reformule ça plus clairement : "en gros le wifi marche pas chez moi depuis hier"
+        change | - | raccourcis ce texte svp : "bonjour je vous contacte car depuis ce matin je n'arrive plus à ouvrir mes documents et je ne comprends pas ce qui se passe"
+        change | - | rends ce mail plus poli : "donnez moi accès tout de suite sinon je peux pas travailler"
+        change | - | corrige cette phrase : "le poste et mort apres la mise a jour"
+        change | - | reformule en plus pro : "le truc bug encore, regardez"
+        change | - | raccourcis ça : "je voulais vous dire que l'imprimante du bureau ne fonctionne plus et que plusieurs personnes sont bloquées"
+        change | - | corrige et améliore : "merci de me dire quoi faire pour mon mot de passe"
+        change | - | reformule ça pour un mail officiel : "on peut pas accéder au dossier, c'est urgent"
+        change | - | rends ce texte plus clair : "le réseau rame depuis ce matin et tout est lent"
+        change | - | corrige les fautes de ce message : "je n'arrive plus a me connecter au vpn depuis hier soir"
+        change | - | raccourcis cette phrase : "suite à la maintenance de la nuit dernière, plusieurs utilisateurs signalent des lenteurs"
+        change | - | reformule plus poliment : "vous avez oublié de me répondre, je répète ma demande"
+        change | - | corrige ça svp : "le logiciel se ferme tout seul sans raison apparente"
+        change | - | rends ce brouillon plus propre : "bonjour, j'ai un souci avec mon écran qui s'éteint tout seul"
         explain | - | C'est quoi un VLAN ?
         explain | - | c quoi le DHCP
         explain | - | Qu'est-ce qu'un proxy ?
@@ -428,6 +488,26 @@ internal static class AssistantTextTable
         explain | - | les gens confondent tout, explique la différence entre logiciel et système
         explain | - | je dois expliquer à un non technicien, explique ce qu'est un serveur
         explain | - | on dit que le poste est en cache, explique-moi ce que ça veut dire
+        explain | - | explique moi comment marche le VPN en gros
+        explain | - | c'est quoi la différence entre un disque dur et un SSD ?
+        explain | - | explique la notion de DNS svp, sans trop de technicité
+        explain | - | qu'est ce qu'un pare-feu exactement ?
+        explain | - | explique comment marche le cloud, c'est quoi concrètement
+        explain | - | c'est quoi la différence entre wifi 5ghz et 2.4ghz ?
+        explain | - | explique moi ce qu'est une adresse IP
+        explain | - | qu'est ce que le phishing, tu peux m'expliquer ?
+        explain | - | explique la différence entre un virus et un malware
+        explain | - | c'est quoi un proxy, explique en simple
+        explain | - | explique comment fonctionne une sauvegarde automatique
+        explain | - | qu'est ce que le MFA, et à quoi ça sert ?
+        explain | - | explique la notion de bande passante
+        explain | - | c'est quoi la différence entre un navigateur et un moteur de recherche ?
+        explain | - | explique moi ce qu'est un certificat SSL
+        explain | - | qu'est ce que le routage réseau, en gros ?
+        explain | - | explique la différence entre RAM et stockage
+        explain | - | c'est quoi un phishing par sms, explique
+        explain | - | explique comment marche la fibre optique
+        explain | - | qu'est ce qu'un hyperviseur, tu peux expliquer ?
         - | - | plus court
         - | - | en anglais
         - | - | Impossible d'écrire sur la clé USB
@@ -560,6 +640,13 @@ internal static class AssistantTextTable
         - | - | La licence est expirée, mets-la à jour : Office 2019
         - | - | La file est bloquée, raccourcis-la : 40 documents en attente
         - | - | Le document est bloqué, corrige-le : accès refusé au partage
+        - | - | Le menu affiche "File not found" en anglais
+        - | - | Word est en anglais : comment le changer
+        - | - | Interface en anglais : remettre le français
+        - | - | En anglais depuis ce matin
+        - | - | L'écran dit "Please wait" en anglais, le poste est figé
+        - | - | La version pro de Windows : clé refusée
+        - | - | Simplement : le wifi coupe
         - | - | Message au démarrage : "Boot device not found"
         - | - | Message à l'ouverture de session : profil temporaire
         - | - | Mon mail ne s'envoie plus depuis ce matin
@@ -1019,6 +1106,126 @@ internal static class AssistantTextTable
         - | - | comment ouvrir le gestionnaire de tâches quand tout freeze ?
         - | - | comment brancher deux écrans sur ce poste ?
         - | - | comment tester la vitesse de connexion sur un poste ?
+        - | - | poste de l'utilisateur bloqué depuis 10 min, écran figé, redémarre le pc
+        - | - | imprimante ne répond plus au 1er étage, vérifie le câble
+        - | - | wifi coupé dans la salle de pause, regarde la borne
+        - | - | l'écran reste noir au démarrage, rebranche le câble
+        - | - | appli compta qui se ferme toute seule, relance l'appli
+        - | - | souris sans fil muette, change la pile
+        - | - | utilisateur qui arrive plus à imprimer ses pdf, teste la file
+        - | - | pc très lent ce matin, vide le cache
+        - | - | clavier avec des touches qui répondent plus, débranche et rebranche
+        - | - | connexion internet ultra lente, contrôle la prise
+        - | - | écran qui clignote sans arrêt, vérifie le câble hdmi
+        - | - | l'utilisateur entend plus de son sur son casque, teste le volume
+        - | - | session qui se coupe toute seule, reconnecte la session
+        - | - | scanner qui fait plus de scans, relance le service
+        - | - | pc qui chauffe et coupe, nettoie les entrées d'air
+        - | - | l'usb ne détecte plus la clé, essaye un autre port
+        - | - | appli qui demande un mot de passe à chaque fois, réactive la session
+        - | - | caméra de visio qui reste noire, autorise l'accès
+        - | - | poste qui ne voit plus le réseau filaire, rebranche le câble réseau
+        - | - | logiciel qui plante à l'ouverture, désactive les plugins
+        - | - | imprimante qui sort des pages blanches, vérifie l'encre
+        - | - | téléphone fixe sans tonalité, contrôle le branchement
+        - | - | pc qui démarre puis s'éteint, débranche tout
+        - | - | l'utilisateur a perdu ses favoris après la mise à jour, restaure la session
+        - | - | wifi qui se déconnecte toutes les 5 minutes, redémarre la borne
+        - | - | écran partagé qui marche plus en réunion, relance l'appli visio
+        - | - | disque externe qui fait un bruit bizarre, débranche le disque
+        - | - | l'appli mail qui ne synchronise plus, resynchronise la boîte
+        - | - | poste qui affiche une erreur au démarrage, vérifie le bios
+        - | - | imprimante réseau invisible, ping l'adresse
+        - | - | utilisateur dit : « mon pc est trop lent depuis ce matin » quoi faire ?
+        - | - | il affiche « erreur 0x80070005 » au démarrage, que faire ?
+        - | - | message à l'écran : "connection refused" sur le VPN, quoi faire ?
+        - | - | l'utilisateur me dit : « je vois plus mes favoris » comment faire ?
+        - | - | écran bleu avec « stop code : critical process died », que faire ?
+        - | - | il clique et il a : "access denied" sur le dossier partagé, quoi faire ?
+        - | - | utilisateur : « l'imprimante est en erreur » mais laquelle, que je checke ?
+        - | - | message affiché : "the system cannot find the path specified" que faire ?
+        - | - | elle me dit : « mon écran devient noir tout seul » quoi vérifier ?
+        - | - | popup : "update failed, try again" et ça recommence, que faire ?
+        - | - | utilisateur dit : « je peux plus ouvrir mes pdf » quoi faire ?
+        - | - | message : « mot de passe incorrect » alors qu'il est sûr de lui, que faire ?
+        - | - | il a ce message : "network cable unplugged" alors qu'il est branché, quoi faire ?
+        - | - | l'utilisateur : « le son marche plus du tout » que je teste ?
+        - | - | écran affiche : "windows did not start successfully" que faire ?
+        - | - | elle dit : « ma clé usb ne s'affiche plus » quoi faire ?
+        - | - | message d'erreur : "invalid password" après la mise à jour, que faire ?
+        - | - | il me montre : « session expired » sur l'intranet, quoi faire ?
+        - | - | popup : "printer not found" alors qu'elle est là, que faire ?
+        - | - | utilisateur : « mon clavier répond plus » que je checke d'abord ?
+        - | - | message : « erreur 404 » sur l'appli interne, quoi faire ?
+        - | - | elle dit : « je reçois plus de mails depuis hier » que je vérifie ?
+        - | - | écran : "the device is not ready" à l'impression, que faire ?
+        - | - | il dit : « la webcam reste noire en réunion » quoi faire ?
+        - | - | message affiché : "failed to connect to server" sur le vpn, que faire ?
+        - | - | l'utilisateur me dit : « mon pc chauffe et s'éteint » quoi faire ?
+        - | - | popup : "low disk space" sur le poste, que faire ?
+        - | - | elle dit : « je peux plus me connecter en wifi » que je teste ?
+        - | - | message : « driver not found » pour l'imprimante, que faire ?
+        - | - | il affiche : "page not found" alors que c'était ok hier, quoi faire ?
+        - | - | l'utilisateur a perdu son mail important, il dit qu'il l'a supprimé par erreur, comment le retrouver ?
+        - | - | son brouillon de mail a disparu après un crash, comment le récupérer ?
+        - | - | il reçoit un mail en anglais qu'il comprend pas, mais c'est surtout qu'il arrive plus à le transférer, quoi faire ?
+        - | - | la traduction automatique dans le navigateur ne marche plus, il voit plus de bouton traduire, que faire ?
+        - | - | il a écrit une longue note dans word et word a planté, le fichier est corrompu, quoi faire ?
+        - | - | son mail ne s'envoie plus, il reste bloqué dans les brouillons, que faire ?
+        - | - | l'utilisateur dit que la langue du clavier a changé toute seule en arabe et il tape n'importe quoi, que faire ?
+        - | - | il a fait une copie d'un texte et il a tout perdu quand il a collé, le presse-papier marche plus, que faire ?
+        - | - | son agenda mail ne synchronise plus les notes, il voit des rendez-vous en double, quoi faire ?
+        - | - | le mail arrive tronqué, il manque la pièce jointe, que vérifier ?
+        - | - | il tape un mail et les accents disparaissent, le clavier bug, que faire ?
+        - | - | la signature de son mail a disparu après la mise à jour, comment la remettre ?
+        - | - | il veut répondre à un mail mais le bouton répondre ne marche plus, quoi faire ?
+        - | - | son fichier texte s'ouvre en chinois, l'encodage est cassé, que faire ?
+        - | - | la traduction dans l'appli interne affiche du texte illisible, que faire ?
+        - | - | il a perdu sa note de réunion dans l'appli, elle n'est plus dans la liste, que faire ?
+        - | - | son mail part en double à chaque envoi, que vérifier ?
+        - | - | il peut plus ouvrir un fichier texte, erreur de format, que faire ?
+        - | - | la langue du système est passée en anglais après la mise à jour, il retrouve plus les menus, que faire ?
+        - | - | son mail reste en attente d'envoi depuis ce matin, la synchro est bloquée, que faire ?
+        - | - | le pc de la réception redémarre tout seul toutes les heures
+        - | - | plus de réseau filaire au 3e étage depuis la coupure
+        - | - | l'utilisateur a cassé son écran, il faut changer le poste ?
+        - | - | les postes de la salle de formation ne se connectent plus au projecteur
+        - | - | le serveur de fichiers est inaccessible depuis ce matin
+        - | - | l'antivirus bloque tout le démarrage, le pc reste sur le logo
+        - | - | l'utilisateur a oublié son mot de passe et le compte est bloqué
+        - | - | l'imprimante du service compta sort des documents à l'envers
+        - | - | le wifi du parking est coupé, les gens en télétravail galèrent
+        - | - | le pc fait un bruit de ventilateur énorme et rame
+        - | - | l'utilisateur ne peut plus accéder au dossier partagé depuis son domicile
+        - | - | la borne wifi du hall redémarre en boucle
+        - | - | l'appli de caisse plante quand on ouvre la facture
+        - | - | le poste ne reconnaît plus l'écran externe en HDMI
+        - | - | l'utilisateur a des fenêtres qui s'ouvrent toutes seules
+        - | - | le scanner ne scanne plus vers le dossier réseau
+        - | - | le pc met 20 minutes à démarrer depuis la mise à jour
+        - | - | la connexion VPN se coupe dès que l'utilisateur change de réseau
+        - | - | l'utilisateur a perdu son accès au logiciel métier après le changement de mot de passe
+        - | - | l'imprimante réseau est visible mais l'impression part nulle part
+        - | - | crée un ticket pour un pc qui ne démarre plus
+        - | - | liste les tickets ouverts depuis ce matin
+        - | - | combien de tickets en attente il y a en ce moment ?
+        - | - | change le statut du ticket 1234 en en cours de traitement
+        - | - | affiche les tickets assignés à moi
+        - | - | crée un ticket pour une imprimante en panne, priorité haute
+        - | - | montre les suivis du ticket 5678
+        - | - | compte les tickets fermés cette semaine
+        - | - | ajoute un suivi au ticket 987 sur l'intervention faite
+        - | - | liste le matériel informatique de la salle 201
+        - | - | modifie le statut d'un ticket en résolu svp
+        - | - | crée un ticket lié au poste de l'utilisateur qui vient de m'appeler
+        - | - | affiche les tickets en retard de plus de 3 jours
+        - | - | combien de pc sont enregistrés dans GLPI ?
+        - | - | ajoute un commentaire sur le ticket 2468 : pièce commandée
+        - | - | liste les tickets par priorité décroissante
+        - | - | ferme le ticket 1357 et mets le en résolu
+        - | - | crée un ticket pour un renouvellement de licence
+        - | - | montre les détails du matériel avec l'inventaire 42
+        - | - | liste tous les tickets ouverts sur les imprimantes
         translate draft | texte affiché | en anglais
         translate draft | texte affiché | Traduis-le en anglais
         translate draft | texte affiché | et en espagnol ?

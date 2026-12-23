@@ -382,6 +382,9 @@ internal static class HarnessJourney
             Ensure(reply.GetProperty("message").GetString()!.Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal) && reply.GetProperty("sources").GetArrayLength() == 1, "read again", Trace(reply));
             reply = await Kept("[[appel]] combien ? ((compter_tickets {}))");
             Ensure(reply.GetProperty("message").GetString()!.Contains("Total : 2 tickets conservés sur ce poste.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "counted", Trace(reply));
+            reply = await Kept(letter);
+            Ensure(reply.GetProperty("message").GetString() == lettered && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread && reply.GetProperty("sources").GetArrayLength() == 0
+                && Component(reply).GetProperty("calls").GetInt32() == 0 && asked.Count == 0, "a requested text needs no kept ticket", Trace(reply));
             reply = await Kept("[[appel]] ferme le ticket 42 ((preparer_action {\"demande\":\"Ferme le ticket #42\"}))");
             Ensure(reply.GetProperty("message").GetString() == RelaisChatPolicy.Unknown && (!reply.TryGetProperty("action", out var none) || none.ValueKind == JsonValueKind.Null)
                 && Component(reply).GetProperty("calls").GetInt32() == 1, "no action or claim over kept tickets", Trace(reply));
@@ -422,12 +425,11 @@ internal static class HarnessJourney
             app.ScriptRelaisModelFixture(null); app.RelaisFinalPassFixture = true;
             try
             {
+                // The final writing has nothing to prove in a requested text: it does not write it again.
+                reply = await Ask(letter, reasoning: "balanced");
+                Ensure(Text(reply) == lettered && reply.TryGetProperty("modelDraft", out var drafted) && drafted.GetBoolean() && !reply.TryGetProperty("draftIssue", out _), "a requested text is written once", Trace(reply));
                 foreach (var kept in new[] { "", installation })
                 {
-                    // The final writing has nothing to prove in a requested text: it does not write it again.
-                    reply = kept.Length == 0 ? await Ask(letter, reasoning: "balanced") : await Kept(letter, reasoning: "balanced");
-                    Ensure(reply.GetProperty(kept.Length == 0 ? "answer" : "message").GetString() == lettered && reply.TryGetProperty("modelDraft", out var drafted) && drafted.GetBoolean()
-                        && !reply.TryGetProperty("draftIssue", out _), "a requested text is written once " + (kept.Length == 0 ? "over GLPI" : "over the kept tickets"), Trace(reply));
                     const string written = "[[passe-redigee]] mon VPN coupe", refused = "[[passe-refus]] mon VPN coupe";
                     reply = kept.Length == 0 ? await Ask(written, reasoning: "balanced") : await Kept(written, reasoning: "balanced");
                     var page = reply.GetProperty(kept.Length == 0 ? "answer" : "message").GetString()!;
