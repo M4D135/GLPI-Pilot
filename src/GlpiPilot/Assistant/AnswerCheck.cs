@@ -44,12 +44,15 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
 
     /// <summary>The part of the words a line adds to the message that its case must say.</summary>
     private const double Enough = .5;
+    private const string Unnamed = "aucun cas cité";
     private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
 
     private readonly Evidence _message = new(message), _typed = new(typed ?? message);
     private readonly List<char> _useful = [];
     private readonly List<CheckedLine> _lines = [];
     private readonly List<(string Text, string Reason)> _refused = [];
+    /// <summary>The steps that name no case, until the next one names its own.</summary>
+    private readonly List<string> _waiting = [];
     private int _read;
     private bool _chosen;
 
@@ -72,7 +75,22 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             if (end < 0 && text.Length > Suspect && !Regex.IsMatch(line, @"[.!?\])»]\s*$", RegexOptions.CultureInvariant)) line = Whole(line);
             Take(line);
         }
+        if (over) End();
         return _lines.Count > before;
+    }
+
+    private void End()
+    {
+        _refused.AddRange(_waiting.Select(line => (line, Unnamed)));
+        _waiting.Clear();
+        // « Fermez le fichier, puis : » announces steps. Without them, it says nothing.
+        for (var index = _lines.Count - 1; index >= 0; index--)
+        {
+            if (_lines[index] is not { Kind: LineKind.Remedy } line || !line.Text.EndsWith(':')) continue;
+            if (index + 1 < _lines.Count && _lines[index + 1] is { Kind: LineKind.Remedy } next && next.Letters.Intersect(line.Letters).Any()) continue;
+            _refused.Add((line.Text, "annonce sans suite"));
+            _lines.RemoveAt(index);
+        }
     }
 
     private static string Whole(string line)
@@ -115,23 +133,46 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         return true;
     }
 
+    private bool Full => _lines.Count(kept => kept.Kind == LineKind.Remedy) >= MostRemedies;
+
     private void Remedy(string line, List<char> cited)
     {
-        if (_lines.Count(kept => kept.Kind == LineKind.Remedy) >= MostRemedies) return;
-        var (text, letters, fault) = Proven(line, cited);
-        if (text.Length == 0)
+        if (Full) return;
+        var part = Part(line, cited);
+        if (part.Text.Length == 0 && cited.Count == 0)
         {
-            // Part of it may hold: the sentences that do are kept, as long as one of them says something of the remedy.
-            var sentences = Sentence.Split(line);
-            var kept = sentences.Length < 2 ? [] : sentences.Select(sentence => Proven(sentence, cited)).Where(part => part.Text.Length > 0).ToList();
-            if (kept.Count == 0) { _refused.Add((line, fault)); return; }
-            _refused.Add((string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault));
-            (text, letters) = (string.Join(' ', kept.Select(part => part.Text)), kept.SelectMany(part => part.Letters).Distinct().ToList());
+            // A small model names its case once for several steps. A step that names none is read against the case of the step before it, else it
+            // waits for the case of the next one: it is proven by the same words as if it had named it.
+            if (_lines.LastOrDefault(kept => kept.Kind == LineKind.Remedy) is { } before) part = Part(line, before.Letters);
+            if (part.Text.Length == 0) { _waiting.Add(line); return; }
         }
-        text = Founded(text, letters);
+        var named = part.Text.Length > 0 ? part.Letters : cited;
+        foreach (var waiting in _waiting)
+            if (Part(waiting, named) is { Text.Length: > 0 } known) Keep(known); else _refused.Add((waiting, Unnamed));
+        _waiting.Clear();
+        if (part.Text.Length > 0) Keep(part); else _refused.Add((line, part.Fault));
+    }
+
+    /// <summary>What these pieces prove of a line: all of it, else the sentences that hold, as long as one of them says something of the remedy.</summary>
+    private (string Text, IReadOnlyList<char> Letters, string Left, string Fault) Part(string line, IReadOnlyList<char> cited)
+    {
+        var (text, letters, fault) = Proven(line, cited);
+        if (text.Length > 0) return (text, letters, "", "");
+        var sentences = Sentence.Split(line);
+        var kept = sentences.Length < 2 ? [] : sentences.Select(sentence => Proven(sentence, cited)).Where(part => part.Text.Length > 0).ToList();
+        if (kept.Count == 0) return ("", [], line, fault);
+        var proving = kept.SelectMany(part => part.Letters).Distinct().ToList();
+        return cited.Count == 0 ? Part(line, proving) : (string.Join(' ', kept.Select(part => part.Text)), proving, string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault);
+    }
+
+    private void Keep((string Text, IReadOnlyList<char> Letters, string Left, string Fault) part)
+    {
+        if (part.Left.Length > 0) _refused.Add((part.Left, part.Fault));
+        var letters = part.Letters;
+        var text = Founded(part.Text, letters);
         if (attempts.Covers(text)) { _refused.Add((text, "déjà essayé")); return; }
         var roots = WordRoots.In(text);
-        if (_lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
+        if (Full || _lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
         _lines.Add(new(LineKind.Remedy, text, letters));
     }
 
@@ -155,7 +196,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     }
 
     /// <summary>The text with the letters that prove it: those it cites, or the only other piece that says all of it. Empty when none does.</summary>
-    private (string Text, IReadOnlyList<char> Letters, string Fault) Proven(string text, List<char> cited)
+    private (string Text, IReadOnlyList<char> Letters, string Fault) Proven(string text, IReadOnlyList<char> cited)
     {
         var pieces = cited.Select(letter => file[letter]!).ToList();
         var fault = Fault(text, pieces);
@@ -177,7 +218,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     /// <summary>Why these pieces do not prove this text; empty when they do.</summary>
     private string Fault(string text, IReadOnlyList<CasePiece> pieces)
     {
-        if (pieces.Count == 0) return "aucun cas cité";
+        if (pieces.Count == 0) return Unnamed;
         foreach (var term in ExactTerms.In(text))
             if (!Told(term) && !pieces.Any(piece => piece.Whole.Holds(term))) return "absent du cas : " + term;
         foreach (var name in ExactTerms.Names(text))

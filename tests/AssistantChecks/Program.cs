@@ -82,6 +82,16 @@ void Sentences()
     Check("une mauvaise lettre est remplacée par celle du cas qui le dit", moved.Lines is [{ Letters: ['B'] }], Seen(moved));
     var unnamed = Read("UTILES : A\nRemettez le rouleau face thermique vers le haut.");
     Check("une ligne sans lettre reçoit celle du cas qui la prouve", unnamed.Lines is [{ Letters: ['A'] }], Seen(unnamed));
+    const string first = "Choisissez « Attente quai » et désactivez la file dans Imprimantes > Propriétés.", second = "Installez le pilote ZDesigner 8.6 sur le poste.";
+    foreach (var (name, text) in new[] { ("dernière", first + "\n" + second + " [B]"), ("première", first + " [B]\n" + second) })
+    {
+        var steps = Read("UTILES : B\n" + text);
+        Check("le cas nommé à la " + name + " étape vaut pour les deux, dans leur ordre", steps.Lines is [{ Text: first, Letters: ['B'] }, { Text: second, Letters: ['B'] }] && steps.Refused.Count == 0, Seen(steps));
+    }
+    var added = Read("UTILES : B\n" + second + " [B]\nMettez à jour le micrologiciel de la balance.");
+    Check("une étape que son voisin ne prouve pas reste refusée", added.Lines is [{ Text: second }] && added.Refused is [{ Reason: "aucun cas cité" }], Seen(added));
+    var announced = Read("UTILES : B\nInstallez le pilote ZDesigner 8.6, puis : [B]\nContactez le fournisseur.");
+    Check("une annonce sans suite n'est pas une réponse", announced.Lines.Count == 0 && announced.Refused.Count == 2, Seen(announced));
     foreach (var (name, line) in new[]
     {
         ("une version inventée", "Installez le pilote ZDesigner 9.1 sur le poste. [B]"), ("un menu inventé", "Désactivez la file dans Imprimantes > Avancé. [B]"), ("un code inventé", "Remettez le rouleau face thermique vers le haut, puis validez le code E204. [A]"),
