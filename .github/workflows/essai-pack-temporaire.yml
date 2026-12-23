@@ -33,7 +33,7 @@ jobs:
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'ancien'; $n = Join-Path $env:RUNNER_TEMP 'brouillon'
           gh release download "v$env:BASE" --repo $env:GITHUB_REPOSITORY --dir $d --pattern "GLPI-Pilot_$($env:BASE)_Windows-x64.zip.00*" --pattern Assembler.cmd --pattern SHA256SUMS.txt
-          if ($LASTEXITCODE) { throw 'Téléchargement de l’ancien pack impossible.' }
+          if ($LASTEXITCODE) { throw 'Telechargement du pack precedent impossible.' }
           gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir $n --pattern '*vers*.zip' --pattern SHA256SUMS.txt
           if ($LASTEXITCODE) { throw 'Téléchargement du correctif impossible.' }
       - name: Assembler l’ancien pack
