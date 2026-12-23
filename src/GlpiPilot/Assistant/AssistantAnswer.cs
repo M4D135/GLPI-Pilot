@@ -37,13 +37,13 @@ internal static class AssistantAnswer
         CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
-        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(question, Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
         var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();
         if (ongoing.Count > 0 && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing }) };
         var attempts = Tried(found);
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
         var file = Pieces(found);
-        Preview(file, attempts, tools);
+        Preview(question, file, attempts, tools);
 
         AnswerCheck? read = null;
         var failed = false;
@@ -63,7 +63,7 @@ internal static class AssistantAnswer
         }
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
         if (found.Closest is { } akin && !attempts.Covers(akin.Case.Remedy)) near = [akin];
-        var parts = Warned(question, Compose(question, found, file, read, near.Count, attempts, tried));
+        var parts = Warned(question, Learned(question, Compose(question, found, file, read, near.Count, attempts, tried)));
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
@@ -92,13 +92,14 @@ internal static class AssistantAnswer
         [.. answer.Points.SelectMany(point => point.Also.Prepend(point.SourceKey)).Concat(answer.Similar.Select(item => item.Key)).Distinct(StringComparer.Ordinal).Select(key => key[(key.LastIndexOf(':') + 1)..])];
 
     /// <summary>What the tickets already say, before a word is written.</summary>
-    private static void Preview(CaseFile file, Attempts attempts, AssistantTools tools)
+    private static void Preview(LibraryQuestion question, CaseFile file, Attempts attempts, AssistantTools tools)
     {
         var open = file.Pieces.Where(piece => piece.Remedy is not null && !attempts.Covers(piece.Answer)).ToList();
         if (open.Count == 0) return;
         var sure = open.Where(piece => piece.Remedy!.Score >= Sure).ToList();
         var parts = sure.Count > 0 ? new AnswerParts(AnswerView.Settled, "Déjà réglé ainsi, en attendant la réponse :", Told(sure.Take(Composed)))
             : new(AnswerView.Close, "Cas proches, à comparer avec le vôtre, en attendant la réponse :", Told(open.Take(Composed)));
+        parts = Learned(question, parts);
         tools.Early?.Invoke(Text(parts));
         tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
     }
@@ -113,7 +114,7 @@ internal static class AssistantAnswer
         void Show(string text)
         {
             if (!coming.Read(text)) return;
-            var parts = Warned(question, Written(question, coming, file, [], tried));
+            var parts = Warned(question, Learned(question, Written(question, coming, file, [], tried)));
             tools.Written?.Invoke(Text(parts));
             tools.Drawn?.Invoke(AnswerView.Of(parts, draft: true));
         }
@@ -197,6 +198,17 @@ internal static class AssistantAnswer
         return new(state, heading, gestures) { Question = Asked(read) };
     }
 
+    /// <summary>The same answer, in the order of what was noted here for such a question, which the model does not know: what worked comes first, what
+    /// did not help comes last. What a requester is told is to be done in order.</summary>
+    private static AnswerParts Learned(LibraryQuestion question, AnswerParts parts)
+    {
+        if (question.PublishedOnly || question.Worked.Count + question.Failed.Count == 0) return parts;
+        string Past(Gesture gesture) => gesture.From.Any(piece => piece.ToldBy(question.Worked)) ? ViewGesture.Worked : gesture.From.All(piece => piece.ToldBy(question.Failed)) ? ViewGesture.Failed : "";
+        var gestures = parts.Gestures.Select(gesture => gesture with { Past = Past(gesture) }).OrderBy(gesture => gesture.Past switch { ViewGesture.Worked => 0, ViewGesture.Failed => 2, _ => 1 }).ToList();
+        if (gestures is [{ Written: true } first, ..]) gestures[0] = first with { Steps = [Alone(first.Steps[0]), .. first.Steps.Skip(1)] };
+        return parts with { Gestures = gestures };
+    }
+
     /// <summary>Each piece in the words of its ticket.</summary>
     private static List<Gesture> Told(IEnumerable<CasePiece> pieces) => pieces.Select(piece => new Gesture([piece], [Start(piece.Answer)], false)).ToList();
     private static string Asked(AnswerCheck read) => read.Lines.FirstOrDefault(line => line.Kind == LineKind.Question)?.Text ?? "";
@@ -210,8 +222,9 @@ internal static class AssistantAnswer
     {
         var cited = parts.Cited;
         string Marks(Gesture gesture) => string.Concat(gesture.From.Select(piece => " [" + (cited.IndexOf(piece) + 1).ToString(CultureInfo.InvariantCulture) + "]"));
-        string Line(Gesture gesture) => (gesture.Written ? string.Join(' ', gesture.Steps) : Quote(gesture)) + Marks(gesture);
-        var gestures = parts.Gestures is [{ Written: true } only] ? (only.Steps.Count == 1 ? only.Steps[0] : List(only.Steps)) + Marks(only) : List(parts.Gestures.Select(Line));
+        static string Past(Gesture gesture) => gesture.Past switch { ViewGesture.Worked => " (« A réglé » déjà noté ici)", ViewGesture.Failed => " (« Sans effet » déjà noté ici)", _ => "" };
+        string Line(Gesture gesture) => (gesture.Written ? string.Join(' ', gesture.Steps) : Quote(gesture)) + Past(gesture) + Marks(gesture);
+        var gestures = parts.Gestures is [{ Written: true } only] ? (only.Steps.Count == 1 ? only.Steps[0] : List(only.Steps)) + Past(only) + Marks(only) : List(parts.Gestures.Select(Line));
         return string.Join("\n\n", new[]
         {
             string.Join('\n', new[] { parts.Heading, gestures }.Where(part => part.Length > 0)),

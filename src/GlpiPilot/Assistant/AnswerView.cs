@@ -6,6 +6,8 @@ namespace GlpiPilot.Assistant;
 internal sealed record Gesture(IReadOnlyList<CasePiece> From, IReadOnlyList<string> Steps, bool Written)
 {
     internal float Score => From.Max(piece => piece.Remedy?.Score ?? float.MinValue);
+    /// <summary>What was noted here of this gesture, another time, for such a question.</summary>
+    internal string Past { get; init; } = "";
 }
 
 /// <summary>An answer in parts. The text of the message and what the page draws are both made from them, and so never say two different things.</summary>
@@ -44,7 +46,7 @@ internal sealed record AnswerView(string State)
     internal static AnswerView Of(AnswerParts parts, bool draft = false) => new(parts.State)
     {
         Gestures = parts.Gestures.Select(gesture => new ViewGesture(gesture.From[0].Key, gesture.Steps, gesture.From.Select(ViewSource.Of).ToList())
-        { Written = gesture.Written, Sure = gesture.Score >= AssistantAnswer.Sure, Times = gesture.From.Sum(piece => piece.Remedy?.Times ?? 0) }).ToList(),
+        { Written = gesture.Written, Sure = gesture.Score >= AssistantAnswer.Sure, Times = gesture.From.Sum(piece => piece.Remedy?.Times ?? 0), Past = gesture.Past }).ToList(),
         Advice = parts.Advice, Cautions = parts.Cautions, Question = parts.Question, Draft = draft
     };
 }
@@ -52,7 +54,10 @@ internal sealed record AnswerView(string State)
 /// <summary>One gesture. The key is the one under which the memory keeps that it worked, or did not. Sure: the reranker recognized the problem.</summary>
 internal sealed record ViewGesture(string Key, IReadOnlyList<string> Steps, IReadOnlyList<ViewSource> Sources)
 {
+    /// <summary>It worked for such a question, or did not help.</summary>
+    internal const string Worked = "worked", Failed = "failed";
     public int Times { get; init; }
+    public string Past { get; init; } = "";
     public bool Sure { get; init; }
     public bool Written { get; init; }
 }

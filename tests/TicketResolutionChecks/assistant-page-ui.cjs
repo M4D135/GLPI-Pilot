@@ -48,8 +48,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         H.open = [{ key: 'essai-91020', ticket: '91020', title: 'Messagerie bloquée depuis ce matin', url: 'https://glpi.example/front/ticket.form.php?id=91020', status: 'En cours (attribué)', seen: '2026-11-04T09:00:00Z', listed: true },
           { key: 'essai-91021', ticket: '91021', title: 'La messagerie redemande un mot de passe', url: 'https://glpi.example/front/ticket.form.php?id=91021', status: 'En attente', seen: null, listed: false }];
         H.gestures = () => [
-          { key: 'g1', steps: ['Supprimer le mot de passe enregistré', 'Fermez la messagerie.', 'Ouvrez le gestionnaire d’identification.', 'Supprimez la ligne de la messagerie, puis rouvrez-la.'], sources: [H.sources.a], times: 2, sure: true, written: true },
-          { key: 'g2', steps: ['Recréer le profil de messagerie', 'Ouvrez le panneau de configuration.', 'Supprimez le profil, puis créez-le de nouveau.'], sources: [H.sources.b], times: 1, sure: true, written: true }];
+          { key: 'g1', steps: ['Supprimer le mot de passe enregistré', 'Fermez la messagerie.', 'Ouvrez le gestionnaire d’identification.', 'Supprimez la ligne de la messagerie, puis rouvrez-la.'], sources: [H.sources.a], times: 2, past: 'worked', sure: true, written: true },
+          { key: 'g2', steps: ['Recréer le profil de messagerie', 'Ouvrez le panneau de configuration.', 'Supprimez le profil, puis créez-le de nouveau.'], sources: [H.sources.b], times: 1, past: 'failed', sure: true, written: true }];
         H.view = (extra = {}) => ({ state: 'settled', gestures: H.gestures(), advice: ['Un téléphone qui garde l’ancien mot de passe peut aussi bloquer le compte.'], cautions: [], question: 'Le mot de passe a-t-il changé récemment ?', warning: '', others: [H.sources.c], draft: false,
           work: { read: 9, live: 2, remedies: 4, model: 'wrote', aside: [{ ticket: '91005', title: 'Imprimante en panne', url: '', reason: 'far' }], removed: [{ text: 'Redémarrer le serveur.', reason: 'aucun cas cité' }], cut: true, unreachable: false, ordered: false }, ...extra });
         H.answer = (args, view = H.view(), extra = {}) => ({ mode: 'written', message: 'texte', sources: [], points: (view?.gestures || []).flatMap(gesture => gesture.sources.map(item => ({ sourceKey: item.key, also: item.also.map(other => 'essai-' + other.ticket) }))),
@@ -190,7 +190,8 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     // ----- The answer, at the same place -----
     assert.equal(await page.locator('.as-gesture').count(), 2);
     assert.match(await page.locator('.as-gesture').first().innerText(), /Supprimer le mot de passe enregistré/);
-    assert.match(await page.locator('.as-gesture').first().innerText(), /A déjà réglé 2 cas semblables/);
+    assert.match(await page.locator('.as-gesture').first().innerText(), /A déjà réglé 2 cas semblables, « A réglé » déjà noté ici/);
+    assert.match(await page.locator('.as-gesture').last().innerText(), /« Sans effet » déjà noté ici/);
     assert.ok(await page.getByText('Conseil général, à vérifier').isVisible());
     assert.ok(await page.getByText('ne vient pas de vos tickets').isVisible());
     assert.match(await page.locator('.as-decide').innerText(), /Pour trancher\s: Le mot de passe a-t-il changé récemment\s\?/);

@@ -398,6 +398,14 @@ async Task AnswersAsync()
     }, "balanced", CancellationToken.None);
     Check("un texte arrêté par la limite garde ce qu'il a prouvé, et le dit", limited.View is { State: AnswerView.Settled, Gestures: [{ Written: true }], Work: { Model: ViewWork.Wrote, Cut: true } } && !good.View.Work!.Cut
         && !limited.Answer.Message.Contains("panneau de conf", StringComparison.Ordinal) && limited.Answer.Steps.Any(step => step.Label.Contains("phrases entières", StringComparison.Ordinal)), limited.Answer.Message);
+    // The model does not know what was noted here for such a question. Whatever order it writes in, what worked comes first and what did not help last.
+    static string Backwards(string text) => "UTILES : A, B\n" + string.Join('\n', Regex.Matches(text, @"\[([A-Z])\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Reverse().Select(match => match.Groups[2].Value + " [" + match.Groups[1].Value + "]"));
+    var backwards = await Ask(Backwards);
+    var order = backwards.View.Gestures.Select(gesture => gesture.Key).ToList();
+    var learned = await AssistantAnswer.AskAsync(store, new(installation, asked, Access.Technician) { Worked = [order[^1]], Failed = [order[0]] }, new() { Sheets = RelaisSheets.All, Write = (_, text, _, _) => Task.FromResult(Backwards(text)) }, "balanced", CancellationToken.None);
+    Check("ce qui a été noté ici ordonne la réponse, et se lit", order.Count > 2 && backwards.View.Gestures.All(gesture => gesture.Past.Length == 0)
+        && learned.View.Gestures.Select(gesture => gesture.Key).SequenceEqual([order[^1], .. order[1..^1], order[0]]) && learned.View.Gestures is [{ Past: ViewGesture.Worked }, .., { Past: ViewGesture.Failed }] && Numbered(learned.Answer)
+        && learned.Answer.Message.IndexOf("« A réglé » déjà noté ici", StringComparison.Ordinal) is > 0 and var praisedAt && praisedAt < learned.Answer.Message.IndexOf("« Sans effet » déjà noté ici", StringComparison.Ordinal), string.Join(", ", order) + " ‖ " + learned.Answer.Message);
     // What was answered before proves nothing of what is written now: the same sentence would hold under any case.
     const string Former = "Faites remplacer la carte réseau par le prestataire Orion.";
     var next = new LibraryQuestion(installation, "Ça ne marche toujours pas", Access.Technician) { Before = asked, Adds = "", Answered = Former };

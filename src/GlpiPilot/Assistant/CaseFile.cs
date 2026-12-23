@@ -11,6 +11,7 @@ internal sealed class CasePiece(char letter, KnownRemedy? remedy, Guide? guide, 
     private Evidence? _whole, _answer;
     internal char Letter => letter;
     internal KnownRemedy? Remedy => remedy;
+    internal bool ToldBy(IReadOnlyCollection<string> keys) => Remedy?.ToldBy(keys) ?? keys.Contains(Key);
     internal Guide? Guide => guide;
     /// <summary>What the model reads of it. It may be quoted for all that the ticket says.</summary>
     internal string Shown => shown;

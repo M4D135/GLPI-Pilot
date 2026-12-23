@@ -25,6 +25,7 @@ export const words = {
   advice: 'Conseil général, à vérifier', adviceNote: 'ne vient pas de vos tickets',
   caution: 'Avant d’agir :', decide: 'Pour trancher :', yes: 'Oui', no: 'Non', unknown: 'Je ne sais pas',
   worked: 'A réglé', failed: 'Sans effet', undo: 'Annuler', failedNote: 'Sans effet, noté dans le carnet',
+  past: { worked: '« A réglé » déjà noté ici', failed: '« Sans effet » déjà noté ici' },
   settled: 'Réglé. Le suivi et la solution sont prêts à relire.', settledAlone: 'Réglé. Le texte du suivi est prêt à relire.', readSolution: 'Relire la solution', readFollowUp: 'Relire le suivi',
   exhausted: 'Aucun de ces gestes n’a marché. Je cherche plus loin.',
   // The first two are read by the host, which looks further instead of telling the same gestures again.
@@ -90,12 +91,12 @@ export function workLine(work, kept) {
   return [plural(work.read, 'ticket lu', 'tickets lus'), kept ? plural(kept, 'retenu', 'retenus') : 'aucun retenu',
     removed ? plural(removed, 'phrase retirée', 'phrases retirées') : ''].filter(Boolean).join(', ');
 }
-/** How often a gesture settled this problem. A close case is never told as a proof. */
+/** How often a gesture settled this problem, and what was noted of it here. A close case is never told as a proof. */
 export function timesLine(gesture) {
   const source = gesture.sources[0], kind = words.kinds[source?.kind] || '';
-  if (!source?.ticket) return kind;
-  if (!gesture.sure) return gesture.times > 1 ? formatNumber(gesture.times) + ' cas proches, à comparer' : 'cas proche, à comparer';
-  return 'A déjà réglé ' + plural(gesture.times || 1, 'cas semblable', 'cas semblables');
+  const times = !source?.ticket ? kind : gesture.sure ? 'A déjà réglé ' + plural(gesture.times || 1, 'cas semblable', 'cas semblables')
+    : gesture.times > 1 ? formatNumber(gesture.times) + ' cas proches, à comparer' : 'cas proche, à comparer';
+  return [times, words.past[gesture.past]].filter(Boolean).join(', ');
 }
 /** French spacing: a sign never starts a line alone. */
 export const spaced = text => String(text ?? '').replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');

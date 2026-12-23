@@ -27,8 +27,7 @@ Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", state);
 var clock = Stopwatch.StartNew();
 int asked = 0, passed = 0;
 var memory = args.Contains("--memoire");
-// The tickets of the first gesture shown for each question, before the model writes, and what the memory engine did for it.
-var early = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+// What the memory engine did for each question.
 var recalled = new List<(string Name, string State)>();
 var former = new DirectoryInfo(Path.Combine(pack, "wad", "components", "kbza"));
 var (replaced, lost) = (former.Exists, false);
@@ -114,7 +113,8 @@ try
         await Task.Delay(5000);
         await ShotAsync("ouverts-regle");
         var back = await AskAsync("souvenir", "imprimante-file-1", fresh: true);
-        Check(Answered(back) && early.TryGetValue("souvenir", out var leading) && leading.Intersect(noted).Any(), "Le geste noté « A réglé » revient en premier pour la même question, dans une autre conversation : " + string.Join(", ", noted));
+        Check(Answered(back) && Gestures(back) is [var leading, ..] && leading.Tickets.Intersect(noted).Any() && Text(back, "message").Contains("« A réglé » déjà noté ici", StringComparison.Ordinal),
+            "Le geste noté « A réglé » revient en premier pour la même question, dans une autre conversation : " + string.Join(", ", noted));
     }
     var fourth = await AskAsync("inconnu", "hors-4", fresh: true);
     Check(Answered(fourth) && Gestures(fourth).All(gesture => gesture.Tickets.Count == 0), "Un problème que personne n’a réglé ne reçoit le remède d’aucun ticket.");
@@ -240,7 +240,7 @@ async Task<JsonElement> EndAsync(string name, Stopwatch asking)
             }
             """);
         var gestures = Gestures(talk);
-        if (leads is null && gestures.Count > 0) { leads = asking.Elapsed.TotalSeconds; early[name] = gestures[0].Tickets; await ShotAsync(name + "-pistes"); }
+        if (leads is null && gestures.Count > 0) { leads = asking.Elapsed.TotalSeconds; await ShotAsync(name + "-pistes"); }
         var fact = talk.GetProperty("facts").EnumerateArray().Select(item => Text(item, "label")).LastOrDefault() ?? "";
         if (fact.Length > 0 && fact != last) { last = fact; Say("   " + fact); }
         if (Text(talk, "state") == "working")
