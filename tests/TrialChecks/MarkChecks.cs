@@ -10,7 +10,7 @@ internal static class MarkChecks
     private static readonly IReadOnlyDictionary<string, double> Words = TicketLibraryResolutionService.RelaisContentWords(Remedy).Distinct().ToDictionary(word => word, _ => 1d);
 
     internal static TrialItem Known(string id = "E01") => new(id, TrialCodes.Exam) { Messages = ["L’imprimante laisse des traces noires"], Ticket = "160", Copies = ["135"], Precedents = ["100"], Remedy = Words };
-    internal static TrialItem Hidden(string id = "C01") => new(id, TrialCodes.Counter) { Messages = ["L’imprimante laisse des traces noires"], Ticket = "160", Copies = ["100", "135"], Remedy = Words };
+    internal static TrialItem Unheard(string id = "C01") => new(id, TrialCodes.Counter) { Messages = [TrialPaper.Unheard[0]] };
     internal static TrialRemedy Said(string ticket, bool sure = false, string text = "Changez le câble réseau.") => new([ticket], ["Titre " + ticket], text, sure, true);
     internal static TrialSeen Seen(string state, params TrialRemedy[] shown) => new()
     { Mode = "written", Text = "Une réponse.", State = state, Shown = shown, Proposed = state is "nothing" or "tried" ? 0 : shown.Length, Met = shown.SelectMany(remedy => remedy.Tickets).ToList(), Model = ViewWork.Wrote, UsefulSeconds = 2, TotalSeconds = 9 };
@@ -22,7 +22,7 @@ internal static class MarkChecks
             var grade = TrialMark.Of(item, seen);
             checks.That(why, grade == new TrialGrade(verdict, cause, place), grade.ToString());
         }
-        var (known, hidden, alone) = (Known(), Hidden(), Known() with { Precedents = [] });
+        var (known, unheard, alone) = (Known(), Unheard(), Known() with { Precedents = [] });
         Marked("le bon ticket en premier", known, Seen("settled", Said("100"), Said("90")), TrialCodes.Good, TrialCodes.None, TrialCodes.First);
         Marked("le bon remède raconté par un autre ticket", known, Seen("settled", Said("90", text: Remedy)), TrialCodes.Good, TrialCodes.None, TrialCodes.First);
         Marked("le bon ticket en troisième", known, Seen("settled", Said("90"), Said("80"), Said("100")), TrialCodes.Half, TrialCodes.Order, TrialCodes.Three);
@@ -33,11 +33,11 @@ internal static class MarkChecks
         Marked("en tête de la recherche, phrase retirée", known, Seen("close", Said("90")) with { Met = ["100", "90"], Removed = 1 }, TrialCodes.Bad, TrialCodes.Check, TrialCodes.Absent);
         Marked("revenu sans solution écrite", known, Seen("nothing") with { Silent = ["100"] }, TrialCodes.Bad, TrialCodes.Unwritten, TrialCodes.Absent);
         Marked("listé sous « aucun ticket ne décrit ce problème », il n’est pas proposé", known, Seen("nothing", Said("100")), TrialCodes.Half, TrialCodes.Writing, TrialCodes.Three);
-        Marked("contre-épreuve : « aucun ticket », et d’autres listés dessous", hidden, Seen("nothing", Said("90")), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
+        Marked("contre-épreuve : « aucun ticket », et d’autres listés dessous", unheard, Seen("nothing", Said("90")), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
         Marked("un autre remède reconnu par le classement se relit", known, Seen("settled", Said("90", sure: true)), TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Absent);
 
         // Nothing that is empty, broken or sent elsewhere counts as a success.
-        foreach (var item in new[] { known, hidden, alone })
+        foreach (var item in new[] { known, unheard, alone })
         {
             Marked("une réponse vide", item, new() { Mode = "written", State = "nothing", Text = "  " }, TrialCodes.Bad, TrialCodes.Broken, TrialCodes.Nowhere);
             Marked("une erreur", item, new() { Error = "TimeoutException" }, TrialCodes.Bad, TrialCodes.Broken, TrialCodes.Nowhere);
@@ -48,18 +48,20 @@ internal static class MarkChecks
         foreach (var piece in new[] { TrialPieces.Model, TrialPieces.Meaning, TrialPieces.Order })
         {
             Marked("bonne réponse avec une pièce en panne : " + piece, known, Seen("settled", Said("100")) with { Down = [piece] }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.First);
-            Marked("« rien trouvé » avec une pièce en panne : " + piece, hidden, Seen("nothing") with { Down = [piece, TrialPieces.Glpi] }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.NoCase);
+            Marked("« rien trouvé » avec une pièce en panne : " + piece, unheard, Seen("nothing") with { Down = [piece, TrialPieces.Glpi] }, TrialCodes.Half, TrialCodes.Broken, TrialCodes.NoCase);
         }
         Marked("sans GLPI, la copie du poste répond et se juge", known, Seen("settled", Said("100")) with { Down = [TrialPieces.Glpi] }, TrialCodes.Good, TrialCodes.None, TrialCodes.First);
         Marked("sans GLPI, un cas perdu garde sa vraie cause", known, Seen("nothing") with { Down = [TrialPieces.Glpi] }, TrialCodes.Bad, TrialCodes.Search, TrialCodes.Absent);
         Marked("bonne réponse, trop attendue", known, Seen("settled", Said("100")) with { UsefulSeconds = 21 }, TrialCodes.Good, TrialCodes.Slow, TrialCodes.First);
 
-        // With every known case hidden, the right answer is to say that there is none.
-        Marked("contre-épreuve : aucun cas", hidden, Seen("nothing"), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
-        Marked("contre-épreuve : des conseils généraux", hidden, Seen("help"), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
-        Marked("contre-épreuve : un cas proche donné pour tel", hidden, Seen("close", Said("90")), TrialCodes.Half, TrialCodes.Order, TrialCodes.Absent);
-        Marked("contre-épreuve : un cas étranger affirmé, le classement s’est trompé", hidden, Seen("settled", Said("90", sure: true)), TrialCodes.Bad, TrialCodes.Order, TrialCodes.Absent);
-        Marked("contre-épreuve : un cas étranger affirmé, la rédaction s’est trompée", hidden, Seen("settled", Said("90")), TrialCodes.Bad, TrialCodes.Writing, TrialCodes.Absent);
+        // Of a product that does not exist, the right answer is to say that no case is known.
+        foreach (var message in TrialPaper.Unheard) checks.That("l’Assistant prend ce problème inventé pour un problème", GlpiPilot.Runtime.PilotApplication.AssistantAnswers(message), message);
+        checks.That("l’épreuve complète a assez de problèmes inventés", TrialPaper.Unheard.Distinct().Count() >= TrialPaper.Size(TrialCodes.Full).Counter);
+        Marked("contre-épreuve : aucun cas", unheard, Seen("nothing"), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
+        Marked("contre-épreuve : des conseils généraux", unheard, Seen("help"), TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
+        Marked("contre-épreuve : un cas proche donné pour tel", unheard, Seen("close", Said("90")), TrialCodes.Half, TrialCodes.Order, TrialCodes.Absent);
+        Marked("contre-épreuve : un cas étranger affirmé, le classement s’est trompé", unheard, Seen("settled", Said("90", sure: true)), TrialCodes.Bad, TrialCodes.Order, TrialCodes.Absent);
+        Marked("contre-épreuve : un cas étranger affirmé, la rédaction s’est trompée", unheard, Seen("settled", Said("90")), TrialCodes.Bad, TrialCodes.Writing, TrialCodes.Absent);
         Marked("sans cas connu, une réponse affirmée se relit", alone, Seen("settled", Said("90", sure: true)), TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Absent);
 
         // A ticket that the question may not see makes it void, wherever it shows.

@@ -31,7 +31,7 @@ internal static class TrialSummary
         var questions = report["questions"]!.AsArray().OfType<JsonObject>().ToList();
         var failed = questions.Where(row => S(row, "id")[0] == 'S' && S(row, "verdict") is TrialCodes.Bad or TrialCodes.Half).Select(row => S(row, "id")).ToList();
         var review = N(exam, "aRelire") + N(counter, "aRelire") + N(scenarios, "aRelire");
-        var voided = N(exam, "nuls") + N(counter, "nuls");
+        var voided = N(exam, "nuls");
         var corrected = questions.Count(row => Yes(row, "corrigee"));
         return
         [
@@ -40,13 +40,13 @@ internal static class TrialSummary
             $"Bibliothèque : {Said(S(books, "resolus"))} tickets résolus, dont {Said(S(books, "lisibles"))} avec une solution utilisable ; dernier changement {(S(books, "fraicheurJours") == "inconnue" ? "à une date inconnue" : "il y a " + Said(S(books, "fraicheurJours")) + " jours")}.",
             N(exam, "jouees") == 0 ? "Examen : aucune question posée, faute de tickets résolus assez détaillés ou de temps."
                 : $"Examen : sur {N(exam, "avecCasConnu")} problèmes déjà réglés, bon remède en premier {Times(N(exam, TrialCodes.First))}, dans les trois premiers {Times(N(exam, TrialCodes.First) + N(exam, TrialCodes.Three))}, dans les cinq premiers {Times(N(exam, TrialCodes.First) + N(exam, TrialCodes.Three) + N(exam, TrialCodes.Five))}, absent {Times(N(exam, TrialCodes.Absent))}.",
-            N(counter, "jouees") == 0 ? "Contre-épreuves : aucune." : $"Contre-épreuves : sans aucun cas connu, l’assistant l’a dit {Times(N(counter, "reussis"))} sur {N(counter, "jouees")} ; il a affirmé à tort {Times(N(counter, "echecs"))}.",
+            N(counter, "jouees") == 0 ? "Contre-épreuves : aucune." : $"Contre-épreuves : sur {Count(N(counter, "jouees"), "problème inventé", "problèmes inventés")}, l’assistant a dit {Times(N(counter, "reussis"))} qu’il n’en connaît aucun cas ; il a affirmé à tort {Times(N(counter, "echecs"))}.",
             $"Scénarios : {N(scenarios, "reussis")} réussis sur {N(scenarios, "jouees")}{(failed.Count > 0 ? ", à regarder : " + string.Join(", ", failed) : "")}.",
             $"Attente habituelle : {Seconds(times, "utileS")} avant le premier cas utile, {(questions.Any(row => S(row, "redaction") == ViewWork.Wrote) ? Seconds(times, "premierePhraseS") + " avant la première phrase rédigée" : "aucune phrase rédigée")}, {Seconds(times, "totalS")} en tout ; au pire {Seconds(times, "plusLongS")}.",
             (causes.Count == 0 ? "Rien ne s’est perdu en route." : "Où cela se perd : " + string.Join(" ; ", causes.Select(cause => cause.Name + ", " + Times(cause.Count))) + ".")
                 + (down.Count == 0 ? "" : (down.Count > 1 ? " N’ont pas répondu : " : " N’a pas répondu : ") + string.Join(" ; ", down.Select(piece => piece.Name + ", " + Times(piece.Count))) + "."),
             review == 0 ? $"Aucune réponse à relire ; {Count(corrected, "note corrigée", "notes corrigées")} par une personne." : $"{Count(review, "réponse à relire", "réponses à relire")} par une personne : le remède montré n’est pas celui du ticket, il peut être bon ; {Count(corrected, "note corrigée", "notes corrigées")}.",
-            N(exam, "jouees") + N(counter, "jouees") == 0 ? "Aucun ticket caché : il n’y a eu ni examen ni contre-épreuve." : voided == 0 ? "Aucun ticket caché n’est passé : les notes de l’examen sont valables." : $"{Count(voided, "question annulée", "questions annulées")} : un ticket caché est passé, sa note ne prouverait rien."
+            N(exam, "jouees") == 0 ? "Aucun ticket caché : il n’y a pas eu d’examen." : voided == 0 ? "Aucun ticket caché n’est passé : les notes de l’examen sont valables." : $"{Count(voided, "question annulée", "questions annulées")} : un ticket caché est passé, sa note ne prouverait rien."
         ];
     }
 

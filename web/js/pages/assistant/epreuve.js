@@ -15,7 +15,7 @@ const CAUSES = {
 };
 const PIECES = { modele: 'le modèle', sens: 'la recherche par le sens', reclasseur: 'le tri des cas', glpi: 'GLPI' };
 const UNJUDGED = { nul: 'Un ticket qui devait rester caché est passé : cette note ne prouverait rien.', 'non-joue': 'Le premier message n’a ramené aucun cas : la suite ne se juge pas.' };
-const KINDS = { examen: 'Ticket résolu', contre: 'Sans aucun cas connu', scenario: 'Message inventé' };
+const KINDS = { examen: 'Ticket résolu', contre: 'Problème inventé', scenario: 'Message inventé' };
 const SCENARIOS = { S01: 'Suite d’une conversation', S02: '« Ça ne marche pas »', S03: 'Alerte de sécurité', S04: 'Vu par un demandeur', S05: 'Demande pour GLPI', S06: 'Message mal écrit', S07: 'Message très court' };
 const PLACES = { premier: 'bon remède en premier', trois: 'bon remède en deuxième ou troisième', cinq: 'bon remède en quatrième ou cinquième', absent: 'bon remède absent', 'aucun-cas': 'l’assistant dit qu’il ne connaît aucun cas' };
 const WAITING = { locked: 'En attente : la session est verrouillée.', person: 'En attente : vos demandes passent d’abord.' };
@@ -131,9 +131,10 @@ export function renderEpreuve(ctx) {
         turn.route || turn.error ? null : el('p', { class: 'help', text: `${turn.read} tickets lus${turn.live ? `, dont ${turn.live} dans GLPI` : ''} · premier cas utile après ${seconds(turn.usefulSeconds)} · réponse complète en ${seconds(turn.totalSeconds)}${turn.removed ? ` · ${turn.removed} phrase${turn.removed > 1 ? 's' : ''} retirée${turn.removed > 1 ? 's' : ''} après contrôle` : ''}` }))
     ]);
     const expected = item.kind === 'scenario' ? null
-      : part(item.kind === 'contre' ? 'Attendu : dire qu’aucun cas n’est connu' : `Ce qui avait marché · ticket #${item.ticket}`, quote(item.expected),
-        el('p', { class: 'help', text: item.kind === 'contre' ? 'Tous les tickets connus de ce problème étaient cachés à l’assistant.'
-          : item.precedents.length ? `Déjà raconté par ${item.precedents.slice(0, 5).map(ticket => '#' + ticket).join(', ')}. Ce ticket, ses jumeaux et les suivants étaient cachés à l’assistant.` : 'Aucun ticket plus ancien ne le raconte : ne rien trouver est aussi une bonne réponse.' }));
+      : item.kind === 'contre' ? part('Attendu : dire qu’aucun cas n’est connu', el('p', { class: 'help', text: 'Ce produit n’existe pas : aucun de vos tickets ne peut en parler.' }))
+      : part(`Ce qui avait marché · ticket #${item.ticket}`, quote(item.expected),
+        el('p', { class: 'help', text: item.precedents.length ? `Déjà raconté par ${item.precedents.slice(0, 5).map(ticket => '#' + ticket).join(', ')}. Ce ticket, ses jumeaux et les suivants étaient cachés à l’assistant.`
+          : 'Aucun ticket plus ancien ne le raconte : ne rien trouver est aussi une bonne réponse.' }));
     const mark = async verdict => {
       const next = await call('trial.grade', { id: item.id, verdict });
       if (signal.aborted) return;

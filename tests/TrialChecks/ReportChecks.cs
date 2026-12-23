@@ -41,7 +41,7 @@ internal static class ReportChecks
             checks.That("un " + what + " inattendu arrête le rapport", Refused(() => TrialReport.Of(bad, new(2026, 12, 20))));
 
         // The reader is the same for what is written and for what would be added.
-        JsonObject Sound() => TrialReport.Of(Run("abcdefgh", Done(MarkChecks.Known(), MarkChecks.Seen("settled", MarkChecks.Said("100"))), Done(MarkChecks.Hidden(), MarkChecks.Seen("nothing"))), new(2026, 12, 20));
+        JsonObject Sound() => TrialReport.Of(Run("abcdefgh", Done(MarkChecks.Known(), MarkChecks.Seen("settled", MarkChecks.Said("100"))), Done(MarkChecks.Unheard(), MarkChecks.Seen("nothing"))), new(2026, 12, 20));
         TrialReport.Check(Sound());
         foreach (var (what, spoil) in new (string, Action<JsonObject>)[]
         {
@@ -64,7 +64,7 @@ internal static class ReportChecks
         TrialItem Exam(int n, TrialSeen seen, string corrected = "") => Done(MarkChecks.Known("E" + n.ToString("00")) with { Ticket = (160 + n).ToString() }, seen, corrected);
         var good = MarkChecks.Seen("settled", MarkChecks.Said("100"));
         var bad = MarkChecks.Seen("nothing");
-        TrialRun Of(string id, int right, int count) => Run(id, [.. Enumerable.Range(1, count).Select(n => Exam(n, n <= right ? good : bad)), Done(MarkChecks.Hidden(), bad), .. TrialScenarios.All]);
+        TrialRun Of(string id, int right, int count) => Run(id, [.. Enumerable.Range(1, count).Select(n => Exam(n, n <= right ? good : bad)), Done(MarkChecks.Unheard(), bad), .. TrialScenarios.All]);
         var (before, now) = (Of("avantaaa", 1, 9), Of("apresaaa", 9, 9));
         now.Items[2].Corrected = TrialCodes.Bad;
         var report = TrialReport.Of(now, new(2026, 12, 20));

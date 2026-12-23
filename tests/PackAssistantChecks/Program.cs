@@ -299,6 +299,10 @@ async Task TrialAsync()
     await ShotAsync("epreuve");
     Check(report.Length > 200, string.Create(CultureInfo.InvariantCulture, $"L’épreuve courte va au bout et rend son rapport, en {running.Elapsed.TotalMinutes:0.0} min."));
     Check(!shipped.Tickets.Any(ticket => report.Contains(ticket.Titre, StringComparison.OrdinalIgnoreCase)) && !Regex.IsMatch(report, @"\b[123]0\d{3}\b"), "Le rapport à transmettre ne contient ni titre ni numéro de ticket.");
+    using var read = JsonDocument.Parse(report);
+    int Of(string group, string name) => read.RootElement.GetProperty(group).GetProperty(name).GetInt32();
+    Check(Of("contreEpreuves", "jouees") == 3 && Of("contreEpreuves", "echecs") == 0, "Aucun cas n’est affirmé pour les produits qui n’existent pas.");
+    Check(Of("pannes", "glpi") > 0 && Of("pannes", "modele") + Of("pannes", "sens") + Of("pannes", "reclasseur") == 0, "Le rapport nomme GLPI, injoignable ici, et aucune pièce de l’Assistant.");
 }
 
 async Task<IBrowser> ConnectAsync(IPlaywright playwright, int port)

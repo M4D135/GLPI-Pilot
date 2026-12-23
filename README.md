@@ -155,7 +155,7 @@ Code : [`web/js/pages/assistant-settings.js`](web/js/pages/assistant-settings.js
 
 ### Tester l’assistant
 
-**Tester l’assistant**, dans le menu « … » de l’Assistant, vérifie en une fois que tout va bien sur votre GLPI. L’application prend des tickets déjà résolus, cache leur solution à l’Assistant, lui pose le problème, puis compare sa réponse à ce qui avait marché. L’épreuve existe en deux longueurs, **Courte** et **Complète**. Vos propres questions passent d’abord. Rien n’est écrit dans GLPI ni dans la mémoire du service.
+**Tester l’assistant**, dans le menu « … » de l’Assistant, vérifie en une fois que tout va bien sur votre GLPI. L’application prend des tickets déjà résolus, cache leur solution à l’Assistant, lui pose le problème, puis compare sa réponse à ce qui avait marché. Elle l’interroge aussi sur des produits qui n’existent pas : il doit alors dire qu’il n’en connaît aucun cas. L’épreuve existe en deux longueurs, **Courte** et **Complète**. Vos propres questions passent d’abord. Rien n’est écrit dans GLPI ni dans la mémoire du service.
 
 Le rapport dit ce qui a marché, ce qui a manqué et pourquoi. Il ne contient que des nombres et des mots choisis d’avance : aucun texte, aucun nom, aucun numéro de ticket. Vous pouvez donc le transmettre. Le détail de chaque question reste sur le poste.
 

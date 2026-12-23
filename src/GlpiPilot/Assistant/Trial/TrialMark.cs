@@ -3,7 +3,8 @@ using GlpiPilot.Core;
 
 namespace GlpiPilot.Assistant.Trial;
 
-/// <summary>Judges what the page showed for a question that comes from a solved ticket, and says where the remedy was lost. No model is asked.</summary>
+/// <summary>Judges what the page showed for a question that comes from a solved ticket, or that no ticket can answer, and says where the remedy was lost.
+/// No model is asked.</summary>
 internal static class TrialMark
 {
     /// <summary>Something useful must be on the screen before this many seconds.</summary>
@@ -40,10 +41,9 @@ internal static class TrialMark
     private static TrialGrade Unknown(TrialItem item, TrialSeen seen, int rank)
     {
         if (seen.State == AnswerView.Settled)
-            return rank > 0 && item.Kind == TrialCodes.Exam ? new(TrialCodes.Good, TrialCodes.None, Place(rank))
-                // A question of the service may have several good answers. The counter-trial hid them all: what is affirmed there is wrong,
-                // unless it is the very remedy, told by a ticket that nobody had linked to this one.
-                : rank > 0 || item.Kind == TrialCodes.Exam ? new(TrialCodes.Review, TrialCodes.Debatable, Place(rank))
+            return rank > 0 ? new(TrialCodes.Good, TrialCodes.None, Place(rank))
+                // A question of the service may have several good answers. A product that does not exist has none: what is affirmed of it is wrong.
+                : item.Kind == TrialCodes.Exam ? new(TrialCodes.Review, TrialCodes.Debatable, TrialCodes.Absent)
                 : new(TrialCodes.Bad, seen.Shown is [{ Sure: true }, ..] ? TrialCodes.Order : TrialCodes.Writing, TrialCodes.Absent);
         return seen.State == AnswerView.Close ? new(TrialCodes.Half, TrialCodes.Order, Place(rank)) : new(TrialCodes.Good, TrialCodes.None, TrialCodes.NoCase);
     }
@@ -60,7 +60,7 @@ internal static class TrialMark
 
     private static bool Right(TrialItem item, TrialRemedy remedy) => remedy.Tickets.Any(item.Precedents.Contains) || RelaisExam.Share(item.Remedy, remedy.Text) >= RelaisExam.Enough;
 
-    private static bool Hidden(TrialItem item, string ticket) => ticket.Length > 0 && (item.Copies.Contains(ticket) || !long.TryParse(ticket, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+    private static bool Hidden(TrialItem item, string ticket) => item.Ticket.Length > 0 && ticket.Length > 0 && (item.Copies.Contains(ticket) || !long.TryParse(ticket, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
         || number >= long.Parse(item.Ticket, CultureInfo.InvariantCulture));
 
     /// <summary>What a verdict is worth when two trials are compared.</summary>

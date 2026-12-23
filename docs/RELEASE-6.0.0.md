@@ -48,7 +48,7 @@ Une fiche ne sert aux réponses qu’après votre relecture. Elle est retirée s
 
 ## Mettre l’Assistant à l’épreuve
 
-« Tester l’assistant », dans le même menu, pose des questions tirées de vos tickets résolus en cachant leur solution. La « Courte » en prend huit, la « Complète » trente. S’y ajoutent des questions sans cas connu, où la bonne réponse est de le dire, et sept situations écrites d’avance.
+« Tester l’assistant », dans le même menu, pose des questions tirées de vos tickets résolus en cachant leur solution. La « Courte » en prend huit, la « Complète » trente. S’y ajoutent des problèmes sur des produits qui n’existent pas, où la bonne réponse est de ne connaître aucun cas, et sept situations écrites d’avance.
 
 Le rapport dit ce qui a marché, ce qui a manqué et pourquoi. Il ne contient aucun texte, aucun nom et aucun numéro de ticket : vous pouvez le transmettre. Rien n’est écrit dans GLPI.
 
