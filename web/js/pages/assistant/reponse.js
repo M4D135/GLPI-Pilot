@@ -103,14 +103,15 @@ export function answer(ctx) {
     ongoing(ctx),
     view.advice.length && !solved ? el('section', { class: 'as-zone is-advice', 'aria-labelledby': 'as-advice' }, el('header', {}, el('h3', { id: 'as-advice' }, icon('help'), el('span', { text: words.advice })), el('p', { text: words.adviceNote })),
       view.advice.length > 1 ? el('ol', { class: 'as-advice' }, ...view.advice.map(line => el('li', { text: spaced(line) }))) : el('p', { class: 'as-said', text: spaced(view.advice[0]) })) : null,
-    view.others?.length ? others(ctx, view.others) : null,
+    view.others?.length ? others(ctx, view.others, !view.gestures.some(gesture => gesture.sources.some(source => source.ticket))) : null,
     solved ? notice(ctx.ticket() ? words.settled : words.settledAlone, { tone: 'is-good', symbol: 'check', action: button(ctx.ticket() ? words.readSolution : words.readFollowUp, () => ctx.sheet(ctx.ticket() ? 'solution' : 'followUp'), { attributes: { 'data-focus': 'solution' } }) }) : null),
   sources.length ? el('aside', { class: 'as-proofs', 'aria-label': words.proofs }, el('h3', { text: words.proofs }), ...sources.map(source => passage(ctx, source, 'side'))) : null)];
 }
 
-function others(ctx, list) {
-  const open = talk.open.has('others');
-  return el('section', { class: 'as-others' }, el('button', { type: 'button', class: 'as-fold', 'data-focus': 'others', ...fold('as-others', open), onClick: () => toggle(ctx, 'others') }, el('span', { text: words.others(list.length) })),
+/** The cases that the answer does not use. Alone, they are all that the tickets say of this problem: they show at once. */
+function others(ctx, list, alone) {
+  const open = alone !== talk.open.has('others');
+  return el('section', { class: 'as-others' }, el('button', { type: 'button', class: 'as-fold', 'data-focus': 'others', ...fold('as-others', open), onClick: () => toggle(ctx, 'others') }, el('span', { text: alone ? words.closest(list.length) : words.others(list.length) })),
     open ? el('ul', { id: 'as-others' }, ...list.map(source => el('li', {}, el('div', { class: 'as-row' }, reference(ctx, source), el('strong', { text: source.title }), el('small', { class: 'as-muted', text: shortDate(source.date) })),
       talk.open.has(source.key) ? passage(ctx, source) : el('p', { class: 'as-exact', text: excerpt(source.text) })))) : null);
 }

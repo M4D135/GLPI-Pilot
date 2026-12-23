@@ -555,6 +555,24 @@ async Task OngoingAsync()
     Check("le ticket en main n'est pas montré comme un autre", held.View.Ongoing.Count > 0 && held.View.Ongoing.All(item => item.Ticket != "801"), string.Join(", ", held.View.Ongoing.Select(item => item.Ticket)));
     var broken = await AssistantAnswer.AskAsync(store, question, Tools() with { Listed = () => throw new InvalidDataException("liste illisible") }, "balanced", CancellationToken.None);
     Check("une liste illisible ne retient pas la réponse", broken.View.Gestures.Count > 0 && broken.View.Ongoing.Count == 0);
+
+    // The reranker calls every ticket foreign, as it does of a problem told in quite other words. How close one of them is in meaning then decides.
+    async Task<(AssistantReply Reply, string Given)> Rejected(double closeness)
+    {
+        var (key, text) = (TicketLibraryRules.Key(At("805")), "");
+        var vector = Enumerable.Range(0, meant.Length + 1).Select(kept => (byte[])[.. meant[..kept], .. foreign[kept..]]).First(mixed => RelaisVectors.Cosine(mixed, meant) >= closeness);
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(key, false, (await store.GetAsync(key))!.ContentHash, vector)], CancellationToken.None);
+        var tools = Tools() with { Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(_ => -8f).ToArray()), Write = (_, asks, _, _) => { text = asks; return Task.FromResult("UTILES : aucun\nCONSEIL : Comparez avec une autre imprimante."); } };
+        return (await AssistantAnswer.AskAsync(store, question, tools, "balanced", CancellationToken.None), text);
+    }
+    static bool Left(AssistantReply left) => left.View.Work!.Aside.Any(item => item.Ticket == "805");
+    var same = await Rejected(.7);
+    Check("un cas presque de même sens reste proche quand le reclasseur les rejette tous", same.Given.Contains("Tambour remplacé", StringComparison.Ordinal) && same.Reply.View.Others is [{ Ticket: "805" }] && !Left(same.Reply), same.Reply.Answer.Message);
+    var akin = await Rejected(.6);
+    Check("sinon le plus voisin est listé, sans être donné au modèle", !akin.Given.Contains("Tambour remplacé", StringComparison.Ordinal) && akin.Reply.View is { Gestures.Count: 0, Others: [{ Ticket: "805" }] } && !Left(akin.Reply)
+        && akin.Reply.Answer.Message.StartsWith("Aucun ticket résolu ne décrit ce problème. Le plus proche est listé dessous.", StringComparison.Ordinal), akin.Reply.Answer.Message);
+    var apart = await Rejected(.4);
+    Check("un cas éloigné n'est pas montré comme proche", apart.Reply.View is { Gestures.Count: 0, Others.Count: 0 } && Left(apart.Reply), apart.Reply.Answer.Message);
 }
 
 // ── What may not be repeated ───────────────────────────────────────────────

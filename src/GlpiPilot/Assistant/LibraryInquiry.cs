@@ -120,11 +120,13 @@ internal static class LibraryInquiry
         var byWords = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(question.Installation, match, ct, false, Depth).ConfigureAwait(false);
         Add(byWords, WordsWeight);
         List<string> byMeaning = [], byProblem = [], exact = [];
+        var meaning = new Dictionary<string, double>(StringComparer.Ordinal);
         if (vector is not null)
         {
             var close = await store.RelaisClosestAsync(question.Installation, RelaisVectors.Model, vector, ct, false).ConfigureAwait(false);
             tools.Meaning.Tickets(close.Select(item => item.Key));
             byMeaning = close.Take(Depth).Select(item => item.Key).ToList();
+            foreach (var item in close.Take(Depth)) meaning[item.Key] = item.Closeness;
             // What the requester described is compared alone too: a remedy speaks of the cause, and a question of the symptom.
             byProblem = await store.RelaisClosestDescriptionsAsync(question.Installation, RelaisVectors.Model, vector, [5, 6], Depth, ct).ConfigureAwait(false);
         }
@@ -161,7 +163,9 @@ internal static class LibraryInquiry
         tools.Progress?.Invoke(new(InquiryStep.Read, opened == 0 ? "Aucun ticket proche sur ce poste" : opened == 1 ? "J’ai lu 1 ticket résolu" : "J’ai lu " + opened.ToString(System.Globalization.CultureInfo.InvariantCulture) + " tickets résolus") { Count = opened, Total = closures.Tickets });
         // A remedy is judged once for a question, even when GLPI brings others beside it.
         var notes = new Dictionary<string, float>(StringComparer.Ordinal);
-        var (remedies, dropped) = await OrderAsync(Group(cases), question, notes, tools, ct).ConfigureAwait(false);
+        List<KnownRemedy> Weighed(IEnumerable<SolvedCase> known) =>
+            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null) }).ToList();
+        var (remedies, dropped) = await OrderAsync(Weighed(cases), question, notes, tools, ct).ConfigureAwait(false);
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
         // What this computer holds may be old, or miss this problem: GLPI is asked when nothing here is close enough.
@@ -179,7 +183,7 @@ internal static class LibraryInquiry
                     Open(document, Solutions(document), fresh);
                 }
                 // A ticket just read stands before the same one kept here.
-                if (fresh.Count > 0) (remedies, dropped) = await OrderAsync(Group(fresh.Concat(cases).DistinctBy(item => item.Key)), question, notes, tools, ct).ConfigureAwait(false);
+                if (fresh.Count > 0) (remedies, dropped) = await OrderAsync(Weighed(fresh.Concat(cases).DistinctBy(item => item.Key)), question, notes, tools, ct).ConfigureAwait(false);
             }
             catch (Exception error) when (!ct.IsCancellationRequested) { (unreachable, why) = (true, Said(error)); }
             tools.Note?.Invoke("recherche", () => new { ou = "glpi", lus = live, remedes = remedies.Count, echec = unreachable, erreur = why });

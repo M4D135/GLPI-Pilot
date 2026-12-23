@@ -15,7 +15,11 @@ internal static class AssistantAnswer
     // it: neither the model nor the person sees it as close. On the invented library, the questions that have a precedent reach the first, and
     // those that have none stay under the second.
     internal const float Sure = 0f, Close = -3.6f;
-    private const int Quoted = 600, Listed = 5, Composed = 3, Forgotten = 2;
+    // Closeness in meaning, read when the reranker calls everything foreign. From the first, a ticket is near all the same; from the second, it is only
+    // listed. Measured on the 294 invented questions, half of them with every fitting ticket taken away.
+    internal const double Same = .63, Akin = .58;
+    internal const int Composed = 3;
+    private const int Quoted = 600, Listed = 5, Forgotten = 2;
     // What follows another line, once it is alone or first.
     private static readonly Regex Following = new(@"^(?:(?:si|quand) (?:cela|ça|rien|le problème|la panne|l['’]erreur|le défaut)\b[^,]{0,60},|sinon,?|ensuite,?|puis,?|enfin,?|de plus,?|aussi,?|également,?|en dernier recours,?)\s+",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -56,6 +60,7 @@ internal static class AssistantAnswer
             }
         }
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
+        if (found.Closest is { } akin && !attempts.Covers(akin.Case.Remedy)) near = [akin];
         var parts = Warned(question, Compose(question, found, file, read, near.Count, attempts, tried));
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
@@ -147,7 +152,7 @@ internal static class AssistantAnswer
                 : (chosen.Any(piece => piece.Remedy?.Score >= Sure) ? AnswerView.Settled : AnswerView.Close, chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :");
             return new(state, heading, Told(chosen));
         }
-        return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near > 0 ? " Les plus proches sont listés dessous." : ""), [])
+        return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near switch { 0 => "", 1 => " Le plus proche est listé dessous.", _ => " Les plus proches sont listés dessous." }), [])
         {
             Advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [],
             Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : "Quel est le message exact affiché, et depuis quand ?"
@@ -246,7 +251,7 @@ internal static class AssistantAnswer
         return new(found.Opened, found.Live, found.Remedies.Count)
         {
             Model = read is not null ? ViewWork.Wrote : failed ? ViewWork.Failed : ViewWork.Absent, Unreachable = found.Unreachable, Ordered = file.Ordered,
-            Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy)), ViewAside.Far),
+            Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy) && remedy != found.Closest), ViewAside.Far),
                 .. found.Silent.Select(item => new ViewAside(item.Ticket.Id, item.Title, item.Ticket.Url, ViewAside.Silent))],
             Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? []
         };

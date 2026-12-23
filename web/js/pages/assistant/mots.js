@@ -31,6 +31,7 @@ export const words = {
   exhaustedAsked: 'Aucune de ces pistes n’a marché', anotherAsked: 'Une autre piste', anotherLead: 'Je cherche une autre piste, sans redire les précédentes.',
   proof: { problem: 'Problème', done: 'Ce qui a été fait', text: 'Texte exact', also: 'Réglés de la même façon', open: 'Ouvrir le ticket', page: 'Lire la preuve' }, proofs: 'Les tickets cités',
   others: count => count > 1 ? `${count} autres cas proches` : 'Un autre cas proche',
+  closest: count => count > 1 ? 'Les cas les plus proches, à comparer avec le vôtre' : 'Le cas le plus proche, à comparer avec le vôtre',
   ongoing: count => count > 1 ? `${count} tickets encore ouverts parlent de ce problème` : 'Un ticket encore ouvert parle de ce problème',
   ongoingNote: count => count > 1 ? 'Aucun ne dit encore comment le régler.' : 'Il ne dit pas encore comment le régler.',
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' },

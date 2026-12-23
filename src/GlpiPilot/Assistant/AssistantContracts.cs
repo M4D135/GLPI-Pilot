@@ -61,6 +61,8 @@ internal sealed record SolvedCase(TicketLibraryDocument Document, string Problem
 internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Also)
 {
     internal float? Score { get; init; }
+    /// <summary>How close its tickets are to the question in meaning, when the search could compare them.</summary>
+    internal double? Meaning { get; init; }
     internal int Times => 1 + Also.Count;
     /// <summary>One of these tickets tells this remedy.</summary>
     internal bool ToldBy(IReadOnlyCollection<string> keys) => keys.Count > 0 && Also.Prepend(Case).Any(item => keys.Contains(item.Key));
@@ -94,8 +96,12 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     internal IReadOnlyList<OpenCase> Ongoing { get; init; } = [];
     /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
-    /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to read.</summary>
-    internal IReadOnlyList<KnownRemedy> Near => Judged ? Remedies.Where(remedy => remedy.Score >= AssistantAnswer.Close).ToList() : Remedies;
+    /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to
+    /// read. It notes low a problem told in quite other words: when it calls them all foreign, the tickets that mean nearly the same stay near.</summary>
+    internal IReadOnlyList<KnownRemedy> Near => !Judged ? Remedies : Remedies.Where(remedy => remedy.Score >= AssistantAnswer.Close).ToList() is { Count: > 0 } near ? near
+        : Remedies.Where(remedy => remedy.Score is not null && remedy.Meaning >= AssistantAnswer.Same).Take(AssistantAnswer.Composed).ToList();
+    /// <summary>When nothing is near, the remedy that comes closest in meaning. It is listed for the technician to compare: nothing is drawn from it.</summary>
+    internal KnownRemedy? Closest => Near.Count > 0 ? null : Remedies.Where(remedy => remedy.Score is not null && remedy.Meaning >= AssistantAnswer.Akin).MaxBy(remedy => remedy.Meaning);
     internal static readonly Findings None = new([], [], [], 0);
 }
 

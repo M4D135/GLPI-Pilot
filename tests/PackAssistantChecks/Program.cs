@@ -252,7 +252,7 @@ async Task<JsonElement> EndAsync(string name, Stopwatch asking)
         Say(string.Create(CultureInfo.InvariantCulture, $"   {Text(talk, "state")} en {asking.Elapsed.TotalSeconds:0.0} s, premières pistes après {leads ?? asking.Elapsed.TotalSeconds:0.0} s"));
         foreach (var gesture in gestures) Say("   geste : " + Flat(string.Join(" / ", gesture.Steps)) + " [" + string.Join(", ", gesture.Tickets) + "]");
         if (talk.GetProperty("view") is { ValueKind: JsonValueKind.Object } view)
-            foreach (var part in new[] { "state", "question", "advice", "cautions", "ongoing" })
+            foreach (var part in new[] { "state", "question", "advice", "cautions", "ongoing", "others" })
                 if (view.TryGetProperty(part, out var value) && value.GetRawText() is not ("[]" or "null" or "\"\"")) Say("   " + part + " : " + Flat(value.GetRawText()));
         foreach (var part in new[] { "message", "notice", "error" }) if (Text(talk, part) is { Length: > 0 } told) Say("   " + part + " : " + Flat(told));
         Say("   moteurs : " + Flat(talk.GetProperty("components").GetRawText()));
@@ -339,7 +339,10 @@ bool Cites(JsonElement talk, string id)
 {
     var expected = shipped.Questions.Single(item => item.Id == id).Attendus.ToHashSet(StringComparer.Ordinal);
     expected.UnionWith(later.Sources.Where(pair => expected.Contains(pair.Value)).Select(pair => pair.Key).ToArray());
-    return Gestures(talk).Any(gesture => gesture.Tickets.Any(expected.Contains));
+    // Where no ticket is close enough, the closest one is listed under the answer, already open: its remedy is read all the same.
+    var shown = Gestures(talk).SelectMany(gesture => gesture.Tickets).ToList();
+    if (shown.Count == 0 && talk.GetProperty("view") is { ValueKind: JsonValueKind.Object } view && view.TryGetProperty("others", out var others)) shown = others.EnumerateArray().Select(source => Text(source, "ticket")).ToList();
+    return shown.Any(expected.Contains);
 }
 
 static List<(List<string> Steps, List<string> Tickets)> Gestures(JsonElement talk) =>

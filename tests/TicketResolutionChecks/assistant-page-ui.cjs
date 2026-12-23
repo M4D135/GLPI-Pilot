@@ -700,6 +700,15 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await page.evaluate(() => { H.replies['library.reference'] = () => { throw new Error('Copie illisible'); }; });
         await input.fill('ouvre ce ticket'); await input.press('Enter'); await page.getByText('Copie illisible').waitFor();
       },
+      'where no ticket tells the problem, the closest one is there to compare, already open': async () => {
+        await ask('Le second facteur ne transmet pas le jeton');
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], question: '' })));
+        const list = page.locator('.as-others'), told = page.getByText('Désactivation d’un complément.');
+        await told.waitFor();
+        assert.match(await list.innerText(), /^Le cas le plus proche, à comparer avec le vôtre/);
+        await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); assert.equal(await told.count(), 0, 'it folds like the others');
+        await list.getByRole('button', { name: 'Le cas le plus proche' }).click(); await told.waitFor();
+      },
       'a user finds their order again, and a second problem has its own request': async () => {
         await page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
         await ask('Crée un ticket pour mon écran');
