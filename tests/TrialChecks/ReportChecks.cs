@@ -79,6 +79,8 @@ internal static class ReportChecks
         checks.That("le rapport nomme ce qui n’a pas répondu, et ne compte pas GLPI contre l’assistant", alone["pannes"]![TrialPieces.Glpi]!.GetValue<int>() == 2 && alone["pannes"]![TrialPieces.Order]!.GetValue<int>() == 1
             && alone["causes"]![TrialCodes.Broken]!.GetValue<int>() == 1 && alone["examen"]!["reussis"]!.GetValue<int>() == 1 && alone["questions"]![1]!["pannes"]!.ToJsonString() == """["reclasseur","glpi"]"""
             && TrialSummary.Lines(alone) is { Count: 10 } told && told[7].EndsWith(" N’ont pas répondu : le tri des cas, 1 fois ; GLPI, 2 fois.", StringComparison.Ordinal), string.Join("\n", TrialSummary.Lines(alone)) + alone.ToJsonString());
+        checks.That("un GLPI ouvert qui ne répond pas n’est pas dit simplement ouvert", TrialSummary.Lines(alone)[1].EndsWith(", GLPI ouvert mais injoignable 2 fois.", StringComparison.Ordinal)
+            && lines[1].EndsWith(", GLPI ouvert.", StringComparison.Ordinal), TrialSummary.Lines(alone)[1] + "\n" + lines[1]);
         checks.That("les scénarios non posés ne comptent pas", report["passage"]!["entier"]!.GetValue<bool>() is false && report["scenarios"]!["jouees"]!.GetValue<int>() == 0, report.ToJsonString());
         var against = TrialSummary.Against(before, now);
         checks.That("la comparaison porte sur les mêmes questions et établit un progrès", against[0].Contains("10 questions communes, 7 mieux, 0 moins bien, 3 pareilles", StringComparison.Ordinal) && against[1].StartsWith("Le progrès est établi", StringComparison.Ordinal), string.Join("\n", against));

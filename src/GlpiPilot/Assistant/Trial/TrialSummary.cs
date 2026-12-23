@@ -28,6 +28,7 @@ internal static class TrialSummary
         static string Ready(bool ready) => ready ? "prêt" : "absent";
         var causes = report["causes"]!.AsObject().Select(item => (Name: Lost[item.Key], Count: item.Value!.GetValue<int>())).Where(item => item.Count > 0).OrderByDescending(item => item.Count).ToList();
         var down = report["pannes"]!.AsObject().Select(item => (Name: Pieces[item.Key], Count: item.Value!.GetValue<int>())).Where(item => item.Count > 0).ToList();
+        var unanswered = N(report["pannes"]!, TrialPieces.Glpi);
         var questions = report["questions"]!.AsArray().OfType<JsonObject>().ToList();
         var failed = questions.Where(row => S(row, "id")[0] == 'S' && S(row, "verdict") is TrialCodes.Bad or TrialCodes.Half).Select(row => S(row, "id")).ToList();
         var review = N(exam, "aRelire") + N(counter, "aRelire") + N(scenarios, "aRelire");
@@ -36,7 +37,7 @@ internal static class TrialSummary
         return
         [
             $"GLPI-Pilot {S(report["application"]!, "version")}, épreuve {(S(run, "longueur") == TrialCodes.Full ? "complète" : "courte")} : {N(run, "jouees")} questions posées sur {N(run, "prevues")}, {Count(N(run, "dureeMin"), "minute de travail", "minutes de travail")}, {Count(N(run, "pauses"), "pause", "pauses")}.",
-            $"Poste : modèle {Ready(Yes(post, "modelePret"))}, recherche par le sens {(S(post, "vecteurs") is "pret" or "partiel" ? "prête à " + N(post, "vecteursPct") + " %" : "indisponible")}, tri des cas {Ready(Yes(post, "reclasseurPret"))}, {N(post, "memoireLibreGo")} Go de mémoire libre, {S(post, "alimentation") switch { "secteur" => "sur secteur", "batterie" => "sur batterie", _ => "alimentation inconnue" }}, GLPI {(Yes(post, "glpiOuvert") ? "ouvert" : "fermé")}.",
+            $"Poste : modèle {Ready(Yes(post, "modelePret"))}, recherche par le sens {(S(post, "vecteurs") is "pret" or "partiel" ? "prête à " + N(post, "vecteursPct") + " %" : "indisponible")}, tri des cas {Ready(Yes(post, "reclasseurPret"))}, {N(post, "memoireLibreGo")} Go de mémoire libre, {S(post, "alimentation") switch { "secteur" => "sur secteur", "batterie" => "sur batterie", _ => "alimentation inconnue" }}, GLPI {(!Yes(post, "glpiOuvert") ? "fermé" : unanswered == 0 ? "ouvert" : "ouvert mais injoignable " + Times(unanswered))}.",
             $"Bibliothèque : {Said(S(books, "resolus"))} tickets résolus, dont {Said(S(books, "lisibles"))} avec une solution utilisable ; dernier changement {(S(books, "fraicheurJours") == "inconnue" ? "à une date inconnue" : "il y a " + Said(S(books, "fraicheurJours")) + " jours")}.",
             N(exam, "jouees") == 0 ? "Examen : aucune question posée, faute de tickets résolus assez détaillés ou de temps."
                 : $"Examen : sur {N(exam, "avecCasConnu")} problèmes déjà réglés, bon remède en premier {Times(N(exam, TrialCodes.First))}, dans les trois premiers {Times(N(exam, TrialCodes.First) + N(exam, TrialCodes.Three))}, dans les cinq premiers {Times(N(exam, TrialCodes.First) + N(exam, TrialCodes.Three) + N(exam, TrialCodes.Five))}, absent {Times(N(exam, TrialCodes.Absent))}.",
