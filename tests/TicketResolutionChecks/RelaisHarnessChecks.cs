@@ -225,6 +225,9 @@ internal static class RelaisHarnessChecks
             RelaisDraftRequest.FinalPassBudget("balanced") == TimeSpan.FromSeconds(55) &&
             RelaisDraftRequest.FinalPassBudget("deep") == TimeSpan.FromSeconds(90),
             "la rédaction finale ne recommence jamais un tour interactif entier");
+        using (new RelaisTurnFacts("balanced") { Interactive = true })
+            Require(new[] { "fast", "balanced", "deep" }.All(way => RelaisDraftRequest.FinalPassBudget(way) == Timeout.InfiniteTimeSpan),
+                "la rédaction qu’une personne attend n’est coupée par aucun délai");
         using var bench = new Bench(root);
         const string known = "Le délai documenté pour LUMEN est de 20 minutes.";
         foreach (var (scenario, stop) in new[]
@@ -623,6 +626,15 @@ internal static class RelaisHarnessChecks
             using var silent = new RelaisWritingTime(TimeSpan.FromSeconds(1), default);
             await Rejects<OperationCanceledException>(() => cold.AskAsync("muet", silent.Token, onStage: silent.At), "un modèle muet est arrêté à la fin du temps de rédaction");
             Require(silent.Over, "le temps de rédaction est écoulé");
+            // Nobody but the person ends an infinite one, however long the model stays silent.
+            using var person = new CancellationTokenSource();
+            using var patient = new RelaisWritingTime(Timeout.InfiniteTimeSpan, person.Token);
+            using var asking = new RelaisTurnFacts("balanced") { Interactive = true };
+            var waited = cold.AskAsync("muet", patient.Token, onStage: patient.At);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            Require(!waited.IsCompleted && !patient.Over, "sans délai, un modèle lent garde la parole");
+            person.Cancel();
+            await Rejects<OperationCanceledException>(() => waited, "« Arrêter » termine une rédaction sans délai");
         }
 
         using var idle = new Bench(Path.Combine(root, "repos"), Fast with { Idle = TimeSpan.FromMilliseconds(600) });

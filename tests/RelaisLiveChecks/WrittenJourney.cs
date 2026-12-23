@@ -571,8 +571,8 @@ internal static class WrittenJourney
                     app.ScriptRelaisModelFixture(null);
                     app.RelaisFinalPassFixture = true;
 
-                    // 4) Operator cancellation priority over final-pass budget.
-                    RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromSeconds(20);
+                    // 4) The rule of the application: no bound while the person waits, and « Arrêter » ends the writing.
+                    RelaisDraftRequest.FinalPassBudgetOverride = null;
                     using var cancelCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
                     var cancelled = false;
                     try
@@ -589,7 +589,7 @@ internal static class WrittenJourney
                         }), cancelCts.Token);
                     }
                     catch (OperationCanceledException) { cancelled = true; }
-                    Ensure(cancelled, "l’annulation de l’opérateur prévaut sur le plafond de la passe finale", "OperationCanceledException attendue");
+                    Ensure(cancelled, "« Arrêter » termine la passe finale, qu’aucun délai ne coupe", "OperationCanceledException attendue");
                     Pass("plafond de passe finale, annulation prioritaire, repli revérifié sans second modèle et cas Qwen4-35B");
                 }
                 finally

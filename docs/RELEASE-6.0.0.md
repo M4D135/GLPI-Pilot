@@ -42,6 +42,8 @@ L’ancienne page de conversation s’appelle maintenant « Atelier ». Elle gar
 
 Une liste ou un compte de tickets s’affiche dès que GLPI répond, sans attendre un modèle. « Mes tickets » utilise le nom choisi avec « Choisir l’identité », en haut de l’écran.
 
+L’Atelier ne coupe plus une rédaction lente. Sur un poste sans carte graphique, laissez-la finir, ou cliquez sur « Arrêter ».
+
 ## Savoir : l’Assistant étudie, vous relisez
 
 Dans le menu « … » de l’Assistant, « Savoir » lui fait étudier un sujet, le vôtre ou celui qu’il propose. Il lit les tickets résolus et écrit une fiche faite de phrases recopiées. Il s’interroge ensuite sur de vrais tickets dont il se cache la solution.
