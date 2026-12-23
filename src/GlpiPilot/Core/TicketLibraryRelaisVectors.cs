@@ -179,6 +179,35 @@ public sealed partial class TicketLibraryStore
         });
     }, ct);
 
+    // The site and the state come first: the few open tickets are read, and not every vector of the library.
+    private const string OpenTicketsSql = "SELECT t.ticket_key,t.title,v.vector FROM ticket_library_tickets t LEFT JOIN ticket_library_relais_vectors v " +
+        "ON v.source=t.ticket_key AND v.published=$audience AND v.model=$model AND v.content_hash=t.content_hash " +
+        "WHERE t.installation=$installation AND t.status_code IN (1,2,3,4) AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)";
+
+    /// <summary>The tickets not settled yet, as this computer keeps them, each with its closeness to the question when its description has a vector.</summary>
+    internal Task<List<(string Key, string Title, double? Closeness)>> RelaisOpenTicketsAsync(string installation, string model, byte[]? question, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, OpenTicketsSql + RelaisExamVeil.Filter("t.ticket_key"), ("$audience", DescriptionAudience), ("$model", model), ("$installation", installation));
+        return Interruptible(c, ct, () =>
+        {
+            var comparison = question is { Length: 1024 } ? new RelaisVectors.IndexQuery(question) : null;
+            var open = new List<(string, string, double?)>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                double? closeness = null;
+                if (question is not null && !reader.IsDBNull(2))
+                {
+                    var bytes = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 2);
+                    closeness = comparison?.Compare(bytes) ?? RelaisVectors.Cosine(question, bytes);
+                }
+                open.Add((reader.GetString(0), reader.GetString(1), closeness));
+            }
+            return open;
+        });
+    }, ct);
+
     /// <summary>The vectors of the sheets of the application, by their key.</summary>
     internal Task<Dictionary<string, RelaisVectorRow>> RelaisSheetVectorsAsync(string model, CancellationToken ct) => Run(c =>
     {

@@ -27,6 +27,7 @@ internal static class LibraryInquiry
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
+        var ongoing = question.PublishedOnly ? Task.FromResult<IReadOnlyList<OpenCase>>([]) : Task.Run(() => OngoingAsync(store, question, searched, vector, tools, ct), CancellationToken.None);
         Findings found;
         // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
         try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, searched, vector, tools, ct).ConfigureAwait(false); }
@@ -46,7 +47,18 @@ internal static class LibraryInquiry
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
                 .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
         }
-        return found with { Guides = guides, Unreachable = unreachable };
+        return found with { Guides = guides, Unreachable = unreachable, Ongoing = await ongoing.ConfigureAwait(false) };
+    }
+
+    /// <summary>The open tickets that tell the same problem. Without them the answer stays the same: a failure is only noted.</summary>
+    private static async Task<IReadOnlyList<OpenCase>> OngoingAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    {
+        var why = "";
+        IReadOnlyList<OpenCase> open = [];
+        try { open = await OpenCase.FindAsync(store, question, searched, vector, tools.Listed?.Invoke() ?? [], ct).ConfigureAwait(false); }
+        catch (Exception error) when (!ct.IsCancellationRequested) { why = Said(error); }
+        tools.Note?.Invoke("recherche", () => new { ou = "tickets ouverts", trouves = open.Select(item => item.Ticket.Id), erreur = why });
+        return open;
     }
 
     /// <summary>The articles of GLPI, and whether they could not be read.</summary>

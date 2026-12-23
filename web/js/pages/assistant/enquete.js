@@ -1,7 +1,7 @@
 import { el, button, icon } from '../../ui.js';
 import { words, seconds, spaced } from './mots.js';
 import { talk, stop, usual } from './question.js';
-import { gestureList } from './reponse.js';
+import { gestureList, ongoing } from './reponse.js';
 
 /** The four steps. One that the application did not take never lights up. */
 function stages() {
@@ -25,7 +25,7 @@ export function inquiry(ctx) {
     el('div', { class: 'as-wait' }, el('span', { class: 'as-elapsed', text: elapsedLine() }), button(words.stop, stop, { icon: 'close', attributes: { 'data-focus': 'stop', 'aria-keyshortcuts': 'Alt+S' } })),
     el('div', { class: 'as-columns' },
       list.length ? el('section', { class: 'as-zone is-glpi', 'aria-label': words.drafts },
-        el('header', {}, el('h3', {}, icon('ticket'), el('span', { text: words.drafts })), el('p', { text: talk.stage === 3 ? words.writing : words.draftNote })), gestureList(ctx, { drafts: true })) : null,
+        el('header', {}, el('h3', {}, icon('ticket'), el('span', { text: words.drafts })), el('p', { text: talk.stage === 3 ? words.writing : words.draftNote })), gestureList(ctx, { drafts: true }), ongoing(ctx)) : null,
       el('div', { class: 'as-doing' }, el('ul', { class: 'as-facts', 'aria-label': words.facts }, ...(latest.length ? latest : [{ label: words.starting }]).map((fact, index, all) =>
         el('li', { class: index === all.length - 1 ? 'is-now' : '' }, icon(index === all.length - 1 ? 'clock' : 'check'), el('span', { text: spaced(fact.label) })))), reflection()))];
 }

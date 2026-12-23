@@ -90,6 +90,8 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     internal bool Unreachable { get; init; }
     /// <summary>The remedies that were tried here without success. They are not proposed again.</summary>
     internal IReadOnlyList<KnownRemedy> Dropped { get; init; } = [];
+    /// <summary>The tickets not settled yet that tell the same problem. They prove nothing.</summary>
+    internal IReadOnlyList<OpenCase> Ongoing { get; init; } = [];
     /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
     /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to read.</summary>
@@ -125,7 +127,9 @@ internal sealed record AssistantTools
     /// <summary>Goes and reads in GLPI the articles on this subject: for a requester, those that the helpdesk published; for a technician, the
     /// whole knowledge base. A reader that only gets extracts asks which ones to open. It throws when GLPI cannot be read.</summary>
     internal Func<LibraryQuestion, GuideChoice, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
-    /// <summary>How long a technician waits for them once the solved tickets are ready.</summary>
+    /// <summary>The open tickets of the list that the application read last, for a technician.</summary>
+    internal Func<IReadOnlyList<OpenCase>>? Listed { get; init; }
+    /// <summary>How long a technician waits for the articles once the solved tickets are ready.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(6);
     /// <summary>What the operator wrote about the service, for the instructions.</summary>
     internal string Service { get; init; } = "";

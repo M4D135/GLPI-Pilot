@@ -9,6 +9,8 @@ internal static class RelaisVolumeChecks
 {
     private const string Installation = "https://essai.example";
     private const double MaximumSeconds = 3;
+    // What a large helpdesk has open at once.
+    private const int Open = 3000;
 
     internal static async Task RunAsync(string root, int tickets)
     {
@@ -45,6 +47,10 @@ internal static class RelaisVolumeChecks
                     watch.Restart();
                     await store.RelaisSpelledAsync("les nouveaux postes ne trouvent plus limprimante ni le partge comun depuis lundy matin", default);
                     if (ready) Print("fautes de frappe · " + how, watch.Elapsed);
+                    watch.Restart();
+                    var open = await store.RelaisOpenTicketsAsync(Installation, RelaisVectors.Model, Vector(tickets + 1), default);
+                    if (open.Count != Open || open.MaxBy(item => item.Closeness).Key != Key(tickets + 1)) throw new InvalidOperationException($"Tickets ouverts regardés : {open.Count} sur {Open}.");
+                    Print("tickets encore ouverts · " + how, watch.Elapsed);
                     Print("sens · " + how, meaning); Print("problème · " + how, problem); Print("mots · " + how, literal);
                     if (ready && turn == "suivante" && (meaning + problem + literal).TotalSeconds > MaximumSeconds) throw new InvalidOperationException("La recherche dépasse " + MaximumSeconds + " s sur une grande bibliothèque.");
                 }
@@ -91,6 +97,17 @@ internal static class RelaisVolumeChecks
             insert.Parameters["$solution"].Value = solution; insert.Parameters["$other"].Value = other;
             // The length of a real document: its follow-ups and its fields fill several pages.
             insert.Parameters["$json"].Value = $$"""{"confirmedContentHash":"{{key}}","confirmationId":"{{new string('a', 32)}}","text":"{{string.Concat(Enumerable.Repeat(problem + solution + other, 5))}}"}""";
+            insert.ExecuteNonQuery();
+        }
+        // The open tickets come last, as those that were just opened.
+        insert.CommandText = """
+            INSERT INTO ticket_library_tickets(ticket_key,installation,title,status_code,document_json,seed_json,content_hash,local_revision,central_revision,detail_complete,details_current,has_content)
+              VALUES($key,$site,$title,1+$place%4,$json,'{}',$key,1,0,1,1,1);
+            INSERT INTO ticket_library_relais_vectors VALUES($key,2,$key,$model,$vector);
+            """;
+        for (var place = tickets + 1; place <= tickets + Open; place++)
+        {
+            insert.Parameters["$key"].Value = Key(place); row.Value = place; insert.Parameters["$vector"].Value = Vector(place); insert.Parameters["$title"].Value = Words(6);
             insert.ExecuteNonQuery();
         }
         tx.Commit();

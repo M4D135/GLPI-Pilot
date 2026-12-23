@@ -31,6 +31,8 @@ export const words = {
   exhaustedAsked: 'Aucune de ces pistes n’a marché', anotherAsked: 'Une autre piste', anotherLead: 'Je cherche une autre piste, sans redire les précédentes.',
   proof: { problem: 'Problème', done: 'Ce qui a été fait', text: 'Texte exact', also: 'Réglés de la même façon', open: 'Ouvrir le ticket', page: 'Lire la preuve' }, proofs: 'Les tickets cités',
   others: count => count > 1 ? `${count} autres cas proches` : 'Un autre cas proche',
+  ongoing: count => count > 1 ? `${count} tickets encore ouverts parlent de ce problème` : 'Un ticket encore ouvert parle de ce problème',
+  ongoingNote: count => count > 1 ? 'Aucun ne dit encore comment le régler.' : 'Il ne dit pas encore comment le régler.',
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' },
   notices: {
     failed: 'Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.', failedAlone: 'Je n’ai pas pu répondre cette fois.',
@@ -78,6 +80,8 @@ export function shortDate(value) {
   const date = value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(date) : '';
 }
+/** « En attente, vu le 4 nov. 2026 »: the state of an open ticket changes, and GLPI showed it on that day. */
+export const stateLine = item => [item.status, shortDate(item.seen) && 'vu le ' + shortDate(item.seen)].filter(Boolean).join(', ');
 /** « 9 tickets lus, 3 retenus, 1 phrase retirée » */
 export function workLine(work, kept) {
   if (!work?.read) return 'Aucun ticket lu';

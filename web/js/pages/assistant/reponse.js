@@ -1,5 +1,5 @@
 import { el, button, icon } from '../../ui.js';
-import { words, shortDate, timesLine, workLine, spaced } from './mots.js';
+import { words, shortDate, stateLine, timesLine, workLine, spaced } from './mots.js';
 import { talk, activeKey, citedSources, keptTickets, exhausted, nameOf } from './question.js';
 import { workDetail } from './enquete.js';
 
@@ -100,6 +100,7 @@ export function answer(ctx) {
       silent ? el('p', { class: 'as-said', text: silent }) : null,
       silent && !found && !view.advice.length ? el('p', { class: 'as-muted', text: words.nothingNext }) : null,
       found ? gestureList(ctx) : null),
+    ongoing(ctx),
     view.advice.length && !solved ? el('section', { class: 'as-zone is-advice', 'aria-labelledby': 'as-advice' }, el('header', {}, el('h3', { id: 'as-advice' }, icon('help'), el('span', { text: words.advice })), el('p', { text: words.adviceNote })),
       view.advice.length > 1 ? el('ol', { class: 'as-advice' }, ...view.advice.map(line => el('li', { text: spaced(line) }))) : el('p', { class: 'as-said', text: spaced(view.advice[0]) })) : null,
     view.others?.length ? others(ctx, view.others) : null,
@@ -112,6 +113,16 @@ function others(ctx, list) {
   return el('section', { class: 'as-others' }, el('button', { type: 'button', class: 'as-fold', 'data-focus': 'others', ...fold('as-others', open), onClick: () => toggle(ctx, 'others') }, el('span', { text: words.others(list.length) })),
     open ? el('ul', { id: 'as-others' }, ...list.map(source => el('li', {}, el('div', { class: 'as-row' }, reference(ctx, source), el('strong', { text: source.title }), el('small', { class: 'as-muted', text: shortDate(source.date) })),
       talk.open.has(source.key) ? passage(ctx, source) : el('p', { class: 'as-exact', text: excerpt(source.text) })))) : null);
+}
+
+/** The tickets not settled yet that tell the same problem. They settle nothing: they say who else has it now. */
+export function ongoing(ctx) {
+  const list = ctx.env.user ? [] : talk.view?.ongoing || [];
+  if (!list.length) return null;
+  return el('section', { class: 'as-ongoing', 'aria-labelledby': 'as-ongoing' }, el('h3', { id: 'as-ongoing' }, icon('clock'), el('span', { text: words.ongoing(list.length) })),
+    el('ul', {}, ...list.map(item => el('li', {}, el('button', { type: 'button', class: 'as-ref', title: words.proof.open, 'data-focus': 'ongoing:' + item.key, onClick: () => ctx.openOngoing(item) }, el('span', { text: '#' + item.ticket })),
+      el('strong', { text: item.title }), el('small', { text: stateLine(item) })))),
+    el('p', { text: words.ongoingNote(list.length) }));
 }
 
 /** The visible answer as a text. Its labels and its warnings leave with it: an advice pasted elsewhere is still an advice. */

@@ -34,6 +34,8 @@ internal static class AssistantAnswer
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
         var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();
+        if (ongoing.Count > 0 && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing }) };
         var attempts = Tried(found);
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
         var file = Pieces(found);
@@ -75,7 +77,7 @@ internal static class AssistantAnswer
             StopReason = points.Count > 0 ? "Réponse appuyée sur " + Count(points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
-        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Work = Work(found, file, read, failed, attempts) }, found);
+        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Work = Work(found, file, read, failed, attempts) }, found);
     }
 
     /// <summary>The tickets in the order in which the page shows their remedies: those of the answer, then the others.</summary>

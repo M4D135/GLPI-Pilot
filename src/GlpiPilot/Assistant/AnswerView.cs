@@ -32,6 +32,8 @@ internal sealed record AnswerView(string State)
     public string Warning { get; init; } = "";
     /// <summary>The close cases that the answer does not cite, each with its remedy.</summary>
     public IReadOnlyList<ViewSource> Others { get; init; } = [];
+    /// <summary>The tickets not settled yet that tell the same problem. They prove nothing: the page shows them apart.</summary>
+    public IReadOnlyList<ViewOpen> Ongoing { get; init; } = [];
     /// <summary>What the tickets already say, shown while the model reads and writes.</summary>
     public bool Draft { get; init; }
     /// <summary>The ticket whose problem is asked about, when there is one.</summary>
@@ -80,6 +82,14 @@ internal sealed record ViewSource(string Key, string Kind, string Title, string 
 }
 
 internal sealed record ViewTicket(string Ticket, string Title, string Url);
+
+/// <summary>A ticket still open, its state, and when GLPI showed it. Listed: the list of the application holds it, and opens it.</summary>
+internal sealed record ViewOpen(string Key, string Ticket, string Title, string Url, string Status)
+{
+    public DateTimeOffset? Seen { get; init; }
+    public bool Listed { get; init; }
+    internal static ViewOpen Of(OpenCase item) => new(item.Key, item.Ticket.Id, item.Title, item.Ticket.Url, item.Status) { Seen = item.Seen, Listed = item.Listed };
+}
 
 /// <summary>The work behind an answer: what was read, what was set aside and why, and what was taken out of the text of the model.</summary>
 internal sealed record ViewWork(int Read, int Live, int Remedies)

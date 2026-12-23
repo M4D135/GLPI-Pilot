@@ -44,6 +44,9 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         H.sources = { a: source('91001', 'Messagerie qui redemande le mot de passe', 'La messagerie redemande le mot de passe depuis ce matin.', 'L’ancien mot de passe était encore enregistré. Suppression dans le gestionnaire d’identification, puis réouverture.', { also: [{ ticket: '91002', title: 'Mot de passe redemandé', url: '' }] }),
           b: source('91003', 'Profil de messagerie abîmé', 'Boucle de connexion à la messagerie.', 'Profil recréé depuis le panneau de configuration.'),
           c: source('91004', 'Messagerie lente', 'La messagerie met longtemps à s’ouvrir.', 'Désactivation d’un complément.') };
+        // Two tickets not settled yet: one in the list of the application, one that only this computer keeps.
+        H.open = [{ key: 'essai-91020', ticket: '91020', title: 'Messagerie bloquée depuis ce matin', url: 'https://glpi.example/front/ticket.form.php?id=91020', status: 'En cours (attribué)', seen: '2026-11-04T09:00:00Z', listed: true },
+          { key: 'essai-91021', ticket: '91021', title: 'La messagerie redemande un mot de passe', url: 'https://glpi.example/front/ticket.form.php?id=91021', status: 'En attente', seen: null, listed: false }];
         H.gestures = () => [
           { key: 'g1', steps: ['Supprimer le mot de passe enregistré', 'Fermez la messagerie.', 'Ouvrez le gestionnaire d’identification.', 'Supprimez la ligne de la messagerie, puis rouvrez-la.'], sources: [H.sources.a], times: 2, sure: true, written: true },
           { key: 'g2', steps: ['Recréer le profil de messagerie', 'Ouvrez le panneau de configuration.', 'Supprimez le profil, puis créez-le de nouveau.'], sources: [H.sources.b], times: 1, sure: true, written: true }];
@@ -417,12 +420,33 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Atelier : fichiers, web, actions', 'Réglages', 'Libérer la mémoire du poste']);
     await page.keyboard.press('Escape');
 
+    // ----- Tickets not settled yet: said early, apart from the gestures, and never as a remedy -----
+    await act('Nouvelle question').click(); await ask('La messagerie redemande le mot de passe');
+    await turn(t => t.show(H.view({ draft: true, question: '', advice: [], ongoing: H.open })));
+    const ongoing = page.locator('.as-ongoing');
+    await ongoing.getByRole('heading', { name: '2 tickets encore ouverts parlent de ce problème' }).waitFor();
+    await turn(t => t.resolve(H.view({ ongoing: H.open })));
+    await act('A réglé').waitFor();
+    assert.match(await ongoing.innerText(), /#91020\s+Messagerie bloquée depuis ce matin\s+En cours \(attribué\), vu le 4 nov\. 2026/);
+    assert.match(await ongoing.innerText(), /#91021\s+La messagerie redemande un mot de passe\s+En attente\s+Aucun ne dit encore comment le régler\./);
+    assert.equal(await page.locator('.as-gestures .as-ongoing, .as-proofs .as-ongoing').count(), 0);
+    assert.doesNotMatch(await visible(), engines);
+    await readable('open tickets'); await noOverflow('1280 open tickets'); await shot('tech-ouverts');
+    const wentFrom = await page.evaluate(() => H.navigations.length);
+    await ongoing.getByRole('button', { name: '#91020' }).click();
+    assert.deepEqual(await page.evaluate(from => H.navigations.slice(from), wentFrom), [{ to: 'records', params: { ticketId: '91020' } }]);
+    await page.evaluate(() => { H.opened = ''; });
+    await ongoing.getByRole('button', { name: '#91021' }).click();
+    await page.waitForFunction(() => H.opened === 'essai-91021');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 open tickets'); await page.setViewportSize({ width: 1280, height: 800 });
+
     // ----- As a requester would see it -----
     await page.locator('.as-mode').getByRole('button', { name: 'Demandeur' }).click();
     assert.equal(await title.innerText(), 'Bonjour. Que se passe-t-il ?');
     assert.match(await page.locator('.as-banner').innerText(), /Vous voyez ce que verrait un demandeur/);
     await shot('dem-accueil');
-    const article = await page.evaluate(() => { H.article = { ...H.sources.a, key: 'aide-1', kind: 'article', ticket: '', title: 'Messagerie : mot de passe', also: [] }; H.simple = () => H.view({ state: 'help', others: [], question: '', advice: ['Fermez les autres logiciels.'], gestures: H.gestures().map(gesture => ({ ...gesture, sources: [H.article] })) }); return true; });
+    const article = await page.evaluate(() => { H.article = { ...H.sources.a, key: 'aide-1', kind: 'article', ticket: '', title: 'Messagerie : mot de passe', also: [] }; H.simple = () => H.view({ state: 'help', others: [], ongoing: H.open, question: '', advice: ['Fermez les autres logiciels.'], gestures: H.gestures().map(gesture => ({ ...gesture, sources: [H.article] })) }); return true; });
     assert.ok(article);
     const beforeRequester = await page.evaluate(() => H.asked.length);
     await ask('Ma messagerie redemande mon mot de passe');

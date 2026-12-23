@@ -203,6 +203,7 @@ public sealed partial class PilotApplication
             Retained = ids => RelaisTurnFacts.Current?.CandidateTickets(ids, true),
             Elsewhere = access.PublishedOnly || !reachable ? null
                 : (asked, held, token) => ReadSolvedInGlpiAsync(asked, held, Step, keep, limits.Add, token),
+            Listed = access.PublishedOnly ? null : () => OpenInList(installation),
             Published = ConversationOnly ? SearchPublishedHelpAsync : open ? SearchKnowledgeBaseAsync : null
         };
         question = question with { Notes = await WithStudiedAsync(store, question, tools.Rank, args, ct).ConfigureAwait(false) };
@@ -226,6 +227,27 @@ public sealed partial class PilotApplication
                         [.. tried.Concat(refused).Distinct(StringComparer.Ordinal).TakeLast(RelaisThread.Keys)]) { Ticket = hand is null ? "" : number, Published = access.PublishedOnly }
                 }
         };
+    }
+
+    /// <summary>The open tickets of the list that the application shows, when it was read in this GLPI.</summary>
+    private IReadOnlyList<OpenCase> OpenInList(string installation)
+    {
+        if (IsHistorical || Result is not { } list || list.SourceUrl.Length == 0 || ObjectIdentity.Installation(list.SourceUrl) != installation) return [];
+        var settings = EffectiveSettings;
+        var columns = DashboardService.ResolveColumns(list.Headers, settings.Dashboard).ToDictionary(column => column.Role, column => column.Index, StringComparer.Ordinal);
+        if (columns.GetValueOrDefault("title") is not { } title || columns.GetValueOrDefault("status") is not { } status) return [];
+        string Cell(string[] row, int column, string role) => DashboardService.NormalizeValue(row[column], role, list.Headers[column], settings.Dashboard);
+        var open = new List<OpenCase>();
+        foreach (var row in list.Rows)
+        {
+            if (row.Length != list.Headers.Count) continue;
+            var state = Cell(row, status, "status");
+            if (LibraryCollectionScopePlanner.ParseStatusCode(state) is not (>= 1 and <= 4)) continue;
+            try { open.Add(new(TicketReferenceResolver.Resolve(list, row, settings), Cell(row, title, "title"), state) { Seen = list.ExtractedAt, Listed = true }); }
+            // The settings name no column that numbers these tickets: no row has a number.
+            catch (InvalidOperationException) { return open; }
+        }
+        return open;
     }
 
     /// <summary>What was said from the tickets, or from an article of the service, stays with those who may read them, even when the page sends it back.</summary>

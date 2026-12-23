@@ -41,7 +41,7 @@ export async function renderAssistant(ctx) {
 
   const self = Object.assign(Object.create(null), { env, root: page, signal, navigate: ctx.navigate, paint, focus, stop, origin: '', request: null, sending: false,
     ticket: () => ticketHere(env.installation) ? talk.ticket : null, again: recheck, fresh, connect,
-    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, formerPage, connectNotice, worked, failed, undo: undone,
+    sheet: kind => openSheet(self, kind), toldLine, saidBlock, pastMessages, openTicket, openOngoing, formerPage, connectNotice, worked, failed, undo: undone,
     showProof(node, label) { page.querySelectorAll('.as-passage.is-shown').forEach(item => item.classList.remove('is-shown')); node.classList.add('is-shown'); node.scrollIntoView({ block: 'nearest' }); node.focus({ preventScroll: true }); announce(words.announce.shown(label)); } });
 
   // ----- Drawing -----
@@ -202,7 +202,7 @@ export async function renderAssistant(ctx) {
   function cited(number) {
     const sources = [...citedSources(), ...(talk.view?.others || [])], open = gestures().find(gesture => gesture.key === activeKey())?.sources.find(source => source.ticket);
     if (!number) return open || sources.find(source => source.ticket) || talk.ticket;
-    return sources.find(source => source.ticket === number) || sources.flatMap(source => source.also || []).concat(talk.view?.work?.aside || []).find(item => item.ticket === number) || (talk.ticket?.id === number ? talk.ticket : null);
+    return sources.find(source => source.ticket === number) || sources.flatMap(source => source.also || []).concat(talk.view?.ongoing || [], talk.view?.work?.aside || []).find(item => item.ticket === number) || (talk.ticket?.id === number ? talk.ticket : null);
   }
   async function openTicket(source) {
     if (source.ticket && source.key) { await openLibraryTicket({ api, signal, state }, source.key); return; }
@@ -212,6 +212,8 @@ export async function renderAssistant(ctx) {
     // This computer keeps no copy of it: the workshop reads it in GLPI.
     else { talk.handed = words.openOrder(source.ticket || source.id); handOver(); }
   }
+  /** A ticket still open is read where it lives: in the list of the application, else in the copy of this computer. */
+  function openOngoing(item) { return item.listed ? ctx.navigate('records', { ticketId: item.ticket }) : openTicket(item); }
   /** GLPI's own orders and lists belong to the workshop, with the question already there. */
   function handOver() {
     const question = talk.handed, ticket = talk.ticket;
