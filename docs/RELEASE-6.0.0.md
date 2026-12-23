@@ -16,6 +16,8 @@ La réponse est une suite de gestes à essayer. Chacun donne le ticket ou l’ar
 
 Un mot seul, comme « imprimante », ne dit pas ce qui ne va pas : l’Assistant montre les problèmes déjà réglés sur ce sujet, à choisir d’un clic.
 
+Il écrit aussi des textes : « Rédige un message… », « Traduis… », « Corrige ce texte : … », ou « C’est quoi un VLAN ? » pour une explication. Le modèle les écrit seul, sans chercher dans les tickets : relisez avant d’envoyer. « Plus court » ou « En anglais » reprend le dernier texte, et la panne en cours reste affichée au-dessous.
+
 Notez « A réglé » ou « Sans effet » : la question suivante en tient compte. Après « Ça ne marche pas », le même geste ne revient pas par un autre ticket. Aucune limite de temps ne coupe une réponse, et « Arrêter » garde ce qui est déjà trouvé.
 
 ## Il cherche dans GLPI et dans les tickets déjà réglés

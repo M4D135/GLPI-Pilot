@@ -471,7 +471,8 @@ public sealed partial class PilotApplication
         if (listed.Count < LiveTickets && words.Count > 0 && (unconfirmed is not null || Slow()))
         {
             await Browser.SearchRelaisListsAsync(settings, words.TakeWhile(_ => listed.Count < LiveTickets).Select(word => solved with { Text = word }), Keep, ct).ConfigureAwait(false);
-            limited("GLPI est lent à chercher : seuls les titres des tickets y ont été parcourus.");
+            limited(Slow() || unconfirmed is TimeoutException ? "GLPI est lent à chercher : seuls les titres des tickets y ont été parcourus."
+                : "GLPI n’a pas permis de chercher dans le texte des tickets : seuls leurs titres y ont été parcourus.");
             RelaisJournal.Note("recherche", () => new { ou = "glpi", titresSeuls = true, erreur = unconfirmed is null ? "" : LibraryInquiry.Said(unconfirmed) });
         }
 
