@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -156,7 +157,13 @@ public sealed partial class TicketLibraryStore
 {
     internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
-    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
+    private sealed record LearntClosures(string Stamp, RelaisClosures Closures, TimeSpan Took, long At);
+    private readonly Dictionary<string, LearntClosures> _relaisClosures = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _relaisClosuresLearning = new(StringComparer.Ordinal);
+    /// <summary>Learning again within this time delays nobody.</summary>
+    internal TimeSpan RelaisClosuresQuick { get; set; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>During a collection, how long the habits learnt from a large library are used before they are learnt again.</summary>
+    internal TimeSpan RelaisClosuresRest { get; set; } = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
     // The (installation, status_code, ticket_key) index answers this without loading any
@@ -249,21 +256,45 @@ public sealed partial class TicketLibraryStore
         return tickets;
     }, ct);
 
-    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change.</summary>
-    internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
+    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change. A collection changes them every
+    /// second, and a large library takes seconds to read: its questions keep what was learnt last, while a new version is learnt beside them.</summary>
+    internal async Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct)
     {
-        var stamp = RelaisStamp(c, installation);
+        var stamp = await Run(c => RelaisStamp(c, installation), ct).ConfigureAwait(false);
         RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
-            if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
+            if (_relaisClosures.TryGetValue(installation, out var known))
+            {
+                if (known.Stamp == stamp) return known.Closures;
+                if (known.Took > RelaisClosuresQuick)
+                {
+                    if (Stopwatch.GetElapsedTime(known.At) >= RelaisClosuresRest && _relaisClosuresLearning.Add(installation)) _ = Task.Run(() => RelearnClosuresAsync(installation), CancellationToken.None);
+                    return known.Closures;
+                }
+            }
+        return await LearnClosuresAsync(installation, ct).ConfigureAwait(false);
+    }
+
+    private Task<RelaisClosures> LearnClosuresAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        var started = Stopwatch.GetTimestamp();
+        var stamp = RelaisStamp(c, installation);
         var closures = Interruptible(c, ct, () => RelaisClosures.Learn(ReadSolutionTexts(c, installation, ct), ct));
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
-            _relaisClosures[installation] = (stamp, closures);
+            _relaisClosures[installation] = new(stamp, closures, Stopwatch.GetElapsedTime(started), Stopwatch.GetTimestamp());
         }
         return closures;
     }, ct);
+
+    private async Task RelearnClosuresAsync(string installation)
+    {
+        try { await LearnClosuresAsync(installation, CancellationToken.None).ConfigureAwait(false); }
+        // The next question starts it again.
+        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or InvalidOperationException) { }
+        finally { lock (_relaisClosureGate) _relaisClosuresLearning.Remove(installation); }
+    }
 
     /// <summary>Words repeated across the installation's tickets, and their categories. Learnt again only when its tickets change.</summary>
     internal Task<RelaisVocabulary> RelaisVocabularyAsync(string installation, CancellationToken ct) => Run(c =>

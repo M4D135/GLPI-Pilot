@@ -481,6 +481,8 @@ internal static class RelaisVectorChecks
             Require(command.ExecuteNonQuery() == 1, "Le ticket témoin du cache doit exister.");
         }
         Change("status_code=1,local_revision=local_revision+1");
+        // Whatever the speed of this computer, a small library is learnt again at once.
+        store.RelaisClosuresQuick = TimeSpan.FromMinutes(10);
         var closures = await store.RelaisClosuresAsync(installation, default);
         var vocabulary = await store.RelaisVocabularyAsync(installation, default);
         async Task Cached(bool changed, string message)
@@ -530,6 +532,13 @@ internal static class RelaisVectorChecks
             """;
         swap.ExecuteNonQuery();
         await Cached(true, "Une entrée et une sortie simultanées doivent invalider le cache même si leurs totaux restent identiques.");
+        // A large library takes seconds to learn from: its questions do not wait for each ticket that a collection changes.
+        store.RelaisClosuresQuick = TimeSpan.Zero;
+        Change("title='Impression reprise',status_code=5,local_revision=local_revision+1");
+        Require(ReferenceEquals(await store.RelaisClosuresAsync(installation, default), closures), "Une question ne doit pas attendre qu’une grande bibliothèque soit relue.");
+        store.RelaisClosuresRest = TimeSpan.Zero;
+        for (var turn = 0; turn < 400 && ReferenceEquals(await store.RelaisClosuresAsync(installation, default), closures); turn++) await Task.Delay(25);
+        Require(!ReferenceEquals(await store.RelaisClosuresAsync(installation, default), closures), "Les formules de clôture d’une grande bibliothèque doivent être réapprises à côté des questions.");
     }
 
     // What the reranker did for one question: working while a search waits for it, used once it ordered, a fallback that says why, and an

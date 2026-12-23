@@ -21,6 +21,16 @@ internal static class RelaisVolumeChecks
         Fill(store.DatabasePath, tickets);
         Print("bibliothèque de " + tickets + " tickets résolus, " + new FileInfo(store.DatabasePath).Length / 1048576 + " Mo, préparée", watch.Elapsed);
 
+        // The closing habits are read from every solution. A collection changes a ticket every second: the next question does not read them all again.
+        watch.Restart();
+        var closures = await store.RelaisClosuresAsync(Installation, default);
+        Print("formules de clôture · première question", watch.Elapsed);
+        Sql(store.DatabasePath, "UPDATE ticket_library_tickets SET title='Ticket relu' WHERE rowid=1");
+        watch.Restart();
+        var kept = await store.RelaisClosuresAsync(Installation, default);
+        Print("formules de clôture · pendant une collecte", watch.Elapsed);
+        if (closures.Generic.Count == 0 || !ReferenceEquals(kept, closures) && tickets >= 100000) throw new InvalidOperationException("Les formules de clôture sont relues à chaque ticket collecté.");
+
         foreach (var ready in new[] { false, true })
         {
             Sql(store.DatabasePath, "UPDATE relais_words_state SET ready=" + (ready ? "1" : "0"));
@@ -70,6 +80,7 @@ internal static class RelaisVolumeChecks
         {
             // The queues of the background work are not what is measured.
             fast.CommandText = "PRAGMA synchronous=OFF;PRAGMA journal_mode=OFF;DROP TRIGGER relais_vector_input_ai;DROP TRIGGER relais_vector_ready_ai";
+            // One solution in five says nothing of what was done.
             fast.ExecuteNonQuery();
         }
         using var tx = db.BeginTransaction();
@@ -81,6 +92,7 @@ internal static class RelaisVolumeChecks
             INSERT INTO relais_words_ticket(row_id,ticket_key,installation,status_code,content_hash) VALUES($place,$key,$site,5,$key);
             INSERT INTO relais_words(rowid,title,problem,solution,other) VALUES($place,$title,$problem,$solution,$other);
             INSERT INTO ticket_library_relais_vectors VALUES($key,0,$key,$model,$vector),($key,2,$key,$model,$vector);
+            INSERT INTO ticket_library_chunks(ticket_key,citation_json,body) VALUES($key,'{"isSolution":true,"section":"Traitement","sectionKey":"timeline","row":1}',CASE WHEN $place%5=0 THEN 'Voir la procédure habituelle du service' ELSE $solution END);
             """;
         foreach (var name in new[] { "$key", "$json", "$title", "$problem", "$solution", "$other", "$vector" }) insert.Parameters.AddWithValue(name, "");
         insert.Parameters.AddWithValue("$site", Installation); insert.Parameters.AddWithValue("$model", RelaisVectors.Model);

@@ -92,6 +92,8 @@ public sealed partial class PilotApplication
                 {
                     do await Task.Delay(RelaisIndexForWork().Paused ? 500 : 20, stop).ConfigureAwait(false);
                     while (!SessionLocked && (RelaisIndexForWork().Paused || await TicketLibrary.FillWordsAsync(stop).ConfigureAwait(false)));
+                    // The first question of the day does not wait for the closing habits of a large library either.
+                    if (!SessionLocked && await AssistantInstallationAsync(stop).ConfigureAwait(false) is { Length: > 0 } installation) await TicketLibrary.RelaisClosuresAsync(installation, stop).ConfigureAwait(false);
                 }
                 // The next wake goes on from the tickets still waiting.
                 catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException or IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { }
