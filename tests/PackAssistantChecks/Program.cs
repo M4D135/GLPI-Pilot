@@ -12,7 +12,8 @@ using Microsoft.Playwright;
 
 // The assembled pack, opened for real: its own window, its own engines, and questions typed in the page « Assistant » as a person types them. The
 // library is the invented one: no GLPI is reached, and nothing of this Windows account is read or written.
-//   PackAssistantChecks --dossier <extracted pack> --sortie <folder> [--epreuve]
+//   PackAssistantChecks --dossier <extracted pack> --sortie <folder> [--memoire] [--epreuve]
+//     --memoire : the pack holds the real memory engine: every question of a technician reads it, and what a person noted comes back.
 //     --epreuve : the page « Tester l'assistant » then runs its short trial, and its report is kept.
 string Option(string name) => Array.IndexOf(args, "--" + name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : throw new ArgumentException("--" + name + " manque.");
 var pack = Path.GetFullPath(Option("dossier")).TrimEnd(Path.DirectorySeparatorChar);
@@ -25,6 +26,12 @@ Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", state);
 
 var clock = Stopwatch.StartNew();
 int asked = 0, passed = 0;
+var memory = args.Contains("--memoire");
+// The tickets of the first gesture shown for each question, before the model writes, and what the memory engine did for it.
+var early = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+var recalled = new List<(string Name, string State)>();
+var former = new DirectoryInfo(Path.Combine(pack, "wad", "components", "kbza"));
+var (replaced, lost) = (former.Exists, false);
 var records = new List<object>();
 void Say(string text) => Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{clock.Elapsed.TotalSeconds,7:0.0}] {text}"));
 void Check(bool yes, string what) { asked++; if (yes) passed++; Say((yes ? "OK     " : "ROUGE  ") + what); }
@@ -98,6 +105,17 @@ try
     var third = await AskAsync("ouverts", "imprimante-file-1", fresh: true);
     Check(Answered(third) && Cites(third, "imprimante-file-1"), "La file d’impression bloquée retrouve son remède.");
     Check(third.GetProperty("view") is { ValueKind: JsonValueKind.Object } seen && seen.TryGetProperty("ongoing", out var ongoing) && ongoing.GetArrayLength() == 1, "Le ticket encore ouvert du même problème est montré à part.");
+    if (memory)
+    {
+        // The last remedy is noted as the one that worked. Asked again in another conversation, the same question shows it first.
+        var noted = Gestures(third)[^1].Tickets;
+        if (await page.Locator(".as-page [data-focus^='gesture:']").CountAsync() > 0) await page.Locator(".as-page [data-focus^='gesture:']").Last.ClickAsync();
+        await page.Locator(".as-gesture.is-open [data-focus^='worked:']").ClickAsync();
+        await Task.Delay(5000);
+        await ShotAsync("ouverts-regle");
+        var back = await AskAsync("souvenir", "imprimante-file-1", fresh: true);
+        Check(Answered(back) && early.TryGetValue("souvenir", out var leading) && leading.Intersect(noted).Any(), "Le geste noté « A réglé » revient en premier pour la même question, dans une autre conversation : " + string.Join(", ", noted));
+    }
     var fourth = await AskAsync("inconnu", "hors-4", fresh: true);
     Check(Answered(fourth) && Gestures(fourth).All(gesture => gesture.Tickets.Count == 0), "Un problème que personne n’a réglé ne reçoit le remède d’aucun ticket.");
 
@@ -121,6 +139,21 @@ try
     var again = await AskAsync("apres-liberation", "teams-micro-3");
     Check(Answered(again) && Cites(again, "teams-micro-3"), "La question suivante rouvre les moteurs toute seule.");
 
+    if (memory)
+    {
+        Check(recalled.Count > 0 && recalled.All(item => item.State == "used"), "Chaque question du technicien lit la mémoire : " + string.Join(", ", recalled.Select(item => item.Name + " " + item.State)));
+        Check(!lost, "Aucune réponse n’annonce des échanges qu’elle n’a pas pu relire.");
+        await page.Locator(".as-page [data-focus=menu]").ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "Questions précédentes", Exact = true }).ClickAsync();
+        await Task.Delay(4000);
+        var history = Flat(await page.Locator("dialog[open] .as-history").InnerTextAsync());
+        Say("questions précédentes : " + history);
+        await ShotAsync("questions-precedentes");
+        Check(history.Contains("Comment vider la file", StringComparison.OrdinalIgnoreCase), "Les questions précédentes se retrouvent dans le menu.");
+        await page.Keyboard.PressAsync("Escape");
+        former.Refresh();
+        if (replaced) Check(!former.Exists, "L’ancien moteur de mémoire a quitté le dossier après la première réponse.");
+    }
     if (args.Contains("--epreuve")) await TrialAsync();
 }
 catch (Exception error)
@@ -207,7 +240,7 @@ async Task<JsonElement> EndAsync(string name, Stopwatch asking)
             }
             """);
         var gestures = Gestures(talk);
-        if (leads is null && gestures.Count > 0) { leads = asking.Elapsed.TotalSeconds; await ShotAsync(name + "-pistes"); }
+        if (leads is null && gestures.Count > 0) { leads = asking.Elapsed.TotalSeconds; early[name] = gestures[0].Tickets; await ShotAsync(name + "-pistes"); }
         var fact = talk.GetProperty("facts").EnumerateArray().Select(item => Text(item, "label")).LastOrDefault() ?? "";
         if (fact.Length > 0 && fact != last) { last = fact; Say("   " + fact); }
         if (Text(talk, "state") == "working")
@@ -223,6 +256,8 @@ async Task<JsonElement> EndAsync(string name, Stopwatch asking)
                 if (view.TryGetProperty(part, out var value) && value.GetRawText() is not ("[]" or "null" or "\"\"")) Say("   " + part + " : " + Flat(value.GetRawText()));
         foreach (var part in new[] { "message", "notice", "error" }) if (Text(talk, part) is { Length: > 0 } told) Say("   " + part + " : " + Flat(told));
         Say("   moteurs : " + Flat(talk.GetProperty("components").GetRawText()));
+        if (name != "demandeur" && talk.GetProperty("components") is { ValueKind: JsonValueKind.Object } engines && engines.TryGetProperty("kbza", out var engine)) recalled.Add((name, Text(engine, "state")));
+        lost |= Text(talk, "notice").Contains("relire nos échanges", StringComparison.Ordinal);
         records.Add(new { name, seconds = Math.Round(asking.Elapsed.TotalSeconds, 1), leads = leads is { } known ? Math.Round(known, 1) : (double?)null, talk });
         return talk;
     }
