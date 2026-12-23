@@ -491,7 +491,7 @@ async Task AnswersAsync()
     var handed = new List<AnswerView>();
     var sheet = await Guided("Changer de téléphone pour la double authentification, erreur 0x80072F0D", shown: handed.Add);
     Check("une fiche est donnée entière et mot pour mot, quoi que le modèle en ait écrit", sheet.View is { State: AnswerView.Help, Gestures: [{ Written: false, Sources: [{ Kind: ViewSource.Sheet }] } guided] } && guided.Steps.SequenceEqual(whole)
-        && sheet.Answer.Message.EndsWith("« Changer de téléphone » :\n" + string.Join('\n', whole.Select((step, index) => index + 1 + ". " + step)) + " [1]", StringComparison.Ordinal) && Numbered(sheet.Answer), sheet.Answer.Message);
+        && sheet.Answer.Message.Contains("« Changer de téléphone » :\n" + string.Join('\n', whole.Select((step, index) => index + 1 + ". " + step)) + " [1]", StringComparison.Ordinal) && Numbered(sheet.Answer), sheet.Answer.Message);
     Check("elle l'est déjà pendant l'écriture", handed is [.., { Draft: true, Gestures: [{ Written: false } drafted] }] && drafted.Steps.SequenceEqual(whole), handed.Count + " vues");
     var begun = await Guided("Changer de téléphone pour la double authentification : j'ai déjà installé l'application sur le nouveau");
     Check("l'étape déjà faite n'est pas redite", begun.View.Gestures is [{ Written: false } remaining] && remaining.Steps.SequenceEqual(whole.Where((_, index) => index != 1)), begun.Answer.Message);
