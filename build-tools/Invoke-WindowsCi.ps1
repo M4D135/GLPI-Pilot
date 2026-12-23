@@ -500,7 +500,7 @@ try {
                             # The original 55 cases now also restore their personal view;
                             # 20 recovery scenarios verify the durable lifecycle, delayed confirmations and partial recovery.
                             # Keep the bounded per-case budgets and allow the full group to finish.
-                            @{ Name = 'columns'; Count = 75; TimeoutSeconds = 900 },
+                            @{ Name = 'columns'; Count = 76; TimeoutSeconds = 900 },
                             @{ Name = 'native-timing'; Count = 11; TimeoutSeconds = 360 }
                         )) {
                             $env:GLPI_TEST_GROUP = $group.Name
