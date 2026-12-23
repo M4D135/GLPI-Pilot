@@ -87,7 +87,7 @@ await context.RouteAsync("**/*", async r =>
     var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
     var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
     var controls = "";
-    string idFilter = "", titleFilter = "", statusFilter = "notold";
+    string idFilter = "", titleFilter = "", statusFilter = "notold", shown = "Clos";
     for(int i=0;i<count;i++)
     {
         var prefix=criteria+i+"]"; var field=Q(i,"field"); var val=Q(i,"value");
@@ -96,6 +96,8 @@ await context.RouteAsync("**/*", async r =>
         {
             if (mode == "reset-status" && val == "all") val = "notold";
             statusFilter = val;
+            // As in GLPI, a list limited to a status shows that status.
+            shown = val is "notold" or "1" ? "Nouveau" : val == "5" ? "Résolu" : "Clos";
         }
         var op=Q(i,"searchtype"); if(op=="")op="equals";
         controls+=Select(prefix+"[field]",field,fields);
@@ -126,7 +128,7 @@ await context.RouteAsync("**/*", async r =>
         if (idFilter.Length > 0) ids = ids.Where(id => id.ToString() == idFilter).ToArray();
         total = ids.Length;
     }
-    string DisplayedStatus(int id) => mode != "status-matrix" ? "Clos" : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
+    string DisplayedStatus(int id) => mode != "status-matrix" ? shown : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
     var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
     bool linked = mode == "linked", narrowed = query.GetValueOrDefault("nodefault") != "1";
     // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter.
