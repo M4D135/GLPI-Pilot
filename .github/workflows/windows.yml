@@ -17,6 +17,7 @@ on:
       - '.github/workflows/windows.yml'
       - '.github/workflows/library-collection-check.yml'
       - '.github/workflows/relais-v5-check.yml'
+      - '.github/workflows/assistant-check.yml'
       - '.github/workflows/library-compatibility-check.yml'
       - '.github/workflows/ergonomics-check.yml'
       - '.github/workflows/terrain-interface-check.yml'
@@ -123,6 +124,12 @@ jobs:
     needs: already-qualified
     if: needs.already-qualified.outputs.skip != 'true'
     uses: ./.github/workflows/relais-v5-check.yml
+
+  assistant:
+    needs: already-qualified
+    if: needs.already-qualified.outputs.skip != 'true'
+    name: Assistant sans modèle et vrais GLPI
+    uses: ./.github/workflows/assistant-check.yml
 
   ergonomics:
     needs: already-qualified
