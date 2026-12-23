@@ -15,12 +15,13 @@
 /* Fold control shared with Domenia, Pesto and FILPRO (29/10/2026): unfolded, a normal menu row at the very bottom of the
    rail with its visible label and a Ctrl B hint on hover; folded, the icon alone, centred and flipped, with a tooltip.
    On a wide window the top-bar Navigation button only returns from focus mode; it stays the drawer launcher when narrow. */
-.nav-fold { display:flex;align-items:center;gap:10px;flex:none;align-self:stretch;height:var(--nav-row);min-width:0;padding:0 10px;margin:0 3px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:550;text-align:left;cursor:pointer; }
+.nav-fold { position:relative;display:flex;align-items:center;gap:10px;flex:none;align-self:stretch;height:var(--nav-row);min-width:0;padding:0 10px;margin:0 3px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:550;text-align:left;cursor:pointer; }
 .nav-fold:hover { background:var(--surface-hover);color:var(--text); }
 .nav-fold:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
 .nav-fold .icon { flex:none;width:18px;height:18px; }
 .nav-fold-label { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.nav-fold-kbd { opacity:0;transform:translateX(-4px); }
+/* Hidden until the pointer comes, the shortcut must not cut the label meanwhile. */
+.nav-fold-kbd { position:absolute;right:6px;opacity:0;transform:translateX(-4px); }
 :root[data-motion=normal] .nav-fold-kbd { transition:opacity 120ms ease-out,transform 160ms ease-out; }
 .nav-fold:hover .nav-fold-kbd, .nav-fold:focus-visible .nav-fold-kbd { opacity:1;transform:none; }
 :root[data-motion=normal] .nav-fold .icon { transition:transform 520ms cubic-bezier(.34,1.56,.64,1); }
