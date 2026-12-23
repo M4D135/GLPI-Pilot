@@ -108,6 +108,8 @@ internal static class AssistantDoorChecks
             // A text that is not given is asked for, and nothing is written.
             var lacking = await Ask("Traduis en anglais", "texte-3");
             Require(asked.Count == 2 && lacking.GetProperty("mode").GetString() == "chat" && lacking.GetProperty("message").GetString()!.Contains("Collez le texte", StringComparison.Ordinal), lacking.GetRawText());
+            // Another alphabet fills the engine sooner: the person is told to give it in parts, before anything is asked of the model.
+            Require((await Ask("Traduis en français : " + new string('ж', 2400), "texte-13")).GetProperty("message").GetString()!.Contains("trop long", StringComparison.Ordinal) && asked.Count == 2, asked[^1]);
             // The person wants the solved tickets, or asks as a requester: no text is written.
             foreach (var refused in new[] { await Ask(mail, "texte-4", search: true), await Ask(mail, "texte-5", mode: "requester") })
                 Require(asked.Count(input => input.Contains("DEMANDE\n", StringComparison.Ordinal)) == 2 && refused.GetProperty("mode").GetString() != "chat", refused.GetRawText());

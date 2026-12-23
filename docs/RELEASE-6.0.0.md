@@ -44,7 +44,7 @@ L’ancienne page de conversation s’appelle maintenant « Atelier ». Elle gar
 
 Une liste ou un compte de tickets s’affiche dès que GLPI répond, sans attendre un modèle. « Mes tickets » utilise le nom choisi avec « Choisir l’identité », en haut de l’écran.
 
-L’Atelier ne coupe plus une rédaction lente. Sur un poste sans carte graphique, laissez-la finir, ou cliquez sur « Arrêter ».
+L’Atelier ne coupe plus une rédaction lente. Sur un poste sans carte graphique, laissez-la finir, ou cliquez sur « Arrêter ». Il écrit aussi un message ou une traduction, au lieu de répondre qu’il manque une source.
 
 ## Savoir : l’Assistant étudie, vous relisez
 

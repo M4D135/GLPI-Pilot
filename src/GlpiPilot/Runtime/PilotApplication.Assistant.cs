@@ -273,7 +273,7 @@ public sealed partial class PilotApplication
         static RelaisLocalAnswer Said(string text) => new("chat", text, []) { Talk = RelaisMessage.Greeting };
         if (talk.Write is not { } write) return Said("Ce poste ne peut pas écrire de texte : aucun modèle local n’est prêt. Choisissez-en un dans Réglages › Assistant.");
         if (wanted.Lacks && (thread is null || TextRequest.OfAnother(message))) return Said(wanted.Kind == TextRequest.Translate ? "Collez le texte à traduire après votre demande, par exemple « Traduis en anglais : … »." : "Collez le texte à changer après votre demande, par exemple « Corrige ce texte : … ».");
-        var given = message.Length + draft.Length;
+        var given = message.Length + draft.Length + 3 * (message.Count(AssistantPrompts.Foreign) + draft.Count(AssistantPrompts.Foreign)) / 2;
         if (given > GivenCharacters) return Said("Ce texte est trop long pour être traité en une fois sur ce poste. Donnez-le en plusieurs parties.");
         // What was said before serves a message that leans on it, and would mislead any other: a mail about a server holds nothing of the last printer.
         var context = new List<string>();

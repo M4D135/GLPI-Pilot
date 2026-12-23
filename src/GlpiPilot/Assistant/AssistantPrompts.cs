@@ -112,8 +112,11 @@ internal static class AssistantPrompts
         if (service.Length > 0) text += "\n\nCE QUE LE SERVICE PRÉCISE\n" + service;
         var tokens = request.Kind switch { TextRequest.Explain => NotionTokens, TextRequest.Write => TextTokens, _ => Math.Clamp(given.Length / 2 + 120, TextTokens, LongTokens) };
         // A translation, or a text given in another alphabet, needs that alphabet.
-        return new(text, request.Kind == TextRequest.Translate || given.Any(letter => letter is > '\u024F' and < '\u2000' or > '\u2E7F') ? null : "root ::= [" + Written + "]+\n", tokens) { Whole = true };
+        return new(text, request.Kind == TextRequest.Translate || given.Any(Foreign) ? null : "root ::= [" + Written + "]+\n", tokens) { Whole = true };
     }
+
+    /// <summary>A letter of another alphabet. The engine needs two or three times more room for it.</summary>
+    internal static bool Foreign(char letter) => letter is > '\u024F' and < '\u2000' or > '\u2E7F';
 
     // The characters of a French text and of a command. Models trained on several languages slip a word of another alphabet into it.
     private const string Written = @"\n -~\u00A0-\u017F\u2010-\u2027\u2030-\u203A\u20AC\u2122\u2190-\u2193\u2212\u2248\u2260\u2264\u2265";
