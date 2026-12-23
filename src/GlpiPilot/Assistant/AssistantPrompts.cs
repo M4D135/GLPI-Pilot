@@ -100,7 +100,7 @@ internal static class AssistantPrompts
     private const string Procedure = Drafts + "Ce texte n'est pas un mail : un titre court, puis les étapes, sans « Objet : », sans salutation et sans remerciement." + Sober;
     private const string Writer = Drafts + "Un mail commence par une ligne « Objet : »." + Sober
         + "\n\nEXEMPLE\nDEMANDE\nPréviens les visiteurs que la barrière du parking est réparée.\nRéponse :\nBonjour,\n\nLa barrière du parking est réparée. Vous pouvez de nouveau l'utiliser.\n\nMerci de votre patience.";
-    private const string Translator = "Tu traduis des textes du support informatique. Sans langue demandée, traduis en anglais un texte français, et en français tout autre texte.\n\n"
+    private const string Translator = "Tu traduis des textes du support informatique. Sans langue demandée, traduis en anglais un texte français, et en français tout autre texte. Ici, un « poste » est un ordinateur (computer), un « identifiant » un nom de connexion (username) et une « pièce jointe » un fichier joint (attachment).\n\n"
         + OnlyText + " Garde les noms, les commandes, les chemins, les numéros et les retours à la ligne. N'ajoute rien et n'enlève rien. " + NoText;
     private const string Editor = "Tu corriges et tu réécris des textes pour un technicien du support informatique. Fais ce que la demande dit, et rien d'autre : corriger ne change que les fautes ; plus poli, plus simple ou plus court change les phrases. Garde la langue, le sens, les noms, les dates, les chiffres et les commandes du texte.\n\n"
         + OnlyText + " N'ajoute aucun fait qui n'est ni dans le texte ni dans la demande. " + NoText

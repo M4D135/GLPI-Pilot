@@ -279,9 +279,11 @@ public sealed partial class PilotApplication
     }
 
     // The engine holds some 4 000 words and signs, what it reads and what it writes together. A long text leaves less room to what surrounds it.
-    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, SentencesShown = 2, SentenceCharacters = 160;
+    private const int NotesGiven = 4, NoteCharacters = 300, ContextCharacters = 3200, SheetsGiven = 2, GivenCharacters = 5200, SentencesShown = 2, SentenceCharacters = 160, BlanksShown = 4;
     private static readonly Regex Presented = new(@"^\s*(?:(?:réponse|traduction|nouveau texte|texte (?:traduit|corrigé|réécrit))\s*:\s*|(?:voici|voilà|bien sûr|d['’]accord)\b[^\n]{0,90}:\s*\n+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    // « [à compléter] », « [Votre nom] ».
+    private static readonly Regex Blank = new(@"\[[^\[\]\n]{2,40}\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     // A small model sometimes begins by copying what it was given, up to the line where its own text was expected.
     private static readonly Regex Copied = new(@"^\s*(?:TEXTE|DEMANDE)[ \t]*\r?\n(?:[\s\S]*?\n[ \t]*(?:Réponse|Traduction|Nouveau texte)[ \t]*:\s*)?", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
@@ -339,13 +341,14 @@ public sealed partial class PilotApplication
         if (written.Length == 0) throw new InvalidOperationException("Le modèle de ce poste n’a rien écrit. Réessayez, ou demandez-le autrement.");
         // A mail that announces a cut may give a reason that nobody told. The person sees what was added before anyone else does.
         var added = (wanted.Steps || wanted.Kind is TextRequest.Translate or TextRequest.Explain) ? [] : TextRequest.Added(written, message + "\n" + draft + "\n" + known).Take(SentencesShown).Select(sentence => $"« {RelaisVectors.Cut(sentence, SentenceCharacters)} »").ToList();
+        var blanks = Blank.Matches(written).Select(blank => blank.Value).Where(blank => !message.Contains(blank, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).Take(BlanksShown).Select(blank => $"« {blank} »").ToList();
         var drawnFrom = sheets.Count > 0 ? "d’après " + string.Join(" et ", sheets.Select(sheet => $"« {sheet.Title} »")) + (sheets.Count > 1 ? ", fiches générales" : ", fiche générale") : "sans chercher dans vos tickets";
         return new("chat", written, [])
         {
             // The page puts this text beside the answer in hand, with its own buttons.
             Talk = InquiryStep.Text, Searchable = !wanted.OfDraft,
             Mark = wanted.Kind != TextRequest.Explain ? $"Écrit {drawnFrom}. Relisez avant d’envoyer." : sheets.Count > 0 ? $"Expliqué {drawnFrom}. À vérifier." : "Explication générale, à vérifier : elle ne vient pas de vos tickets.",
-            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", written.Contains("[à compléter]", StringComparison.Ordinal) ? "Remplacez « [à compléter] »." : "",
+            Notice = string.Join(' ', new[] { cut ? "Le texte dépassait la longueur prévue : sa fin manque." : "", blanks.Count > 0 ? "Remplacez " + string.Join(", ", blanks) + "." : "",
                 added.Count > 0 ? "Ajouté par le modèle, à vérifier : " + string.Join(" ", added) : "" }.Where(part => part.Length > 0)),
             StopReason = "Texte écrit par le modèle, sans recherche."
         };

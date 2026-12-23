@@ -624,12 +624,12 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       'a name that nothing explains is shown with what speaks of it here, and explained only on request': async () => {
         await ask('Le badge est refusé'); await turn(t => t.resolve());
         const named = (others, message) => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: false, thread: null, notice: '', mark: 'Une explication générale pourrait être fausse : ce nom est peut-être propre à votre service.', message: told.message,
-          view: { ...H.view(), state: told.others.length ? 'choice' : 'nothing', named: 'Émetteur', gestures: [], advice: [], question: '', others: told.others.map(name => H.named[name]) } }), { others, message });
-        await page.evaluate(() => { H.named = { ticket: { ...H.sources.c, problem: 'Panne depuis lundi. Le voyant de l’EMETTEUR du quai est éteint.\nAucun autre message.' }, note: { ...H.sources.c, key: 'kbza:quai', kind: 'note', ticket: '', url: '', title: 'Note du service', problem: '', text: 'L’émetteur du quai appelle le poste de garde.' } }; });
+          view: { ...H.view(), state: told.others.length ? 'choice' : 'nothing', named: 'Émetteur-4', gestures: [], advice: [], question: '', others: told.others.map(name => H.named[name]) } }), { others, message });
+        await page.evaluate(() => { H.named = { ticket: { ...H.sources.c, problem: 'Panne depuis lundi. Le voyant de l’EMETTEUR 4 du quai est éteint.\nAucun autre message.' }, note: { ...H.sources.c, key: 'kbza:quai', kind: 'note', ticket: '', url: '', title: 'Note du service', problem: '', text: 'L’émetteur-4 du quai appelle le poste de garde.' } }; });
         await ask('C’est quoi l’Émetteur ?'); await named(['ticket', 'note'], 'Voici ce qui est écrit ici sur « Émetteur ».\n1. L’émetteur du quai appelle le poste de garde.\n2. Voyant éteint (ticket 91003)');
         await act('Expliquer quand même').waitFor();
         assert.equal(await page.locator('.as-letter-text').textContent(), 'Voici ce qui est écrit ici sur « Émetteur ».', 'each source has its line: the text does not say it twice');
-        assert.deepEqual(await page.locator('.as-letter .as-exact').allInnerTexts(), ['Le voyant de l’EMETTEUR du quai est éteint.', 'L’émetteur du quai appelle le poste de garde.']);
+        assert.deepEqual(await page.locator('.as-letter .as-exact').allInnerTexts(), ['Le voyant de l’EMETTEUR 4 du quai est éteint.', 'L’émetteur-4 du quai appelle le poste de garde.']);
         assert.equal(await page.locator('.as-gesture').count(), 2, 'the answer in hand stays'); assert.equal(await act('Chercher dans les tickets résolus').count(), 0);
         await noOverflow('with a name'); await readable('with a name'); assert.doesNotMatch(await visible(), engines); await shot('nom');
         await page.locator('.as-letter .as-ref').first().click(); await act('Ouvrir le ticket').first().waitFor();

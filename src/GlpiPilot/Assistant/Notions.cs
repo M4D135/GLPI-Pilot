@@ -54,8 +54,8 @@ internal static class Notions
         return asked[names[from].Index..(names[to].Index + names[to].Length)];
     }
 
-    /// <summary>Whether this text speaks of that name.</summary>
-    internal static bool Named(string text, string name) => Regex.IsMatch(WordRoots.Plain(text), @"(?<![\w-])" + Regex.Escape(WordRoots.Plain(name)) + @"(?![\w-])", Options, Longest);
+    /// <summary>Whether this text speaks of that name. « SRV-PRD-17 » is also written « srv prd 17 ».</summary>
+    internal static bool Named(string text, string name) => Regex.IsMatch(WordRoots.Plain(text), @"(?<![\w-])" + string.Join("[-_./ ]?", WordRoots.Plain(name).Split(['-', '_', '.', '/', ' '], StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + @"(?![\w-])", Options, Longest);
 
     /// <summary>Whether the trade knows this word.</summary>
     internal static bool Holds(string word) => WordRoots.Plain(word) is var plain && (Known.Value.Contains(plain) || plain.Length >= LeastRooted && Roots.Value.Contains(WordRoots.Of(plain)));

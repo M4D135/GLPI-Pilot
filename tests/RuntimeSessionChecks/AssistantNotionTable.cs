@@ -206,6 +206,7 @@ internal static class AssistantNotionTable
         }
         if (wrong.Count > 0) throw new InvalidOperationException($"{wrong.Count} noms mal lus sur {rows.Length} :\n" + string.Join('\n', wrong));
         // A name is found whatever its accents and its capitals, and never inside another word.
-        if (!Notions.Named("Le serveur pegase, au sous-sol", "Pégase") || Notions.Named("Relance de SRV-PEGASE-2", "Pégase") || Notions.Named("Les orioniens", "Orion")) throw new InvalidOperationException("Un nom est cherché de travers.");
+        if (!Notions.Named("Le serveur pegase, au sous-sol", "Pégase") || Notions.Named("Relance de SRV-PEGASE-2", "Pégase") || Notions.Named("Les orioniens", "Orion")
+            || !Notions.Named("Panne sur srv prd 17 ce matin", "SRV-PRD-17") || !Notions.Named("ZORBEK12 redémarre", "Zorbek 12") || Notions.Named("ZORBEK-123", "ZORBEK-12")) throw new InvalidOperationException("Un nom est cherché de travers.");
     }
 }
