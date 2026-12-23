@@ -16,7 +16,7 @@ internal static class AssistantAnswer
     // those that have none stay under the second.
     internal const float Sure = 0f, Close = -3.6f;
     // Closeness in meaning, read when the reranker calls everything foreign. From the first, a ticket is near all the same; from the second, it is only
-    // listed. Measured on the 294 invented questions, half of them with every fitting ticket taken away.
+    // listed. Measured on 144 invented questions that have a precedent and 168 that have none: the first gives 8 fewer empty answers for 3 more strangers.
     internal const double Same = .63, Akin = .58;
     internal const int Composed = 3;
     private const int Quoted = 600, Listed = 5, Forgotten = 2;
