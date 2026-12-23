@@ -19,7 +19,7 @@ public sealed partial class BrowserService
                 if (!parsed) return;
                 if (lastDispute is null || lastDispute.Value < date) lastDispute = date;
             }
-            if (entry.Event is not ("Tâche" or "Suivi" or "Solution" or "Validation" or "Événement")) continue;
+            if (entry.Event is not ("Tâche" or "Suivi" or "Solution" or "Validation" or "Événement") || entry.AdministrativeClosure) continue;
             if (parsed) events.Add((date, i));
             else dated = false;
         }

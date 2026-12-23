@@ -420,6 +420,32 @@ public sealed partial class PilotApplication
         if (SessionLocked || IsTestMode) throw new InvalidOperationException("Déverrouillez le poste et fermez la simulation pour gérer les modèles.");
     }
 
+    private bool IsDirectLiveClarification(JsonElement args, bool live)
+    {
+        if (!live || SessionLocked || !RelaisOnline) return false;
+        var audience = OperatorView().Active;
+        var requested = Text(args, "audience", 16, audience);
+        if ((requested == "it" ? "tech" : requested) != audience) return false;
+        if (args.TryGetProperty("branchRefs", out _) || Flag(args, "correction")) return false;
+        var id = Text(args, "conversationId", 64);
+        var chat = id.Length > 0 ? FindRelaisConversation(id) : null;
+        if (id.Length > 0 && chat is null) return false;
+        var question = Text(args, "question", 128 * 1024).Trim();
+        if (question.Length is 0 or > 2000) return false;
+        var (trimmed, requestedAction) = SplitRelaisRequest(question);
+        if (requestedAction.Length > 0 || trimmed.Length == 0) return false;
+        if (!Flag(args, "plain") && RelaisMemoryCommand.Read(question) is not null) return false;
+        if (NewTicketRequest.IsMatch(question)) return false;
+        if (chat is { SupportIssue.Length: > 0 } && FailedSupportAttempt(question)) return false;
+        if (audience != "user" && (DashboardService.Normalize(trimmed) is "continuer" or "reprendre la recherche" or "continuer la recherche"
+            || LiveRetryFeedback(question))) return false;
+        if (audience != "user" && (RelaisAgentProtocol.CalendarList(trimmed, DateOnly.FromDateTime(DateTime.Today))
+            ?? RelaisAgentProtocol.StatusList(trimmed)) is not null) return false;
+        if (audience != "user" && RelaisIncidentIntent.ContinueDiagnostic(chat?.Thread, trimmed) is not null) return false;
+        var hasContext = chat is { Thread.IsOpen: false } || chat is { SelectedTicket.Length: > 0 };
+        return RelaisIncidentIntent.Clarification(trimmed, hasContext, diagnoseVpn: audience != "user") is not null;
+    }
+
     private async Task<object?> AskRelaisAgentAsync(JsonElement args, CancellationToken ct)
     {
         if (!RelaisOnline) throw new InvalidOperationException("Choisissez une source GLPI en ligne. La recherche locale reste disponible dans la bibliothèque.");
@@ -428,7 +454,8 @@ public sealed partial class PilotApplication
         var proposedAudience = Text(args,"audience",16,audience);
         if ((proposedAudience == "it" ? "tech" : proposedAudience) != audience)
             throw new InvalidOperationException("Le profil de la demande a changé. Rouvrez l’assistant.");
-        var (question, requestedAction) = audience == "user" ? (original,"") : SplitRelaisRequest(original);
+        var correcting = Flag(args, "correction");
+        var (question, requestedAction) = audience == "user" || correcting ? (original,"") : SplitRelaisRequest(original);
         if (question.Length == 0) throw new InvalidDataException("Saisissez une demande.");
         var requestId = Text(args,"requestId",80); var id = Text(args,"conversationId",64);
         var reasoning = audience == "user" ? "fast" : Text(args,"reasoning",16,"balanced");
@@ -489,7 +516,23 @@ public sealed partial class PilotApplication
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
             RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
-        var modelReady = (OpenCodeControlsChat || Flag(args, "useModel", true)) && (RelaisTestModel is not null || model.Installed);
+        var statusList = audience != "user" && requestedAction.Length == 0
+            ? RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) ?? RelaisAgentProtocol.StatusList(question) : null;
+        if (!resume && !retry && requestedAction.Length == 0 && statusList is null && !correcting && !NewTicketRequest.IsMatch(original)
+            && !(chat.SupportIssue.Length > 0 && FailedSupportAttempt(original))
+            && (audience == "user" || !LiveRetryFeedback(original) && RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) is null)
+            && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0,
+                diagnoseVpn: audience != "user") is { } directClarification)
+        {
+            RelaisJournal.Settled(RelaisMessage.Describe);
+            RelaisTurnFacts.Current?.MarkFirstUseful();
+            const string skipped = "Clarification demandée avant toute recherche GLPI et sans démarrer de modèle.";
+            ReportRelaisComponent("opencode", "skipped", skipped);
+            ReportRelaisComponent("meaning", "skipped", skipped);
+            ReportRelaisComponent("kbza", "skipped", skipped);
+            return DescribeRelais(chat, question, directClarification.Message, steps, Trace);
+        }
+        var modelReady = (OpenCodeControlsChat || Flag(args, "useModel", true)) && (RelaisTestModel is not null || model.Installed || RelaisFinalPassActive);
         using var quiet = QuietRelais();
         var componentModel = audience == "user" ? RelaisModelCatalog.SelectedId(root) : Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
         DescribeRelaisHarnessUse(componentModel, modelReady);
@@ -539,7 +582,7 @@ public sealed partial class PilotApplication
                     sources = Array.Empty<RelaisAgentCitation>(), steps = recalled.Steps.Select(step => new RelaisAgentStep("history", step.Label)),
                     recalled.StopReason, hasMore = false };
             }
-            if (NewTicketRequest.IsMatch(original))
+            if (!correcting && NewTicketRequest.IsMatch(original))
             {
                 var draft = DraftFromRequest(original,chat.SupportIssue.Length > 0 ? chat.SupportIssue : chat.PreviousQuestion);
                 return new { conversationId=chat.Id, answer="Votre brouillon est prêt à être complété et relu avant envoi.", ticketDraft=draft, steps, sources=Array.Empty<RelaisAgentCitation>(), hasMore=false };
@@ -565,7 +608,7 @@ public sealed partial class PilotApplication
                     return RelaisReply(chat, "describe", "Quel problème avez-vous rencontré et quelle solution avez-vous déjà essayée ?", steps);
             }
             // The model answers a technician with something else. An end user is offered a ticket.
-            if (chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))
+            if (!correcting && chat.SupportIssue.Length > 0 && (audience == "user" || !modelReady) && FailedSupportAttempt(original))
             {
                 var draft = DraftFromRequest(chat.SupportIssue,"");
                 draft = draft with { Description = draft.Description + "\n\nRetour après essai : " + original };
@@ -575,8 +618,6 @@ public sealed partial class PilotApplication
             // answer read nothing in GLPI. With it, they only take its courtesy away: « Bonjour, mon VPN ne marche plus, merci » names
             // the VPN, and a ticket drafted from it keeps the request only. A change request always searches first.
             var request = original; var typed = question;
-            var statusList = audience != "user" && requestedAction.Length == 0
-                ? RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) ?? RelaisAgentProtocol.StatusList(question) : null;
             if (statusList is { Tool: "clarify" })
                 return RelaisReply(chat, "describe", statusList.Text, steps);
             if (requestedAction.Length == 0 && statusList is null && !resume)
@@ -597,7 +638,15 @@ public sealed partial class PilotApplication
                     if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
                     return AnsweredRelais(fileTurn, [], "Aucune résolution vérifiable pour cet incident. " + RelaisMissingDetail(question), fileIssue, (_, _) => "");
                 }
-                if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                var clarified = audience != "user" ? RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) : null;
+                if (clarified is not null)
+                {
+                    if (clarified == chat.Thread?.Question)
+                        Trace("stage", "Le détail demandé est indisponible : recherche GLPI élargie sans filtre de symptôme (refus de connexion / accès après connexion non distingués), résultats à vérifier.");
+                    (question, request, typed) = (clarified, clarified, clarified);
+                }
+                if (clarified is null && RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0,
+                    diagnoseVpn: audience != "user") is { } clarification)
                 {
                     RelaisJournal.Settled(RelaisMessage.Describe);
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);

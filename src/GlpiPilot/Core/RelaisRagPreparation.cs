@@ -31,7 +31,24 @@ internal static class RelaisRagPreparation
         note ::= "\"" char{1,240} "\""
         char ::= [^"\\\x7F\x00-\x1F] | [\\] (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
         """";
+    private const string MayBeEmpty = "Si aucune information exploitable n'est présente, rends {\"informations\":[]}.";
     internal static readonly RelaisWriting Writing = new(Instructions, Grammar + "\n", 640);
+    // The second and last reading of a batch: the same rules, without the way out.
+    internal static readonly RelaisWriting Insisting = new(Instructions.Replace(MayBeEmpty, "Ce lot dit quelque chose : relève au moins l'information la plus utile.", StringComparison.Ordinal),
+        Grammar.Replace("(item (\",\" item){0,2})?", "item (\",\" item){0,2}", StringComparison.Ordinal) + "\n", 640);
+    /// <summary>Words that carry meaning in a batch: with fewer, a title or a page number, nothing to note is a fair answer.</summary>
+    private const int Telling = 8;
+
+    /// <summary>Reads one batch. A model that notes nothing in a text that says something is asked once more. What it quotes is checked the
+    /// same way, and a second failure leaves the batch without notes: its original passages stay searchable.</summary>
+    internal static async Task<string> AnalyzeAsync(string name, IReadOnlyList<RelaisDocumentPassage> passages, Func<RelaisWriting, string, Task<string>> write)
+    {
+        var prompt = Prompt(name, passages);
+        var notes = Read(await write(Writing, prompt).ConfigureAwait(false), passages);
+        if (notes.Length > 0 || passages.Sum(passage => TicketLibraryResolutionService.RelaisContentWords(passage.Text).Length) < Telling) return notes;
+        try { return Read(await write(Insisting, prompt).ConfigureAwait(false), passages); }
+        catch (Exception error) when (error is InvalidDataException or TimeoutException) { return ""; }
+    }
 
     internal static IReadOnlyList<RelaisDocumentPassage> Next(IReadOnlyList<RelaisDocumentPassage> passages, int offset)
     {

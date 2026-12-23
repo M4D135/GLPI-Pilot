@@ -8,7 +8,7 @@ namespace GlpiPilot.Core;
 
 public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, string TicketId = "", string DateFrom = "",
     string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false,
-    string Location = "", string Equipment = "");
+    string Location = "", string Equipment = "", bool PreferRecent = false);
 public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url)
 {
     public string Location { get; init; } = "";
@@ -30,7 +30,10 @@ public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSoluti
     // Keep the native event for an explicit history lookup. Its GLPI type alone
     // does not establish a remedy, even when the ticket is marked as solved.
     [JsonIgnore] internal bool AdministrativeClosure { get; init; }
+    /// <summary>True only when GLPI structural attributes explicitly mark the entry as public.</summary>
     [JsonIgnore] internal bool PublicHistory { get; init; }
+    /// <summary>True for a follow-up/task read in the current technician session with explicit public visibility or no visibility marker (never private or explicitly ambiguous).</summary>
+    [JsonIgnore] internal bool SessionHistory { get; init; }
     [JsonIgnore] internal bool HistoryResolution { get; init; }
     [JsonIgnore] internal bool VerifiedRemedy => IsSolution || HistoryResolution;
     [JsonIgnore] internal RelaisHistoryConfirmation? Confirmation { get; init; }
@@ -129,17 +132,20 @@ public sealed partial class BrowserService
 
     private async Task<RelaisLivePage> ReadRelaisPageAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, bool native, CancellationToken ct)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         RelaisLivePage page;
         try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct, native); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
+            RelaisTurnFacts.Current?.RecordPhase("search", watch.ElapsedMilliseconds);
             if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
             throw;
         }
+        RelaisTurnFacts.Current?.RecordPhase("search", watch.ElapsedMilliseconds);
         RelaisTurnFacts.Current?.ObservePage(query, page.Rows);
         RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total, query, page.Rows.Count, page.NextCursor.Length > 0);
         if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
-        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
+        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, duree = watch.ElapsedMilliseconds, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
     }
 
@@ -154,6 +160,7 @@ public sealed partial class BrowserService
         if (string.IsNullOrEmpty(expectedScope)) throw new InvalidOperationException("Le périmètre de la recherche est absent.");
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null;
         try
         {
@@ -169,9 +176,12 @@ public sealed partial class BrowserService
 
     // Build probes and result pages from the requested criteria alone. The visible
     // table's URL is kept separately for restoration, never as the base of a query.
-    private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart)
+    private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart, bool preferRecent = false)
     {
         var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "start=" + nativeStart.ToString(CultureInfo.InvariantCulture) };
+        // GLPI ticket option 19 is the native modification date. It
+        // selects candidates only; an opened event supplies the evidence date.
+        if (preferRecent) { pairs.Add("sort=19"); pairs.Add("order=DESC"); }
         for (int i = 0; i < criteria.Count; i++)
         {
             var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]";
@@ -187,6 +197,7 @@ public sealed partial class BrowserService
         var q = NormalizeLiveQuery(query);
         var source = new Uri(ObjectIdentity.Installation(settings.PortalUrl) + "/front/ticket.php");
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null; string restore = "", originalScope = ""; bool searched = false, presented = false;
         try
         {
@@ -209,7 +220,7 @@ public sealed partial class BrowserService
                 throw new InvalidOperationException("La page GLPI dépasse 1 000 lignes. Réduisez la taille de page dans GLPI.");
             var criteria = await ResolveLiveCriteriaAsync(q, initial, page, source, settings, originalScope, () => searched = true, ct);
             var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
-            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart));
+            var url = source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, nativeStart, q.PreferRecent));
             searched = true; await LiveGotoAsync(page, url, settings, ct);
             await CheckLiveScopeAsync(page, source, originalScope, ct);
             var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
@@ -218,7 +229,7 @@ public sealed partial class BrowserService
                 // A native page may contain e.g. 30 rows while a Relais answer shows 25.
                 // Complete the second slice with one additional native page, without skipping IDs.
                 var additionalStart = start + data.Rows.Count;
-                var followingPairs = LiveSearchPairs(criteria, additionalStart);
+                var followingPairs = LiveSearchPairs(criteria, additionalStart, q.PreferRecent);
                 await LiveGotoAsync(page, source.AbsoluteUri + "?" + string.Join('&', followingPairs), settings, ct);
                 await CheckLiveScopeAsync(page, source, originalScope, ct);
                 var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);
@@ -408,6 +419,7 @@ public sealed partial class BrowserService
         var hit = WithRelaisVersion(result.Rows[0], sourceTimeZone, sourceDateOrder);
         var ticket = new TicketReference(id, hit.Url);
         await _ticketReadGate.WaitAsync(ct);
+        var readWatch = System.Diagnostics.Stopwatch.StartNew();
         IPage? page = null;
         try
         {
@@ -477,16 +489,28 @@ public sealed partial class BrowserService
                 // Classify the entire body before clipping it for display.
                 var administrative = solution && RelaisAdministrativeClosure.Only(body);
                 var remedy = solution && !administrative;
+                var visibility = Get("Visibilité");
+                var infos = Get("Informations");
+                var explicitlyPrivate = visibility.Equals("Privée", StringComparison.OrdinalIgnoreCase)
+                    || infos.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Any(s => s.Equals("Privé", StringComparison.OrdinalIgnoreCase) || s.Equals("Private", StringComparison.OrdinalIgnoreCase));
+                var explicitlyAmbiguous = visibility.Equals("Ambiguë", StringComparison.OrdinalIgnoreCase);
+                var explicitlyPublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
+                    && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row);
                 var item = new RelaisLiveEvidence(administrative ? "Clôture administrative" : solution ? "Solution" : section.Name,
                     text[..Math.Min(text.Length, RelaisEvidenceCharacters)], remedy,
                     remedy && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
                 {
                     AdministrativeClosure = administrative,
-                    PublicHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
-                        && TicketLibrarySearch.IsExplicitlyPublicHistory(section.Data.Headers, row),
-                    Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = Get("Visibilité"),
+                    // PublicHistory stays strictly explicit (required for HistoryResolution, KBZA promotion and User exposure).
+                    // SessionHistory separately allows unmarked GLPI 9.5/10 follow-ups/tasks as unconfirmed leads in the current
+                    // technician session only, while rejecting both private and explicitly ambiguous visibility markers.
+                    PublicHistory = explicitlyPublicHistory,
+                    SessionHistory = kind is "Suivi" or "Tâche" && body.Length is > 0 and <= RelaisEvidenceCharacters
+                        && !explicitlyPrivate && !explicitlyAmbiguous && (explicitlyPublicHistory || visibility.Length == 0),
+                    Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = visibility,
                     Body = body[..Math.Min(body.Length, RelaisEvidenceCharacters)],
-                    Reserve = administrative ? "" : Dispute(kind, body, Get("Informations"))
+                    Reserve = administrative ? "" : Dispute(kind, body, infos)
                 };
                 if (kind.Length > 0) timeline.Add(item);
                 else if (evidence.Count < 40) evidence.Add(item);
@@ -521,16 +545,22 @@ public sealed partial class BrowserService
             // Evaluate the complete timeline, including objections outside the displayed excerpts.
             if (!partial && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6)
                 IdentifyHistoryResolutions(timeline);
-            var ordered = timeline.OrderByDescending(e => e.IsSolution).ThenByDescending(e => e.HistoryResolution)
-                .ThenByDescending(e => e.Event == "Solution")
-                .ThenByDescending(e => e.Reserve.Length > 0).ThenByDescending(e => TicketReadingService.TryDate(e.Date, out var d) ? d : DateTime.MinValue);
+            // Bound display only after classifying the complete timeline.
+            // A confirmed follow-up is as strong as a Solution and should not
+            // disappear under the display cap just because of its GLPI type.
+            var ordered = timeline.OrderByDescending(e => e.VerifiedRemedy)
+                .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate)
+                .ThenByDescending(e => e.HistoryResolution)
+                .ThenByDescending(e => e.Reserve.Length > 0);
             evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
             var reserve = timeline.Any(e => e.VerifiedRemedy) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
             var solutionRead = evidence.Any(item => item.VerifiedRemedy && item.Reserve.Length == 0);
             var administrativeOnly = !solutionRead && timeline.Any(item => item.AdministrativeClosure);
+            RelaisTurnFacts.Current?.RecordPhase("read", readWatch.ElapsedMilliseconds);
             RelaisTurnFacts.Current?.Read(id, solutionRead, administrativeOnly, evidence.Any(item => item.HistoryResolution));
-            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = solutionRead, clotureAdministrative = administrativeOnly });
+            if (solutionRead) RelaisTurnFacts.Current?.MarkFirstUseful();
+            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = solutionRead, clotureAdministrative = administrativeOnly, duree = readWatch.ElapsedMilliseconds });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow)
             { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve,
                 Hit = hit, StableScope = stable, Document = read, Reused = reused };

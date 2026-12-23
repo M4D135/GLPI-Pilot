@@ -20,6 +20,9 @@ public sealed partial class PilotApplication
         var original = Read(answer, field).Trim();
         var question = RelaisVectors.Cut(Text(args, "question", 128 * 1024).Trim(), 2000);
         if (question.Length == 0 || !answer.ContainsKey(field)) return;
+        // A targeted, host-authored clarification is already the outcome. It
+        // must reach the operator before any search or model drafting pass.
+        if (Read(answer, "talk") == "describe" && (live && Read(answer, "stopReason") == "conversation" || !live && Read(answer, "mode") == "describe")) return;
         var revision = Revision;
         var audience = OperatorView().Active;
         var space = RelaisMemorySpace();
@@ -62,6 +65,36 @@ public sealed partial class PilotApplication
                     Check();
                     answer["readingsVerified"] = true;
                 }
+            }
+            else if (live && ConversationOnly && audience == "user" && chat is { Audience: "user" })
+            {
+                // End-user fallback exposes only published FAQ articles re-verified under the live self-service identity.
+                var articles = Items(answer["sources"]).Where(source => source["verifiedSolution"]?.GetValue<bool>() == true
+                    && Read(source, "ticketId").Length == 0 && Read(source, "url").Length == 0
+                    && Read(source, "label").StartsWith("FAQ GLPI · ", StringComparison.Ordinal)).ToArray();
+                var faq = new List<JsonNode>();
+                // Nothing to show is nothing to verify: a prepared request or a notice opens no GLPI page.
+                if (articles.Length > 0)
+                {
+                    await RequireRelaisUserTurnAsync(chat, ct, fresh: true).ConfigureAwait(false);
+                    Check();
+                    var userScope = RelaisKbzaScope.Of(chat.Installation, true, RelaisMemoryRules.Fingerprint(chat.SupportIdentity));
+                    foreach (var source in articles)
+                    {
+                        var key = Read(source, "key");
+                        var piece = chat.HelpPieces.TryGetValue(key, out var found) ? found
+                            : chat.Cited.FirstOrDefault(p => p.Source.Key == key);
+                        if (piece?.HelpReceipt is not { Kind: "faq" } receipt) continue;
+                        if (await RelaisHelpVisibleAsync(userScope, receipt, live: true, ct).ConfigureAwait(false))
+                            faq.Add(source.DeepClone());
+                        if (faq.Count >= 4) break;
+                    }
+                    Check();
+                }
+                answer["sources"] = new JsonArray(faq.ToArray());
+                answer["similar"] = new JsonArray();
+                answer["points"] = new JsonArray();
+                if (faq.Count > 0) answer["readingsVerified"] = true;
             }
             answer["draftIssue"] = reason;
             answer[field] = "";
@@ -116,6 +149,19 @@ public sealed partial class PilotApplication
                 if (!string.IsNullOrEmpty(report) && fit.MatchesDiagnostic(report))
                     problemContext = "Suivi public · " + report;
             }
+            if (live && scope.Length > 0 && (audience is "tech" or "admin") && chat?.Audience == audience &&
+                Read(source, "ticketId") is { Length: > 0 } ticketId &&
+                run.Observed.Checked.TryGetValue(ticketId, out var checkedDetail) && checkedDetail.Scope == scope)
+            {
+                var ticketExchanges = RelaisTicketExchanges(checkedDetail, maxEntries: 3)
+                    .Where(e => !e.Contains(excerpt, StringComparison.Ordinal) && (confirmation.Length == 0 || !e.Contains(confirmation, StringComparison.Ordinal)))
+                    .ToArray();
+                if (ticketExchanges.Length > 0)
+                {
+                    var historyContext = "Échanges du ticket (contexte, hors solution validée) · " + RelaisVectors.Cut(string.Join(" | ", ticketExchanges), 600);
+                    problemContext = problemContext.Length > 0 ? problemContext + "\n" + historyContext : historyContext;
+                }
+            }
             passages.Add((i + 1, kind + " · " + RelaisVectors.Cut(excerpt, 1100)
                 + (confirmation.Length > 0 ? "\nRésultat rapporté ensuite dans le même ticket · " + confirmation : ""), problemContext));
         }
@@ -134,23 +180,62 @@ public sealed partial class PilotApplication
             return;
         }
 
-        var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0;
-        var leads = audience == "user" || clarify ? Array.Empty<string>() : Items(answer["similar"]).Take(3)
-            .Select(t => RelaisVectors.Cut(Read(t, "title") + " " + string.Join(" ", Items(t["passages"]).Select(p => Read(p, "texte"))), 480))
+        var leads = audience == "user" || run.NeedsSymptom ? Array.Empty<string>() : Items(answer["similar"]).Take(4)
+            .Select(t =>
+            {
+                var parts = new List<string>();
+                var title = Read(t, "title");
+                if (title.Length > 0) parts.Add(title);
+                foreach (var p in Items(t["passages"]))
+                {
+                    var txt = Read(p, "texte");
+                    if (!string.IsNullOrWhiteSpace(txt) && !RelaisAdministrativeClosure.Only(txt))
+                        parts.Add((Read(p, "section") is { Length: > 0 } sec ? sec + " : " : "") + txt);
+                }
+                var tid = Read(t["ticket"], "id");
+                if (live && tid.Length > 0 && scope.Length > 0 && run.Observed.Checked.TryGetValue(tid, out var detail) && detail.Scope == scope)
+                {
+                    foreach (var ex in RelaisTicketExchanges(detail, maxEntries: 4))
+                    {
+                        var body = ex.StartsWith('[') && ex.IndexOf(']') is > 1 and < 60 and var end ? ex[(end + 1)..].Trim() : ex;
+                        if (!parts.Any(existing => existing.Contains(body, StringComparison.Ordinal)))
+                            parts.Add(ex);
+                    }
+                }
+                return RelaisVectors.Cut(string.Join("\n", parts), 1000);
+            })
             .Where(s => !string.IsNullOrWhiteSpace(s) && !RelaisAdministrativeClosure.Only(s)).ToArray();
+        var clarify = run.NeedsSymptom || run.PreparedIncident && ordered.Length == 0 && leads.Length == 0;
         var request = RelaisDraftRequest.Create(question, AudiencePrompt(audience), ordered, leads, original,
             live, run.PreparedIncident, clarify, followUp && run.AlternativeRequested,
             RelaisTurnFacts.Current?.Incomplete == true || answer["searchIncomplete"]?.GetValue<bool>() == true);
         var positions = request.Positions;
         using var quiet = QuietRelais();
         var requestId = Text(args, "requestId", 80);
-        // A slow GLPI lookup or CPU cannot expire an interactive generation.
-        // Cancellation and changes of rights remain authoritative.
-        var draft = await AskRelaisHarnessAsync(model, RelaisReasoningOf(args), request.Prompt,
-            request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident }, label =>
-            {
-                if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
-            }, null, ct).ConfigureAwait(false);
+        // This is a second, optional writing pass over already checked facts.
+        // Do not spend another whole interactive turn on it after the search.
+        // On expiry the same verified readings remain available, never the draft.
+        var reasoning = RelaisReasoningOf(args);
+        using var writing = new RelaisWritingTime(RelaisDraftRequest.FinalPassBudgetOverride ?? RelaisDraftRequest.FinalPassBudget(reasoning), ct);
+        var finalWatch = System.Diagnostics.Stopwatch.StartNew();
+        RelaisHarnessResult draft;
+        try
+        {
+            draft = await AskRelaisHarnessAsync(model, reasoning, request.Prompt,
+                request.Known, new RelaisReviewTools { DraftPositions = positions, ClarificationOnly = clarify, RequireEvidence = run.PreparedIncident && ordered.Length > 0 }, label =>
+                {
+                    writing.At(label);
+                    if (requestId.Length > 0) Publish("relais.agent.progress", new { requestId, tool = "stage", label });
+                }, null, writing.Token, finalPass: true).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && writing.Over)
+        {
+            draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
+        }
+        var timedOut = writing.Over && !ct.IsCancellationRequested;
+        if (timedOut)
+            draft = RelaisHarnessResult.Failed(RelaisHarnessStop.Time);
+        RelaisTurnFacts.Current?.MarkFinalPass(finalWatch.ElapsedMilliseconds, timedOut);
         Check();
         if (!draft.Answered || draft.Claimed || draft.Refused != 0)
         {
@@ -171,6 +256,7 @@ public sealed partial class PilotApplication
         var numbered = RelaisHarnessText.NumberDraft(text, positions, points.Length != 0);
         if (numbered is null) { await Unavailable("La réponse mentionne une source qui n’a pas été relue."); return; }
         text = numbered;
+        text = RelaisDraftRequest.Reserved(text, run.PreparedIncident, ordered.Length, leads.Length);
         if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);
         Check();
         if (RelaisModelBarrier() is { } issue) { await Unavailable(issue); return; }

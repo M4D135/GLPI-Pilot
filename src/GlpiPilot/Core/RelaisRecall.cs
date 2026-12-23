@@ -184,7 +184,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             .Select(words => TicketLibraryResolutionService.RelaisContentWords(words).ToHashSet(StringComparer.Ordinal)).ToList();
         var subjects = TicketLibraryResolutionService.RelaisQueryTerms(_asked).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         var close = ranked.Select(item => (Item: item, Closeness: vector is null || item.Vector is null ? (double?)null : RelaisVectors.Cosine(vector, item.Vector),
-            Words: TicketLibraryResolutionService.RelaisContentWords(item.Text))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
+            Words: TicketLibraryResolutionService.RelaisContentWords(item.RecallText))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
         if (vector is not null) (meaning ?? Meaning)?.Memory(close.Where(item => item.Closeness is not null).Select(item => item.Item.Id));
 
         // What changes the answer is found first: GLPI is asked for a few tickets only.
@@ -211,15 +211,85 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             var alias = _swaps.Any(pair => RelaisMemoryRules.Says(said, pair.To) || RelaisMemoryRules.Says(said, pair.From));
             var concerns = alias || (closeness is { } c ? c >= RelaisMemoryThresholds.Note || c >= RelaisMemoryThresholds.NoteShared && shared.Count > 0
                 : shared.Count >= RelaisMemoryThresholds.NoteWords || shared.Any(subjects.Contains));
+            if (item.Context.Length > 0)
+            {
+                var scoped = words.ToHashSet(StringComparer.Ordinal);
+                var subset = scoped.Count >= 2 && (scoped.IsSubsetOf(asked) || scoped.IsSubsetOf(meant) || variants.Any(scoped.IsSubsetOf));
+                var sharedCount = scoped.Count(asked.Contains);
+                var contextSubjects = TicketLibraryResolutionService.RelaisQueryTerms(item.Context)
+                    .Where(term => term.Subject || term.Code).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+                var paraphrase = vector is null && scoped.Count >= 3 && sharedCount >= 2 && sharedCount * 4 >= scoped.Count * 3
+                    && (contextSubjects.Count == 0 || contextSubjects.IsSubsetOf(asked));
+                // Product overlap alone is deliberately insufficient. Require shared context as well as matching polarity.
+                concerns = SameNegativeMarkers(item.Context, _asked) && (subset || paraphrase || closeness is >= RelaisMemoryThresholds.Failed &&
+                    sharedCount >= 2 && sharedCount * 2 >= scoped.Count);
+            }
             if (!concerns || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
             if (item.Kind == RelaisMemoryItem.Correction && item.Target.Length > 0 && !corrected.Add(item.Target)) continue;
             _notes.Add(new(item.Id, item.Kind, item.Text, item.CreatedAt)
-            { Match = item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
+            { Match = item.Context.Length > 0 ? "Correction retenue appliquée" : item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
             _lines.Add($"{RelaisMemoryRules.Label(item)} retenue le {RelaisMemoryRules.Day(item.CreatedAt)} : {item.Text}");
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }
         // Said above the answer too: who reads « aucun ticket » must know that one was left out.
         if (left is not null) _notes.Add(new(left.Id, left.Kind, LeftOut, left.CreatedAt));
+    }
+
+    // « Arriver à », « pouvoir » and the auxiliaries carry a negation that bears on the next word: « n’arrive pas à me connecter », « n’a pas accès ».
+    private static readonly HashSet<string> Carriers = new(("a ai as ont avons avez avait avaient etait etaient est sont y peux peut peuvent pouvons pouvez "
+        + "arrive arrives arrivent arrivons arrivez arrivait parviens parvient parvenons reussis reussit").Split(' '), StringComparer.Ordinal);
+    private static readonly HashSet<string> Links = new("d de du des l le la les un une a au aux en me m se s nous vous plus toujours".Split(' '), StringComparer.Ordinal);
+
+    /// <summary>What a sentence denies: « le VPN ne se connecte pas, aucun accès » denies the connection and the access.</summary>
+    private static (bool Has, HashSet<string> Targets) Polarity(string text)
+    {
+        var has = false;
+        var targets = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var clause in Regex.Split(text, @"[,;.!?\r\n]+|\b(?:mais|puis|sauf)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            var words = RelaisMemoryRules.Words(clause);
+            void Next(int from)
+            {
+                for (var j = from + 1; j < Math.Min(words.Length, from + 5); j++)
+                {
+                    if (Links.Contains(words[j])) continue;
+                    if (TicketLibraryResolutionService.RelaisContentWords(words[j]) is [var key, ..]) { targets.Add(key); return; }
+                }
+            }
+            for (var i = 0; i < words.Length; i++)
+            {
+                var w = words[i];
+                // A refused or failed connection is denied as « ne se connecte pas » denies it.
+                if (Regex.IsMatch(w, "^(?:refus|echou|echec)", RegexOptions.CultureInvariant))
+                {
+                    if (words.Any(word => TicketLibraryResolutionService.RelaisCanonical(word) == "connexion")) { has = true; targets.Add("connexion"); }
+                    continue;
+                }
+                if (w == "impossible") { has = true; Next(i); continue; }
+                if (w is not ("pas" or "sans" or "jamais" or "aucun" or "aucune" or "non" or "plus")) continue;
+                var followedByDe = i + 1 < words.Length && words[i + 1] is "d" or "de" or "du" or "des";
+                var ne = w is "pas" or "jamais" or "plus" && !followedByDe
+                    ? Array.FindLastIndex(words, i, Math.Min(i + 1, 5), x => x is "ne" or "n") : -1;
+                // « En plus » and « plus lent » deny nothing.
+                if (w == "plus" && ne < 0 && !followedByDe) continue;
+                has = true;
+                string[] denied = ne < 0 ? [] : TicketLibraryResolutionService.RelaisContentWords(
+                    string.Join(' ', words[(ne + 1)..i].Where(word => !Carriers.Contains(word))));
+                if (denied.Length > 0) targets.UnionWith(denied);
+                else Next(i);
+            }
+        }
+        return (has, targets);
+    }
+
+    // What is denied counts, not the presence of a negation: « mon imprimante ne marche pas » and « je ne sais pas » contradict no context.
+    private static bool SameNegativeMarkers(string context, string asked)
+    {
+        var (left, right) = (Polarity(context), Polarity(asked));
+        var said = TicketLibraryResolutionService.RelaisContentWords(context).ToHashSet(StringComparer.Ordinal);
+        // The question denies what the context affirms: another incident. « N’imprime pas » denies no printer, whose word it shares.
+        if (right.Targets.Except(left.Targets).Any(word => said.Contains(word) && word is not ("imprimer" or "scanner"))) return false;
+        return left.Targets.Count == 0 || left.Targets.Overlaps(right.Targets) || right.Has && right.Targets.Count == 0;
     }
 
     /// <summary>Counts what was served, once the answer is given.</summary>
@@ -241,7 +311,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (missing.Count == 0 || Vectors is null) return items;
         try
         {
-            if (await RelaisAnswer.VectorsAsync(new() { Vectors = Vectors, Meaning = meaning ?? new() }, missing.Select(item => item.Text).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
+            if (await RelaisAnswer.VectorsAsync(new() { Vectors = Vectors, Meaning = meaning ?? new() }, missing.Select(item => item.RecallText).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
             var vectors = missing.Select((item, i) => (item.Id, Vector: made[i])).ToDictionary(x => x.Id, x => x.Vector, StringComparer.Ordinal);
             await store.VectorsAsync(vectors, ct).ConfigureAwait(false);
             return items.Select(item => vectors.TryGetValue(item.Id, out var vector) ? item with { Vector = vector } : item).ToList();

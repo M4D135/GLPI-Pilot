@@ -120,7 +120,8 @@ public sealed partial class PilotApplication
         var snapshot = CurrentRelaisChat();
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
-        await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
+        var directClarification = IsDirectLiveClarification(args, live);
+        if (!directClarification) await PrepareKbzaForChatAsync(args, ct).ConfigureAwait(false);
         using var facts = new RelaisTurnFacts(reasoning) { Interactive = OpenCodeControlsChat, LiveQuestion = live };
         var requestId = Text(args, "requestId", 80);
         AttachOpenCodeActivity(facts, requestId, ct);
@@ -136,7 +137,7 @@ public sealed partial class PilotApplication
         using var policy = RelaisChatPolicy.Use(snapshot);
         using var generation = RelaisGenerationSettings.Use(choice, reasoning);
         // A foreground question cancels and drains the current native index page before it uses GLPI.
-        using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
+        using var indexing = directClarification ? null : await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
         object? answer;
         string historyNotice = "";
         var revision = Revision;
@@ -144,13 +145,16 @@ public sealed partial class PilotApplication
         var previousThread = _relaisHistoryThread.Value;
         try
         {
-            try { _relaisHistoryThread.Value = await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
-            catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
+            if (!directClarification)
             {
-                ct.ThrowIfCancellationRequested();
-                if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
-                _relaisHistoryThread.Value = null;
-                historyNotice = "Historique KBZA temporairement indisponible : la question actuelle est poursuivie sans reprise des anciens échanges.";
+                try { _relaisHistoryThread.Value = await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
+                catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
+                    _relaisHistoryThread.Value = null;
+                    historyNotice = "Historique KBZA temporairement indisponible : la question actuelle est poursuivie sans reprise des anciens échanges.";
+                }
             }
             if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace())
                 throw new InvalidOperationException("L’identité ou les droits ont changé pendant la reprise de la conversation.");

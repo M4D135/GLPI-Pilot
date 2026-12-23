@@ -19,8 +19,11 @@ public sealed partial class PilotApplication
         internal readonly Dictionary<int, Lazy<Task<IReadOnlyList<string>>>> Content = [];
     }
 
+    // Integration fixtures can exercise the real index with a scripted text model.
+    internal bool RelaisObservationFixture { get; set; }
     private RelaisObservation? Observation => !SessionLocked && !RelaisPublic && !ConversationOnly &&
-        !IsSimulationInstance && OpenCodeControlsChat && _relaisExecution.Value?.Observed is { CanRead: true } scope ? scope : null;
+        !IsSimulationInstance && (OpenCodeControlsChat || AppPaths.TestDataRoot is not null && RelaisObservationFixture) &&
+        _relaisExecution.Value?.Observed is { CanRead: true } scope ? scope : null;
 
     private static bool OptionalIndexFailure(Exception error) => error is IOException or UnauthorizedAccessException
         or SqliteException or Npgsql.NpgsqlException or InvalidDataException;
@@ -211,7 +214,16 @@ public sealed partial class PilotApplication
     {
         var settings = Settings.Copy();
         var run = Observation;
-        if (run is null) return await Browser.ReadRelaisLiveTicketAsync(settings, id, scope, ct);
+        if (run is null)
+        {
+            var direct = await Browser.ReadRelaisLiveTicketAsync(settings, id, scope, ct);
+            ct.ThrowIfCancellationRequested();
+            if (direct.Id != id || scope.Length != 0 && direct.Scope != scope)
+                throw new RelaisScopeChangedException("Le contexte de consultation du ticket a changé.");
+            if (!RelaisPublic && !ConversationOnly && _relaisExecution.Value?.Observed is { } liveObserved)
+                liveObserved.Checked[id] = direct;
+            return direct;
+        }
         if (scope.Length > 0 && run.Checked.TryGetValue(id, out var seen) && seen.Scope == scope)
         {
             await Browser.VerifyRelaisScopeAsync(settings, scope, ct);
@@ -235,8 +247,14 @@ public sealed partial class PilotApplication
 
     private async Task<RelaisLiveDetail> ReadAndIndexRelaisAsync(RelaisConversation chat, string id, CancellationToken ct)
     {
-        if (chat.Audience == "user" || Observation is not { } run)
+        if (chat.Audience == "user")
             return await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(), id, chat.Scope, ct);
+        if (Observation is not { } run)
+        {
+            var live = await ReadRememberedRelaisAsync(id, chat.Scope, ct);
+            BindRelaisScope(chat, live.Scope);
+            return live;
+        }
         var detail = await ReadRememberedRelaisAsync(id, chat.Scope, ct);
         BindRelaisScope(chat, detail.Scope);
         if (!run.CanWrite || Observation != run || chat.Revision != Revision) return detail;

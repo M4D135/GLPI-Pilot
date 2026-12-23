@@ -116,7 +116,7 @@ internal sealed class RelaisLocalModel
 
     // Without a trial setting the list is exactly the one used before the bench could change it: no -tb, so llama.cpp
     // uses the -t value for prompt batches too (common/common.cpp, cparams.n_threads_batch).
-    internal static List<string> EngineArguments(string weights, int tokens, bool device, string instructions, string prompt, RelaisEngineTuning? tuning, RelaisSamplingProfile? sampling = null)
+    internal static List<string> EngineArguments(string weights, int tokens, bool device, string instructions, string prompt, RelaisEngineTuning? tuning, RelaisSamplingProfile? sampling = null, bool? tiles = null)
     {
         static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var current = tuning ?? RelaisEngineTuning.Current;
@@ -126,6 +126,8 @@ internal sealed class RelaisLocalModel
         arguments.AddRange(["-ngl", device ? "auto" : "0", "-t", Number(current.Threads)]);
         if (tuning is not null) { arguments.Add("-tb"); arguments.Add(Number(tuning.BatchThreads)); }
         arguments.AddRange(["-sys", instructions, "-f", prompt]);
+        // Releasing the weights would end the process with an error code after its whole answer: see MatrixTiles.
+        if (tiles ?? RelaisDecisionHardware.MatrixTiles) arguments.Add("--no-repack");
         return arguments;
     }
 

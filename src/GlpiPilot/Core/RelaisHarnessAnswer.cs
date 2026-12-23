@@ -73,7 +73,8 @@ internal static class RelaisHarnessAnswer
         {
             var tickets = nearby;
             var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(question, thread), thread?.Cited ?? [],
-                tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
+                tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title,
+                    t.Exchanges.Count == 0 ? t.Problem : t.Problem + "\n" + string.Join("\n", t.Exchanges),
                     t.IndexOnly ? "" : t.Solution)).ToList(), recall);
             if (thread is { Cited.Count: > 0 } && RelaisAttribution.ReferencedIds(question).Count == 0 &&
                 Regex.IsMatch(question, @"\b(?:lis|relis|ouvre|affiche|consulte)-le\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
@@ -88,6 +89,15 @@ internal static class RelaisHarnessAnswer
             {
                 nearby = tickets.Where(t => !t.IndexOnly && thread.Cited.Contains(TicketLibraryRules.Key(new(t.Id, t.Url)))).ToList();
             }
+            if (attribution.Exclusive && attribution.Evidence.Count == 0
+                && attribution.Unconfirmed == "Je ne dispose pas de passage vérifié pour le dossier indiqué."
+                && !RelaisAdministrativeClosure.RequestsProcedure(question))
+            {
+                // An open request about a read ticket whose Solution is empty can cite its non-private
+                // timeline exchanges as observations (verifiedSolution remains false).
+                var observed = attribution.Nearby.Where(index => !tickets[index].IndexOnly && tickets[index].Exchanges.Count > 0).ToList();
+                if (observed.Count > 0) attribution = attribution with { Evidence = observed, Unconfirmed = "" };
+            }
             if (attribution.Unconfirmed.Length > 0) return (attribution.Unconfirmed, [], nearby.Take(OthersShown).ToList());
             var evidence = attribution.Evidence.Select(index => tickets[index].Id).ToHashSet(StringComparer.Ordinal);
             allowed = allowed.Where(id => evidence.Contains(id) || !attribution.Exclusive && !char.IsDigit(id[0])).ToList();
@@ -101,7 +111,18 @@ internal static class RelaisHarnessAnswer
         {
             var excerpts = sources.Select(source => source.Help?.EvidenceText ?? source.Conversation?.EvidenceText ?? source.Document?.Excerpt ?? source.Ticket!.Solution).ToList();
             for (var index = 0; index < excerpts.Count; index++)
-                if (excerpts[index].Length == 0) excerpts[index] = sources[index].Ticket?.Problem ?? "";
+            {
+                if (excerpts[index].Length > 0 || sources[index].Ticket is not { } ticket) continue;
+                // When Solution is empty, prefer the non-private follow-up/exchange cited or most recent,
+                // rather than a truncated Description, while never promoting it to a verified solution.
+                var exchange = ticket.Exchanges
+                    .Select(e => e.StartsWith('[') && e.IndexOf(']') is > 1 and < 60 and var end ? e[(end + 1)..].Trim() : e.Trim())
+                    .Where(e => e.Length > 0)
+                    .OrderByDescending(e => text.Contains(e, StringComparison.OrdinalIgnoreCase) ? 2
+                        : TicketLibraryResolutionService.RelaisContentWords(e).Intersect(TicketLibraryResolutionService.RelaisContentWords(text), StringComparer.Ordinal).Count())
+                    .FirstOrDefault();
+                excerpts[index] = exchange is { Length: > 0 } ? exchange : ticket.Attempt.Length > 0 ? ticket.Attempt : ticket.Problem;
+            }
             if (sources.Count == 0)
                 text = tools.Counted && CountAnswers(question, thread) ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
             else if (!RelaisEvidenceGate.Accept(text, excerpts))

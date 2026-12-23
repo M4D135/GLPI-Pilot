@@ -316,7 +316,9 @@
       const details = metadata && visible(metadata) ? textOf(metadata) : '';
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
-      const privacy = [...content.querySelectorAll('.private,[title="Private"],[title="Privé"]')].some(visible) ? 'Privé' : '';
+      // GLPI marks what is private, never what is public. Since GLPI 12 the icon is hidden from screen readers: the mark itself is read, not its icon.
+      const privacy = [...content.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
+        || ['private', 'is_private', 'private-item'].some(name => item.classList.contains(name)) ? 'Privé' : '';
       // Only structural attributes on the timeline item can grant visibility.
       // The rich text and footer can contain arbitrary words supplied by the author.
       const visibility = (item.getAttribute('data-visibility') || '').trim().toLowerCase();
@@ -325,7 +327,7 @@
       const markedPublic = ['public', 'publique', 'published'].includes(visibility) || ['0', 'false'].includes(privateFlag);
       const ambiguous = visibility && !['public', 'publique', 'published', 'private', 'privée', 'privé', 'internal'].includes(visibility)
         || privateFlag && !['0', '1', 'true', 'false'].includes(privateFlag);
-      const audience = privacy || markedPrivate ? 'Privée' : markedPublic && !ambiguous ? 'Publique' : '';
+      const audience = privacy || markedPrivate ? 'Privée' : ambiguous ? 'Ambiguë' : markedPublic ? 'Publique' : '';
       if (!text && !date && !author && !details) continue;
       rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, privacy, details].filter(Boolean).join('\n'), audience]);
     }

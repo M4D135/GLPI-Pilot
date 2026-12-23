@@ -167,6 +167,8 @@ internal sealed record RelaisToolTicket(string Id, string Url, string Title, str
     internal RelaisHistoryConfirmation? Confirmation { get; init; }
     internal bool Reread { get; init; }
     internal string Attempt { get; init; } = "";
+    /// <summary>Chronological non-private timeline exchanges (follow-ups, tasks, messages) for this ticket.</summary>
+    internal IReadOnlyList<string> Exchanges { get; init; } = [];
     /// <summary>For a kept ticket: the passage shown, as the library holds it, and the content it was read from.</summary>
     public RelaisSolutionSource? Source { get; init; }
     public string Hash { get; init; } = "";
@@ -341,15 +343,24 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
                 return new(DocumentText(ShowDocument(source)));
             case RelaisTools.Search:
                 var found = (await SearchAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).ToList();
+                // A plain processor reads some fifteen tokens a second: what other words bring back again is named, not written out twice,
+                // and a search that brings nothing else says so, or the model searches until its time is over.
+                var shown = found.Where(Shown).ToList();
                 foreach (var ticket in found) Show(ticket);
-                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.IndexOnly ? "" : Description(t)) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
-                    : t.Observation is not null ? ActiveNotice : t.Solution.Length > 0 ? Remedy(t, 280) : "\nSans solution écrite."))));
+                if (found.Count == 0) return new(Nothing);
+                var again = string.Join(", ", shown.Select(t => "[" + t.Id + "]")) + ", déjà montré" + (shown.Count > 1 ? "s" : "") + ".";
+                if (shown.Count == found.Count)
+                    return new("Aucun autre ticket : cette recherche rend seulement " + again + (Tickets.Where(held => shown.Any(t => t.Id == held.Id)).All(held => held.IndexOnly)
+                        ? " Lisez-en un avec lire_ticket avant de répondre." : " Répondez maintenant avec ce qui a été lu, ou lisez un détail manquant avec lire_ticket."));
+                return new(string.Join('\n', found.Where(t => !shown.Contains(t)).Select(t => Head(t) + (t.IndexOnly ? "" : Description(t)) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
+                    : t.Observation is not null ? ActiveNotice : t.Solution.Length > 0 ? Remedy(t, 280) + ExchangeSummary(t, 2, 500) : ExchangeSummary(t, 3, 700, fallback: "\nSans solution écrite.")))) + (shown.Count == 0 ? "" : "\nAussi " + again));
             case RelaisTools.Read:
                 if (!Knows(call.Ticket)) return new("Ce ticket n’a pas été trouvé par une recherche et la personne ne l’a pas nommé.", Failed: true);
                 if (await ReadAsync(call.Ticket, ct).ConfigureAwait(false) is not { } read) return new("Ticket " + call.Ticket + " introuvable ou non lisible.", Failed: true);
                 Show(read);
-                return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 420) : "")
-                    + (read.Observation is not null ? ActiveNotice : read.Solution.Length > 0 ? Remedy(read, 700) : "\nAucune solution écrite."));
+                return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 900) : "")
+                    + (read.Observation is not null ? ActiveNotice : read.Solution.Length > 0 ? Remedy(read, 700) + ExchangeSummary(read, 8, 2200)
+                        : ExchangeSummary(read, 8, 2400, fallback: "\nAucune solution écrite.")));
             case RelaisTools.Count:
                 var count = await CountAsync(call, ct).ConfigureAwait(false);
                 if (count.StartsWith("Total : ", StringComparison.Ordinal)) Counts.Add(count);
@@ -379,8 +390,29 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
 
     private const string ActiveNotice = "\nTicket actif au relevé. Symptôme uniquement, aucune résolution confirmée. Ne pas citer comme solution.";
     private static string Description(RelaisToolTicket ticket) =>
-        (ticket.Problem.Length == 0 ? "" : "\nSymptôme lu : " + RelaisTools.Line(ticket.Problem, 180))
+        (ticket.Problem.Length == 0 ? "" : "\nSymptôme lu : " + RelaisTools.Line(ticket.Problem, 320))
         + (ticket.Attempt.Length == 0 ? "" : "\nAction relevée, résultat non confirmé. Piste à vérifier uniquement : " + RelaisTools.Line(ticket.Attempt, 400));
+
+    private static string ExchangeSummary(RelaisToolTicket ticket, int maxCount, int maxChars, string fallback = "")
+    {
+        if (ticket.Exchanges.Count == 0) return fallback;
+        var kept = new List<string>();
+        var total = 0;
+        foreach (var entry in ticket.Exchanges)
+        {
+            if (kept.Count >= maxCount) break;
+            if (ticket.Solution.Length > 0 && entry.Contains(ticket.Solution, StringComparison.Ordinal)) continue;
+            if (ticket.Attempt.Length > 0 && entry.Contains(ticket.Attempt, StringComparison.Ordinal)) continue;
+            var line = RelaisTools.Line(entry, Math.Min(420, Math.Max(80, maxChars - total)));
+            if (line.Length == 0) continue;
+            if (total + line.Length > maxChars && kept.Count > 0) break;
+            kept.Add("- " + line);
+            total += line.Length + 3;
+        }
+        if (kept.Count == 0) return fallback;
+        return (ticket.Solution.Length == 0 ? "\nSans solution GLPI validée — échanges et suivis du ticket (pistes/constats à vérifier) :\n"
+            : "\nAutres échanges du ticket (contexte, hors solution validée) :\n") + string.Join('\n', kept);
+    }
 
     private static string Head(RelaisToolTicket ticket) => string.Join(" · ", new[] { "[" + ticket.Id + "] " + RelaisTools.Line(ticket.Title, 110), RelaisTools.Line(ticket.Category, 60), ticket.Status, RelaisTools.Line(ticket.ObservedDate, 40),
         ticket.Date is { } date ? RelaisTools.Day(DateOnly.FromDateTime(date.LocalDateTime)) : "" }.Where(part => part.Length > 0));
@@ -431,6 +463,11 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         if (source.Excerpt.Length >= Documents[index].Source.Excerpt.Length) Documents[index] = Documents[index] with { Source = source };
         return Documents[index];
     }
+
+    // Everything this result holds was already given to the model.
+    private bool Shown(RelaisToolTicket ticket) => Tickets.Any(known => known.Id == ticket.Id && (ticket.IndexOnly || !known.IndexOnly) && known.Status == ticket.Status
+        && ticket.Solution.Length <= known.Solution.Length && ticket.Problem.Length <= known.Problem.Length && ticket.Attempt.Length <= known.Attempt.Length
+        && ticket.Exchanges.Count <= known.Exchanges.Count);
 
     private void Show(RelaisToolTicket ticket)
     {

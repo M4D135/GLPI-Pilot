@@ -99,7 +99,7 @@ function resetContext({ keepHistory = false } = {}) {
   chat.liveId = ''; chat.livePermissions = null; chat.liveRevision = null; chat.incident = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
   chat.resumedSubject = ''; chat.branchRefs = null; chat.isolated = false;
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
-  proofReturn = null; chat.scope.abort(); chat.scope = new AbortController();
+  proofReturn = null; latestCorrection = null; chat.scope.abort(); chat.scope = new AbortController();
 }
 function activity(state = 'idle') {
   const label = document.querySelector('[data-relais-activity]');
@@ -230,9 +230,15 @@ function send(question, options = {}) {
   const text = String(question ?? '').trim();
   if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
   if (text.length > LIMITS[chat.source]) { env.page.hint(`La question dépasse ${formatNumber(LIMITS[chat.source])} caractères.`); return false; }
-  if (!env.user && chat.liveId && chat.source === 'live' && /^(?:suite|continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
+  if (!options.correcting && !options.plain && latestCorrection?.current()) {
+    // Alone or followed by the right answer, it opens the correction. A question, or what happened after a try, is asked as usual.
+    const feedback = /^(?:non[, ]+)?(?:(j['’ ]ai déjà essayé)|c['’ ]?est pas bon|c pas bon|ce n['’ ]est pas bon|(?:ce|le) ticket ne correspond pas)(?:[ !?.]*|\s*([:–—,-])\s*(.+))$/iu.exec(text);
+    const told = feedback?.[3] || '', asks = /\?\s*$/.test(told) || !!feedback?.[1] && !!told && feedback[2] !== ':';
+    if (feedback && !asks && latestCorrection.open(told)) return 'correction';
+  }
+  if (!env.user && !options.correcting && chat.liveId && chat.source === 'live' && /^(?:suite|continuer|reprendre la recherche|continuer la recherche)$/i.test(text))
     options = { ...options, continuing: true, resumeAccepted: true };
-  if (!env.user && !options.only && !options.branch) {
+  if (!env.user && !options.correcting && !options.only && !options.branch) {
     const restriction = writtenSource(text);
     if (restriction === 'conflict') { env.page.hint('Deux restrictions de sources sont incompatibles. Choisissez les sources de la demande.'); return false; }
     if (restriction) options = { ...options, only: restriction };
@@ -245,7 +251,7 @@ function send(question, options = {}) {
   }
   if (chat.source === 'live') {
     const creation = /^(?:merci de |peux-tu |pouvez-vous )?cr[ée]e[rz]? (?:une (?:nouvelle )?demande|un (?:nouveau )?(?:ticket|incident))(?:\s*:\s*(.+))?\s*[.!?]?$/i.exec(text.replace(/\s+/g, ' '));
-    if (!env.user && creation) return openRequest(creation[1] ? incidentDraft(creation[1]) : chat.incident);
+    if (!env.user && !options.correcting && creation) return openRequest(creation[1] ? incidentDraft(creation[1]) : chat.incident);
     freshLiveContext();
     if (!creation || creation[1]) chat.incident = incidentDraft(creation?.[1] || text, chat.incident);
   }
@@ -355,8 +361,11 @@ async function run(request, reply) {
   const { api, state } = env, signal = controller.signal;
   const estimate = !env.user && request.source === 'live' && !request.only ? turnEstimate(env.agent) : '';
   if (estimate) technical.append(el('small', { class: 'assistant-estimate', text: estimate }));
-  chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, coverage, background, recall, started: performance.now(),
+  const startedPerf = performance.now(), startedWall = Date.now();
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, viewer, coverage, background, recall,
+    started: startedPerf, startedWall, lastTickPerf: startedPerf, lastTickWall: startedWall, sleepDetected: false,
     scope: questionScope(state.session), reason: '' };
+  let hostElapsedMs = null;
   activity('working');
   function draftingFailed(result) {
     if (!result?.draftIssue) return false;
@@ -377,15 +386,32 @@ async function run(request, reply) {
           && source.label?.startsWith('FAQ GLPI · ')).slice(0, 4) : [];
     const published = faq.length ? sourcesBlock(faq.map((source, index) =>
       liveCard(source, index + 1, result.conversationId, result.observedAt, ''))) : null;
+    // Keep only a current, independently verified live context. A drafting
+    // failure is not a failed search, and the next clarification must not
+    // detach from the incident that yielded these authorized readings.
+    if (leads.length) {
+      chat.livePermissions = { ...request.permissions, recall: recall && !request.omitMemory };
+      chat.liveId = result.conversationId;
+      chat.liveRevision = state.session?.revision;
+      chat.liveUsed = Date.now();
+    }
+    const nextDetail = leads.length
+      ? 'Les extraits relus restent disponibles comme pistes. Si aucune ne correspond, précisez le symptôme ou le message d’erreur dans ce fil.'
+      : unavailable;
     reply.bubble.replaceChildren(...componentNodes(),
-      el('strong', { text: published ? 'Articles de la FAQ trouvés' : leads.length ? 'Synthèse non validée' : 'Rédaction indisponible' }),
-      el('p', { class: 'assistant-error', text: result.draftIssue }),
-      ...failedNote(published ? 'L’assistant n’a pas pu rédiger de réponse. Ces articles publiés peuvent aider.' : unavailable),
-      suggestions([{ label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
+      el('strong', { text: published ? 'Articles de la FAQ trouvés' : leads.length ? 'Pistes GLPI disponibles' : 'Rédaction indisponible' }),
+      ...(leads.length ? [el('details', { class: 'assistant-trace' }, el('summary', { text: 'Pourquoi la synthèse n’a pas été affichée' }),
+        el('p', { class: 'assistant-meta', text: result.draftIssue }))] : [el('p', { class: 'assistant-error', text: result.draftIssue })]),
+      ...failedNote(published ? 'L’assistant n’a pas pu rédiger de réponse. Ces articles publiés peuvent aider.' : nextDetail),
+      suggestions([...(leads.length ? [{ label: 'Préciser le symptôme', run: () => {
+          if (chat.thread.contains(reply.node) && chat.source === 'live') env.page?.focus();
+        } }] : []),
+        { label: 'Relancer la recherche et la rédaction', run: () => retry(request, reply) },
         ...(liveTech && !request.only && chat.incident?.description ? [createRequestAction()] : [])]),
       ...(published ? [] : receipt ? [receipt] : []),
       ...(published ? [] : excerpts ? [excerpts] : []),
-      ...(published ? [published] : []));
+      ...(published ? [published] : []),
+      ...(result.memory?.length ? [recallNotes(result, request)] : []));
     return true;
   }
   function modelLabel(result) {
@@ -403,7 +429,8 @@ async function run(request, reply) {
     ...(isolated || request.omitMemory || request.continuing ? { plain: true } : {}),
     ...(request.branch ? { branchRefs: chat.branchRefs } : {}),
     ...(request.only || request.continuing ? { documents: false, sheets: false } : {}),
-    ...(request.omitMemory ? { omitMemory: request.omitMemory } : {})
+    ...(request.omitMemory ? { omitMemory: request.omitMemory } : {}),
+    ...(request.correcting ? { correction: true } : {})
   };
   try {
     if (!env.user && request.only === 'documents') {
@@ -457,7 +484,7 @@ async function run(request, reply) {
         ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
-      let action = env.user || isolated || request.continuing || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+      let action = env.user || isolated || request.continuing || request.correcting || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: recall, ...plain }, { signal });
       signal.throwIfAborted();
       let answer = null;
@@ -466,6 +493,7 @@ async function run(request, reply) {
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
+        if (Number.isFinite(answer?.consultation?.elapsedMs)) hostElapsedMs = answer.consultation.elapsedMs;
         components.finish(answer.components);
         if (draftingFailed(answer)) return;
         if (answer.mode === 'memory') { reply.bubble.replaceChildren(...componentNodes(), ...memory.reply(answer, place('live'), ask)); return; }
@@ -498,11 +526,14 @@ async function run(request, reply) {
     if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
     unwatch();
-    viewer?.finish(signal.aborted ? 'Interrompu' : reply.node.classList.contains('is-error') ? 'Rédaction interrompue' : 'Terminé');
-    if (chat.pending?.controller === controller) {
+    const pendingCurrent = chat.pending?.controller === controller;
+    if (pendingCurrent) {
       chat.pending = null;
+      env.page?.stopTicker?.();
       activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'review' : 'ready') : 'idle');
     }
+    viewer?.finish(signal.aborted ? 'Interrompu' : reply.node.classList.contains('is-error') ? 'Rédaction interrompue' : 'Terminé',
+      signal.aborted ? null : hostElapsedMs);
     // A background reply must never leave a newly prepared write ready for a later click.
     if (!env.page) { invalidatePreview(); chat.draft?.pause?.(); }
     reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
@@ -578,6 +609,7 @@ function passage(text, quote = '') {
   return el('div', { class: 'assistant-passage-box' }, body, more);
 }
 let proofReturn = null;
+let latestCorrection = null;
 function rememberProof(card) {
   if (!card || !chat.thread.contains(card)) return;
   const origin = document.activeElement?.closest?.('.assistant-ref');
@@ -813,10 +845,34 @@ function memoryRow(result, answer, request, points = null) {
     // A list, a page or a ticket read for something else is no solution: nothing is told of whether it worked.
     const document = point.document || source?.document;
     const conversation = point.conversation || source?.conversation;
-    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !document && !conversation && (!!point.sheet || isRemedy(source)),
+    return { key: point.sourceKey, chunkKey: source?.chunkKey, linkable: !document && !conversation, solution: !document && !conversation && (!!point.sheet || isRemedy(source)),
       label: conversation ? 'Conversation · ' + conversation.title : document ? 'Document · ' + document.name + ' · ' + document.location : point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
-  return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });
+  const position = place(request.source), question = result.thread?.root || request.text;
+  const signal = chat.scope.signal, access = questionScope(env.state.session);
+  const current = () => remembers() && !signal.aborted && !chat.pending && !chat.sending && !chat.readOnly &&
+    chat.source === request.source && (request.source !== 'live' || chat.liveId === position.conversationId && Date.now() - chat.liveUsed < LIVE_IDLE) &&
+    questionScope(env.state.session) === access && row.box.closest('.assistant-msg') === chat.thread.lastElementChild;
+  const revise = (value, context, reason) => {
+    if (!current()) return false;
+    // The correction itself comes first, then its context: the start of the first question gives way to the limit of the source.
+    let room = LIMITS[chat.source];
+    const take = (label, text) => {
+      const part = text && room > label.length + 20 ? (label.length + text.length > room ? text : label + text).slice(0, room) : '';
+      if (part) room -= part.length + 1;
+      return part;
+    };
+    const precision = take('Précision pour la recherche : ', value), scope = take('Contexte corrigé : ', context), start = take('', question);
+    const target = [start, scope, precision].filter(Boolean).join('\n');
+    const refined = value || context;
+    const labels = { source: 'Mauvaise source', contexte: 'Contexte à corriger', procedure: 'Procédure à revoir', essai: 'Piste déjà essayée' };
+    return send(refined ? target : 'Ça n’a pas suffi.', { correcting: true, plain: true, search: true, resumeAccepted: true,
+      display: refined ? [labels[reason] || 'Correction', context, value].filter(Boolean).join(' · ') : labels[reason] || 'Chercher une autre piste',
+      permissions: { history: false, learn: false, recall: request.permissions?.recall !== false } });
+  };
+  const row = memory.row({ sources: shown, question, answer, place: position, revise, current });
+  latestCorrection = { open: row.correct, current };
+  return row.box;
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {
@@ -962,11 +1018,15 @@ function similarBlock(label, tickets, open, total = 0, question = "") {
 
 // GLPI in real time: the answer, the sources read and, for a technician, the write previews.
 function recallNotes(answer, request) {
-  return answer?.memory?.length ? el('details', { class: 'assistant-meta' }, el('summary', { text: 'Rappels de mémoire · ' + answer.memory.length }), memory.notes(answer.memory,
+  if (!answer?.memory?.length) return null;
+  const applied = answer.memory.some(item => item.kind === 'correction' && item.match === 'Correction retenue appliquée');
+  const title = applied ? 'Correction retenue appliquée · Rappels de mémoire · ' + answer.memory.length
+    : 'Rappels de mémoire · ' + answer.memory.length;
+  return el('details', { class: 'assistant-meta', open: applied }, el('summary', { text: title }), memory.notes(answer.memory,
     env.user || !request || answer.ticketDraft || answer.action ? null : id => {
       if (chat.pending || chat.sending || chat.source !== request.source) return;
       env.page?.prepare(request.text, 'omit', id);
-    })) : null;
+    }));
 }
 function liveReceipt(answer) {
   const x = answer?.consultation;
@@ -1027,7 +1087,22 @@ function liveReceipt(answer) {
     x.memoryRanked ? plural(x.memoryRanked, 'souvenir classé', 'souvenirs classés') : '',
     x.documentsRanked ? plural(x.documentsRanked, 'extrait de document classé', 'extraits de documents classés') : '',
     x.sourcesRanked ? plural(x.sourcesRanked, 'ticket classé', 'tickets classés') : '',
-    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', x.elapsedMs != null ? 'Durée ' + elapsed(x.elapsedMs) : ''].filter(Boolean);
+    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '',
+    x.firstUsefulMs != null ? 'Première réponse utile après ' + elapsed(x.firstUsefulMs) : '',
+    x.elapsedMs != null ? 'Durée ' + elapsed(x.elapsedMs) : ''].filter(Boolean);
+  if (x.phases) {
+    const p = x.phases;
+    const last = p.finalPassMs > 0 ? 'passe finale ' + elapsed(p.finalPassMs) + (p.finalPassTimedOut ? ', plafond atteint' : '') : '';
+    const parts = [
+      p.startMs > 0 ? 'démarrage ' + elapsed(p.startMs) : '',
+      p.searchMs > 0 ? 'recherche ' + elapsed(p.searchMs) : '',
+      p.readMs > 0 ? 'lecture ' + elapsed(p.readMs) : '',
+      p.rerankMs > 0 ? 'reclassement ' + elapsed(p.rerankMs) : '',
+      // The final pass is part of the starting and writing times.
+      p.draftMs > 0 ? 'rédaction ' + elapsed(p.draftMs) + (last ? ' (dont ' + last + ')' : '') : last
+    ].filter(Boolean);
+    if (parts.length) info.push('Phases · ' + parts.join(' · '));
+  }
   if (x.observedTitles) info.push(plural(x.observedTitles, 'titre indexé pour cette question', 'titres indexés pour cette question'));
   if (x.observedDetails) info.push(plural(x.observedDetails, 'fiche indexée pour cette question', 'fiches indexées pour cette question'));
   if (x.observedIndexFailed) info.push('Index local indisponible pour cette recherche. Les lectures GLPI restent utilisables.');
@@ -1107,7 +1182,7 @@ function liveReply(answer, action, request, reply) {
       switchSource('cache'); send(request.text, { display: request.display });
     } });
     parts.push(suggestions(next));
-    if (!answer.ticketDraft && (env.user ? cards.length : sources.some(isRemedy))) parts.push(memoryRow(answer, answer.answer || '', request));
+    if (!answer.ticketDraft && !answer.talk && sources.length) parts.push(memoryRow(answer, answer.answer || '', request));
   }
   if (!env.user && answer?.resume) parts.push(suggestions([{ label: 'Continuer après la dernière lecture vérifiée', run: () => {
     if (chat.pending || chat.sending || reply.node !== chat.thread.lastElementChild) return;
@@ -1195,7 +1270,7 @@ function liveCard(source, number, conversation, observedAt, quote, draftFailed =
   }
   const attempts = [...new Set(context?.attempts || [])].filter(text => text &&
     ![source.text, context?.problem, result?.text].some(shown => shown?.includes(text)));
-  if (attempts.length) card.append(el('details', {}, el('summary', { text: 'Autres suivis et tâches publics · ' + attempts.length }),
+  if (attempts.length) card.append(el('details', {}, el('summary', { text: 'Autres suivis et tâches du ticket · visibilité à vérifier · ' + attempts.length }),
     ...attempts.map(text => passage(text))));
   // Tickets, objects and searches open in GLPI; a summary of an observation has nothing to open.
   if (!env.user && (source.ticketId || /#\d/.test(source.label) || source.label.startsWith('Recherche GLPI')))
@@ -1534,9 +1609,10 @@ export async function renderRelais(ctx) {
     if (mode === 'omit' && (!omit || omit.id !== chat.id || input.value.trim() !== omit.question)) {
       clearOmission(); hintWarning('Question modifiée. Choisissez à nouveau les sources.'); return;
     }
-    if (send(input.value, mode === 'omit' ? { omitMemory: omit.item } : mode === 'branch' ? { branch: true } : mode === 'isolated' ? { withoutMemory: true } : mode ? { only: mode } : {})) {
+    const sent = send(input.value, mode === 'omit' ? { omitMemory: omit.item } : mode === 'branch' ? { branch: true } : mode === 'isolated' ? { withoutMemory: true } : mode ? { only: mode } : {});
+    if (sent) {
       clearOmission(); if (oneShot) oneShot.value = ''; input.value = ''; fit();
-      if (!chat.draft?.editing) input.focus();
+      if (!chat.draft?.editing && sent !== 'correction') input.focus();
     }
   }
   function ready() { return !chat.readOnly && (chat.source === 'live' ? !!env.agent?.available : !user); }
@@ -1609,10 +1685,20 @@ export async function renderRelais(ctx) {
   }
   function tick() {
     if (!chat.pending) return clearInterval(ticker);
-    const now = performance.now();
-    if (chat.pending.background && now - chat.pending.started >= 45000) chat.pending.background.hidden = false;
-    chat.pending.clock.textContent = 'Total ' + elapsed(now - chat.pending.started) +
-      (chat.pending.phaseAt ? ' · étape ' + elapsed(now - chat.pending.phaseAt) : '');
+    const now = performance.now(), wall = Date.now();
+    const deltaPerf = Math.max(0, now - (chat.pending.lastTickPerf ?? now));
+    const deltaWall = Math.max(0, wall - (chat.pending.lastTickWall ?? wall));
+    // Another page stops the ticker too: only the gap between the two clocks tells then that the workstation slept.
+    const away = chat.pending.away === true; chat.pending.away = false;
+    if (Math.abs(deltaWall - deltaPerf) >= 15000 || !away && deltaWall >= 20000) chat.pending.sleepDetected = true;
+    chat.pending.lastTickPerf = now;
+    chat.pending.lastTickWall = wall;
+    const totalMs = Math.max(now - chat.pending.started, wall - (chat.pending.startedWall ?? wall));
+    if (chat.pending.background && totalMs >= 45000) chat.pending.background.hidden = false;
+    chat.pending.clock.dataset.elapsedUi = String(Math.round(totalMs));
+    chat.pending.clock.textContent = 'Total ' + elapsed(totalMs)
+      + (chat.pending.phaseAt ? ' · étape ' + elapsed(now - chat.pending.phaseAt) : '')
+      + (chat.pending.sleepDetected ? ' · reprise après pause' : '');
   }
   // The empty state and the gate are rebuilt only when what they say changes: a refresh of the header keeps the focus
   // where it is, an error beside the connection stays, and the gate is not announced again.
@@ -1716,7 +1802,7 @@ export async function renderRelais(ctx) {
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
   activity(chat.pending ? 'working' : 'idle');
-  env.page = { ready, paint, settle, follow, fill, prepare(text, mode, item) {
+  env.page = { ready, paint, settle, follow, fill, stopTicker: () => clearInterval(ticker), prepare(text, mode, item) {
     clearOmission();
     if (oneShot && mode === 'omit') {
       omit = { item, question: text, id: chat.id };
@@ -1793,6 +1879,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
+    if (chat.pending) chat.pending.away = true;
     clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offIndex(); offPower(); offChat(); offKbza(); offTotal(); offHistory(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     invalidatePreview(); chat.draft?.pause?.();

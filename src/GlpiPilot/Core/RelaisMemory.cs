@@ -27,6 +27,9 @@ internal sealed record RelaisMemoryItem
     public string Conversation { get; init; } = "";
     /// <summary>The message it was asked in.</summary>
     public string Message { get; init; } = "";
+    /// <summary>A short, explicitly confirmed search context for a manual correction.</summary>
+    public string Context { get; init; } = "";
+    [JsonIgnore] public string RecallText => Context.Length == 0 ? Text : Context;
     /// <summary>The ticket it was kept under, which the session must still see, and the fingerprint of the passage shown then.</summary>
     public string Ticket { get; init; } = "";
     public string Passage { get; init; } = "";
@@ -68,7 +71,7 @@ internal sealed class RelaisMemoryForgottenException(string message) : RelaisMem
 /// instruction and a question it concerns are at .53 to .79, those that have nothing in common below .58.</summary>
 internal static class RelaisMemoryThresholds
 {
-    internal const int Text = 600, Term = 80, Items = 500;
+    internal const int Text = 600, Term = 80, Context = 180, Items = 500;
     /// <summary>How many of the versions a memory replaced are kept.</summary>
     internal const int Versions = 10;
     /// <summary>An instruction is close enough alone, or a little less when it shares a word with the question. Without vectors, it shares two.</summary>
@@ -123,6 +126,7 @@ internal static class RelaisMemoryRules
     {
         RelaisMemoryItem.Vocabulary => "mot\n" + Fold(item.Term) + "\n" + Fold(item.Meaning),
         RelaisMemoryItem.Solution => "solution\n" + item.Target + "\n" + (item.Works ? "oui" : "non") + "\n" + Fold(item.Text),
+        RelaisMemoryItem.Correction when item.Context.Length > 0 => "correction\n" + item.Ticket + "\n" + Fold(item.Context) + "\n" + Fold(item.Text),
         _ => "phrase\n" + Fold(item.Text)
     });
     /// <summary>All that is left of a forgotten memory: it recognises that memory, and says nothing of it.</summary>
@@ -134,7 +138,7 @@ internal static class RelaisMemoryRules
     {
         static string Tidy(string text) => Regex.Replace(text, @"\s+", " ", RegexOptions.CultureInvariant).Trim();
         static string Bare(string text) => Tidy(text).Trim('«', '»', '"', '“', '”', '.', ' ', ' ');
-        var kept = item with { Text = Tidy(item.Text), Term = Bare(item.Term), Meaning = Bare(item.Meaning), Message = RelaisVectors.Cut(Tidy(item.Message), RelaisMemoryThresholds.Text) };
+        var kept = item with { Text = Tidy(item.Text), Context = item.Kind == RelaisMemoryItem.Correction ? Tidy(item.Context) : "", Term = Bare(item.Term), Meaning = Bare(item.Meaning), Message = RelaisVectors.Cut(Tidy(item.Message), RelaisMemoryThresholds.Text) };
         if (kept.Installation.Length == 0) throw new RelaisMemoryRefusedException("Choisissez une installation GLPI.");
         if (kept.Public && kept.Owner.Length == 0) throw new RelaisMemoryRefusedException("Session GLPI à rouvrir : ce profil ne retient que pour un compte reconnu.");
         if (!kept.Public) kept = kept with { Owner = "" };
@@ -154,16 +158,19 @@ internal static class RelaisMemoryRules
             if (kept.Kind == RelaisMemoryItem.Solution && kept.Target.Length is 0 or > 400) throw new RelaisMemoryRefusedException("La solution concernée n’est pas identifiée.");
             kept = kept.Kind == RelaisMemoryItem.Solution ? kept with { Term = "", Meaning = "" } : kept with { Term = "", Meaning = "", Target = "", Works = false };
         }
+        if (kept.Context.Length > RelaisMemoryThresholds.Context || kept.Context.Length > 0 &&
+            TicketLibraryResolutionService.RelaisContentWords(kept.Context).Distinct(StringComparer.Ordinal).Count() < 2)
+            throw new RelaisMemoryRefusedException($"Indiquez un contexte précis : au moins deux mots utiles, {RelaisMemoryThresholds.Context} caractères au plus.");
         // A secret may be told as a word and its meaning, either way.
         string[] pair = kept.Kind == RelaisMemoryItem.Vocabulary ? [kept.Term + " est le " + kept.Meaning] : [];
-        foreach (var text in new[] { kept.Text, kept.Term, kept.Meaning, kept.Message }.Concat(pair))
+        foreach (var text in new[] { kept.Text, kept.Term, kept.Meaning, kept.Message, kept.Context }.Concat(pair))
             if (RelaisMemorySecrets.Found(text) is { } secret)
                 throw new RelaisMemoryRefusedException($"La mémoire ne garde aucun secret, et ce texte ressemble à {secret}. Retirez-le, puis recommencez.");
         return kept with { Conversation = RelaisVectors.Cut(kept.Conversation, 64), Author = RelaisVectors.Cut(kept.Author, 80) };
     }
 
     /// <summary>What a memory says in sentences, where a text of a ticket or of an answer could be.</summary>
-    internal static IEnumerable<string> Sentences(RelaisMemoryItem item) => item.IsNote ? [item.Text]
+    internal static IEnumerable<string> Sentences(RelaisMemoryItem item) => item.IsNote ? (item.Context.Length > 0 ? [item.Text, item.Context] : [item.Text])
         : item.Kind == RelaisMemoryItem.Vocabulary ? new[] { item.Term, item.Meaning }.Where(text => Words(text).Length >= RelaisMemoryThresholds.MeaningWords) : [];
     internal static bool Copies(RelaisMemoryItem item, IReadOnlyCollection<string> shown) => Sentences(item).Any(text => Copies(text, shown));
 

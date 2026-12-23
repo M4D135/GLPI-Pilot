@@ -9,8 +9,11 @@ public sealed partial class TicketLibraryStore
     // A chat read is neither a generation of the global index nor a library capture.
     // Keep it in the local library database, out of the outbox, imports and coverage counts.
     // The full-text index only supplies leads; it never grants access to a ticket body.
-    private const string RelaisObservationReader = "glpi-chat-observed-v1";
+    // v2 recognizes more private and ambiguous follow-ups. A body stored by an earlier reader
+    // carries no such marker: it is neither reused nor searched, and is read again in GLPI.
+    private const string RelaisObservationReader = "glpi-chat-observed-v2";
     private const string RelaisObservationSchemaSql = """
+        CREATE TABLE IF NOT EXISTS ticket_library_relais_reader(singleton INTEGER PRIMARY KEY CHECK(singleton=1),reader TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ticket_library_relais_observed (
           row_id INTEGER PRIMARY KEY, installation TEXT NOT NULL, scope TEXT NOT NULL, ticket_key TEXT NOT NULL,
           ticket_id TEXT NOT NULL, title TEXT NOT NULL, title_at INTEGER NOT NULL, seed_json TEXT NOT NULL,
@@ -93,11 +96,6 @@ public sealed partial class TicketLibraryStore
         ct.ThrowIfCancellationRequested(); tx.Commit(); return count;
     }, ct);
 
-    private static bool PrivateEvent(string[] row) =>
-        row.Length > 5 && DashboardService.Normalize(row[5]) is "prive" or "privee" or "private" or "internal" ||
-        row.Length > 4 && row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(s => DashboardService.Normalize(s) is "prive" or "privee" or "private" or "internal");
-
     // Complete means the sections of this reader alone, not a capture of every GLPI tab.
     private static bool ObservedCoverage(TicketDetailResult read) =>
         read.Warnings.Count == 0 && read.Tabs.All(tab => tab.Loaded) &&
@@ -120,7 +118,7 @@ public sealed partial class TicketLibraryStore
         foreach (var section in copy.Sections)
         {
             section.Data.SourceUrl = seed.Ticket.Url;
-            if (section.Kind == "timeline" && section.Data.Rows.RemoveAll(PrivateEvent) > 0)
+            if (section.Kind == "timeline" && section.Data.Rows.RemoveAll(TicketLibrarySearch.IsWithheld) > 0)
                 redacted = true;
         }
         if (redacted)
@@ -149,7 +147,20 @@ public sealed partial class TicketLibraryStore
         var document = TicketLibraryRules.Deserialize(json);
         if (document.Key != key || document.Installation != installation || document.Detail == null)
             throw new InvalidDataException("La copie GLPI ne correspond pas au ticket sélectionné.");
-        return document;
+        return document.ReaderSignature == RelaisObservationReader ? document : null;
+    }
+
+    // Once per reader. Titles stay; a body that may hold an unrecognized private follow-up goes.
+    private static void InitializeRelaisObservations(SqliteConnection c, SqliteTransaction tx)
+    {
+        Execute(c, tx, RelaisObservationSchemaSql);
+        using (var version = Command(c, tx, "SELECT reader FROM ticket_library_relais_reader WHERE singleton=1"))
+            if (version.ExecuteScalar() as string == RelaisObservationReader) return;
+        // The bodies removed must not survive in the free pages of the database.
+        Execute(c, tx, "PRAGMA secure_delete=ON");
+        if (Execute(c, tx, "UPDATE ticket_library_relais_observed SET document_json=NULL,body='' WHERE document_json IS NOT NULL OR body<>''") > 0)
+            RebuildRelaisObservedIndex(c, tx);
+        Execute(c, tx, "INSERT OR REPLACE INTO ticket_library_relais_reader VALUES(1,$reader)", ("$reader", RelaisObservationReader));
     }
 
     // Index full cells, not the excerpts used in the model prompt. Include a header
@@ -207,7 +218,7 @@ public sealed partial class TicketLibraryStore
         var cached = ObservedBody(c, null, installation, scope, TicketLibraryRules.Key(seed.Ticket));
         if (cached?.Detail is not { } read || read.Ticket != seed.Ticket || !TicketLibraryRules.SameSeed(seed, cached.Seed) ||
             !TicketLibraryRules.CanSkip(seed, cached, RelaisObservationReader) || !ObservedCoverage(read) ||
-            read.Sections.Any(s => s.Kind == "timeline" && s.Data.Rows.Any(PrivateEvent))) return null;
+            read.Sections.Any(s => s.Kind == "timeline" && s.Data.Rows.Any(TicketLibrarySearch.IsWithheld))) return null;
         ct.ThrowIfCancellationRequested();
         return read;
     }, ct);

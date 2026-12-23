@@ -14,6 +14,8 @@ if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); retu
 if (args.Contains("--only-user-harness")) { await PublicFaqChecks.RunAsync(browser, withHarness: true); return; }
 if (args.Contains("--only-user-history")) { await PublicFaqChecks.RunAsync(browser, withHistory: true); return; }
 if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
+if (args.Contains("--only-manual-learning")) { await ManualLearningUiChecks.RunAsync(browser); return; }
+if (args.Contains("--only-precedents")) { await WrittenJourney.RunAsync(browser, onlyPrecedents: true); await ManualLearningUiChecks.RunAsync(browser); return; }
 if (args.Contains("--only-written")) { await WrittenJourney.RunAsync(browser); return; }
 if (args.Contains("--only-harness")) { await HarnessJourney.RunAsync(browser); return; }
 if (args.Contains("--only-select2"))
@@ -39,6 +41,8 @@ if (!args.Contains("--only-agent"))
     {
         await RunJourney("SupportFallbackChecks", () => SupportFallbackChecks.RunAsync(browser));
         await RunJourney("WrittenJourney", () => WrittenJourney.RunAsync(browser));
+        await RunJourney("PrecedentConversations", () => WrittenJourney.RunAsync(browser, onlyPrecedents: true));
+        await RunJourney("ManualLearningUiChecks", () => ManualLearningUiChecks.RunAsync(browser));
         await RunJourney("HarnessJourney", () => HarnessJourney.RunAsync(browser));
     }
 }

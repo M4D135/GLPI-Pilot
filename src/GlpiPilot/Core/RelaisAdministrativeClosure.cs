@@ -34,7 +34,7 @@ internal static class RelaisAdministrativeClosure
     // A standalone label can omit the ticket noun. Match the entire label, never a fragment of a technical observation.
     private const string Silence = @"(?:sans|faute de|en l absence de) (?:reponse|retour)(?: du demandeur| de l utilisateur| de votre part)?";
     private const string CaseName = @"(?:(?:le|la|ce|cette|votre) )?(?:ticket|dossier|incident|demande)";
-    private const string Disposition = @"(?:sans suite|administrati(?:f|ve)|pour doublon|a la demande (?:du demandeur|de l utilisateur)|" + Silence + ")";
+    private const string Disposition = @"(?:sans suite|administrati(?:f|ve)|automatique(?:ment)?(?: " + Silence + @")?|pour doublon|a la demande (?:du demandeur|de l utilisateur)|" + Silence + ")";
     private static readonly Regex ShortClosure = new(
         @"\A(?:bonjour )?(?:(?:" + CaseName + @" (?:est |a ete )?)?(?:clos|close|cloturee?|fermee?|fermeture) " + Disposition
         + @"|" + Silence + @" nous (?:cloturons|fermons) " + CaseName + @")"
@@ -69,10 +69,11 @@ internal static class RelaisAdministrativeClosure
         ayant complementaire complementaires eu informations information invite invitons hesitez je perdure persiste
         permettons pouvez procedons recu renseignements vouloir
         allons aussi clore desormais egalement fermeture j ai present presente procede confirmation
+        automatique automatiquement
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
     private static readonly Regex Closed = new(
-        @"\b(?:(?:ticket|dossier|incident|demande) (?:a (?:donc )?ete |est |sera )?(?:donc |desormais )?(?:clos|close|cloture[er]?|ferme[er]?|resolue?)"
-        + @"|(?:clos|clore|clotur(?:e|er|ons)|ferm(?:e|er|ons|eture)) (?:donc )?(?:de )?(?:(?:ce|cette|votre|notre|le|la|du) )?(?:presente? )?(?:ticket|dossier|demande|incident))\b",
+        @"\b(?:(?:ticket|dossier|incident|demande) (?:a (?:donc )?ete |est |sera )?(?:donc |desormais )?(?:clos|close|cloture[er]?|ferme[er]?|resolue?)(?: automatiquement)?"
+        + @"|(?:clos|clore|clotur(?:e|er|ons)|ferm(?:e|er|ons|eture)) (?:automatique(?:ment)? )?(?:donc )?(?:de )?(?:(?:ce|cette|votre|notre|le|la|du) )?(?:presente? )?(?:ticket|dossier|demande|incident))\b",
         RegexOptions.CultureInvariant);
 
     internal static bool RequestsProcedure(string question)

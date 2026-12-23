@@ -40,6 +40,12 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--correction-manuelle"])
+    {
+        await Check("Mémoire · correction manuelle, redémarrage et périmètre", () => RelaisMemoryChecks.ManualCorrectionAsync(Path.Combine(root, "memoire-manuelle")));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
     if (args is ["--attribution-seule"])
     {
         await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
@@ -194,6 +200,7 @@ try
     await Check("Mémoire · source, date, version courante seule, espaces séparés, fichier chiffré sans index", () => RelaisMemoryChecks.ContractAsync(Path.Combine(root, "memoire-contrat")));
     await Check("Mémoire · oubli en deux temps, aucun octet restant, aucun retour, remise à zéro", () => RelaisMemoryChecks.ForgetAsync(Path.Combine(root, "memoire-oubli")));
     await Check("Mémoire · effets sur la recherche, consignes affichées, portée, injection, parcours identique sans souvenir", () => RelaisMemoryChecks.RecallAsync(Path.Combine(root, "memoire-rappel")));
+    await Check("Mémoire · correction manuelle, redémarrage et périmètre", () => RelaisMemoryChecks.ManualCorrectionAsync(Path.Combine(root, "memoire-manuelle")));
     await Check("Mémoire · hors des sauvegardes et de la bibliothèque", () => RelaisMemoryChecks.ApartAsync(Path.Combine(root, "memoire-part")));
     await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
     {
@@ -209,6 +216,7 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Lectures GLPI observées · textes d’une ancienne règle de lecture effacés une seule fois, titres gardés", () => RelaisObservationChecks.EarlierReaderAsync(Path.Combine(root, "lectures-observees")));
     await Check("Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids", RelaisVectorChecks.Numbers);
     await Check("Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports", () => RelaisVectorChecks.KeptAsync(Path.Combine(root, "sens-vecteurs")));
     await Check("Recherche par le sens · lecture en arrière-plan interrompue par une question, reprise ensuite, sans poids ni moteur", () => RelaisVectorChecks.BackgroundAsync(Path.Combine(root, "sens-fond")));

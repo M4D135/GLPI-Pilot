@@ -134,9 +134,19 @@ internal static class RelaisAgentProtocol
             return basis with { Group = name, DateFrom = date, DateTo = date };
         }
         var query = Regex.Match(DashboardService.Normalize(question),
-            @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?: moi)? (?:les|la liste des)|liste des) tickets (?:sont (?:ils )?)?(?:encore )?(?<state>actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)(?: (?:y a t il|dans glpi))?$",
+            @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?: moi)? (?:les|la liste des)|liste des) tickets (?:sont (?:ils )?)?(?:encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)(?: (?:y a t il|dans glpi))?$",
             RegexOptions.CultureInvariant);
-        return query.Success ? RespectExplicitCriteria(new("search"), "tickets " + query.Groups["state"].Value) : null;
+        if (query.Success) return RespectExplicitCriteria(new("search"), "tickets " + query.Groups["state"].Value);
+        // Preserve explicit status + title lists natively so they keep exact GLPI status filters and pagination.
+        var titled = Regex.Match(question.Trim().TrimEnd('?', '.', '!', ' '),
+            @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?:[- ]moi)? (?:les|la liste des)|liste des)\s+tickets\s+(?:(?:sont|encore)\s+)*(?<state>r[ée]solus (?:ou|et) clos|clos (?:ou|et) r[ée]solus|actifs|ouverts|clos|ferm[ée]s|r[ée]solus|nouveaux|en attente)\s+(?:dont le (?:titre|sujet) contient|avec le titre|intitul[ée]s?)\s+(?<title>.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!titled.Success) return null;
+        var title = titled.Groups["title"].Value.Trim(' ', '«', '»', '"', '“', '”', '\'', '’');
+        if (title.Length is 0 or > 64 || Regex.IsMatch(DashboardService.Normalize(title),
+            @"\b(?:et|ou|du groupe|pour le groupe|priorite|technicien|entite|categorie|depuis|avant|apres|entre|hier|aujourd hui)\b", RegexOptions.CultureInvariant))
+            return null;
+        return RespectExplicitCriteria(new("search", Text: title), "tickets " + DashboardService.Normalize(titled.Groups["state"].Value));
     }
 
     // A second, anchored grammar covers common combinations in both orders. Never swallow a

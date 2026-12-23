@@ -255,6 +255,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private T Function<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_llama, name));
     // For the ABI check: the defaults as this engine receives them, and the sizes of every structure crossing the boundary.
     internal ModelParams ModelDefaultsValue => _modelDefaults();
+    // The defaults, without the weight buffers that this version cannot release on a processor with matrix tiles.
+    private ModelParams ModelSettings()
+    {
+        var parameters = _modelDefaults();
+        if (RelaisDecisionHardware.MatrixTiles) parameters.UseExtraBufts = 0;
+        return parameters;
+    }
     internal ContextParams ContextDefaultsValue => _contextDefaults();
     internal static int[] Sizes => [Marshal.SizeOf<ModelParams>(), Marshal.SizeOf<ContextParams>(), Marshal.SizeOf<PerfData>(),
         Marshal.SizeOf<TokenData>(), Marshal.SizeOf<TokenArray>(), Marshal.SizeOf<ChatMessage>()];
@@ -417,7 +424,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     // The processor does so by itself, the chip only when asked: it read them whole first, two minutes instead of twelve seconds.
     private IntPtr LoadOnChip(string weights)
     {
-        var parameters = _modelDefaults();
+        var parameters = ModelSettings();
         var devices = GCHandle.Alloc(new[] { _chip, IntPtr.Zero }, GCHandleType.Pinned);
         try
         {
@@ -433,7 +440,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     {
         chip = _chip != IntPtr.Zero && FitsOnChip(weights);
         if (chip) return LoadOnChip(weights);
-        var parameters = _modelDefaults();
+        var parameters = ModelSettings();
         parameters.NGpuLayers = 0;
         return _loadModel(weights, parameters);
     }
@@ -458,7 +465,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     private bool TryLoadModel(string weights)
     {
-        var parameters = _modelDefaults();
+        var parameters = ModelSettings();
         parameters.NGpuLayers = 0;
         if (_chip != IntPtr.Zero)
         {

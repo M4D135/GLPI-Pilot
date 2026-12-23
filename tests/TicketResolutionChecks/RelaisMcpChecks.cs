@@ -176,6 +176,13 @@ internal static class RelaisMcpChecks
         Require(found.Text.StartsWith("[42] VPN coupé · Réseau > VPN · Clos · 04/03/2026\nSolution : ", StringComparison.Ordinal), "ticket présenté : " + found.Text);
         Require((await Run(RelaisTools.Search, """{"question":"vpn"}""")).Text.StartsWith("Vous avez déjà cette réponse", StringComparison.Ordinal) && tools.Asked.Count == 1, "appel répété");
         Require((await Run(RelaisTools.Search, """{"question":"drone"}""")).Text == "Aucun ticket proche de cette recherche.", "rien de proche");
+        // Other words, the same ticket: a real 9B searched until its time was over (run 51132869399). It is told that nothing else comes.
+        var again = await Run(RelaisTools.Search, """{"question":"coupure vpn"}""");
+        Require(!again.Failed && again.Text == "Aucun autre ticket : cette recherche rend seulement [42], déjà montré. Répondez maintenant avec ce qui a été lu, ou lisez un détail manquant avec lire_ticket."
+            && tools.Asked.Count == 3 && tools.Tickets.Count(t => t.Id == "42") == 1, "même ticket retrouvé avec d’autres mots : " + again.Text);
+        var more = await Run(RelaisTools.Search, """{"question":"vpn et badge"}""");
+        Require(more.Text.StartsWith("[43] Badge refusé", StringComparison.Ordinal) && more.Text.EndsWith("\nAussi [42], déjà montré.", StringComparison.Ordinal) && !more.Text.Contains("VPN coupé", StringComparison.Ordinal)
+            && tools.Tickets.Count(t => t.Id is "42" or "43") == 2, "seul le nouveau ticket est écrit en entier : " + more.Text);
         Require((await Run(RelaisTools.Read, """{"ticket":"99999"}""")) is { Failed: true }, "ticket inconnu");
         Require((await Run(RelaisTools.Read, """{"ticket":"77"}""")).Text.Length <= RelaisMcpServer.MaximumOutput && (await Run(RelaisTools.Count, "{}")).Text.Length == RelaisMcpServer.MaximumOutput, "sorties bornées");
         Require((await Run(RelaisTools.Search, """{"question":"ERREUR"}""")) is { Failed: true } failed && !failed.Text.Contains("SECRET", StringComparison.Ordinal), "erreur de lecture tue");
@@ -257,5 +264,35 @@ internal static class RelaisMcpChecks
         // The thresholds of the search by meaning: what is too far is not shown.
         var far = new RelaisLibraryTools(store, installation, new() { Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[1024]).ToArray()) });
         Require(!(await far.RunAsync(RelaisTools.Search, Json("""{"question":"badge refusé bâtiment B"}"""), _ => { }, default)).Failed, "vecteurs sans voisin");
+
+        // Long description (>420 chars) + empty Solution + useful final follow-up in Exchanges:
+        // Read preserves the end-of-ticket exchange separately and Sourced cites it as an observation, never promoted to Solution.
+        var longDesc = string.Join(" ", Enumerable.Repeat("Contexte technique initial sans la piste finale du suivi.", 12));
+        const string finalExchange = "Le profil MTU du tunnel VPN a été abaissé à 1360 octets pour contourner ERRLONG420.";
+        var exchangeTicket = new RelaisToolTicket("500", "https://glpi.invalid/front/ticket.form.php?id=500",
+            "VPN erreur ERRLONG420 · suivi de fin", Status: "Clos", Solution: "", Problem: longDesc)
+        {
+            Exchanges = ["[Suivi · 2026-12-18 09:00] Premier test sans effet sur le poste.", "[Suivi · 2026-12-18 11:30] " + finalExchange]
+        };
+        var exchangeTools = new ExchangeBox(exchangeTicket);
+        var readLong = await exchangeTools.RunAsync(RelaisTools.Read, Json("""{"ticket":"500"}"""), _ => { }, default);
+        Require(!readLong.Failed && readLong.Text.Contains(finalExchange, StringComparison.Ordinal)
+            && readLong.Text.Contains("échanges et suivis du ticket", StringComparison.Ordinal),
+            "suivi de fin préservé au-delà de 420 caractères : " + readLong.Text);
+        var (sourcedText, sourcedItems, _) = RelaisHarnessAnswer.Sourced(
+            new("", "Dans le ticket [500] : " + finalExchange, [], 0, 0, 0, 0, 0, 0),
+            exchangeTools, "Dans le ticket #500, quel est le suivi pour ERRLONG420 ?", null, null);
+        Require(sourcedItems.Count == 1 && sourcedItems[0].Ticket!.Id == "500" && sourcedItems[0].Ticket!.Solution == ""
+            && sourcedText.Contains("1360 octets", StringComparison.Ordinal),
+            "suivi de fin citable comme constat sans promotion en Solution : " + sourcedText);
+    }
+
+    private sealed class ExchangeBox(RelaisToolTicket ticket) : RelaisToolbox(null, new(ticket.Id, []))
+    {
+        protected override Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RelaisToolTicket>>([ticket]);
+        protected override Task<RelaisToolTicket?> ReadAsync(string id, CancellationToken ct) =>
+            Task.FromResult<RelaisToolTicket?>(id == ticket.Id ? ticket : null);
+        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult("Total : 1 ticket.");
     }
 }

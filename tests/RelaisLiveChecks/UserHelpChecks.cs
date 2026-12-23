@@ -35,6 +35,8 @@ internal static class UserHelpChecks
     internal static string TicketDetail(bool published) => "<div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id=42'><input type=hidden name=id value=42>"
         + "<label for=name>Titre</label><input id=name name=name value='" + H(PrivateTitle) + "'></form><div class='timeline_history'>"
         + "<div class=h_item><div class='h_content ITILContent'><div class=rich_text_container>Diagnostic technique privé 42.</div></div></div>"
+        + "<div class=h_item><span class='h_date'>2026-12-01 08:40:00</span><div class='h_content ITILFollowup'><div class=rich_text_container>SUIVI_NON_MARQUE_INTERNE : le pilote USB a été réinstallé. L’imprimante fonctionne de nouveau.</div></div></div>"
+        + "<div class=h_item data-visibility='unrecognized'><span class='h_date'>2026-12-01 08:45:00</span><div class='h_content ITILFollowup'><div class=rich_text_container>SUIVI_AMBIGU_INTERNE : le port USB a été réinitialisé. L’imprimante fonctionne de nouveau.</div></div></div>"
         + "<div class=h_item data-visibility='" + (published ? "public" : "private") + "'><div class='h_content ITILSolution'><div class=rich_text_container>"
         + H(PublicSolution) + "</div></div></div></div></div>";
     /// <summary>What was wrong, said as it goes: the caller fails at the end of the journey.</summary>
@@ -180,6 +182,11 @@ internal static class UserHelpChecks
         Require(await solutions.CurrentAsync(default) && await app.UserHelpVisibleFixture(solutionSource), "solution publique : relecture finale et reçu durable réadmis par ID exact");
         mode("solution-private");
         Require(!await solutions.CurrentAsync(default) && !await app.UserHelpVisibleFixture(solutionSource), "visibilité de solution retirée : ni boîte d’outils ni historique ne la restituent");
+        var privateUserReply = await Ask("Mon imprimante USB ne fonctionne plus", useModel: false);
+        Require(privateUserReply.GetProperty("sources").GetArrayLength() == 0
+            && !privateUserReply.GetRawText().Contains("SUIVI_NON_MARQUE_INTERNE", StringComparison.Ordinal)
+            && !privateUserReply.GetRawText().Contains("SUIVI_AMBIGU_INTERNE", StringComparison.Ordinal),
+            "profil Utilisateur : ni suivi sans marqueur ni suivi à visibilité ambiguë ne sont exposés");
         mode("");
         var historyCurrent = true; var reads = 0; var publications = new List<bool>();
         var old = new RelaisConversationSource("conversation:old-user", "own-chat", "Imprimante", "user", DateTimeOffset.Parse("2026-12-01T09:00:00Z"),
@@ -232,6 +239,38 @@ internal static class UserHelpChecks
                 && reply.GetProperty("sources").EnumerateArray().All(item => !item.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · ", StringComparison.Ordinal))
                 && !reply.GetProperty("answer").GetString()!.Contains("Rebranchez", StringComparison.Ordinal),
                 "publication retirée pendant la génération : réponse non admise et repli explicite sans ancienne source");
+
+            // User-profile optional final-pass fallback: keeps ONLY re-verified published FAQ articles, zero tickets/docs/leads.
+            mode("");
+            app.ScriptRelaisModelFixture(null);
+            app.RelaisFinalPassFixture = true;
+            try
+            {
+                RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromMilliseconds(700);
+                var fallbackFaq = await Ask("Mon imprimante USB ne fonctionne plus [[passe-refus]]");
+                var fallbackSources = fallbackFaq.GetProperty("sources").EnumerateArray().ToArray();
+                Require(fallbackFaq.GetProperty("answer").GetString() == ""
+                    && fallbackFaq.GetProperty("draftIssue").GetString()!.Length > 0
+                    && fallbackFaq.TryGetProperty("readingsVerified", out var rv) && rv.GetBoolean()
+                    && fallbackSources.Length > 0
+                    && fallbackSources.All(s => s.GetProperty("verifiedSolution").GetBoolean()
+                        && s.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · ", StringComparison.Ordinal)
+                        && s.GetProperty("ticketId").GetString() == "" && s.GetProperty("url").GetString() == "")
+                    && fallbackFaq.GetProperty("similar").GetArrayLength() == 0
+                    && !fallbackFaq.GetRawText().Contains(PrivateTitle, StringComparison.Ordinal),
+                    "repli Utilisateur en passe finale : seuls les articles FAQ publiés revérifiés restent exposés, zéro ticket ni piste");
+                mode("unpublished");
+                var revokedFallback = await Ask("Mon imprimante USB ne fonctionne plus [[passe-refus]]");
+                Require(revokedFallback.GetProperty("sources").GetArrayLength() == 0
+                    && (!revokedFallback.TryGetProperty("readingsVerified", out var rv2) || !rv2.GetBoolean()),
+                    "repli Utilisateur avec FAQ dépubliée : aucun article ni readingsVerified exposé");
+            }
+            finally
+            {
+                RelaisDraftRequest.FinalPassBudgetOverride = null;
+                app.RelaisFinalPassFixture = false;
+                mode("");
+            }
             await app.StopHarnessFixtureAsync(); app.ScriptRelaisHarnessFixture(null); app.ScriptRelaisModelFixture(null);
             mode("");
         }

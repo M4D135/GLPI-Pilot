@@ -32,23 +32,25 @@ internal static class RelaisDocumentRealChecks
             Require(passages.Count == 1 && unwanted.Count == 1, "Les deux fichiers d’essai doivent avoir un passage chacun.");
 
             var watch = Stopwatch.StartNew();
-            string raw;
-            using (var analysisLimit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            var written = new List<string>();
+            string analysis = "";
+            try
             {
-                // The limit of the application for one batch: the generation limit of the model.
-                analysisLimit.CancelAfter(RelaisModelCatalog.Language(modelId).GenerationLimit);
-                raw = await local.WriteAsync(RelaisRagPreparation.Writing,
-                    RelaisRagPreparation.Prompt(imported.Name, passages), analysisLimit.Token);
+                // As the application reads one batch: twice at most, each within the generation limit of the model.
+                analysis = await RelaisRagPreparation.AnalyzeAsync(imported.Name, passages, async (writing, prompt) =>
+                {
+                    using var analysisLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    analysisLimit.CancelAfter(RelaisModelCatalog.Language(modelId).GenerationLimit);
+                    written.Add(await local.WriteAsync(writing, prompt, analysisLimit.Token));
+                    return written[^1];
+                });
             }
-            var analysisMs = watch.Elapsed.TotalMilliseconds;
-            string analysis;
-            try { analysis = RelaisRagPreparation.Read(raw, passages); }
-            catch
+            finally
             {
                 // This JSON comes only from the fixed fixture above, never from a user document.
-                Console.WriteLine("RAG_REAL_FIXTURE_ANALYSIS_REJECTED " + RelaisVectors.Cut(raw, 2500));
-                throw;
+                if (analysis.Length == 0 || written.Count > 1) Console.WriteLine("RAG_REAL_FIXTURE_ANALYSIS " + string.Join(" ‖ ", written.Select(raw => RelaisVectors.Cut(raw, 1200))));
             }
+            var analysisMs = watch.Elapsed.TotalMilliseconds;
             int notes = analysis.Split("Extrait : « ", StringSplitOptions.None).Length - 1;
             Require(notes > 0, "Le modèle réel doit relever au moins une information accompagnée d’un extrait exact.");
             await store.AnalysisAsync(imported.Id, imported.ContentHash, modelId, analysis, ct);

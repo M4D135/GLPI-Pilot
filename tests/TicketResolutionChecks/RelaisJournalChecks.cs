@@ -526,6 +526,29 @@ internal static class RelaisJournalChecks
         foreach (var lines in new string[][] { [], ["rien"], ["{\"type\":\"debut\",\"format\":\"autre/1\"}"] })
             try { RelaisJournalReview.Read(lines); throw new InvalidOperationException("Un fichier étranger a été accepté."); }
             catch (InvalidDataException) { }
+        // Phase timing: startup, search, reranking, reading and drafting are reported separately rather than dumped into "autre".
+        var phased = Read(new Asked
+        {
+            Ms = 12_000,
+            More =
+            [
+                new { ms = 2500, etape = "reclassement", candidats = 4, duree = 1600, reussi = true },
+                new { ms = 5500, etape = "demarrage", passeFinale = true, preparation = true, duree = 3000 },
+                new { ms = 11_500, etape = "redaction", passeFinale = true, reussi = true, arret = "", appels = 0, demarrageMs = 3000, premierMotMs = 4200, duree = 9000 }
+            ]
+        });
+        var phasedReport = RelaisJournalReview.Report(phased, texts: false);
+        var etapes = phasedReport["questions"]![0]!["etapes"]!;
+        Require((double)etapes["demarrage"]! == 3.0 && (double)etapes["reclassement"]! == 2.0 && (double)etapes["redaction"]! == 6.0 && (double)etapes["autre"]! == 0.5,
+            "La ventilation par phase distingue démarrage, reclassement, rédaction et autre : " + etapes.ToJsonString());
+        const string lead = "Le profil doit être remplacé.", ask = "Quel message voyez-vous à la connexion ?";
+        Require(RelaisDraftRequest.Reserved(lead, true, 0, 1) == RelaisPrompts.LeadsOnly + "\n" + lead && RelaisDraftRequest.Reserved(ask, true, 0, 1) == ask
+            && RelaisDraftRequest.Reserved(lead, true, 1, 1) == lead && RelaisDraftRequest.Reserved(lead, false, 0, 1) == lead,
+            "Des pistes seules portent leur réserve dans le texte ; une question, une solution lue et une autre conversation ne la portent pas.");
+        Require(RelaisDraftRequest.FinalPassBudget("fast") == TimeSpan.FromSeconds(35)
+            && RelaisDraftRequest.FinalPassBudget("balanced") == TimeSpan.FromSeconds(55)
+            && RelaisDraftRequest.FinalPassBudget("deep") == TimeSpan.FromSeconds(90),
+            "Les plafonds de la passe finale facultative sont 35 s / 55 s / 90 s.");
         return Task.CompletedTask;
     }
 }

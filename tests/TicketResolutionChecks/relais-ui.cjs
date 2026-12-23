@@ -1103,6 +1103,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
               verifiedSolution: true, text: 'Intervention ' + ticketId + ' · contact@exemple.test',
               context: { event, author: 'Auteur fictif', problem: 'Constat confidentiel' }, ...extra });
             const similar = [{ key: 'S6', ticket: { id: '49' }, title: 'Sujet nominatif 49', passages: [{ section: 'Description du ticket', texte: 'Observation confidentielle' }] }];
+            if (args.question === 'Problème de VPN après précision') return { conversationId: 'vpn-repli', readingsVerified: true,
+              draftIssue: 'Impossible de valider la rédaction. Elle attribuait une intervention non vérifiée à l’assistant.',
+              consultation: { searches: 1, read: 1 }, similar };
             if (args.question === 'Observations seules') return { conversationId: 'refus', draftIssue: 'Référence non vérifiable.', readingsVerified: true,
               consultation: { searches: 7, read: 9, closedRead: 6, activeRead: 3, closedWithSolution: 1, administrativeClosures: 3 }, similar };
             return { conversationId: 'refus', draftIssue: 'Synthèse impossible à vérifier.', readingsVerified: args.question === 'Synthèse refusée',
@@ -1295,6 +1298,16 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       assert.equal(await reply.locator('.assistant-leads, .assistant-source').count(), 0);
       assert.match(await reply.textContent(), /aucun extrait vérifiable ne peut être affiché/);
       assert.doesNotMatch(await reply.textContent(), /Auteur fictif|Sujet nominatif|contact@exemple\.test|extraits à vérifier/);
+      reply = await ask('Problème de VPN après précision');
+      await reply.getByText('Pistes GLPI disponibles', { exact: true }).waitFor();
+      assert.equal(await reply.locator('details.assistant-trace').filter({ hasText: 'Pourquoi la synthèse' }).evaluate(node => node.open), false);
+      assert.equal(await reply.locator('article.assistant-source').count(), 0);
+      const n = await page.evaluate(() => H.calls('relais.agent.ask').length);
+      await reply.getByRole('button', { name: 'Préciser le symptôme' }).click();
+      assert.equal(await input.evaluate(node => document.activeElement === node), true);
+      assert.equal(await page.evaluate(() => H.calls('relais.agent.ask').length), n);
+      await ask('Le VPN est connecté mais aucun accès à la ressource');
+      assert.equal((await last('relais.agent.ask')).conversationId, 'vpn-repli');
       reply = await ask('Observations seules');
       const observation = reply.locator('.assistant-leads > details');
       assert.equal(await observation.count(), 1);

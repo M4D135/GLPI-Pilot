@@ -63,6 +63,8 @@ internal static class RelaisHistoryProof
         + @"|(?:re)?fonctionne(?:nt)? (?:de nouveau|a nouveau|normalement|correctement|maintenant|parfaitement)"
         + @"|(?:acces|connexion|impression|service|fonctionnement) (?:au |aux |a la |du |d |de |de la |de l )?\w+ (?:est |a ete )?(?:retabli\w*|operationnel\w*|ok)"
         + @"|(?:je|il|elle|utilisateur|utilisatrice|demandeur) (?:peux|peut|arrive (?:a nouveau |de nouveau )?a) (?:a nouveau |de nouveau |maintenant )?(?:imprimer|se connecter|me connecter|acceder|ouvrir|envoyer|recevoir)"
+        + @"|(?:j|il|elle|l utilisateur|l utilisatrice|le demandeur) (?:ai|a) (?:(?:de nouveau|a nouveau|maintenant) )?acces(?: (?:de nouveau|a nouveau|normalement))?"
+        + @"|(?:l |la |le )?(?:acces|connexion|vpn|service|reseau|intranet) (?:est |sont )?(?:revenu\w*|de nouveau (?:accessible|disponible|operationnel\w*)|a nouveau (?:accessible|disponible|operationnel\w*))"
         + @"|tests? (?:d |de |du )?(?:impression|connexion(?: (?:au )?vpn)?|acces|envoi|authentification|fonctionnement|fonctionnels?|vpn) (?:ok|reussi\w*|concluant\w*|valide\w*)"
         + @"|retour a la normale|tout est rentre dans l ordre");
 

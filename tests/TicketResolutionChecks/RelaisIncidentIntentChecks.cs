@@ -155,10 +155,48 @@ internal static class RelaisIncidentIntentChecks
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 
+    // The answer to « refuse-t-il la connexion, ou se connecte-t-il sans donner accès ? » keeps the VPN of the question.
+    private static void DiagnosticReplies()
+    {
+        const string question="Problème de VPN";
+        var thread=(RelaisIncidentIntent.Clarification(question,false,diagnoseVpn:true)
+            ?? throw new InvalidOperationException("Une panne VPN sans symptôme demande une précision.")).Thread;
+        string[] replies=["Il ne se connecte pas","Oui, il refuse","Non, il se connecte","Impossible de me connecter","La connexion est refusée","Il ne se connecte plus depuis ce matin","Refus de connexion"];
+        var lost=replies.Where(reply=>RelaisIncidentIntent.ContinueDiagnostic(thread,reply)!=question+" — "+reply).ToArray();
+        if (lost.Length>0) throw new InvalidOperationException("Réponses détachées du VPN : "+string.Join(" | ",lost));
+        string[] others=["Regarde le ticket #91","Crée un ticket","Bourrage papier de l’imprimante Atlas","Combien de tickets ouverts aujourd’hui ?"];
+        var kept=others.Where(reply=>RelaisIncidentIntent.ContinueDiagnostic(thread,reply) is not null).ToArray();
+        if (kept.Length>0) throw new InvalidOperationException("Nouvelles demandes rattachées au VPN : "+string.Join(" | ",kept));
+        // Asking whether an incident is under way is a search, not a report to be detailed.
+        foreach (var asked in new[]{"Y a-t-il une panne VPN aujourd’hui ?","Y a-t-il un problème de VPN ?"})
+            if (RelaisIncidentIntent.Clarification(asked,false,diagnoseVpn:true) is not null) throw new InvalidOperationException("Recherche transformée en question : "+asked);
+    }
+
+    private static void Precedents()
+    {
+        var failures=new List<string>();
+        void Check(bool ok,string message) { if (!ok) failures.Add(message); }
+        static bool Conflict(string query,string evidence)=>RelaisPrecedentEvidence.ConflictingEnvironment(query,evidence);
+        Check(!Conflict("Partage réseau inaccessible depuis Windows 11","Le service SMB du serveur Windows Server 2022 a été redémarré."),"Le système d’un serveur n’écarte pas la solution d’un poste.");
+        Check(!Conflict("Outlook plante sur Windows 11","Outlook plante sur Windows 10"),"Windows 10 et Windows 11 restent comparables.");
+        Check(Conflict("VPN inaccessible sur Windows 11","Le DNS du VPN a été modifié sous macOS"),"Un autre système de poste écarte le précédent.");
+        Check(!Conflict("VPN inaccessible","Le DNS du VPN a été modifié sous macOS"),"Une question sans système n’écarte rien.");
+        static RelaisLiveHit Hit(string created,string modified)=>new("1","VPN","Clos","https://glpi.example.test/front/ticket.form.php?id=1"){Created=created,LastModifiedRaw=modified};
+        Check(RelaisPrecedentEvidence.CandidateDate(Hit("2026-07-01 08:00","2026-12-20 09:12"))==new DateTime(2026,12,20,9,12,0),"La dernière modification de GLPI, même sans fuseau, prime sur l’ouverture.");
+        Check(RelaisPrecedentEvidence.CandidateDate(Hit("2026-07-01 08:00",""))==new DateTime(2026,7,1,8,0,0),"Sans modification lisible, l’ouverture sert de repère.");
+        var utc=new DateTime(2026,12,21);
+        Check(RelaisPrecedentEvidence.Window(new DateTime(2026,12,22,0,10,0),utc)==2,"Après minuit à Paris, un ticket du jour n’est pas une date future.");
+        Check(RelaisPrecedentEvidence.Window(new DateTime(2026,12,23),utc)==0 && RelaisPrecedentEvidence.Window(new DateTime(2026,11,25),utc)==2
+            && RelaisPrecedentEvidence.Window(new DateTime(2026,10,1),utc)==1 && RelaisPrecedentEvidence.Window(new DateTime(2026,7,1),utc)==0,"Fenêtres de 30 et 90 jours, date future ignorée.");
+        if (failures.Count>0) throw new InvalidOperationException(string.Join("\n",failures));
+    }
+
     internal static async Task RunAsync(string root)
     {
         static void Check(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
         ReadingChecks();
+        DiagnosticReplies();
+        Precedents();
         var store=new TicketLibraryStore(Path.Combine(root,"recherche-incidents.db"));
         var site="https://atelier.example.test/glpi";
         var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");

@@ -93,6 +93,8 @@ internal sealed record RelaisHarnessResult(string Stop, string Text, IReadOnlyLi
 {
     internal bool Answered => Stop.Length == 0;
     internal bool SearchContinued { get; init; }
+    /// <summary>The time its tools took, already counted as search, reading or reranking.</summary>
+    internal double ToolMs { get; init; }
     /// <summary>The model said it did something: that was left out of the text, and the person is told.</summary>
     internal bool Claimed { get; init; }
     internal static RelaisHarnessResult Failed(string stop) => new(stop, "", [], 0, 0, 0, 0, 0, 0);
@@ -451,7 +453,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         int served = 0, retries = 0;
         bool writing = false, sentence = false, continued = false, correcting = false;
         int whole = 0, wordsForCalls = -1;
-        double firstWord = 0;
+        double firstWord = 0, toolMs = 0;
         string stop = "", answered = "";
         bool claimed = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
@@ -514,6 +516,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 // Native operations retain their network and scope guards. The time
                 // already spent decoding must not cancel the next tool immediately.
                 if (!interactive) limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
+                var toolStarted = clock.Elapsed;
                 var reading = tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token);
                 try
                 {
@@ -537,6 +540,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     Report("tool.failed", elapsed, served, name);
                 }
                 active = clock.Elapsed;
+                toolMs += (active - toolStarted).TotalMilliseconds;
                 return;
             }
             var update = (JsonElement)item;
@@ -771,7 +775,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
         var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
-        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries + (correcting ? 1 : 0), current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
+        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries + (correcting ? 1 : 0), current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued, ToolMs = toolMs };
     }
 
     // True once the question ended. The component answers the question it was asked to cancel.

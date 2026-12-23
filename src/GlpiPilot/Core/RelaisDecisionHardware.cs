@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using Microsoft.Win32;
 
 namespace GlpiPilot.Core;
@@ -55,6 +56,11 @@ internal static class RelaisDecisionHardware
             if ((size = BitConverter.ToInt32(records, at + 4)) <= 0 || records[at + 8] != 0) return true;
         return false;
     }
+
+    /// <summary>Whether this processor multiplies matrices in tiles (AMX, Xeon of 2023 and later). llama.cpp then copies the weights to a
+    /// buffer taken with _aligned_malloc and given back with free (ggml-cpu/amx/amx.cpp, b13077): on Windows, releasing a model stops
+    /// the engine for a damaged heap (0xC0000374). The engines are therefore started without these buffers there.</summary>
+    internal static bool MatrixTiles { get; } = X86Base.IsSupported && X86Base.CpuId(0, 0).Eax >= 7 && (X86Base.CpuId(7, 0).Edx & (1 << 25)) != 0;
 
     internal static (string Memory, List<string> Devices) Detect()
     {

@@ -165,8 +165,9 @@ internal static class RelaisHarnessText
             Si une résolution s’applique, expliquez brièvement le geste documenté, ses conditions et le résultat observé.
             Attribuez-le au précédent, en précisant s’il vient d’une tâche ou d’un suivi. Ne prétendez jamais être intervenu.
             Conservez les négations et les valeurs techniques exactes de l’extrait. Citez chaque procédure avec son repère exact.
-            Seuls une résolution documentée, une fiche ou un document peuvent appuyer un conseil technique.
-            Une piste, un souvenir ou un symptôme non probant sert à préciser la question. Une clôture ne prouve rien.
+            Seuls une résolution documentée, une fiche ou un document peuvent appuyer un conseil technique validé.
+            Si aucune résolution validée n’est fournie mais que pistesNonConfirmees contient des échanges ou suivis de tickets pertinents, résumez prudemment les éléments et pistes issus de ces échanges en précisant explicitement qu’aucune solution GLPI n’est confirmée et que ces pistes restent à vérifier.
+            Une piste, un souvenir ou un symptôme non probant sert à orienter ou préciser la question. Une clôture administrative seule ne prouve rien.
             Si autreSolutionDemandee est vrai, la première piste n’a pas suffi. Ne la répétez pas.
             Ne généralisez pas un cas. Un décompte ne prouve pas une lecture exhaustive. Respectez le périmètre fourni.
             Pour un salut, répondez simplement. Ni nom de personne, ni identifiant, ni lien, ni adresse, ni balise.

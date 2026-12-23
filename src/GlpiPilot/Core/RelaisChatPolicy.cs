@@ -192,8 +192,34 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     private readonly List<object> _filters = [];
     private int _queries, _empty, _checks, _memoryRanked, _sourcesRanked;
-    private long? _firstRead;
+    private long? _firstRead, _firstUsefulMs;
+    private long _startMs, _searchMs, _readMs, _rerankMs, _draftMs, _finalPassMs;
+    private bool _finalPassTimedOut;
     private readonly int _limit;
+    internal void MarkFirstUseful() { lock (_read) _firstUsefulMs ??= _clock.ElapsedMilliseconds; }
+    internal void RecordPhase(string phase, long ms)
+    {
+        if (ms <= 0) return;
+        lock (_read)
+        {
+            switch (phase)
+            {
+                case "start": _startMs += ms; break;
+                case "search": _searchMs += ms; break;
+                case "read": _readMs += ms; break;
+                case "rerank": _rerankMs += ms; break;
+                case "draft": _draftMs += ms; break;
+            }
+        }
+    }
+    internal void MarkFinalPass(long ms, bool timedOut)
+    {
+        lock (_read)
+        {
+            if (ms > 0) _finalPassMs += ms;
+            _finalPassTimedOut |= timedOut;
+        }
+    }
     // On a CPU workstation, a slow decode is not an error. Real chat requests keep
     // per-operation safeguards and call limits, but no wall clock for the whole turn.
     internal bool Interactive { get; init; }
@@ -354,7 +380,9 @@ internal sealed class RelaisTurnFacts : IDisposable
             activeRead = _read.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
             closedWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && old),
             activeWithSolution = _withSolution.Count(id => _nativeClosed.TryGetValue(id, out var old) && !old),
-            firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = Interactive ? (int?)null : _limit,
+            firstReadMs = _firstRead, firstUsefulMs = _firstUsefulMs ?? _clock.ElapsedMilliseconds, elapsedMs = _clock.ElapsedMilliseconds,
+            phases = new { startMs = _startMs, searchMs = _searchMs, readMs = _readMs, rerankMs = _rerankMs, draftMs = _draftMs, finalPassMs = _finalPassMs, finalPassTimedOut = _finalPassTimedOut },
+            budgetSeconds = Interactive ? (int?)null : _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }
     public void Dispose() => Slot.Value = _previous;

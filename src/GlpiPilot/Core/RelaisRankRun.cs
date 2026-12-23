@@ -39,6 +39,7 @@ internal sealed class RelaisRankRun
             .Take(RelaisThresholds.RerankTickets).ToArray();
         if (pool.Length == 0) return candidates;
         float[]? scores;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             scores = await rank(RelaisVectors.Cut(question, RelaisSearch.RankedQuestion),
@@ -46,8 +47,12 @@ internal sealed class RelaisRankRun
         }
         catch (Exception error) when (!ct.IsCancellationRequested && error is TimeoutException or InvalidOperationException or System.IO.IOException or System.IO.InvalidDataException)
         {
+            RelaisTurnFacts.Current?.RecordPhase("rerank", watch.ElapsedMilliseconds);
+            RelaisJournal.Note("reclassement", () => new { candidats = pool.Length, duree = watch.ElapsedMilliseconds, reussi = false });
             return candidates;
         }
+        RelaisTurnFacts.Current?.RecordPhase("rerank", watch.ElapsedMilliseconds);
+        RelaisJournal.Note("reclassement", () => new { candidats = pool.Length, duree = watch.ElapsedMilliseconds, reussi = scores is not null && scores.Length == pool.Length });
         ct.ThrowIfCancellationRequested();
         if (scores is null || scores.Length != pool.Length || scores.Any(score => !float.IsFinite(score))) return candidates;
         var order = Enumerable.Range(0, pool.Length).OrderByDescending(i => scores[i]).ToArray();

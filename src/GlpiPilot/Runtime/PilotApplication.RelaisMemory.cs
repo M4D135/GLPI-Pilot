@@ -97,7 +97,8 @@ public sealed partial class PilotApplication
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
     /// be asked as it is, whatever it looks like.</summary>
     private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
-        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct);
+        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct), ct,
+            skipPreparation: IsDirectLiveClarification(args, live));
 
     private static bool RecallRequested(JsonElement args) =>
         Flag(args, "memory", true) && !args.TryGetProperty("branchRefs", out _);
@@ -107,6 +108,11 @@ public sealed partial class PilotApplication
         var execution = _relaisExecution.Value;
         if (execution is not null) execution.KbzaConfirmed = false;
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+        if (IsDirectLiveClarification(args, live))
+        {
+            ReportRelaisComponent("kbza", "skipped", "Clarification demandée avant toute recherche et sans rappel KBZA.");
+            return await ask(args, ct).ConfigureAwait(false);
+        }
         if (!RecallRequested(args))
         {
             ReportRelaisComponent("kbza", "skipped", "Rappel des souvenirs désactivé pour cette demande.");
@@ -365,7 +371,7 @@ public sealed partial class PilotApplication
     // What a memory shows of itself. An end user is shown no ticket number and no account.
     private object MemoryView(RelaisMemoryItem item, IReadOnlyList<RelaisMemoryItem> items) => new
     {
-        id = item.Id, kind = item.Kind, label = RelaisMemoryRules.Label(item), text = item.Text, term = item.Term, meaning = item.Meaning, works = item.Works, date = item.CreatedAt, uses = item.Uses, usedAt = item.UsedAt,
+        id = item.Id, kind = item.Kind, label = RelaisMemoryRules.Label(item), text = item.Text, context = item.Context, term = item.Term, meaning = item.Meaning, works = item.Works, date = item.CreatedAt, uses = item.Uses, usedAt = item.UsedAt,
         source = MemorySource(item), author = RelaisPublic ? "" : item.Author, site = RelaisPublic ? "" : item.Installation, published = item.Public, ticket = RelaisPublic ? "" : item.TicketId,
         versions = RelaisMemoryStore.Versions(items, item).Select(version => new { id = version.Id, text = version.Text, date = version.CreatedAt }).ToList()
     };
@@ -388,7 +394,7 @@ public sealed partial class PilotApplication
         // What is kept is what the person read and may have changed in the card.
         var item = (proposed ?? new RelaisMemoryItem { Public = RelaisPublic, Owner = owner, Author = Environment.UserName, Conversation = Text(args, "conversationId", 64) }) with
         {
-            Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
+            Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Context = proposed is null ? Text(args, "context", 2000) : "", Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
         };
         if (item.Kind == RelaisMemoryItem.Solution) throw new InvalidOperationException("Utilisez les boutons placés sous la réponse.");
         // A card carries where it was asked: it may be confirmed from Réglages, long after its conversation.
@@ -398,7 +404,7 @@ public sealed partial class PilotApplication
         if (proposed is null)
         {
             // A source that was chosen and is not known any more is said, never dropped: the sentence would be shown for everything.
-            if (Text(args, "key", 3000).Length > 0 && !origin.Found) throw new InvalidOperationException(GoneSource + " « Aucune source » retient la phrase sans lien.");
+            if (Text(args, "key", 3000).Length > 0 && !origin.Found) throw new InvalidOperationException(GoneSource + " Sans lien choisi, la phrase peut être retenue seule.");
             item = item with { Ticket = origin.Ticket, Passage = origin.Passage };
         }
         // The message a card came from is not kept when the card was made to say something else.
@@ -407,7 +413,16 @@ public sealed partial class PilotApplication
         await RefuseCopyAsync(item, origin.Shown, ct).ConfigureAwait(false);
         RelaisMemoryItem kept;
         bool known;
-        try { (kept, known) = await RelaisMemory.AddAsync(item, await MemoryVectorAsync(item, ct).ConfigureAwait(false), ct, Flag(args, "again")).ConfigureAwait(false); }
+        try
+        {
+            var vector = await MemoryVectorAsync(item, ct).ConfigureAwait(false);
+            var prior = item.Context.Length == 0 ? null : (await RelaisMemory.ServedAsync(item.Installation, item.Public, ct, item.Owner).ConfigureAwait(false))
+                .FirstOrDefault(other => other.Kind == item.Kind && other.Ticket == item.Ticket && RelaisMemoryRules.Fold(other.Context) == RelaisMemoryRules.Fold(item.Context));
+            if (prior is not null && RelaisMemoryRules.Identity(item) != RelaisMemoryRules.Identity(prior))
+                (kept, known) = (await RelaisMemory.CorrectAsync(prior.Id, _ => item, vector, ct, Flag(args, "again")).ConfigureAwait(false), false);
+            else
+                (kept, known) = await RelaisMemory.AddAsync(item, vector, ct, Flag(args, "again")).ConfigureAwait(false);
+        }
         catch (RelaisMemoryForgottenException forgotten) { return new { saved = false, forgotten = true, message = forgotten.Message }; }
         if (proposal is not null) _relaisProposals.TryRemove(token, out RelaisProposal? _);
         return new { saved = true, known, item = MemoryView(kept, [kept]) };
@@ -465,7 +480,9 @@ public sealed partial class PilotApplication
         var current = items.FirstOrDefault(item => item.Id == id && IsMine(item, owner)) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
         RelaisMemoryItem Corrected(RelaisMemoryItem item) => item with
         {
-            Text = Text(args, "text", 2000, item.Text), Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
+            Text = Text(args, "text", 2000, item.Text),
+            Context = item.Kind == RelaisMemoryItem.Correction ? Text(args, "context", 2000, item.Context) : item.Context,
+            Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
             Message = "", Author = Environment.UserName
         };
         var corrected = RelaisMemoryRules.Checked(Corrected(current));
@@ -621,7 +638,7 @@ public sealed partial class PilotApplication
     {
         if (item.Kind == RelaisMemoryItem.Vocabulary || RelaisMeaningVectors is not { } vectors) return null;
         using var quiet = QuietRelais();
-        try { return (await vectors([RelaisVectors.Cut(item.Text)], ct).ConfigureAwait(false))?[0]; }
+        try { return (await vectors([RelaisVectors.Cut(item.RecallText)], ct).ConfigureAwait(false))?[0]; }
         catch (Exception error) when (RelaisAnswer.Failed(error)) { ct.ThrowIfCancellationRequested(); return null; }
     }
 }

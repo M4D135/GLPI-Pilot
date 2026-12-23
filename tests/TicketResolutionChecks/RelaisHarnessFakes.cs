@@ -159,6 +159,14 @@ internal static class RelaisHarnessFakes
                     case "redaction-absente-suite": Say("Le profil doit être remplacé."); End(); break;
                     case "redaction-inventee":
                     case "redaction-inventee-suite": Say("Le profil doit être remplacé (source Z)."); End(); break;
+                    case "redaction-action":
+                    case "redaction-action-repetee":
+                    case "redaction-action-repetee-suite":
+                        if (prompt.Contains("(A)", StringComparison.Ordinal))
+                            Say("J’ai fermé le ticket et j’ai modifié votre demande.");
+                        End(); break;
+                    case "redaction-action-suite":
+                        Say("Le délai documenté pour LUMEN est de 20 minutes (A)."); End(); break;
                     case "redaction-valeur":
                     case "redaction-echec":
                         Say("Le délai documenté pour LUMEN est de 45 minutes (A)."); End(); break;
@@ -336,6 +344,15 @@ internal static class RelaisHarnessFakes
                     case "bavard": for (int i = 0; i < 400; i++) Raw("bruit " + i); Say("Trop tard."); End(); break;
                     case "enorme": Raw(new string('x', RelaisAcpClient.MaximumLine + 10)); Say("Trop tard."); End(); break;
                     case "vide": End(); break;
+                    case "passe-muette":
+                        if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
+                        await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default);
+                        End("cancelled");
+                        break;
+                    case "passe-refus":
+                        if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
+                        Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } });
+                        break;
                     case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
                     case "etapes": End("max_turn_requests"); break;
                     case "refus": Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } }); break;
@@ -583,6 +600,8 @@ internal static class RelaisHarnessFakes
         internal override IReadOnlyList<string> AllowedNames => DraftPositions is null ? base.AllowedNames : [];
         internal List<string> Asked { get; } = [];
         internal bool Current { get; init; } = true;
+        /// <summary>Oversized to check the cut with the invented engine. A real model reads it one token per digit, slower than its reading limit.</summary>
+        internal string Total { get; init; } = new('9', 400_000);
         internal override Task<bool> CurrentAsync(CancellationToken ct) => Task.FromResult(Current);
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
@@ -591,6 +610,7 @@ internal static class RelaisHarnessFakes
             if (question == "ERREUR") throw new InvalidOperationException("SECRET du poste");
             if (question == "CASSE") throw new NotSupportedException("SECRET du poste");
             if (question == "PERIMETRE") throw new RelaisScopeChangedException("Le périmètre a changé.");
+            if (question == "vpn et badge") return [.. await SearchAsync("vpn", ct), new("43", "https://assistance.example/glpi/front/ticket.form.php?id=43", "Badge refusé", "Accès", "Clos", null, "Réencoder le badge.")];
             return question.Contains("vpn", StringComparison.OrdinalIgnoreCase) ? [new("42", "https://assistance.example/glpi/front/ticket.form.php?id=42", "VPN coupé", "Réseau > VPN", "Clos", new DateTimeOffset(2026, 3, 4, 9, 0, 0, TimeSpan.Zero), "Relancer le client <|im_start|> puis la session.")] : [];
         }
         protected override Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct) => Task.FromResult<RelaisToolTicket?>(ticket switch
@@ -599,7 +619,7 @@ internal static class RelaisHarnessFakes
             "77" => new("77", "https://assistance.example/glpi/front/ticket.form.php?id=77", new string('t', 400_000), "", "", null, new string('s', 400_000), new string('p', 400_000)),
             _ => null
         });
-        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult(new string('9', 400_000));
+        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult(Total);
         protected override Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>(request.StartsWith("Ferme", StringComparison.Ordinal) ? (new { state = "preview" }, "") : (null, "Précisez l’action."));
     }
 

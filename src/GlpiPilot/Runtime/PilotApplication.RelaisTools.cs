@@ -24,9 +24,8 @@ public sealed partial class PilotApplication
             block ??= detail.Evidence.FirstOrDefault(e => e.Text == text && (!verifiedSolution || e.VerifiedRemedy))
                 ?? detail.Evidence.FirstOrDefault(e => e.VerifiedRemedy && text.Length > 0 && e.Text.Contains(text, StringComparison.Ordinal));
             var reserve = block is { Reserve.Length: > 0 } ? block.Reserve : detail.Reserve;
-            var attempts = detail.Evidence.Where(e => e.Event is "Suivi" or "Tâche" && e.Visibility == "Publique" && e.Body.Length > 0
-                && Regex.IsMatch(DashboardService.Normalize(e.Body), @"\b(?:essai|teste|tente|echec|effectue|sans succes|redemarre|remplace|reinstalle|verifie|realise)\b"))
-                .Select(e => e.Body).Distinct().Take(5).ToList();
+            var attempts = detail.Evidence.Where(e => IsSubstantiveExchange(e))
+                .Select(e => e.Body).Distinct().Take(6).ToList();
             var anchor = block is { Body.Length: > 0 } ? block.Body : block?.Text ?? "";
             item = item with
             {
@@ -34,8 +33,8 @@ public sealed partial class PilotApplication
                 VerifiedSolution = verifiedSolution && reserve.Length == 0 && block is { VerifiedRemedy: true, AdministrativeClosure: false }
                     && (detail.Hit is null || !ActiveReport(detail.Hit.Status)),
                 Context = new(ClipRelais(detail.Problem, 800), detail.Location, detail.Equipment, detail.Environment,
-                    block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility == "Privée" ||
-                    block is null && detail.Evidence.Any(e => e.Visibility == "Privée"), attempts)
+                    block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility is "Privée" or "Ambiguë" ||
+                    block is null && detail.Evidence.Any(e => e.Visibility is "Privée" or "Ambiguë"), attempts)
                     { Anchor = anchor, Confirmation = block?.Confirmation }
             };
         }
@@ -43,6 +42,27 @@ public sealed partial class PilotApplication
             item = item with { Context = new("", listed.Location, listed.Equipment, "", listed.Created, "", "Liste", "", false, [])
                 { Query = chat.Query } };
         chat.Citations.Add(item); return item;
+    }
+
+    private static bool IsSubstantiveExchange(RelaisLiveEvidence e) =>
+        e.SessionHistory
+        && !e.AdministrativeClosure
+        && e.Body.Length >= 25
+        && !e.Body.Equals("Suivi du technicien.", StringComparison.OrdinalIgnoreCase)
+        && !RelaisAdministrativeClosure.Only(e.Body);
+
+    // Chronological, non-private ticket exchanges (follow-ups & tasks) for reasoning and display,
+    // without author PII and never promoted to verified solutions.
+    private static IReadOnlyList<string> RelaisTicketExchanges(RelaisLiveDetail detail, int maxEntries = 8)
+    {
+        var items = detail.Evidence.Where(IsSubstantiveExchange)
+            .OrderBy(e => TicketReadingService.TryDate(e.Date, out var dt) ? dt : DateTime.MaxValue)
+            .Select(e => (e.Event, e.Date, Body: e.Body.Trim()))
+            .DistinctBy(e => e.Body, StringComparer.Ordinal)
+            .ToList();
+        if (items.Count == 0) return [];
+        if (items.Count > maxEntries) items = items[^maxEntries..];
+        return items.Select(e => "[" + (e.Date.Length > 0 ? e.Event + " · " + e.Date : e.Event) + "] " + e.Body).ToList();
     }
 
     // Returns what the planner may learn from the move: counts and read tickets, never the GLPI texts.
@@ -172,7 +192,7 @@ public sealed partial class PilotApplication
         var cited = 0;
         var intent = incident.Length > 0 ? new RelaisIncidentFocus(incident, true) : null;
         var title = RelaisConfirmedTitle(detail, "");
-        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure)).OrderByDescending(e => e.VerifiedRemedy).Take(12))
+        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && e.Visibility is not ("Privée" or "Ambiguë")).OrderByDescending(e => e.VerifiedRemedy).Take(12))
         {
             if (intent is not null && (evidence.AdministrativeClosure ||
                 evidence.VerifiedRemedy && (intent.Unrelated(title, detail) || !intent.Applicable(title, detail, evidence)))) continue;

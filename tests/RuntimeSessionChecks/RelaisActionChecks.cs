@@ -328,9 +328,8 @@ internal static class RelaisActionChecks
             Require(totals.GetProperty("ticketsAttendus").GetInt32() == 5 && totals.GetProperty("ticketsAttendusTrouves").GetInt32() == 2 && totals.GetProperty("tauxTicketAttendu").GetDouble() == .4
                 && totals.GetProperty("reussies").GetInt32() == 2 && totals.GetProperty("echouees").GetInt32() == 3,
                 "The report must count the questions whose expected ticket was among the sources: " + totals.GetRawText());
-            // Whole numbers: the digits of a date or of a duration may hold the first ones of a ticket by chance.
             var leaked = new[] { "Imprimante", "Orion", "Vasseur", "Messagerie", "Camille", "Martin", "Atlas", "Scanner", "Vega", "Borée", "Texte privé", "session-glpi" }
-                .Concat(titles.Keys).FirstOrDefault(word => shared.Contains(word, StringComparison.Ordinal));
+                .FirstOrDefault(word => shared.Contains(word, StringComparison.Ordinal)) ?? titles.Keys.FirstOrDefault(id => NamesTicket(shared, id));
             Require(leaked is null, "The report to hand over of a history run must carry no title, no expected number and no excerpt, even with the texts option: " + leaked);
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
@@ -401,9 +400,10 @@ internal static class RelaisActionChecks
                 && report.GetProperty("totaux").GetProperty("parcours").GetProperty("parProvenance").GetProperty("tickets").GetInt32() == 1, "The header and the totals of a local run are wrong: " + report.GetRawText());
             var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json")) + await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.md"));
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
-            Require(!shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("Remplacez", StringComparison.Ordinal) && !shared.Contains("73101", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal)
-                && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal) && !journal.Contains("Remplacez le galet", StringComparison.Ordinal),
-                "The report of a local run must keep the answers and the tickets in the private journal, and the refused paraphrase nowhere.");
+            var leaked = new[] { "Texte privé", "Remplacez", "session-glpi" }.FirstOrDefault(word => shared.Contains(word, StringComparison.Ordinal)) ?? (NamesTicket(shared, "73101") ? "73101" : null);
+            Require(leaked is null, "The report of a local run must leave the answers and the tickets in the private journal: " + leaked);
+            Require(journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal), "The private journal of a local run must keep the answers.");
+            Require(!journal.Contains("Remplacez le galet", StringComparison.Ordinal), "The refused paraphrase must be kept nowhere, not even in the private journal.");
             // The sheets complete the tickets unless they are refused, and a model that fails to read the tickets leaves none of their solutions quoted.
             f.App.ScriptRelaisModelFixture((kind, _, _) => kind == "understand" ? Task.FromResult("""{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""") : throw new TimeoutException("Le temps de réponse du moteur a été dépassé."));
             (report, _) = await Run(new { source = "cache" });
@@ -676,5 +676,9 @@ internal static class RelaisActionChecks
         weights.SetLength(model.Bytes);
         weights.Write([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
     }
+    // A whole number: the fraction of a second of a date (17:37:49.5873101), a size in bytes or a fingerprint may hold the digits of a ticket by chance.
+    private static bool NamesTicket(string text, string id) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"(?<![0-9A-Fa-f]|[0-9]\.)" + id + "(?![0-9A-Fa-f])");
+
     private static void Require(bool value, string context) { if (!value) throw new InvalidOperationException(context); }
 }
