@@ -247,10 +247,10 @@ internal static class HarnessJourney
             Pass("cherché et lu dans GLPI, cité, étapes visibles, source ouverte");
 
             // A text to write is no fact to prove: it is shown as written, once, without a search. A trouble that quotes one is still looked up.
-            reply = await Ask("Rédige un message pour prévenir un collègue que son accès est modifié [[lettre]]");
-            Ensure(Text(reply) == "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid." && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread
-                && reply.GetProperty("sources").GetArrayLength() == 0 && read.Count == 0 && State(reply) == "used" && Component(reply).GetProperty("calls").GetInt32() == 0
-                && reply.GetProperty("modelDraft").GetBoolean() && !reply.TryGetProperty("draftIssue", out _), "a requested text is shown as written", Trace(reply));
+            const string letter = "Rédige un message pour prévenir un collègue que son accès est modifié [[lettre]]", lettered = "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid.";
+            reply = await Ask(letter);
+            Ensure(Text(reply) == lettered && reply.GetProperty("mark").GetString() == RelaisHarnessAnswer.Proofread
+                && reply.GetProperty("sources").GetArrayLength() == 0 && read.Count == 0 && State(reply) == "used" && Component(reply).GetProperty("calls").GetInt32() == 0, "a requested text is shown as written", Trace(reply));
             Pass("texte demandé : écrit par OpenCode, montré tel quel, à relire");
 
             // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named. A count goes to the
@@ -424,6 +424,10 @@ internal static class HarnessJourney
             {
                 foreach (var kept in new[] { "", installation })
                 {
+                    // The final writing has nothing to prove in a requested text: it does not write it again.
+                    reply = kept.Length == 0 ? await Ask(letter, reasoning: "balanced") : await Kept(letter, reasoning: "balanced");
+                    Ensure(reply.GetProperty(kept.Length == 0 ? "answer" : "message").GetString() == lettered && reply.TryGetProperty("modelDraft", out var drafted) && drafted.GetBoolean()
+                        && !reply.TryGetProperty("draftIssue", out _), "a requested text is written once " + (kept.Length == 0 ? "over GLPI" : "over the kept tickets"), Trace(reply));
                     const string written = "[[passe-redigee]] mon VPN coupe", refused = "[[passe-refus]] mon VPN coupe";
                     reply = kept.Length == 0 ? await Ask(written, reasoning: "balanced") : await Kept(written, reasoning: "balanced");
                     var page = reply.GetProperty(kept.Length == 0 ? "answer" : "message").GetString()!;
