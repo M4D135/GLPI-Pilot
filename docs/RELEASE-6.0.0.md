@@ -4,7 +4,7 @@
 
 Depuis une version 5.9.11 à 5.9.22, préversion comprise, fermez GLPI-Pilot. Extrayez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip) sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe. Acceptez le remplacement des fichiers. Les modèles déjà installés, les réglages et l’historique restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste : pour revenir en arrière, fermez la 6.0 et rouvrez-le, l’historique y reste lisible. Une ancienne note `wad/docs/RELEASE-*.md` peut rester dans la copie ; c’est normal, le correctif ne supprime pas les fichiers.
 
-Le moteur de mémoire change. Après la première réponse réussie, l’application efface elle-même l’ancien : 1,3 Go dans le dossier, et autant dans vos données locales.
+Le moteur de mémoire change. Dès que le nouveau a répondu une première fois, l’application efface elle-même l’ancien : 1,3 Go dans le dossier, et autant dans vos données locales.
 
 Pour une première installation, utilisez [le pack complet et son assembleur](https://github.com/M4D135/GLPI-Pilot/releases/tag/v6.0.0).
 
@@ -16,9 +16,9 @@ La réponse est une suite de gestes à essayer. Chacun donne le ticket ou l’ar
 
 Un mot seul, comme « imprimante », ne dit pas ce qui ne va pas : l’Assistant montre les problèmes déjà réglés sur ce sujet, à choisir d’un clic.
 
-Il écrit aussi des textes : « Rédige un message… », « Traduis… », « Corrige ce texte : … », ou « C’est quoi un VLAN ? » pour une explication. Le modèle les écrit seul, sans chercher dans les tickets : relisez avant d’envoyer. Une phrase, une date ou un nombre qu’il ajoute de lui-même sont signalés sous le texte. « Plus court » ou « En anglais » reprend le dernier texte, et la panne en cours reste affichée au-dessous.
+Il écrit aussi des textes : « Rédige un message… », « Traduis… », « Corrige ce texte : … », ou « C’est quoi un VLAN ? » pour une explication. Le modèle les écrit seul, sans chercher dans les tickets : relisez avant d’envoyer. Dans un message qu’il rédige, une phrase, une date ou un nombre ajoutés de lui-même sont signalés sous le texte ; dans un texte qu’il corrige, une date ou un nombre. Une traduction, une explication ou une procédure n’ont pas ce contrôle. « Plus court » ou « En anglais » reprend le dernier texte, et la panne en cours reste affichée au-dessous.
 
-Il résume un ticket : « Résume le ticket 42 », « Où en est le ticket 42 ? », ou le bouton « Résumer ce ticket ». Le titre, l’état et les dates viennent de GLPI, relu à ce moment-là. Le modèle écrit trois lignes : le problème, ce qui a été fait, puis la solution ou la suite. « Quel est le dernier message du ticket 42 ? » le donne mot pour mot. Les échanges privés n’y figurent pas, et leur nombre est indiqué.
+Il résume un ticket : « Résume le ticket 42 », « Où en est le ticket 42 ? », ou le bouton « Résumer ce ticket ». Le titre, l’état et les dates viennent de GLPI, relu à ce moment-là. Le modèle écrit trois lignes : le problème, ce qui a été fait, puis la solution ou la suite. « Quel est le dernier message du ticket 42 ? » le recopie sans le réécrire, jusqu’à 600 caractères. Les échanges privés n’y figurent pas, et leur nombre est indiqué.
 
 Le nom d’un serveur ou d’un outil de votre service n’est pas expliqué au hasard. L’Assistant cherche ce nom dans vos notes, l’aide et les tickets, et montre la phrase où il apparaît. S’il ne trouve rien, il le dit. « Expliquer quand même » demande une explication générale au modèle.
 
@@ -64,7 +64,7 @@ Le rapport dit ce qui a marché, ce qui a manqué et pourquoi. Il ne contient au
 
 ## Une mémoire plus rapide et plus légère
 
-Le moteur de mémoire reste prêt entre deux questions, au lieu de redémarrer à chaque fois. Sur une machine Windows de GitHub, son premier appel passe de 13,4 à 0,4 seconde, et une recherche de 0,84 à 0,14 seconde. Le pack complet passe de 6 à 5,2 Go. La réponse s’affiche d’abord ; l’échange est conservé ensuite. Ce moteur est livré vide, sans aucun souvenir.
+Le moteur de mémoire reste prêt entre deux questions, au lieu de redémarrer à chaque fois. Sur une machine Windows de GitHub, son premier appel passe de 9,1 à 0,4 seconde, et une recherche de 0,8 à 0,1 seconde. Le pack complet passe de 6 à 5,2 Go. La réponse s’affiche d’abord ; l’échange est conservé ensuite. Ce moteur est livré vide, sans aucun souvenir.
 
 ## Travailler pendant qu’il répond
 
