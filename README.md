@@ -18,7 +18,7 @@ Vous utilisez déjà une version de la 5.9.11 à la 5.9.22 ? [Téléchargez le c
 
 Téléchargez les trois parties et `Assembler.cmd` dans le même dossier. Lancez le script pour reconstituer le ZIP et vérifier son empreinte. Extrayez tout dans un dossier local neuf. Ouvrez ensuite `GLPI-Pilot.exe` en gardant `wad` et `models` à côté. Cette version complète embarque WebView2, Firefox, les composants locaux et **Qwen3.8‑4B distillé Q4_K_M** utilisable hors ligne. Les autres modèles se choisissent dans **Réglages › Assistant**.
 
-**Préversion.** Les [notes de la 6.0.0](docs/RELEASE-6.0.0.md) disent ce qui a été essayé et ce qui reste à mesurer.
+Les [notes de la 6.0.0](docs/RELEASE-6.0.0.md) disent ce qui a été essayé et ce qui reste à mesurer.
 
 La synchronisation des titres, historiques et solutions démarre en arrière-plan dans une session technique GLPI en direct. Dans **Accueil › Historique de l’Assistant › BGE · Titres et contenu des fiches**, le compteur **Fiches entièrement indexées** se compare au total GLPI tous statuts du périmètre autorisé. Le tableau garde ses propres filtres.
 
