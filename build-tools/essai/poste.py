@@ -9,6 +9,8 @@ new = old.parent / "GLPI-Pilot 6.0"; state = pathlib.Path(os.environ["LOCALAPPDA
 NOTE, VISIT = "Relire le portillon nord lundi", "Passage au portillon nord"
 RULE = "Ne jamais proposer un passage sur site avant dix heures"
 BADGE, VPN, PRINTER = "Le badge est refusé au portillon nord depuis ce matin.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?", "Mon imprimante est bloquée, rien ne sort."
+# La version 5 ne garde pas une réponse dont la rédaction s'interrompt : une consigne dictée, sans modèle, est toujours gardée.
+KEPT, AGAIN = "Retiens que la salle Mercure ferme à dix-huit heures le vendredi", "Retiens que la salle Vénus ouvre à sept heures le lundi"
 CALL = "async ([name,args])=>{const {api}=await import('/js/bridge.js');return await api.call(name,args||{})}"
 
 def check(ok, text):
@@ -85,6 +87,34 @@ def ask_former(s, question, name):
     s.shot(name); info(f"{s.name}, {time.time() - t:.0f} s :", " / ".join(l.strip() for l in text.splitlines() if l.strip())[:900]); return text
 
 def talks(s): return json.dumps(s.call("relais.kbza.operation", source="live", action="glpi-conversations", arguments={}), ensure_ascii=False)
+def heard(s):
+    """Les conversations gardées, ou le refus du moteur, une fois sa préparation finie."""
+    said = ""
+    for _ in range(300):
+        try: return talks(s), ""
+        except Exception as error:
+            said = str(error).split("\n")[0]
+            if "prépare" not in said: return "", said
+            time.sleep(2)
+    return "", said
+def reread(s, text):
+    """Le contenu complet d'une conversation, comme la fenêtre « Questions précédentes » le demande."""
+    found, said = heard(s)
+    if said: info(f"{s.name}, mémoire refusée :", said)
+    for row in json.loads(found or "{}").get("sessions", []):
+        try: page = json.dumps(s.call("relais.kbza.operation", source="live", action="glpi-conversation-read", arguments={"conversation": row["id"], "limit": 20}), ensure_ascii=False)
+        except Exception as error: info("lecture refusée :", str(error)[:200]); continue
+        if text in page: return True
+    return False
+def tell(s, text, name):
+    """Une consigne dictée dans la conversation de la version 5, puis relue dans l'historique."""
+    s.page.locator("nav [data-page=relais], [data-page=relais]:not(.page-content)").first.click(timeout=15000)
+    root = s.page.locator(".page-content[data-page=relais]"); root.wait_for(timeout=30000); time.sleep(5)
+    root.locator("textarea").first.fill(text); root.get_by_role("button", name="Envoyer").first.click(timeout=15000); done = False
+    for _ in range(30):
+        time.sleep(4); done = reread(s, text)
+        if done: break
+    s.shot(name); return done
 def kept(s, note, visit):
     settings = s.call("settings.get")
     check((settings["theme"], settings["interfaceZoomPercent"], settings["portalUrl"]) == ("dark", 110, PORTAL), f"{s.name} : les réglages sont là ({settings['theme']}, {settings['interfaceZoomPercent']} %)")
@@ -110,7 +140,7 @@ with Session(old, "5.9.22", "5.9.22 d'avant") as s:
     visit = saved["item"]["intervention"]["id"]
     text = ask_former(s, BADGE, "1-ancienne-reponse"); check("58" in text or "Réencodage" in text, "5.9.22 d'avant : la question reçoit le ticket 58")
     s.call("relais.memory.save", source="live", kind="consigne", text=RULE, context="", confirmed=True)
-    kept(s, note, visit); remembered(s); time.sleep(10); check("badge" in talks(s).lower(), "5.9.22 d'avant : la conversation est gardée par KBZA")
+    kept(s, note, visit); remembered(s); check(tell(s, KEPT, "1b-consigne-dictee"), "5.9.22 d'avant : la conversation est gardée par KBZA")
 profile("après la 5.9.22")
 
 t = time.time(); shutil.copytree(old, new)
@@ -130,10 +160,10 @@ with Session(new, "6.0.0", "6.0 à jour") as s:
         if talk["state"] != "working" and time.time() - t > 3 or time.time() - t > 900: break
     s.shot("2-nouvelle-reponse"); info(f"6.0 à jour, {time.time() - t:.0f} s :", talk["state"], talk["message"][:700].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"])
     check(talk["state"] == "answer" and not talk["error"] and '"42"' in json.dumps(talk["view"]), "6.0 à jour : la question reçoit une réponse qui cite le ticket 42")
-    remembered(s); check("badge" in talks(s).lower(), "6.0 à jour : la conversation de la 5.9.22 est relue par le nouveau moteur de mémoire")
+    remembered(s); check(reread(s, KEPT), "6.0 à jour : la conversation de la 5.9.22 est relue par le nouveau moteur de mémoire")
     page.locator(".as-page [data-focus=menu]").click(); page.get_by_role("menuitem", name="Questions précédentes", exact=True).click(); time.sleep(5)
     history = page.locator("dialog[open] .as-history").inner_text(); s.shot("3-questions-precedentes")
-    check("badge" in history.lower() and "vpn" in history.lower(), "6.0 à jour : « Questions précédentes » montre l'ancienne et la nouvelle : " + " / ".join(l.strip() for l in history.splitlines() if l.strip())[:400])
+    check(("badge" in history.lower() or "mercure" in history.lower()) and "vpn" in history.lower(), "6.0 à jour : « Questions précédentes » montre l'ancienne et la nouvelle : " + " / ".join(l.strip() for l in history.splitlines() if l.strip())[:400])
     page.keyboard.press("Escape")
     for _ in range(90):
         if not (new / "wad/components/kbza").exists() and not (state / "kbza-runtime").exists(): break
@@ -145,6 +175,6 @@ profile("après la 6.0"); intact(new, "copie 6.0 après usage"); intact(old, "an
 with Session(old, "5.9.22", "5.9.22 rouverte") as s:
     kept(s, note, visit); text = ask_former(s, PRINTER, "4-retour")
     check("77" in text or "bac" in text.lower(), "5.9.22 rouverte : la question reçoit le ticket 77")
-    remembered(s); time.sleep(10); found = talks(s).lower(); check("badge" in found and "imprimante" in found, "5.9.22 rouverte : l'ancienne conversation et la nouvelle sont gardées")
-    info("la question posée en 6.0 est", "visible" if "vpn" in found else "absente", "dans la 5.9.22 rouverte")
+    remembered(s); check(reread(s, KEPT), "5.9.22 rouverte : l'ancienne conversation est relue"); check(reread(s, VPN), "5.9.22 rouverte : la question posée en 6.0 aussi")
+    check(tell(s, AGAIN, "4b-consigne-dictee"), "5.9.22 rouverte : un nouvel échange est gardé")
 profile("après le retour"); print(f"BILAN {len(failed)} écart(s)", *failed, sep="\n  ", flush=True); sys.exit(1 if failed else 0)
