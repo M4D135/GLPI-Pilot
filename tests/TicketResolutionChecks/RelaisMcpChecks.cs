@@ -112,11 +112,13 @@ internal static class RelaisMcpChecks
             await Ask("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
             Require(await hub.ReadyAsync(TimeSpan.FromSeconds(5), default), "prêt");
             var lost = hub.Lost;
-            const string call = """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"vpn"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""";
-            Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "aucune question en cours");
-            using (hub.Open("ses_1", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require(!(await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "servi pendant la question");
-            using (hub.Open("ses_2", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "pas pour une autre session");
-            Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean() && !lost.IsCompleted, "refusé ensuite");
+            // A number is used once, as the protocol asks: the previous call may still be ending when its answer is read.
+            var number = 2;
+            Task<JsonElement> Call() => Ask("""{"jsonrpc":"2.0","id":""" + ++number + ""","method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"vpn"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""");
+            Require((await Call()).GetProperty("result").GetProperty("isError").GetBoolean(), "aucune question en cours");
+            using (hub.Open("ses_1", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require(!(await Call()).GetProperty("result").GetProperty("isError").GetBoolean(), "servi pendant la question");
+            using (hub.Open("ses_2", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require((await Call()).GetProperty("result").GetProperty("isError").GetBoolean(), "pas pour une autre session");
+            Require((await Call()).GetProperty("result").GetProperty("isError").GetBoolean() && !lost.IsCompleted, "refusé ensuite");
             relay.StandardInput.Close();
             await relay.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             await lost.WaitAsync(TimeSpan.FromSeconds(5));
