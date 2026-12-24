@@ -1,0 +1,29 @@
+name: Essai jetable · témoin des remèdes
+on:
+  push:
+    branches: [agent/claude-61-remedes-essai70]
+permissions:
+  contents: read
+jobs:
+  temoin:
+    name: les contrôles sans les corrections
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - shell: bash
+        run: |
+          set -uo pipefail
+          python3 - <<'P'
+          import pathlib
+          def put(n, old, new):
+              p = pathlib.Path("src/GlpiPilot/Assistant") / n; t = p.read_text("utf-8-sig"); assert t.count(old) == 1, (n, t.count(old)); p.write_text(t.replace(old, new), "utf-8")
+          put("AnswerCheck.cs", "if (attempts.Repeats(said,", "if (said.Count < 0 && attempts.Repeats(said,")
+          put("LibraryInquiry.cs", "holders.Count <= ExactHolders ? holders : holders.Where(found.ContainsKey).OrderByDescending(key => found[key]).Take(ExactHolders);", "holders.Count <= ExactHolders ? holders : [];")
+          put("AssistantAnswer.cs", "return [.. told.Take(known).OrderBy(sheet), .. told.Skip(known)];", "return known < 0 ? [] : told;")
+          P
+          dotnet run --project tests/AssistantChecks -c Release -p:PlaywrightPlatform=linux > sortie.txt 2>&1 || echo "code $?"
+          { grep -E "error CS" sortie.txt | sort -u | head; grep -v -E "^ *(OK|ok|✓|PASS)" sortie.txt | tail -25 | cut -c1-400; } || true
