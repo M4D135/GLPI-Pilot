@@ -1,0 +1,194 @@
+name: Essai jetable · aller-retour avec le pack corrigé
+
+on:
+  push:
+    branches: [agent/claude-60-retour-essai65]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'M4D135/GLPI-Pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      artifact: ${{ steps.receipt.outputs.artifact }}
+      payload: ${{ steps.receipt.outputs.payload }}
+      packager: ${{ steps.receipt.outputs.packager }}
+      kbza_release: ${{ steps.version.outputs.kbza_release }}
+      kbza_archive: ${{ steps.version.outputs.kbza_archive }}
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+    steps:
+      - name: Récupérer les sources
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Lire la version du projet avant de compiler
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(python3 -I -c 'from xml.etree import ElementTree as ET; print(ET.parse("src/GlpiPilot/GlpiPilot.csproj").findtext("PropertyGroup/Version"))')
+          if ! [[ "$version" =~ ^6[.]0[.](0|[1-9][0-9]{0,2})$ ]]; then
+            echo "Ce travail prépare une version 6.0. Le projet vise la $version." >&2
+            exit 1
+          fi
+          test -f "docs/RELEASE-$version.md"
+          # Le moteur de mémoire n’est pas dans ce dépôt : ce reçu nomme l’archive qualifiée sous Windows, et chacun de ses fichiers.
+          if ! test -f tools/kbza/delivery.json; then
+            echo "Le moteur KBZA de cette version n’est pas encore qualifié : tools/kbza/delivery.json manque." >&2
+            exit 1
+          fi
+          python3 -I -c 'import json; d=json.load(open("tools/kbza/delivery.json")); print("kbza_release="+d["release"]+"\nkbza_archive="+d["archive"])' >> "$GITHUB_OUTPUT"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "GLPI_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Installer le SDK du projet
+        # actions/setup-dotnet v6.0.0
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+          architecture: x64
+      - name: Compiler pour Windows x64
+        run: |
+          dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true \
+            -p:ContinuousIntegrationBuild=true -o "$RUNNER_TEMP/published"
+      - name: Préparer les seuls fichiers nécessaires au renouvellement du pack
+        id: receipt
+        run: |
+          set -euo pipefail
+          transfer="$RUNNER_TEMP/transfer"
+          mkdir "$transfer"
+          git show "$GITHUB_SHA:build-tools/refresh_windows_pack.py" > "$transfer/refresh_windows_pack.py"
+          python3 -I "$transfer/refresh_windows_pack.py" stage "$RUNNER_TEMP/published" "$transfer/payload.zip"
+          cd "$transfer"
+          echo "artifact=windows-$GLPI_VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "payload=$(sha256sum payload.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "packager=$(sha256sum refresh_windows_pack.py | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Transmettre le programme, l’interface, les documents et le script sans les modèles
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.receipt.outputs.artifact }}
+          path: ${{ runner.temp }}/transfer/
+          compression-level: 3
+          if-no-files-found: error
+          retention-days: 1
+
+  retour:
+    name: Pack corrigé · aller-retour entre la 5.9.22 et la 6.0
+    needs: build
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’aux étapes qui téléchargent. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      GLPI_VERSION: ${{ needs.build.outputs.version }}
+      CORRIGE: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: D:\pack\transfer
+      - name: Télécharger la 5.9.22 publiée et le moteur de mémoire du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KBZA_RELEASE: ${{ needs.build.outputs.kbza_release }}
+          KBZA_ARCHIVE: ${{ needs.build.outputs.kbza_archive }}
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir D:\pack\ancien
+          if ($LASTEXITCODE) { throw "La 5.9.22 n’a pas été téléchargée." }
+          gh release download $env:KBZA_RELEASE --repo $env:GITHUB_REPOSITORY --pattern $env:KBZA_ARCHIVE --output D:\pack\kbza.zip
+          if ($LASTEXITCODE) { throw "Le moteur de mémoire n’a pas été téléchargé." }
+          python -m pip install -q playwright==1.56.0
+          if ($LASTEXITCODE) { throw "Playwright n’est pas installé." }
+      - name: Assembler le pack corrigé et ne garder que son correctif
+        run: |
+          python -I D:\pack\transfer\refresh_windows_pack.py assemble D:\pack\transfer\payload.zip D:\pack\assets --component D:\pack\kbza.zip
+          if ($LASTEXITCODE) { throw "Le pack n’a pas été assemblé." }
+          Get-ChildItem D:\pack\assets | Select-Object Name, Length | Out-Host
+          Remove-Item D:\pack\assets\GLPI-Pilot_*_Windows-x64.zip.0*
+      - name: Reconstituer la 5.9.22 comme une personne
+        run: |
+          Push-Location D:\pack\ancien
+          cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+          Pop-Location
+          7z x D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+          Remove-Item D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip*
+      - name: Aller et revenir
+        run: |
+          python -X utf8 essai-page/build-tools/essai/retour.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: retour-corrige
+          path: D:\pack\preuves
+          if-no-files-found: ignore
+          retention-days: 3
+
+  moteur:
+    name: Pack corrigé · vrai moteur et vrai modèle de recherche
+    needs: build
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { global-json-file: global.json, architecture: x64 }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Récupérer le composant du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KBZA_RELEASE: ${{ needs.build.outputs.kbza_release }}
+          KBZA_ARCHIVE: ${{ needs.build.outputs.kbza_archive }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download "$KBZA_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$KBZA_ARCHIVE" --output composant.zip
+          python -m zipfile -e composant.zip composant
+          reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+      - name: Récupérer le moteur d’inférence et le modèle de recherche par le sens
+        run: |
+          set -euo pipefail
+          python build-tools/knowledge_pack.py stage --download --cache "$RUNNER_TEMP/entrees" --output "$RUNNER_TEMP/moteur"
+          python build-tools/relais_pack.py runtime --download --cache "$RUNNER_TEMP/entrees" --output "$RUNNER_TEMP/moteur/wad/relais"
+      - name: Vrai modèle, arrêt d’une recherche, journaux de l’ancien moteur, retour en arrière
+        run: |
+          set -euo pipefail
+          dotnet build tests/KbzaWindowsChecks -c Release
+          tests/KbzaWindowsChecks/bin/Release/net10.0/KbzaWindowsChecks.exe "$RUNNER_TEMP/composant" "$RUNNER_TEMP/donnees" "$RUNNER_TEMP/moteur/wad/relais" "$RUNNER_TEMP/application.json"
+          cat "$RUNNER_TEMP/application.json"
+      - name: La session de l’application avec ce composant
+        run: |
+          set -euo pipefail
+          export GLPI_KBZA_PACK="$RUNNER_TEMP/composant" GLPI_TEST_CHROMIUM='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --kbza-only
