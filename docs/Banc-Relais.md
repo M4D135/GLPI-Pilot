@@ -259,7 +259,7 @@ Lorsque le champ `complet` existe, sa valeur doit être le booléen JSON `true` 
 
 ## Comparer avec et sans reclassement
 
-Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et la même bibliothèque. La première fois, retirer le reclasseur dans Réglages › Assistant, carte « Reclassement des résultats » ; la seconde, l'installer. Depuis la 6.0, le reclassement est demandé à chaque question. Le banc affiche son état pendant le passage et l'inscrit dans l'en-tête du rapport : `reclassement` vaut « demandé », ou « demandé, indisponible sur ce poste » sans poids ni moteur résident. Un rapport plus ancien peut porter « non demandé ». Puis :
+Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et la même bibliothèque. La première fois, retirer le reclasseur dans Réglages › Assistant, carte « Reclassement des résultats » ; la seconde, l'installer. Depuis la 6.0, le reclassement est demandé à chaque question. Le banc affiche son état pendant le passage et l'inscrit dans l'en-tête du rapport : `reclassement` vaut « demandé », ou « demandé, indisponible sur ce poste » sans poids ni moteur résident. « Non demandé » vient de la comparaison d'une seule question, avec **Reclassement · sans / avec**, ou d'un rapport plus ancien. Puis :
 
 ```
 python build-tools/relais_bench.py compare rapport-sans-reclassement.json rapport-avec-reclassement.json
