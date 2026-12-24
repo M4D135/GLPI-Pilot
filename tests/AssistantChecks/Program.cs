@@ -397,11 +397,6 @@ async Task SearchAsync()
     var further = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician), Reads(round => round == 1 ? -5 : -1), CancellationToken.None);
     Check("huit remèdes sont comparés, et huit autres seulement si aucun n'est sûr", first.Remedies.Count > LibraryInquiry.Ranked && sure is [LibraryInquiry.Ranked] && rounds.Count == 2
         && further.Remedies.Count(remedy => remedy.Score is not null) == rounds.Sum() && further.Remedies.Count == first.Remedies.Count, string.Join("+", sure) + " puis " + string.Join("+", rounds) + " sur " + first.Remedies.Count);
-    // A code that many tickets bear serves those that the rest of the search found too, and never a stranger to the question.
-    string[] bearers = ["t1", "t2", "t3", "t4", "t5", "t6", "t7"];
-    var brought = new Dictionary<string, double> { ["t6"] = .09, ["autre"] = .08, ["t3"] = .02, ["t7"] = .05 };
-    Check("un code porté par sept tickets favorise ceux que la recherche a trouvés, les plus proches d'abord", LibraryInquiry.Bearers(bearers, brought).SequenceEqual(["t6", "t7", "t3"]), string.Join(", ", LibraryInquiry.Bearers(bearers, brought)));
-    Check("un code rare favorise tous ses tickets", LibraryInquiry.Bearers(bearers[..5], brought).SequenceEqual(bearers[..5]) && !LibraryInquiry.Bearers([], brought).Any());
     var broken = await LibraryInquiry.SearchAsync(store, new(installation, one.Texte, Access.Technician), new() { Rank = (_, _, _) => throw new TimeoutException() }, CancellationToken.None);
     Check("un reclasseur en panne laisse l'ordre de la recherche", broken.Remedies.Select(remedy => remedy.Case.Key).SequenceEqual(first.Remedies.Select(remedy => remedy.Case.Key)));
     var nothing = await LibraryInquiry.SearchAsync(store, new(installation, "zzz qqq xyzzy", Access.Technician), new(), CancellationToken.None);

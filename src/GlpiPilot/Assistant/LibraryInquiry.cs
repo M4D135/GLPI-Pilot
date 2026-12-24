@@ -143,7 +143,10 @@ internal static class LibraryInquiry
         Add(byMeaning, MeaningWeight);
         Add(byProblem, ProblemWeight);
         foreach (var code in RelaisSearch.PreciseQueries(searched))
-            exact.AddRange(Bearers(await store.RelaisCandidateKeysAsync(question.Installation, code, ct, false, Depth).ConfigureAwait(false), scores));
+        {
+            var holders = await store.RelaisCandidateKeysAsync(question.Installation, code, ct, false, ExactHolders + 1).ConfigureAwait(false);
+            if (holders.Count <= ExactHolders) exact.AddRange(holders);
+        }
         Add(exact.Distinct(StringComparer.Ordinal), ExactWeight);
         // Opened whatever the search brings back: this message speaks of them, or a person noted that they settled such a problem.
         Add(question.Offered.Concat(question.Worked).Where(RelaisAnswer.IsTicket), ExactWeight);
@@ -200,11 +203,6 @@ internal static class LibraryInquiry
         tools.Retained?.Invoke(remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => item.Id));
         return new(remedies, [], silent, opened) { Live = live, Unreachable = unreachable, Dropped = dropped };
     }
-
-    /// <summary>The tickets that a code of the message brings forward. A rare code names its tickets by itself. In a large library many tickets bear the same
-    /// one: it then only serves those that the rest of the search found too, the closest first.</summary>
-    internal static IEnumerable<string> Bearers(IReadOnlyList<string> holders, IReadOnlyDictionary<string, double> found) =>
-        holders.Count <= ExactHolders ? holders : holders.Where(found.ContainsKey).OrderByDescending(key => found[key]).Take(ExactHolders);
 
     private static List<TicketLibraryCitation> Solutions(TicketLibraryDocument document) => TicketLibrarySearch.Chunks(document).Where(part => part.IsSolution || part.IsAdministrativeClosure).ToList();
 
