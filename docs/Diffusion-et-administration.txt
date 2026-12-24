@@ -95,14 +95,16 @@ Dans ces cas, installer le pack complet dans un nouveau dossier.
 Le dossier models n’est ni lu ni modifié. wad/GLPI-Pilot.deployment.json est
 repris tel quel. Un autre fichier ajouté à la main dans wad, par exemple
 wad/sites.csv, n’empêche pas la mise à jour : le bilan le signale, la nouvelle
-version ne le reprend pas et la sauvegarde le garde. Il en va de même des restes
+version ne le reprend pas et la sauvegarde le garde jusqu’à la mise à jour
+suivante. Copier ailleurs un fichier encore utile. Il en va de même des restes
 d’une ancienne version, laissés par une mise à jour faite à la main.
 
 Chaque mise à jour garde le programme précédent en entier dans
 %LOCALAPPDATA%\GLPI-Pilot\Updates, soit 3,4 à 4,7 Gio pour le pack public.
-L’application ne supprime pas les anciennes sauvegardes. Garder le dossier qui
-contient la plus récente pour le retour arrière ; les autres peuvent être
-supprimés quand l’application est fermée.
+Une fois la nouvelle version ouverte, l’application efface les sauvegardes plus
+anciennes de la même installation. Seule la dernière reste : le retour arrière ne
+remonte que d’une version. Rien n’est effacé si la mise à jour échoue. Une
+sauvegarde à restaurer à la main après une erreur n’est jamais effacée.
 
 PATCH DES SITES INDÉPENDANT DE L’APPLICATION
 

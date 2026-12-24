@@ -62,9 +62,9 @@ Le dossier installé contient `GLPI-Pilot.exe` et `wad` d’une version qui sait
 | Contrôle | Comportement exigé |
 | --- | --- |
 | Fichier du programme modifié | Le correctif est refusé, le message nomme le fichier et rien n’est préparé. |
-| Installation depuis la page | Le harnais fait les gestes d’une personne dans le programme installé : dossier de diffusion, vérification, confirmation. L’avancement, puis le bilan, sont à l’écran. Le programme se ferme et sa nouvelle fenêtre s’ouvre. La sauvegarde est complète, `models` et les fichiers voisins restent identiques. |
-| Retour arrière demandé | Tous les fichiers de la version précédente reviennent et sa fenêtre s’ouvre. |
-| Nouvelle version arrêtée au démarrage | La version précédente est remise, vérifiée et rouverte. |
+| Installation depuis la page | Le harnais fait les gestes d’une personne dans le programme installé : dossier de diffusion, vérification, confirmation. L’avancement, puis le bilan, sont à l’écran. Le programme se ferme et sa nouvelle fenêtre s’ouvre. La sauvegarde est complète, `models` et les fichiers voisins restent identiques. Le correctif extrait n’est plus sur le disque. |
+| Retour arrière demandé | Tous les fichiers de la version précédente reviennent et sa fenêtre s’ouvre. Une seule sauvegarde reste, celle de la version remplacée. |
+| Nouvelle version arrêtée au démarrage | La version précédente est remise, vérifiée et rouverte. La dernière sauvegarde n’est pas touchée. |
 
 [Le workflow](../../.github/workflows/update-patch-check.yml) construit deux versions du programme, puis [compose_patch.py](compose_patch.py) en fait un petit pack public installé et son correctif. Le moteur WebView2 de la machine de contrôle y tient lieu de celui du pack.
 

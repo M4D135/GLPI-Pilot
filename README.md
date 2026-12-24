@@ -351,9 +351,9 @@ Une base centrale est réservée à une équipe autorisée à consulter l’ense
 2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisir le ZIP, coller l’empreinte et lancer la vérification.
 3. Lire le bilan, puis confirmer l’installation. Prévoir 9 Gio libres ; le bilan donne la place exacte. L’application se ferme quelques minutes, puis la nouvelle version s’ouvre toute seule.
 
-Le correctif apporte les fichiers changés et reprend les autres du programme installé. Avant le remplacement, l’ensemble est contrôlé et l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models` n’est pas touché.
+Le correctif apporte les fichiers changés et reprend les autres du programme installé. Avant le remplacement, l’ensemble est contrôlé et l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Sinon, seule cette dernière sauvegarde reste sur le poste : les plus anciennes sont effacées. Le dossier `models` n’est pas touché.
 
-Le correctif est refusé, sans rien changer, si un fichier à reprendre a été modifié ou supprimé sur le poste. Il l’est aussi si le pack installé est trop ancien ou n’est pas le pack public complet. Le message donne la raison et dit quoi faire. Un fichier ajouté à la main dans `wad` n’est pas repris ; il reste dans la sauvegarde.
+Le correctif est refusé, sans rien changer, si un fichier à reprendre a été modifié ou supprimé sur le poste. Il l’est aussi si le pack installé est trop ancien ou n’est pas le pack public complet. Le message donne la raison et dit quoi faire. Un fichier ajouté à la main dans `wad` n’est pas repris ; il reste dans la sauvegarde jusqu’à la mise à jour suivante.
 
 Le pack complet en trois parties ne se choisit pas dans cette page. Pour l’installer, fermer l’application et l’extraire dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`.
 

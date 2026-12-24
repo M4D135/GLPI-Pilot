@@ -28,6 +28,13 @@ internal sealed partial class WindowsUpdateFixture
             Require(File.ReadAllText(Path.Combine(install, "models", "fixture.bin")) == "Local model" && File.ReadAllText(Path.Combine(install, "personal-export.csv")) == "Unrelated fixture file",
                 "The models or an unrelated root file changed.");
         }
+        // One whole backup on the workstation: the one that the rollback uses.
+        void OnlyBackup(PreparedUpdate kept, Dictionary<string, string> files)
+        {
+            UpdateService.VerifyInventory(kept.BackupRoot, files, _deadline.Token);
+            Require(Directory.GetDirectories(updates).Single(path => File.Exists(Path.Combine(path, "transaction.json"))) == kept.WorkRoot && !Directory.Exists(kept.StageRoot)
+                && UpdateService.FindRollback(updates, install)?.Id == kept.Id, "An older backup or the extracted files are still on the disk.");
+        }
 
         var changed = Path.Combine(install, Reused); var original = File.ReadAllBytes(changed); File.AppendAllText(changed, "// changed on this workstation"); var refusal = "";
         try { PreparePatch("patch-refused", install, updates); } catch (InvalidDataException error) { refusal = error.Message; }
@@ -38,25 +45,27 @@ internal sealed partial class WindowsUpdateFixture
 
         BeginCheck("installation du correctif", 20);
         var plan = InstallFromPageAsync(install, updates).GetAwaiter().GetResult();
-        Installed(plan.Files); UpdateService.VerifyInventory(plan.BackupRoot, before, _deadline.Token);
+        Installed(plan.Files); OnlyBackup(plan, before);
         using (var receipt = JsonDocument.Parse(File.ReadAllText(Path.Combine(plan.WorkRoot, "health.json"))))
             Require(receipt.RootElement.GetProperty("Version").GetString() == plan.Package.Version, "The new version did not confirm its own window.");
         Pass("From the page of the installed program, the patch of the shared folder becomes the new version; its window opens, the backup is complete, models and other files are untouched.");
 
-        StopOwnedProcesses(); _settingsHash = UpdateService.HashFile(Path.Combine(_state, "settings.json")); // The application saved its settings before it closed.
+        StopOwnedProcesses(); CopyDiagnostics(); // The rollback erases this update, with its receipt.
+        _settingsHash = UpdateService.HashFile(Path.Combine(_state, "settings.json")); // The application saved its settings before it closed.
         BeginCheck("retour arrière demandé", 20);
         var rollback = UpdateService.PrepareRollback(UpdateService.ReadPrepared(plan.TransactionPath), updates, _deadline.Token); _plans.Add(("patch-rollback", rollback));
-        Finish(rollback, LaunchRealHelper(rollback), 0, "installed"); Installed(before);
-        Pass("The rollback asked for gives back every file of the previous version, which opens its window.");
+        Finish(rollback, LaunchRealHelper(rollback), 0, "installed"); Installed(before); OnlyBackup(rollback, plan.Files);
+        Pass("The rollback asked for gives back every file of the previous version, which opens its window. Only the backup of the version it replaces is left.");
 
         StopOwnedProcesses(); BeginCheck("nouvelle version arrêtée au démarrage", 20);
         plan = PreparePatch("patch-stopped", install, updates);
         // A directory at the receipt path forbids the confirmation, then the new version is stopped as soon as it appears.
         Directory.CreateDirectory(Path.Combine(plan.WorkRoot, "health.json")); var helper = LaunchRealHelper(plan);
         using (var next = FindOwnedApplication(install, plan.LaunchExecutable, TimeSpan.FromSeconds(HelperBudgetSeconds))) next.Kill(entireProcessTree: true);
-        Finish(plan, helper, 1, "rolled-back"); Installed(before);
+        Finish(plan, helper, 1, "rolled-back"); Installed(before); UpdateService.VerifyInventory(rollback.BackupRoot, plan.Files, _deadline.Token);
+        Require(UpdateService.FindRollback(updates, install)?.Id == rollback.Id, "A failed update changed the backup that the rollback uses.");
         using (var restarted = FindOwnedApplication(install, plan.CurrentExecutable, TimeSpan.FromSeconds(20))) WaitForWindow(restarted, TimeSpan.FromSeconds(60));
-        Pass("A new version which stops at startup is replaced by the previous one, verified and reopened.");
+        Pass("A new version which stops at startup is replaced by the previous one, verified and reopened. The last backup stays.");
         CleanupCompletedPlans();
     }
 
@@ -110,6 +119,7 @@ internal sealed partial class WindowsUpdateFixture
     private void Finish(PreparedUpdate plan, System.Diagnostics.Process helper, int exitCode, string state)
     {
         WaitForExit(helper, TimeSpan.FromSeconds(HelperBudgetSeconds), "L’assistant de maintenance"); var applied = UpdateService.ReadPrepared(plan.TransactionPath);
-        Require(helper.ExitCode == exitCode && applied.State == state, $"Expected {state}, got {applied.State} (exit {helper.ExitCode}). " + UpdateService.ReadLastOutcome(Path.GetDirectoryName(plan.WorkRoot)!)?.Detail);
+        var outcome = UpdateService.ReadLastOutcome(Path.GetDirectoryName(plan.WorkRoot)!); Log($"RESULT: {applied.State}; the helper left {(DateTimeOffset.UtcNow - outcome?.At)?.TotalSeconds:F1} s later.");
+        Require(helper.ExitCode == exitCode && applied.State == state, $"Expected {state}, got {applied.State} (exit {helper.ExitCode}). " + outcome?.Detail);
     }
 }

@@ -261,7 +261,7 @@ public static partial class UpdateService
             }
             catch (ArgumentException) { /* Parent already exited. */ }
             parentExited = true;
-            var outcome = ApplyPrepared(value, VerifyNewWindow);
+            var outcome = ApplyAndKeepLastBackup(value, VerifyNewWindow);
             if (outcome.State == "rolled-back") { using var restarted = Process.Start(new ProcessStartInfo(Path.Combine(value.InstallRoot, value.CurrentExecutable)) { UseShellExecute = false, WorkingDirectory = value.InstallRoot }); }
             exitCode = outcome.State == "installed" ? 0 : 1;
         }
