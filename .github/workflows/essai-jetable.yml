@@ -1,0 +1,129 @@
+name: Essai jetable · tickets ajoutés par la vraie 5.9.22
+on:
+  push:
+    branches: [agent/claude-60-retour-essai66]
+permissions:
+  contents: read
+jobs:
+  mots:
+    name: Correction ${{ matrix.cas }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cas: [presente, retiree]
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      CAS: ${{ matrix.cas }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: apres
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: avant
+          ref: v5.9.22
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Préparer les deux versions
+        shell: python
+        run: |
+          import os, pathlib, re
+          code = '''using System.Globalization;
+          using GlpiPilot.Core;
+
+          internal static class AllerRetour
+          {
+              private const string Site = "https://essai.example";
+
+              internal static async Task RunAsync(string[] args)
+              {
+                  var store = new TicketLibraryStore(args[1]);
+                  if (args[0] == "ecrire")
+                  {
+                      var (id, title, day) = (args[2], args[3], int.Parse(args[6], CultureInfo.InvariantCulture));
+                      var at = new DateTimeOffset(2026, 3, day, 9, 0, 0, TimeSpan.Zero);
+                      var seed = new TicketLibrarySeed
+                      {
+                          Ticket = new(id, Site + "/front/ticket.form.php?id=" + id), Title = title, StatusCode = 5, Status = "Résolu", Category = "Essai",
+                          LastModifiedRaw = at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), LastModifiedAt = at, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = at.AddHours(1)
+                      };
+                      var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur d’essai", args[4], "", "" }, new[] { "Solution", "", "Technicien d’essai", args[5], "", "" } };
+                      await store.SaveDetailAsync(seed, new TicketDetailResult
+                      {
+                          Ticket = seed.Ticket, Title = title, ReadAt = at.AddHours(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+                          Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }]
+                      }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+                      Console.WriteLine("ECRIT");
+                      return;
+                  }
+                  //REMPLIR
+                  var installation = ObjectIdentity.Installation(Site + "/front/ticket.form.php?id=1");
+                  var found = await store.RelaisCandidateKeysAsync(installation, TicketLibraryResolutionService.RelaisFts(args[2]), default);
+                  Console.WriteLine(found.Contains(TicketLibraryRules.Key(new(args[3], Site + "/front/ticket.form.php?id=" + args[3]))) ? "TROUVE" : "ABSENT");
+              }
+          }
+          '''
+          for version in ("avant", "apres"):
+              dossier = pathlib.Path(version, "tests/TicketResolutionChecks")
+              p = dossier / "Program.cs"; s = p.read_text("utf-8-sig")
+              a = 'var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-ResolutionChecks-"'
+              assert s.count(a) == 1
+              s = s.replace(a, 'if (args is ["--aller-retour", .. var etape]) { await AllerRetour.RunAsync(etape); return; }\n' + a)
+              if version == "apres":
+                  a = 'RelaisMemoryChecks.ManualCorrectionAsync(Path.Combine(root, "memoire-manuelle"))'
+                  assert 0 < s.index('"--correction-manuelle"') < s.index(a) < s.index('"--volume"')
+                  s = s.replace(a, 'RelaisWordsChecks.RunAsync(Path.Combine(root, "mots-par-ticket"))', 1)
+              p.write_text(s, "utf-8")
+              remplir = "while (await store.FillWordsAsync(default)) { }" if version == "apres" else ""
+              (dossier / "AllerRetour.cs").write_text(code.replace("//REMPLIR", remplir), "utf-8")
+          if os.environ["CAS"] == "retiree":
+              p = pathlib.Path("apres/src/GlpiPilot/Core/TicketLibraryWords.cs"); s = p.read_text("utf-8-sig")
+              t, n = re.subn(r"\n *CREATE TRIGGER IF NOT EXISTS relais_words_input_ai .*?END;", "", s, flags=re.S)
+              assert n == 1; p.write_text(t, "utf-8")
+      - name: Compiler la 5.9.22
+        run: dotnet build avant/tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -v q -nologo
+      - name: Compiler la 6.0
+        run: dotnet build apres/tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -v q -nologo
+      - name: Contrôle du dépôt
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $sortie = & dotnet apres/tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll --correction-manuelle 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $sortie
+          if ($env:CAS -eq 'presente') { if ($code) { throw 'La correction ne suffit pas.' } }
+          elseif (-not $code -or $sortie -notmatch 'version pr.c.dente') { throw 'Le contrôle ne voit pas le défaut.' }
+          else { Write-Host 'Attendu : sans la correction, le contrôle échoue.' }
+          exit 0
+      - name: Aller-retour avec le vrai code des deux versions
+        if: always()
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $base = Join-Path $env:RUNNER_TEMP 'aller-retour/bibliotheque.db'
+          $ecarts = 0
+          function Jouer([string]$version, [string]$attendu, [string[]]$arguments) {
+            $sortie = (& dotnet "$version/tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll" --aller-retour @arguments 2>&1 | Out-String).Trim()
+            $bon = $LASTEXITCODE -eq 0 -and $sortie -eq $attendu
+            Write-Host ("{0} {1} · {2} : {3}" -f $(if ($bon) { 'PASS' } else { 'FAIL' }), $(if ($version -eq 'avant') { '5.9.22' } else { '6.0' }), ($arguments[0], $arguments[2], $arguments[3] -join ' '), $sortie)
+            if (-not $bon) { $script:ecarts++ }
+          }
+          Jouer 'apres' 'ECRIT' @('ecrire', $base, '21', 'Lecteur Véga muet', 'Le lecteur Véga ne répond plus.', 'Le câble a été remplacé.', '1')
+          Jouer 'apres' 'TROUVE' @('chercher', $base, 'lecteur véga', '21')
+          Jouer 'avant' 'TROUVE' @('chercher', $base, 'lecteur véga', '21')
+          Jouer 'avant' 'ECRIT' @('ecrire', $base, '22', 'Portique Antarès bloqué', 'Le portique Antarès reste fermé.', 'Le verrou a été débloqué.', '1')
+          Jouer 'avant' 'ECRIT' @('ecrire', $base, '21', 'Lecteur Véga muet', 'Le lecteur Véga ne répond plus.', 'Le contrôleur Orion a été réappairé.', '3')
+          Jouer 'avant' 'TROUVE' @('chercher', $base, 'portique antarès', '22')
+          Jouer 'apres' $(if ($env:CAS -eq 'presente') { 'TROUVE' } else { 'ABSENT' }) @('chercher', $base, 'portique antarès', '22')
+          Jouer 'apres' 'TROUVE' @('chercher', $base, 'orion', '21')
+          Write-Host "BILAN $ecarts écart(s)"
+          if ($ecarts) { exit 1 }
+          exit 0
