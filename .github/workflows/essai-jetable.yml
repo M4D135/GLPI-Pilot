@@ -1,0 +1,38 @@
+name: Essai jetable · textes du brouillon
+
+on:
+  push:
+    branches: [agent/claude-60-brouillon-essai68]
+
+permissions:
+  contents: read
+
+jobs:
+  textes:
+    name: Brouillon · textes
+    # Lire une publication en brouillon demande ce droit. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: d9b457c08391eeb9195f75dc198606b3cda90a05 }
+      - name: Comparer le correctif du brouillon avec les sources fusionnées
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v6.0.0 --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/brouillon" --pattern "*vers*.zip"
+          python3 -I - <<'PY'
+          import glob, json, os, pathlib, subprocess, sys, zipfile
+          z = zipfile.ZipFile(glob.glob(os.environ["RUNNER_TEMP"] + "/brouillon/*.zip")[0]); names = set(z.namelist()); red = 0
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(); meta = json.loads(z.read("wad/version.json"))
+          print("commit du pack :", meta["source_commit"], "| attendu :", meta["source_commit"] == head); red += meta["source_commit"] != head
+          same = z.read("wad/docs/LISEZ-MOI.md") == pathlib.Path("README.md").read_bytes(); print("mode d'emploi identique :", same); red += not same
+          for folder in ("docs", "web", "licenses", "support"):
+              tracked = [n for n in subprocess.check_output(["git", "ls-files", "-z", "--", folder]).decode().split("\0") if n]
+              absent = [n for n in tracked if "wad/" + n not in names]; other = [n for n in tracked if "wad/" + n in names and z.read("wad/" + n) != pathlib.Path(n).read_bytes()]
+              print(f"{folder} : {len(tracked)} fichiers suivis, {len(absent)} absents du correctif {absent[:4]}, différents : {other[:4]}"); red += bool(other)
+          sys.exit(1 if red else 0)
+          PY
