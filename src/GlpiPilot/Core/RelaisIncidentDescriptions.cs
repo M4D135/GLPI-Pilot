@@ -112,7 +112,7 @@ public sealed partial class TicketLibraryStore
             "SELECT h.ticket_key FROM hits h JOIN ticket_library_tickets t ON t.ticket_key=h.ticket_key " +
             "WHERE t.installation=$site AND t.details_current=1 AND t.detail_complete=1 " +
             "AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32 " +
-            "AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0) GROUP BY h.ticket_key ORDER BY COUNT(*) DESC,h.ticket_key LIMIT 100";
+            "AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)" + RelaisExamVeil.Filter("t.ticket_key") + " GROUP BY h.ticket_key ORDER BY COUNT(*) DESC,h.ticket_key LIMIT 100";
         using var cmd = Command(connection, null, sql, parameters.ToArray());
         using var reader = cmd.ExecuteReader();
         var keys = new List<string>();

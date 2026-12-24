@@ -63,6 +63,22 @@ internal static class AgentJourney
             var conversationId = first.GetProperty("conversationId").GetString();
             Ensure(PilotApplication.SplitRelaisRequest("Trouve un ticket puis ferme-le").Action == "ferme ce ticket", "Compound command lost.");
             Ensure(PilotApplication.SplitRelaisRequest("Explique le message « puis ferme le ticket 42 »").Action == "", "Quoted text turned into a command.");
+            // « Mes tickets » : the person chosen in the application is the technician that GLPI filters on, and no engine starts for a list.
+            steps.Clear(); var unknown = calls.Count;
+            var nobody = await Call("relais.agent.ask",new { question="Mes tickets clos", reasoning="fast",modelId,requestId="miens-0" });
+            Ensure(calls.Count == unknown && nobody.GetProperty("answer").GetString()!.Contains("Choisir l’identité",StringComparison.Ordinal) && nobody.GetProperty("sources").GetArrayLength() == 0,
+                "Without an identity, the application must say how to choose one: " + nobody.GetRawText());
+            app.Settings.Dashboard.PersonalTechnician = "Atelier";
+            foreach (var (question,filter) in new[] { ("Mes tickets clos","=6"), ("Combien ai-je de tickets clos ?","=6"), ("Quels tickets me sont attribués ?","=notold") })
+            {
+                steps.Clear(); var from = calls.Count;
+                var mine = await Call("relais.agent.ask",new { question, reasoning="fast",modelId,requestId="miens" });
+                var sent = calls.Skip(from).Select(url => Uri.UnescapeDataString(url)).ToArray();
+                Ensure(!steps.Contains("plan") && mine.GetProperty("listed").GetBoolean() && mine.GetProperty("answer").GetString()!.Contains("tickets",StringComparison.Ordinal)
+                    && sent.Any(url => url.Contains("[field]=5") && url.Contains("=17") && url.Contains(filter)), question + " : " + string.Join(" | ",sent) + " / " + mine.GetRawText());
+            }
+            app.Settings.Dashboard.PersonalTechnician = "";
+            Console.WriteLine("PASS « Mes tickets » : l’identité choisie filtre GLPI, sans moteur ; sans identité, l’application dit comment la choisir");
             if (useModel)
             {
                 // The model of the pack may have left the proposed list: its weights on the disk are what this journey needs.

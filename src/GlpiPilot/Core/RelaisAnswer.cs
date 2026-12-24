@@ -24,6 +24,8 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
     public IReadOnlyList<string> Shown { get; init; } = [];
+    /// <summary>What the assistant of version 6 knows of the problem in hand.</summary>
+    public RelaisProblem? Problem { get; init; }
 
     internal static IReadOnlyList<string> ShownKeys(IEnumerable<string> keys)
     {
@@ -52,6 +54,27 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     }
     /// <summary>The exchange as the model reads it.</summary>
     internal string Text => (Subject.Length > 0 ? "Sujet : " + Subject + "\n" : "") + "Question : " + Question + "\nRéponse : " + Answer;
+}
+
+/// <summary>A problem in hand, from one message to the next: what the person told of it, the question that the last answer ended with, the gestures it
+/// proposed, the first one first, and those that did not help.</summary>
+public sealed record RelaisProblem(string Told, string Asked, IReadOnlyList<string> Offered, IReadOnlyList<string> Tried)
+{
+    internal const int ToldCharacters = 900, AskedCharacters = 240, StepsKept = 12;
+    /// <summary>The number of the ticket whose problem this is, when there is one.</summary>
+    public string Ticket { get; init; } = "";
+    /// <summary>Answered with what is published for everybody, or from the tickets: a requester never continues that one. Null before any answer.</summary>
+    public bool? Published { get; init; }
+    /// <summary>What was proposed, in the words that the person read: the last answer, and before it what did not help.</summary>
+    public IReadOnlyList<RelaisStep> Steps { get; init; } = [];
+}
+
+/// <summary>One gesture, or one advice of the model, as it was told.</summary>
+public sealed record RelaisStep(string Key, string Text)
+{
+    internal const int KeyCharacters = 200, TextCharacters = 300;
+    /// <summary>What begins the key of an advice, which no ticket proves.</summary>
+    internal const string Advice = "advice:";
 }
 
 /// <summary>What is answered: a message, the exchange it continues if it does, and whether it says that the answer did not help.</summary>
@@ -1045,7 +1068,7 @@ internal static class RelaisAnswer
             : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded, discarded is null ? null : question).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
-        if (!publicOnly && RelaisTurnFacts.Current is { Measuring: true } facts)
+        if (!publicOnly && RelaisTurnFacts.Current is { Counts: true } facts)
         {
             facts.CandidateTickets(members.Select(t => t.Document.Seed.Ticket.Id));
             facts.Instrument("search", members.Count);
@@ -1377,6 +1400,6 @@ internal static class RelaisAnswer
     }
 
     internal static bool IsTicket(string key) => !key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) && !key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal)
-        && !key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) && !key.StartsWith("kbza:", StringComparison.Ordinal);
+        && !key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) && !key.StartsWith("kbza:", StringComparison.Ordinal) && !key.StartsWith("savoir:", StringComparison.Ordinal);
     private static string Count(int count, string one, string many) => count.ToString(CultureInfo.InvariantCulture) + " " + (count == 1 ? one : many);
 }

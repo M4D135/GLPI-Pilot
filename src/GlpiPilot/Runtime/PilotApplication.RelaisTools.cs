@@ -141,10 +141,10 @@ public sealed partial class PilotApplication
                     articles = articles.Where(article => !RelaisRecall.Leaves(recall,article.Url)).ToList();
                     foreach (var article in articles)
                         RelaisFaqPiece(chat, article, nativeTerms);
-                    if (articles.Count > 0) return Seen(articles.Count);
+                    if (articles.Count == 0) CiteRelais(chat,"Recherche d’aide","Aucun article publié ne correspond.");
+                    return Seen(articles.Count);
                 }
                 var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
-                if (chat.Audience == "user") return Seen(matched);
                 if (matched == 0)
                 {
                     // A first installation can have an empty library. The joined terms would
@@ -185,6 +185,8 @@ public sealed partial class PilotApplication
     // Returns the number of cited sections.
     private async Task<int> ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct,string incident)
     {
+        // Seeing a ticket is not being its requester: GLPI also shows those of a group or of an observer.
+        if (chat.Audience == "user") return 0;
         trace("read","Lecture de la fiche GLPI #" + id);
         var detail = await ReadAndIndexRelaisAsync(chat,id,ct);
         BindRelaisScope(chat,detail.Scope);
@@ -192,13 +194,13 @@ public sealed partial class PilotApplication
         var cited = 0;
         var intent = incident.Length > 0 ? new RelaisIncidentFocus(incident, true) : null;
         var title = RelaisConfirmedTitle(detail, "");
-        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && e.Visibility is not ("Privée" or "Ambiguë")).OrderByDescending(e => e.VerifiedRemedy).Take(12))
+        foreach (var evidence in detail.Evidence.Where(e => (e.Event != "Solution" || e.IsSolution || e.AdministrativeClosure) && e.Visibility is not ("Privée" or "Ambiguë")).OrderByDescending(e => e.VerifiedRemedy).Take(12))
         {
             if (intent is not null && (evidence.AdministrativeClosure ||
                 evidence.VerifiedRemedy && (intent.Unrelated(title, detail) || !intent.Applicable(title, detail, evidence)))) continue;
             CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,
             evidence.Body.Length > 0 ? evidence.Body : evidence.Text,detail.Id,detail.Url,evidence.VerifiedRemedy && !RelaisAdministrativeClosure.Only(evidence.Text), detail, evidence); cited++; }
-        if (chat.Audience != "user" && detail.Reserve.Length > 0)
+        if (detail.Reserve.Length > 0)
         {
             CiteRelais(chat, "Ticket #" + detail.Id + " · Réserve", detail.Reserve + ". Résultat non confirmé.", detail.Id, detail.Url, detail: detail);
             cited++;
@@ -209,16 +211,16 @@ public sealed partial class PilotApplication
 
     private async Task<int> ReadRelaisSolutionsAsync(RelaisConversation chat,string terms,Action<string,string> trace,CancellationToken ct)
     {
+        if (chat.Audience == "user") return 0;
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
         // The agent cannot answer a clarification card: ask for every solution.
-        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",ct,publicOnly:chat.Audience == "user",broad:true,
+        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",ct,broad:true,
             talk:RelaisAgentTalk());
         // One ticket per documented solution, three at most: each attempt costs two live reads.
         var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources.Where(source => !RelaisRecall.Leaves(_relaisRecall.Value,source.Key)).ToList(),async source =>
         {
             if (await CorroborateRelaisAsync(chat,source,ct) is not { } seen) return false;
-            if (chat.Audience == "user") RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id);
-            else CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true,seen.Detail);
+            CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true,seen.Detail);
             return true;
         });
         if (retained == 0) CiteRelais(chat,"Recherche de solutions",local.Mode == "undocumented" ? local.Message
@@ -245,7 +247,7 @@ public sealed partial class PilotApplication
         // Ticket visibility alone does not establish visibility of a formerly
         // readable follow-up or solution. Return only contiguous, visible text.
         var excerpt = TicketLibraryRelaisAssistant.CorroboratedExcerpt(source.Excerpt,
-            visible.Evidence.Where(e => e.VerifiedRemedy && (chat.Audience != "user" || e.PublicSolution)).Select(e => e.Text).ToArray());
+            visible.Evidence.Where(e => e.VerifiedRemedy).Select(e => e.Text).ToArray());
         return visible.Url != source.Ticket.Url || excerpt.Length == 0 || RelaisAdministrativeClosure.Only(excerpt) ? null : (visible,check.Rows[0].Title,excerpt);
     }
 

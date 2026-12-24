@@ -80,7 +80,7 @@ internal static class RelaisSearch
     internal static async Task<RelaisRanking> RankAsync(TicketLibraryStore store, string installation, string words, byte[]? vector, bool publicOnly, CancellationToken ct,
         IReadOnlyList<string>? cited = null, string message = "", RelaisRecall? recall = null, RelaisMeaningRun? meaningRun = null)
     {
-        var match = RelaisRecall.Match(recall, TicketLibraryResolutionService.RelaisFts(words));
+        var match = RelaisRecall.Match(recall, TicketLibraryResolutionService.RelaisFts(publicOnly ? words : await store.RelaisSpelledAsync(words, ct).ConfigureAwait(false)));
         var lexical = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, RelaisThresholds.Depth).ConfigureAwait(false);
         var meaning = vector is null ? [] : await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct, publicOnly).ConfigureAwait(false);
         if (vector is not null) meaningRun?.Tickets(meaning.Select(item => item.Key));

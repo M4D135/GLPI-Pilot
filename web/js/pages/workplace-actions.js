@@ -1,4 +1,5 @@
 import { ticketControlHub } from './ticket-control-hub.js';
+import { followupDraft } from '../ticket-drafts.js';
 import { el, replaceChildren, button, card, toolbar, input, select, field, dialog, confirm, badge, isSimulation } from '../ui.js';
 import { call, run, note, pre, date, textArea, checkbox, dataTable, personalEditor, textDialog, pager } from './workplace-common.js';
 
@@ -10,31 +11,36 @@ export async function renderDraft(ctx, root, ticket) {
   const template = select(['Compte rendu d’intervention', 'Diagnostic et prochaine action', 'Demande de complément', 'Passation technique'].map(value => ({ value, label: value })), cached.template);
   const findings = textArea(cached.findings, 6000, 3); const action = textArea(cached.action, 6000, 3); const next = textArea(cached.nextStep, 6000, 3);
   const draft = textArea(ticket.personal.followupDraft, 20000, 16); const state = el('p', { class: 'work-note', text: 'Brouillon local. Le texte n’est pas publié dans GLPI.' });
-  let timer; let dirty = false; let disposed = false;
+  const kept = followupDraft(ctx, ticket, draft, state), undo = el('span');
   const choices = (ticket.summary || []).slice(0, 60).map((row, index) => ({ index, ...checkbox(cached.context.includes(index), row[0] + ' · ' + row[1]) }));
   const remember = () => { compositions.set(key, { template: template.value, findings: findings.value, action: action.value, nextStep: next.value, context: choices.filter(c => c.control.checked).map(c => c.index) }); while (compositions.size > 12) compositions.delete(compositions.keys().next().value); };
   [template, findings, action, next, ...choices.map(c => c.control)].forEach(control => control.addEventListener('input', remember));
-  const save = async () => {
-    clearTimeout(timer); if (!dirty) return;
-    const value = draft.value; await ctx.api.call('workplace.draft.save', { ticketKey: key, text: value });
-    if (draft.value === value) dirty = false; if (!disposed) state.textContent = simulation?'Brouillon enregistré dans la simulation.':'Brouillon enregistré sur ce poste.';
+  const save = kept.save;
+  // Composing adds under what is already written; it never takes a sentence away.
+  const compose = async () => {
+    remember(); await save(); const before = draft.value;
+    const result = await call(ctx, 'workplace.draft.compose', { ticketKey: key, ...compositions.get(key), contextRows: choices.filter(c => c.control.checked).map(c => c.index) });
+    kept.accept(result.text);
+    undo.replaceChildren(button('Annuler l’ajout', run(ctx, async () => { undo.replaceChildren(); await kept.replace(before); })));
   };
-  draft.addEventListener('input', () => { dirty = true; state.textContent = 'Modification en attente d’enregistrement…'; clearTimeout(timer); timer = setTimeout(run(ctx, save), 700); });
+  draft.addEventListener('input', () => undo.replaceChildren());
   root.replaceChildren(note('Brouillon fondé sur les constats saisis et les faits sélectionnés. Relecture nécessaire avant copie ou ajout.'),
     field('Modèle', template), el('div', { class: 'work-form-grid' }, field('Constat', findings), field('Action réalisée ou prévue', action), field('Suite attendue', next)),
     el('details', {}, el('summary', { text: 'Contexte effectivement lu à inclure' }), ...choices.map(c => c.element)),
-    toolbar(button('Composer le brouillon', run(ctx, async () => { remember(); const result = await call(ctx, 'workplace.draft.compose', { ticketKey: key, ...compositions.get(key), contextRows: choices.filter(c => c.control.checked).map(c => c.index) }); draft.value = result.text; dirty = false; state.textContent = 'Brouillon composé et enregistré.'; }), { primary: true })),
+    toolbar(button('Composer le brouillon', run(ctx, compose), { primary: true }), undo),
     field('Texte modifiable', draft), state,
     toolbar(button('Enregistrer maintenant', run(ctx, save)), button('Copier le brouillon', run(ctx, async () => { await save(); await call(ctx, 'workplace.draft.copy', { ticketKey: key }); ctx.notify('Brouillon copié.'); })), button(simulation?'Préparer un ajout simulé…':'Préparer un ajout dans GLPI…', run(ctx, async () => { await save(); ctx.navigate('tickets', { ticketKey: key, section: 'actions' }); }), {disabled:!!ctx.state.session?.cachedSource,title:ctx.state.session?.cachedSource?'L’ajout dans GLPI nécessite une connexion.':''})));
-  return async () => { clearTimeout(timer); remember(); try { if (dirty) await save(); disposed = true; } catch (error) { ctx.notify('Brouillon non enregistré : ' + error.message, 'error'); throw error; } };
+  return async () => { remember(); try { await kept.dispose(); } catch (error) { ctx.notify('Brouillon non enregistré : ' + error.message, 'error'); throw error; } };
 }
 
-export async function renderActions(ctx, root, ticket, onApplied) {
+/** `reply` opens straight on a follow-up: the person writes while the GLPI form is prepared. */
+export async function renderActions(ctx, root, ticket, onApplied, { reply = false } = {}) {
   const simulation = isSimulation(ctx.state.session), ticketKey = ticket.personal.key;
   let state = await call(ctx, 'workplace.actions.get', { ticketKey });
   if (ctx.signal?.aborted) return () => {};
   const status = el('div', { class: 'work-action-status', 'aria-live': 'polite' }), editor = el('div'), receipts = el('div');
   const choice = select([], ''), text = textArea(ticket.personal.followupDraft, 20000, 9), assignment = select([], ''), detail = el('div');
+  const saved = el('p', { class: 'work-note', text: 'Texte gardé sur ce poste à chaque pause. Rien ne part dans GLPI sans confirmation.' }), kept = followupDraft(ctx, ticket, text, saved);
   let selected, previewToken = '', busy = false, preparing = false, confirming = false, disposed = false, generation = 0, requestedKind = '', inspectBusy = false, previewDialog = null, submission = null, settleSubmission = null, closing = false;
   const usesChoices = candidate => ['assignment', 'status', 'priority'].includes(candidate?.kind);
   const all = () => [...(state.candidates || []), ...(state.adapters || []).filter(a => !(state.candidates || []).some(c => c.key === a.key))];
@@ -49,12 +55,22 @@ export async function renderActions(ctx, root, ticket, onApplied) {
   };
   const hub = ticketControlHub(ctx, ticket, kind => { if (closing || busy || preparing || confirming) return; requestedKind = kind; hub.select(kind); updateChoices(); });
   text.addEventListener('input', invalidate); assignment.addEventListener('change', invalidate);
+  const written = kind => ['followup', 'task', 'solution'].includes(kind);
+  // Redrawing the editor must not take the caret away from a sentence being typed. `build` runs
+  // once the caret is known, since placing the text in a new field already removes it.
+  function drawEditor(build) {
+    const typing = document.activeElement === text, caret = [text.selectionStart, text.selectionEnd];
+    replaceChildren(editor, ...build());
+    if (typing && text.isConnected) { text.focus({ preventScroll: true }); text.setSelectionRange(...caret); }
+  }
   function showEditor() {
     invalidate(); selected = available().find(candidate => candidate.key === choice.value);
     if (!selected) {
       const label = { followup: 'ajout de suivi', task: 'ajout de tâche', assignment: 'affectation', status: 'édition du statut', priority: 'édition de la priorité', solution: 'ajout de solution' }[requestedKind];
-      editor.replaceChildren(note(label ? `Aucun formulaire d’${label} reconnu. Ouvrez ce formulaire dans GLPI puis inspectez-le. Aucune autre action ne sera choisie à sa place.`
-        : simulation ? 'Inspectez les formulaires de simulation pour choisir une action.' : 'Affichez la fiche GLPI, ouvrez le formulaire voulu puis inspectez-le.'));
+      const missing = note(inspectBusy ? 'Le formulaire se prépare dans GLPI. L’écriture reste possible pendant ce temps.'
+        : label ? `Aucun formulaire d’${label} trouvé. Ouvrez-le dans GLPI, puis « Relire le formulaire ouvert ». Aucune autre action ne sera choisie à sa place.`
+        : simulation ? 'Relisez les formulaires de simulation pour choisir une action.' : 'Choisissez une action, puis « Préparer ce ticket dans GLPI ».');
+      drawEditor(() => [...(written(requestedKind) ? [field('Texte à ajouter', text), saved] : []), missing]);
       return;
     }
     if (usesChoices(selected)) {
@@ -62,13 +78,13 @@ export async function renderActions(ctx, root, ticket, onApplied) {
       assignment.value = selected.currentValue || assignment.options[0]?.value || '';
     }
     const needsChoices = usesChoices(selected) && !assignment.options.length;
-    detail.replaceChildren(note(needsChoices ? 'Ce formulaire est mémorisé, mais ses choix ne sont pas encore vérifiés. Inspectez le formulaire ouvert pour les relire.'
+    detail.replaceChildren(note(needsChoices ? 'Ce formulaire est mémorisé, mais ses choix ne sont pas encore vérifiés. Relisez le formulaire ouvert.'
       : selected.otherFields || (simulation ? 'L’aperçu décrit la modification de la copie de simulation.' : 'L’aperçu relira les autres champs et la visibilité du formulaire avant tout envoi.')));
     const advanced = el('details', { class: 'ticket-action-settings' }, el('summary', { text: 'Réglages du formulaire reconnu' }), toolbar(
-      button('Mémoriser cet adaptateur', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.save', { ticketKey, adapterKey: selected.key }); if (active()) ctx.notify('Adaptateur mémorisé pour cette installation.'); }), { disabled: !(state.candidates || []).some(c => c.key === selected.key) }),
-      button('Retirer l’adaptateur mémorisé', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.remove', { ticketKey, adapterKey: selected.key }); if (active()) updateChoices(); }))));
-    editor.replaceChildren(field(selected.kind === 'status' ? (simulation ? 'Statut simulé' : 'Statut proposé par GLPI') : selected.kind === 'priority' ? 'Priorité proposée' : selected.kind === 'assignment' ? (simulation ? 'Affectation simulée' : 'Affectation proposée par GLPI') : 'Texte à ajouter', usesChoices(selected) ? assignment : text), detail,
-      toolbar(button('Prévisualiser l’action…', run(ctx, preview), { primary: true, disabled: !state.canWrite || needsChoices })), advanced);
+      button('Mémoriser ce formulaire', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.save', { ticketKey, adapterKey: selected.key }); if (active()) ctx.notify('Formulaire mémorisé pour cette installation.'); }), { disabled: !(state.candidates || []).some(c => c.key === selected.key) }),
+      button('Oublier ce formulaire', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.remove', { ticketKey, adapterKey: selected.key }); if (active()) updateChoices(); }))));
+    drawEditor(() => [field(selected.kind === 'status' ? (simulation ? 'Statut simulé' : 'Statut proposé par GLPI') : selected.kind === 'priority' ? 'Priorité proposée' : selected.kind === 'assignment' ? (simulation ? 'Affectation simulée' : 'Affectation proposée par GLPI') : 'Texte à ajouter', usesChoices(selected) ? assignment : text), usesChoices(selected) ? null : saved, detail,
+      toolbar(button('Prévisualiser l’action…', run(ctx, preview), { primary: true, disabled: !state.canWrite || needsChoices })), advanced]);
   }
   function updateChoices() {
     const previous = choice.value;
@@ -111,24 +127,25 @@ export async function renderActions(ctx, root, ticket, onApplied) {
         return;
       }
       if (!Number.isFinite(Date.parse(result.expiresAt))) { await ctx.api.call('workplace.actions.invalidate', {}); throw new Error('L’aperçu ne contient pas de durée de validité vérifiable. Aucun envoi autorisé.'); }
+      if (String(result.ticket?.id) !== String(ticket.personal.id)) { await ctx.api.call('workplace.actions.invalidate', {}); throw new Error('L’aperçu ne porte pas sur ce ticket. Rien ne sera envoyé.'); }
       previewToken = result.token;
-      const content = el('div', { class: 'work-write-plan' }, badge(simulation ? 'Aperçu de la simulation' : 'Aperçu · aucune soumission'), el('h3', { text: `Ticket ${result.ticket.id} · ${result.operation}` }),
+      const content = el('div', { class: 'work-write-plan' }, badge(simulation ? 'Aperçu de la simulation' : 'Aperçu · aucune soumission'), el('h3', { text: `Ticket ${result.ticket.id}${ticket.title || ticket.personal.title ? ' · ' + (ticket.title || ticket.personal.title) : ''}` }),
+        el('p', { text: result.operation }),
         note(result.ticket.url), field('Avant', pre(result.before)), field('Après', pre(result.after)), field('Autres champs transmis par le formulaire', pre(result.otherFields)),
-        note('Vérifiez la valeur et les autres champs transmis. Valable jusqu’au ' + date(result.expiresAt) + '. Le formulaire sera contrôlé une nouvelle fois.'));
+        note('Vérifiez la valeur et les autres champs transmis. Valable jusqu’au ' + date(result.expiresAt) + '. Le formulaire sera contrôlé une nouvelle fois. ' + (simulation ? 'Le bouton ci-dessous applique ces valeurs à la copie de simulation, une seule fois.' : 'Le bouton ci-dessous envoie ces valeurs dans GLPI, une seule fois.')));
       previewDialog = dialog(simulation ? 'Relire la modification simulée' : 'Relire l’action GLPI', content, [
         { label: 'Fermer', action: close => close() },
-        { label: simulation ? 'Appliquer dans la simulation…' : 'Confirmer l’aperçu et envoyer une fois…', danger: !simulation, primary: simulation, action: run(ctx, async close => {
+        { label: simulation ? `Appliquer au ticket simulé ${result.ticket.id}` : `Envoyer au ticket ${result.ticket.id}`, danger: !simulation, primary: simulation, action: run(ctx, async close => {
           if (!active() || closing || busy || confirming) return;
           if (previewToken !== result.token || Date.now() >= Date.parse(result.expiresAt)) throw new Error('Aperçu périmé. Préparez un nouvel aperçu.');
           confirming = true;
           try {
-            if (!await confirm(simulation ? 'Modifier le ticket simulé ?' : 'Envoyer dans GLPI ?', `Ticket ${result.ticket.id} · ${result.operation}\n` + (simulation ? 'Les valeurs de l’aperçu seront appliquées à la copie de simulation.' : 'Cette confirmation autorise une seule soumission avec les valeurs de l’aperçu.'), simulation ? 'Appliquer la simulation' : 'Envoyer une fois')) return;
-            if (!active() || previewToken !== result.token || Date.now() >= Date.parse(result.expiresAt)) throw new Error('Aperçu périmé. Aucun nouvel envoi demandé.');
             busy = true; submission = new Promise(resolve => { settleSubmission = resolve; });
             previewToken = ''; close(); root.inert = true;
             status.replaceChildren(note(simulation ? 'Application de la modification simulée…' : 'Soumission unique puis relecture. Un résultat indéterminé devra être vérifié dans GLPI, sans renvoi automatique.'));
             try {
               const receipt = await call(ctx, 'workplace.actions.confirm', { ticketKey, token: result.token, confirmed: true });
+              if (receipt.state === 'verified' && !usesChoices(selected) && text.value === value) kept.accept('');
               if (!active()) return;
               status.replaceChildren(badge(simulation ? (receipt.state === 'verified' ? 'Modification simulée appliquée' : 'Résultat de la simulation') : receipt.state === 'verified' ? 'Résultat vérifié' : receipt.state === 'notSent' ? 'Aucun envoi' : 'Résultat indéterminé', receipt.state === 'verified' ? 'success' : 'warning'), note(receipt.message));
               if (!simulation && receipt.state === 'notSent') status.append(button('Relire pour reconstruire le brouillon', run(ctx, () => inspect(true))));
@@ -145,36 +162,42 @@ export async function renderActions(ctx, root, ticket, onApplied) {
           }
         }) }
       ]);
+      // Who will read it, and what GLPI does then, come before what it says.
+      if (result.audience || result.effect) content.prepend(el('div', { class: 'notice' }, el('div', {}, result.audience ? el('strong', { text: result.audience }) : null, result.effect ? el('p', { text: result.effect }) : null)));
       previewDialog.element.addEventListener('pilot:closed', () => { previewDialog = null; invalidate(); }, { once: true });
     } finally { preparing = false; editor.removeAttribute('aria-busy'); }
   }
   async function inspect(openTicket) {
     if (closing || inspectBusy || busy || preparing) return;
-    inspectBusy = true; invalidate();
+    inspectBusy = true; showEditor();
     try {
-      state = await call(ctx, 'workplace.actions.inspect', { ticketKey, openTicket });
-      if (active()) {
-        updateChoices();
-        status.replaceChildren(note(`${available().length} formulaire(s) reconnu(s) pour l’action choisie.`));
-      }
-    } finally { inspectBusy = false; }
+      state = await call(ctx, 'workplace.actions.inspect', { ticketKey, openTicket, kind: requestedKind });
+      inspectBusy = false;
+      if (active()) { updateChoices(); status.replaceChildren(note(`${available().length} formulaire(s) reconnu(s) pour l’action choisie.`)); }
+    } finally { if (inspectBusy) { inspectBusy = false; if (active()) showEditor(); } }
   }
   replaceChildren(root, hub.element,
-    note(simulation ? 'Simulation locale : les essais ne modifient pas GLPI.' : 'Un formulaire reconnu, un aperçu, puis une confirmation. Droits de la session GLPI conservés. Aucun envoi automatique ni groupé.'),
+    note(simulation ? 'Simulation locale : les essais ne modifient pas GLPI.' : 'Écrire, relire, envoyer. Rien ne part sans cette dernière confirmation, et un seul ticket à la fois.'),
     !state.canWrite ? note(simulation ? 'Ouvrez une fiche du relevé de simulation pour préparer une action.' : 'Chargez un relevé GLPI actuel et vérifié pour préparer une écriture. Les archives et imports restent en lecture seule.') : null,
     toolbar(button(simulation ? 'Afficher les formulaires simulés' : 'Afficher la fiche GLPI', run(ctx, async () => {
       await call(ctx, 'workplace.ticket.browser', { ticketKey });
       if (simulation) { state = await call(ctx, 'workplace.actions.inspect', { ticketKey }); if (active()) updateChoices(); }
-      else ctx.notify('Ouvrez le formulaire natif voulu dans la fiche, puis revenez l’inspecter.');
+      else ctx.notify('Ouvrez le formulaire voulu dans GLPI, puis revenez et relisez-le.');
     }), { disabled: !ticket.canRead }),
-      !simulation ? button('Charger les actions du ticket', run(ctx, () => inspect(true)), { disabled: !state.canWrite }) : null,
-      button(simulation ? 'Inspecter les formulaires simulés' : 'Inspecter le formulaire ouvert', run(ctx, () => inspect(false)), { disabled: !state.canWrite })), field('Adaptateur de formulaire', choice), editor, status, receipts);
+      !simulation ? button('Préparer ce ticket dans GLPI', run(ctx, () => inspect(true)), { disabled: !state.canWrite }) : null,
+      button(simulation ? 'Relire les formulaires simulés' : 'Relire le formulaire ouvert', run(ctx, () => inspect(false)), { disabled: !state.canWrite })), field('Formulaire', choice), editor, status, receipts);
+  if (reply) { requestedKind = 'followup'; hub.select(requestedKind); }
   updateChoices();
+  if (reply) {
+    text.focus({ preventScroll: true });
+    if (state.canWrite && !selected) void inspect(!simulation).catch(error => { if (active()) status.replaceChildren(note('Le formulaire n’a pas pu être préparé : ' + error.message + ' Le texte est gardé.')); });
+  }
   const aborted = () => { disposed = true; previewDialog?.close(); invalidate(); };
   ctx.signal?.addEventListener('abort', aborted, { once: true });
   return async () => {
     if (submission) { closing = true; await submission; }
     if (busy || confirming) throw new Error('Une action est en cours de confirmation ou d’envoi. Consultez son résultat avant de quitter le panneau.');
+    try { await kept.dispose(); } catch (error) { closing = false; throw error; }
     disposed = true; ctx.signal?.removeEventListener('abort', aborted); previewDialog?.close(); invalidate();
   };
 }

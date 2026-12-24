@@ -653,7 +653,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     if (events.Reader.TryPeek(out _)) continue;
                     if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
                     var raw = text.ToString();
-                    (answered, claimed) = RelaisHarnessText.Clean(raw, tools.Tickets);
+                    // « Nous avons réparé votre imprimante » is what the person will say, in a text that they asked for.
+                    (answered, claimed) = tools.FreeText ? (RelaisHarnessText.Plain(raw), false) : RelaisHarnessText.Clean(raw, tools.Tickets);
                     var positions = tools.DraftPositions;
                     var finalDraft = positions is not null && tools.AllowedNames.Count == 0 && tools.Action is null;
                     if (claimed && finalDraft && current.Acp.Refused == refusedBefore &&

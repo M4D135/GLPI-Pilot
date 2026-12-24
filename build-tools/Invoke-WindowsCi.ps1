@@ -16,7 +16,7 @@ All child processes have an external deadline and must report a successful summa
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('BclChecks', 'BrowserChecks', 'LibraryAcquisitionChecks', 'WebViewChecks', 'BuildPack', 'PackStartup', 'PreparePackStartup', 'PackStartupProd', 'PackStartupLight', 'UpdateStartup')]
+    [ValidateSet('BclChecks', 'BrowserChecks', 'LibraryAcquisitionChecks', 'WebViewChecks', 'AssistantChecks', 'AssistantPages', 'BuildPack', 'PackStartup', 'PreparePackStartup', 'PackStartupProd', 'PackStartupLight', 'UpdateStartup')]
     [string]$Stage,
     [string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/windows-ci'),
     # A private qualification repository may check out an exact public application commit.
@@ -426,17 +426,17 @@ try {
                 @{ Project = 'FieldTourChecks'; Log = 'field-tours.log'; Summary = '7/7 field tour checks passed.' },
                 @{ Project = 'StartupDiagnosticsChecks'; Log = 'startup-diagnostics-checks.log'; Summary = 'Startup diagnostics: 14 passed, 0 failed.' },
                 @{ Project = 'StartupResilienceChecks'; Log = 'startup-resilience-checks.log'; Summary = 'startup resilience checks passed.' },
-                @{ Project = 'FoundationChecks'; Log = 'foundation-checks.log'; Summary = ''; Pattern = '(?m)^40/40 Foundation checks passed\.\r?$' },
+                @{ Project = 'FoundationChecks'; Log = 'foundation-checks.log'; Summary = ''; Pattern = '(?m)^41/41 Foundation checks passed\.\r?$' },
                 @{ Project = 'WorkplaceChecks'; Log = 'workplace-checks.log'; Summary = 'workplace checks passed.' },
                 @{ Project = 'ConfigurationChecks'; Log = 'configuration-checks.log'; Summary = '96/96 vérifications de configuration réussies.' },
                 @{ Project = 'ColumnRestorationChecks'; Log = 'column-restoration-checks.log'; Summary = '27/27 vérifications pures de restauration des colonnes réussies.' },
-                @{ Project = 'DashboardChecks'; Log = 'dashboard-checks.log'; Summary = '164/164' },
+                @{ Project = 'DashboardChecks'; Log = 'dashboard-checks.log'; Summary = '167/167' },
                 @{ Project = 'DashboardLayoutChecks'; Log = 'dashboard-layout-checks.log'; Summary = '47/47 checks passed.' },
                 @{ Project = 'WorkbookProfileChecks'; Log = 'workbook-profile-checks.log'; Summary = '21/21 workbook profile checks passed.' },
-                @{ Project = 'PreviewQueryChecks'; Log = 'preview-query-checks.log'; Summary = ''; Pattern = '(?m)^48/48 checks passed\.\r?$' },
+                @{ Project = 'PreviewQueryChecks'; Log = 'preview-query-checks.log'; Summary = ''; Pattern = '(?m)^54/54 checks passed\.\r?$' },
                 @{ Project = 'TechnicianWorkloadChecks'; Log = 'technician-workload-checks.log'; Summary = '35/35' },
                 @{ Project = 'CityDetectionChecks'; Log = 'city-detection-checks.log'; Summary = '116/116' },
-                @{ Project = 'TourPlanningChecks'; Log = 'tour-planning-checks.log'; Summary = '87/87' },
+                @{ Project = 'TourPlanningChecks'; Log = 'tour-planning-checks.log'; Summary = '90/90' },
                 @{ Project = 'QueryChecks'; Log = 'query-checks.log'; Summary = '99/99 vérifications réussies.' },
                 @{ Project = 'AnalyticsChecks'; Log = 'analytics-checks.log'; Summary = '39/39 vérifications réussies.' },
                 @{ Project = 'CompletionChecks'; Log = 'completion-checks.log'; Summary = '46/46 Completion checks passed.' },
@@ -447,7 +447,7 @@ try {
                 @{ Project = 'UpdateChecks'; Log = 'update-checks.log'; Summary = ''; Pattern = '\d+/\d+ update checks passed\.'; TimeoutSeconds = 420 },
                 @{ Project = 'LanguageAssistantChecks'; Log = 'language-assistant-checks.log'; Summary = ''; Pattern = '\d+/\d+ language assistant checks passed; synthetic handlers only, no provider contacted\.' },
                 @{ Project = 'NativeImportChecks'; Log = 'native-import-checks.log'; Summary = '40/40' },
-                @{ Project = 'ExportChecks'; Log = 'export-checks.log'; Summary = '6/6' },
+                @{ Project = 'ExportChecks'; Log = 'export-checks.log'; Summary = '7/7' },
                 @{ Project = 'TicketLibraryChecks'; Log = 'ticket-library-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket library checks passed\.\r?$' },
                 @{ Project = 'TicketLibraryKnowledgeChecks'; Log = 'ticket-library-knowledge-checks.log'; Summary = '9/9 ticket library knowledge checks passed.' },
                 @{ Project = 'RelaisExportChecks'; Log = 'relais-export-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 Relais export checks passed\.\r?$' },
@@ -455,9 +455,9 @@ try {
                 @{ Project = 'LibraryIndexProgressChecks'; Log = 'library-index-progress-checks.log'; Summary = ''; Pattern = "(?m)^([1-9]\d*)/\1 contrôles purs de progression de l’index réussis\.\r?$" },
                 @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 600 },
                 @{ Project = 'SharedWorkspaceChecks'; Log = 'shared-workspace-checks.log'; Summary = ''; Pattern = '(?m)^25/25 shared workspace checks passed\.\r?$' },
-                @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^52/52 contrôles calendrier réussis\.\r?$' },
-                @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^52/52 Calendar bridge checks passed\.\r?$' },
-                @{ Project = 'SharedFolderChecks'; Log = 'shared-folder-checks.log'; Summary = ''; Pattern = '(?m)^22/22 shared folder checks passed\.\r?$' },
+                @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^56/56 contrôles calendrier réussis\.\r?$' },
+                @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^61/61 Calendar bridge checks passed\.\r?$' },
+                @{ Project = 'SharedFolderChecks'; Log = 'shared-folder-checks.log'; Summary = ''; Pattern = '(?m)^27/27 shared folder checks passed\.\r?$' },
                 @{ Project = 'SharedBusinessChecks'; Log = 'shared-business-checks.log'; Summary = ''; Pattern = '(?m)^23/23 shared business checks passed\.\r?$' }
             )
             # Every suite runs even after another one fails, so that one run reports all of them; the stage still fails at the end.
@@ -500,7 +500,7 @@ try {
                             # The original 55 cases now also restore their personal view;
                             # 20 recovery scenarios verify the durable lifecycle, delayed confirmations and partial recovery.
                             # Keep the bounded per-case budgets and allow the full group to finish.
-                            @{ Name = 'columns'; Count = 75; TimeoutSeconds = 900 },
+                            @{ Name = 'columns'; Count = 76; TimeoutSeconds = 900 },
                             @{ Name = 'native-timing'; Count = 11; TimeoutSeconds = 360 }
                         )) {
                             $env:GLPI_TEST_GROUP = $group.Name
@@ -637,6 +637,58 @@ try {
                 -LogName 'weather-selection-admin-webview-checks.log' -TimeoutSeconds 300 -ExpectedSummary '27/27 weather selection WebView checks passed.'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '-p:PilotAdmin=true', '--', '--location-correction-only', '--screenshots', (Join-Path $logs 'location-correction-admin-preview')) `
                 -LogName 'location-correction-admin-webview-checks.log' -TimeoutSeconds 300 -ExpectedPattern '(?m)^([1-9]\d*)/\1 location correction WebView checks passed\.\r?$'
+        }
+        'AssistantChecks' {
+            # The assistant of version 6 without any model, on invented tickets. The canary reads real pages with the browser.
+            Set-TestBrowser
+            $suites = @(
+                @{ Project = 'AssistantChecks'; Pattern = '(?m)^[1-9]\d* contrôles réussis, 0 en échec\.\r?$' },
+                @{ Project = 'StudyChecks'; Pattern = '(?m)^[1-9]\d* contrôles réussis, 0 en échec\.\r?$' },
+                @{ Project = 'TrialChecks'; Pattern = '(?m)^[1-9]\d* contrôles réussis, 0 en échec\.\r?$' },
+                @{ Project = 'CanaryChecks'; Pattern = '(?m)^[1-9]\d* contrôles du canari réussis, 0 en échec\.\r?$' },
+                @{ Project = 'TicketSearchIndexChecks'; Pattern = '(?m)^PASS ' },
+                @{ Project = 'RelaisGenerationChecks'; Pattern = '(?m)^[1-9]\d* generation / shard / benchmark assertions passed\.\r?$' }
+            )
+            $failedSuites = [Collections.Generic.List[string]]::new()
+            foreach ($suite in $suites) {
+                try {
+                    Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', "tests/$($suite.Project)/$($suite.Project).csproj", '-c', 'Release', '-p:PlaywrightPlatform=win') `
+                        -LogName ($suite.Project.ToLowerInvariant() + '.log') -TimeoutSeconds 480 -ExpectedPattern $suite.Pattern
+                }
+                catch { $failedSuites.Add("$($suite.Project): $($_.Exception.Message)"); Write-Host "FAIL suite $($suite.Project): $($_.Exception.Message)" }
+            }
+            if ($failedSuites.Count) { throw "$($failedSuites.Count) suites failed: $($failedSuites -join ' | ')" }
+        }
+        'AssistantPages' {
+            # The pages of the assistant and of a ticket under the production styles, then the whole window while an answer is being written.
+            Set-TestBrowser
+            Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '--', '--question-only', '--screenshots', (Join-Path $logs 'question-preview')) `
+                -LogName 'question-webview-checks.log' -TimeoutSeconds 360 -ExpectedPattern '(?m)^([1-9]\d*)/\1 question WebView checks passed\.\r?$'
+            $driver = Join-Path $repository 'tests/WebViewChecks/bin/Release/net10.0/.playwright'
+            $node = Join-Path $driver 'node/win32_x64/node.exe'
+            $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
+            $env:GLPI_TEST_SCREENSHOTS = Join-Path $logs 'ticket-work'
+            $env:GLPI_TEST_CAPTURES = Join-Path $logs 'assistant-pages'
+            $env:GLPI_TEST_SHOTS = $env:GLPI_TEST_CAPTURES
+            New-Item -ItemType Directory -Path $env:GLPI_TEST_SCREENSHOTS, $env:GLPI_TEST_CAPTURES -Force | Out-Null
+            $pages = @(
+                @{ Script = 'tests/TicketResolutionChecks/assistant-page-ui.cjs'; Pattern = '(?m)^assistant-page-ui: OK\r?$' },
+                @{ Script = 'tests/TicketResolutionChecks/assistant-epreuve-ui.cjs'; Pattern = "(?m)^PASS Tester l’assistant " },
+                @{ Script = 'tests/StudyChecks/savoir-ui.cjs'; Pattern = '(?m)^La page « Savoir » : tous les contrôles sont réussis\.\r?$' },
+                @{ Script = 'tests/TicketResolutionChecks/relais-conversations-ui.cjs'; Pattern = '(?m)^PASS conversation history UI' },
+                @{ Script = 'tests/TicketResolutionChecks/assistant-kbza-clear-ui.cjs'; Pattern = '(?m)^PASS KBZA space-clear UI' },
+                @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^44/44 ticket work checks passed\.\r?$' },
+                @{ Script = 'tests/ErgonomicsChecks/operation-status.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') }
+            )
+            $failedPages = [Collections.Generic.List[string]]::new()
+            foreach ($page in $pages) {
+                $name = [IO.Path]::GetFileNameWithoutExtension($page.Script)
+                if ($name -eq 'run') { $name = 'ticket-work' }
+                $options = if ($page.ContainsKey('Options')) { $page.Options } else { @() }
+                try { Invoke-CheckedProcess -Executable $node -Arguments (@($options) + $page.Script) -LogName "$name.log" -TimeoutSeconds 300 -ExpectedPattern $page.Pattern }
+                catch { $failedPages.Add("${name}: $($_.Exception.Message)"); Write-Host "FAIL page ${name}: $($_.Exception.Message)" }
+            }
+            if ($failedPages.Count) { throw "$($failedPages.Count) page checks failed: $($failedPages -join ' | ')" }
         }
         'BuildPack' {
             $release = Join-Path $OutputDirectory 'release'

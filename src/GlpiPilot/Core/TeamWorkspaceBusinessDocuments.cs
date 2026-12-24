@@ -70,6 +70,7 @@ public static class TeamWorkspaceBusinessDocuments
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, MaxDepth = 20,
+        // These copies are published on purpose and never rewritten: one with unknown fields is kept aside, not half read.
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public static bool IsBusinessKind(string kind) => kind is "personal-note" or "tour" or "dispatch" or "technicians";

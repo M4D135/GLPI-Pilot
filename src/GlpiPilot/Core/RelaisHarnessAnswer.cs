@@ -8,6 +8,7 @@ internal static class RelaisHarnessAnswer
     internal const string Unsourced = "Réponse préparée avec OpenCode, sans source citée : à vérifier avant de l’appliquer.";
     internal const string Remembered = "Réponse préparée avec OpenCode, sans source citée : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
     internal const string CountOnly = "Seul le nombre de tickets vient d’un compte. Le reste de la réponse préparée avec OpenCode est sans ticket cité : à vérifier avant de l’appliquer.";
+    internal const string Proofread = "Texte écrit par le modèle, sans source. Relisez-le avant de l’utiliser.";
     internal const string Claimed = "Une phrase qui annonçait une action a été retirée : OpenCode n’envoie, ne modifie et n’enregistre rien lui-même.";
     internal const string Suspended = "OpenCode est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
     private const int OthersShown = 3;
@@ -18,15 +19,16 @@ internal static class RelaisHarnessAnswer
     /// count.</summary>
     internal static string Mark(RelaisToolbox tools, int cited, RelaisHarnessResult result)
     {
+        if (tools.FreeText && cited == 0) return Proofread;
         if (RelaisChatPolicy.StrictEvidence) return result.Claimed ? Claimed : "";
-        var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Count > 0 ? Remembered : tools.Counted ? CountOnly : Unsourced;
+        var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Any(item => item.Asked) ? Remembered : tools.Counted ? CountOnly : Unsourced;
         return string.Join(' ', new[] { rests, result.Claimed ? Claimed : "" }.Where(part => part.Length > 0));
     }
 
     // A follow-up to a search announcement must deliver a source, a verified count or an actual remembered statement.
     internal static bool HasSearchResult(string answer, int cited, RelaisToolbox tools) => cited > 0
         || tools.Counted && OnlyCounts(answer, tools.Counts)
-        || tools.Recalled.Any(item => string.Equals(answer, item.Text, StringComparison.Ordinal));
+        || tools.Recalled.Any(item => item.Asked && string.Equals(answer, item.Text, StringComparison.Ordinal));
 
     // Every sentence tells a number of tickets that was given, and no other number.
     private static bool OnlyCounts(string text, IReadOnlyList<string> counts)
@@ -124,7 +126,7 @@ internal static class RelaisHarnessAnswer
                 excerpts[index] = exchange is { Length: > 0 } ? exchange : ticket.Attempt.Length > 0 ? ticket.Attempt : ticket.Problem;
             }
             if (sources.Count == 0)
-                text = tools.Counted && CountAnswers(question, thread) ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
+                text = tools.Counted && CountAnswers(question, thread) ? string.Join('\n', tools.Counts) : tools.FreeText && text.Length > 0 ? text : RelaisChatPolicy.Unknown;
             else if (!RelaisEvidenceGate.Accept(text, excerpts))
             {
                 var matched = RelaisEvidenceGate.MatchingReferences(text, excerpts);

@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>GLPI-Pilot</AssemblyName>
     <RootNamespace>GlpiPilot</RootNamespace>
-    <Version>5.9.22</Version>
+    <Version>6.0.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -39,6 +39,7 @@
     <EmbeddedResource Include="BrowserScripts/native-columns.js" />
     <EmbeddedResource Include="BrowserScripts/ticket-details.js" />
     <EmbeddedResource Include="Resources/fiches-generales.json" />
+    <EmbeddedResource Include="Resources/notions.txt" />
   </ItemGroup>
   <!-- The SDK adds both desktop adapters; this application hosts only WinForms. -->
   <Target Name="RemoveUnusedWebViewWpfAdapter" BeforeTargets="ResolveAssemblyReferences">

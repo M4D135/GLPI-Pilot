@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -53,10 +54,12 @@ public sealed partial class PilotApplication
             using var generation = RelaisGenerationSettings.Use(RelaisGenerationOf(args), RelaisReasoningOf(args));
             if (Flag(args, "useModel", true) && !RelaisDocumentsPreparing)
             {
-                // The engine that will answer is the one that starts.
+                // The engine that will answer is the one that starts. The assistant of version 6 never writes through OpenCode: its model is
+                // loaded and its instructions read before the first question, which otherwise pays for both.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
-                if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
-                else if (!OpenCodeControlsChat) WarmRelais();
+                if (Flag(args, "assistant")) WarmRelais([AssistantPrompts.Of(Access.Of(OperatorView().Active, Text(args, "mode", 16)), AssistantPrompts.Service(RelaisChatPolicy.Current), 1)]);
+                else if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
+                else if (!OpenCodeControlsChat) WarmRelais(null);
             }
             WakeRelaisIndex();
             return Task.FromResult<object?>(null);
@@ -70,8 +73,32 @@ public sealed partial class PilotApplication
 
     private void WakeRelaisIndex()
     {
-        if (RelaisSleeping || IsSimulationInstance || SessionLocked || !RelaisMeaningInstalled || !File.Exists(LibrarySettings.DatabasePath)) return;
-        RelaisIndexForWork().Wake();
+        if (RelaisSleeping || IsSimulationInstance || SessionLocked || !File.Exists(LibrarySettings.DatabasePath)) return;
+        FillRelaisWords();
+        if (RelaisMeaningInstalled) RelaisIndexForWork().Wake();
+    }
+
+    // The search by words needs no engine: its rows are prepared on every computer. A question goes first.
+    private Task _relaisWords = Task.CompletedTask;
+    private void FillRelaisWords()
+    {
+        lock (_relaisBackground)
+        {
+            if (!_relaisWords.IsCompleted) return;
+            var stop = RelaisBackgroundToken;
+            _relaisWords = Task.Run(async () =>
+            {
+                try
+                {
+                    do await Task.Delay(RelaisIndexForWork().Paused ? 500 : 20, stop).ConfigureAwait(false);
+                    while (!SessionLocked && (RelaisIndexForWork().Paused || await TicketLibrary.FillWordsAsync(stop).ConfigureAwait(false)));
+                    // The first question of the day does not wait for the closing habits of a large library either.
+                    if (!SessionLocked && await AssistantInstallationAsync(stop).ConfigureAwait(false) is { Length: > 0 } installation) await TicketLibrary.RelaisClosuresAsync(installation, stop).ConfigureAwait(false);
+                }
+                // The next wake goes on from the tickets still waiting.
+                catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException or IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { }
+            });
+        }
     }
 
     // Creating the holder does no I/O. A first question must be able to pause it before the delayed first wake creates any work.
@@ -90,9 +117,8 @@ public sealed partial class PilotApplication
     }
 
     // The instructions that read a message come first and are always worth finishing: a question needs them. It stops the others.
-    private void WarmRelais()
+    private void WarmRelais(IReadOnlyList<RelaisWriting>? heads)
     {
-        if (OpenCodeControlsChat) return;
         var model = RelaisModel();
         if (RelaisSleeping || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
         var background = RelaisBackgroundToken;
@@ -106,10 +132,10 @@ public sealed partial class PilotApplication
         {
             try
             {
-                foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes))
+                foreach (var head in heads ?? RelaisPrompts.Heads(model.Reads, model.Quotes))
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? background : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, heads is not null || head == RelaisPrompts.Understand ? background : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.
@@ -155,7 +181,7 @@ public sealed partial class PilotApplication
         lock (_relaisBackground)
         {
             _relaisWarming?.Cancel();
-            return QuietRelaisDocuments(RelaisIndexForWork().Pause(forPack));
+            return QuietStudy(QuietRelaisDocuments(RelaisIndexForWork().Pause(forPack)));
         }
     }
 
@@ -247,11 +273,27 @@ public sealed partial class PilotApplication
 
     private RelaisThread? RelaisThreadOf(JsonElement args)
     {
-        if (_relaisHistoryThread.Value is { } history) return history;
-        if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return null;
-        List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
+        var history = _relaisHistoryThread.Value;
+        if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return history;
+        List<string> Keys(string name, JsonElement? holder = null) => (holder ?? thread).TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
-        return new(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
-            { Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")) };
+        static List<RelaisStep> Steps(JsonElement holder) => holder.TryGetProperty("steps", out var steps) && steps.ValueKind == JsonValueKind.Array
+            ? steps.EnumerateArray().Take(RelaisProblem.StepsKept).Where(step => step.ValueKind == JsonValueKind.Object).Select(step => new RelaisStep(Text(step, "key", RelaisStep.KeyCharacters), Text(step, "text", RelaisStep.TextCharacters))).ToList() : [];
+        var read = new RelaisThread(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
+        {
+            Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")),
+            Problem = thread.TryGetProperty("problem", out var problem) && problem.ValueKind == JsonValueKind.Object
+                ? new(Text(problem, "told", RelaisProblem.ToldCharacters), Text(problem, "asked", RelaisProblem.AskedCharacters), Keys("offered", problem), Keys("tried", problem))
+                    { Ticket = HeldTicket(problem), Steps = Steps(problem), Published = problem.TryGetProperty("published", out var published) && published.ValueKind != JsonValueKind.Null ? Flag(problem, "published") : null } : null
+        };
+        // The history gives the words back. Only the page knows what this conversation proposed. When the history no longer holds that exchange,
+        // its last one says nothing of the problem: « merci », or a mail to copy, came after it.
+        return history is null || read.Problem is not null && !SameExchange(history.Question, read.Question) ? read
+            : SameExchange(history.Question, read.Question) ? history with { Problem = read.Problem } : history;
+    }
+    private static bool SameExchange(string kept, string shown)
+    {
+        var length = Math.Min(60, Math.Min(kept.Length, shown.Length));
+        return length > 0 && string.CompareOrdinal(kept, 0, shown, 0, length) == 0;
     }
 }

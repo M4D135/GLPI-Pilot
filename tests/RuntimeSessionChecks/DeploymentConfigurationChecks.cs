@@ -182,13 +182,11 @@ public static class DeploymentConfigurationChecks
             File.WriteAllText(path, JsonSerializer.Serialize(new { Version = 1, Id = id, Files = new[] { new { Name = "important.json", Present = false, Sha256 = "" } } }));
             await Reject(() => Task.Run(() => DeploymentConfigurationService.Recover(f.Root))); Check(File.ReadAllText(unrelated) == "preserve" && File.Exists(path));
         });
-        Add("unknown permissions, partial or duplicate configurations and profile overwrite exports are rejected", async f =>
+        Add("secrets, missing sections, invalid values, duplicates and profile overwrite exports are rejected", async f =>
         {
             var path = await Export(f); var valid = File.ReadAllText(path);
-            foreach (Action<JsonObject> mutate in new Action<JsonObject>[] { node => node["Admin"] = true,
-                node => node["Settings"]!.AsObject().Remove("Sources"), node => node["Assistant"]!["ProtectedApiKey"] = "cannot-import-key",
-                node => node.Remove("SharedUpdateFolder"), node => node["UpdatePolicy"]!.AsObject().Remove("RequireSignature"),
-                node => node["Library"]!.AsObject().Remove("Host"), node => node["Assistant"]!.AsObject().Remove("Endpoint"),
+            foreach (Action<JsonObject> mutate in new Action<JsonObject>[] { node => node["Assistant"]!["ProtectedApiKey"] = "cannot-import-key",
+                node => node.Remove("Settings"), node => node.Remove("Library"), node => node.Remove("Options"), node => node["SchemaVersion"] = 2, node => node["UpdatePolicy"]!.AsObject().Remove("RequireSignature"),
                 node => node["Settings"]!["Interface"]!["FrozenColumns"] = 999, node => node["UpdateRepository"] = "https://example.test/releases" })
             {
                 File.WriteAllText(path, valid); Change(path, mutate); await Reject(() => Task.Run(() => DeploymentConfigurationService.Read(path, f.Root)));
@@ -196,6 +194,53 @@ public static class DeploymentConfigurationChecks
             File.WriteAllText(path, valid.Replace("\"SchemaVersion\": 1", "\"SchemaVersion\": 1, \"schemaVersion\": 1", StringComparison.Ordinal));
             await Reject(() => Task.Run(() => DeploymentConfigurationService.Read(path, f.Root)));
             f.Host.SavePath = AppPaths.SettingsFile; await Reject(() => f.Call("deployment.export")); Check(!File.Exists(AppPaths.SettingsFile));
+        });
+        Add("a pack kept from another version still configures a new profile and says what differs", async f =>
+        {
+            f.App.Settings.Theme = "light"; f.App.Settings.Cities.Sites.Add(new() { Id = Guid.NewGuid().ToString("N"), Name = "École Exemple" });
+            var pack = Path.Combine(f.Root, "pack"); Directory.CreateDirectory(pack); var seed = Path.Combine(pack, DeploymentConfigurationService.FileName);
+            File.Move(await Export(f), seed);
+            Change(seed, node =>
+            {
+                node["Admin"] = true; node["Settings"]!["FutureOption"] = 3; node["Settings"]!["Interface"]!["FutureShape"] = new JsonObject { ["Round"] = true };
+                node["Settings"]!["Cities"]!["Sites"]![0]!["Floor"] = 2; node["Options"]!["FutureSection"] = new JsonObject();
+                node["Settings"]!.AsObject().Remove("MaxPages"); node["Library"]!.AsObject().Remove("IntervalMinutes"); node["Options"]!.AsObject().Remove("TourOrder");
+            });
+            var read = DeploymentConfigurationService.Read(seed, f.Root); var notes = string.Join('\n', read.Notes);
+            foreach (var name in new[] { "Admin", "Settings.FutureOption", "Settings.Interface.FutureShape", "Settings.Cities.Sites.Floor", "Options.FutureSection", "Settings.MaxPages", "Library.IntervalMinutes", "Options.TourOrder" })
+                Check(notes.Contains(name + " : option", StringComparison.Ordinal));
+            Check(read.Notes.Count == 8 && read.Configuration.Settings.MaxPages == new AppSettings().MaxPages);
+            var recipient = Path.Combine(f.Root, "recipient"); var state = DeploymentConfigurationInitializer.TryInitialize(pack, recipient, "6.0.0");
+            Check(state.SeedStatus == "applied" && state.SeedMessage.Contains("Settings.FutureOption", StringComparison.Ordinal)
+                && SettingsRecovery.Read(Path.Combine(recipient, "settings.json")) is { Theme: "light" } settings && settings.Cities.Sites.Single().Name == "École Exemple");
+        });
+        Add("a pack for colleagues carries the chosen places, boards, folders and instructions, and nothing personal", async f =>
+        {
+            var settings = f.App.Settings; settings.Dashboard.PersonalTechnician = "Alex Exemple";
+            for (var index = 1; index <= 3; index++) settings.Cities.Sites.Add(new() { Id = Guid.NewGuid().ToString("N"), Name = "Lieu " + index, Latitude = 45 + index, Longitude = 3 });
+            settings.Dashboard.Layout.Boards.Add(new() { Id = Guid.NewGuid().ToString("N"), Name = "Tableau du service" });
+            var shared = Path.Combine(f.Root, "team-folder"); Directory.CreateDirectory(shared); new LibraryPreferencesStore().Save(new() { SyncMode = "folder", SharedFolder = shared, DisplayName = "Alex Exemple" });
+            UpdateService.WriteJson(Path.Combine(f.Root, "update-share.json"), Path.Combine(f.Root, "versions"));
+            RelaisChatPolicy.Save(Path.Combine(f.Root, RelaisChatPolicy.FileName), RelaisChatPolicy.Default with { MainContext = "Consigne du service" }, 1);
+            var parts = (await f.Call("deployment.parts")).EnumerateArray().ToDictionary(part => part.GetProperty("key").GetString()!);
+            Check(parts["places"].GetProperty("count").GetInt32() == 3 + settings.Cities.Cities.Count && parts["folder"].GetProperty("selected").GetBoolean() && parts["updates"].GetProperty("selected").GetBoolean()
+                && parts["instructions"].GetProperty("count").GetInt32() == 1 && !parts["instructions"].GetProperty("selected").GetBoolean());
+            AppSettings Receive(string name, params string[] chosen)
+            {
+                var pack = Path.Combine(f.Root, name); Directory.CreateDirectory(pack); f.App.WritePackFixture(pack, chosen);
+                Check(!File.ReadAllText(DeploymentConfigurationInitializer.DefaultPath(pack)).Contains("Alex Exemple", StringComparison.Ordinal));
+                var state = DeploymentConfigurationInitializer.TryInitialize(pack, Path.Combine(pack, "profile"), "6.0.0"); Check(state.SeedStatus == "applied");
+                return SettingsRecovery.Read(Path.Combine(pack, "profile", "settings.json"));
+            }
+            var all = Receive("pack-all", "places", "boards", "queries", "folder", "updates", "instructions"); var profile = Path.Combine(f.Root, "pack-all", "profile");
+            Check(all.Cities.Sites.Select(site => site.Name).SequenceEqual(new[] { "Lieu 1", "Lieu 2", "Lieu 3" }) && all.Cities.Sites[0].Latitude == 46 && all.Dashboard.Layout.Boards.Any(board => board.Name == "Tableau du service"));
+            var library = new LibraryPreferencesStore(Path.Combine(profile, "library.local.json")).Load();
+            Check(library.SyncMode == "folder" && library.SharedFolder == shared && library.DisplayName == new LibraryPreferences().DisplayName);
+            Check(File.ReadAllText(Path.Combine(profile, "update-share.json")).Contains("versions", StringComparison.Ordinal) && RelaisChatPolicy.Load(Path.Combine(profile, RelaisChatPolicy.FileName)).MainContext == "Consigne du service");
+            Check(DeploymentConfigurationInitializer.ReceivedSettings(Path.Combine(f.Root, "pack-all"), profile)?.Cities.Sites.Count == 3 && DeploymentConfigurationInitializer.ReceivedSettings(Path.Combine(f.Root, "pack-all"), f.Root) is null);
+            var none = Receive("pack-none"); profile = Path.Combine(f.Root, "pack-none", "profile");
+            Check(none.Cities.Sites.Count == 0 && none.Dashboard.Layout.Boards.All(board => board.Name != "Tableau du service") && !File.Exists(Path.Combine(profile, RelaisChatPolicy.FileName))
+                && !new LibraryPreferencesStore(Path.Combine(profile, "library.local.json")).Load().SharingEnabled);
         });
         Add("null public or secondary values cannot interrupt a fresh profile and legitimate nullable options remain valid", f =>
         {
@@ -357,6 +402,7 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
+        internal void WritePackFixture(string staging, string[] parts) => WriteDistributionDefaults(staging, RelaisModelCatalog.ChatIds[0], "https://glpi.example.test", parts);
         internal void SetDeploymentFixture(string directory, string version) { _deploymentDirectory = directory; _deploymentVersion = version; }
     }
 }

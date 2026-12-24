@@ -17,6 +17,20 @@ internal static class RelaisAgentQuoteChecks
             && RelaisAgentProtocol.StatusList("Liste les tickets clos cette semaine") is null
             && RelaisAgentProtocol.StatusList("Quels tickets sont ouverts sauf ceux du support ?") is null,
             "Une période, une exclusion ou un groupe ne doivent jamais disparaître dans le raccourci de liste.");
+        static RelaisAgentMove All(string group) => new("search", StatusGroup: group);
+        static RelaisAgentMove Only(int status) => new("search", StatusCode: status);
+        foreach (var (request, move) in new[]
+        {
+            ("Mes tickets", All("active")), ("mes tickets en cours", All("active")), ("Montre-moi mes tickets ouverts", All("active")), ("Tous mes tickets non résolus", All("active")), ("Où en sont mes tickets ?", All("active")),
+            ("Quels sont mes tickets à traiter ?", All("active")), ("Quels tickets me sont attribués ?", All("active")), ("Les tickets qui me sont attribués", All("active")), ("Combien ai-je de tickets ?", All("active")),
+            ("Mes tickets en attente", Only(4)), ("Combien ai-je de tickets en attente ?", Only(4)), ("J’ai combien de tickets en attente ?", Only(4)), ("Combien de mes tickets sont en attente ?", Only(4)), ("Quels tickets en attente me sont attribués ?", Only(4)),
+            ("Liste mes tickets clos.", Only(6)), ("mes tickets résolus", Only(5)), ("Mes tickets résolus ou clos", All("closed")), ("Mes tickets nouveaux", Only(1)), ("Mes tickets planifiés", Only(3))
+        }) Require(RelaisAgentProtocol.OwnList(request) == move, "Les tickets de la personne qui demande : « " + request + " » donne " + RelaisAgentProtocol.OwnList(request));
+        foreach (var request in new[]
+        {
+            "Quels tickets sont en attente ?", "Les tickets en attente", "Combien de tickets en attente ?", "Mes tickets sur l’imprimante du quai", "Mes tickets en attente depuis lundi", "Mes tickets sauf les urgents", "Ferme mes tickets résolus",
+            "Mes tickets de caisse ne s’impriment plus", "Les tickets de Camille", "Mes demandes", "Quels tickets ?"
+        }) Require(RelaisAgentProtocol.OwnList(request) is null, "Un mot qui n’est pas lu ne disparaît jamais du raccourci : « " + request + " ».");
         var summary = new RelaisAgentCitation("S21", "Recherche GLPI", "145 tickets correspondent. 20 tickets lus à partir de la position 21.", "", "");
         var page = Enumerable.Range(1, 20).Select(i => new RelaisAgentCitation($"S{21+i}", $"Ticket #{900+i}", $"Matériel {i} · En cours", $"{900+i}", "")).ToArray();
         var listed = RelaisAgentProtocol.TicketPage(summary, page);

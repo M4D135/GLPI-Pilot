@@ -94,8 +94,19 @@ public static class TicketLibraryResolutionService
         "autre", "autres", "encore", "aussi", "alors", "plutot", "sinon", "ensuite", "pareil", "souci", "soucis", "marche", "marcher", "marchait", "voir", "montre", "cherche"
     };
 
+    // « son » is most often « his » or « her », and says nothing. After an article, in « plus de son » or before what a sound does, it is the
+    // sound of the computer. The word comes first in the pattern: a long ticket is then read as fast as before.
+    private const string Sound = @"\bson\b(?:(?<=\b(?:le|du|un|aucun|quel|ce)\s+son)"
+        + @"|(?<=\b(?:pas|plus|peu|sans|probl[eèé]mes?|soucis?|pannes?|coupures?|cartes?|qualit[eé]|sortie)\s+(?:de\s+)?son)(?=\s*(?:$|[^\s\p{L}\p{N}]|(?:dans|sur|avec|en|quand|lorsqu\w*|pendant|et|ni|depuis|du|des|au|aux|[aà]|chez|pour|c[oô]t[eé]|via|apr[eè]s|mais|alors|m[eê]me|sous|merci|svp)\b))"
+        + @"|(?=\s+(?:ne|n['’]|qui|coup[eé]|absent|inexistant|inaudible|gr[eé]sill\w*|satur\w*|hach\w*|hs|ko)\b))";
+
     private static IEnumerable<Word> RelaisWords(string text) =>
-        Words(Regex.Replace(text, @"\bmots?\s+de\s+passe\b", "mot-de-passe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        Words(Regex.Replace(Regex.Replace(text, @"\bmots?\s+de\s+passe\b", "mot-de-passe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+            Sound, "le-son", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+
+    /// <summary>A term as GLPI is asked for it. GLPI looks for the exact text: an expression that this computer reads as one word is written with
+    /// its spaces there.</summary>
+    internal static string RelaisWritten(string term) => term.Equals("mot-de-passe", StringComparison.OrdinalIgnoreCase) ? "mot de passe" : term == "le-son" ? "de son" : term;
 
     internal static string RelaisTerms(string text) => string.Join(' ', RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
         .OrderByDescending(w => w.Code).Take(MaximumTerms).Select(w => w.Text));
@@ -112,7 +123,8 @@ public static class TicketLibraryResolutionService
         ["clavier", "claviers"], ["ordinateur", "ordinateurs"], ["clé", "clés"],
         ["calendrier", "calendriers", "agenda"], ["licence", "licences", "license"], ["disque", "disques"],
         ["lecteur", "lecteurs"], ["carte", "cartes"], ["restaurer", "restauration", "récupérer", "récupération"],
-        ["mot-de-passe", "mdp", "password"]
+        ["mot-de-passe", "mdp", "password"],
+        ["audio", "le-son", "du-son", "plus-de-son", "pas-de-son", "aucun-son", "sonore", "sonores", "haut-parleur", "haut-parleurs"]
     }.SelectMany(forms => forms.Select(form => (Form: Normalize(form), Forms: forms)))
         .DistinctBy(entry => entry.Form).ToDictionary(entry => entry.Form, entry => entry.Forms, StringComparer.Ordinal);
 
@@ -168,6 +180,12 @@ public static class TicketLibraryResolutionService
         return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Concat(RelaisJoined(terms).Select(j => TicketLibrarySearch.QuoteTerm(j.Word))).Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
+    /// <summary>The words that a typing mistake could make unknown, with the beginning they are searched by. A code, a name with a digit and
+    /// the words of the closed families are left as they are.</summary>
+    internal static IEnumerable<(string Word, string Stem)> RelaisSpellable(string text) => RelaisWords(text)
+        .Where(w => !w.Code && w.Key.Length is >= 4 and <= 24 && w.Key.All(char.IsAsciiLetterLower) && !QuestionWords.Contains(w.Key))
+        .Select(w => (w.Key, Stem: Normalize(RelaisCanonical(w.Key)))).Where(w => !RelaisVariants.ContainsKey(w.Stem));
+
     // Family forms stay literal. Another word of four letters or more also matches its plural and feminine forms.
     private static IEnumerable<string> RelaisFtsTerms(Word word)
     {
@@ -195,6 +213,8 @@ public static class TicketLibraryResolutionService
     {
         /// <summary>The words that hold this one together with its neighbour, separated by a space.</summary>
         internal string Joined { get; init; } = "";
+        /// <summary>What a person reads: an expression held as one word is shown as it is written.</summary>
+        internal string Shown => Text switch { "le-son" => "son", "mot-de-passe" => "mot de passe", _ => Text };
         /// <summary>An error code or a named device, product or service: a ticket must be about it.</summary>
         public bool Subject => Code || RelaisSubjectKeys.Contains(Key);
         public bool Broad => Key is "réseau" or "serveur" or "restaurer";
@@ -236,7 +256,7 @@ public static class TicketLibraryResolutionService
 
     /// <summary>The surface form of each distinctive word of a text, by comparison key, for labels shown to the operator.</summary>
     internal static Dictionary<string, string> RelaisForms(string text) => RelaisWords(text)
-        .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+        .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text is var form && form == "le-son" ? "audio" : form, StringComparer.Ordinal);
 
     internal static string RelaisNormalize(string text) => Normalize(text);
 
@@ -248,10 +268,10 @@ public static class TicketLibraryResolutionService
     // Joined words need the whole normalized word before stemming or family matching.
     internal static IEnumerable<(int Start, string Word, string Key)> RelaisWordPositions(string text)
     {
-        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|" + WordPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|(?<sound>" + Sound + ")|" + WordPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
             var raw = WordText(match.Value);
-            var word = raw.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(raw);
+            var word = match.Groups["sound"].Success ? "le-son" : raw.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(raw);
             if (word.Length is < 2 or > 64) continue;
             yield return (match.Index, word, RelaisCanonical(word));
         }

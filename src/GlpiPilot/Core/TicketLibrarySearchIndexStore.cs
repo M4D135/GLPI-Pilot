@@ -267,7 +267,7 @@ public sealed partial class TicketLibraryStore
         var match = TicketLibrarySearch.MatchQuery(text); var numeric = TicketLibrarySearch.NumericIdentifier(text);
         var fts = match.Length > 0 && numeric.Length == 0;
         var from = " FROM ticket_search_index_rows r" + (fts ? " JOIN ticket_search_index_fts ON ticket_search_index_fts.rowid=r.row_id" : "");
-        var where = " WHERE r.run_id=$run" + (numeric.Length > 0 ? " AND r.ticket_id=$id" : fts ? " AND ticket_search_index_fts MATCH $match" : "");
+        var where = " WHERE r.run_id=$run" + (numeric.Length > 0 ? " AND r.ticket_id=$id" : fts ? " AND ticket_search_index_fts MATCH $match" : "") + RelaisExamVeil.Filter("r.ticket_key");
         var parameters = new (string Name, object? Value)[] { ("$run", runId), ("$id", numeric), ("$match", match), ("$limit", limit), ("$offset", offset) };
         var total = !fts && numeric.Length == 0 ? state.Indexed : ScalarLong(c, null, "SELECT COUNT(*)" + from + where, parameters);
         using var command = Command(c, null, "SELECT r.ticket_key,r.seed_json,r.text_hash" + from + where + " ORDER BY "
@@ -353,7 +353,7 @@ public sealed partial class TicketLibraryStore
             ct.ThrowIfCancellationRequested();
             var score = comparison.Compare(SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 3));
             compared++;
-            if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum) continue;
+            if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum || RelaisExamVeil.HidesKey(reader.GetString(0))) continue;
             nearest.Enqueue(SearchIndexHit(reader) with { Score = score }, score); if (nearest.Count > limit) nearest.Dequeue();
         }
         return (nearest.UnorderedItems.Select(item => item.Element).OrderByDescending(item => item.Score).ThenBy(item => item.Key, StringComparer.Ordinal).ToArray(), compared);

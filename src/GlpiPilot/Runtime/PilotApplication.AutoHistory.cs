@@ -9,8 +9,10 @@ public sealed partial class PilotApplication
         int? Total = null, int Indexed = 0, int Pending = 0, int Failed = 0, DateTimeOffset? LastScanAt = null,
         DateTimeOffset? LastCompletedAt = null);
     private volatile HistoryStatus? _history;
+    // Reading, sorting or exporting the list leaves the synchronisation alone. Only what replaces the list stops it.
     private static bool HistoryNeedsExclusiveAccess(string operation) =>
-        operation.StartsWith("collect.", StringComparison.Ordinal) || operation.StartsWith("records.", StringComparison.Ordinal)
+        operation.StartsWith("collect.", StringComparison.Ordinal) || operation.StartsWith("records.test.", StringComparison.Ordinal)
+        || operation is "records.import" or "records.file.close"
         || operation.StartsWith("sources.", StringComparison.Ordinal) || operation.StartsWith("tickets.", StringComparison.Ordinal)
         || operation is "cache.restore" or "history.open" or "library.capture" or "library.settings.save" or "library.collection.preview"
             or "library.collection.resumePreview" or "library.index.start" or "library.index.embed"

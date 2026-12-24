@@ -35,9 +35,9 @@ export function relaisGenerationControls({ choice = {}, description = null, onCh
       : description?.defaultStatus === 'measured-synthetic'
       ? 'Profil recommandé du 9B retenu sur six cas synthétiques à froid et à chaud : réponse directe, température 0,3. La réflexion légère a demandé environ quatre fois plus de temps sans améliorer le score. La qualification Windows et des parcours complets reste distincte.'
       : description?.defaultStatus === 'measured-private'
-      ? 'Profil de Qwen4 retenu après les essais sur le portable de production : il répond directement et ne réfléchit qu’aux tickets sur lesquels il hésite. « Désactivée » va au plus vite. « Approfondie » réfléchit à chaque ticket : moins de tickets hors sujet, mais une attente près de trois fois plus longue.'
+      ? 'Profil de Qwen4 retenu après les essais sur le portable de production : il répond directement et ne réfléchit qu’aux tickets sur lesquels il hésite. « Désactivée » va au plus vite. « Approfondie » réfléchit à chaque ticket : moins de tickets hors sujet, mais une attente près de trois fois plus longue. La température des réponses directes, 0,3, vient d’essais publiés ; elle reste à mesurer sur ce portable.'
       : description?.defaultStatus === 'official-provisional'
-      ? 'Valeurs initiales de la carte officielle du modèle. Leur qualification sur le pack Windows est en cours ; elles ne sont pas encore présentées comme les meilleures valeurs mesurées.'
+      ? 'Valeurs de départ : celles de la carte officielle du modèle, sauf la température des réponses directes, ramenée à 0,3 pour un français plus sûr. Elles ne sont pas encore mesurées sur un poste Windows.'
       : description?.defaultStatus === 'measured' ? 'Valeurs retenues après les essais de qualité et de vitesse du pack.' : '';
     error.textContent = value() ? '' : 'Saisissez une température comprise entre 0 et 2.';
   }

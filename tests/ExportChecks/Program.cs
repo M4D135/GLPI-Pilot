@@ -9,6 +9,7 @@ Directory.CreateDirectory(temporary);
 var checks = new List<(string Name, Action Run)>
 {
     ("XLSX: valeurs littérales, Unicode, filtres et métadonnées", CheckXlsx),
+    ("XLSX: vraies dates et vrais nombres", CheckTypedXlsx),
     ("XLSX: longueurs et Unicode invalide signalés, contrôles conservés", CheckLongText),
     ("XLSX: contrôles C0/C1 et séquences littérales conservés après décodage", CheckControlRoundTrip),
     ("CSV: BOM, guillemets, retours à la ligne et protection des formules", CheckCsv),
@@ -85,6 +86,24 @@ void CheckXlsx()
     Equal("2026-10-21 10:20:30 +02:00", info["Date de l’extraction"]);
     var workbook = ReadXml(archive, "xl/workbook.xml");
     Equal("Données,Informations", string.Join(',', workbook.Descendants(n + "sheet").Select(s => (string?)s.Attribute("name"))));
+}
+
+void CheckTypedXlsx()
+{
+    var data = new ExtractionResult { Headers = new() { "ID", "Date", "Durée" }, Complete = true,
+        Rows = new() { new[] { "48391", "21/10/2026 10:30", "12,5" }, new[] { "00042", "21/10/2026", "inconnue" } } };
+    string path = Path.Combine(temporary, "typed.xlsx");
+    ExportService.WriteXlsx(data, path, typed: (column, value) => (column, value) switch
+        { (1, "21/10/2026 10:30") => new DateTime(2026, 10, 21, 10, 30, 0), (1, _) => new DateTime(2026, 10, 21), (2, "12,5") => 12.5m, _ => null });
+    using var archive = ZipFile.OpenRead(path);
+    XNamespace n = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    var cells = ReadXml(archive, "xl/worksheets/sheet1.xml").Descendants(n + "c").ToDictionary(c => (string)c.Attribute("r")!, c => c);
+    var formats = ReadXml(archive, "xl/styles.xml").Descendants(n + "cellXfs").Single().Elements(n + "xf").Select(x => (string?)x.Attribute("numFmtId")).ToArray();
+    string Format(string cell) => formats[(int)cells[cell].Attribute("s")!]!;
+    Equal("48391", Cell(cells["A2"])); Equal("00042", Cell(cells["A3"])); Equal("inconnue", Cell(cells["C3"]));
+    Equal("46316.4375", cells["B2"].Element(n + "v")!.Value); Equal("22", Format("B2"));
+    Equal("46316", cells["B3"].Element(n + "v")!.Value); Equal("14", Format("B3"));
+    Equal("12.5", cells["C2"].Element(n + "v")!.Value); Equal("0", Format("C2")); True(cells["C2"].Attribute("t") is null, "Un nombre ne doit pas être du texte.");
 }
 
 void CheckLongText()

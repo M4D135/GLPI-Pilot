@@ -70,7 +70,7 @@ public sealed partial class TicketLibraryStore
             {
                 ct.ThrowIfCancellationRequested();
                 var id = reader.GetString(1);
-                if (id.Length is 0 or > 20 || id[0] == '0' || !id.All(char.IsAsciiDigit) || seen.Contains(id)) continue;
+                if (id.Length is 0 or > 20 || id[0] == '0' || !id.All(char.IsAsciiDigit) || seen.Contains(id) || RelaisExamVeil.Hides(id)) continue;
                 if (reader.GetString(0) != ObjectIdentity.Key(installation + "/front/ticket.form.php?id=" + id, "Ticket", id)) continue;
                 seen.Add(id);
                 ids.Add(id);

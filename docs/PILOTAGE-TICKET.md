@@ -4,9 +4,9 @@ Le centre ticket est intégré au chantier 3.13.0 avec la refonte ergonomique. L
 
 ## Commandes
 
-Dans **Tickets → Actions assistées**, choisissez **Charger les actions du ticket** pour lire les formulaires disponibles. Sélectionnez **Ajouter un suivi**, **Ajouter une tâche**, **Affecter**, **Changer le statut ou clôturer**, **Changer la priorité** ou **Ajouter une solution**. Pour clôturer un ticket, sélectionnez **Clos** si la session GLPI le propose. L’aperçu indique le ticket, la valeur actuelle, la valeur demandée et les autres champs du formulaire.
+Dans **Tickets → Actions assistées**, choisissez **Préparer ce ticket dans GLPI** pour lire les formulaires disponibles. Sélectionnez **Ajouter un suivi**, **Ajouter une tâche**, **Affecter**, **Changer le statut ou clôturer**, **Changer la priorité** ou **Ajouter une solution**. Pour clôturer un ticket, sélectionnez **Clos** si la session GLPI le propose. L’aperçu indique le ticket, la valeur actuelle, la valeur demandée et les autres champs du formulaire.
 
-Pour un formulaire de suivi ou de solution que GLPI affiche après un clic, choisissez **Ouvrir la fiche complète dans GLPI**, affichez le formulaire, puis revenez dans Pilot et choisissez **Inspecter le formulaire ouvert**. La fiche native donne accès aux autres fonctions de l’installation et aux formulaires personnalisés.
+Pour un formulaire de suivi ou de solution que GLPI affiche après un clic, choisissez **Ouvrir la fiche complète dans GLPI**, affichez le formulaire, puis revenez dans Pilot et choisissez **Relire le formulaire ouvert**. La fiche native donne accès aux autres fonctions de l’installation et aux formulaires personnalisés.
 
 « Organiser l'intervention » regroupe planning, matériel et fiches terrain, notes/checklist/rappels et compte rendu. Ces raccourcis conservent la clé du ticket validé. Ils ne prétendent pas changer son statut ou son affectation GLPI.
 

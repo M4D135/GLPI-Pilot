@@ -230,8 +230,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     if (status?.version) {
-      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5','5.9.6','5.9.7','5.9.8','5.9.9','5.9.10'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
-        + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · Windows x64 · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
         + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
       modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),
         button('Copier le diagnostic', async () => {
@@ -275,7 +274,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     // The Qwen release of the weights, then a warning for the models that take minutes per answer on a processor.
     const row = el('li', { class: 'relais-model' },
       el('div', { class: 'row' }, el('strong', { text: model.name }),
-        model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null,
+        model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null, model.trial ? badge('À l’essai', 'warning') : null,
         current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
         model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
@@ -556,7 +555,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       documents.node.hidden = !documentsAllowed();
       if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
-      offs.push(api.on('relais.kbza.ready', () => { void refreshKbza(); void memory.refreshKbza(); }));
+      offs.push(api.on('relais.kbza.stored', () => { void refreshKbza(); void memory.refreshKbza(); }));
       void refreshKbza();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         generation: readGenerationPreference,

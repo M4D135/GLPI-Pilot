@@ -286,10 +286,10 @@ public sealed partial class PilotApplication
                     else
                     {
                         // The product can be in the title and the error in one
-                        // public follow-up. Never piece together several events.
+                        // follow-up. Never piece together several events.
                         var missing = keys.Except(observed).ToHashSet(StringComparer.Ordinal);
                         var block = detail.Evidence.FirstOrDefault(e => e.Event is "Suivi" or "Tâche" && e.Visibility is not ("Privée" or "Ambiguë") &&
-                            !e.AdministrativeClosure && (e.PublicHistory ? missing : keys)
+                            !e.AdministrativeClosure && (e.SessionHistory ? missing : keys)
                                 .IsSubsetOf(TicketLibraryResolutionService.RelaisContentWords(e.Body)));
                         if (block is null) continue;
                         mention = record.WithPassages(missing, "", block.Body, block.Event);

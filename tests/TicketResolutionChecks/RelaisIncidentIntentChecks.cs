@@ -535,6 +535,12 @@ internal static class RelaisIncidentIntentChecks
         Check(lower==partial,"Une autre note ne remplace pas un oui.");
         Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)==" 1",
             "Sans reclasseur, seul un oui valide confirme le ticket.");
+        // The reranker turned off or absent: the meaning still finds a ticket worded otherwise, and the model still judges it.
+        foreach (var (says,expected) in new (Func<string,bool,string>,string)[]{(Projector,"9486"),((_,_)=>"non","")})
+        {
+            var unranked=await TicketLibraryRelaisAssistant.AskAsync(store,installation,beamer,"",default,talk:new RelaisTalk { Write=Reader(says), Vectors=Seen });
+            Check(string.Join(",",unranked.Similar.Select(m=>m.Ticket.Id))==expected,"Sans reclasseur, le sens propose et le modèle décide : "+string.Join(",",unranked.Similar.Select(m=>m.Ticket.Id)));
+        }
         // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
         const string fuse="Le fusible de la commande du rideau a été remplacé, puis la course recalibrée.";
         await Add(site,"9521",5,"Rideau de scène bloqué","Le rideau motorisé de la scène reste coincé à mi-hauteur.",fuse);
@@ -553,7 +559,7 @@ internal static class RelaisIncidentIntentChecks
         Check(twins is "9531,9532 1" or "9532,9531 1","Deux tickets au même texte sont tous deux montrés après une seule lecture : "+twins);
         // None of the nearest is the problem asked about: the meaning then brings more.
         for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
-        await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
+        await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle reste silencieux.");
         Task<byte[][]?> Staged(IReadOnlyList<string> texts,CancellationToken _)=>Task.FromResult<byte[][]?>(texts.Select(t=>
             t.Contains("gie",StringComparison.Ordinal) ? new byte[]{127,1} : t.Contains("pupitre",StringComparison.Ordinal) ? new byte[]{120,60} : new byte[]{1,127}).ToArray());
         var staged=new RelaisVectorIndex(()=>store,Staged) { Sheets=()=>[] };
@@ -570,6 +576,12 @@ internal static class RelaisIncidentIntentChecks
         var listed=await Read("Quels tickets parlent de la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
         Check(single.Split(',').Length==4 && single.EndsWith(",9486 1111",StringComparison.Ordinal) && listed==single,
             "Les trois premiers et le plus proche par le sens sont lus pour un problème et pour une liste : "+single+" | "+listed);
+        // The reranker turned off: eight tickets are closer by meaning than the one that the words find, which is read all the same.
+        reads.Clear();
+        var behind=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur la hotte aspirante du laboratoire de la régie qui vibre au démarrage ?","",default,
+            talk:new RelaisTalk { Write=Reader((text,_)=>text.Contains("aspirante du laboratoire vibre",StringComparison.Ordinal) ? "oui" : "non"), Vectors=Staged });
+        Check(string.Join(",",behind.Similar.Select(m=>m.Ticket.Id))=="9487" && reads.Count==3,
+            "Sans reclasseur, le ticket trouvé par les mots est lu parmi les premiers : "+string.Join(",",behind.Similar.Select(m=>m.Ticket.Id))+" "+reads.Count);
         var gaps=new[]{6d,7d,4d,-6d};
         var prompts=new List<string>();
         var ranked=await Read("Quels tickets parlent de la clé de la régie ?",(text,_)=>

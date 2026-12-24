@@ -14,7 +14,7 @@ public sealed partial class PilotApplication
         var includeCache = Flag(args, "includeCache");
         var fields = args.EnumerateObject().Select(p => p.Name).ToArray();
         if (fields.Distinct(StringComparer.Ordinal).Count() != fields.Length ||
-            fields.Any(name => name != "configured" && (!configured || name is not ("modelIds" or "defaultModel" or "includeCache" or "confirmCache" or "includePortal" or "revision"))))
+            fields.Any(name => name != "configured" && (!configured || name is not ("modelIds" or "defaultModel" or "includeCache" or "confirmCache" or "includePortal" or "revision" or "parts"))))
             throw new InvalidDataException("Options de diffusion non reconnues. Rouvrez les réglages du MasterPack.");
         if (includeCache != Flag(args, "confirmCache"))
             throw new InvalidOperationException("Confirmez que les destinataires peuvent consulter les mêmes tickets et leur historique.");
@@ -25,6 +25,7 @@ public sealed partial class PilotApplication
         var revision = Revision;
         string[]? ids = null;
         string? primary = null;
+        var parts = Array.Empty<string>();
         if (configured)
         {
             CheckRevision(args);
@@ -33,6 +34,7 @@ public sealed partial class PilotApplication
                 choices.EnumerateArray().Any(id => id.ValueKind != JsonValueKind.String))
                 throw new InvalidDataException("Choisissez au moins un modèle de conversation installé.");
             ids = choices.EnumerateArray().Select(id => id.GetString()!).ToArray();
+            parts = DistributionChoice(args);
             primary = Text(args, "defaultModel", 80);
             if (ids.Distinct(StringComparer.Ordinal).Count() != ids.Length || !ids.Contains(primary, StringComparer.Ordinal))
                 throw new InvalidDataException("Choisissez le modèle par défaut parmi les modèles sélectionnés, sans doublons.");
@@ -71,7 +73,7 @@ public sealed partial class PilotApplication
         {
             CheckContext(token);
             Report("settings");
-            WriteDistributionDefaults(staging, primary!, portal);
+            WriteDistributionDefaults(staging, primary!, portal, parts);
             CheckContext(token);
             if (includeCache)
             {
@@ -109,7 +111,8 @@ public sealed partial class PilotApplication
                 Un profil neuf reçoit la configuration du pack. Avec un profil existant,
                 examinez la configuration proposée avant de remplacer vos réglages.
                 {connection}
-                Les comptes, filtres personnels, conversations et consignes privées sont exclus.
+                {DistributionContents(parts)}
+                Les comptes, filtres personnels et conversations sont exclus.
                 Gardez l’application ouverte pendant
                 la synchronisation. Suivez les titres et les fiches dans Accueil.
                 Les filtres du tableau sont indépendants du périmètre de l’Assistant.
@@ -128,7 +131,7 @@ public sealed partial class PilotApplication
         });
     }
 
-    private void WriteDistributionDefaults(string staging, string primary, string portal)
+    private void WriteDistributionDefaults(string staging, string primary, string portal, string[] parts)
     {
         // Start from a clean configuration. Saved searches, ticket selectors, window
         // coordinates, personal dashboards and arbitrary free text can identify a user.
@@ -176,6 +179,7 @@ public sealed partial class PilotApplication
                 AssignmentCountingMode = dashboard.AssignmentCountingMode, HistoryCadenceHours = dashboard.HistoryCadenceHours
             }
         };
+        IncludeSettings(portable, parts);
         portable.Normalize();
         // Capture expects a profile root for its auxiliary option files. A fresh,
         // nonexistent path yields validated defaults without reading the user's data.
@@ -185,6 +189,7 @@ public sealed partial class PilotApplication
             LocalFolder = "${GLPI_DATA_ROOT}/Library", SourceTimeZone = LibrarySettings.SourceTimeZone,
             SourceDateOrder = LibrarySettings.SourceDateOrder
         };
+        IncludeFolders(configuration, library, parts);
         configuration.Library = DeploymentConfigurationService.WithoutSecrets(library, ["ProtectedPassword", "PasswordBinding"]);
         var assistant = AnalyticsAssistantStorage().Load();
         configuration.Assistant = DeploymentConfigurationService.WithoutSecrets(new LanguageAssistantSettings

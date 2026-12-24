@@ -19,6 +19,7 @@ public sealed partial class PilotApplication
     private string? _terrainTourBaseline;
     private readonly HashSet<int> _terrainBasket = new();
     private long _terrainBasketRevision = -1;
+    private ExtractionResult? _terrainBasketSource;
 
     private void RegisterTerrainTourOperations()
     {
@@ -39,7 +40,7 @@ public sealed partial class PilotApplication
         TerrainRegister("terrain.tours.stopEdit", TerrainEditStop);
         TerrainRegister("terrain.tours.move", (a, ct) => { var draft = TerrainCheckedTour(a); return TerrainSetTour(ScheduledTourService.Move(draft, Text(a, "stopId", 40), Number(a, "delta", 0, -1, 1))); });
         TerrainRegister("terrain.tours.proximity", (a, ct) => TerrainSetTour(ScheduledTourService.OrderByProximity(TerrainCheckedTour(a), TerrainContext(ct), ct)));
-        TerrainRegister("terrain.tours.rebuild", (a, ct) => TerrainSetTour(ScheduledTourService.RebuildUnlocked(TerrainCheckedTour(a), TerrainContext(ct), Flag(a, "removeCompleted"), ct)));
+        TerrainRegister("terrain.tours.rebuild", (a, ct) => TerrainSetTour(ScheduledTourService.RebuildUnlocked(TerrainCheckedTour(a), TerrainContext(ct), Flag(a, "removeCompleted"), ct, Flag(a, "removeAbsent"))));
         Register("terrain.tours.calculate", TerrainCalculateTourAsync);
         TerrainRegister("terrain.tours.reconciliation", TerrainTourReconciliation);
         TerrainRegister("terrain.tours.capacity", TerrainTourCapacity);
@@ -69,12 +70,14 @@ public sealed partial class PilotApplication
     private void TerrainRefreshBasket()
     {
         if (_terrainBasketRevision == Revision) return;
-        _terrainBasket.Clear(); _terrainBasketRevision = Revision;
+        // A colleague’s publication or a saved setting also moves the revision. The chosen lines only change with the record itself.
+        if (!ReferenceEquals(_terrainBasketSource, Result)) _terrainBasket.Clear();
+        _terrainBasketRevision = Revision; _terrainBasketSource = Result;
     }
     private object TerrainTourState()
     {
-        TerrainRefreshBasket();
-        return new { revision = Revision, draftVersion = _terrainTourDraftVersion, dirty = _terrainTourDirty, selected = _terrainBasket.Count,
+        TerrainRefreshBasket(); RestoreTourDraft();
+        return new { revision = Revision, draftVersion = _terrainTourDraftVersion, dirty = _terrainTourDirty, recoveredAt = _terrainTourDirty ? _terrainTourRecoveredAt : null, selected = _terrainBasket.Count,
             draft = _terrainTourDraft is null ? null : TerrainTourHeader(_terrainTourDraft), loaded = Result is not null, historical = IsHistorical };
     }
     private static object TerrainTourHeader(ScheduledTour value) => new
@@ -86,14 +89,14 @@ public sealed partial class PilotApplication
     };
     private ScheduledTour TerrainCheckedTour(JsonElement args)
     {
-        CheckRevision(args); var draft = _terrainTourDraft ?? throw new InvalidOperationException("Créez une tournée depuis le panier ou ouvrez une tournée enregistrée.");
+        RestoreTourDraft(); CheckRevision(args); var draft = _terrainTourDraft ?? throw new InvalidOperationException("Créez une tournée depuis le panier ou ouvrez une tournée enregistrée.");
         if (Number(args, "draftVersion", -1, -1, int.MaxValue) != _terrainTourDraftVersion) throw new InvalidOperationException("La tournée a changé. Rechargez son planning avant de poursuivre.");
         return draft.Copy();
     }
     private object TerrainSetTour(ScheduledTour value, bool edit = true, bool dirty = true)
     {
         value.Validate(); if (edit) value = ScheduledTourService.PrepareEdit(value, "Modification du planning après validation");
-        _terrainTourDraft = value.Copy(); _terrainTourDraftVersion++; _terrainTourDirty = dirty; return TerrainTourState();
+        _terrainTourDraft = value.Copy(); _terrainTourDraftVersion++; _terrainTourDirty = dirty; KeepTourDraft(); return TerrainTourState();
     }
     private object TerrainTourList(JsonElement args, CancellationToken ct)
     {
@@ -184,6 +187,7 @@ public sealed partial class PilotApplication
     }
     private void TerrainMaySwitch(JsonElement args)
     {
+        RestoreTourDraft();
         if (_terrainTourDirty && !Flag(args, "discardDraft")) throw new InvalidOperationException("Enregistrez la tournée en cours ou confirmez l’abandon de son brouillon avant de changer de tournée.");
     }
     private object TerrainCreateTour(JsonElement args, CancellationToken ct)
@@ -473,7 +477,7 @@ public sealed partial class PilotApplication
         var previousAvailability = TerrainDigest(draft.Availability); TerrainRefreshAvailability(draft);
         if (previousAvailability != TerrainDigest(draft.Availability) && draft.State != "draft") draft = ScheduledTourService.PrepareEdit(draft, "Les disponibilités déclarées ont changé depuis la validation");
         var next = store.With(draft); ct.ThrowIfCancellationRequested(); next.Save(path);
-        _terrainTourDraft = next.Tours.Single(value => value.Id == draft.Id).Copy(); _terrainTourBaseline = TerrainDigest(_terrainTourDraft); _terrainTourDirty = false; _terrainTourDraftVersion++;
+        _terrainTourDraft = next.Tours.Single(value => value.Id == draft.Id).Copy(); _terrainTourBaseline = TerrainDigest(_terrainTourDraft); _terrainTourDirty = false; _terrainTourDraftVersion++; KeepTourDraft();
         Publish("tours.changed", new { id = draft.Id, state = draft.State });
     }
     private object TerrainSaveTour(JsonElement args, CancellationToken ct)
@@ -489,7 +493,7 @@ public sealed partial class PilotApplication
         if (!Flag(args, "confirmed")) throw new InvalidDataException("Confirmez la suppression de cette tournée locale.");
         var draft = TerrainCheckedTour(args); var store = ScheduledTourStore.Load(DataPath("scheduled-tours.json")); var existing = store.Tours.FirstOrDefault(value => value.Id == draft.Id);
         if (existing is null || _terrainTourBaseline is null || TerrainDigest(existing) != _terrainTourBaseline) throw new InvalidOperationException("Rechargez la tournée enregistrée avant de la supprimer.");
-        ct.ThrowIfCancellationRequested(); store.Without(draft.Id).Save(DataPath("scheduled-tours.json")); _terrainTourDraft = null; _terrainTourBaseline = null; _terrainTourDirty = false; _terrainTourDraftVersion++;
+        ct.ThrowIfCancellationRequested(); store.Without(draft.Id).Save(DataPath("scheduled-tours.json")); _terrainTourDraft = null; _terrainTourBaseline = null; _terrainTourDirty = false; _terrainTourDraftVersion++; KeepTourDraft();
         Publish("tours.changed", new { id = draft.Id, deleted = true }); return TerrainTourState();
     }
     private async Task<object?> TerrainTransitionTourAsync(JsonElement args, CancellationToken ct)

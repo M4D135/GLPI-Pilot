@@ -1261,11 +1261,15 @@ async Task CheckTransientWindowTarget()
     await using var h = await Create(route => Html(route, ready), focus: focus);
     await h.Service.HideBrowserAsync(CancellationToken.None);
     Equal(0, h.Logs.Count(line => line.Contains("mode discret indisponible", StringComparison.Ordinal)));
+    focus.CdpSessionMissing = true;
+    await h.Service.HideBrowserAsync(CancellationToken.None);
+    Equal(0, h.Logs.Count(line => line.Contains("mode discret indisponible", StringComparison.Ordinal)));
+    focus.CdpSessionMissing = false;
     // A subsequent real restriction must still produce its one-time warning.
     focus.CdpCreationFailure = "Protocol error (Target.attachToTarget): Access denied by browser policy";
     await h.Service.HideBrowserAsync(CancellationToken.None);
     Equal(1, h.Logs.Count(line => line.Contains("mode discret indisponible", StringComparison.Ordinal)));
-    Equal(2, focus.NewCdpSessionCalls);
+    Equal(3, focus.NewCdpSessionCalls);
     Equal(0, focus.BringToFrontCalls);
     Equal("about:blank", h.Page.Url);
 }

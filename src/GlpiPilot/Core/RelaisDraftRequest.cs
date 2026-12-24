@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace GlpiPilot.Core;
 
 /// <summary>The time given to one final pass: a bound to start the engine, then the time to write, counted from the moment the model works.
-/// A cold start never uses up the time to write.</summary>
+/// A cold start never uses up the time to write. An infinite budget leaves the end to the person, who can stop it.</summary>
 internal sealed class RelaisWritingTime : IDisposable
 {
     private readonly CancellationTokenSource _source;
@@ -13,7 +13,7 @@ internal sealed class RelaisWritingTime : IDisposable
     {
         _budget = budget;
         _source = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _source.CancelAfter(budget + RelaisDraftRequest.FinalPassStart);
+        _source.CancelAfter(budget == Timeout.InfiniteTimeSpan ? budget : budget + RelaisDraftRequest.FinalPassStart);
     }
     internal CancellationToken Token => _source.Token;
     internal bool Over => _source.IsCancellationRequested;
@@ -28,12 +28,14 @@ internal sealed record RelaisDraftRequest(string Prompt, string Known, int[] Pos
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    // Bound the optional final pass, not the discovery or the first reading.
+    // Bound the optional final pass that nobody waits for, not the discovery or the first reading.
     internal static TimeSpan? FinalPassBudgetOverride { get; set; }
     /// <summary>The engine and the component may start again before the final pass, which counts its time from their readiness.</summary>
     internal static readonly TimeSpan FinalPassStart = TimeSpan.FromMinutes(2);
-    internal static TimeSpan FinalPassBudget(string reasoning) =>
-        TimeSpan.FromSeconds(reasoning switch { "deep" => 90, "fast" => 35, _ => 55 });
+    /// <summary>On a workstation without a graphics card, a slow answer is not an error: 55 seconds cut every one of them. The person who waits
+    /// sees the model at work and can stop it; the length of the text stays bounded.</summary>
+    internal static TimeSpan FinalPassBudget(string reasoning) => RelaisTurnFacts.WaitForModel ? Timeout.InfiniteTimeSpan
+        : TimeSpan.FromSeconds(reasoning switch { "deep" => 90, "fast" => 35, _ => 55 });
 
     /// <summary>Leads alone confirm nothing. The host says so in the text itself, which stays with the thread and with KBZA.</summary>
     internal static string Reserved(string text, bool incident, int passages, int leads) =>

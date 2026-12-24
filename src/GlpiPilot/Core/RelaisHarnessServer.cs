@@ -75,7 +75,7 @@ internal sealed class RelaisHarnessServer : IDisposable
             string? selected = null;
             var server = new RelaisHarnessServer() { Weights = weights, Sampling = Profile(weights) };
             // From here the resident engine is stopped, and one that starts again ends this one first.
-            await RelaisLocalModel.HandOverAsync(server.stop, ct).ConfigureAwait(false);
+            await RelaisLocalModel.HandOverAsync(server.stop, ct, weights).ConfigureAwait(false);
             try
             {
                 selected = tryCuda ? await RelaisCudaRuntime.SelectedAsync(RelaisModelCatalog.PackDirectory, ct) : null;

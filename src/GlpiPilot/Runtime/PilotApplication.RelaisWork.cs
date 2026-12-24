@@ -75,7 +75,6 @@ public sealed partial class PilotApplication
             }
         }
         var remember = Flag(args, "memory", true);
-        if (remember) await WaitForKbzaAsync(requestId, ct);
         Check();
         using var facts = new RelaisTurnFacts("balanced") { Interactive = OpenCodeControlsChat };
         using var chat = RelaisChatPolicy.Use(CurrentRelaisChat());

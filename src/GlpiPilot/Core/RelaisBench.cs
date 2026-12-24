@@ -590,6 +590,7 @@ internal static class RelaisBench
             text.Append(CultureInfo.InvariantCulture, $"\nRéponses sans solution documentée : {undocumented} sur {totals["questions"]}.\n");
         if (totals.GetValueOrDefault("ticketsAttendus") is int asked and > 0)
             text.Append(CultureInfo.InvariantCulture, $"\nTicket attendu parmi les sources : {totals["ticketsAttendusTrouves"]} sur {asked} ({totals["tauxTicketAttendu"]:0.#%}).\n");
+        if (totals.GetValueOrDefault("examen") is Dictionary<string, object?> exam) text.Append(RelaisExam.Markdown(exam));
         if (totals.GetValueOrDefault("moteur") is Dictionary<string, object> { } engine && (int)engine["generations"] > 0)
         {
             var engines = string.Join(", ", ((Dictionary<string, int>)engine["generationsParMoteur"]).Select(pair => string.Create(CultureInfo.InvariantCulture, $"{pair.Key} {pair.Value}")));

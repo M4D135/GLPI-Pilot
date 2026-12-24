@@ -30,9 +30,9 @@ export function sharedUpdatePanels(p, options) {
   }), disabled);
   const copy = button('Copier et vérifier le pack réseau', p.act(async () => {
     folderReady(); ensurePolicySaved(); if (!offer?.newer) throw new Error('Recherchez une version plus récente sur le partage.');
-    if (!await confirm('Préparer la mise à jour réseau', `Copier localement la version ${offer.version} (${formatNumber(offer.bytes / 1048576, { maximumFractionDigits: 1 })} Mio) et vérifier son empreinte ? L’installation attendra une confirmation séparée.`, 'Copier et vérifier')) return;
+    if (!await confirm('Préparer la mise à jour réseau', `Copier localement la version ${offer.version} (${formatNumber(offer.bytes / 1048576, { maximumFractionDigits: 1 })} Mio) et vérifier que le fichier est complet ? L’installation attendra une confirmation séparée.`, 'Copier et vérifier')) return;
     clearPrepared(); const result = await p.call('update.shared.prepare', { token: offer.token, consent: true });
-    setPrepared(result); p.message('Pack réseau copié et vérifié localement. Installation en attente de confirmation.');
+    setPrepared(result); p.message('Pack réseau copié : ses fichiers sont complets. Relisez son origine, puis décidez de l’installer.');
   }), { disabled: true });
   const preview = button('Comparer le patch de sites', p.act(async () => {
     folderReady(); patch = null; paintPatch(); patch = await p.call('update.sites.preview'); paintPatch();
@@ -58,6 +58,7 @@ export function sharedUpdatePanels(p, options) {
   const sites = card('Patch des sites',
     el('p', { text: 'Le même dossier peut contenir GLPI-Pilot-Sites-v1.csv et GLPI-Pilot-Sites.sha256. Ce patch met à jour les villes, sites et bâtiments sans remplacer le logiciel. Les éléments absents du fichier restent conservés.' }),
     el('p', { text: 'Vérifier les valeurs avant/après, notamment les corrections locales. Les identifiants restent stables pour conserver les liens des interventions et des tournées. Aucun ticket distant n’est modifié.' }),
+    el('p', { text: 'L’empreinte vient du même dossier : elle prouve que le fichier est complet, pas qui l’a déposé.' }),
     toolbar(preview, apply, exportPatch), patchReview);
   folder.addEventListener('input', invalidate);
   function paintOffer() {

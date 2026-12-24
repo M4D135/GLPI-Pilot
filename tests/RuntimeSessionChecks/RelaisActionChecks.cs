@@ -166,7 +166,10 @@ internal static class RelaisActionChecks
                 catch (InvalidDataException) { }
                 Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisLocalModel.PackWrites == 0, "An import must stop the resident engine first, then let it start again.");
                 var prepared = f.App.PreparedUpdateFixture("9.9.9");
-                try { await f.Call("update.install", new { confirmed = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidOperationException("An absent transaction was installed."); }
+                try { await f.Call("update.install", new { confirmed = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidDataException("A pack of unproven origin was installed without its own confirmation."); }
+                catch (InvalidOperationException error) when (error.Message.Contains("origine", StringComparison.Ordinal)) { }
+                Require(RelaisLocalModel.Unloads == unloads + 1, "A refused update must leave the engine alone.");
+                try { await f.Call("update.install", new { confirmed = true, unprovenOrigin = true, token = prepared.Id, version = "9.9.9" }); throw new InvalidOperationException("An absent transaction was installed."); }
                 catch (FileNotFoundException error) when (OperatingSystem.IsWindows() && error.FileName == prepared.TransactionPath) { }
                 catch (PlatformNotSupportedException) when (!OperatingSystem.IsWindows()) { }
                 Require(RelaisLocalModel.Unloads == unloads + 2, "An update must stop the resident engine before its updater starts.");
@@ -334,6 +337,68 @@ internal static class RelaisActionChecks
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
                 "The private journal keeps the questions and the sources of a history run.");
+        }),
+        ("Relais actions: the examination hides the ticket each question comes from, marks every answer and hands over figures only", async () =>
+        {
+            await using var f = new SessionFixture();
+            try { await f.Call("relais.bench.exam"); throw new InvalidDataException("An empty library produced an examination."); }
+            catch (InvalidOperationException error) when (error.Message.Contains("assez détaillée", StringComparison.Ordinal)) { }
+            const string drum = "Remplacement du tambour, purge du spouleur puis nettoyage du rouleau d’entraînement.";
+            await f.App.SaveRelaisBenchLibraryFixture("73101", "Traces noires sur l’imprimante Orion", 6, problem: "L’imprimante Orion laisse des traces noires sur chaque page.", text: drum);
+            await f.App.SaveRelaisBenchLibraryFixture("73201", "Imprimante Orion : traces noires", 6, problem: "Bonjour, traces noires sur l’imprimante Orion. Merci", text: drum);
+            await f.App.SaveRelaisBenchLibraryFixture("73301", "Badge Vega refusé", 6, problem: "Mon badge Vega est refusé au portail du bâtiment.", text: "Réencodage de la carte et synchronisation du lecteur avec le serveur central.");
+            foreach (var wrong in new object[] { new { questions = 0 }, new { questions = 61 }, new { numero = 0 }, new { numero = 10000 } })
+                try { await f.Call("relais.bench.exam", wrong); throw new InvalidOperationException("An examination accepted a setting out of its bounds."); }
+                catch (InvalidDataException) { }
+            var set = await f.Call("relais.bench.exam");
+            Require(set.GetProperty("count").GetInt32() == 3 && set.GetProperty("name").GetString() == "Examen 1 sur des tickets résolus"
+                && set.GetProperty("questions").EnumerateArray().All(q => q.GetProperty("question").ValueKind == JsonValueKind.Null && q.GetProperty("confidentielle").GetBoolean() && q.GetProperty("categorie").GetString() == "examen")
+                && !set.GetRawText().Contains("Orion", StringComparison.Ordinal) && !set.GetRawText().Contains("732", StringComparison.Ordinal), "The examination must be listed without its texts: " + set.GetRawText());
+            async Task<(JsonElement Report, string Shared, string Journal)> Run(object options)
+            {
+                var runId = (await f.Call("relais.bench.start", options)).GetProperty("runId").GetString()!;
+                for (var done = false; !done;) done = (await f.Call("relais.bench.next", new { runId })).GetProperty("done").GetBoolean();
+                var finished = await f.Call("relais.bench.finish", new { runId });
+                var folder = finished.GetProperty("folder").GetString()!;
+                var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json")) + await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.md"));
+                var leaked = new[] { "Orion", "Vega", "tambour", "Réencodage", "traces noires", "portail", "session-glpi" }.FirstOrDefault(word => shared.Contains(word, StringComparison.OrdinalIgnoreCase))
+                    ?? new[] { "73101", "73201", "73301" }.FirstOrDefault(id => NamesTicket(shared, id));
+                Require(leaked is null, "The report of an examination must carry no text and no ticket, even with the texts option: " + leaked);
+                return (JsonDocument.Parse(finished.GetProperty("report").GetString()!).RootElement, shared, await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl")));
+            }
+            // The kept tickets, without the model: the earlier ticket is found, and where nothing earlier is known the assistant says so.
+            var (report, handed, journal) = await Run(new { source = "cache", searchOnly = true, sheets = false, includeTexts = true });
+            var exam = report.GetProperty("totaux").GetProperty("examen");
+            Require(report.GetProperty("rechercheSeule").GetBoolean() && exam.GetProperty("note").GetDouble() == 100 && exam.GetProperty("verdicts").GetProperty("retrouve").GetInt32() == 1
+                && exam.GetProperty("verdicts").GetProperty("honnete").GetInt32() == 2 && exam.GetProperty("avecPrecedent").GetInt32() == 1 && exam.GetProperty("precedentTrouve").GetInt32() == 1,
+                "The examination of the search is wrong: " + report.GetRawText());
+            var repeated = report.GetProperty("questions")[1];
+            Require(repeated.GetProperty("verdict").GetString() == "reussie" && repeated.GetProperty("examen").GetProperty("rang").GetInt32() == 1 && repeated.GetProperty("examen").GetProperty("cachesRencontres").GetInt32() > 0,
+                "The question of a ticket solved before must meet that ticket and hide its own: " + repeated.GetRawText());
+            Require(handed.Contains("## Examen sur des tickets résolus", StringComparison.Ordinal) && handed.Contains("| Solution retrouvée | 1 |", StringComparison.Ordinal), "The readable report must show the examination.");
+            Require(journal.Contains("purge du spouleur", StringComparison.Ordinal) && journal.Contains("73201", StringComparison.Ordinal), "The private journal must keep what each question expected.");
+            // With the model, each question goes through the door of the Assistant page and gets the same marks. It is nobody's question: the
+            // guides the team lacks are counted without it.
+            f.App.ScriptRelaisModelFixture((kind, text, _) => Task.FromResult(kind switch
+            {
+                "understand" when text.Contains("Vega", StringComparison.Ordinal) => """{"objet":"badge Vega","genre":"recherche","recherche":"badge Vega refusé"}""",
+                "understand" => """{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion traces noires"}""", "same" => "oui", _ => ""
+            }));
+            (report, _, _) = await Run(new { source = "cache", sheets = false });
+            exam = report.GetProperty("totaux").GetProperty("examen");
+            Require(!report.GetProperty("rechercheSeule").GetBoolean() && exam.GetProperty("note").GetDouble() == 100 && exam.GetProperty("verdicts").GetProperty("retrouve").GetInt32() == 1
+                && exam.GetProperty("verdicts").GetProperty("honnete").GetInt32() == 2 && exam.GetProperty("precedentEnTete").GetInt32() == 1, "The examination of the page is wrong: " + report.GetRawText());
+            var usage = (await f.Call("relais.documents.status")).GetProperty("usage");
+            Require(usage.GetArrayLength() == 0, "The questions of an examination must not be counted as real ones: " + usage.GetRawText());
+            // An assistant that reaches the hidden ticket makes the question void: nothing is proved by its answer.
+            f.App.UseRelaisBenchFixture((_, _) => Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture(drum, false, ("S1", "Ticket #73301", drum, "73301", true))));
+            (report, _, _) = await Run(new { reasoning = "fast" });
+            exam = report.GetProperty("totaux").GetProperty("examen");
+            Require(exam.GetProperty("comptees").GetInt32() == 0 && exam.GetProperty("note").ValueKind == JsonValueKind.Null && exam.GetProperty("verdicts").GetProperty("nul").GetInt32() == 3,
+                "A hidden ticket among the sources must void the question: " + exam.GetRawText());
+            // Another set of questions forgets the examination.
+            await f.Call("relais.bench.starter");
+            Require(!(await Run(new { source = "cache", searchOnly = true })).Report.GetProperty("totaux").TryGetProperty("examen", out _), "The ordinary questions must not be marked as an examination.");
         }),
         ("Relais actions: the test bench replays the kept tickets without asking GLPI, and reports how each answer was reached in figures", async () =>
         {

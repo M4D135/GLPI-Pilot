@@ -5,7 +5,7 @@ import { importLocalTestFile } from '../local-file-test.js';
 import { createWorkspacePanels } from '../workspace-panels.js';
 import { navigationVisible } from '../navigation.js';
 import { widgetContent } from './analytics-charts.js';
-import { comparisonCard } from './analytics-dashboard.js';
+import { comparisonCard, meetingView } from './analytics-dashboard.js';
 import { preparePilotPresentation, presentationPdfDocument } from './pilot-presentation.js';
 import { renderOldestGroups } from './analytics-oldest.js';
 import { participationTable } from './analytics-participation.js';
@@ -25,7 +25,7 @@ const memories = new WeakMap();
 const tools = {
   history: ['Comparer les observations', renderHistory], queries: ['Construire une analyse', renderQueries],
   technicians: ['Charge et disponibilité déclarée', renderTechnicians], planning: ['Organiser les capacités', renderPlanning],
-  assistant: ['Assistant', renderAssistant]
+  language: ['Assistant de langage', renderAssistant]
 };
 const sectionIcons = { weather: 'sun', flow: 'chart', attention: 'bell', teams: 'users', analysis: 'layers', people: 'users', actions: 'check' };
 const serviceBoardLabel = 'Vue d’ensemble du service';
@@ -77,7 +77,7 @@ export async function renderPilotWorkspace(ctx) {
   }
   async function openTool(name) {
     const tool = tools[name]; if (!tool) return;
-    const allowed = name !== 'assistant' || navigationVisible('assistant', state.settings.interface);
+    const allowed = name !== 'language' || navigationVisible('language', state.settings.interface);
     if (!allowed) return;
     const modal = await panels.open(tool[0], tool[1], { panel: name, ...(model ? run() : {}), technicianKey: scope.technicianKey });
     if (modal) activeTool = { name, modal };
@@ -129,8 +129,9 @@ export async function renderPilotWorkspace(ctx) {
     const more = el('details', { class: 'workspace-menu' }, el('summary', { class: 'button', text: 'Analyser et organiser' }),
       el('div', { class: 'workspace-menu-content' }, panelButton('Comparer les observations', 'history', 'history'), panelButton('Construire une analyse', 'queries', 'filter'),
         panelButton('Charge des techniciens', 'technicians', 'users'), panelButton('Capacités et répartition', 'planning', 'users'),button('Planning des interventions',()=>navigate('interventions'),{icon:'calendar'}),
-        navigationVisible('assistant', state.settings.interface) ? panelButton('Assistant', 'assistant', 'spark') : null,
+        navigationVisible('language', state.settings.interface) ? panelButton('Assistant de langage', 'language', 'spark') : null,
         command(ctx, 'Seuils et équipes', () => navigate('settings', { panel: 'pilot-settings' }), { icon: 'settings' }),
+        command(ctx, 'Vue de réunion', () => meetingView(ctx, model, historyData), { icon: 'users', title: 'Montrer les volumes seuls, sans titre de ticket, sans nom et sans note.' }),
         command(ctx, 'Nouvelle composition', createComposition, { icon: 'plus' }),
         command(ctx, 'Importer une composition', importComposition, { icon: 'folder' }),
         command(ctx, 'Exporter la composition', () => call('dashboard.layout.export', { ...boardArgs(), personal: personal() }), { icon: 'download' })));

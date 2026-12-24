@@ -12,6 +12,9 @@ export function publishTicketSearch(state,args,total,selectedRows=[],labels=[],l
  const value={identity:identity(state),query,total,selectedRows:[...selectedRows],labels:[...labels],locationScope:locationScope?structuredClone(locationScope):null};
  contexts.set(state,value);return structuredClone(value);
 }
+/** Whether a search leaves tickets out. An empty one is still a search: it finds every ticket of the record, closed ones included. */
+export const searchNarrows=query=>!!query&&!!(query.search||query.mine||query.basketOnly||query.statusScope||query.focusKeys?.length||query.technicianKeys?.length
+ ||Array.isArray(query.indices)||query.selectedRows?.length||query.transform?.filters?.length);
 export function searchForTools(state){const context=ticketSearchContext(state);if(!context)return undefined;return{...context.query,...(context.selectedRows.length?{selectedRows:context.selectedRows}:{})};}
 export function searchToolParams(state,params={}){
  const context=ticketSearchContext(state),ticketSearch=searchForTools(state);

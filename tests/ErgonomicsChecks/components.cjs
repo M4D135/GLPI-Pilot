@@ -20,7 +20,7 @@ module.exports = async ({page,reset,ok}) => {
       }},notify:message=>componentNotices.push(message),refresh:async()=>{componentRefreshes++;}});
   });
   const path = page.getByLabel('Chemin du ZIP de composant',{exact:true});
-  const sum = page.getByLabel('Empreinte SHA-256 (facultatif)',{exact:true});
+  const sum = page.getByLabel('Empreinte SHA-256 publiée',{exact:true});
   const install = page.getByRole('button',{name:'Installer le composant',exact:true});
   ok(await path.inputValue()==='' && await sum.inputValue()==='' && await install.isDisabled(),
     'Component inputs start empty and an absent ZIP cannot launch an installation');
@@ -30,10 +30,15 @@ module.exports = async ({page,reset,ok}) => {
     'Component diagnostics distinguish the provided driver from optional complementary ZIPs');
   await path.fill('   ');
   ok(await install.isDisabled(),'Whitespace in the component path does not enable installation');
-  await path.fill('  C:\\Fictif\\composant.zip  '); await sum.fill('invalid');
-  await install.click(); await page.getByRole('alert').waitFor();
-  ok(await page.evaluate(()=>componentRequests.length)===0 && await install.isEnabled(),
-    'A malformed optional checksum is rejected before any component operation');
+  await path.fill('  C:\\Fictif\\composant.zip  '); await install.click();
+  await page.getByRole('alert').filter({hasText:'Saisir l’empreinte'}).waitFor();
+  ok(await page.evaluate(()=>componentRequests.length)===0,'No component is installed without its published checksum');
+  // The next message takes the place of this one.
+  await page.getByRole('alert').evaluate(node=>{node.dataset.previous='';});
+  await sum.fill('invalid');
+  await install.click(); await page.locator('[role=alert]:not([data-previous])').waitFor();
+  ok(await page.evaluate(()=>componentRequests.length)===0 && await install.isEnabled() && await page.getByRole('alert').count()===1,
+    'A malformed checksum is rejected before any component operation');
   await sum.fill('a'.repeat(64)); await install.click();
   await page.waitForFunction(()=>componentRequests.length===1);
   ok(await path.isDisabled() && await sum.isDisabled() && await install.isDisabled(),

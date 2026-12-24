@@ -19,7 +19,7 @@ module.exports = async ({ page, reset, ok, capture }) => {
       window.hyperRoutes = [];
       window.hyperDispose = await renderHomeWorkspace({ root, state, signal: controller.signal,
         navigate: destination => hyperRoutes.push(destination), notify: () => {},
-        api: { call: async operation => {
+        api: { on: () => () => {}, call: async operation => {
           const replies = {
             'cache.state': { available: false },
             'workplace.day.get': { rows: [], total: 0, search: '', scope: 0, templates: {} },

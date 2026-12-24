@@ -1,0 +1,156 @@
+name: Examen de l’assistant
+
+# Les vrais moteurs d'un pack publié répondent aux questions de la bibliothèque inventée, à la porte de la page Assistant.
+# La note compare deux versions ou deux modèles sur les mêmes questions ; les durées de ces ordinateurs varient trop pour être comparées.
+on:
+  workflow_dispatch:
+    inputs:
+      pack:
+        description: Version publiée dont le pack fournit les moteurs et les poids
+        type: string
+        default: v5.9.21
+      questions:
+        description: Nombre de questions, 60 au plus
+        type: string
+        default: '60'
+      numero:
+        description: Numéro de l’épreuve
+        type: string
+        default: '1'
+      raisonnement:
+        description: fast, balanced ou deep
+        type: string
+        default: balanced
+      modele:
+        description: Modèle du catalogue ou candidat de candidats.json ; vide pour celui du pack
+        type: string
+        default: ''
+      reglage:
+        description: publie, ou fidele pour écrire toujours le mot le plus probable
+        type: string
+        default: publie
+      parties:
+        description: Ordinateurs en parallèle, 6 ou 3 pour un modèle lourd
+        type: string
+        default: '6'
+      direct:
+        description: Le moteur du poste répond seul, sans OpenCode
+        type: boolean
+        default: false
+      coeur:
+        description: L’assistant de la version 6 répond, avec les mêmes moteurs et sans OpenCode
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  EXAMEN_PACK: ${{ inputs.pack || 'v5.9.21' }}
+  EXAMEN_QUESTIONS: ${{ inputs.questions || '60' }}
+  EXAMEN_NUMERO: ${{ inputs.numero || '1' }}
+  EXAMEN_RAISONNEMENT: ${{ inputs.raisonnement || 'balanced' }}
+  EXAMEN_MODELE: ${{ inputs.modele || '' }}
+  EXAMEN_REGLAGE: ${{ inputs.reglage || 'publie' }}
+  EXAMEN_PARTIES: ${{ inputs.parties || '6' }}
+  EXAMEN_DIRECT: ${{ inputs.direct && '1' || '' }}
+  EXAMEN_COEUR: ${{ inputs.coeur && '1' || '' }}
+
+jobs:
+  sans-moteur:
+    name: Épreuve sans moteur
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+      - run: |
+          dotnet run --project tests/RelaisExamRun -c Release -- --sans-moteur --questions 60 --sortie resultats/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan resultats
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions 60 --sortie coeur/sans-moteur.json
+          dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan coeur --temoin resultats
+
+  parties:
+    name: Partie ${{ matrix.partie }}
+    runs-on: windows-2025
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: ${{ fromJSON(inputs.parties == '3' && '[1,2,3]' || '[1,2,3,4,5,6]') }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Compiler l’examen
+        run: |
+          "EXAMEN_DOSSIER=$(Join-Path $env:RUNNER_TEMP 'examen')" >> $env:GITHUB_ENV
+          dotnet build tests/RelaisExamRun/RelaisExamRun.csproj -c Release -p:PlaywrightPlatform=win -o (Join-Path $env:RUNNER_TEMP 'examen')
+          if ($LASTEXITCODE) { throw "Échec de compilation de l’examen." }
+      - name: Prendre les moteurs et les poids du pack publié
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The pack is named by the person who starts the examination; this pattern only keeps the value out of the command line syntax.
+          if ($env:EXAMEN_PACK -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version de pack invalide.' }
+          python tests/RelaisExamRun/moteurs.py $env:EXAMEN_PACK $env:EXAMEN_DOSSIER
+          if ($LASTEXITCODE) { throw "Le pack publié n’a pas été lu en entier." }
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{ n = 'Libre (Gio)'; e = { [math]::Round($_.Free / 1GB, 1) } } | Out-Host
+      - name: Poser les questions
+        run: |
+          foreach ($value in $env:EXAMEN_QUESTIONS, $env:EXAMEN_NUMERO) { if ($value -cnotmatch '^[0-9]{1,4}$') { throw 'Nombre invalide.' } }
+          if ($env:EXAMEN_PARTIES -cnotin '3', '6') { throw 'Nombre d''ordinateurs invalide.' }
+          if ($env:EXAMEN_RAISONNEMENT -cnotin 'fast', 'balanced', 'deep') { throw 'Mode de raisonnement inconnu.' }
+          if ($env:EXAMEN_REGLAGE -cnotin 'publie', 'fidele') { throw 'Réglage inconnu.' }
+          if ($env:EXAMEN_MODELE -cnotmatch '^[a-z0-9.-]{0,60}$') { throw 'Nom de modèle invalide.' }
+          $choices = @('--partie', "${{ matrix.partie }}/$env:EXAMEN_PARTIES", '--questions', $env:EXAMEN_QUESTIONS, '--numero', $env:EXAMEN_NUMERO,
+            '--raisonnement', $env:EXAMEN_RAISONNEMENT, '--reglage', $env:EXAMEN_REGLAGE, '--sortie', 'resultats/examen-${{ matrix.partie }}.json')
+          if ($env:EXAMEN_MODELE) { $choices += '--modele', $env:EXAMEN_MODELE }
+          if ($env:EXAMEN_DIRECT) { $choices += '--direct' }
+          if ($env:EXAMEN_COEUR) { $choices += '--coeur' }
+          & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') @choices
+          if ($LASTEXITCODE) { throw "L’examen s’est arrêté (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: examen-${{ matrix.partie }}
+          path: resultats
+          if-no-files-found: ignore
+          retention-days: 14
+
+  bilan:
+    name: Bilan de l’examen
+    needs: parties
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: examen-*
+          path: resultats
+      - run: |
+          set -o pipefail
+          dotnet run --project tests/RelaisExamRun -c Release -- --bilan resultats | tee -a "$GITHUB_STEP_SUMMARY"

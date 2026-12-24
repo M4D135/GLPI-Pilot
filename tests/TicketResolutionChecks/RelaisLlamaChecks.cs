@@ -24,11 +24,13 @@ internal static class RelaisLlamaChecks
     internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine, IDisposable
     {
         private string? weights, last;
-        public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
+        public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, Action<byte[]> thought, CancellationToken cancel)
         {
             if (mode == "exits" || mode == "fails-writing" && request.Texts is null) Environment.Exit(3);
             if (mode == "full") return new("context-full", "Début"u8.ToArray());
             if (mode == "token-limit") return new("token-limit", "recherche | réseau | Coupure du réseau"u8.ToArray());
+            // The reflection passes its bound, then goes on instead of the answer until the limit.
+            if (mode == "endless") return request.Thought > 0 ? new("token-limit", "Suite privée"u8.ToArray(), ThoughtCut: true) : new("ok", "Réponse directe."u8.ToArray());
             if (mode == "allocation" || mode == "recovers" && weights is null)
             {
                 weights = request.Weights;
@@ -39,8 +41,8 @@ internal static class RelaisLlamaChecks
             if (mode == "cut")
             {
                 bool direct = request.Thought == 0;
-                if (direct && (request.Sampling?.Thinks != false || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
-                var output = direct ? (request.Grammar is null ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
+                if (direct && (request.Sampling is not { Thinks: false, Temperature: .3 } || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
+                var output = direct ? (request.Grammar == RelaisPrompts.Talk.Grammar ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
                 return new("ok", Encoding.UTF8.GetBytes(output.Replace('‹', '<')), ThoughtCut: !direct);
             }
             if (mode == "breaks") { piece("Début perdu"u8.ToArray()); Environment.Exit(3); }
@@ -67,7 +69,7 @@ internal static class RelaisLlamaChecks
             }
             if (mode == "hesitates" && request.Choices is ["oui", "non"])
                 return request.Thought > 0 ? new("ok", "non"u8.ToArray(), Preference: -8) : new("ok", "oui"u8.ToArray(), Preference: request.Prompt.Contains("ambigu", StringComparison.Ordinal) ? 1.5 : 9);
-            if (request.Plain) return Plain(request, piece, cancel);
+            if (request.Plain) return Plain(request, piece, thought, cancel);
             if (request.Prompt.Contains("attends", StringComparison.Ordinal)) { cancel.WaitHandle.WaitOne(); return new("cancelled", []); }
             if (request.Prompt.Contains("lent", StringComparison.Ordinal) && cancel.WaitHandle.WaitOne(800)) return new("cancelled", []);
             bool loaded = weights != request.Weights;
@@ -79,9 +81,12 @@ internal static class RelaisLlamaChecks
             int reused = request.Stable is { } stable && request.Prompt.StartsWith(stable, StringComparison.Ordinal) ? stable.Length : 0;
             return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1, reused, reused > 0 ? 64 : 0, reused > 0 ? 9 : 0, Graphics: mode == "graphics");
         }
-        private static RelaisLlamaReply Plain(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
+        private static RelaisLlamaReply Plain(RelaisLlamaRequest request, Action<byte[]> piece, Action<byte[]> thought, CancellationToken cancel)
         {
             if (request.Tokens == 0) return new("ok", [], PromptTokens: request.System.Length);
+            // The first piece ends inside its accent.
+            var thinking = request.Reflected ? "Écran noir ‹sans message"u8.ToArray() : [];
+            if (thinking.Length > 0) { thought(thinking[..1]); thought(thinking[1..14]); thought(thinking[14..]); }
             var output = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new PlainSeen(request.System, request.Prompt, request.Suffix?.Length ?? 0, request.Grammar, request.Stop,
                 request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›'), request.Sampling?.Temperature, request.Thought, request.Close.Length), AppJson) + "é‹fin>");
             // The first piece ends inside the first accent.
@@ -153,6 +158,15 @@ internal static class RelaisLlamaChecks
             && RelaisLocalModel.DirectPrompt == RelaisLocalModel.ChatTemplate + Rendered(RelaisLocalModel.DirectSuffix), "Template suffixes and resident suffixes differ.");
         Require(RelaisLlamaNative.ChatMl("S", "U") == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
             && RelaisLlamaNative.ChatMl("", "U") == "<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n", "The resident ChatML must follow the template of the application.");
+        // As the templates that Google and IBM publish render a request without tools nor thinking (chat_template.jinja, 09/07/2026 and 25/08/2026).
+        Require(RelaisLlamaNative.Gemma("S", "U") == "<|turn>system\nS<turn|>\n<|turn>user\nU<turn|>\n<|turn>model\n"
+            && RelaisLlamaNative.Gemma("", "U") == "<|turn>user\nU<turn|>\n<|turn>model\n"
+            && RelaisLocalModel.Suffix(RelaisPromptStyle.Gemma, draft: false) == "" && RelaisLocalModel.Suffix(RelaisPromptStyle.GemmaLarge, draft: false) == "<|channel>thought\n<channel|>"
+            && RelaisLocalModel.Suffix(RelaisPromptStyle.Granite, draft: false) == "<think></think>" && RelaisLocalModel.Suffix(RelaisPromptStyle.Gguf, draft: false) is null,
+            "Les tours de Gemma 4 et de Granite suivent leur gabarit publié.");
+        Require(RelaisLocalModel.Template(RelaisPromptStyle.Thinking, draft: true) == RelaisLocalModel.ThinkingPrompt && RelaisLocalModel.Template(RelaisPromptStyle.Direct, draft: false) == RelaisLocalModel.DirectPrompt
+            && RelaisLocalModel.Template(RelaisPromptStyle.GemmaLarge, draft: false).EndsWith("""{{ '<|turn>model\n' }}{{ '<|channel>thought\n<channel|>' }}{% endif %}""", StringComparison.Ordinal),
+            "Le processus court et le moteur résident écrivent la même demande.");
         // Sizes of llama_model_params, llama_context_params, llama_perf_context_data, llama_token_data,
         // llama_token_data_array and llama_chat_message on x64 (include/llama.h at b12921).
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "C# copies of the llama.cpp structures: " + string.Join(", ", RelaisLlamaNative.Sizes));
@@ -167,6 +181,7 @@ internal static class RelaisLlamaChecks
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, true, false).SequenceEqual([11, 12, 2, 21, 22, 23, 2])
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, false, true).SequenceEqual([11, 12, 100, 21, 22, 23]),
             "L'ordre d'une paire doit suivre format_prompt_rerank : BOS, question, EOS, SEP, passage, EOS.");
+        RelaisWeightsChecks.Layout();
         NativeCalls();
         foreach (long margin in new[] { 1L << 30, RelaisGraphicsRuntime.HostMargin })
             Require(!RelaisDecisionHardware.HasMemory((8L << 30, 0), margin) && !RelaisDecisionHardware.HasMemory((8L << 30, margin - 1), margin)
@@ -267,9 +282,9 @@ internal static class RelaisLlamaChecks
             }
             Set("_contextTokens", 4096);
             Returns("_setOutput", true);
-            if (failure == "memory")
+            if (failure is "memory" or "card")
             {
-                Set("_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
+                Set(failure == "card" ? "_cudaDevice" : "_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
                 Set("_candidates", Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, 0));
                 Set("_logits", Array.Empty<float>());
                 static void NoMemory(IntPtr device, out nuint free, out nuint total) { free = 0; total = 1u << 30; }
@@ -325,7 +340,7 @@ internal static class RelaisLlamaChecks
                 };
                 var select = Expression.Assign(Expression.Field(args[1], "Selected"), Expression.Invoke(Expression.Constant(choose)));
                 Set("_apply", Expression.Lambda(apply, Expression.IfThen(Expression.Equal(args[0], Expression.Constant((IntPtr)1)), select), args).Compile());
-                return engine.Generate(task, _ => { }, default);
+                return engine.Generate(task, _ => { }, _ => { }, default);
             }
             finally { logits.Free(); pinned.Free(); }
         }
@@ -338,14 +353,33 @@ internal static class RelaisLlamaChecks
         var natural = Generate(first, title, [.. line[..^1], 0]);
         Require(natural.Status == "ok" && natural.Output.Length > 0, "La fin naturelle au dernier jeton reste valide.");
         var truncated = Generate(first, title, line);
-        Require(truncated.Status == "token-limit" && truncated.Output.Length == 0 && truncated.GeneratedTokens == first.Tokens,
-            "Un titre coupé au plafond laisse la question originale.");
+        Require(truncated.Status == "token-limit" && Encoding.UTF8.GetString(truncated.Output).StartsWith(title[1], StringComparison.Ordinal) && truncated.GeneratedTokens == first.Tokens,
+            "Un texte coupé au plafond est rendu, et donné pour coupé.");
         Require(Generate(first, title, line, ends: true).Status == "ok", "La grammaire peut finir au dernier jeton.");
         Require(Generate(first with { Tokens = 0 }, title, []).Status == "ok", "Le préchauffage ne produit aucun texte.");
 
-        var writing = Request(typeof(RelaisLlamaChecks).Assembly.Location, "test");
-        Require(Engine("memory").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true },
-            "La mémoire insuffisante du modèle principal est un refus temporaire.");
+        // Four layers of 10 units and their experts of 30 on a card with its own memory: the search and a reserve come first.
+        using var weights = new RelaisWeightsChecks.InventedFile(RelaisWeightsChecks.Layers(4, 10, 30));
+        var writing = Request(weights.Path, "test");
+        Require(Engine("memory").Generate(writing, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 512L << 20 },
+            "La mémoire insuffisante du modèle principal est un refus temporaire, qui dit ce qui manque.");
+        Require(Engine("card").Generate(writing, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true, FreeBytes: 0, NeededBytes: > 1L << 30 },
+            "La carte NVIDIA trop pleine dit aussi ce qui manque, au lieu d’un arrêt sans cause.");
+        const long kept = (512L + RelaisCudaRuntime.ReserveMiB + 900 + 500) << 20;
+        foreach (var (room, pattern) in new (long, string?)[] { (190L, ""), (189L, RelaisLlamaNative.ExpertPattern(1)), (100L, RelaisLlamaNative.ExpertPattern(3)), (69L, null) })
+        {
+            var card = Engine("memory");
+            string? seen = null;
+            Bind(card, "_deviceMemory", (DeviceMemory)((IntPtr _, out nuint free, out nuint total) => free = total = (nuint)(kept + room)));
+            Bind(card, "_loadModel", (string _, RelaisLlamaNative.ModelParams parameters) =>
+            {
+                seen = parameters.TensorBuftOverrides == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(parameters.TensorBuftOverrides));
+                return IntPtr.Zero;
+            });
+            try { card.Generate(writing, _ => { }, _ => { }, default); }
+            catch (InvalidOperationException) { } // the invented model does not load
+            Require(seen == pattern, $"Experts laissés à l’ordinateur pour {room} : {seen}");
+        }
 
         var choice = Request("test", "test") with { Plain = true, Suffix = "", Grammar = RelaisPrompts.SameProblem.Grammar, Choices = ["oui", "non"] };
         string[] words = ["", "oui", "non", "o", "ui"];
@@ -369,12 +403,12 @@ internal static class RelaisLlamaChecks
         Bind(verifying, "_clearBatch", (IntPtr _) => { });
         Bind(verifying, "_addToken", (IntPtr _, int _, int _) => 0);
         Bind(verifying, "_setPosition", (IntPtr _, int _, int[] _) => true);
-        var vector = Request(typeof(RelaisLlamaChecks).Assembly.Location, "") with { Texts = ["test"] };
+        var vector = Request(weights.Path, "") with { Texts = ["test"] };
         for (int i = 0; i < 2; i++)
         {
             using var cancel = new CancellationTokenSource();
             Bind(verifying, "_process", (IntPtr _, int _, IntPtr _) => { cancel.Cancel(); return 2; });
-            Require(verifying.Generate(vector, _ => { }, cancel.Token).Status == "cancelled", "Arrêt du contrôle graphique.");
+            Require(verifying.Generate(vector, _ => { }, _ => { }, cancel.Token).Status == "cancelled", "Arrêt du contrôle graphique.");
         }
         Require(checkedTexts.Count == 2 && checkedTexts[0] != "test" && checkedTexts[1] == checkedTexts[0],
             "Un contrôle graphique interrompu doit recommencer avant de lire la demande.");
@@ -393,13 +427,13 @@ internal static class RelaisLlamaChecks
         Require(native.DecodePending([1, 2, 3, 4, 5], 8, 4) && batches.SequenceEqual([4, 1]) && positions.SequenceEqual([8, 9, 10, 11, 12]),
             "Le préfixe imposé après un lot plein est lu dans un second lot.");
         var request = Request("rank.gguf", "") with { Question = "Comment rétablir l’impression ?", Passages = ["Le câble a été remplacé."] };
-        Require(Engine("pooling").Generate(request, _ => { }, default).Status == "unsupported", "Un pooling incompatible reste un refus définitif.");
-        var statuses = new[] { "weights", "context", "batch" }.Select(failure => (Failure: failure, Engine(failure).Generate(request, _ => { }, default).Status)).ToArray();
+        Require(Engine("pooling").Generate(request, _ => { }, _ => { }, default).Status == "unsupported", "Un pooling incompatible reste un refus définitif.");
+        var statuses = new[] { "weights", "context", "batch" }.Select(failure => (Failure: failure, Engine(failure).Generate(request, _ => { }, _ => { }, default).Status)).ToArray();
         Require(statuses.All(result => result.Status == "declined"), "Une allocation du reclasseur refusée doit pouvoir être retentée : "
             + string.Join(", ", statuses.Select(result => result.Failure + "=" + result.Status)));
         foreach (string failure in new[] { "weights", "context", "batch" })
             foreach (var task in new[] { request, request with { Texts = ["test"], Passages = null } })
-                Require(Engine(failure).Generate(task, _ => { }, default) is { Status: "declined", AllocationFailed: true },
+                Require(Engine(failure).Generate(task, _ => { }, _ => { }, default) is { Status: "declined", AllocationFailed: true },
                     "Allocation de recherche temporairement refusée : " + failure);
     }
 
@@ -702,7 +736,7 @@ internal static class RelaisLlamaChecks
                 && grown.All(text => !text.Contains('\uFFFD') && !text.Contains('‹')), "The text must grow without a broken character: " + grown.FirstOrDefault());
             // A reasoning model answers directly, in the same words.
             var direct = Seen(await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.Talk, "Message : salut", default));
-            Require(direct.Suffix == RelaisLocalModel.DirectSuffix.Length && direct.Grammar is null && direct.Tokens == RelaisPrompts.Talk.Tokens && direct.Prompt == "Message : salut",
+            Require(direct.Suffix == RelaisLocalModel.DirectSuffix.Length && direct.Grammar == RelaisPrompts.Talk.Grammar && direct.Tokens == RelaisPrompts.Talk.Tokens && direct.Prompt == "Message : salut",
                 "A reasoning model must answer directly: " + direct);
             Require(!writing.Instructions.Contains('\r') && !RelaisPrompts.Understand.Grammar!.Contains('\r'), "The instructions must not depend on the line endings of the source.");
 
@@ -769,9 +803,19 @@ internal static class RelaisLlamaChecks
                 var thought = Seen(await thoughtful.WriteAsync(RelaisPrompts.Talk, "Message : écran noir", default, shown.Add));
                 Require(thought is { Thought: 512, Close: 10, Prompt: "Message : écran noir" } && thought.System == RelaisPrompts.Talk.Instructions && shown.Count == 1,
                     "The reflection must come in the same request as its answer, which is published once: " + thought);
+                // Whoever asks to follow the reflection receives it as it grows, apart from the answer. Nobody else makes the engine send it.
+                var followed = new List<string>(); shown.Clear();
+                var answered = await thoughtful.WriteAsync(RelaisPrompts.Talk with { Thought = followed.Add }, "Message : écran noir", default, shown.Add);
+                Require(followed.Count == 3 && followed[1].StartsWith("Écran", StringComparison.Ordinal) && followed[^1] == "Écran noir <sans message" && !answered.Contains("sans message", StringComparison.Ordinal)
+                    && shown is [var once] && once == answered, "A reflection must be shown whole, and stay out of the answer: " + string.Join(" / ", followed) + " → " + answered);
+                written++;
                 Require(RelaisLocalModel.ResidentAnswers == written + 1 && RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) is { Thinks: true, Temperature: .8 },
                     "The text written keeps the private pass and the temperature of the turn.");
             }
+
+            // Without a reflection there is nothing to follow.
+            var silent = new List<string>();
+            Require(Seen(await local.WriteAsync(RelaisPrompts.Talk with { Thought = silent.Add }, "Message : écran noir", default)).Thought == 0 && silent.Count == 0, "A direct answer has no reflection to show.");
 
             // The caller decides when to think. Each call reports the margin of its own answer.
             try
@@ -828,6 +872,18 @@ internal static class RelaisLlamaChecks
                 throw new InvalidOperationException("Une rédaction coupée ne doit pas être acceptée.");
             }
             catch (InvalidDataException e) when (e.Message.Contains("génération", StringComparison.Ordinal)) { }
+            int cuts = 0;
+            var stopped = await local.WriteAsync(RelaisPrompts.Talk with { Cut = () => cuts++ }, "Message", default);
+            Require(stopped == "recherche | réseau | Coupure du réseau" && cuts == 1 && starts == 1 && RelaisLocalModel.ResidentStops == 0,
+                "Qui sait lire une rédaction coupée la reçoit, et l’apprend : " + stopped);
+
+            Use("endless");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high")))
+            {
+                cuts = 0;
+                var final = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.Talk with { Cut = () => cuts++ }, "Message", default);
+                Require(final == "Réponse directe." && cuts == 0, "Une réflexion qui déborde jusqu’à la limite n’est jamais prise pour la réponse : " + final);
+            }
 
             Use("full");
             try
@@ -880,7 +936,7 @@ internal static class RelaisLlamaChecks
                     && arguments.Contains("--grammar\n" + RelaisPrompts.Understand.Grammar, StringComparison.Ordinal) && !arguments.Contains("--json-schema", StringComparison.Ordinal)
                     && !arguments.Contains("--reverse-prompt", StringComparison.Ordinal) && arguments.Contains("-n\n" + RelaisPrompts.Understand.Tokens + "\n", StringComparison.Ordinal),
                     "The short process must write the same text: " + fallback + "\n" + arguments);
-                await Short(RelaisPrompts.Talk);
+                await Short(new("consigne", null, 64));
                 Require(!(await File.ReadAllTextAsync(Path.Combine(pack, "bin", "arguments.txt"))).Contains("--grammar", StringComparison.Ordinal), "A free text has no grammar.");
             }
             Require(await RelaisLocalModel.VectorsAsync(pack, ["un"], default) is null, "Without the resident engine, the search by meaning has no vector.");
@@ -941,6 +997,8 @@ internal static class RelaisLlamaChecks
         var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(pack))!;
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "Tailles des structures C# : " + string.Join(", ", RelaisLlamaNative.Sizes));
         using var engine = new RelaisLlamaNative(bin); // binds every export and loads the backends as the worker does
+        Require(NativeLibrary.TryGetExport(NativeLibrary.Load(Path.Combine(bin, "ggml-base.dll")), RelaisLlamaNative.ComputerMemoryExport, out _),
+            "ggml-base.dll ne donne plus la mémoire de l’ordinateur : une carte ne pourrait plus lui laisser d’experts.");
         var library = NativeLibrary.Load(Path.Combine(bin, "llama.dll"));
         (byte[] Bytes, int Extent) Written(string export)
         {

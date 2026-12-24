@@ -102,7 +102,7 @@ public static class PreviewQueryService
         transform ??= new(); transform.Validate(source.Headers.Count);
         culture ??= CultureInfo.CurrentCulture;
         var orderedMatches = transform.Sorts.Count > 0 ? new List<int>() : null;
-        var term = (search ?? "").Trim();
+        using var text = new SearchText(search);
         var sourceCount = source.Rows.Count;
         var displayed = new List<int>(Math.Min(displayLimit, sourceCount));
         var visited = sourceIndices == null ? null : new HashSet<int>();
@@ -116,7 +116,7 @@ public static class PreviewQueryService
             // A dashboard can contain an empty scope; invalid or repeated indices never inflate counts.
             if (index < 0 || index >= sourceCount || (visited != null && !visited.Add(index))) continue;
             scopeCount++;
-            if (!Matches(source.Rows[index], term, ct) || !transform.Matches(source.Rows[index], culture)) continue;
+            if (!text.Matches(source.Rows[index], ct) || !transform.Matches(source.Rows[index], culture)) continue;
             matches++;
             if (orderedMatches != null) orderedMatches.Add(index);
             else if (displayed.Count < displayLimit) displayed.Add(index);
@@ -129,19 +129,6 @@ public static class PreviewQueryService
         }
         ct.ThrowIfCancellationRequested();
         return new(displayed.ToArray(), matches, scopeCount, sourceCount);
-    }
-
-    private static bool Matches(string[]? values, string term, CancellationToken ct)
-    {
-        if (term.Length == 0) return true;
-        if (values == null) return false;
-        for (var column = 0; column < values.Length; column++)
-        {
-            if ((column & 31) == 0) ct.ThrowIfCancellationRequested();
-            // SQL/DataView operators, quotes, brackets and wildcard characters are ordinary text.
-            if (values[column]?.Contains(term, StringComparison.OrdinalIgnoreCase) == true) return true;
-        }
-        return false;
     }
 }
 
@@ -168,15 +155,15 @@ public sealed class PreviewTransform
             var value = Cell(row, filter.Column); var expected = filter.Value;
             var match = filter.Operator switch
             {
-                "contains" => culture.CompareInfo.IndexOf(value, expected, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0,
-                "not-contains" => culture.CompareInfo.IndexOf(value, expected, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) < 0,
-                "eq" => culture.CompareInfo.Compare(value.Trim(), expected.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0,
-                "ne" => culture.CompareInfo.Compare(value.Trim(), expected.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0,
+                "contains" => SearchText.Contains(value, expected),
+                "not-contains" => !SearchText.Contains(value, expected),
+                "eq" => Same(value, expected, culture),
+                "ne" => !Same(value, expected, culture),
                 "empty" => string.IsNullOrWhiteSpace(value), "not-empty" => !string.IsNullOrWhiteSpace(value),
                 "gt" => Numeric(value, culture, out var a) && Numeric(expected, culture, out var b) && a > b,
                 "lt" => Numeric(value, culture, out var a) && Numeric(expected, culture, out var b) && a < b,
-                "before" => DateTime.TryParse(value, culture, DateTimeStyles.AllowWhiteSpaces, out var a) && DateTime.TryParse(expected, culture, DateTimeStyles.AllowWhiteSpaces, out var b) && a < b,
-                "after" => DateTime.TryParse(value, culture, DateTimeStyles.AllowWhiteSpaces, out var a) && DateTime.TryParse(expected, culture, DateTimeStyles.AllowWhiteSpaces, out var b) && a > b,
+                "before" => Date(value, culture, out var a) && Date(expected, culture, out var b) && a < b,
+                "after" => Date(value, culture, out var a) && Date(expected, culture, out var b) && a > b,
                 _ => false
             };
             if (!match) return false;
@@ -185,37 +172,37 @@ public sealed class PreviewTransform
     }
     internal void Sort(List<int> indices, ExtractionResult source, CultureInfo culture, CancellationToken ct)
     {
+        var keys = Sorts.Select(sort => new PreviewSortKeys(source, indices, sort, culture, ct)).ToArray();
         int comparisons = 0;
         try
         {
             indices.Sort((left, right) =>
             {
                 if ((comparisons++ & 1023) == 0) ct.ThrowIfCancellationRequested();
-                foreach (var sort in Sorts)
+                foreach (var key in keys)
                 {
-                    var a = Cell(source.Rows[left], sort.Column); var b = Cell(source.Rows[right], sort.Column);
-                    bool aValid = !string.IsNullOrWhiteSpace(a), bValid = !string.IsNullOrWhiteSpace(b); int compared;
-                    if (sort.Type == "number")
-                    {
-                        aValid = Numeric(a, culture, out var aNumber); bValid = Numeric(b, culture, out var bNumber);
-                        compared = aNumber.CompareTo(bNumber);
-                    }
-                    else if (sort.Type == "date")
-                    {
-                        aValid = DateTime.TryParse(a, culture, DateTimeStyles.AllowWhiteSpaces, out var aDate); bValid = DateTime.TryParse(b, culture, DateTimeStyles.AllowWhiteSpaces, out var bDate);
-                        compared = aDate.CompareTo(bDate);
-                    }
-                    else compared = culture.CompareInfo.Compare(a, b, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
-                    if (aValid != bValid) return aValid ? -1 : 1; // Missing / invalid always last, in either direction.
-                    if (aValid && compared != 0) return sort.Descending ? -compared : compared;
+                    bool leftValid = key.IsKnown(left), rightValid = key.IsKnown(right);
+                    if (leftValid != rightValid) return leftValid ? -1 : 1; // Missing / invalid always last, in either direction.
+                    if (!leftValid) continue;
+                    var compared = key.Compare(left, right);
+                    if (compared != 0) return key.Descending ? -compared : compared;
                 }
                 return left.CompareTo(right); // Stable ties retain original row identity.
             });
         }
         catch (InvalidOperationException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
     }
-    private static string Cell(string[]? row, int column) => row != null && column < row.Length ? row[column] ?? "" : "";
-    private static bool Numeric(string value, CultureInfo culture, out decimal number) => decimal.TryParse(value, NumberStyles.Number, culture, out number);
+    private static bool Same(string value, string expected, CultureInfo culture) =>
+        TicketNumber.TryParse(expected, out var number) && TicketNumber.Same(value, number)
+        || culture.CompareInfo.Compare(value.Trim(), expected.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
+    internal static string Cell(string[]? row, int column) => row != null && column < row.Length ? row[column] ?? "" : "";
+    /// <summary>GLPI separates thousands with an ordinary space, which the French number format does not accept.</summary>
+    internal static bool Numeric(string value, CultureInfo culture, out decimal number) => decimal.TryParse(value, NumberStyles.Number, culture, out number)
+        || value.Any(char.IsWhiteSpace) && decimal.TryParse(string.Concat(value.Where(character => !char.IsWhiteSpace(character))), NumberStyles.Number, culture, out number);
+    /// <summary>The date order configured first, then the two unambiguous spellings GLPI writes.</summary>
+    internal static bool Date(string value, CultureInfo culture, out DateTime date) => DateTime.TryParse(value, culture, DateTimeStyles.AllowWhiteSpaces, out date)
+        || DateTime.TryParseExact(value.Trim(), GlpiDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+    private static readonly string[] GlpiDates = { "yyyy-MM-dd", "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "dd-MM-yyyy", "dd-MM-yyyy HH:mm", "dd-MM-yyyy HH:mm:ss" };
 }
 public sealed class PreviewColumnFilter
 {

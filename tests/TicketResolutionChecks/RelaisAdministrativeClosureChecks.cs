@@ -30,7 +30,7 @@ internal static class RelaisAdministrativeClosureChecks
         static RelaisLiveEvidence Entry(string kind, string date, string text) => new(kind, text)
         {
             Event = kind, Date = date, Body = text, Reserve = BrowserService.Dispute(kind, text, ""),
-            Visibility = "Publique", PublicHistory = kind is "Tâche" or "Suivi"
+            Visibility = "", SessionHistory = kind is "Tâche" or "Suivi"
         };
         var repair = Entry("Tâche", "14/02/2031 08:15", operation);
         var confirmation = Entry("Suivi", "14/02/2031 09:30", restored);
@@ -38,12 +38,11 @@ internal static class RelaisAdministrativeClosureChecks
         BrowserService.IdentifyHistoryResolutions(timeline);
         Expect(timeline[1].HistoryResolution && timeline[1].Confirmation?.Text == restored &&
             !timeline[1].IsSolution && !timeline[1].PublicSolution && timeline[1].Text == operation,
-            "Les deux événements sont datés, indépendants du tri d’affichage et distincts de la rubrique Solution.");
+            "Les deux événements sont datés, indépendants du tri d’affichage et distincts de la rubrique Solution ; GLPI n’y met aucune marque.");
         foreach (var excluded in new List<RelaisLiveEvidence>[]
         {
-            [repair, confirmation with { PublicHistory = false, Visibility = "Privée" }],
-            [repair with { PublicHistory = false, SessionHistory = true, Visibility = "" }, confirmation with { PublicHistory = false, SessionHistory = true, Visibility = "" }],
-            [repair with { PublicHistory = false, SessionHistory = false, Visibility = "Ambiguë" }, confirmation with { PublicHistory = false, SessionHistory = false, Visibility = "Ambiguë" }],
+            [repair, confirmation with { SessionHistory = false, Visibility = "Privée" }],
+            [repair with { SessionHistory = false, Visibility = "Ambiguë" }, confirmation with { SessionHistory = false, Visibility = "Ambiguë" }],
             [repair, confirmation with { Date = repair.Date }],
             [repair, Entry("Suivi", confirmation.Date, "Le VPN fonctionne de nouveau.")],
             [repair, confirmation, Entry("Suivi", "14/02/2031 10:00", "Le problème est toujours présent.")],

@@ -1,13 +1,15 @@
 """Refresh the Windows evaluation pack from its pinned public release.
 
-Stage only the published app, web content and release documents in the build
-job. The release job recreates the pack without a checkout or a second SDK.
+Stage only the published app, its web content, its documents and the description
+of the KBZA component in the build job. The release job recreates the pack
+without a checkout or a second SDK, from the public base and that component.
 Only the scratch download and the new full ZIP are shortened as they are read.
 """
 
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -21,8 +23,8 @@ import zipfile
 
 BASE = "5.9.11"
 VERSION = os.environ.get("GLPI_VERSION", "")
-if not re.fullmatch(r"5[.]9[.][1-9][0-9]{1,3}", VERSION) or int(VERSION.split(".")[-1]) <= 11:
-    raise ValueError("Expected a newer 5.9 patch release")
+if not re.fullmatch(r"6[.]0[.](0|[1-9][0-9]{0,2})", VERSION):
+    raise ValueError("Expected a 6.0 release")
 BASE_SHA = "bd3dbb171eb1dc41374717ae0d09b1765de367ef99de0cdf33cc6482bbf10a24"
 PART_SIZE = 1984 * 1024**2
 BASE_PARTS = (
@@ -37,6 +39,12 @@ README = "wad/docs/LISEZ-MOI.md"
 RELEASE = f"wad/docs/RELEASE-{VERSION}.md"
 VERSION_FILE = "wad/version.json"
 INVENTORY = "wad/SHA256SUMS.txt"
+KNOWLEDGE = "wad/knowledge/manifest.json"
+DELIVERY = "kbza.json"
+# What this commit tracks replaces the same folder of the base. The base adds licenses of its own, which stay.
+TRACKED = ("wad/web/", "wad/docs/", "wad/licenses/", "wad/support/")
+WHOLE = ("wad/web/", "wad/docs/")
+FORMER_KBZA = "wad/components/kbza/"
 MODEL = "qwen3.8-4b-distill-q4_k_m.gguf"
 MODEL_SHA = "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790"
 BUFFER = 4 * 1024**2
@@ -59,6 +67,20 @@ def checksums(entries):
     return "".join(f"{value}  {name}\n" for name, value in entries.items()).encode()
 
 
+def knowledge_manifest(delivery):
+    """What the pack verifier recomputes: the pinned components of the base, and the delivered KBZA."""
+    spec = importlib.util.spec_from_file_location("knowledge_pack", Path("build-tools/knowledge_pack.py").absolute())
+    knowledge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(knowledge)
+    require(delivery["folder"] == knowledge.KBZA_PREFIX and delivery["view"]["windowsQualified"] is True,
+            "The delivered KBZA is not the qualified component of this commit")
+    files = knowledge.base_inventory()
+    files.update({knowledge.KBZA_PREFIX + row["path"]: {**row, "path": knowledge.KBZA_PREFIX + row["path"]} for row in delivery["files"]})
+    manifest = knowledge.describe(files, delivery["view"])
+    knowledge.gates(manifest, require_complete=True, require_windows_qualified=True, public_release=True)
+    return knowledge.canonical(manifest)
+
+
 def stage(published, payload, commit):
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == commit, "Unexpected checkout")
     require(ET.parse("src/GlpiPilot/GlpiPilot.csproj").findtext("PropertyGroup/Version") == VERSION,
@@ -69,19 +91,22 @@ def stage(published, payload, commit):
     meta = dict(version=VERSION, source_commit=commit, executable_sha256=sha(program),
                 date=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), build_host="Linux",
                 sdk=subprocess.check_output(["dotnet", "--version"], text=True).strip())
+    delivery = json.loads(Path("tools/kbza/delivery.json").read_text(encoding="utf-8"))
     with zipfile.ZipFile(payload, "x", zipfile.ZIP_STORED) as package:
         package.writestr(EXE, program)
         package.writestr(VERSION_FILE, json.dumps(meta))
+        package.writestr(DELIVERY, json.dumps(delivery))
+        package.writestr(KNOWLEDGE, knowledge_manifest(delivery))
         package.write("README.md", README)
-        package.write(f"docs/RELEASE-{VERSION}.md", RELEASE)
-        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "web"]).decode().split("\0")
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *(folder[4:] for folder in TRACKED)]).decode().split("\0")
         for path in filter(None, tracked):
             source = Path(path)
-            require(not source.is_symlink() and source.suffix in {".js", ".css", ".html", ".png"} and
-                    not any(c in path for c in "\r\n\\:"), "Unexpected web file")
+            require(not source.is_symlink() and not any(c in path for c in "\r\n\\:"), f"Unexpected file: {path!r}")
             data = source.read_bytes()
             name = "wad/" + path
-            require((published / name).read_bytes() == data, f"Web publish mismatch: {name}")
+            if name.startswith("wad/web/"):
+                require(source.suffix in {".js", ".css", ".html", ".png"}, f"Unexpected web file: {path}")
+                require((published / name).read_bytes() == data, f"Web publish mismatch: {name}")
             package.writestr(name, data)
 
 
@@ -106,7 +131,20 @@ def download_base(directory):
     return archive
 
 
-def prepare(base, payload, commit):
+def component_files(archive, delivery):
+    """The delivered component, read from the one archive this commit names."""
+    folder, rows = delivery["folder"], {row["path"]: row for row in delivery["files"]}
+    require(re.fullmatch(r"wad/components/kbza-[0-9]+[.][0-9]+[.][0-9]+/", folder), "Unexpected KBZA folder")
+    with archive.open("rb") as stream:
+        require(digest(stream) == delivery["sha256"], "Bad KBZA archive")
+    with zipfile.ZipFile(archive) as parts:
+        require(len(parts.infolist()) == len(rows) == len(delivery["files"]) and set(parts.namelist()) == rows.keys(), "Unexpected KBZA files")
+        files = {folder + name: parts.read(name) for name in rows}
+    require(all(sha(data) == rows[name[len(folder):]]["sha256"] for name, data in files.items()), "Bad KBZA file")
+    return files
+
+
+def prepare(base, payload, component, commit):
     hashes = {}
     for line in base.read(INVENTORY).decode().splitlines():
         value, name = line.split("  ", 1)
@@ -122,25 +160,30 @@ def prepare(base, payload, commit):
     meta = json.loads(base.read(VERSION_FILE))
     require(meta["version"] == BASE and meta["target"] == "win-x64" and
             meta["release_channel"] == "public_evaluation" and meta["publication_scope"] == "public" and
-            meta["windows_qualified"] is False and meta["knowledge_manifest_sha256"] == hashes["wad/knowledge/manifest.json"],
+            meta["windows_qualified"] is False and meta["knowledge_manifest_sha256"] == hashes[KNOWLEDGE],
             "Unexpected base version or distribution")
 
     with zipfile.ZipFile(payload) as package:
-        changes = {name: package.read(name) for name in (EXE, README, RELEASE)}
         build = json.loads(package.read(VERSION_FILE))
+        delivery = json.loads(package.read(DELIVERY))
+        own = set(package.namelist()) - {VERSION_FILE, DELIVERY}
+        require(len(package.infolist()) == len(own) + 2 and {EXE, README, RELEASE, KNOWLEDGE} <= own and
+                all(name in (EXE, KNOWLEDGE) or name.startswith(TRACKED) for name in own), "Unexpected build input")
         require(build["version"] == VERSION and build["source_commit"] == commit and
-                build["executable_sha256"] == sha(changes[EXE]), "Build provenance mismatch")
+                build["executable_sha256"] == sha(package.read(EXE)), "Build provenance mismatch")
         for key in ("version", "source_commit", "executable_sha256", "date", "build_host", "sdk"):
             meta[key] = build[key]
-        # A compact overlay cannot remove old files. Only changed or new web paths belong in it.
-        web = {n for n in package.namelist() if n.startswith("wad/web/")}
-        require(len(package.infolist()) == len(web) + 4, "Unexpected build input")
-        require(all(n in web for n in hashes if n.startswith("wad/web/")), "Deleted web file requires a new base")
-        for name in sorted(web):
-            require(".." not in name.split("/") and not any(c in name for c in "\r\n\\:"), "Invalid web path")
+        meta["knowledge_manifest_sha256"] = sha(package.read(KNOWLEDGE))
+        changes = component_files(component, delivery)
+        for name in sorted(own):
+            require(".." not in name.split("/") and not any(c in name for c in "\r\n\\:"), "Invalid path")
             data = package.read(name)
             if sha(data) != hashes.get(name):
                 changes[name] = data
+    # The full pack leaves behind the former KBZA engine, and the pages and documents this commit no longer has.
+    # The overlay cannot remove them from a folder in place: the application takes the former engine away by itself.
+    for name in [n for n in hashes if n.startswith(FORMER_KBZA) or n.startswith(WHOLE) and n not in own]:
+        del hashes[name]
     changes[VERSION_FILE] = (json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode()
     hashes.update({n: sha(data) for n, data in changes.items()})
     changes[INVENTORY] = checksums(dict(sorted(hashes.items(), key=lambda item: item[0].casefold())))
@@ -149,9 +192,9 @@ def prepare(base, payload, commit):
     return changes, expected
 
 
-def rebuild(download, full, patch, payload, commit):
+def rebuild(download, full, patch, payload, component, commit):
     with download.open("r+b") as work, zipfile.ZipFile(work) as base:
-        changes, expected = prepare(base, payload, commit)
+        changes, expected = prepare(base, payload, component, commit)
         with zipfile.ZipFile(patch, "x", zipfile.ZIP_DEFLATED) as small:
             for name, data in changes.items():
                 small.writestr(name, data)
@@ -163,7 +206,7 @@ def rebuild(download, full, patch, payload, commit):
             # is roughly the base (6.09 GB) plus the largest single entry (2.78 GB).
             end = download.stat().st_size
             for item in sorted(base.infolist(), key=lambda i: i.header_offset, reverse=True):
-                if item.filename not in changes:
+                if item.filename in expected and item.filename not in changes:
                     name = item.filename
                     if item.compress_type == zipfile.ZIP_STORED:
                         name = zipfile.ZipInfo(item.filename, item.date_time)
@@ -261,18 +304,20 @@ def main():
     parser.add_argument("mode", choices=("stage", "assemble"))
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--component", type=Path, help="The delivered KBZA archive, to assemble")
     args = parser.parse_args()
     commit = os.environ["GITHUB_SHA"]
     require(re.fullmatch("[0-9a-f]{40}", commit), "Expected a commit SHA")
     if args.mode == "stage":
         stage(args.source, args.output, commit)
         return
+    require(args.component is not None, "The KBZA archive is required to assemble a pack")
     args.output.mkdir()
     with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
         work = Path(temp)
         full = work / ZIP_NAME
         patch = args.output / PATCH_NAME
-        changes, expected = rebuild(download_base(work), full, patch, args.source, commit)
+        changes, expected = rebuild(download_base(work), full, patch, args.source, args.component, commit)
         verify(patch, {name: expected[name] for name in changes})
         verify(full, expected)
         split(full, args.output)

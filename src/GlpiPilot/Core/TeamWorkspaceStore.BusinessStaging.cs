@@ -27,6 +27,7 @@ public sealed partial class TeamWorkspaceStore
             throw new InvalidOperationException("Le suivi du document commun ne correspond plus à cette base locale. Actualisez le partage avant de recommencer.");
         if (old is not null && old.Kind != next.Kind)
             throw new InvalidOperationException("Le type du document commun ne peut pas être modifié.");
+        KeepNewer(old, next);
         if (old is not null && TeamWorkspaceCodec.ContentHash(old) == TeamWorkspaceCodec.ContentHash(next))
             return old;
 

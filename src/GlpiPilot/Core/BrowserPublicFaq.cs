@@ -6,6 +6,8 @@ public sealed record RelaisPublicFaqHit(string Title, string Text, string Url);
 
 public sealed partial class BrowserService
 {
+    private const int PublishedOpened = 3;
+    private static bool IsSupportHome(string address,string installation) => address.Split('?','#')[0]==installation+SupportHome;
     private const string FaqForm = """
         url=>{
           if(location.origin+location.pathname!==url)return null;
@@ -57,9 +59,9 @@ public sealed partial class BrowserService
         query=LiveInput(query,200);
         if(query.Length==0)return [];
         var installation=ObjectIdentity.Installation(settings.PortalUrl);
-        string faq=installation+"/front/helpdesk.faq.php";
+        string faq=installation+SupportHelp;
         await _ticketReadGate.WaitAsync(ct);
-        IPage? page=null; string? original=null; bool searched=false;
+        IPage? page=null; string? original=null,before=null; bool searched=false;
         string identity="";
         async Task CheckIdentity(IPage current,CancellationToken cancellation)
         {
@@ -91,7 +93,18 @@ public sealed partial class BrowserService
             var response=await page.GotoAsync(faq,new(){WaitUntil=WaitUntilState.DOMContentLoaded,Timeout=Math.Clamp(settings.ListTimeoutSeconds,3,45)*1000}).WaitAsync(ct);
             if(response is {Status:403 or 404})return [];
             await CheckIdentity(page,ct);
-            if(response is {Status:>=400} || page.Url!=faq)return [];
+            if(response is {Status:>=400} || page.Url.Split('?','#')[0]!=faq)return [];
+            // From GLPI 11 on, the page brings its list by itself: it is asked for in the same way, with the rights of the same session. Version 12
+            // opens it on a first article, whose number follows the address.
+            if(IsSupportHome(portal.Url,installation))
+            {
+                before=await page.EvaluateAsync<string?>(KnowledgeTyped).WaitAsync(ct);
+                if(before==null)return [];
+                var published=(await ListedArticlesAsync(page,query,ArticlesListed,ct)).Where(article=>article.Published).Take(PublishedOpened);
+                var articles=await WholeArticlesAsync(page,published,ct);
+                await CheckIdentity(page,ct);
+                return articles.Select(article=>new RelaisPublicFaqHit(article.Title,article.Text,article.Url)).ToList();
+            }
             original=await ReadSearch(page,ct);
             if(original==null||original.Length>512||original.Any(char.IsControl))return [];
             string search=faq+"?contains="+Uri.EscapeDataString(query);
@@ -101,6 +114,7 @@ public sealed partial class BrowserService
             if(page.Url!=search||await ReadSearch(page,ct)!=query)return [];
             var rows=await page.EvaluateAsync<string[][]>(FaqRows,faq).WaitAsync(ct);
             var hits=new List<RelaisPublicFaqHit>();
+            await QuietAsync(page,faq,ct);
             foreach(var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
@@ -116,7 +130,8 @@ public sealed partial class BrowserService
         }
         finally
         {
-            try
+            if(before!=null)await LeaveKnowledgeAsync(page,[query],before);
+            else try
             {
                 // Both GLPI versions remember the FAQ search in the server session. Do not overwrite
                 // a new search entered in another tab, or restore a filter under a different profile.

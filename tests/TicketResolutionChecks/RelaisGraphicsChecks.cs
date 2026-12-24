@@ -25,7 +25,7 @@ internal static class RelaisGraphicsChecks
         {
             onChip = onProcessor = 0;
             RelaisLocalModel.UseResident((_, ct) => { onProcessor++; return RelaisLlamaChecks.Fake(processor, ct); },
-                (_, ct) => { onChip++; return mode == "absent" ? throw new IOException("démarrage refusé") : RelaisLlamaChecks.Fake(mode, ct); });
+                (_, ct) => { onChip++; return mode == "absent" ? throw new IOException("démarrage refusé") : mode == "slow" ? throw new RelaisSlowChipException(new IOException("démarrage refusé")) : RelaisLlamaChecks.Fake(mode, ct); });
         }
         async Task<bool> Answers() => (await local.GenerateAsync("{\"question\":\"Aster\"}", default)).Contains("resident 40", StringComparison.Ordinal);
         try
@@ -51,6 +51,8 @@ internal static class RelaisGraphicsChecks
             Use("allocation");
             for (int attempt = 1; attempt <= RelaisGraphicsRuntime.FailureLimit; attempt++)
                 Require(await Answers() && onChip == attempt && onProcessor == attempt, "Le processeur reprend chaque refus mémoire.");
+            Require(RelaisGraphicsRuntime.Cause == RelaisGraphicsRuntime.Short(true, 0, 0) && RelaisGraphicsRuntime.Short(true, 19L << 30, 25L << 29)
+                == "Mémoire insuffisante pour le modèle sur la puce graphique : 19 Gio nécessaires, 12,5 Gio libres. Fermez des applications.", "la mémoire qui manque est dite : " + RelaisGraphicsRuntime.Cause);
             Use("graphics");
             Require(await Answers() && onChip == 1 && onProcessor == 0, "Trois refus mémoire ne désactivent pas la puce.");
 
@@ -59,6 +61,9 @@ internal static class RelaisGraphicsChecks
             RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;
             Use("absent");
             Require(await Answers() && await Answers() && onChip == 1 && onProcessor == 1, "une puce qui ne démarre pas n’est essayée qu’une fois");
+            await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+            Use("slow");
+            Require(await Answers() && RelaisGraphicsRuntime.Cause == RelaisGraphicsRuntime.SlowChip, "une puce trop lente est écartée pour cette raison, pas pour une panne : " + RelaisGraphicsRuntime.Cause);
 
             RelaisGraphicsRuntime.RetryDelay = TimeSpan.FromMinutes(10);
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Never, default);

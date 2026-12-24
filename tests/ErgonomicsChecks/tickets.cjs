@@ -34,6 +34,7 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
         actionState.receipts.push(receipt); return receipt;
       }
       if (op === 'workplace.ticket.read') return structuredClone(ticketFixture);
+      if (op === 'workplace.draft.save') return { saved: true };
       if (op === 'workplace.ticket.browser' || op === 'workplace.actions.invalidate') return {};
       throw new Error('Unexpected synthetic operation ' + op);
     } };
@@ -47,8 +48,8 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
   ok(await page.getByRole('region', { name: 'Piloter ce ticket', exact: true }).count() === 1 && await page.evaluate(() => actionCalls.length === 1), 'Opening ticket piloting only reads action state; it never collects, inspects or writes implicitly');
   await page.locator('[data-ticket-command=task]').click();
   ok(await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).count() === 0 && await sent() === 0, 'A missing task form never falls back to sending a follow-up');
-  await page.getByRole('button', { name: 'Inspecter le formulaire ouvert', exact: true }).click();
-  ok(await page.getByLabel('Adaptateur de formulaire', { exact: true }).inputValue() === 'task-1', 'Explicit inspection retains the requested task kind');
+  await page.getByRole('button', { name: 'Relire le formulaire ouvert', exact: true }).click();
+  ok(await page.getByLabel('Formulaire', { exact: true }).inputValue() === 'task-1', 'Explicit inspection retains the requested task kind');
   await page.getByLabel('Texte à ajouter', { exact: true }).fill('Diagnostic fictif à relire');
   await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
   ok(await sent() === 0 && await page.getByRole('dialog', { name: 'Relire l’action GLPI', exact: true }).count() === 1, 'Preview shows before/after and never sends the action');
@@ -56,17 +57,17 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
   await page.waitForFunction(() => ![...document.querySelectorAll('dialog')].some(d => d.getAttribute('aria-label') === 'Relire l’action GLPI'));
   ok(await page.evaluate(() => actionCalls.some(x => x.op === 'workplace.actions.invalidate')) && await sent() === 0, 'Escape invalidates the preview, including a close outside the explicit cancel button');
   await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirmer l’aperçu et envoyer une fois…', exact: true }).click();
-  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
-  ok(await sent() === 0, 'Cancelling final confirmation leaves the ticket untouched');
-  await page.getByRole('button', { name: 'Confirmer l’aperçu et envoyer une fois…', exact: true }).click();
-  await page.getByRole('button', { name: 'Envoyer une fois', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Relire l’action GLPI', exact: true }).locator('.modal-actions').getByRole('button', { name: 'Fermer', exact: true }).click();
+  ok(await sent() === 0, 'Closing the preview leaves the ticket untouched');
+  await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
+  await page.getByRole('button', { name: 'Envoyer au ticket 42', exact: true }).click();
   await page.waitForFunction(() => appliedReads === 1);
   ok(await sent() === 1 && await page.evaluate(() => actionCalls.filter(x => x.op === 'workplace.actions.confirm')[0].args.ticketKey === ticketFixture.personal.key), 'Final confirmation sends exactly once with the original validated ticket key and refreshes after a verified receipt');
+  ok(await page.getByLabel('Texte à ajouter', { exact: true }).inputValue() === '', 'A verified send clears the text instead of inviting a second one');
+  await page.getByLabel('Texte à ajouter', { exact: true }).fill('Diagnostic fictif à relire');
   await page.evaluate(() => { receiptState = 'unknown'; });
   await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirmer l’aperçu et envoyer une fois…', exact: true }).click();
-  await page.getByRole('button', { name: 'Envoyer une fois', exact: true }).click();
+  await page.getByRole('button', { name: 'Envoyer au ticket 42', exact: true }).click();
   await page.waitForFunction(() => actionState.receipts.length === 2);
   ok(await page.locator('.work-receipt[open]').count() === 1 && await sent() === 2 && await page.evaluate(() => appliedReads) === 1, 'An unknown outcome stays visibly unresolved and never auto-retries or pretends to refresh successfully');
   await page.evaluate(() => { failPreview = true; });
@@ -83,7 +84,7 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
     await page.locator(`[data-ticket-command=${command}]`).click();
     ok(await page.getByLabel(label, { exact: true }).count() === 1 && await sent() === 2, `Native ${command} selects its matching editor without submitting`);
   }
-  await page.getByRole('button', { name: 'Charger les actions du ticket', exact: true }).click();
+  await page.getByRole('button', { name: 'Préparer ce ticket dans GLPI', exact: true }).click();
   ok(await page.evaluate(() => actionCalls.some(x => x.op === 'workplace.actions.inspect' && x.args.openTicket && x.args.ticketKey === ticketFixture.personal.key)) && await sent() === 2, 'The same ticket can be explicitly inspected from Pilot');
   await page.locator('[data-ticket-command=task]').click();
   await page.locator('.ticket-control-local > summary').click();
@@ -100,8 +101,7 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
   ok(await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).isDisabled() && await page.locator('[data-ticket-command=native]').isDisabled(), 'Unavailable live source disables both submission preview and native ticket opening');
   await page.evaluate(async () => { actionState.canWrite = true; ticketFixture.canRead = true; await rerenderActions(); delayApplied = true; receiptState = 'verified'; });
   await page.getByRole('button', { name: 'Prévisualiser l’action…', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirmer l’aperçu et envoyer une fois…', exact: true }).click();
-  await page.getByRole('button', { name: 'Envoyer une fois', exact: true }).click();
+  await page.getByRole('button', { name: 'Envoyer au ticket 42', exact: true }).click();
   await page.waitForFunction(() => !!window.releaseApplied);
   await page.evaluate(() => { window.cleanupFinished = false; window.cleanupError = ''; window.waitingCleanup = actionCleanup().then(() => { cleanupFinished = true; }).catch(error => { cleanupError = error.message; }); });
   ok(!await page.evaluate(() => cleanupFinished) && await page.evaluate(() => cleanupError) === '', 'Closing during verified-ticket refresh waits instead of discarding the close request');

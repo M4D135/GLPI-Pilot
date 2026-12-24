@@ -36,7 +36,7 @@ public sealed partial class BrowserService
           if(count===null||start===null||limit===null||limit<1||start<0||start>count||count>10000000)return unavailable('range');
           if(ranges.some(r=>r[0]!==start+1||r[1]!==Math.min(start+limit,count)||r[2]!==count))return unavailable('range');
           if(table.closest('[aria-busy="true"]')||[...owner.querySelectorAll('.loadingindicator,[aria-busy="true"]')].some(visible))return unavailable('loading');
-          const forms=[...document.querySelectorAll('form[name="searchformticket"],form[name="searchformTicket"],form.search-form-container')].filter(f=>{try{const u=new URL(f.getAttribute('action')||location.href,document.baseURI);return (f.method||'get').toLowerCase()==='get'&&u.origin===arg.origin&&u.pathname===arg.path&&!u.search&&!u.hash}catch{return false}});
+          const forms=[...document.querySelectorAll('form[name="searchformticket"],form[name="searchformTicket"],form.search-form-container')].filter(f=>{try{const u=new URL(f.getAttribute('action')||location.href,document.baseURI);return (f.method||'get').toLowerCase()==='get'&&u.origin===arg.origin&&u.pathname===arg.path&&!u.hash}catch{return false}});
           if(forms.length!==1)return unavailable('scope');
           const form=forms[0],controls=[...form.elements].filter(e=>e.name&&!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)||/^(is_deleted|as_map|browse|savedsearches_id|sort(?:\[\d+\])?|order(?:\[\d+\])?)$/.test(e.name))&&!['button','submit','password','file'].includes(e.type)&&(!['checkbox','radio'].includes(e.type)||e.checked));
           if(!controls.some(e=>/^(?:meta)?criteria\[/.test(e.name))||controls.length>500)return unavailable('scope');
@@ -57,8 +57,11 @@ public sealed partial class BrowserService
           if(!headings.length||headings.length>256||headings.some(h=>Number(h.getAttribute('colspan')||1)!==1))return unavailable('rows');
           const rows=[...table.querySelectorAll('tbody > tr')].filter(r=>r.closest('table')===table&&visible(r)&&!(r.children.length===headings.length&&[...r.children].every(c=>c.localName==='th')));
           const ids=[];
+          // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
+          const titled=headings.findIndex(h=>modern?h.getAttribute('data-searchopt-id')==='1':[...h.querySelectorAll('a[href]')].some(a=>{try{return new URL(a.href).searchParams.get('sort')==='1'}catch{return false}}));
           for(const row of rows){
-            const found=[...new Set([...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{const u=new URL(a.href);const id=u.searchParams.get('id');return u.origin===arg.origin&&u.pathname===arg.detailPath&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(id||'')?[id]:[]}catch{return []}}))];
+            const named=[...row.querySelectorAll('a[href]')].filter(a=>a.closest('tr')===row&&visible(a)).flatMap(a=>{try{const u=new URL(a.href);const id=u.searchParams.get('id');return u.origin===arg.origin&&u.pathname===arg.detailPath&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(id||'')?[{id,cell:a.closest('td,th')}]:[]}catch{return []}});
+            const own=titled<0?[]:named.filter(l=>l.cell===row.children[titled]),found=[...new Set((own.length?own:named).map(l=>l.id))];
             if(count===0&&!found.length)continue;
             if(found.length!==1||row.children.length!==headings.length)return unavailable('rows');
             ids.push(found[0]);

@@ -74,6 +74,14 @@ public static class AppPaths
         return SafeLog(message);
     }
 
+    /// <summary>Where an error was born, for the journal: names of methods, never a text of a page nor a path.</summary>
+    internal static string Origin(Exception error)
+    {
+        var places = new System.Diagnostics.StackTrace(error.GetBaseException(), fNeedFileInfo: false).GetFrames().Select(frame => frame.GetMethod())
+            .Where(method => method?.DeclaringType is not null).Select(method => method!.DeclaringType!.FullName + "." + method.Name).Where(place => !place.StartsWith("System.", StringComparison.Ordinal)).Take(4).ToArray();
+        return places.Length == 0 ? "" : " (" + string.Join(" < ", places) + ")";
+    }
+
     public static string SafeLog(string message)
     {
         message = Regex.Replace(message, @"https?://[^\s<>""']+", match => SafeUrl(match.Value));

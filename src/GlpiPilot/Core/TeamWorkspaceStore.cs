@@ -60,6 +60,7 @@ public sealed partial class TeamWorkspaceStore
             CREATE TABLE IF NOT EXISTS gp_team_outbox (item_id TEXT PRIMARY KEY, mutation_id TEXT UNIQUE NOT NULL, base_revision INTEGER NOT NULL, document_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS gp_team_conflicts (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL, current_json TEXT NOT NULL, incoming_json TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS gp_team_conflicts_item ON gp_team_conflicts(item_id);
+            CREATE TABLE IF NOT EXISTS gp_team_newer (item_id TEXT PRIMARY KEY);
             """);
         await command.ExecuteNonQueryAsync(ct);
         await InitializeCalendarIndicesAsync(db, ct);
@@ -87,7 +88,9 @@ public sealed partial class TeamWorkspaceStore
             ("@deleted", item.Deleted ? 1 : 0), ("@updated", item.UpdatedAt.ToUniversalTime().ToString("O")),
             ("@search", TicketIntelligenceService.Normalize(item.Title + " " + item.Body + " " + item.Assignee + " " + item.TicketKey)), ("@json", json));
         await cmd.ExecuteNonQueryAsync(ct);
-        await ApplyFieldResolutionsAsync(db, tx, item, ct);
+        await using var newer = Command(db, tx, item.Unreadable && !item.Deleted ? "INSERT OR IGNORE INTO gp_team_newer(item_id) VALUES(@id)" : "DELETE FROM gp_team_newer WHERE item_id=@id", ("@id", item.Id));
+        await newer.ExecuteNonQueryAsync(ct);
+        if (!item.Unreadable) await ApplyFieldResolutionsAsync(db, tx, item, ct);
     }
     private static async Task Queue(SqliteConnection db, SqliteTransaction tx, TeamWorkspaceItem item, CancellationToken ct)
     {
@@ -102,12 +105,19 @@ public sealed partial class TeamWorkspaceStore
         if (old is not null && expectedRevision != old.Revision || old is null && expectedRevision is not (null or 0))
             throw new InvalidOperationException("Cette contribution a changé. Actualisez-la avant d’enregistrer la modification.");
         if (old?.Kind != null && old.Kind != next.Kind) throw new InvalidOperationException("Le type d’une contribution existante ne peut pas être modifié.");
+        KeepNewer(old, next);
         next.CreatedAt = old?.CreatedAt ?? DateTimeOffset.UtcNow; next.UpdatedAt = DateTimeOffset.UtcNow;
         next.CentralRevision = old?.CentralRevision ?? 0; next.Revision = (old?.Revision ?? 0) + 1; next.Pending = true; next.Conflicts = old?.Conflicts ?? 0;
         if (old is not null && TeamWorkspaceCodec.ContentHash(old) == TeamWorkspaceCodec.ContentHash(next)) return old;
         await Put(db, tx, next, ct); await Queue(db, tx, next, ct);
         if (CalendarWorkspaceDocuments.IsKind(next.Kind)) await QueueCalendarBatchAsync(db, tx, new[] { next.Id }, ct);
         tx.Commit(); return next;
+    }
+    private static void KeepNewer(TeamWorkspaceItem? old, TeamWorkspaceItem next)
+    {
+        if (old is null) return;
+        if (old.Unreadable && !next.Unreadable) throw new InvalidOperationException(TeamWorkspaceCodec.NewerMessage);
+        SharedDocumentForward.Keep(old, next);
     }
     public async Task<TeamWorkspaceItem> RemoveAsync(string id, long expectedRevision, CancellationToken ct = default)
     {
@@ -139,6 +149,20 @@ public sealed partial class TeamWorkspaceStore
     {
         await using var db = await Open(ct); await using var query = Command(db, null, "SELECT (SELECT COUNT(*) FROM gp_team_items WHERE deleted=0),(SELECT COUNT(*) FROM gp_team_outbox),(SELECT COUNT(*) FROM gp_team_conflicts)");
         await using var reader = await query.ExecuteReaderAsync(ct); await reader.ReadAsync(ct); return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+    }
+    /// <summary>What a newer version wrote and this one cannot open, of every kind or of those that begin the same way. After an update, what has become readable leaves the count.</summary>
+    public async Task<int> NewerCountAsync(CancellationToken ct = default, string kinds = "")
+    {
+        await using var db = await Open(ct); var ids = new List<string>();
+        await using (var query = Command(db, null, "SELECT item_id FROM gp_team_newer WHERE item_id IN (SELECT id FROM gp_team_items WHERE kind GLOB @kinds) LIMIT 500", ("@kinds", kinds + "*")))
+        await using (var reader = await query.ExecuteReaderAsync(ct)) while (await reader.ReadAsync(ct)) ids.Add(reader.GetString(0));
+        var count = 0;
+        foreach (var id in ids)
+        {
+            if (await ReadItem(db, null, id, ct) is { Unreadable: true, Deleted: false }) { count++; continue; }
+            await using var clear = Command(db, null, "DELETE FROM gp_team_newer WHERE item_id=@id", ("@id", id)); await clear.ExecuteNonQueryAsync(ct);
+        }
+        return count;
     }
     public async Task<IReadOnlyList<TeamWorkspaceConflict>> ConflictsAsync(string itemId, CancellationToken ct = default, int offset = 0, int limit = 20)
     {
@@ -221,13 +245,13 @@ public sealed partial class TeamWorkspaceStore
     }
     internal async Task<bool> ApplyChangeAsync(TeamWorkspaceChange change, CancellationToken ct)
     {
-        TeamWorkspaceCodec.Validate(change.Item);
+        TeamWorkspaceCodec.Accept(change.Item);
         if (change.Sequence <= 0 || change.Sequence != change.Item.CentralRevision || change.Incoming is { } version && version.Id != change.Item.Id)
             throw new InvalidDataException("Entrée de synchronisation d’équipe incohérente.");
         await using var db = await Open(ct); using var tx = db.BeginTransaction(); var old = await ReadItem(db, tx, change.Item.Id, ct); var conflict = false;
         if (change.Incoming is { } candidate)
         {
-            TeamWorkspaceCodec.Validate(candidate);
+            TeamWorkspaceCodec.Accept(candidate);
             conflict = await Conflict(db, tx, change.Item, candidate, "Modification concurrente partagée : les deux versions ont été conservées.", ct);
         }
         if (old is null || old.CentralRevision < change.Item.CentralRevision)

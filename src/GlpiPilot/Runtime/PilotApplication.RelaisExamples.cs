@@ -30,7 +30,7 @@ public sealed partial class PilotApplication
         await db.CopyToAsync(output, ct);
         var questions = rows.Select(row => new RelaisBenchQuestion(row.Id, row.Question, row.Kind, true, row.After.Length > 0,
             new([], new Dictionary<string, string>(), [], [], [], row.Wanted, null, null, null, null, null))).ToArray();
-        _examples = new(output.ToArray(), rows.ToDictionary(r => r.Id));
+        _examples = new(output.ToArray(), rows.ToDictionary(r => r.Id)); _relaisExam = null;
         _relaisBenchQuestions = questions;
         _relaisBenchSet = "Exercices fictifs · 288 tickets isolés";
         return RelaisBenchSetView();

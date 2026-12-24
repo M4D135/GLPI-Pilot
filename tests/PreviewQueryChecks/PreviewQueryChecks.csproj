@@ -6,6 +6,9 @@
   <ItemGroup>
     <Compile Include="../../src/GlpiPilot/Core/PreviewQueryCache.cs" Link="Core/PreviewQueryCache.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PreviewQueryService.cs" Link="Core/PreviewQueryService.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/PreviewSortKeys.cs" Link="Core/PreviewSortKeys.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/SearchText.cs" Link="Core/SearchText.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/TicketNumber.cs" Link="Core/TicketNumber.cs" />
     <Compile Include="../../src/GlpiPilot/Core/PreviewViewPreferences.cs" Link="Core/PreviewViewPreferences.cs" />
     <Compile Include="../../src/GlpiPilot/Core/ExportModels.cs" Link="Core/ExportModels.cs" />
   </ItemGroup>

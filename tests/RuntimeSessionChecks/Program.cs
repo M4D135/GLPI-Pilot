@@ -3,16 +3,6 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
-if (args.Length == 3 && args[0] == "--kbza-windows-prepare")
-{
-    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This command qualifies the production Windows bootstrap only.");
-    var component = new RelaisKbza(args[1], args[2]);
-    var prepared = await component.PrepareRuntimeAsync(default);
-    Console.WriteLine(JsonSerializer.Serialize(new { python = prepared.Python, cygpath = prepared.Cygpath,
-        runtimeRoot = prepared.RuntimeRoot, dataRoot = component.DataRoot, home = "/kbza-home", manifestSha256 = prepared.ManifestSha256 }));
-    return 0;
-}
-
 if (args.Length == 2 && args[0] == "--write-deployment-fixture")
 {
     DeploymentConfigurationChecks.WriteNativeFixture(args[1]);
@@ -272,12 +262,13 @@ Add("Queued operations keep their argument document alive until execution", asyn
     using (var document = JsonDocument.Parse("{\"value\":\"retained\"}")) second = f.App.ExecuteAsync("test.echo", document.RootElement);
     release.TrySetResult(); await first; Check((string?)await second == "retained");
 });
-Add("A periodic tick never queues behind foreground work", async f =>
+Add("A periodic tick never queues behind foreground work, only the reminders pass", async f =>
 {
-    var started = Signal(); var release = Signal();
+    var started = Signal(); var release = Signal(); var ticks = 0;
     f.App.RegisterSessionFixture("test.wait", async (_, _) => { started.TrySetResult(); await release.Task; return null; });
+    f.App.ReplaceSourceCacheFixture("automation.tick", (_, _) => { ticks++; return Task.FromResult<object?>(null); });
     var first = f.Call("test.wait"); await started.Task; await f.App.TickAsync().WaitAsync(TimeSpan.FromSeconds(1)); release.TrySetResult(); await first;
-    Check(!f.Events.Any(e => e.Name == "workplace.reminders.due"));
+    Check(ticks == 0 && f.Events.Any(e => e.Name == "workplace.reminders.due"));
 });
 Add("A due scheduled collection is cancellable by the same immediate control operation", async f =>
 {
@@ -296,6 +287,10 @@ Add("Busy events finish one operation before announcing the next", async f =>
     Check(events.Length == 4 && !events[1].GetProperty("busy").GetBoolean() && events[1].GetProperty("operation").GetString() == "test.first" && events[2].GetProperty("busy").GetBoolean());
 });
 
+tests.AddRange(OperationLaneChecks.Create());
+tests.AddRange(QuestionLaneChecks.Create());
+tests.AddRange(AssistantDoorChecks.Create());
+tests.AddRange(StudyOperationChecks.Create());
 tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisResponseTargetChecks.Create());
 tests.AddRange(RelaisResponseComposedChecks.Create());
@@ -306,6 +301,7 @@ tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
 tests.AddRange(RelaisJournalRuntimeChecks.Create());
 tests.AddRange(KbzaRankingChecks.Create());
+tests.AddRange(KbzaRuntimeChecks.CreateWithoutComponent());
 if (args.Contains("--kbza-only", StringComparer.Ordinal) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GLPI_KBZA_PACK")))
     tests.AddRange(KbzaRuntimeChecks.Create());
 tests.AddRange(RelaisMeaningRuntimeChecks.Create());
@@ -360,6 +356,8 @@ if (args.Contains("--objects-only", StringComparer.Ordinal))
 if (args.Contains("--relais-memory-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais memory:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--kbza-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("KBZA:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais actions:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--lanes-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Lanes:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--assistant-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Assistant:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-downloads-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais downloads:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-background-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais meaning:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--documents-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais documents:", StringComparison.Ordinal)).ToList();

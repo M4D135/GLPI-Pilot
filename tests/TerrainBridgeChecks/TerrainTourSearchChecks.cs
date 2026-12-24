@@ -38,6 +38,7 @@ internal static class TerrainTourSearchChecks
         var reconciliation = await Reconciliation(app, tour);
         check(Ids(reconciliation).SequenceEqual(expected) && tour.GetProperty("draft").GetProperty("tickets").GetInt32() == 120,
             "search creates every exact matching ticket across pages and excludes the unrelated terrain basket");
+        await CheckRecoveredDraft(check);
         check(reconciliation.GetProperty("completed").GetInt32() == 60 && Ids(reconciliation).Contains("120"),
             "search creation preserves matching closed tickets and rows beyond the first page");
         check(tour.GetProperty("draft").GetProperty("name").GetString() == "Recherche complète"
@@ -47,6 +48,7 @@ internal static class TerrainTourSearchChecks
         check((await BasketRows(app)).SequenceEqual(new[] { 149, 151 }), "search tour creation leaves the existing terrain basket intact");
 
         tour = await Call("terrain.tours.save", new { revision, draftVersion = Version(tour) });
+        check(!File.Exists(Path.Combine(root, "tour-drafts.json")), "a saved tour leaves no draft behind");
         var path = Path.Combine(root, "scheduled-tours.json");
         check(ScheduledTourStore.Load(path).Tours.Single().Tickets.Select(ticket => ticket.TicketId).SequenceEqual(expected),
             "search tour saves the actual exact ticket references through the production store");
@@ -105,12 +107,23 @@ internal static class TerrainTourSearchChecks
         check((await Call("records.basket")).GetProperty("rows").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual(new[] { 110, 111, 112, 119, 139, 149 })
             && (await BasketRows(app)).SequenceEqual(new[] { 149, 151 }),
             "both independent baskets retain their exact rows after confirmed search-tour replacement");
+        var settings = app.Settings.Copy(); settings.Automation.IntervalMinutes = 45; await Call("settings.save", new { settings, revision });
+        check(app.Revision != revision && (await BasketRows(app)).SequenceEqual(new[] { 149, 151 }), "saving a collection schedule moves the revision and leaves the chosen tickets in the basket");
         check(host.ExternalUrls.Count == 0 && host.Closures == 0, "direct search-tour creation opens no external page or application");
     }
 
+    private static async Task CheckRecoveredDraft(Action<bool, string> check)
+    {
+        // Another process: the first application was closed without saving its tour.
+        await using var app = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings()); app.LoadFixture(Source());
+        var state = await Execute(app, "terrain.tours.state");
+        check(state.GetProperty("dirty").GetBoolean() && state.GetProperty("recoveredAt").ValueKind == JsonValueKind.String && state.GetProperty("draft").GetProperty("tickets").GetInt32() == 120,
+            "an unsaved tour is offered again after a restart");
+    }
     private static async Task CheckLimit(Action<bool, string> check, Func<Func<Task>, string, Task> reject)
     {
         await using var app = new PilotApplication(new TerrainTestHost(), (_, _) => { }, Settings());
+        File.Delete(Path.Combine(AppPaths.DataRoot, "tour-drafts.json"));
         app.LoadFixture(Source(ScheduledTour.MaximumTickets + 1));
         var revision = app.Revision;
         await Execute(app, "terrain.tours.select", new { revision, rows = new[] { ScheduledTour.MaximumTickets }, selected = true });

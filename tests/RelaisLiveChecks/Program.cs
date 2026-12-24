@@ -63,7 +63,12 @@ await context.RouteAsync("**/*", async r =>
     calls.Add(uri.PathAndQuery);
     string Q(int i,string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
     bool filtered = Q(0,"value") != "" && Q(0,"value") != "notold";
-    var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope) + "</div>";
+    // GLPI moves the titles of its tooltips and redraws its lists just after it shows a page. One page out of two is read before that, the other after: the session is the same.
+    var settled = calls.Count % 2 == 0;
+    string Tip(string text) => settled ? "title='' data-bs-original-title='" + text + "'" : "title='" + text + "'";
+    var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope)
+        + "<b data-bs-toggle='tooltip' " + Tip("Entité de la personne") + ">·</b><i data-bs-toggle='tooltip' " + Tip("Aide") + (settled ? " aria-label='Aide'" : "") + "></i>"
+        + "<span style='display:none'><select><option>English</option><option selected>Français</option></select>" + (settled ? "<span class='select2-container'><span title='Français'>Français</span></span>" : "") + "</span></div>";
     if(uri.AbsolutePath.EndsWith("helpdesk.public.php"))
     {
         await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body=header+"<nav><a href='logout.php'>Déconnexion</a></nav><h1>Assistance</h1>" });
@@ -87,7 +92,7 @@ await context.RouteAsync("**/*", async r =>
     var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
     var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
     var controls = "";
-    string idFilter = "", titleFilter = "", statusFilter = "notold";
+    string idFilter = "", titleFilter = "", statusFilter = "notold", shown = "Clos";
     for(int i=0;i<count;i++)
     {
         var prefix=criteria+i+"]"; var field=Q(i,"field"); var val=Q(i,"value");
@@ -96,6 +101,8 @@ await context.RouteAsync("**/*", async r =>
         {
             if (mode == "reset-status" && val == "all") val = "notold";
             statusFilter = val;
+            // As in GLPI, a list of open tickets shows open ones. The others stay « Clos »: a check below opposes them to a solved-only filter.
+            shown = val is "notold" or "1" ? "Nouveau" : "Clos";
         }
         var op=Q(i,"searchtype"); if(op=="")op="equals";
         controls+=Select(prefix+"[field]",field,fields);
@@ -110,6 +117,7 @@ await context.RouteAsync("**/*", async r =>
         if(field=="1")titleFilter=val;
     }
     var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:30;
+    if(mode=="search-error"&&filtered)total=0;
     int start=int.Parse(query.GetValueOrDefault("start")??"0");
     if(mode=="wrong-offset"&&start>0)start=0;
     var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();
@@ -125,9 +133,14 @@ await context.RouteAsync("**/*", async r =>
         if (idFilter.Length > 0) ids = ids.Where(id => id.ToString() == idFilter).ToArray();
         total = ids.Length;
     }
-    string DisplayedStatus(int id) => mode != "status-matrix" ? "Clos" : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
+    string DisplayedStatus(int id) => mode != "status-matrix" ? shown : id switch { 11 => "Nouveau", 25 => "Résolu", _ => "Clos" };
     var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
-    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td></tr>"));
+    bool linked = mode == "linked", narrowed = query.GetValueOrDefault("nodefault") != "1";
+    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter.
+    if (mode.StartsWith("narrowed", StringComparison.Ordinal)) controls += "<input type=checkbox class=default-filter" + (narrowed ? " checked" : "") + (mode == "narrowed-locked" ? " disabled" : "") + ">";
+    if (linked) h2 += "</th><th data-searchopt-id=40>Tous les tickets liés";
+    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>"+DisplayedStatus(id)+"</td>"+(linked?"<td><a href='ticket.form.php?id="+(id+500000)+"'>Lié "+id+"</a></td>":"")+"</tr>"));
+    if (mode == "search-error") rows = "<tr><td colspan=2><div class='alert alert-danger'>Une erreur est survenue pendant la recherche.</div></td></tr>";
     if(mode=="date-ajax"&&filtered&&query.Values.Contains("15"))
         controls+="<script>window.jQuery={active:1};let date=document.querySelector('input[value^=\\\"2025-01-01\\\"]');if(date){let label=date.name;date.removeAttribute('name');setTimeout(()=>{date.name=label;window.jQuery.active=0;},180);}</script>";
     var pager=legacy?"<table class=tab_cadre_pager><tr><td class=b>Affichage de "+(start+1)+" à "+(start+ids.Length)+" sur "+total+"</td><td><select name=glpilist_limit><option value="+size+">"+size+"</option></select></td></tr></table>":"";
@@ -191,6 +204,26 @@ mode="ignored";await Reject(()=>Search(new(Text:"Imprimante")),"Ignored filter r
 mode="wrong-id";await Reject(()=>Search(new(TicketId:"42")),"Rows contradicting the native ID rejected");mode="";
 mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change during a search rejected");mode="";
 mode="large";await Reject(()=>Search(new(Text:"Imprimante")),"Unexpected native page above ceiling refused");mode="";
+mode="linked"; var beside=await Search(new(Text:"Imprimante"));
+Require(beside.Rows.Count==25&&beside.Rows[0].Id=="1"&&beside.Rows[^1].Id=="25","A column that names other tickets does not change which ticket a row is");
+mode="narrowed"; await page.ReloadAsync(); var lifted=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+Require(!lifted.Narrowed&&calls.Any(call=>call.Contains("nodefault=1",StringComparison.Ordinal))&&!calls.Last().Contains("nodefault",StringComparison.Ordinal),"The default filter of GLPI 11 is lifted for the search, and for the search only");
+mode="narrowed-locked"; await page.ReloadAsync(); var kept=await service.SearchRelaisCandidatesAsync(settings,new(Text:"Imprimante"),default);
+Require(kept.Narrowed&&kept.Rows.Count>0,"A default filter that the account cannot lift is told with the results");
+mode="";await page.ReloadAsync();
+mode="search-error";await Reject(()=>Search(new(Text:"Imprimante")),"An error that GLPI shows instead of the list is not an empty list");mode="";
+{
+    // Several lists for one question: the list of the person is put back once, after the last one.
+    var before=calls.Count; var seen=new List<int>();
+    await service.SearchRelaisListsAsync(settings,[new(Text:"Imprimante"),new(Text:"Badge"),new(Text:"imprim")],list=>seen.Add(list.Total),default);
+    var asked=calls.Skip(before).Select(Uri.UnescapeDataString).ToList();
+    Require(seen.SequenceEqual([180000,0,180000])&&asked.Count(call=>call.Contains("reset=reset",StringComparison.Ordinal)&&call.Contains("notold",StringComparison.Ordinal)&&!call.Contains("contains",StringComparison.Ordinal))==1&&asked[^1].Contains("notold",StringComparison.Ordinal)&&context.Pages.Count==1,
+        "Three lists for one question, and the search of the person put back once");
+    Console.WriteLine("     pages of GLPI for three lists: "+asked.Count);
+    var shown=await Search(new(Text:"Imprimante"));
+    await service.SearchRelaisListsAsync(settings,Enumerable.Repeat(new RelaisLiveQuery(Text:"Imprimante"),17),list=>seen.Add(list.Rows.Count),default);
+    Require(seen.Count==20&&(await Search(new(Text:"Imprimante"),shown.NextCursor)).Start==shown.Rows.Count,"The lists of the assistant leave the person the next page of their own search");
+}
 await Reject(()=>Search(new(StatusCode:1,StatusGroup:"active")),"Conflicting status rejected");
 mode="size25"; var pagedQuery=new RelaisLiveQuery(Text:"Imprimante"); var slice=await Search(pagedQuery);
 for(int pageNumber=1; pageNumber<=BrowserService.RelaisMaximumPages; pageNumber++)

@@ -151,6 +151,7 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "lettre": Say(prompt.EndsWith(RelaisHarnessConfig.TextOnly, StringComparison.Ordinal) ? "Bonjour, nous avons fermé votre demande et j’ai modifié votre accès. Écrivez à aide@example.invalid." : "Consigne absente."); End(); break;
                     case "redaction-clarification": Say("Le profil est incorrect (Z)."); End(); break;
                     case "redaction-clarification-suite": Say("Je ne peux pas confirmer ce cas. À quelle étape cela bloque-t-il ?"); End(); break;
                     case "redaction-sans-source": Say("Le profil est incorrect (A)."); End(); break;
@@ -352,6 +353,13 @@ internal static class RelaisHarnessFakes
                     case "passe-refus":
                         if (!prompt.Contains("(A)", StringComparison.Ordinal)) { End(); break; }
                         Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } });
+                        break;
+                    // The whole way of the page: a search with the tools, then the final pass writes from the passages that were checked.
+                    case "passe-redigee":
+                        if (prompt.Contains("(A)", StringComparison.Ordinal)) { Say("Relancez le client VPN, puis réinstallez-le en version 7 (A)."); End(); break; }
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        Say("Le ticket [42] : relancer le client.");
+                        End();
                         break;
                     case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
                     case "etapes": End("max_turn_requests"); break;

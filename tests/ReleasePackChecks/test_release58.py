@@ -199,6 +199,9 @@ class Release58Checks(unittest.TestCase):
         work = self.root / 'publication'
         work.mkdir()
         shutil.copytree(REPO / 'build-tools', work / 'build-tools')
+        # The pack tools read the version of the memory engine from its own manifest, as in a real checkout.
+        (work / 'tools/kbza').mkdir(parents=True)
+        shutil.copy(REPO / 'tools/kbza/upstream.json', work / 'tools/kbza/upstream.json')
         (work / 'tests/ReleasePackChecks').mkdir(parents=True)
         shutil.copy(REPO / 'tests/ReleasePackChecks/test_verify.py', work / 'tests/ReleasePackChecks/test_verify.py')
         (work / 'src/GlpiPilot').mkdir(parents=True)

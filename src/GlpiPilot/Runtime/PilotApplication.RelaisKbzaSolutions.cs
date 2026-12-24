@@ -41,9 +41,10 @@ public sealed partial class PilotApplication
             turn.Read[detail.Id] = detail with { Document = null, Evidence = detail.Evidence.Where(KbzaEligibleSolution).ToArray() };
     }
 
+    // GLPI has no private solution: like an unmarked follow-up, it is seen with its ticket. Only a technician learns from it.
     private static bool KbzaEligibleSolution(RelaisLiveEvidence block) =>
-        block is { VerifiedRemedy: true, Visibility: "Publique", Reserve.Length: 0, Body.Length: > 0 } &&
-        (block.PublicSolution || block.HistoryResolution && block.PublicHistory) &&
+        block is { VerifiedRemedy: true, Visibility: "" or "Publique", Reserve.Length: 0, Body.Length: > 0 } &&
+        (block.IsSolution || block.HistoryResolution && block.SessionHistory) &&
         (block.Confirmation is null || RelaisMemorySecrets.Found(block.Confirmation.Text) is null) &&
         block.Text.Length > 0 && !RelaisAdministrativeClosure.Only(block.Body) &&
         !LiveRetryFeedback(block.Body) && RelaisMemorySecrets.Found(block.Text) is null && RelaisMemorySecrets.Found(block.Body) is null;

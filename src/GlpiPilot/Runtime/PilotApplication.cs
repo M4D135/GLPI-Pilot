@@ -37,7 +37,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         NumberHandling = JsonNumberHandling.Strict
     };
     private readonly Dictionary<string, Func<JsonElement, CancellationToken, Task<object?>>> _handlers = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _execution = new(1, 1);
+    private readonly OperationLanes _lanes = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Action<string, object?> _publish;
     private readonly ConcurrentQueue<string> _logs = new();
@@ -63,6 +63,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private Task? _disposeTask;
     private volatile bool _disposed;
     private volatile bool _isBusy;
+    private volatile string _currentOperation = "", _currentQuestion = "";
     public AppSettings Settings { get => _simulation?.Settings ?? _settings; private set => _settings = value; }
     public ExtractionResult? Result { get => _simulation is { } simulation ? simulation.Result : _result; private set => _result = value; }
     public SnapshotDocument? HistoricalDocument { get => _simulation is { } simulation ? simulation.HistoricalDocument : _historicalDocument; private set => _historicalDocument = value; }
@@ -75,8 +76,9 @@ public sealed partial class PilotApplication : IAsyncDisposable
     public long Revision { get => _simulation?.Revision ?? _revision; private set => _revision = value; }
     public bool IsHistorical => HistoricalDocument is not null;
     public bool IsTestMode => IsSimulationInstance || _simulation is not null;
-    public bool IsBusy => _isBusy;
-    public string CurrentOperation { get; private set; } = "";
+    public bool IsBusy => _isBusy || _currentQuestion.Length > 0;
+    /// <summary>The operation beside a question comes first: the question lasts, and is read once nothing else runs.</summary>
+    public string CurrentOperation { get => _currentOperation is { Length: > 0 } running ? running : _currentQuestion; private set => _currentOperation = value; }
     public bool SessionLocked
     {
         get => _sessionLocked;
@@ -160,7 +162,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             CheckOperatorOperation(operation);
             // This registered control operation must bypass the business semaphore so it
             // also reaches a scheduled collection, which has no WebBridge request ID.
-            if (operation == "operations.cancel") return handler(arguments, ct);
+            if (operation is "operations.cancel" or "study.stop") return handler(arguments, ct);
             if (operation == "library.history.get" && !IsTestMode && !IsSimulationInstance)
                 return handler(arguments, ct);
             if (TryCollectionControl(operation, arguments, ct, out var collectionControl)) return collectionControl;
@@ -169,26 +171,28 @@ public sealed partial class PilotApplication : IAsyncDisposable
             if (ownsCollection && (_collectionRequestReserved || IsBusy && IsCollectionRequest(CurrentOperation)))
                 throw new InvalidOperationException("Une collecte ou sa restauration est déjà en cours. Cette nouvelle demande n’est pas mise en attente.");
             var ownedArguments = arguments.Clone();
-            var question = operation is "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
+            var question = operation is "assistant.ask" or "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
             if (question && SessionLocked) throw new OperationCanceledException("La session est verrouillée.");
+            var lane = LaneOf(operation, ownedArguments); var stops = StopsQuestions(operation, ownedArguments);
             // Stop running and queued inferences before waiting for admission. Collections,
             // model downloads and durable KBZA writes have separate cancellation paths.
-            if (operation == "relais.agent.unload" && !IsTestMode)
+            if (stops)
                 foreach (var request in _assistantQuestions.ToArray())
                     try { request.Cancel(); }
-                    catch (AggregateException) { AppPaths.AppendLog("Un rappel d’annulation de l’assistant a échoué. Le déchargement continue."); }
+                    catch (AggregateException) { AppPaths.AppendLog("Un rappel d’annulation de l’assistant a échoué. L’opération demandée continue."); }
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
-            if (UsesAssistantEngine(operation)) _assistantQuestions.Add(linked);
+            if (TakesTrialPlace(operation)) YieldTrial();
+            if (UsesAssistantEngine(operation) || lane == OperationLane.Question) _assistantQuestions.Add(linked);
             if (operation == "library.tickets.total") _ticketCounts.Add(linked);
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingExecutions.Add(finished.Task, linked);
             if (ownsCollection) _collectionRequestReserved = true;
             if (operation == "collect.startup") _startupCollectionCancellation = linked;
-            return ExecuteRegisteredAsync(operation, handler, ownedArguments, linked, finished, ownsCollection);
+            return ExecuteRegisteredAsync(operation, handler, ownedArguments, linked, finished, ownsCollection, lane, stops);
         }
     }
     private async Task<object?> ExecuteRegisteredAsync(string operation, Func<JsonElement, CancellationToken, Task<object?>> handler, JsonElement arguments,
-        CancellationTokenSource cancellation, TaskCompletionSource finished, bool ownsCollection)
+        CancellationTokenSource cancellation, TaskCompletionSource finished, bool ownsCollection, OperationLane lane, bool stops)
     {
         var entered = false;
         try
@@ -209,14 +213,21 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 EnsureSourceOperationAllowed(operation);
                 return await handler(arguments, cancellation.Token).ConfigureAwait(false);
             }
-            await _execution.WaitAsync(cancellation.Token).ConfigureAwait(false); entered = true;
-            // Cancellation may release the preceding operation's semaphore while it
+            // The page says why nothing happens yet: this operation starts after the answer.
+            if (lane == OperationLane.Exclusive && _currentQuestion.Length > 0) Publish("operation.waiting", new { operation });
+            await _lanes.EnterAsync(lane, stops, cancellation.Token).ConfigureAwait(false); entered = true;
+            // Two operations at once: neither may hold the admission lock during its first synchronous part, which the other or « Annuler »
+            // may need. Without a question a short read still ends inside that lock, so that the collection at startup never finds it pending.
+            if (lane == OperationLane.Question || lane == OperationLane.Beside && _currentQuestion.Length > 0) await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            // Cancellation may release the preceding operation's lane while it
             // is still cancelling the rest of the queue. Do not start a queued
             // handler until that admission/cancellation pass has finished.
             lock (_executionAdmission)
             {
                 if (_disposed) throw new OperationCanceledException(cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested(); _isBusy = true; CurrentOperation = operation;
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (lane == OperationLane.Question) _currentQuestion = operation;
+                else { _isBusy = true; CurrentOperation = operation; }
             }
             CheckOperatorOperation(operation);
             using var operatorScope = AdministrationCapabilities.Enter(OperatorView().Active);
@@ -232,7 +243,12 @@ public sealed partial class PilotApplication : IAsyncDisposable
             EnsureSourceOperationAllowed(operation);
             if (UsesAssistantEngine(operation) || operation is "relais.documents.process" or "library.index.embed")
                 ResumeRelais();
-            return await handler(arguments, cancellation.Token).ConfigureAwait(false);
+            if (lane != OperationLane.Question) return await handler(arguments, cancellation.Token).ConfigureAwait(false);
+            var revision = Revision;
+            var answer = await handler(arguments, cancellation.Token).ConfigureAwait(false);
+            // An answer that comes too late belongs to the session that was just left or locked.
+            cancellation.Token.ThrowIfCancellationRequested();
+            return Revision == revision ? answer : throw new OperationCanceledException("La session a changé pendant la question.");
         }
         finally
         {
@@ -240,9 +256,10 @@ public sealed partial class PilotApplication : IAsyncDisposable
             {
                 if (entered)
                 {
-                    _isBusy = false; CurrentOperation = "";
+                    if (lane == OperationLane.Question) _currentQuestion = "";
+                    else { _isBusy = false; CurrentOperation = ""; }
                     try { Publish("operation.state", new { busy = false, operation }); }
-                    finally { _execution.Release(); }
+                    finally { _lanes.Leave(lane); }
                 }
             }
             finally
@@ -314,17 +331,19 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private void SaveSettings()
     {
         AppSettings next;
-        try
-        {
-            DashboardService.ValidateSettings(Settings.Dashboard); Settings.Queries.Validate(); Settings.Cities.Validate(); Settings.Normalize();
-            next = Settings.Copy();
-            if (IsSimulationInstance) RebaseSimulationSettings(next);
-            var profile = next.Sources.SingleOrDefault(s => s.Id == next.ActiveSourceId);
-            if (profile is null || SnapshotStore.SourceKey(profile.Url) != SnapshotStore.SourceKey(next.PortalUrl)) next.ActiveSourceId = "";
-            next.Save();
-        }
+        try { next = StoreSettings(Settings); }
         catch { Settings = _savedSettings.Copy(); throw; }
         ApplySavedSettings(next);
+    }
+    // A question may read the current settings meanwhile: they are replaced once saved, never changed in place.
+    private AppSettings StoreSettings(AppSettings settings)
+    {
+        DashboardService.ValidateSettings(settings.Dashboard); settings.Queries.Validate(); settings.Cities.Validate();
+        var next = settings.Copy();
+        if (IsSimulationInstance) RebaseSimulationSettings(next);
+        ForgetOtherSource(next);
+        next.Save();
+        return next;
     }
     private void ApplySavedSettings(AppSettings next)
     {
@@ -383,7 +402,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private void Publish(string eventName, object? data)
     {
         if (_disposed) return;
-        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "relais.kbza.ready" or "relais.power") _publish(eventName, data);
+        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text" or "assistant.step" or "assistant.view" or "relais.kbza.stored" or "relais.power") _publish(eventName, data);
         // Tickets came in or changed: the search by meaning follows.
         if (eventName == "library.changed") WakeRelaisIndex();
     }
@@ -460,11 +479,13 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
         await steps.WaitAsync(() => Task.WhenAll(pending)).ConfigureAwait(false);
+        await steps.WaitAsync(StopTrialAsync).ConfigureAwait(false);
         if (_relaisJournal is { } journal) await steps.WaitAsync(journal.DrainAsync).ConfigureAwait(false);
         RelaisVectorIndex? index;
         lock (_relaisBackground) index = _relaisIndex;
         if (index is not null) steps.Run(index.Close);
         await steps.WaitAsync(StopDocumentJobAsync).ConfigureAwait(false);
+        await steps.WaitAsync(StopStudyAsync).ConfigureAwait(false);
         await steps.WaitAsync(StopTicketSearchIndexAsync).ConfigureAwait(false);
         await ReleaseEnginesAsync(steps, closing: true).ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
@@ -489,7 +510,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         {
             if (!IsSimulationInstance) NotificationPolicy.CanNotify = () => true;
             else steps.Run(() => DeleteSimulationFolder(_simulationRoot!));
-            _relaisBackgroundLifetime.Dispose(); _lifetime.Dispose(); _execution.Dispose(); _relaisModelPublication.Dispose();
+            _relaisBackgroundLifetime.Dispose(); _lifetime.Dispose(); _relaisModelPublication.Dispose();
         }
         steps.Check();
     }

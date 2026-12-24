@@ -13,6 +13,7 @@ var checks = new List<(string Name, Action Run)>
 {
     ("ZIP vérifié installé : le composant apparaît et le registre le mentionne", CheckInstallsValidArchive),
     ("Empreinte d’archive attendue qui ne correspond pas : rien n’est installé", CheckRejectsUnexpectedArchiveHash),
+    ("Empreinte publiée absente : rien n’est installé", CheckRequiresPublishedHash),
     ("Fichier falsifié dans l’archive : l’inventaire le refuse", CheckRejectsTamperedFile),
     ("Chemin évasif dans l’archive : refusé avant toute écriture", CheckRejectsTraversal),
     ("Composant inconnu ou inventaire absent : refusés", CheckRejectsUnknownAndUnlisted),
@@ -24,8 +25,6 @@ var checks = new List<(string Name, Action Run)>
     ("Diagnostic : le pilote du pack est disponible sans ZIP séparé", CheckBundledDriverStatus),
     ("Diagnostic : un pilote incomplet reste signalé, les autres ZIP sont facultatifs", CheckMissingPayloadStatus)
 };
-var copyChecks = KbzaFileCopyChecks.Create(temporary);
-if (args is ["--kbza-copy-only"]) checks.Clear();
 
 int failures = 0;
 try
@@ -35,13 +34,7 @@ try
         try { check.Run(); Console.WriteLine("PASS " + check.Name); }
         catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + "\n" + ex); }
     }
-    foreach (var check in copyChecks)
-    {
-        try { await check.Run(); Console.WriteLine("PASS " + check.Name); }
-        catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + "\n" + ex); }
-    }
-    var total = checks.Count + copyChecks.Count;
-    Console.WriteLine($"{total - failures}/{total} vérifications de composants réussies.");
+    Console.WriteLine($"{checks.Count - failures}/{checks.Count} vérifications de composants réussies.");
 }
 finally { try { Directory.Delete(temporary, true); } catch (IOException) { } }
 return failures == 0 ? 0 : 1;
@@ -57,7 +50,7 @@ void Clean()
 void CheckInstallsValidArchive()
 {
     Clean();
-    var installed = PackComponents.Install(ValidArchive(PackComponents.Firefox), expectedArchiveSha256: "");
+    var installed = InstallPublished(ValidArchive(PackComponents.Firefox));
     True(installed.Id == PackComponents.Firefox, "Le composant installé n’est pas celui annoncé.");
     True(installed.Version == "3.13.7", "La version du composant installée est perdue.");
     True(installed.Sha256.Length == 64, "L’empreinte de l’archive installée n’est pas conservée.");
@@ -75,11 +68,21 @@ void CheckRejectsUnexpectedArchiveHash()
     True(!Directory.Exists(Path.Combine(temporary, "Components", PackComponents.Firefox)), "Le dossier du composant a été créé malgré le refus.");
 }
 
+void CheckRequiresPublishedHash()
+{
+    Clean();
+    foreach (var absent in new[] { "", "   " })
+        Throws<InvalidDataException>(() => PackComponents.Install(ValidArchive(PackComponents.Firefox), absent));
+    True(!PackComponents.IsInstalled(PackComponents.Firefox), "Un ZIP sans empreinte publiée a été installé.");
+}
+
+PackComponent InstallPublished(string archive) => PackComponents.Install(archive, Hash(archive));
+
 void CheckRejectsTamperedFile()
 {
     Clean();
     var archive = Tamper(ValidArchive(PackComponents.Firefox), "payload/fichier.txt", "contenu modifié après l’inventaire");
-    Throws<InvalidDataException>(() => PackComponents.Install(archive, ""));
+    Throws<InvalidDataException>(() => InstallPublished(archive));
     True(!PackComponents.IsInstalled(PackComponents.Firefox), "Un fichier falsifié dans le ZIP a passé l’inventaire.");
 }
 
@@ -90,27 +93,27 @@ void CheckRejectsTraversal()
         ("component.json", "{\"id\":\"firefox\",\"version\":\"3.13.7\",\"bytes\":1}"),
         ("SHA256SUMS.txt", ""),
         ("../pion.txt", "ecrit hors du dossier"));
-    Throws<InvalidDataException>(() => PackComponents.Install(archive, ""));
+    Throws<InvalidDataException>(() => InstallPublished(archive));
     True(!File.Exists(Path.Combine(temporary, "pion.txt")), "Le ZIP a écrit en dehors du dossier du composant.");
 }
 
 void CheckRejectsUnknownAndUnlisted()
 {
     Clean();
-    Throws<InvalidDataException>(() => PackComponents.Install(ArchiveWith(
+    Throws<InvalidDataException>(() => InstallPublished(ArchiveWith(
         ("component.json", "{\"id\":\"lecteur-multimedia\",\"version\":\"1\",\"bytes\":1}"),
-        ("SHA256SUMS.txt", "x  y")), ""));
-    Throws<InvalidDataException>(() => PackComponents.Install(ArchiveWith(
-        ("component.json", "{\"id\":\"firefox\",\"version\":\"3.13.7\",\"bytes\":1}")), ""));
+        ("SHA256SUMS.txt", "x  y"))));
+    Throws<InvalidDataException>(() => InstallPublished(ArchiveWith(
+        ("component.json", "{\"id\":\"firefox\",\"version\":\"3.13.7\",\"bytes\":1}"))));
     True(!PackComponents.IsInstalled(PackComponents.Firefox), "Un ZIP sans inventaire a été accepté.");
 }
 
 void CheckReinstallReplaces()
 {
     Clean();
-    PackComponents.Install(ValidArchive(PackComponents.PlaywrightDriver, "payload/ancien.txt"), "");
+    InstallPublished(ValidArchive(PackComponents.PlaywrightDriver, "payload/ancien.txt"));
     File.WriteAllText(Path.Combine(PackComponents.Root(PackComponents.PlaywrightDriver), "reste-d-un-ancien-install.txt"), "residu");
-    PackComponents.Install(ValidArchive(PackComponents.PlaywrightDriver, "payload/nouveau.txt", "3.13.8"), "");
+    InstallPublished(ValidArchive(PackComponents.PlaywrightDriver, "payload/nouveau.txt", "3.13.8"));
     True(!File.Exists(Path.Combine(PackComponents.Root(PackComponents.PlaywrightDriver), "reste-d-un-ancien-install.txt")),
         "La réinstallation a laissé un fichier de l’installation précédente.");
     True(PackComponents.Describe(PackComponents.PlaywrightDriver)?.Version == "3.13.8", "La réinstallation n’a pas pris la nouvelle version.");
@@ -128,7 +131,7 @@ void CheckMissingIsNamed()
 void CheckRegistryReflectsReality()
 {
     Clean();
-    PackComponents.Install(ValidArchive(PackComponents.WebView2Fixed), "");
+    InstallPublished(ValidArchive(PackComponents.WebView2Fixed));
     var ids = PackComponents.Installed().Select(c => c.Id).ToList();
     True(ids.Contains(PackComponents.WebView2Fixed), "Le composant installé manque au registre.");
     True(!ids.Contains(PackComponents.Firefox), "Le registre mentionne un composant jamais installé.");
@@ -185,7 +188,7 @@ void CheckMissingPayloadStatus()
         var status = PackComponents.Status(id, absent);
         True(!status.Available && status.Optional && status.Status == "Facultatif", "Un ZIP complémentaire absent est présenté comme une panne : " + id);
     }
-    PackComponents.Install(ValidArchive(PackComponents.PlaywrightDriver), "");
+    InstallPublished(ValidArchive(PackComponents.PlaywrightDriver));
     True(!PackComponents.Status(PackComponents.PlaywrightDriver, absent).Available,
         "La seule présence de component.json suffit à annoncer à tort un pilote disponible.");
 }

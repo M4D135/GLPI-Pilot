@@ -42,6 +42,7 @@ public sealed class CalendarHost : IPilotHost
     public string? FolderPath { get; set; }
     public int FolderPicks { get; private set; }
     public int Notifications { get; private set; }
+    public List<string> Titles { get; } = new();
     public Task<string?> OpenFileAsync(string title, string filter) => Task.FromResult(OpenPath);
     public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => Task.FromResult(SavePath);
     public Task<string?> PickFolderAsync(string title) { FolderPicks++; return Task.FromResult(FolderPath); }
@@ -50,7 +51,7 @@ public sealed class CalendarHost : IPilotHost
     public Task CloseAsync() => Task.CompletedTask;
     public Task<byte[]> CapturePngAsync() => throw new NotSupportedException();
     public Task PrintPdfAsync(string path) => throw new NotSupportedException();
-    public Task<bool> NotifyAsync(string title, string message) { Notifications++; return Task.FromResult(true); }
+    public Task<bool> NotifyAsync(string title, string message) { Notifications++; Titles.Add(title); return Task.FromResult(true); }
 }
 namespace GlpiPilot.Runtime
 {
@@ -58,5 +59,8 @@ namespace GlpiPilot.Runtime
     {
         public void CalendarLoadFixture(ExtractionResult data) => SetResult(data);
         public TeamWorkspaceStore CalendarStoreFixture => TeamWorkspace;
+        public void MoveLibraryFixture(string folder) { var next = LibrarySettings.Copy(); next.LocalFolder = folder; _libraryPreferences = next; _ticketLibrary = null; _teamWorkspace = null; }
+        public void CalendarCachedFixture() => HistoricalDocument = _cachedDocument = new() { Data = Result! };
+        public void ReplaceHandlerFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => _handlers[name] = handler;
     }
 }

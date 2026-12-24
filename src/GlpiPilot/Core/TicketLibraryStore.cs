@@ -72,7 +72,7 @@ public sealed partial class TicketLibraryStore
 
     public Task InitializeAsync(CancellationToken ct = default) => Run(connection => true, ct);
 
-    public Task<TicketLibraryDocument?> GetAsync(string key, CancellationToken ct = default) => Run(c => Read(c, null, key), ct);
+    public Task<TicketLibraryDocument?> GetAsync(string key, CancellationToken ct = default) => Run(c => RelaisExamVeil.HidesKey(key) ? null : Read(c, null, key), ct);
     public Task<TicketLibraryDocument?> GetAsync(TicketReference ticket, CancellationToken ct = default) => GetAsync(TicketLibraryRules.Key(ticket), ct);
 
     public Task<TicketLibraryWriteResult> ObserveSeedAsync(TicketLibrarySeed seed, CancellationToken ct = default)
@@ -258,7 +258,7 @@ public sealed partial class TicketLibraryStore
         {
             var result = new TicketLibrarySearchResult { Offset = q.Offset, Limit = q.Limit };
             if (!string.IsNullOrWhiteSpace(q.Text) && match.Length == 0) return result;
-            var where = " WHERE ($installation='' OR t.installation=$installation) AND ($resolved=0 OR (t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32))";
+            var where = " WHERE ($installation='' OR t.installation=$installation) AND ($resolved=0 OR (t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32))" + RelaisExamVeil.Filter("t.ticket_key");
             // Keys contain the validated canonical installation and decimal ticket ID.
             // Keep the source/resolution filters outside this alternative and rank before LIMIT.
             const string exact = "($exactId<>'' AND t.ticket_key LIKE '%:ticket:' || $exactId)";
@@ -391,6 +391,7 @@ public sealed partial class TicketLibraryStore
         ValidateDatabasePath(DatabasePath);
         using var c = new SqliteConnection(ConnectionString); c.Open();
         Execute(c, null, "PRAGMA foreign_keys=ON;");
+        RelaisExamVeil.Register(c);
         return operation(c);
     }, ct);
 
@@ -413,6 +414,7 @@ public sealed partial class TicketLibraryStore
                 Interruptible(c, ct, () => { InitializeKnowledge(c, tx); return true; });
                 InitializeRelaisVectors(c, tx);
                 InitializeVectorQueue(c, tx);
+                InitializeWords(c, tx);
                 ct.ThrowIfCancellationRequested();
                 tx.Commit();
             }

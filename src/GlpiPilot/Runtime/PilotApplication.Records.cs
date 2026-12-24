@@ -149,7 +149,7 @@ public sealed partial class PilotApplication
         var locations = Flag(args, "includeLocations") ? TerrainLocations(ct).Matches.ToDictionary(match => match.RowIndex) : null;
         var pageRows = query.SourceIndices.Skip(offset).Take(limit).ToArray();
         var caches = await WorkRecordCacheStatusAsync(pageRows, ct).ConfigureAwait(false);
-        return new { locationsAvailable = locations is not null, correctionAllowed = TerrainCorrectionReadOnlyReason.Length == 0, focusPosition, revision = Revision, headers = data.Headers, rows = pageRows.Select(i => new { index = i, key = keys(i), cache = caches[i], location = locations?.GetValueOrDefault(i) is { } match
+        return new { columnTypes = RecordColumnTypes(data, settings.DateCulture), numberRows = RecordNumberRows(args, data), locationsAvailable = locations is not null, correctionAllowed = TerrainCorrectionReadOnlyReason.Length == 0, focusPosition, revision = Revision, headers = data.Headers, rows = pageRows.Select(i => new { index = i, key = keys(i), cache = caches[i], location = locations?.GetValueOrDefault(i) is { } match
             ? new { label = match.SiteName.Length > 0 ? match.SiteName : !string.IsNullOrWhiteSpace(match.CityName) ? match.CityName : match.State == CityMatchState.Ambiguous ? "Localisation ambiguë" : "Lieu non reconnu", isOverride = match.IsOverride } : null, cells = data.Rows[i].Select(cell => cell.Length > 2000 ? cell[..2000] + "…" : cell).ToArray() }), total = query.MatchCount, sourceTotal = data.Rows.Count, offset, limit, complete = data.Complete, columns = PreviewViewPreferences.Load(DataPath("preview-view.json"), data.Headers), session = SessionState() };
     }
     private async Task<object?> ExportRecordsAsync(JsonElement args, CancellationToken ct)
@@ -169,7 +169,7 @@ public sealed partial class PilotApplication
         var csv = Text(args, "format", 10, "xlsx") == "csv";
         var path = await Host.SaveFileAsync("Exporter le relevé", csv ? "CSV|*.csv" : "Classeur Excel|*.xlsx", "GLPI-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + (csv ? ".csv" : ".xlsx")).ConfigureAwait(false);
         if (path is null) return new { cancelled = true };
-        return csv ? ExportService.WriteCsv(export, path, ct) : ExportService.WriteXlsx(export, path, ct);
+        return csv ? ExportService.WriteCsv(export, path, ct) : ExportService.WriteXlsx(export, path, ct, RecordCellValues(export));
     }
     private Task<object?> CellAsync(JsonElement args, CancellationToken ct)
     {
@@ -181,7 +181,7 @@ public sealed partial class PilotApplication
     private object MappingState()
     {
         var data = Result; var settings = EffectiveSettings.Dashboard;
-        return new { revision = Revision, target = SourceMappingPolicy.Resolve(data, Settings, IsHistorical).ToString(), settings, headers = data?.Headers ?? new(), roles = DashboardService.ResolveColumns(data?.Headers ?? new(), settings), preview = MappingPreview(settings) };
+        return new { revision = Revision, dateCultures = DashboardService.DateCultures, maximumDueSoonHours = DashboardService.MaximumDueSoonHours, target = SourceMappingPolicy.Resolve(data, Settings, IsHistorical).ToString(), settings, headers = data?.Headers ?? new(), roles = DashboardService.ResolveColumns(data?.Headers ?? new(), settings), preview = MappingPreview(settings) };
     }
     private object MappingPreview(DashboardSettings settings)
     {

@@ -3,6 +3,7 @@ import { el, button, confirm as confirmAction, icon, badge, formatDate, formatNu
 import { openPilot, pilotIntent } from './relais-pilot.js';
 import { openRelaisFiles, workshopIntent } from './relais-files.js';
 import { incidentDraft, ticketDraftEditor } from './relais-ticket-draft.js';
+import { showActivity } from '../assistant-activity.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
 import { watchTicketHistory, historyFigures, historyBgeFigures } from '../ticket-history.js';
@@ -101,19 +102,7 @@ function resetContext({ keepHistory = false } = {}) {
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   proofReturn = null; latestCorrection = null; chat.scope.abort(); chat.scope = new AbortController();
 }
-function activity(state = 'idle') {
-  const label = document.querySelector('[data-relais-activity]');
-  const trigger = label?.closest('.assistant-trigger');
-  if (!trigger || trigger.dataset.activity === state) return;
-  const [text, symbol] = {
-    idle: ['', 'spark'], working: ['Recherche en cours', 'clock'],
-    ready: ['Réponse prête', 'check'], review: ['À vérifier', 'bell']
-  }[state];
-  trigger.dataset.activity = state;
-  trigger.dataset.hint = text ? 'Assistant · ' + text : 'Ouvrir l’assistant';
-  trigger.querySelector('.assistant-trigger-mark').replaceChildren(icon(symbol));
-  label.textContent = text;
-}
+const activity = (state = 'idle') => showActivity(state, 'relais');
 function stopPending(reason) {
   if (!chat.pending) return;
   chat.pending.reason = reason; chat.pending.controller.abort();
@@ -1858,7 +1847,7 @@ export async function renderRelais(ctx) {
     }
   });
   const offChat = api.on('relais.chat.changed', () => { stopPending('sources'); resetContext(); chat.thread.replaceChildren(); reread(); });
-  const offKbza = api.on('relais.kbza.ready', () => { void history.refresh(); if (!user) void refreshComponents(); });
+  const offKbza = api.on('relais.kbza.stored', event => { memory.stored(event); void history.refresh(); if (!user) void refreshComponents(); });
   const onSpaceCleared = event => {
     const currentInstallation = chat.source === 'live' ? env.agent?.installation || '' : chat.installation;
     if (signal.aborted || event.detail?.source !== chat.source || event.detail?.installation !== currentInstallation) return;
@@ -1900,6 +1889,16 @@ export async function renderRelais(ctx) {
     chat.pending?.viewer?.refresh();
     settle(chat.thread.lastElementChild);
   });
+  const handed = ctx.params?.question;
+  if (handed) {
+    // The assistant's page passes on what GLPI itself must answer. It is read once: a refresh must not ask it again.
+    delete ctx.params.question;
+    if (!chat.pending && !chat.sending && ready()) {
+      append(el('p', { class: 'assistant-divider', text: 'Demande transmise par l’assistant.' }));
+      if (!send(handed)) input.value = handed;
+    } else input.value = handed;
+    fit();
+  }
   if (returning) return leave;
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
@@ -1927,4 +1926,4 @@ function adoptSources({ refresh = false } = {}) {
   chat.source = preference === 'live' || preference === 'cache' ? preference : env.agent?.available ? 'live' : 'cache';
 }
 
-export const pages = [{ id: 'relais', title: 'Assistant', icon: 'spark', group: 'Espaces', render: renderRelais }];
+export const pages = [{ id: 'relais', title: 'Atelier', icon: 'layers', group: 'Espaces', render: renderRelais }];

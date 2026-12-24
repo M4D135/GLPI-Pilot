@@ -54,7 +54,7 @@ public sealed partial class TicketLibraryStore
         {
             Ticket = ticket, Title = hit.Title, Status = hit.Status, StatusCode = LibraryCollectionScopePlanner.ParseStatusCode(hit.Status),
             ObservedAt = at, LastModifiedRaw = hit.LastModifiedRaw, LastModifiedAt = reliable ? hit.LastModifiedAt : null,
-            LastModifiedReliable = reliable, LastModifiedPrecision = reliable ? "seconds" : "unknown"
+            LastModifiedReliable = reliable, LastModifiedPrecision = !reliable ? "unknown" : hit.LastModifiedRaw.Count(letter => letter == ':') > 1 ? "seconds" : "minutes"
         });
     }
 
@@ -136,6 +136,21 @@ public sealed partial class TicketLibraryStore
         return TicketLibraryRules.Seal(document);
     }
 
+    /// <summary>A ticket just read in GLPI, in the form of the kept ones, without the events that GLPI keeps private. It serves the question in
+    /// progress and is not stored: what GLPI shows now is its present state, whether or not the list said when it last changed, and whatever another
+    /// tab failed to give. Only a treatment that was cut short proves nothing.</summary>
+    internal static TicketLibraryDocument? ObservedTicket(string installation, RelaisLiveHit hit, TicketDetailResult read)
+    {
+        if (ObservedDocument(ObservedSeed(installation, hit, read.ReadAt), read) is not { Detail: { } detail } document) return null;
+        detail.Sections.RemoveAll(section => !section.Data.Complete);
+        detail.Tabs.RemoveAll(tab => !tab.Loaded);
+        if (detail.Sections.Count == 0) return null;
+        document.Coverage = new() { TabsDiscovered = detail.Tabs.Count, TabsLoaded = detail.Tabs.Count, Complete = true };
+        document.ConfirmationId = document.ConfirmedContentHash = "";
+        document.DetailComplete = document.DetailsCurrent = true;
+        return TicketLibraryRules.Seal(document);
+    }
+
     private static TicketLibraryDocument? ObservedBody(SqliteConnection c, SqliteTransaction? tx, string installation,
         string scope, string key)
     {
@@ -213,6 +228,7 @@ public sealed partial class TicketLibraryStore
         CancellationToken ct) => Run<TicketDetailResult?>(c =>
     {
         CheckObservationScope(installation, scope);
+        if (RelaisExamVeil.Hides(hit.Id)) return null;
         var seed = ObservedSeed(installation, hit, DateTimeOffset.UtcNow);
         if (!seed.LastModifiedReliable) return null;
         var cached = ObservedBody(c, null, installation, scope, TicketLibraryRules.Key(seed.Ticket));
@@ -232,7 +248,7 @@ public sealed partial class TicketLibraryStore
         var match = TicketLibrarySearch.MatchQuery(text);
         if (match.Length == 0) return [];
         const string select = "SELECT r.ticket_key,r.seed_json,r.text_hash FROM ticket_library_relais_observed r ";
-        const string filter = " WHERE r.installation=$installation AND r.scope=$scope AND ";
+        var filter = " WHERE r.installation=$installation AND r.scope=$scope" + RelaisExamVeil.Filter("r.ticket_key") + " AND ";
         var sql = numeric.Length > 0
             ? select + filter + "r.ticket_id=$id LIMIT $limit"
             : select + "JOIN ticket_library_fts_relais_observed ON ticket_library_fts_relais_observed.rowid=r.row_id" + filter +

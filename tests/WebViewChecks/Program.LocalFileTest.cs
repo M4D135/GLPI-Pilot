@@ -215,7 +215,7 @@ internal static partial class Program
         var sections = await page.Locator(".pilot-block[data-section-key]").EvaluateAllAsync<string[]>("nodes=>nodes.map(node=>node.dataset.sectionKey)");
         Require(allPages.SequenceEqual(WorkspaceRoutes) && new[] { "weather", "flow", "attention", "teams", "analysis", "people", "actions" }.All(sections.Contains)
             && await page.Locator(".workspace-view").CountAsync() == 0,
-            "The seven workspaces expose one complete Pilotage composition with every workbook analysis and no old-view tab strip.");
+            "The eight workspaces expose one complete Pilotage composition with every workbook analysis and no old-view tab strip.");
         foreach (var id in allPages)
         {
             await Navigate(id);
@@ -231,7 +231,7 @@ internal static partial class Program
             await page.GetByRole(AriaRole.Checkbox, new() { Name = label, Exact = true }).CheckAsync();
         await Button("Appliquer les fonctions visibles").ClickAsync();
         await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
-        var contextRoutes = new[] { "queries", "history", "technicians", "planning", "assistant", "sources", "collect", "library", "quality", "mapping", "enrichment", "terrain-reference", "terrain-review", "populations", "tours", "automation", "updates", "help", "operations", "pilot-settings" };
+        var contextRoutes = new[] { "queries", "history", "technicians", "planning", "language", "sources", "collect", "library", "quality", "mapping", "enrichment", "terrain-reference", "terrain-review", "populations", "tours", "automation", "updates", "help", "operations", "pilot-settings" };
         foreach (var route in contextRoutes)
         {
             await Navigate(route);
@@ -410,8 +410,8 @@ internal static partial class Program
             "Opening the first imported row reaches its usable simulated ticket reader.");
         await Button("Afficher la fiche simulée").ClickAsync();
         await Button("Actions assistées").ClickAsync();
-        await Button("Inspecter les formulaires simulés").ClickAsync();
-        var adapters = page.GetByLabel("Adaptateur de formulaire", new() { Exact = true });
+        await Button("Relire les formulaires simulés").ClickAsync();
+        var adapters = page.GetByLabel("Formulaire", new() { Exact = true });
         var statusKey = await adapters.Locator("option").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("statut", System.Text.RegularExpressions.RegexOptions.IgnoreCase) }).GetAttributeAsync("value");
         Require(!string.IsNullOrEmpty(statusKey), "A status change is exposed as a selectable simulation action.");
         await adapters.SelectOptionAsync(statusKey!);
@@ -419,9 +419,7 @@ internal static partial class Program
         await Button("Prévisualiser l’action…").ClickAsync();
         var preview = page.GetByRole(AriaRole.Dialog, new() { Name = "Relire la modification simulée", Exact = true }); await preview.WaitForAsync();
         Require(app.Result!.Rows[0][2] == "En attente", "Previewing a simulated status change leaves the row unchanged before confirmation.");
-        await preview.GetByRole(AriaRole.Button, new() { Name = "Appliquer dans la simulation…", Exact = true }).ClickAsync();
-        var confirmation = page.GetByRole(AriaRole.Dialog, new() { Name = "Modifier le ticket simulé ?", Exact = true }); await confirmation.WaitForAsync();
-        await confirmation.GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
+        await preview.GetByRole(AriaRole.Button, new() { NameRegex = new("^Appliquer au ticket simulé ") }).ClickAsync();
         await Until(() => app.Result!.Rows[0][2] == "Résolu");
         await page.GetByText("Modification simulée appliquée", new() { Exact = true }).WaitForAsync();
         var actionsPanel = page.GetByRole(AriaRole.Dialog, new() { Name = "Actions assistées", Exact = true });
@@ -550,7 +548,7 @@ internal static partial class Program
         await Button("Utiliser le pack de démonstration").ClickAsync();
         await Button("Vérifier le ZIP local").ClickAsync();
         await Button("Simuler l’installation de cette version").ClickAsync();
-        await page.GetByRole(AriaRole.Dialog, new() { Name = "Installer le pack vérifié", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Dialog, new() { Name = "Installer cette version", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
         await WaitForPageAsync(page, "document.querySelector('.terrain-status')?.textContent.includes('Installation simulée terminée')");
         var update = await Call(app, "update.state");
         Require(update.GetProperty("version").GetString() != installed && update.GetProperty("outcome").ValueKind == System.Text.Json.JsonValueKind.Object

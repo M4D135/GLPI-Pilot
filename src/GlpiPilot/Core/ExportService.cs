@@ -20,7 +20,8 @@ public static class ExportService
     private const string DocumentRelationshipsNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
-    public static ExportResult WriteXlsx(ExtractionResult data, string path, CancellationToken ct = default)
+    /// <summary><paramref name="typed"/> gives the date or the number a cell holds, or null to keep its text.</summary>
+    public static ExportResult WriteXlsx(ExtractionResult data, string path, CancellationToken ct = default, Func<int, string, object?>? typed = null)
     {
         ct.ThrowIfCancellationRequested();
         ValidateData(data);
@@ -40,7 +41,7 @@ public static class ExportService
             WriteWorkbook(archive);
             WriteWorkbookRelationships(archive);
             WriteStyles(archive);
-            WriteDataSheet(archive, data, counters, ct);
+            WriteDataSheet(archive, data, counters, typed, ct);
             WriteInformationSheet(archive, data, counters);
             WriteDocumentProperties(archive, data.ExtractedAt);
             ct.ThrowIfCancellationRequested();
@@ -216,8 +217,10 @@ public static class ExportService
         x.WriteStartElement("cellStyleXfs", SpreadsheetNs); x.WriteAttributeString("count", "1");
         EmptyElement(x, "xf", SpreadsheetNs, ("numFmtId", "0"), ("fontId", "0"), ("fillId", "0"), ("borderId", "0"));
         x.WriteEndElement();
-        x.WriteStartElement("cellXfs", SpreadsheetNs); x.WriteAttributeString("count", "4");
+        x.WriteStartElement("cellXfs", SpreadsheetNs); x.WriteAttributeString("count", "7");
         CellFormat(x, 0, 0, false); CellFormat(x, 1, 2, true); CellFormat(x, 0, 0, true); CellFormat(x, 2, 3, true);
+        // Built-in formats: general number, short date, date and time. Excel shows them in the person’s own language.
+        CellFormat(x, 0, 0, false, "0"); CellFormat(x, 0, 0, false, "14"); CellFormat(x, 0, 0, false, "22");
         x.WriteEndElement();
         x.WriteStartElement("cellStyles", SpreadsheetNs); x.WriteAttributeString("count", "1");
         EmptyElement(x, "cellStyle", SpreadsheetNs, ("name", "Normal"), ("xfId", "0"), ("builtinId", "0"));
@@ -248,10 +251,10 @@ public static class ExportService
         x.WriteEndElement(); x.WriteEndElement();
     }
 
-    private static void CellFormat(XmlWriter x, int fontId, int fillId, bool wrap)
+    private static void CellFormat(XmlWriter x, int fontId, int fillId, bool wrap, string numberFormat = "49")
     {
         x.WriteStartElement("xf", SpreadsheetNs);
-        x.WriteAttributeString("numFmtId", "49");
+        x.WriteAttributeString("numFmtId", numberFormat);
         x.WriteAttributeString("fontId", fontId.ToString(Invariant));
         x.WriteAttributeString("fillId", fillId.ToString(Invariant));
         x.WriteAttributeString("borderId", "0"); x.WriteAttributeString("xfId", "0");
@@ -264,7 +267,7 @@ public static class ExportService
         x.WriteEndElement(); x.WriteEndElement();
     }
 
-    private static void WriteDataSheet(ZipArchive archive, ExtractionResult data, TextCounters counters, CancellationToken ct)
+    private static void WriteDataSheet(ZipArchive archive, ExtractionResult data, TextCounters counters, Func<int, string, object?>? typed, CancellationToken ct)
     {
         using var x = EntryWriter(archive, "xl/worksheets/sheet1.xml");
         int columns = data.Headers.Count;
@@ -291,7 +294,11 @@ public static class ExportService
             int excelRow = rowNumber + 2;
             StartRow(x, excelRow);
             for (int column = 0; column < columns; column++)
-                WriteCell(x, column, excelRow, PrepareText(column < row.Length ? row[column] : "", counters), 0);
+            {
+                string value = column < row.Length ? row[column] ?? "" : "";
+                if (typed is null || value.Length == 0 || !WriteTypedCell(x, column, excelRow, typed(column, value)))
+                    WriteCell(x, column, excelRow, PrepareText(value, counters), 0);
+            }
             x.WriteEndElement();
         }
         x.WriteEndElement();
@@ -391,6 +398,24 @@ public static class ExportService
     {
         x.WriteStartElement("row", SpreadsheetNs); x.WriteAttributeString("r", number.ToString(Invariant));
         if (height is { } h) { x.WriteAttributeString("ht", h.ToString(Invariant)); x.WriteAttributeString("customHeight", "1"); }
+    }
+
+    // Excel can add up, sort and group a real number or date; it only displays text.
+    private static bool WriteTypedCell(XmlWriter x, int column, int row, object? value)
+    {
+        var (number, style) = value switch
+        {
+            decimal amount => (amount.ToString(Invariant), 4),
+            DateTime { Year: >= 1901 } date => (date.ToOADate().ToString("R", Invariant), date.TimeOfDay == TimeSpan.Zero ? 5 : 6),
+            _ => ("", 0)
+        };
+        if (number.Length == 0) return false;
+        x.WriteStartElement("c", SpreadsheetNs);
+        x.WriteAttributeString("r", ColumnName(column) + row.ToString(Invariant));
+        x.WriteAttributeString("s", style.ToString(Invariant));
+        x.WriteElementString("v", SpreadsheetNs, number);
+        x.WriteEndElement();
+        return true;
     }
 
     private static void WriteCell(XmlWriter x, int column, int row, string value, int style)

@@ -46,6 +46,18 @@ try
         Environment.ExitCode = passed == total ? 0 : 1;
         return;
     }
+    if (args is ["--volume", var volume] && int.TryParse(volume, out var volumeTickets) && volumeTickets is >= 1000 and <= 200000)
+    {
+        await Check("Recherche sur une grande bibliothèque · tous les tickets résolus regardés, durée mesurée", () => RelaisVolumeChecks.RunAsync(Path.Combine(root, "volume"), volumeTickets));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
+    if (args is ["--examen-seul"])
+    {
+        await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
     if (args is ["--attribution-seule"])
     {
         await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
@@ -216,6 +228,7 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Lectures GLPI observées · une copie datée à la minute sert tant que GLPI ne montre pas d’autre changement", () => RelaisObservationChecks.MinuteAsync(Path.Combine(root, "lectures-a-la-minute")));
     await Check("Lectures GLPI observées · textes d’une ancienne règle de lecture effacés une seule fois, titres gardés", () => RelaisObservationChecks.EarlierReaderAsync(Path.Combine(root, "lectures-observees")));
     await Check("Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids", RelaisVectorChecks.Numbers);
     await Check("Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports", () => RelaisVectorChecks.KeptAsync(Path.Combine(root, "sens-vecteurs")));
@@ -225,6 +238,8 @@ try
     await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
+    await Check("Recherche par les mots · une ligne par ticket résolu, bibliothèque existante remplie en fond, sortie immédiate, texte privé et effacement", () => RelaisWordsChecks.RunAsync(Path.Combine(root, "mots-par-ticket")));
+    await Check("Examen · questions tirées de vrais tickets, tickets cachés à chaque porte, notes et bilan sans texte", () => RelaisExamChecks.RunAsync(Path.Combine(root, "examen")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
     await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));
@@ -256,6 +271,7 @@ try
         var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", default);
         Require(technical.Sources.Any(s => s.Ticket.Id != "310"));
     });
+    await Check("Tickets d’un GLPI ordinaire · solution et suivi sans marque lus par un technicien, privé jamais, date de résolution réelle", () => RelaisOrdinaryGlpiChecks.RunAsync(Path.Combine(root, "glpi-ordinaire")));
     await Check("Relais local · paraphrase française, sujet demandé et code de diagnostic", async () =>
     {
         var store = Store("relais-sujets");

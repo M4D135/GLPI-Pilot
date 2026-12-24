@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -24,7 +25,11 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
     public RelaisDocumentSource? Document { get; init; }
     public RelaisConversationSource? Conversation { get; init; }
 }
-public sealed record RelaisSheetSource(string Title, string Text);
+public sealed record RelaisSheetSource(string Title, string Text)
+{
+    /// <summary>The address of an article published in GLPI. A sheet of the application has none.</summary>
+    public string Url { get; init; } = "";
+}
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
 /// keep it.</summary>
 public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date)
@@ -107,6 +112,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<RelaisMemoryNote> Memory { get; init; } = [];
     /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
     public RelaisSheetSource? Sheet { get; init; }
+    /// <summary>The same answer in parts, for a page that draws it. Only the assistant of version 6 makes them.</summary>
+    public object? View { get; init; }
 }
 
 /// <summary>The conversation around a question: the previous exchange, given to the local model only and never stored.</summary>
@@ -150,7 +157,13 @@ public sealed partial class TicketLibraryStore
 {
     internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
-    private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
+    private sealed record LearntClosures(string Stamp, RelaisClosures Closures, TimeSpan Took, long At);
+    private readonly Dictionary<string, LearntClosures> _relaisClosures = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _relaisClosuresLearning = new(StringComparer.Ordinal);
+    /// <summary>Learning again within this time delays nobody.</summary>
+    internal TimeSpan RelaisClosuresQuick { get; set; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>During a collection, how long the habits learnt from a large library are used before they are learnt again.</summary>
+    internal TimeSpan RelaisClosuresRest { get; set; } = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
     // The (installation, status_code, ticket_key) index answers this without loading any
@@ -164,11 +177,13 @@ public sealed partial class TicketLibraryStore
         return command.ExecuteScalar() is not null;
     }, ct);
 
-    // FTS ranks individual fragments: a ticket is worth what its fragments are together. Bound the evidence window before
-    // deserializing documents, keeping even a common term on a large installation a disk query.
+    // An audience limited to published solutions, and a library whose rows are not ready, are searched by fragments: a ticket is worth
+    // what its fragments are together. Bound the evidence window before deserializing documents, keeping even a common term on a large
+    // installation a disk query.
     internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string match, CancellationToken ct, bool publicOnly = false, int limit = 60) => Run(c =>
     {
-        using var command = Command(c, null, """
+        using var command = !publicOnly && WordsReady(c) ? Command(c, null, WordsSql + RelaisExamVeil.Filter("w.ticket_key") + WordsOrder,
+            ("$query", match), ("$installation", installation), ("$limit", limit)) : Command(c, null, $"""
             WITH hits AS MATERIALIZED (
               SELECT c.ticket_key, f.rank AS score
               FROM ticket_library_fts f JOIN ticket_library_chunks c ON c.chunk_id=f.rowid
@@ -176,7 +191,7 @@ public sealed partial class TicketLibraryStore
               WHERE ticket_library_fts MATCH $query AND t.installation=$installation
                 AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
                 AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
-                AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+                AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key){RelaisExamVeil.Filter("t.ticket_key")}
               ORDER BY f.rank LIMIT 2000
             )
             SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY SUM(score),ticket_key LIMIT $limit
@@ -210,6 +225,7 @@ public sealed partial class TicketLibraryStore
         foreach (var key in keys)
         {
             ct.ThrowIfCancellationRequested();
+            if (RelaisExamVeil.HidesKey(key)) continue;
             var document = Read(c, tx, key);
             RelaisRead?.Invoke(nameof(RelaisTicketsAsync));
             if (!TicketLibraryResolutionService.Eligible(document) || document!.Installation != installation || document.Conflicts > 0) continue;
@@ -240,21 +256,45 @@ public sealed partial class TicketLibraryStore
         return tickets;
     }, ct);
 
-    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change.</summary>
-    internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
+    /// <summary>Closing habits learnt from every solution of the installation. Learnt again only when its tickets change. A collection changes them every
+    /// second, and a large library takes seconds to read: its questions keep what was learnt last, while a new version is learnt beside them.</summary>
+    internal async Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct)
     {
-        var stamp = RelaisStamp(c, installation);
+        var stamp = await Run(c => RelaisStamp(c, installation), ct).ConfigureAwait(false);
         RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
-            if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
+            if (_relaisClosures.TryGetValue(installation, out var known))
+            {
+                if (known.Stamp == stamp) return known.Closures;
+                if (known.Took > RelaisClosuresQuick)
+                {
+                    if (Stopwatch.GetElapsedTime(known.At) >= RelaisClosuresRest && _relaisClosuresLearning.Add(installation)) _ = Task.Run(() => RelearnClosuresAsync(installation), CancellationToken.None);
+                    return known.Closures;
+                }
+            }
+        return await LearnClosuresAsync(installation, ct).ConfigureAwait(false);
+    }
+
+    private Task<RelaisClosures> LearnClosuresAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        var started = Stopwatch.GetTimestamp();
+        var stamp = RelaisStamp(c, installation);
         var closures = Interruptible(c, ct, () => RelaisClosures.Learn(ReadSolutionTexts(c, installation, ct), ct));
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
-            _relaisClosures[installation] = (stamp, closures);
+            _relaisClosures[installation] = new(stamp, closures, Stopwatch.GetElapsedTime(started), Stopwatch.GetTimestamp());
         }
         return closures;
     }, ct);
+
+    private async Task RelearnClosuresAsync(string installation)
+    {
+        try { await LearnClosuresAsync(installation, CancellationToken.None).ConfigureAwait(false); }
+        // The next question starts it again.
+        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or InvalidOperationException) { }
+        finally { lock (_relaisClosureGate) _relaisClosuresLearning.Remove(installation); }
+    }
 
     /// <summary>Words repeated across the installation's tickets, and their categories. Learnt again only when its tickets change.</summary>
     internal Task<RelaisVocabulary> RelaisVocabularyAsync(string installation, CancellationToken ct) => Run(c =>
@@ -542,7 +582,7 @@ public static class TicketLibraryRelaisAssistant
         if (primary.Length == 0) { primary = context; context = []; meaning = previous; }
         if (primary.Length == 0) return new("empty", "Précisez le symptôme, le logiciel ou le code d’erreur.", []) { StopReason = "Question sans terme distinctif." };
         var ways = others.Prepend(primary).Select(terms => new Way(terms, context)).ToList();
-        var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
+        var asked = "« " + string.Join(' ', primary.Select(t => t.Shown)) + " »";
         progress?.Invoke("Je cherche");
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
         talk.FoundDocuments = !publicOnly && talk.Documents is { } documents
@@ -557,6 +597,7 @@ public static class TicketLibraryRelaisAssistant
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         progress?.Invoke("Lecture de " + Count(keys.Count, "ticket", "tickets"));
         var read = await store.RelaisTicketsAsync(installation, keys, ct).ConfigureAwait(false);
+        RelaisTurnFacts.Current?.CandidateTickets(keys.Join(read, key => key, item => item.Document.Key, (_, item) => item.Document.Seed.Ticket.Id));
         steps.Add(new(publicOnly ? $"Lecture des solutions publiées de {Count(read.Count, "ticket", "tickets")}."
             : $"Lecture complète de {Count(read.Count, "ticket", "tickets")} : titre, catégorie, description, suivis, tâches et solution."));
         progress?.Invoke("Tri des solutions documentées");
@@ -774,7 +815,7 @@ public static class TicketLibraryRelaisAssistant
         var excerpt = view.Excerpt.Length > 0 ? view.Excerpt : Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters);
         var section = citation.IsAdministrativeClosure ? "Clôture administrative" : citation.ResolutionOrigin ?? citation.Section;
         return new(view.Document.Key, view.Document.Seed.Ticket, publicOnly ? "Solution publiée" : view.Document.Seed.Title, section, citation.ObservedAt,
-            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = view.Date, Group = group };
+            citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = RelaisTicketView.Solved(view.Document), Group = group };
     }
 
     internal static RelaisTicketMention Mention(RelaisTicketView view) => new(view.Document.Key, view.Document.Seed.Ticket, view.Document.Seed.Title, view.Date);

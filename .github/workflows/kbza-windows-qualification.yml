@@ -1,0 +1,86 @@
+name: Qualifier le moteur de mémoire KBZA sous Windows
+
+# Le composant n’est pas dans ce dépôt. Il attend dans une publication en brouillon, kbza-<version>, que seuls les responsables voient.
+# L’empreinte demandée est celle qu’affiche tools/kbza/deliver.py en écrivant l’archive. Le rapport, joint à cette exécution, se donne
+# ensuite au même outil, qui écrit tools/kbza/delivery.json : sans ce reçu, aucun pack ne se construit.
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: Empreinte SHA-256 de composant-kbza-<version>.zip
+        required: true
+        type: string
+
+# Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge.
+permissions:
+  contents: write
+
+concurrency:
+  group: kbza-windows-qualification
+  cancel-in-progress: false
+
+jobs:
+  qualification:
+    if: github.repository == 'M4D135/GLPI-Pilot' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Récupérer le composant du brouillon et contrôler son empreinte
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          version=$(python -c 'import json; print(json.load(open("tools/kbza/upstream.json", encoding="utf-8"))["kbzaVersion"], end="")')
+          cd "$RUNNER_TEMP"
+          gh release download "kbza-$version" --repo "$GITHUB_REPOSITORY" --pattern "composant-kbza-$version.zip" --output composant.zip
+          echo "$EXPECTED  composant.zip" | sha256sum --strict --check -
+          python -m zipfile -e composant.zip composant
+          # Un poste garde la limite de 260 caractères par chemin.
+          reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+      - name: Récupérer le moteur d’inférence et le modèle de recherche par le sens
+        run: |
+          set -euo pipefail
+          python build-tools/knowledge_pack.py stage --download --cache "$RUNNER_TEMP/entrees" --output "$RUNNER_TEMP/moteur"
+          python build-tools/relais_pack.py runtime --download --cache "$RUNNER_TEMP/entrees" --output "$RUNNER_TEMP/moteur/wad/relais"
+      - name: Vrai modèle, arrêt d’une recherche, journaux de l’ancien moteur
+        run: |
+          set -euo pipefail
+          dotnet build tests/KbzaWindowsChecks -c Release
+          tests/KbzaWindowsChecks/bin/Release/net10.0/KbzaWindowsChecks.exe "$RUNNER_TEMP/composant" "$RUNNER_TEMP/donnees" "$RUNNER_TEMP/moteur/wad/relais" "$RUNNER_TEMP/application.json"
+      - name: Qualifier le composant avec son propre Python
+        run: python tools/kbza/windows/qualify.py --component "$RUNNER_TEMP/composant" --report "$RUNNER_TEMP/rapport.json" --application "$RUNNER_TEMP/application.json"
+      - name: La session de l’application et l’historique du demandeur avec ce composant
+        run: |
+          set -euo pipefail
+          export GLPI_KBZA_PACK="$RUNNER_TEMP/composant" GLPI_TEST_CHROMIUM='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --kbza-only
+          dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-user-history
+      - name: Joindre le rapport
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kbza-windows-qualification
+          path: |
+            ${{ runner.temp }}/rapport.json
+            ${{ runner.temp }}/application.json
+          if-no-files-found: warn
+          retention-days: 90

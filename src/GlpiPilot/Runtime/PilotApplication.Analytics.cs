@@ -649,6 +649,6 @@ public sealed partial class PilotApplication
         var exported = kind == "html" ? ReportService.WriteHtml(run.Current, run.Source, criteria, path, ct, stockWeather)
             : kind == "csv" ? ExportService.WriteCsv(DashboardService.ToExport(run.Current, stockWeather), path, ct)
             : ExportService.WriteXlsx(DashboardService.ToExport(run.Current, stockWeather), path, ct);
-        return new { exported.Path, exported.Rows, format = kind };
+        return new { exported.Path, exported.Rows, exported.TruncatedCells, format = kind };
     }
 }

@@ -73,6 +73,7 @@ public sealed partial class PilotApplication
     // The runtime checks replace the local model: kind, then prompt, give its raw output. The agent asks for "plan" and "answer",
     // a written answer for "understand", "talk", "write" and "general".
     private Func<string,string,CancellationToken,Task<string>>? RelaisTestModel { get; set; }
+    private string RelaisTestThought { get; set; } = "";
     // A scripted model writes unless the checks say that it stands for one whose answers are quoted.
     private bool RelaisTestQuotes { get; set; }
     // The checks say what the decision model reads: only the Windows pack carries it, and what it reads decides where a question goes.
@@ -446,6 +447,11 @@ public sealed partial class PilotApplication
         return RelaisIncidentIntent.Clarification(trimmed, hasContext, diagnoseVpn: audience != "user") is not null;
     }
 
+    /// <summary>« Mes tickets en attente ». The searches of GLPI 9.5 have no word for the person who is connected: the identity chosen in the application names them.</summary>
+    private async Task<RelaisAgentMove?> OwnRelaisListAsync(string question, CancellationToken ct) => RelaisAgentProtocol.OwnList(question) is not { } own ? null
+        : await IdentityCurrentAsync(ct) is { Label.Length: > 0 } person ? own with { Technician = person.Label }
+        : new("clarify", Text: "Je ne sais pas encore quels tickets sont les vôtres. Choisissez votre nom avec « Choisir l’identité », en haut de l’écran, puis reposez la question.");
+
     private async Task<object?> AskRelaisAgentAsync(JsonElement args, CancellationToken ct)
     {
         if (!RelaisOnline) throw new InvalidOperationException("Choisissez une source GLPI en ligne. La recherche locale reste disponible dans la bibliothèque.");
@@ -517,7 +523,7 @@ public sealed partial class PilotApplication
             RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
         var statusList = audience != "user" && requestedAction.Length == 0
-            ? RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) ?? RelaisAgentProtocol.StatusList(question) : null;
+            ? RelaisAgentProtocol.CalendarList(question, DateOnly.FromDateTime(DateTime.Today)) ?? RelaisAgentProtocol.StatusList(question) ?? await OwnRelaisListAsync(question, ct) : null;
         if (!resume && !retry && requestedAction.Length == 0 && statusList is null && !correcting && !NewTicketRequest.IsMatch(original)
             && !(chat.SupportIssue.Length > 0 && FailedSupportAttempt(original))
             && (audience == "user" || !LiveRetryFeedback(original) && RelaisIncidentIntent.ContinueDiagnostic(chat.Thread, question) is null)
@@ -879,7 +885,8 @@ public sealed partial class PilotApplication
             if (ticketDraft is not null) answer ??= RelaisNoSolution;
             if (audience == "user") sources = verified.Select(PublicRelaisSource).ToList();
             else if (searchedSolutions && verified.Count > 0) sources = verified.Concat(sources.Except(verified)).ToList();
-            if (answer is null && chat.Page is { } counted && sources.Count > 0 && DashboardService.Normalize(question).StartsWith("combien de tickets",StringComparison.Ordinal)
+            var told = answer is not null;
+            if (answer is null && chat.Page is { } counted && sources.Count > 0 && Regex.IsMatch(DashboardService.Normalize(question), "^(?:combien (?:de(?: mes)? tickets|ai je de tickets|j ai de tickets)|j ai combien de tickets)")
                 && steps.Any(s => s.Tool == "search") && !steps.Any(s => s.Tool is "read" or "solutions"))
                 answer = $"{counted.Total:N0} tickets correspondent à la recherche GLPI « {DescribeRelaisQuery(chat.Query!)} » [{(sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) ?? sources[0]).Key}].";
             // The page and its action to fetch the next one are already verified. A synthesis of a single
@@ -892,6 +899,8 @@ public sealed partial class PilotApplication
                 && !steps.Any(s => s.Tool == "read")
                 && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is { } summary)
                 answer = RelaisAgentProtocol.TicketPage(summary, sources.SkipWhile(s => s.Key != summary.Key).Skip(1));
+            // What GLPI listed or counted is the whole answer: a model has nothing left to write.
+            var native = !told && answer is not null;
             if (answer is null && sources.Count > 0 && !searchedSolutions && reasoning == "fast" && steps.All(s => s.Tool != "plan")
                 && steps.Any(s => s.Tool is "read" or "search" or "objects" or "modules"))
                 answer = string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180) + " [" + s.Key + "]"));
@@ -922,7 +931,10 @@ public sealed partial class PilotApplication
             }
             // A refused synthesis on a requested list still answers with the page the search found.
             if (answer is null && listedPage && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is { } listedSummary)
+            {
                 answer = RelaisAgentProtocol.TicketPage(listedSummary, sources.SkipWhile(s => s.Key != listedSummary.Key).Skip(1));
+                native = true;
+            }
             answer ??= sources.Count > 0 ? string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180))) :
                 "Précisez le ticket, le module ou le filtre à vérifier dans GLPI.";
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
@@ -947,7 +959,7 @@ public sealed partial class PilotApplication
                     installation = chat.Installation, conversationId = chat.Id }), ct);
             }
             var interrupted = stop is RelaisStop.Time or RelaisStop.Steps or RelaisStop.Loop || turn?.SearchIncomplete == true || RelaisTurnFacts.Current?.Incomplete == true;
-            return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
+            return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft, listed = native && requestedAction.Length == 0,
                 searchIncomplete = interrupted, resume = interrupted && chat.CanResume,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0 || interrupted && chat.CanResume),
                 observedAt = DateTimeOffset.UtcNow };

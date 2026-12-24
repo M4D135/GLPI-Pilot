@@ -84,6 +84,9 @@ internal static class RelaisMessage
         "casse", "cassee", "bloque", "bloquee", "vite", "rapidement", "toujours", "jamais", "vraiment", "rien", "tout", "tous", "personne", "possible",
         "maintenant", "matin", "soir", "midi", "aujourd", "hui", "hier", "demain", "semaine", "jour", "jours", "heure", "heures", "minute", "minutes", "fois",
         "moment", "instant", "souvent", "parfois", "tres", "trop", "deja", "beaucoup", "peu", "completement", "totalement", "meme"])];
+    // « J'ai un souci avec l'imprimante », « aide pour Outlook »: words around a thing that do not say what is wrong with it. « Panne » and « bloqué » do.
+    private static readonly HashSet<string> Around = [.. Noise, .. Courteous, .. Keys(["ai", "avons", "souci", "soucis", "rencontre", "rencontrons", "concernant", "propos", "sujet", "besoin", "nouveau", "nouvelle",
+        "petit", "petite", "gros", "grosse", "autre", "encore", "aussi", "monsieur", "madame"])];
     // Words of trying an answer and of its outcome: after an answer they are about it, not a new problem.
     private static readonly HashSet<string> Reaction = Keys(["essaye", "essayer", "essaie", "essai", "teste", "tester", "test", "reessaye", "reessayer", "fait", "refait", "suivi",
         "suivre", "applique", "appliquer", "change", "changer", "changement", "pareil", "mieux", "pire", "marche", "fonctionne", "resultat", "effet", "message", "messages",
@@ -254,7 +257,7 @@ internal static class RelaisMessage
     internal static bool NamesTicket(string text) => TicketNumber.IsMatch(ErrorNumber.Replace(text, match => match.Value.Replace('#', ' ')));
     // Hash-prefixed error codes are search values, not ticket references.
     private static readonly Regex ErrorNumber = new(@"\b(?:code|erreur)s?\s*(?:n°|no\b|numéro|numero)?\s*[:=]?\s*#\s*\d+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no\b|numéro|numero)?\s*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:glpi\s*)?(?:n°|no\b|numéro|numero|n(?=\d))?\s*(?!\d+\s*(?:mm|cm)\b)\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Nature(string?[] kinds)
     {
@@ -270,6 +273,9 @@ internal static class RelaisMessage
     /// that the installation's tickets repeat almost everywhere.</summary>
     internal static TicketLibraryResolutionService.RelaisTerm[] Distinctive(string text, IReadOnlySet<string>? common = null) =>
         [.. SearchTerms(text, common).Where(t => !IsVague(t))];
+
+    /// <summary>A message that names one thing, and says nothing of what happens to it: « imprimante », « j'ai un souci avec Outlook ».</summary>
+    internal static bool OnlyNames(string message) => Distinctive(message).Length == 1 && TicketLibraryResolutionService.RelaisContentWords(message).Count(word => !Around.Contains(word)) == 1;
 
     /// <summary>The terms worth searching: those of the question without courtesy, words that find nothing or common words.</summary>
     internal static TicketLibraryResolutionService.RelaisTerm[] SearchTerms(string text, IReadOnlySet<string>? common = null) =>

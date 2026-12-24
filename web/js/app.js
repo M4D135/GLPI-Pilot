@@ -15,6 +15,7 @@ import {navigationModel,navigationLabel,navigationTarget,openNavigationEditor} f
 import {pages as pilotWorkspace} from './pages/pilot-workspace.js';
 import {pages as dataWorkspace} from './pages/data-workspace.js';
 import {pages as relaisPages,renderRelais,clearRelaisContext} from './pages/relais.js';
+import {pages as assistantPages,renderAssistant,clearAssistantContext} from './pages/assistant/page.js';
 import {agentProfileControls} from './agent-profile.js';
 import {initializeDomeniaMotion} from './domenia-motion.js';
 import {createCommandPalette} from './command-palette.js';
@@ -24,8 +25,10 @@ import {openIdentityPicker} from './identity-picker.js';
 import {offerDeploymentConfiguration} from './pages/settings-deployment.js';
 import {themes,themePreference,resolvedTheme,themeChange,themeQueries} from './theme.js';
 import {workspaceContextKey,readWorkspaceView,saveWorkspaceView} from './work-context.js';
+import {operationStatus} from './operation-status.js';
+import {savePendingPersonal} from './ticket-drafts.js';
 
-const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...relaisPages];
+const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...assistantPages,...relaisPages];
 const registry=new Map(pages.map(page=>[page.id,page]));
 const state={settings:null,session:{loaded:false},version:'',capabilities:[]};
 let current='home',params={},controller=null,cleanup=null,cleanupPending=null,rendering=null,refreshing=null,changingContext=false,revision=0,logOpen=false,navRequest=0;
@@ -248,7 +251,7 @@ async function replaceContext(operation,args,options,prepared){
   // Readers and editors must finish against their original stores. File selection
   // is a separate preparation, so cancellation never disposes the current page.
   if(rendering)await rendering.catch(()=>{});
-  await flushCurrentPage();flushed=true;clearRelaisContext();prepared?.(previous);controller?.abort();++navRequest;dirtyEditor=false;reportEditor();
+  await flushCurrentPage();flushed=true;clearRelaisContext();clearAssistantContext();prepared?.(previous);controller?.abort();++navRequest;dirtyEditor=false;reportEditor();
   // The operation replaces its own page lifetime. Cancel old page reads, but
   // do not cancel the authorized transition with that same owned signal.
   const requestOptions=options.signal===ownedPageSignal?{...options,signal:undefined}:options;
@@ -351,7 +354,7 @@ async function navigate(id,nextParams={},options={}){
  try{await flushCurrentPage();}catch(error){if(error.name!=='AbortError')notify('La sauvegarde n’a pas abouti : '+error.message,'danger');return;}if(request!==navRequest)return;controller?.abort();dirtyEditor=false;reportEditor();cleanup=null;controller=new AbortController();const signal=controller.signal;const local=++revision;current=id;params=nextParams;const page=registry.get(id);closeNavigation(true);buildNavigation();pageTitle.textContent=navigationLabel(page);updatePageContext();document.title=`${page.title} · GLPI-AIPilot`;content.setAttribute('aria-busy','true');
  const pageRoot=el('div',{class:`page-content${options.preserveScroll?'':' page-enter'}`,dataset:{page:id,workspace:id}});content.replaceChildren(pageRoot);if(!options.preserveScroll)document.querySelector('.workspace').scrollTop=0;document.scrollingElement.scrollTop=0;
  try{
-  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
+  const pending=Promise.resolve(page.render({root:pageRoot,api:sessionApi,state,signal,navigate,notify,chooseIdentity,collect:()=>collectLive(),refresh:()=>refreshCurrentPage(signal),params:nextParams,pages,exitSimulation:exitLocalTest}));rendering=pending;
   const done=await pending;if(rendering===pending)rendering=null;if(signal.aborted){if(typeof done==='function')await done();return;}cleanup=done;
  }
  catch(error){if(!signal.aborted&&error.name!=='AbortError')showError(pageRoot,error);}
@@ -397,7 +400,7 @@ function applySession(session){
  if(profileReloading)return;
  const previous=state.session?.profile;
  if(previous && session.profile && profileIdentity(previous)!==profileIdentity(session.profile)){
-  profileReloading=true;clearRelaisContext();controller?.abort();
+  profileReloading=true;clearRelaisContext();clearAssistantContext();controller?.abort();
   document.querySelectorAll('dialog[open]').forEach(node=>node.remove());
   document.querySelector('#notifications')?.replaceChildren();root?.replaceChildren();logs.length=0;
   location.reload();return;
@@ -413,7 +416,15 @@ async function startUserConversation(){
      el('p',{text:'GLPI-AIPilot'}),el('h1',{text:'Assistance informatique'})),
      el('div',{class:'relais-user-profile'},...agentProfileControls(sessionApi,state.session.profile,controller.signal))));
  const host=el('section',{class:'stack','aria-label':'Assistant GLPI'});content.append(host);root.replaceChildren(content);
- cleanup=await renderRelais({root:host,state,api:sessionApi,signal:controller.signal,notify});
+ // Two screens and no navigation bar: the guided one, and the conversation that also follows the person's own requests.
+ let leaving=null;
+ const show=async(id,params={})=>{
+  leaving?.abort();leaving=new AbortController();const signal=AbortSignal.any([controller.signal,leaving.signal]);
+  const page=el('div',{class:'relais-user-page'});
+  host.replaceChildren(...[id==='relais'?button('Revenir à l’assistant',()=>show('assistant'),{icon:'arrow',attributes:{class:'button relais-user-back'}}):null,page].filter(Boolean));
+  await (id==='relais'?renderRelais:renderAssistant)({root:page,state,api:sessionApi,signal,notify,params,...(id==='relais'?{}:{navigate:show})});
+ };
+ await show('assistant');
  await api.call('app.ready');document.body.dataset.ready='true';
 }
 async function start(){
@@ -429,10 +440,10 @@ async function start(){
   el('option',{value:'csv',text:'CSV / Excel'}),
   el('option',{value:'simulation',text:'Démonstration'}));
  sourceSelector.addEventListener('change',async()=>{const requested=sourceSelector.value;await selectDataSource(requested);sessionChanged();});
- refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
+ refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
  const assistantTrigger=el('button',{
    type:'button',class:'button assistant-trigger','aria-label':'Assistant','aria-describedby':'assistant-activity',
-   'data-hint':'Ouvrir l’assistant',onClick:()=>navigate('relais')
+   'data-hint':'Ouvrir l’assistant',onClick:()=>navigate(assistantTrigger.dataset.from||'assistant')
  },el('span',{class:'assistant-trigger-mark','aria-hidden':'true'},icon('spark')),
    el('span',{class:'assistant-trigger-name',text:'Assistant'}),
    el('span',{id:'assistant-activity','data-relais-activity':'true',role:'status','aria-atomic':'true'}));
@@ -450,16 +461,17 @@ async function start(){
 api.on('settings.changed',data=>{state.settings=data.settings;if(statusLabel)updateReception();applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
+const operations=operationStatus();
 api.on('operation.state',data=>{
  if(!cancel||data.operation==='library.history.get'||data.operation==='library.collection.reception'||(data.busy&&data.operation==='library.tickets.total'&&!countingTickets()))return;
- const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel','library.collection.reception'];
- const busy=data.busy&&!background.includes(data.operation);
- cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);
+ const now=operations.changed(data);
+ cancel.hidden=progress.hidden=!now.asking&&!now.working;root.dataset.busy=String(now.working);
  progress.removeAttribute('value');
- root.toggleAttribute('data-collecting',busy&&['collect.run','collect.startup','library.capture'].includes(data.operation));
- if(busy)statusLabel.textContent=['relais.agent.ask','library.relais.ask'].includes(data.operation)?'Assistant · recherche en cours…':'Traitement en cours…';
- else sessionChanged();
+ root.toggleAttribute('data-collecting',now.collecting);
+ if(!now.working)sessionChanged();
+ if(now.label)statusLabel.textContent=now.label;
 });
+api.on('operation.waiting',data=>{const label=operations.waiting(data);if(statusLabel&&label)statusLabel.textContent=label;});
 api.on('library.changed',()=>{if(statusLabel&&!conversationOnly())updateReception(true);});
 api.on('library.index.progress',event=>{if(statusLabel&&!countingTickets()&&['completed','attention'].includes(event?.state))updateReception(true);});
 api.on('relais.scope.changed',()=>{if(statusLabel)updateReception(true);});
@@ -473,8 +485,12 @@ api.on('operation.progress',data=>{
 });
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
-api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
+api.on('app.beforeClose',async data=>{const here={page:current,params:{...params,...cleanup?.identityParams?.()}};try{await api.call('operations.cancel');await flushCurrentPage();await savePendingPersonal(state,api);api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});
+ // The page has already let go of its editors: draw it again, or the next words typed there would be lost.
+ if(!cleanup&&!cleanupPending&&current===here.page)await navigate(here.page,here.params,{preserveScroll:true});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
+// Said once, when an alert opens: not again at every collection while it stays open.
+api.on('alerts.changed',data=>{if(data.opened>0&&!conversationOnly())notify(data.opened>1?`${data.opened} nouvelles alertes à examiner dans l’Accueil.`:'Une nouvelle alerte à examiner dans l’Accueil.','warning');});
 api.on('workplace.reminders.due',data=>{const day=navigation?.querySelector('[data-page=home]');if(day)day.title=data.count>0?`Accueil · ${data.count} rappel(s) à consulter`:'Accueil';});
 window.addEventListener('pilot:calendar-editor',event=>{calendarEditor=!!event.detail?.open||!!event.detail?.dirty;reportEditor();});
 window.addEventListener('pilot:editor',event=>{modalEditor=!!event.detail;reportEditor();});

@@ -35,7 +35,9 @@ OPENCODE_ARCHIVE_BYTES = 132591756
 OPENCODE_ARCHIVE_SHA256 = "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db"
 OPENCODE_BYTES = 278504840
 OPENCODE_SHA256 = "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
-KBZA_PREFIX = "wad/components/kbza/"
+KBZA_VERSION = json.loads((HERE.parent / "tools/kbza/upstream.json").read_text(encoding="utf-8"))["kbzaVersion"]
+# As for OpenCode, the version is in the folder: an update laid over a pack never mixes two components.
+KBZA_PREFIX = "wad/components/kbza-" + KBZA_VERSION + "/"
 OWNED = ("wad/knowledge/", "wad/components/")
 MAX_FILES = 50000
 MAX_OWNED_BYTES = 2 * 1024**3
@@ -148,7 +150,8 @@ def kbza_view(report, qualification):
 def describe(files, kbza):
     return {"schema": SCHEMA, "containsChatWeights": False, "containsUserData": False,
             "complete": kbza["included"], "kbzaWindowsQualified": kbza["windowsQualified"],
-            "publicationAllowed": not kbza["included"],
+            # The notice of the component allows its public distribution inside these packs, and nowhere else.
+            "publicationAllowed": not kbza["included"] or kbza.get("distribution") == "glpi_pilot_packs_only",
             "components": {
                 "bge": {"repository": "gpustack/bge-m3-GGUF", "revision": BGE_REVISION, "path": BGE_MEMBER,
                         "bytes": BGE_BYTES, "sha256": BGE_SHA256, "purpose": "embeddings"},

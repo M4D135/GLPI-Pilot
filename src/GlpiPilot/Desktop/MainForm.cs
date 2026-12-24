@@ -51,12 +51,13 @@ internal sealed class MainForm : Form, IPilotHost
         FormClosing += ClosingAsync;
         _timer.Tick += async (_, _) =>
         {
-            if (_tick || _closing || _displayFailed || !_ready) return;
-            _tick = true;
-            try { await Task.Run(() => _application.TickAsync(_lifetime.Token)); }
+            if (_closing || _displayFailed || !_ready) return;
+            // A scheduled collection holds its tick for minutes. Reminders do not wait for it.
+            var first = !_tick; _tick = true;
+            try { await Task.Run(() => first ? _application.TickAsync(_lifetime.Token) : _application.RemindAsync(_lifetime.Token)); }
             catch (OperationCanceledException) { }
             catch (Exception error) { AppPaths.AppendLog("Planification : " + AppPaths.SafeError(error)); }
-            finally { _tick = false; }
+            finally { if (first) _tick = false; }
         };
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;

@@ -13,4 +13,8 @@
   <ItemGroup Condition="'@(EmbeddedResource->WithMetadataValue('Filename', 'native-export'))' != ''">
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../src/GlpiPilot/BrowserScripts/native-columns.js" LogicalName="$(AssemblyName).BrowserScripts.native-columns.js" />
   </ItemGroup>
+  <!-- Runtime/*.cs is the door of the assistant of version 6: a host that compiles it compiles the assistant too. -->
+  <ItemGroup Condition="'@(Compile->WithMetadataValue('Filename', 'PilotApplication'))' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)../src/GlpiPilot/Assistant/**/*.cs" Link="Assistant/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

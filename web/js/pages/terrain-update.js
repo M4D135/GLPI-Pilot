@@ -2,6 +2,8 @@ import { el, button, card, toolbar, badge, form, confirm, formatDate, formatNumb
 import { page, facts } from './terrain-common.js';
 import { sharedUpdatePanels } from './terrain-update-shared.js';
 
+const originWarning = 'Le pack et son empreinte viennent du même dossier : l’empreinte prouve qu’il est complet, pas qui l’a déposé. Toute personne qui peut écrire dans ce dossier peut y mettre un autre programme.';
+
 export async function renderUpdates(ctx) {
   const p = page(ctx, 'Mise à jour et retour arrière', isSimulation(ctx.state.session)?'Essayez la préparation, l’installation et le retour arrière avec des packs fictifs. La version affichée évolue dans la simulation.':'Choisissez un dossier réseau ou un ZIP local, vérifiez le pack, puis décidez de son installation. Les patchs de sites se diffusent séparément.');
   let state = await p.call('update.state'), prepared = state.prepared;
@@ -12,11 +14,13 @@ export async function renderUpdates(ctx) {
   const policy = form([{ key: 'requireSignature', label: 'Exiger une signature Authenticode de l’éditeur approuvé', type: 'checkbox' },
     { key: 'trustedPublisherSha256', label: 'SHA-256 du certificat d’éditeur approuvé', maxLength: 64, help: 'À obtenir par une source de confiance indépendante.' }], state.policy);
   let policyInitial = JSON.stringify(policy.read());
-  const install = button(label('Fermer GLPI Pilot et installer la version vérifiée','Simuler l’installation de cette version'), p.act(async () => {
+  const install = button(label('Fermer GLPI Pilot et installer cette version','Simuler l’installation de cette version'), p.act(async () => {
     ensurePolicySaved(); if (!prepared) throw new Error('Vérifiez un pack avant de demander son installation.');
-    if (!await confirm(prepared.isRollback ? 'Installer la version conservée' : 'Installer le pack vérifié',
+    const doubtful = unproven();
+    if (doubtful && !await confirm('Origine non prouvée', originWarning + ` Comparez cette empreinte à celle de la publication officielle : ${prepared.archiveSha256}`, 'Je l’ai comparée, continuer')) return;
+    if (!await confirm(prepared.isRollback ? 'Installer la version conservée' : 'Installer cette version',
       simulation?`La version ${prepared.version} deviendra la version de simulation. Retour arrière disponible depuis cet écran.`:`GLPI Pilot va se fermer pour installer la version ${prepared.version}. Une sauvegarde vérifiée des binaires sera conservée. Si le démarrage de la nouvelle version échoue, l’auxiliaire tentera de restaurer le pack précédent.`, label('Fermer et installer','Appliquer la simulation'))) return;
-    const result = await p.call('update.install', { token: prepared.token, version: prepared.version, confirmed: true });
+    const result = await p.call('update.install', { token: prepared.token, version: prepared.version, confirmed: true, unprovenOrigin: doubtful });
     if (result.closing) p.message('Installation lancée ; fermeture de GLPI Pilot…');
     else if(result.simulation){state=result.state||await p.call('update.state');prepared=state.prepared;paintSummary();paintArchive();paintPrepared();p.message(`Installation simulée terminée : version ${result.version||state.version}. Le retour arrière est disponible.`);}
   }), { primary: true, disabled: !prepared || !state.windows });
@@ -41,11 +45,13 @@ export async function renderUpdates(ctx) {
       }))),
       el('p', { class: 'terrain-muted', text: label('L’auxiliaire attend la fermeture de l’application, conserve l’ancien pack, remplace les binaires et vérifie le démarrage réel de WebView. Les données et préférences locales restent dans leur emplacement habituel. Une erreur de disque ou des fichiers maintenus ouverts peut nécessiter une récupération manuelle depuis la sauvegarde indiquée.','L’installation simulée actualise la version et conserve un bilan dans cet espace. Le retour arrière permet de retrouver la version simulée précédente.') })));
 
+  function unproven() { return !simulation && !prepared.originProven; }
   function ensurePolicySaved() { if (JSON.stringify(policy.read()) !== policyInitial) throw new Error('Enregistrez la politique de confiance modifiée avant de préparer ou d’installer un pack.'); }
   function paintArchive() { archiveInfo.replaceChildren(el('p', { text: state.archive?.name ? `Archive choisie : ${state.archive.name}` : 'Aucune archive locale choisie.' })); }
   function paintPrepared() {
     install.disabled = !prepared || !state.windows || !!prepared.impact?.insufficient;
-    review.replaceChildren(prepared ? el('div', {}, badge(prepared.isRollback ? 'Retour arrière préparé' : label('Pack vérifié','Pack fictif préparé'), 'ok'),
+    review.replaceChildren(prepared ? el('div', {}, badge(prepared.isRollback ? 'Retour arrière préparé' : label('Fichiers complets','Pack fictif préparé'), 'ok'),
+      unproven() ? el('p', { class: 'terrain-warning', text: 'Origine non prouvée. ' + originWarning }) : null,
       facts([['Version', prepared.version], ['Édition', prepared.edition], ['Commit', prepared.commit], ['Fichiers contrôlés', prepared.files], ['Signature', prepared.signature.description], ['Certificat SHA-256', prepared.signature.certificateSha256], ['Sauvegarde prévue', prepared.backup]]),
       prepared.impact ? updateImpact(prepared) : el('p', { text: simulation ? 'La simulation ne copie aucun fichier sur disque.' : 'Bilan de stockage indisponible.' }),
       el('p', { text: label('La version en cours reste inchangée jusqu’au clic de fermeture et d’installation.','Appliquez l’installation pour mettre à jour la version de simulation.') })) : el('p', { text: 'Choisissez un pack puis lancez sa vérification pour obtenir le bilan complet avant installation.' }));

@@ -53,8 +53,22 @@ public static class SharedBusinessDocuments
     public static JsonSerializerOptions Json { get; } = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true,
-        MaxDepth = 30, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        MaxDepth = 30
     };
+    internal static JsonElement? Known(string kind, JsonElement raw)
+    {
+        JsonElement Through<T>(JsonElement value) => JsonSerializer.SerializeToElement(value.Deserialize<T>(Json), Json);
+        var document = raw.Deserialize<SharedBusinessDocument>(Json)!;
+        // The collected record is replaced as a whole at each collection: nothing of an older one belongs in the new one.
+        if (kind == "team-dataset") return null;
+        document.Data = kind switch
+        {
+            "team-configuration" => Through<SharedBusinessConfiguration>(document.Data), "team-tour" => Through<ScheduledTour>(document.Data),
+            "team-technician" => Through<SharedTechnicianBusiness>(document.Data), "team-dispatch" => Through<DispatchScenario>(document.Data),
+            "team-location" => Through<CityTicketOverride>(document.Data), "team-order" => Through<TourOrderProfile>(document.Data), _ => document.Data
+        };
+        return JsonSerializer.SerializeToElement(document, Json);
+    }
     public static bool IsKind(string kind) => Kinds.Contains(kind, StringComparer.Ordinal);
     public static string Id(string kind, string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("shared-business-v1\n" + kind + "\n" + key)))[..32].ToLowerInvariant();
     public static string Hash(JsonElement data)

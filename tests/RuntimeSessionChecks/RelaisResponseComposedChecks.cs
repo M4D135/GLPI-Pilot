@@ -43,18 +43,19 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal Task SeedRelaisComposedFixtureAsync(string id, string title, string solution)
+        /// <summary>A ticket that this computer keeps: solved by these words, or still open with these words as its last follow-up.</summary>
+        internal Task SeedRelaisComposedFixtureAsync(string id, string title, string solution, bool settled = true)
         {
             var date = new DateTimeOffset(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
             var seed = new TicketLibrarySeed { Ticket = new(id, RelaisResponseBrowser.TicketUrl(id)), Title = title,
-                Status = "Résolu", StatusCode = 5, LastModifiedRaw = "2026-03-01 09:00:00", LastModifiedAt = date,
+                Status = settled ? "Résolu" : "En cours (attribué)", StatusCode = settled ? 5 : 2, LastModifiedRaw = "2026-03-01 09:00:00", LastModifiedAt = date,
                 LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date.AddHours(1) };
             return TicketLibrary.SaveDetailAsync(seed, new TicketDetailResult
             {
                 Ticket = seed.Ticket, Title = title, ReadAt = seed.ObservedAt,
                 Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
                 Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
-                { Headers = RelaisResponseBrowser.Headers.ToList(), Rows = [RelaisResponseBrowser.Row(solution)], Complete = true } }]
+                { Headers = RelaisResponseBrowser.Headers.ToList(), Rows = [settled ? RelaisResponseBrowser.Row(solution) : ["Suivi", .. RelaisResponseBrowser.Row(solution)[1..]]], Complete = true } }]
             }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
         }
 

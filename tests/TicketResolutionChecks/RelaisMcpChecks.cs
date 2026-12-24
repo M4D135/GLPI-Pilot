@@ -40,6 +40,7 @@ internal static class RelaisMcpChecks
         var big = (await Ask("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"x"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""")).GetProperty("result");
         var text = big.GetProperty("content")[0].GetProperty("text").GetString()!;
         Require(text.Length == RelaisMcpServer.MaximumOutput && !text.Contains('<') && !big.GetProperty("isError").GetBoolean() && calls[0].Session == "ses_1", "sortie bornée, sans jeton spécial");
+        Require(big.GetProperty("content")[1].GetProperty("text").GetString() == RelaisMcpServer.Provenance, "un résultat dit qu’il est une donnée non vérifiée");
         Require((await Ask("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"echoue"}}}""")).GetProperty("result").GetProperty("isError").GetBoolean() && calls[1].Session.Length == 0, "échec dit");
         var broken = (await Ask("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"casse"}}}""")).GetProperty("result");
         Require(broken.GetProperty("isError").GetBoolean() && !broken.GetRawText().Contains("SECRET", StringComparison.Ordinal), "erreur tue");
@@ -203,7 +204,7 @@ internal static class RelaisMcpChecks
         Require((await Run(RelaisTools.Search, """{"question":"zzzxq"}""")).Text == "Aucun ticket proche de cette recherche.", "mot absent : rien");
         var ticket = library.Tickets[0];
         var read = await Run(RelaisTools.Read, "{\"ticket\":\"" + ticket.Id + "\"}");
-        Require(!read.Failed && read.Text.StartsWith("[" + ticket.Id + "]", StringComparison.Ordinal) && read.Text.Contains(ticket.Solution[..30], StringComparison.Ordinal) && read.Text.Contains("Suivis : ", StringComparison.Ordinal) && !read.Text.Contains("Technicien synthétique", StringComparison.Ordinal), "lecture : " + read.Text);
+        Require(!read.Failed && read.Text.StartsWith("[" + ticket.Id + "]", StringComparison.Ordinal) && read.Text.Contains(ticket.Solution[..30], StringComparison.Ordinal) && read.Text.Contains("Suivis : " + ticket.Suivis[0][..20], StringComparison.Ordinal) && !read.Text.Contains("Technicien synthétique", StringComparison.Ordinal), "lecture : " + read.Text);
         Require((await Run(RelaisTools.Read, """{"ticket":"99999999"}""")).Failed, "ticket inconnu");
         var total = await Run(RelaisTools.Count, "{}");
         Require(total.Text == "Total : " + library.Tickets.Length + " tickets conservés sur ce poste.", "compte : " + total.Text);

@@ -586,7 +586,8 @@ internal static class RelaisIncidentIntent
         var asked = Terms(request.Text);
         var keys = asked.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var joined = RelaisIncidentDescriptions.Joined(asked);
-        if (rank is null || meaning is null) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
+        // Without the reranker, only the model can judge what the meaning finds.
+        if (meaning is null || rank is null && confirm is null) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
         if (await WordsAsync(null).ConfigureAwait(false) is not { } found) return null;
         IReadOnlyList<string> near;
         List<Candidate> pool;
@@ -689,6 +690,7 @@ internal static class RelaisIncidentIntent
         return found with { Kept = found.Kept.Where(m => placed.TryGetValue(m.Key, out var score) && score >= RelaisThresholds.WordsScore).ToList() };
 
         bool Leads(Candidate ticket) => leading?.Contains(ticket.Mention.Key) == true;
+        static int Place(IEnumerable<string> keys, Candidate ticket) => keys.ToList().IndexOf(ticket.Mention.Key) is >= 0 and var at ? at : int.MaxValue;
 
         async Task<List<Candidate>> CandidatesAsync(IEnumerable<string> tickets, Dictionary<string, RelaisTicketMention>? placed = null)
         {
@@ -760,7 +762,10 @@ internal static class RelaisIncidentIntent
 
         async Task<float[]?> ScoresAsync(List<Candidate> tickets, IReadOnlyList<string>? evidence = null)
         {
-            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
+            if (tickets.Count == 0) return null;
+            // The model then reads them by the better of their two places: what the words alone find must not wait behind all that the meaning finds.
+            if (rank is null) return [.. tickets.Select(ticket => -(float)Math.Min(Place(near, ticket), Place(found.Kept.Select(m => m.Key), ticket)))];
+            if (await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
                 evidence ?? tickets.Select(p => ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
             RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)

@@ -184,9 +184,9 @@ Le contenu attendu comprend l’application, le moteur local compatible, le harn
 
 Le contrôle d’inventaire compare chaque fichier à une liste autorisée et à une empreinte. Il recherche explicitement bases remplies, transcripts, souvenirs, caches, secrets, fichiers personnels et poids de chat. Le dossier de travail d’OpenCode est isolé ; il ne charge pas les instructions ou mémoires personnelles d’un autre outil installé sur le poste.
 
-Le noyau KBZA actuellement audité repose sur des primitives POSIX. Un bundle Python Windows ou Cygwin ne suffit pas à lui seul : il faut exécuter les contrôles de verrouillage, chemins, fichiers privés, journal, budgets mémoire, recherche segmentée, correction, oubli et redémarrage dans l’environnement effectivement livré. Toute adaptation garde ses tests et sa provenance. La décision de redistribution du noyau privé et de ses licences est traitée avant publication publique ; le simple accès au dépôt n’est pas une preuve de licence de distribution.
+Le noyau KBZA attend des primitives POSIX, rendues sous Windows par une couche propre au composant. Un Python qui démarre ne suffit pas : il faut exécuter les contrôles de verrouillage, chemins, fichiers privés, journal, correction, oubli et redémarrage avec le composant effectivement livré (voir [KBZA-INTEGRATION](KBZA-INTEGRATION.md)). La décision de redistribution du noyau privé et de ses licences est traitée avant publication publique.
 
-Le premier lancement prépare la copie privée du runtime avec les droits du compte courant. Bloquer temporairement son vrai verrou de préparation, vérifier que le chat demeure réactif et qu’un échange non encore enregistré n’est jamais annoncé conservé, puis libérer le verrou et vérifier l’écriture durable. Les processus et copies temporaires des fixtures doivent être effectivement arrêtés et retirés avant le verdict ; une suppression ignorée ne vaut pas nettoyage réussi.
+La mémoire répond dès sa première demande, sans préparation. Un échange est annoncé conservé seulement après son reçu. Les processus et copies temporaires des fixtures doivent être effectivement arrêtés et retirés avant le verdict ; une suppression ignorée ne vaut pas nettoyage réussi.
 
 ## 12. Exécution et preuves à conserver
 

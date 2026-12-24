@@ -51,6 +51,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Éditeur riche : description TinyMCE associée visible et upload exclu", RichDescription),
     ("Traitement : onglet automatique, suivis tâches solutions documents et validation", AutomaticTreatment),
     ("Traitement : une entrée privée est reconnue avec les marques de GLPI 9.5, 10, 11 et 12", NativePrivateMarks),
+    ("Traitement : une solution refusée est reconnue avec les marques de GLPI 9.5 et suivants", NativeRefusedMarks),
     ("Menu : seuls les onglets sûrs sont découverts et lecture différée isolée", LazyTabs),
     ("Traitement : préférence désactivée et limite de lignes explicitement signalée", TreatmentOptions),
     ("Menu : annulation d’un onglet AJAX conserve la recherche", LazyTabCancellation),
@@ -61,11 +62,14 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Actions : aperçu sans mutation puis une seule soumission vérifiée", AssistedPreviewAndOneWrite),
     ("Actions : statut, clôture et priorité sur le formulaire natif partagé", AssistedTicketFields),
     ("Actions : choix fermé ou retiré et refus de la transition au serveur", AssistedStatusRefusals),
+    ("Actions : un formulaire que GLPI retient est annoncé non envoyé", AssistedNothingSent),
     ("Actions : installation identité structure et aperçu périmé refusés", AssistedRejectsUnsafeAndStale),
+    ("Actions : l’aperçu dit si le demandeur verra le message", AssistedAudience),
     ("Actions : résultat ambigu sans aucune relance automatique", AssistedAmbiguousNeverRetries),
     ("Documents : téléchargement explicite authentifié et refus du HTML SSO", AuthenticatedDocumentDownload)
 };
 checks.AddRange(ColdTicketChecks.Cases(browser, modern, listUrl, detailUrl));
+checks.AddRange(QuietReadingChecks.Cases(browser, modern));
 var filter = Environment.GetEnvironmentVariable("GLPI_TEST_FILTER");
 if (!string.IsNullOrWhiteSpace(filter)) checks = checks.Where(check => check.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 int failed = 0;
@@ -180,6 +184,26 @@ async Task NativePrivateMarks()
     var rows = Section(await Read(session), "#treatment-timeline").Data.Rows;
     Require(rows.Select(row => (row[0], row[3].Trim(), row[5])).SequenceEqual(new[] { ("Suivi", "Privé 9.5", "Privée"), ("Suivi", "Privé 10", "Privée"), ("Suivi", "Privé 11", "Privée"), ("Suivi", "Privé 12", "Privée"), ("Suivi", "Ordinaire", "") }),
         "Une entrée privée passe pour une entrée ordinaire : " + string.Join(" ; ", rows.Select(row => string.Join('|', row))));
+}
+
+async Task NativeRefusedMarks()
+{
+    // The frame of a solution bears what its requester answered (inc/commonitilobject.class.php 9.5.13; timeline.html.twig 10.0.18 and 11.0.14).
+    static string Classic(string name, string state) => $"""<div class="h_item right"><div class="h_date"><i class="far fa-clock"></i>21-10-2026 12:30</div><div class="h_content ITILSolution {state}"><div class="displayed_content"><div class="item_content"><div class="rich_text_container">{name}</div></div></div></div></div>""";
+    static string Modern(string name, string state, string type = "ITILSolution") => $"""
+         <div class="timeline-item mb-3 {type}" data-itemtype="{type}" data-items-id="7"><div class="row"><div class="col-12 content-part"><div class="mt-2 timeline-content {state} flex-grow-1 t-right card"><div class="card-body">
+          <div class="timeline-header"><span>Créé</span></div><div class="read-only-content"><div class="rich_text_container">{name}</div></div></div></div></div></div></div>
+        """;
+    var body = "<div class=\"timeline_history\" id=\"treatment-timeline\">" + Classic("Refusée 9.5", "refused") + Classic("Acceptée 9.5", "accepted") + Modern("Refusée 10", "refused") + Modern("En attente 10", "waiting") + Modern("Acceptée 10", "accepted")
+        + Modern("Validation refusée", "refused", "ITILValidation") + "</div>";
+    await using var session = await SetupTreatment(async (route, uri) =>
+    {
+        if (!uri.AbsolutePath.EndsWith("common.tabs.php", StringComparison.Ordinal) || !uri.Query.Contains("Ticket%241", StringComparison.Ordinal)) return false;
+        await route.FulfillAsync(new() { ContentType = "text/html", Body = body }); return true;
+    });
+    var rows = Section(await Read(session), "#treatment-timeline").Data.Rows;
+    Require(rows.Where(row => row[4].Split('\n').Contains("Solution refusée")).Select(row => row[3].Trim()).SequenceEqual(new[] { "Refusée 9.5", "Refusée 10" }) && rows.Count == 6,
+        "Une solution refusée passe pour une solution retenue, ou l’inverse : " + string.Join(" ; ", rows.Select(row => string.Join('|', row))));
 }
 
 async Task LazyTabs()
@@ -621,6 +645,10 @@ async Task AssistedPreviewAndOneWrite()
         Require(!JsonSerializer.Serialize(candidates).Contains("NEVER_ACTION_CSRF", StringComparison.Ordinal), "Jeton exposé dans l’adaptateur appris.");
         var value = kind == "assignment" ? "8" : "Constat synthétique\nProchaine action explicite";
         var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidates[0].Adapter, value, value), session.Settings, CancellationToken.None);
+        Require(preview.Audience == kind switch { "assignment" => "", "solution" => "Visible par le demandeur", _ => "Privé : le demandeur ne verra pas ce message" }
+            && (kind == "assignment" || preview.Text.StartsWith(preview.Audience, StringComparison.Ordinal)), "L’aperçu ne dit pas d’abord qui verra le message : " + kind);
+        Require(preview.Effect.Contains("GLPI peut envoyer un courriel", StringComparison.Ordinal) && preview.Effect.Contains("Résolu", StringComparison.Ordinal) == (kind == "solution")
+            && preview.Text.IndexOf(preview.Effect, StringComparison.Ordinal) is >= 0 and var said && said < preview.Text.IndexOf("Valeur à envoyer", StringComparison.Ordinal), "L’aperçu ne dit pas ce que GLPI fera ensuite : " + kind);
         Require(submissions == 0 && (kind == "assignment" ? await session.Service.TicketPage!.Locator("#actor").InputValueAsync() == "7" : await session.Service.TicketPage!.Locator("#action-content").InputValueAsync() == ""), "Prévisualiser a modifié ou soumis un champ.");
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, false, session.Settings, CancellationToken.None), "confirmation explicite");
         Require(submissions == 0, "Envoi sans confirmation.");
@@ -688,7 +716,7 @@ async Task AssistedTicketFields()
         Require(preview.After.Contains(label) && !preview.OtherFields.Contains("NEVER_ACTION_CSRF"), "Choix ou confidentialité de l’aperçu.");
         var before = submissions;
         var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
-        Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + receipt.Message);
+        Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + (submissions - before) + " envoi(s) ; " + receipt.Message);
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
     }
     Require(submissions == 2 && status == "6" && priority == "4", "Les deux changements n’ont pas été appliqués exactement une fois.");
@@ -713,7 +741,19 @@ async Task AssistedStatusRefusals()
     await session.Service.TicketPage.Locator("#status option[value='6']").EvaluateAsync("o => o.disabled = false");
     preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
     var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
-    Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée.");
+    Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée : " + submissions + " envoi(s) ; " + receipt.Message);
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
+}
+
+async Task AssistedNothingSent()
+{
+    await using var session = await Setup(TicketFieldsForm("2", "2").Replace("name=\"name\" value=\"Incident de test\"", "name=\"name\" required", StringComparison.Ordinal));
+    session.Settings.DetailTimeoutSeconds = 5;
+    await Read(session); var ticket = new TicketReference("42", detailUrl);
+    var action = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, default)).Single(c => c.Adapter.Kind == "status");
+    var preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "n’a rien envoyé");
+    Require(!session.Requests.Any(request => request.Method == "POST"), "Un formulaire incomplet a quand même été envoyé.");
     await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
 }
 
@@ -750,6 +790,26 @@ async Task AssistedRejectsUnsafeAndStale()
         await session.Service.TicketPage.Locator("#action-content").EvaluateAsync("e=>e.addEventListener('input',()=>document.getElementById('privacy').checked=false)");
         await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, CancellationToken.None), "autre champ a changé");
         Require(!session.Requests.Any(request => request.Method == "POST"), "Effet secondaire d’un champ non annoncé soumis.");
+    }
+}
+
+async Task AssistedAudience()
+{
+    const string box = "<label for='privacy'>Privé</label><input id='privacy' type='checkbox' name='is_private' value='1' checked>";
+    foreach (var (fields, expected) in new[]
+    {
+        (box.Replace(" checked", ""), "Visible par le demandeur"),
+        ("<input type='hidden' name='is_private' value='0'>" + box, "Privé : le demandeur ne verra pas ce message"),
+        ("<input type='hidden' name='is_private' value='0'>" + box.Replace(" checked", ""), "Visible par le demandeur"),
+        ("", "GLPI n’indique pas qui verra ce message : écrivez-le comme si le demandeur allait le lire")
+    })
+    {
+        await using var session = await Setup(ActionFixture("followup").Replace(box, fields));
+        await Read(session); var ticket = new TicketReference("42", detailUrl);
+        var candidate = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, CancellationToken.None)).Single();
+        var preview = await session.Service.PreviewTicketActionAsync(ticket, new(candidate.Adapter, "Test", "Test"), session.Settings, CancellationToken.None);
+        Require(preview.Audience == expected && preview.Text.StartsWith(expected, StringComparison.Ordinal)
+            && preview.Effect == (expected.StartsWith("Privé", StringComparison.Ordinal) ? "GLPI peut envoyer un courriel aux techniciens du ticket." : "GLPI peut envoyer un courriel au demandeur."), "Destinataire annoncé : " + preview.Audience + " " + preview.Effect);
     }
 }
 

@@ -14,8 +14,8 @@ namespace GlpiPilot.Core;
 /// Plain asks for what the model writes and nothing else, without the output of llama-completion to reproduce: the head is then read
 /// again from its exact length, and an empty Stable declares the instructions alone. No token to write reads that head and keeps it.
 /// Streamed sends each piece of the answer as soon as it is written.
-/// Thought lets the model write that many tokens of reflection first, in the block that the suffix opens. They stay private: no grammar
-/// holds them, none is sent or returned, and Close ends the block where the model did not.
+/// Thought lets the model write that many tokens of reflection first, in the block that the suffix opens. No grammar holds them, the reply
+/// never returns them, and Close ends the block where the model did not. Reflected sends each piece of them, apart from those of the answer.
 /// Choices are the two words between which the answer is one: the reply tells how much the model prefers the first.
 /// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
@@ -24,27 +24,34 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
     // Passages asks for the score of one question against each of them, with Weights as the reranker. Four bytes per score, in
     // the order of the passages: the reranker never writes.
     string? Question = null, string[]? Passages = null, int Thought = 0, string Close = "",
-    string[]? Choices = null);
+    string[]? Choices = null,
+    // The turns of Gemma 4 around the instructions and the request, in place of ChatML.
+    bool Gemma = false, bool Reflected = false);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
-/// "context-full" or "token-limit" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),
+/// "context-full" or "token-limit" for an incomplete answer (the second holds what was written until then), "declined" for a refusal (AllocationFailed when memory may return),
 /// "unsupported" for incompatible weights, or "cancelled" when the
-/// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
+/// parent asked the engine to stop. Besides the output, numbers only: NeededBytes and FreeBytes tell why the model does not fit on the
+/// chip, ReusedTokens came from a snapshot of the constant head,
 /// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
     long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false,
-    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false);
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false,
+    long NeededBytes = 0, long FreeBytes = 0);
 
 internal interface IRelaisLlamaEngine
 {
     /// <summary>The token is cancelled when the parent asks to stop: the engine then answers "cancelled" and keeps its model.
-    /// The pieces of a streamed answer are given as they are written, before the reply.</summary>
-    RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel);
+    /// The pieces of a streamed answer, and those of a reflection to show, are given as they are written, before the reply.</summary>
+    RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, Action<byte[]> thought, CancellationToken cancel);
     /// <summary>Forgets the last request, answered or failed, before the next one. Snapshots of constant heads stay.</summary>
     void Clear();
 }
+
+/// <summary>The graphics chip of this computer would write more slowly than its processor.</summary>
+internal sealed class RelaisSlowChipException(Exception inner) : IOException("La puce graphique ne convient pas.", inner);
 
 /// <summary>A private child of the application that keeps one llama.cpp model loaded between generations. Requests and outputs
 /// cross its inherited anonymous pipes only; it ends with the application.</summary>
@@ -53,11 +60,12 @@ internal sealed class RelaisLlamaWorker : IDisposable
     internal const string Switch = "--relais-llama-worker";
     private const string ParentLifetime = "GLPIPILOT_LLAMA_OWNER";
     internal const int MaximumFrame = 4 * 1024 * 1024;
+    private const int SlowChip = 69; // the exit code of an engine started on such a chip
     internal static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
     // Written by the parent while it waits for a reply. Never JSON, so never taken for a request.
     private static readonly byte[] CancelFrame = "annuler"u8.ToArray();
-    // The first byte of a frame that carries a piece of a streamed answer, in UTF-8. A reply is JSON and never starts with it.
-    private const byte PieceMark = 1;
+    // The first byte of a frame that carries a piece of a streamed answer or of a reflection, in UTF-8. A reply is JSON and never starts with either.
+    private const byte PieceMark = 1, ThoughtMark = 2;
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
     /// <summary>How long a cancelled engine has to answer before it is killed.</summary>
     internal static readonly TimeSpan CancelLimit = TimeSpan.FromMilliseconds(500);
@@ -162,7 +170,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     /// <summary>Cancellation returns at once. The engine is asked to stop its generation and keeps its model if it answers within
     /// <see cref="CancelLimit"/>; otherwise it is killed. <see cref="Settled"/> tells when either happened. The pieces of a streamed
     /// answer are given in order on the reading thread, none after the cancellation.</summary>
-    internal async Task<RelaisLlamaReply> GenerateAsync(RelaisLlamaRequest request, CancellationToken ct, Action<byte[]>? piece = null)
+    internal async Task<RelaisLlamaReply> GenerateAsync(RelaisLlamaRequest request, CancellationToken ct, Action<byte[]>? piece = null, Action<byte[]>? thought = null)
     {
         ct.ThrowIfCancellationRequested();
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(request);
@@ -173,7 +181,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             // Frames are written whole: a cancellation is a frame of its own, after the request. Until the request is written, an
             // engine that does not drain its pipe can only be killed: that alone ends the write.
             using (ct.Register(Kill)) await WriteAsync(payload).ConfigureAwait(false);
-            answer = ReplyAsync(piece, ct);
+            answer = ReplyAsync(piece, thought, ct);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { ct.ThrowIfCancellationRequested(); throw Failure(e); }
         finally { Array.Clear(payload); }
@@ -202,13 +210,13 @@ internal sealed class RelaisLlamaWorker : IDisposable
 
     // The reply, after the pieces of a streamed answer. A cancelled caller no longer receives them; they are read all the same, so
     // the reply that ends them is found.
-    private async Task<byte[]> ReplyAsync(Action<byte[]>? piece, CancellationToken cancelled)
+    private async Task<byte[]> ReplyAsync(Action<byte[]>? piece, Action<byte[]>? thought, CancellationToken cancelled)
     {
         while (true)
         {
             var frame = await ReadAsync(CancellationToken.None).ConfigureAwait(false);
-            if (frame[0] != PieceMark) return frame;
-            if (!cancelled.IsCancellationRequested) piece?.Invoke(frame[1..]);
+            if (frame[0] is not (PieceMark or ThoughtMark)) return frame;
+            if (!cancelled.IsCancellationRequested) (frame[0] == PieceMark ? piece : thought)?.Invoke(frame[1..]);
         }
     }
 
@@ -260,6 +268,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     {
         // A pipe can reach EOF just before Windows reports the exit code.
         bool exited = process.WaitForExit(200);
+        if (exited && process.ExitCode == SlowChip) return new RelaisSlowChipException(error);
         string reason = exited ? $"code 0x{unchecked((uint)process.ExitCode):X8}" : error is OperationCanceledException ? "délai dépassé" : "réponse interrompue";
         return new IOException($"Le moteur résident s’est interrompu ({reason}).", error);
     }
@@ -276,6 +285,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             try { return Serve(engine); }
             finally { (engine as IDisposable)?.Dispose(); }
         }
+        catch (PlatformNotSupportedException) { return SlowChip; }
         catch (Exception error) when (RelaisLlamaNative.IsRuntimeError(error))
         {
             // Fixed texts of the engine and of .NET, never the request. The application discards them, the checks show them.
@@ -304,7 +314,8 @@ internal sealed class RelaisLlamaWorker : IDisposable
             {
                 var request = JsonSerializer.Deserialize<RelaisLlamaRequest>(frame);
                 if (request?.Weights is null || request.System is null || request.Prompt is null) return 65;
-                reply = engine.Generate(request, piece => { if (piece.Length > 0) Write(output, [PieceMark, .. piece]); }, cancel);
+                Action<byte[]> Sent(byte mark) => piece => { if (piece.Length > 0) Write(output, [mark, .. piece]); };
+                reply = engine.Generate(request, Sent(PieceMark), Sent(ThoughtMark), cancel);
             }
             catch (JsonException) { return 65; }
             finally

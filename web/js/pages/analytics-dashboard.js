@@ -142,7 +142,7 @@ export async function renderDashboard(ctx) {
     command(ctx, 'Effacer les filtres', async () => { if (board.filters.length) { board.filters = []; await call(ctx, 'dashboard.layout.save', { personal, layout }); } go({ crossFilters: [] }); }, { disabled: model.commonFilters.length === 0 }),
     command(ctx, business?.key === 'sites' ? 'Effectifs des sites (facultatif)' : 'Effectifs datés',
       () => ctx.navigate('populations', business?.key === 'sites' ? { returnPage: 'pilot-sites' } : {})),
-    navigationVisible('assistant', ctx.state.settings?.interface) ? command(ctx, 'Assistant sur ce périmètre', () => ctx.navigate('assistant', runArgs)) : null);
+    navigationVisible('language', ctx.state.settings?.interface) ? command(ctx, 'Assistant sur ce périmètre', () => ctx.navigate('language', runArgs)) : null);
   toolsPanel?.append(expertControls, scopeTools, visibilityHost, controlsAccess);
   ctx.root.append(controls);
   if (focusSummary) ctx.root.append(focusSummary);
@@ -678,7 +678,7 @@ function newWidget(kind, sourceKey) { return { id: uuid(), kind, sourceKey, titl
   showDescription: true, hidden: false, locked: false, note: '', targetValue: null, warningValue: null, criticalValue: null, lowerIsBetter: true, section: '', filters: [], participationRoster: [], histogramBreaks: [1, 7, 14, 30, 90] }; }
 // Build a separate, opaque projection using only a fixed vocabulary and numeric aggregates.
 // Never clone a private widget, its title, notes, labels, tooltips or filter values.
-function meetingView(ctx, model, history) {
+export function meetingView(ctx, model, history) {
   const metrics = [['total', 'Population'], ['active', 'Actifs'], ['pending', 'En attente'], ['overdue', 'Échéance passée'],
     ['unassigned', 'Sans affectation'], ['resolved', 'Résolus'], ['closed', 'Clos']];
   const projection = el('dialog', { 'aria-label': 'Vue de réunion', style: {

@@ -18,6 +18,13 @@ public sealed partial class PilotApplication
         public required IReadOnlyList<RelaisBenchQuestion> Questions { get; init; }
         public ExampleLibrary? Examples { get; init; }
         public TicketLibraryStore? ExerciseStore { get; init; }
+        // The examination on solved tickets: what each question hides, and what solved it.
+        public IReadOnlyDictionary<string, RelaisExamCase>? Exam { get; init; }
+        // The search alone, without the model: what it finds, in seconds.
+        public bool SearchOnly { get; init; }
+        // The examination judges what the technician gets: it asks at the door of the Assistant page. The other sets keep the measuring turn
+        // they were calibrated with, which never reaches the final writing.
+        public bool AtPage => Exam is not null && !SearchOnly;
         public Dictionary<string,RelaisThread?> Contexts { get; } = [];
         public RelaisBenchCriterion? ExerciseVerdict { get; set; }
         public bool CalibrationRun { get; init; }
@@ -67,6 +74,7 @@ public sealed partial class PilotApplication
           Il reste sur ce poste. Ne le transmettez pas.
         """;
     private IReadOnlyList<RelaisBenchQuestion>? _relaisBenchQuestions;
+    private IReadOnlyDictionary<string, RelaisExamCase>? _relaisExam;
     private string _relaisBenchSet = "";
     private RelaisBenchRun? _relaisBench;
     // The last report written by this application. The interface never names a file to copy.
@@ -106,14 +114,14 @@ public sealed partial class PilotApplication
             if (file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) return await LoadExampleLibraryAsync(file, ct);
             if (!file.Exists || file.Length > 1024 * 1024) throw new InvalidDataException("Le fichier de questions est introuvable ou dépasse 1 Mio.");
             _relaisBenchQuestions = RelaisBench.ParseQuestions(await File.ReadAllTextAsync(file.FullName, Encoding.UTF8, ct));
-            _examples = null; _relaisBenchSet = file.Name;
+            _examples = null; _relaisExam = null; _relaisBenchSet = file.Name;
             return RelaisBenchSetView();
         });
         Register("relais.bench.starter", (_, _) =>
         {
             RequireRelaisPreferences();
             _relaisBenchQuestions = RelaisBench.ParseQuestions(RelaisBench.StarterQuestions);
-            _examples = null; _relaisBenchSet = "Questions de démarrage";
+            _examples = null; _relaisExam = null; _relaisBenchSet = "Questions de démarrage";
             return Task.FromResult<object?>(RelaisBenchSetView());
         });
         Register("relais.bench.generate", async (_, ct) =>
@@ -127,7 +135,27 @@ public sealed partial class PilotApplication
             if (questions.Count == 0)
                 throw new InvalidOperationException("La bibliothèque locale de cette installation ne contient aucun ticket résolu ou clos avec une solution confirmée. Collectez d’abord les fiches détaillées.");
             _relaisBenchQuestions = questions;
-            _examples = null; _relaisBenchSet = "Historique de la bibliothèque";
+            _examples = null; _relaisExam = null; _relaisBenchSet = "Historique de la bibliothèque";
+            return RelaisBenchSetView();
+        });
+        Register("relais.bench.exam", async (a, ct) =>
+        {
+            RequireRelaisPreferences();
+            var installation = "";
+            try { installation = ObjectIdentity.Installation(Settings.PortalUrl); }
+            catch (InvalidDataException) { throw new InvalidOperationException("Choisissez une installation GLPI reconnue avant de préparer l’examen."); }
+            int Whole(string name, int usual, int most) => !a.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null ? usual
+                : value.TryGetInt32(out var number) && number >= 1 && number <= most ? number : throw new InvalidDataException("Réglage de l’examen illisible.");
+            var number = Whole("numero", 1, 9999);
+            // Read-only: the solved tickets of the kept library. Nothing is asked to GLPI, and nothing is written.
+            var library = await TicketLibrary.RelaisExamLibraryAsync(installation, ct);
+            var paper = await RelaisExam.PaperAsync(library, Whole("questions", 20, RelaisExam.Most), number, TicketLibrary.RelaisExamTextsAsync, RelaisExamAnswerable, ct);
+            if (paper.Count == 0)
+                throw new InvalidOperationException("La bibliothèque locale ne contient pas encore de ticket résolu avec une solution assez détaillée pour préparer un examen. Collectez d’abord les fiches détaillées.");
+            _relaisExam = paper.ToDictionary(asked => asked.Id, StringComparer.Ordinal);
+            _relaisBenchQuestions = paper.Select(asked => new RelaisBenchQuestion(asked.Id, asked.Question, RelaisExam.Category, Confidential: true, SameConversation: false,
+                new([], new Dictionary<string, string>(StringComparer.Ordinal), [], [], [], [], null, null, null, null, null))).ToArray();
+            _examples = null; _relaisBenchSet = "Examen " + number.ToString(CultureInfo.InvariantCulture) + " sur des tickets résolus";
             return RelaisBenchSetView();
         });
         Register("relais.bench.template", async (_, ct) =>
@@ -181,7 +209,7 @@ public sealed partial class PilotApplication
                 Trial = Text(a, "varianteRecherche", 16) switch { "wide" => "wide", "adaptive" => "adaptive", _ => "standard" },
                 Level = Text(a, "niveau", 16) switch { "inedit" => "inedit", "reglage" => "reglage", "terrain" => "terrain", _ => "inconnu" },
                 Folder = folder, Questions = questions, SetName = calibration ? "Calibration fictive" : _relaisBenchSet, ModelId = modelId,
-                Examples = examples, ExerciseStore = fixture,
+                Examples = examples, ExerciseStore = fixture, Exam = calibration ? null : _relaisExam, SearchOnly = source == "cache" && Flag(a, "searchOnly"),
                 CalibrationRun = calibration, MeasureRelease = measure, Profile = Settings.ActiveSourceId, Version = Revision, Audience = OperatorView().Active,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
                 Generation = RelaisGenerationOf(a), ChatPolicy = CurrentRelaisChat(),
@@ -201,7 +229,8 @@ public sealed partial class PilotApplication
             if (SessionLocked || run.Version != Revision || run.Audience != OperatorView().Active || run.Profile != Settings.ActiveSourceId)
                 throw new InvalidOperationException("La session ou le profil a changé. Relancez le passage dans le périmètre voulu.");
             var question = run.Questions[run.Next];
-            using var facts = new RelaisTurnFacts(run.Reasoning) { Trial = run.Trial, Measuring = true };
+            using var watch = run.AtPage ? new RelaisTurnWatch() : null;
+            using var measured = run.AtPage ? null : new RelaisTurnFacts(run.Reasoning) { Trial = run.Trial, Measuring = true };
             using var resources = new RelaisBenchResources();
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             var before = process.WorkingSet64;
@@ -212,18 +241,33 @@ public sealed partial class PilotApplication
                 run.Thread = run.Contexts.GetValueOrDefault(exercise.After);
                 run.Conversation = run.Thread is null ? "" : run.Id;
             }
-            var seen = await RelaisBenchAskAsync(run, question, ct);
+            var examined = run.Exam?.GetValueOrDefault(question.Id);
+            RelaisBenchObservation seen;
+            // The veil flows with this question only: nothing else on the workstation loses sight of a ticket.
+            var veil = examined?.Hide();
+            // What was searched, read and checked for this answer: for the private journal only.
+            var path = examined is null ? null : new RelaisJournal();
+            try { using var noted = path is null ? null : RelaisJournal.Use(path); seen = await RelaisBenchAskAsync(run, question, ct); }
+            finally { veil?.Dispose(); }
+            // A question refused at the door opened no turn: its figures are all zero.
+            using var none = measured is null && watch?.Turn is null ? new RelaisTurnFacts(run.Reasoning) : null;
+            var facts = measured ?? watch?.Turn ?? none!;
             facts.Instrument("finish", seen.Sources.Count);
+            var mark = examined is null || seen.Skipped.Length > 0 ? null : RelaisExamMarkOf(run, examined, seen, facts);
             var consumption = resources.Finish(facts.LoadFailures);
             if (!run.Local && run.Conversation.Length > 0) run.Chats.Add(run.Conversation);
-            IReadOnlyList<RelaisBenchCriterion> criteria = run.ExerciseVerdict is { } verdict
-                ? [verdict] : RelaisBench.Evaluate(question, seen);
+            IReadOnlyList<RelaisBenchCriterion> criteria = mark is not null ? [new("examen", "solution retrouvée ou absence dite", mark.Verdict, RelaisExam.Points(mark.Verdict) == 1)]
+                : run.ExerciseVerdict is { } verdict ? [verdict] : RelaisBench.Evaluate(question, seen);
             if (exercise is not null) run.Contexts[question.Id] = seen.ErrorType.Length == 0 && seen.Skipped.Length == 0 ? run.Thread : null;
             var journal = RelaisBench.PrivateRow(question, seen, criteria);
             if (exercise is not null) journal["critereRelecture"] = exercise.Criterion;
+            if (path is not null) journal["chemin"] = path.Steps();
+            if (examined is not null)
+                journal["examen"] = new { ticket = examined.Ticket.Id, titre = examined.Ticket.Title, solutionAttendue = examined.Solution, precedents = examined.Precedents, copies = examined.Copies, bilan = mark };
             await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(journal, RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);
             var row = RelaisBench.ShareableRow(question, seen, criteria, run.Texts);
             process.Refresh();
+            if (mark is not null) row["examen"] = RelaisExam.Row(examined!, mark, veil!.Met);
             row["lectureGlpi"] = question.Direct;
             row["bilanGlpi"] = run.Local ? "hors-ligne" : facts.Evaluate(question.Direct);
             row["consultation"] = facts.Summary();
@@ -274,9 +318,10 @@ public sealed partial class PilotApplication
                 ["installation"] = run.CalibrationRun || run.Examples is not null ? "fictif" : ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
                 ["moteurDemande"] = run.ShortProcess ? "processus court (réglage d’essai)" : "résident, processus court en repli",
-                ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
+                ["rechercheSeule"] = run.SearchOnly, ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
             };
             var totals = RelaisBench.Totals(run.Rows);
+            if (run.Exam is not null) totals["examen"] = RelaisExam.Totals(run.Rows.Select(row => row.GetValueOrDefault("examen")).OfType<Dictionary<string, object?>>().ToList());
             var report = new Dictionary<string, object?>(header, StringComparer.Ordinal) { ["totaux"] = totals, ["questions"] = run.Rows };
             var json = JsonSerializer.Serialize(report, RelaisBench.Indented);
             var markdown = RelaisBench.Markdown(header, totals, run.Rows);
@@ -336,6 +381,18 @@ public sealed partial class PilotApplication
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return ""; }
     }
 
+    // A question that reads as an order to change something is never replayed by the bench: it makes no question of an examination either.
+    private bool RelaisExamAnswerable(string question) =>
+        question.Length <= 600 && SplitRelaisRequest(question).Action.Length == 0 && ParseRelaisCommand(question).Kind is "search" or "clarify";
+
+    private static RelaisExamMark RelaisExamMarkOf(RelaisBenchRun run, RelaisExamCase asked, RelaisBenchObservation seen, RelaisTurnFacts facts)
+    {
+        var (candidates, read, late) = facts.Met();
+        // The kept tickets are read as they are found. Live, GLPI opens them one by one.
+        return RelaisExam.Mark(asked, new(seen.Answer, candidates, run.Local ? candidates : read, seen.Sources.Select(source => source.TicketId).Concat(seen.Listed).ToArray(),
+            seen.Sources.Any(source => source.VerifiedSolution)) { Refused = seen.SynthesisTried && !seen.SynthesisVerified, TimedOut = late, Failed = seen.ErrorType.Length > 0 });
+    }
+
     private async Task<RelaisBenchObservation> RelaisBenchAskAsync(RelaisBenchRun run, RelaisBenchQuestion question, CancellationToken ct)
     {
         using var policy = RelaisChatPolicy.Use(run.ChatPolicy ?? CurrentRelaisChat());
@@ -365,13 +422,14 @@ public sealed partial class PilotApplication
         IReadOnlyDictionary<string, RelaisComponent> components = new Dictionary<string, RelaisComponent>();
         try
         {
-            await RunRelaisComponentsAsync(requestId, async () =>
+            if (run.AtPage) await AskAtPageAsync().ConfigureAwait(false);
+            else await RunRelaisComponentsAsync(requestId, async () =>
             {
                 if (run.Local)
                 {
                     var thread = question.SameConversation ? run.Thread : null;
                     var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
-                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, memory = false, learn = false, history = false, sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank, thread }, RelaisJson), ct, run.ExerciseStore);
+                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, searchOnly = run.SearchOnly, memory = false, learn = false, history = false, sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank, thread }, RelaisJson), ct, run.ExerciseStore);
                     if (run.Examples is { } suite) run.ExerciseVerdict = JudgeExercise(suite.Items[question.Id], found);
                     // As on the page, courtesy leaves the exchange as it was.
                     run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
@@ -412,12 +470,60 @@ public sealed partial class PilotApplication
         }
         finally { _relaisProbe = null; engine.Dispose(); tuned.Dispose(); measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
-        if (run.Local && components.GetValueOrDefault("opencode")?.State != "used" && probe.Figures is { } figures)
+        if (!run.AtPage && run.Local && components.GetValueOrDefault("opencode")?.State != "used" && probe.Figures is { } figures)
             (probe.SynthesisTried, probe.SynthesisVerified) = (figures.Kind is RelaisReading.Question or RelaisReading.FollowUp, figures.Kept > 0);
         var steps = run.Local ? RelaisBench.Steps(probe.Figures) : probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
             probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
             StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries)
         { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components, Listed = listed };
+
+        // What the page shows for this question, from the same door: preparation, search, writing, checks and final pass. The memory is left out.
+        async Task AskAtPageAsync()
+        {
+            var args = JsonSerializer.SerializeToElement(new
+            {
+                question = question.Question, requestId, installation = run.Installation, audience = OperatorView().Active, modelId = run.ModelId, reasoning = run.Reasoning,
+                thinking = run.Generation.Thinking, temperature = run.Generation.Temperature, useModel = true, decisionMode = "auto",
+                sheets = run.Sheets, documents = run.Documents, rerank = true, memory = false, history = false, learn = false
+            }, RelaisJson);
+            var told = JsonSerializer.SerializeToElement(run.Local
+                ? await AnswerWithChatPolicyAsync(args, live: false, async (asked, token) => await AskRelaisLibraryAsync(asked, token, run.ExerciseStore).ConfigureAwait(false), ct).ConfigureAwait(false)
+                : await AnswerWithChatPolicyAsync(args, live: true, RelaisBenchAgent ?? AskRelaisAgentAsync, ct).ConfigureAwait(false), RelaisJson);
+            static string Said(JsonElement node, string name) =>
+                node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+            static JsonElement[] Items(JsonElement node, string name) =>
+                node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().ToArray() : [];
+            static JsonElement Part(JsonElement node, string name) => node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) ? value : default;
+
+            if (Part(told, "components") is { ValueKind: JsonValueKind.Object } used) components = used.Deserialize<Dictionary<string, RelaisComponent>>(RelaisJson) ?? [];
+            var written = Part(told, "modelDraft").ValueKind == JsonValueKind.True;
+            var refused = Said(told, "draftIssue").Length > 0;
+            if (written || refused) (probe.SynthesisTried, probe.SynthesisVerified) = (true, !refused);
+            mode = Said(told, "mode");
+            run.Conversation = run.Local ? run.Id : Said(told, "conversationId");
+            // After a writing that failed, the page leaves the passages read again live, and nothing over the kept tickets.
+            if (refused && (run.Local || Part(told, "readingsVerified").ValueKind != JsonValueKind.True)) return;
+            if (run.Local)
+            {
+                // Where the model wrote nothing, the page shows the passages: they are the answer.
+                var message = Said(told, "message");
+                answer = written || mode == "written" && message.Length > 0 ? message : string.Join('\n', Items(told, "points").Select(point => Said(point, "quote")).Prepend(message));
+                sources = Items(told, "sources").Select(source => (Source: source, Ticket: Part(source, "ticket"))).Select(item => new RelaisAgentCitation(Said(item.Source, "key"),
+                        RelaisTitle(Said(item.Ticket, "id"), Said(item.Source, "title")), Said(item.Source, "excerpt"), Said(item.Ticket, "id"), Said(item.Ticket, "url"), true))
+                    .Concat(Items(told, "points").Select(point => Part(point, "document")).Where(document => document.ValueKind == JsonValueKind.Object)
+                        .Select(document => document.Deserialize<RelaisDocumentSource>(RelaisJson)).OfType<RelaisDocumentSource>()
+                        .Select(source => new RelaisAgentCitation(source.Key, source.Label, source.Excerpt, "", "") { Document = source })).ToList();
+            }
+            else
+            {
+                if (mode.Length == 0 && Said(told, "talk") is { Length: > 0 } talk) mode = talk == "describe" ? talk : "chat";
+                if (Part(told, "sources") is { ValueKind: JsonValueKind.Array } cited) sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
+                answer = Said(told, "answer") is { Length: > 0 } text ? text : string.Join('\n', sources.Select(source => source.Text));
+                draft = Part(told, "ticketDraft").ValueKind == JsonValueKind.Object; workspace = Part(told, "workspace").ValueKind == JsonValueKind.Object;
+                more = Part(told, "hasMore").ValueKind == JsonValueKind.True;
+            }
+            if (mode == "incidents") listed = Items(told, "similar").Select(item => Said(Part(item, "ticket"), "id")).Where(id => id.Length > 0).ToArray();
+        }
     }
 }

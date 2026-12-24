@@ -66,7 +66,7 @@ public sealed partial class BrowserService
         var marker = "about:blank#glpi-pilot-" + Guid.NewGuid().ToString("N");
         var pages = new ConcurrentQueue<IPage>();
         void Created(object? _, IPage page) => pages.Enqueue(page);
-        var opening = browser.NewBrowserCDPSessionAsync();
+        var opening = CdpSessionAsync(browser.NewBrowserCDPSessionAsync());
         ICDPSession? control = null;
         Task<JsonElement?>? creation = null;
         context.Page += Created;
@@ -90,11 +90,11 @@ public sealed partial class BrowserService
                 await Task.Delay(20, token);
             }
             if (!ReferenceEquals(candidate.Context, context)) return null;
-            var probing = context.NewCDPSessionAsync(candidate);
+            var probing = CdpSessionAsync(context.NewCDPSessionAsync(candidate));
             try
             {
                 var probe = await probing.WaitAsync(token);
-                var reply = await probe.SendAsync("Target.getTargetInfo").WaitAsync(token);
+                var reply = await Watched(probe.SendAsync("Target.getTargetInfo")).WaitAsync(token);
                 if (reply is not { ValueKind: JsonValueKind.Object } info || !info.TryGetProperty("targetInfo", out var target) ||
                     TargetIdentifier(target) != expected || candidate.IsClosed || candidate.Url != marker ||
                     !ReferenceEquals(context, _context)) return null;
@@ -102,14 +102,14 @@ public sealed partial class BrowserService
                 creation = null; // Only the verified tab is handed to the caller.
                 return candidate;
             }
-            finally { _ = DetachLateWindowSessionAsync(probing); }
+            finally { _ = DetachAsync(probing); }
         }
         finally
         {
             context.Page -= Created;
             if (control is not null && creation is not null)
                 _ = CloseUnclaimedTargetAsync(control, creation);
-            else _ = DetachLateWindowSessionAsync(opening);
+            else _ = DetachAsync(opening);
         }
     }
 
@@ -127,7 +127,7 @@ public sealed partial class BrowserService
                 await control.SendAsync("Target.closeTarget", new() { ["targetId"] = id }).WaitAsync(TimeSpan.FromSeconds(2));
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException or OperationCanceledException or ObjectDisposedException) { }
-        finally { await DetachLateWindowSessionAsync(Task.FromResult(control)); }
+        finally { await DetachAsync(Task.FromResult(control)); }
     }
 
     // This session targets only a window owned by the dedicated Playwright
@@ -141,8 +141,7 @@ public sealed partial class BrowserService
         deadline.CancelAfter(TimeSpan.FromSeconds(3));
         var token = deadline.Token;
         var entered = false;
-        ICDPSession? session = null;
-        Task<ICDPSession>? pendingSession = null;
+        Task<ICDPSession>? opening = null;
         try
         {
             await _presentationGate.WaitAsync(token);
@@ -163,10 +162,10 @@ public sealed partial class BrowserService
                 }
                 return;
             }
-            pendingSession = _context.NewCDPSessionAsync(page);
-            session = await pendingSession.WaitAsync(token);
+            opening = CdpSessionAsync(_context.NewCDPSessionAsync(page));
+            var session = await opening.WaitAsync(token);
             token.ThrowIfCancellationRequested();
-            var result = await session.SendAsync("Browser.getWindowForTarget").WaitAsync(token);
+            var result = await Watched(session.SendAsync("Browser.getWindowForTarget")).WaitAsync(token);
             if (result is not { } window || !window.TryGetProperty("windowId", out var id)) return;
             if (revision != Interlocked.Read(ref _presentationRevision)) return;
             token.ThrowIfCancellationRequested();
@@ -175,11 +174,11 @@ public sealed partial class BrowserService
             if (restore ? state is "normal" or "maximized" : state == "minimized") return;
             if (revision != Interlocked.Read(ref _presentationRevision)) return;
             token.ThrowIfCancellationRequested();
-            await session.SendAsync("Browser.setWindowBounds", new()
+            await Watched(session.SendAsync("Browser.setWindowBounds", new()
             {
                 ["windowId"] = id.GetInt32(),
                 ["bounds"] = new Dictionary<string, object> { ["windowState"] = restore ? "normal" : "minimized" }
-            }).WaitAsync(token);
+            })).WaitAsync(token);
         }
         catch (Exception ex) when (ex is PlaywrightException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -199,12 +198,7 @@ public sealed partial class BrowserService
         {
             // A stalled window-management response must not retain the launch
             // foreground guard or block cancellation of the actual extraction.
-            if (session != null)
-            {
-                try { await session.DetachAsync().WaitAsync(TimeSpan.FromSeconds(1)); }
-                catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
-            }
-            else if (pendingSession != null) _ = DetachLateWindowSessionAsync(pendingSession);
+            if (opening is not null) { var leaving = DetachAsync(opening); if (opening.IsCompleted) await leaving; }
             if (entered) _presentationGate.Release();
         }
     }
@@ -213,14 +207,22 @@ public sealed partial class BrowserService
         new[] { "No target with given id", "No web contents", "Session closed", "Target closed", "Target page, context or browser has been closed", "Not attached to an active page" }
             .Any(fragment => message.Contains(fragment, StringComparison.OrdinalIgnoreCase));
 
-    private static async Task DetachLateWindowSessionAsync(Task<ICDPSession> pending)
+    /// <summary>For a page that closes meanwhile, the browser gives no session at all, and no error. It is told as any other page that is gone.</summary>
+    private static async Task<ICDPSession> CdpSessionAsync(Task<ICDPSession> asked) => await asked ?? throw new PlaywrightException("Target closed");
+
+    /// <summary>Lets go of a session, as soon as it is there. A page that no longer answers is not waited for more than a second.</summary>
+    private static async Task DetachAsync(Task<ICDPSession> opening)
     {
-        try
-        {
-            var session = await pending;
-            await session.DetachAsync().WaitAsync(TimeSpan.FromSeconds(1));
-        }
+        try { await Watched((await opening).DetachAsync()).WaitAsync(TimeSpan.FromSeconds(1)); }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    /// <summary>What is asked of the browser can fail when nobody waits for it any more: that failure is read here, and goes no further.</summary>
+    private static T Watched<T>(T asked) where T : Task
+    {
+        _ = asked.ContinueWith(static late => late.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return asked;
     }
 
     private async Task KeepPageInBackgroundAsync(IPage page)

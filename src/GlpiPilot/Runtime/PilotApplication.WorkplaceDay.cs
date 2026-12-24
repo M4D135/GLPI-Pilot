@@ -282,14 +282,15 @@ public sealed partial class PilotApplication
     }
     private async Task<object?> WorkCheckRemindersAsync(JsonElement a, CancellationToken ct)
     {
-        var doc = WorkDocument(); var now = DateTimeOffset.Now;
+        // This may run beside an operation: only an operation opens and keeps the shared document.
+        var doc = _workplaceDocument ?? WorkplaceStore.Load(DataPath("workplace.json")); var now = DateTimeOffset.Now;
         var due = doc.Tickets.Where(p => p.ReminderAt <= now && (!p.ReminderAcknowledgedAt.HasValue || p.ReminderAcknowledgedAt < p.ReminderAt) && !(p.SnoozedUntil > now)).ToArray();
         Publish("workplace.reminders.due", new { count = due.Length });
         if (!doc.DesktopReminders || !NotificationPolicy.CanNotify()) return new { count = due.Length, notified = false, deferred = true };
         var pending = due.Where(p => !_workplaceNotified.TryGetValue(p.Key, out var at) || at < p.ReminderAt).ToArray();
         if (pending.Length == 0) return new { count = due.Length, notified = false, deferred = false };
         ct.ThrowIfCancellationRequested();
-        var shown = await Host.NotifyAsync("GLPI Pilot · rappels personnels", $"{pending.Length} rappel(s) à traiter dans Espace personnel.");
+        var shown = await Host.NotifyAsync("GLPI Pilot · rappels personnels", $"{pending.Length} rappel(s) à traiter dans l’Accueil.");
         if (shown) foreach (var p in pending) _workplaceNotified[p.Key] = now;
         return new { count = due.Length, notified = shown, deferred = !shown };
     }

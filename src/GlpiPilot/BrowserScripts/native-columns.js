@@ -4,7 +4,7 @@
   // Read-only discovery of the native GLPI display-preference controls.
   // The host clicks/selects through Playwright. No form, URL, request or DOM
   // mutation is manufactured by this adapter; users_id=0 is never actionable.
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const TABLES = 'table.search-results,table.tab_cadrehov,table.tab_cadre_fixehov';
   const PREF_PATH = /\/front\/displaypreference\.form\.php\/?$/;
   const tidy = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -292,7 +292,16 @@
       formSelector: selector(modern ? body : select.form), selectSelector: selector(select), selectHidden: !visible(select), addSelector: selector(add), selectedValue: select.value, options };
   }
 
-  function inspectPreferences() { return inspectPersonalPreferences(); }
+  // What a page shows while it is still arriving proves nothing: a missing
+  // command may simply not be there yet. That answer belongs to this same
+  // reading; asked for afterwards, it would describe a later page.
+  function inspectPreferences() {
+    const state = inspectPersonalPreferences();
+    const body = document.querySelector('#tabsbody');
+    const empty = !body || body.getAttribute('aria-busy') === 'true' ||
+      !body.querySelector('form,input[name="itemtype"],input[name="users_id"],select,button') && !tidy(body.textContent);
+    return { ...state, loading: document.readyState === 'loading' || !state.supported && empty };
+  }
 
   function capture(read, role, roles) {
     const references = {};

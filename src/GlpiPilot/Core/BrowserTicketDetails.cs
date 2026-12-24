@@ -332,6 +332,7 @@ public sealed partial class BrowserService
     {
         ct.ThrowIfCancellationRequested();
         await LibraryCollectionPacer.BeforeNavigationAsync(ct).ConfigureAwait(false);
+        await QuietAsync(page, url, ct);
         try
         {
             var response = await page.GotoAsync(url, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _ticketDetailTimeoutMilliseconds }).WaitAsync(ct);
@@ -658,11 +659,9 @@ public sealed partial class BrowserService
             if (page.IsClosed) return;
             using (var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
             {
-                var close = page.CloseAsync(new() { RunBeforeUnload = false });
                 // The browser action can complete after our bounded wait. Its
                 // failure must remain observed even when recovery closes it.
-                _ = close.ContinueWith(task => _ = task.Exception, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                var close = Watched(page.CloseAsync(new() { RunBeforeUnload = false }));
                 try
                 {
                     await close.WaitAsync(budget.Token);
@@ -683,47 +682,26 @@ public sealed partial class BrowserService
     private static async Task RecoverTicketPageCloseAsync(IPage page, Task closed)
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        ICDPSession? session = null;
-        Task<ICDPSession>? pending = null;
+        Task<ICDPSession>? opening = null;
         try
         {
             if (page.IsClosed) return;
-            pending = page.Context.NewCDPSessionAsync(page);
-            session = await pending.WaitAsync(budget.Token);
-            var response = await session.SendAsync("Target.getTargetInfo").WaitAsync(budget.Token);
+            opening = CdpSessionAsync(page.Context.NewCDPSessionAsync(page));
+            var session = await opening.WaitAsync(budget.Token);
+            var response = await Watched(session.SendAsync("Target.getTargetInfo")).WaitAsync(budget.Token);
             if (response is not { } information || !information.TryGetProperty("targetInfo", out var target)
                 || !target.TryGetProperty("targetId", out var id) || id.ValueKind != System.Text.Json.JsonValueKind.String
                 || id.GetString() is not { Length: > 0 } targetId) return;
-            var stop = session.SendAsync("Page.stopLoading");
-            _ = stop.ContinueWith(task => _ = task.Exception, CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            try { await stop.WaitAsync(TimeSpan.FromSeconds(1), budget.Token); }
+            try { await Watched(session.SendAsync("Page.stopLoading")).WaitAsync(TimeSpan.FromSeconds(1), budget.Token); }
             catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
             // A stalled renderer must not consume the whole recovery budget:
             // target closure is a separate browser command and is still tried.
             budget.Token.ThrowIfCancellationRequested();
             if (!page.IsClosed)
-                await session.SendAsync("Target.closeTarget", new() { ["targetId"] = targetId }).WaitAsync(budget.Token);
+                await Watched(session.SendAsync("Target.closeTarget", new() { ["targetId"] = targetId })).WaitAsync(budget.Token);
             if (!page.IsClosed) await closed.WaitAsync(budget.Token);
         }
         catch (Exception ex) when (ex is PlaywrightException or OperationCanceledException or TimeoutException) { }
-        finally
-        {
-            if (session != null)
-            {
-                try { await session.DetachAsync().WaitAsync(TimeSpan.FromSeconds(1)); }
-                catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
-            }
-            else if (pending != null) _ = DetachLateTicketCleanupSessionAsync(pending);
-        }
-    }
-    private static async Task DetachLateTicketCleanupSessionAsync(Task<ICDPSession> pending)
-    {
-        try
-        {
-            var session = await pending;
-            await session.DetachAsync().WaitAsync(TimeSpan.FromSeconds(1));
-        }
-        catch (Exception ex) when (ex is PlaywrightException or TimeoutException) { }
+        finally { if (opening is not null) { var leaving = DetachAsync(opening); if (opening.IsCompleted) await leaving; } }
     }
 }

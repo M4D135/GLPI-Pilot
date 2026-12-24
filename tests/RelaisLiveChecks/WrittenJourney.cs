@@ -361,7 +361,7 @@ internal static class WrittenJourney
                 denied = "";
 
                 // Ticket 101: real GLPI DOM (no data-visibility='public') + explicit ambiguous visibility ('unrecognized') + Solution='Résolu'.
-                // Unmarked follow-ups remain unconfirmed leads in current Technician session ONLY (never HistoryResolution, never KBZA, never User);
+                // An unmarked follow-up is seen with its ticket. This one tells what was done and not that it worked: it stays a lead, never a remedy;
                 // explicitly ambiguous entries are never diffused at all.
                 var realDomReply = await Ask("Erreur DOMREAL66 sur le VPN Windows 11",
                     Read("recherche", "DOMREAL66", "VPN erreur DOMREAL66 Windows 11"), "Utiles : aucun");
@@ -378,14 +378,14 @@ internal static class WrittenJourney
                 var unmarked101 = live101.Evidence.FirstOrDefault(e => e.Body.Contains("pilote réseau virtuel", StringComparison.Ordinal));
                 var ambiguous101 = live101.Evidence.FirstOrDefault(e => e.Body.Contains("AMBIGU_NON_DIFFUSABLE_101", StringComparison.Ordinal));
                 Ensure(unmarked101 is not null
-                    && unmarked101.Visibility == "" && !unmarked101.PublicHistory && unmarked101.SessionHistory
+                    && unmarked101.Visibility == "" && unmarked101.SessionHistory
                     && !unmarked101.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(unmarked101)
                     && ambiguous101 is not null
-                    && ambiguous101.Visibility == "Ambiguë" && !ambiguous101.PublicHistory && !ambiguous101.SessionHistory
+                    && ambiguous101.Visibility == "Ambiguë" && !ambiguous101.SessionHistory
                     && !ambiguous101.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(ambiguous101)
                     && live101.Evidence.All(e => !e.HistoryResolution && !PilotApplication.KbzaEligibleSolutionFixture(e)),
-                    "contrôle négatif KBZA : ni suivi sans marqueur ni suivi à visibilité ambiguë ne sont promus en HistoryResolution ou KBZA",
-                    JsonSerializer.Serialize(live101.Evidence.Select(e => new { e.Event, e.Visibility, e.PublicHistory, e.SessionHistory, e.HistoryResolution })));
+                    "contrôle négatif KBZA : ni un suivi sans résultat confirmé ni un suivi à visibilité ambiguë ne deviennent un remède",
+                    JsonSerializer.Serialize(live101.Evidence.Select(e => new { e.Event, e.Visibility, e.SessionHistory, e.HistoryResolution })));
                 Pass("historique complet des échanges (description >420 car., suivi non marqué en piste, visibilité ambiguë bloquée, refus KBZA et 403)");
 
                 // Explicit list of closed tickets preserves StatusCode=6 filter.
@@ -429,6 +429,23 @@ internal static class WrittenJourney
                         && vague35b.GetProperty("answer").GetString() == RelaisIncidentIntent.VpnClarification
                         && vague35b.GetProperty("components").GetProperty("opencode").GetProperty("state").GetString() == "skipped",
                         "cas 38 min 28 (Qwen4-35B-A3B IQ2_XXS) : « Problème de VPN » clarifie immédiatement sans GLPI ni démarrage modèle", Trace(vague35b));
+
+                    // 1b) GLPI gave the list itself: nothing is left to write. No engine starts, and none can take the list away by failing.
+                    var plainList = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    {
+                        question = "Liste les tickets clos dont le titre contient VPN",
+                        reasoning = "deep",
+                        modelId = RelaisModelCatalog.Qwen4Iq2Id,
+                        requestId = "liste-native",
+                        sheets = false,
+                        memory = false,
+                        documents = false
+                    })), PilotApplication.Json);
+                    Ensure(fakeStarts == 0 && asked.Count == 0 && plainList.GetProperty("listed").GetBoolean()
+                        && plainList.GetProperty("answer").GetString()!.Contains("Recherche GLPI", StringComparison.Ordinal)
+                        && !(plainList.TryGetProperty("draftIssue", out var unwritten) && unwritten.ValueKind == JsonValueKind.String)
+                        && plainList.GetProperty("components").GetProperty("opencode").GetProperty("state").GetString() == "skipped",
+                        "liste donnée par GLPI : affichée telle quelle, sans démarrage de modèle", Trace(plainList));
 
                     // 2) Final-pass cap expiry (simulated with FinalPassBudgetOverride=700ms + stalling [[passe-muette]]):
                     //    must stop cleanly, mark finalPassTimedOut=true, re-verify live readings, show ONLY authorized sources, 0 second model!
@@ -554,8 +571,8 @@ internal static class WrittenJourney
                     app.ScriptRelaisModelFixture(null);
                     app.RelaisFinalPassFixture = true;
 
-                    // 4) Operator cancellation priority over final-pass budget.
-                    RelaisDraftRequest.FinalPassBudgetOverride = TimeSpan.FromSeconds(20);
+                    // 4) The rule of the application: no bound while the person waits, and « Arrêter » ends the writing.
+                    RelaisDraftRequest.FinalPassBudgetOverride = null;
                     using var cancelCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
                     var cancelled = false;
                     try
@@ -572,7 +589,7 @@ internal static class WrittenJourney
                         }), cancelCts.Token);
                     }
                     catch (OperationCanceledException) { cancelled = true; }
-                    Ensure(cancelled, "l’annulation de l’opérateur prévaut sur le plafond de la passe finale", "OperationCanceledException attendue");
+                    Ensure(cancelled, "« Arrêter » termine la passe finale, qu’aucun délai ne coupe", "OperationCanceledException attendue");
                     Pass("plafond de passe finale, annulation prioritaire, repli revérifié sans second modèle et cas Qwen4-35B");
                 }
                 finally

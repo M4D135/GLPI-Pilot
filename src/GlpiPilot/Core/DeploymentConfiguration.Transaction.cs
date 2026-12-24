@@ -12,11 +12,11 @@ public static partial class DeploymentConfigurationService
     private const string PendingName = "deployment-pending.json";
     private static readonly HashSet<string> TargetNames = new(StringComparer.Ordinal)
     { "settings.json", "update-policy.json", "update-share.json", "library.local.json", "language-assistant.local.json", "terrain-services.json",
-        "ticket-action-adapters.json", "workplace.json", "alerts.json", "table-views.json", "preview-view.json", "technician-preferences.json", "tour-order.json", "deployment-state.json" };
+        "ticket-action-adapters.json", "workplace.json", "alerts.json", "table-views.json", "preview-view.json", "technician-preferences.json", "tour-order.json", "deployment-state.json", RelaisChatPolicy.FileName };
     public static string Fingerprint(AppSettings current, string root)
     {
         var configuration = Capture(current, root); var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
-        { ["settings.json"] = [], ["update-policy.json"] = [], ["update-share.json"] = [], ["library.local.json"] = [], ["language-assistant.local.json"] = [], ["deployment-state.json"] = [] };
+        { ["settings.json"] = [], ["update-policy.json"] = [], ["update-share.json"] = [], ["library.local.json"] = [], ["language-assistant.local.json"] = [], ["deployment-state.json"] = [], [RelaisChatPolicy.FileName] = [] };
         AddOptionFiles(configuration, root, files);
         var receipt = files.Keys.Order(StringComparer.Ordinal).Select(name =>
         {

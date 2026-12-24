@@ -18,6 +18,11 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Index : pages réelles de GLPI 9.5, Tous sur trois pages et dates jour/mois/année", Glpi95Index),
     ("Index : recherche affichée et focus conservés, page dédiée refermée", SearchUnchanged),
     ("Index : filtre de session restauré par le GET natif observé", RestoreSearch),
+    ("Index : GLPI 11 et 12, recherche en cours écrite dans l’adresse du formulaire", SearchInAction),
+    ("Index : l’ordre choisi par la personne lui est rendu, tel que GLPI 10 et suivants le marquent", OrderRestored),
+    ("Index : une colonne qui nomme d’autres tickets ne change pas l’identité des lignes", LinkedTickets),
+    ("Index : le filtre par défaut de GLPI 11 et 12 est levé pour la collecte", DefaultFilterLifted),
+    ("Index : un filtre par défaut que le compte ne peut pas lever interdit une collecte dite complète", DefaultFilterLocked),
     ("Index : absence de Tous refuse une fausse collecte complète", MissingAll),
     ("Index : date_mod native préservée avec précision et sans fuseau inventé", NativeModification),
     ("Index : date absente ou colonne ambiguë ne produit aucun token fiable", MissingModification),
@@ -105,10 +110,17 @@ string ListHtml(Uri uri, FixtureOptions options)
         return TargetedListHtml(uri, options);
     var all = Query(uri, "criteria[0][value]") == "all";
     var start = int.TryParse(Query(uri, "start"), out var parsed) ? parsed : 0;
+    // GLPI keeps the order of the list for the session: a search that asks for none of its own is shown in its usual one, and the next one too.
+    if (options.Order.Length > 0) options.Order = Query(uri, "sort[0]") is { Length: > 0 } asked ? asked + Query(uri, "order[0]") : all ? "1ASC" : options.Order;
+    string Head(string id, string label) => "<th data-searchopt-id='" + id + "'" + (options.Order.StartsWith(id, StringComparison.Ordinal) && options.Order[id.Length..] is "ASC" or "DESC" ? " data-sort-order='" + options.Order[id.Length..] + "' data-sort-num='0'" : "") + ">" + label + "</th>";
+    // Like GLPI, which unticks the switch as the address asks, and greys it for an account that may not lift the filter: it still applies.
+    var ticked = Query(uri, "nodefault") != "1";
+    var narrowed = options.DefaultFilter is "locked" || options.DefaultFilter is "open" && ticked;
     var count = options.Empty ? 0 : options.NativeIdField.Length > 0 ? 180000 : all ? 3 : 1;
     var items = options.Empty ? Array.Empty<int>() : !all ? new[] { 41 } : start == 0 ? new[] { 41, 42 } : new[] { options.Duplicate ? 42 : 43 };
     var value = all ? "all" : "notold";
-    var fields = options.NoModification ? "" : "<th data-searchopt-id='19'>Dernière modification</th>";
+    if (narrowed && all) { count = 2; items = [41, 42]; }
+    var fields = options.NoModification ? "" : Head("19", "Dernière modification");
     var needsStatus = options.NeedsStatus && !all;
     var nativeStatus = "<select name='criteria[0][searchtype]'><option value='equals'>est</option></select>"
         + "<select name='criteria[0][value]'><option value='1'>Nouveau</option><option value='5'>Résolu</option><option value='6'>Clos</option>"
@@ -119,7 +131,8 @@ string ListHtml(Uri uri, FixtureOptions options)
         : nativeStatus;
     if (options.DuplicateModification) fields += "<th data-searchopt-id='19'>Date ambiguë</th>";
     var rows = string.Join("", items.Select(id => "<tr><td><a href='/glpi/front/ticket.form.php?id=" + id + "'>Titre synthétique " + id + "</a></td><td>" + (id == 41 ? "Nouveau" : id == 42 ? "Résolu" : "Clos") + "</td>" +
-        (options.NoModification ? "" : "<td>" + Escape(options.Modified) + "</td>") + (options.DuplicateModification ? "<td>22/10/2026 14:31</td>" : "") + "<td>Catégorie fictive</td></tr>"));
+        (options.NoModification ? "" : "<td>" + Escape(options.Modified) + "</td>") + (options.DuplicateModification ? "<td>22/10/2026 14:31</td>" : "") + "<td>Catégorie fictive</td>"
+        + (options.LinkedTickets ? "<td><a href='/glpi/front/ticket.form.php?id=" + (id + 900) + "'>Ticket lié " + (id + 900) + "</a></td>" : "") + "</tr>"));
     if (options.Empty) rows = "<tr><td colspan='4'>Aucun élément trouvé</td></tr>";
     var next = new UriBuilder(uri); var pairs = TicketReferenceResolver.ParseQuery(uri).Where(pair => pair.Key != "start").ToList(); pairs.Add(new("start", "2"));
     if (options.AmbiguousOffset) pairs.Add(new("start", "0"));
@@ -128,15 +141,15 @@ string ListHtml(Uri uri, FixtureOptions options)
     var pager = all && start == 0 && count > 2 ? "<div class='search-pager'><p class='page-infos'>1-2/3</p><a class='page-link-next' data-start='2' href='" + Escape(next.Uri.AbsoluteUri) + "'>Suivant</a></div>" : "";
     return $$"""
         <!doctype html><html lang="fr"><meta charset="utf-8"><title>GLPI bibliothèque synthétique</title>{{(needsStatus && options.DeferredStatusHandler ? "<script defer src='/glpi/js/library-search-fixture.js'></script>" : "")}}<body><div class="page"><header class="navbar">Entité {{(options.ChangeScope && start > 0 ? "B" : options.CurrentEntity)}}</header></div>
-        <a href="/glpi/front/logout.php">Déconnexion</a>
-        <form name="searchformticket" class="search-form-container" method="get" action="/glpi/front/ticket.php">
+        <a href="/glpi/front/logout.php">Déconnexion</a>{{(options.DefaultFilter.Length > 0 ? "<input type='checkbox' class='default-filter'" + (ticked ? " checked" : "") + (options.DefaultFilter == "locked" ? " disabled" : "") + ">" : "")}}
+        <form name="searchformticket" class="search-form-container" method="get" action="/glpi/front/ticket.php{{(options.SearchInAction ? Escape("?sort[0]=19&order[0]=DESC&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=" + value) : "")}}">
           <select id="criterion-field" name="criteria[0][field]" {{(options.NativeIdSelect2 ? "class='select2-hidden-accessible' style='display:none'" : "")}}><option value="12" {{(needsStatus ? "" : "selected")}}>Statut</option><option value="19" {{(needsStatus ? "selected" : "")}}>Dernière modification</option>{{(options.NativeIdField.Length > 0 ? "<option value='" + Escape(options.NativeIdField) + "'>ID</option>" : "")}}</select>{{(options.NativeIdSelect2 ? "<span class='select2-container'>Critère natif</span>" : "")}}
           <span id="native-status-fields">{{statusControls}}</span>
           <input type="hidden" name="is_deleted" value="0"><input type="hidden" name="as_map" value="0"><input type="hidden" name="browse" value="0">
           <a class="search-reset" href="/glpi/front/ticket.php?reset=reset">Vider</a><button type="submit" name="search">Rechercher</button>
         </form>
         <form data-search-itemtype="Ticket" data-start="{{start}}" data-count="{{count}}" data-limit="2" action="/glpi/front/massiveaction.php">
-          <table class="search-results"><thead><tr><th data-searchopt-id="1">Titre</th><th data-searchopt-id="12">Statut</th>{{fields}}<th data-searchopt-id="7">Catégorie</th></tr></thead><tbody>{{rows}}</tbody></table>{{pager}}
+          <table class="search-results"><thead><tr>{{Head("1", "Titre")}}{{Head("12", "Statut")}}{{fields}}{{Head("7", "Catégorie")}}{{(options.LinkedTickets ? Head("40", "Tous les tickets liés") : "")}}</tr></thead><tbody>{{rows}}</tbody></table>{{pager}}
         </form>
         <script>
           {{(needsStatus && !options.DeferredStatusHandler && options.NativeIdField.Length == 0 ? "document.getElementById('criterion-field').addEventListener('change',async()=>{document.getElementById('native-status-fields').innerHTML=await(await fetch('/glpi/ajax/search.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=display_searchoption&field=12&itemtype=Ticket'})).text()});" : "")}}
@@ -592,6 +605,39 @@ async Task RestoreSearch()
     Require(result.SearchRestored && Query(new Uri(s.Requests.Last()), "criteria[0][value]") == "notold", "Le filtre natif précédent n’a pas été restauré après Tous.");
     Require(Query(new Uri(s.Requests.Last()), "reset") == "reset" && s.Context.Pages.Count == 1, "Restauration non native ou page temporaire encore ouverte.");
 }
+async Task SearchInAction()
+{
+    await using var s = await Setup(new() { SearchInAction = true }); var result = await Index(s);
+    var restored = TicketReferenceResolver.ParseQuery(new Uri(s.Requests.Last())).ToList();
+    Require(result.Complete && result.AllStatuses && result.Tickets.Count == 3, "La recherche en cours, écrite dans l’adresse du formulaire, empêche la collecte : " + string.Join(" | ", result.Limitations));
+    Require(result.SearchRestored && restored.Count(pair => pair.Key == "criteria[0][value]") == 1 && restored.Single(pair => pair.Key == "criteria[0][value]").Value == "notold", "La recherche remise n’est pas celle d’avant : " + s.Requests.Last());
+}
+async Task OrderRestored()
+{
+    await using var s = await Setup(new() { Order = "7DESC" }); var result = await Index(s);
+    var restored = TicketReferenceResolver.ParseQuery(new Uri(s.Requests.Last())).ToList();
+    Require(result.Complete && result.SearchRestored && restored.Count(pair => pair.Key == "sort[0]") == 1 && restored.Any(pair => pair is { Key: "sort[0]", Value: "7" }) && restored.Any(pair => pair is { Key: "order[0]", Value: "DESC" }),
+        "L’ordre de la liste n’est pas rendu : " + s.Requests.Last() + " · " + string.Join(" | ", result.Limitations));
+}
+async Task LinkedTickets()
+{
+    await using var s = await Setup(new() { LinkedTickets = true }); var result = await Index(s);
+    Require(result.Complete && result.Tickets.Select(seed => seed.Ticket.Id).SequenceEqual(["41", "42", "43"]), "Le ticket d’une ligne est confondu avec un ticket lié : " + string.Join(",", result.Tickets.Select(seed => seed.Ticket.Id)) + " · " + string.Join(" | ", result.Limitations));
+}
+async Task DefaultFilterLifted()
+{
+    await using var s = await Setup(new() { DefaultFilter = "open" }); var result = await Index(s);
+    Require(result.Complete && result.AllStatuses && result.Tickets.Count == 3, "Le filtre par défaut cache encore des tickets : " + result.Tickets.Count + " · " + string.Join(" | ", result.Limitations));
+    Require(s.Requests.Where(url => Query(new Uri(url), "criteria[0][value]") == "all").All(url => Query(new Uri(url), "nodefault") == "1") && Query(new Uri(s.Requests.Last()), "nodefault").Length == 0,
+        "Le filtre est levé pour toutes les pages de la collecte, et pas pour la personne : " + string.Join(" ", s.Requests));
+}
+async Task DefaultFilterLocked()
+{
+    await using var s = await Setup(new() { DefaultFilter = "locked" });
+    var refusal = "";
+    try { var result = await Index(s); refusal = result.Complete ? "" : string.Join(" ", result.Limitations); } catch (InvalidOperationException error) { refusal = error.Message; }
+    Require(refusal.Contains("filtre par défaut", StringComparison.Ordinal) && s.Context.Pages.Count == 1, "Des tickets cachés passent sous silence : " + refusal);
+}
 async Task MissingAll()
 {
     await using var s = await Setup(new() { MissingAll = true });
@@ -921,6 +967,12 @@ async Task PrivateLogs()
 sealed class FixtureOptions
 {
     public string NativeIdField { get; init; } = "";
+    public bool SearchInAction { get; init; }
+    /// <summary>The order of the list, as GLPI keeps it for the session: the option, then ASC or DESC. Empty when this GLPI marks none.</summary>
+    public string Order { get; set; } = "";
+    public bool LinkedTickets { get; init; }
+    /// <summary>« open » when the account may lift the filter of the administrator, « locked » when it may not.</summary>
+    public string DefaultFilter { get; init; } = "";
     public string NativeIdOperator { get; init; } = "equals";
     public string NativeIdOperatorLabel { get; init; } = "est";
     public bool NativeIdSelect2 { get; init; }

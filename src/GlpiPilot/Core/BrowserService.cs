@@ -255,12 +255,12 @@ public sealed partial class BrowserService : IAsyncDisposable
         };
     }
 
-    internal void AttachForTesting(IBrowserContext context, string portalUrl)
+    internal void AttachForTesting(IBrowserContext context, string portalUrl, string channel = "msedge")
     {
         _context = context;
         _portalOrigin = Origin(portalUrl);
         _targetUrl = portalUrl;
-        _channel = "msedge";
+        _channel = channel;
         _profileInstallation = ObjectIdentity.InstallationKey(portalUrl);
         _openedAt = DateTimeOffset.UtcNow;
         ConfigureContext(context);

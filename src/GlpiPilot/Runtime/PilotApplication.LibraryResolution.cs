@@ -14,6 +14,8 @@ public sealed partial class PilotApplication
         RegisterRelaisAgentOperations();
         RegisterRelaisMeaningOperations();
         RegisterRelaisMemoryOperations();
+        RegisterAssistant();
+        RegisterStudy();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
@@ -40,13 +42,16 @@ public sealed partial class PilotApplication
         var installation = Text(args, "installation", 3000);
         var allowed = fixture is not null ? await fixture.ReadSourcesAsync(ct) : await RelaisInstallationsAsync(ct).ConfigureAwait(false);
         var documents = RelaisDocumentsForTalk(args, "cache");
-        if (installation.Length > 0 && !allowed.Contains(installation, StringComparer.Ordinal))
+        // The assistant also reads the GLPI that is open, which may have no ticket here yet.
+        var open = Way == AnswerWay.Assistant && RelaisOnline && installation == ObjectIdentity.Installation(Settings.PortalUrl);
+        if (installation.Length > 0 && !open && !allowed.Contains(installation, StringComparer.Ordinal))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
         var model = Text(args, "modelId", 80) is { Length: > 0 } id ? new RelaisLocalModel(RelaisModelCatalog.PackDirectory, id) : RelaisModel();
         // The conversation page shows the step in progress, as for a live answer.
         var requestId = Text(args, "requestId", 80);
         Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
-        var useModel = (OpenCodeControlsChat || Flag(args, "useModel")) && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
+        // The bench can ask what the search alone finds: the model is then neither loaded nor asked.
+        var useModel = !Flag(args, "searchOnly") && (OpenCodeControlsChat || Flag(args, "useModel")) && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
         var talk = RelaisTalkOf(args, "cache", model, useModel && !OpenCodeControlsChat ? RelaisWriterOf(model) : null);
         if (OpenCodeControlsChat) talk = talk with { Quotes = true };
@@ -54,6 +59,12 @@ public sealed partial class PilotApplication
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
         var reasoning = Text(args, "reasoning", 16, "balanced");
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
+        if (Way == AnswerWay.Assistant)
+        {
+            var told = await AnswerAssistantAsync(args, fixture ?? TicketLibrary, installation, talk, reasoning, progress, ct).ConfigureAwait(false);
+            if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+            return Told(told, "");
+        }
         var orchestrated = useModel && OperatorView().Active != "user";
         DescribeRelaisHarnessUse(componentModel, useModel);
         if (OpenCodeControlsChat && RelaisModelBarrier() is not null) orchestrated = false;
@@ -78,7 +89,7 @@ public sealed partial class PilotApplication
 
         // What the application has to say before the answer: what it could not use, and what kept tickets cannot tell.
         RelaisLocalAnswer Told(RelaisLocalAnswer said, string before) =>
-            RelaisPresent.ForDisplay(Text(args, "question", 600), said, before);
+            RelaisPresent.ForDisplay(Text(args, "question", LongestMessage), said, before);
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 
@@ -89,5 +100,12 @@ public sealed partial class PilotApplication
         if (!IsCachedSource) return sources;
         var active = CachedCollectionInstallation();
         return sources.Contains(active, StringComparer.Ordinal) ? [active] : [];
+    }
+
+    /// <summary>The GLPI whose exchanges this computer keeps: those of its tickets, and the one that is open, which may have no ticket here yet.</summary>
+    private async Task<IReadOnlyList<string>> RelaisMemoryInstallationsAsync(CancellationToken ct)
+    {
+        var kept = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+        return RelaisOnline && ObjectIdentity.Installation(Settings.PortalUrl) is var open && !kept.Contains(open, StringComparer.Ordinal) ? [.. kept, open] : kept;
     }
 }

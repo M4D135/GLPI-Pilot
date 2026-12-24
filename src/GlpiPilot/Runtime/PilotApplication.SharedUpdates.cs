@@ -56,6 +56,8 @@ public sealed partial class PilotApplication
                 var metadata = SharedUpdateSource.ReadCopiedMetadata(path, offer); var policy = UpdatePolicy.Load(DataPath("update-policy.json"));
                 _terrainPreparedUpdate = null;
                 var prepared = await UpdateService.PrepareAsync(path, offer.Sha256, metadata.SourceCommit, TerrainInstallRoot, TerrainUpdatesRoot, AppPaths.ApplicationVersion, policy, ct: ct);
+                // Hash and commit both come from the share. Only the approved certificate, checked just above, says who made the pack.
+                prepared.OriginProven = prepared.Signature.Status == "Valid" && policy.TrustedPublisherSha256.Length > 0;
                 ct.ThrowIfCancellationRequested(); _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(policy);
                 return TerrainPreparedReview(prepared);
             }

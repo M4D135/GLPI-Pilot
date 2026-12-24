@@ -8,11 +8,17 @@ public sealed partial class BrowserService
           const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
           if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible))return '';
           const controls=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id]')].map(e=>[e.name,e.value]);
+          // GLPI replaces its tooltips and its lists just after it shows the page: the title of an element moves to another attribute, and a list gets a box that
+          // repeats its value. The menu must read the same before and after, or a session that nobody changed would look like another one.
+          const tooltip=x=>x.matches('[data-bs-toggle=tooltip],[data-bs-original-title]');
+          const title=x=>tooltip(x)?'':x.title||'';
+          const name=x=>x.getAttribute('aria-label')||(!tooltip(x)||x.textContent.trim()?'':x.title||x.getAttribute('data-bs-original-title')||'');
+          const says=x=>{const o=x.matches('select')&&x.selectedOptions[0];return o?o.title||o.textContent:title(x)||name(x);};
           const context=[...document.querySelectorAll('#header_top,#global_entity_select,.user-menu,.user-dropdown,.user-actions,[data-testid=user-menu],#profile-selector,.entity-select,.entity-dropdown')].filter(visible)
-            .map(e=>[e.innerText.trim(),e.title||'',e.getAttribute('aria-label')||'',...[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2,.dropdown-header,.dropdown-item.active[href*="newprofile="]')].map(x=>(x.textContent||'').trim()),...[...e.querySelectorAll('[title],[aria-label]')].map(x=>x.title||x.getAttribute('aria-label')).filter(Boolean)]);
+            .map(e=>[e.innerText.trim(),title(e),name(e),...[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2,.dropdown-header,.dropdown-item.active[href*="newprofile="]')].map(x=>(x.textContent||'').trim()),...[...e.querySelectorAll('[title],[aria-label],[data-bs-original-title],select')].filter(x=>!x.closest('.select2-container')).map(says).filter(Boolean)]);
           if(!context.length)for(const e of document.querySelectorAll('body>.page>header.navbar,body>.page>aside.navbar')) {
             const user=e.querySelector('.dropdown-toggle-split .avatar,.avatar,.navbar-nav .dropdown-user,.user-menu');
-            if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',user.title||'',user.getAttribute('aria-label')||'']);
+            if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',title(user),name(user)]);
           }
           if(!controls.some(c=>c[1])&&!context.some(c=>c.some(Boolean)))return '';
           if(a.observed){
@@ -34,6 +40,9 @@ public sealed partial class BrowserService
               ...menus.flatMap(e=>[...e.querySelectorAll('.dropdown-item.active[href*="newprofile="],.profile-name')].filter(chrome).map(label)).filter(Boolean),...summary];
             const entity=[...current('#global_entity_select,.entity-select,.entity-dropdown'),...scopeControls.filter(([k])=>k==='active_entity'),
               ...summary.filter(s=>/\S\s+\/\s+\S/.test(s))];
+            // The root entity has no parent to show before a slash: from version 10 on, GLPI writes its whole name under the profile.
+            if(!entity.length)entity.push(...menus.flatMap(e=>[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2 > div + div')]).filter(chrome)
+              .map(e=>(e.getAttribute('title')||e.getAttribute('data-bs-original-title')||e.textContent||'').trim().replace(/\s+/g,' ')).filter(Boolean));
             if(!account.length||!profile.length||!entity.length)return '';
             return JSON.stringify([JSON.stringify([controls,context]),JSON.stringify([account,profile,entity,scopeControls])]);
           }
@@ -47,7 +56,9 @@ public sealed partial class BrowserService
     private const string LiveFormHelpers = """
           const visible=e=>e&&e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
           const norm=s=>(s||'').normalize('NFKD').replace(/\p{M}/gu,'').replace(/\s+/g,' ').trim().toLowerCase();
-          const forms=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].filter(f=>f.method.toLowerCase()==='get'&&f.action===arg.url);
+          // GLPI 11 and 12 write the search in progress in the address of the form.
+          const address=s=>{try{const u=new URL(s,document.baseURI);return u.origin+u.pathname}catch{return ''}};
+          const forms=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].filter(f=>f.method.toLowerCase()==='get'&&address(f.getAttribute('action')||location.href)===arg.url);
           const f=forms.length===1?forms[0]:null;
           const controls=n=>f?[...f.elements].filter(e=>e.name===n&&!e.matches(':disabled')):[];
           const only=n=>controls(n).length===1?controls(n)[0]:null;
@@ -82,16 +93,17 @@ public sealed partial class BrowserService
           if(!f||location.origin+location.pathname!==arg.url)return fail('rights');
           const expected=new Set(), statuses=new Map(), codes=[];
           for(const [i,c] of arg.criteria.entries()){
-            const prefix='criteria['+i+']',field=only(prefix+'[field]'),type=only(prefix+'[searchtype]'),value=valFor(prefix+'[value]'),link=only(prefix+'[link]');
+            const prefix=c.name,field=only(prefix+'[field]'),type=only(prefix+'[searchtype]'),value=valFor(prefix+'[value]'),link=only(prefix+'[link]');
             for(const suffix of ['field','searchtype'])expected.add(prefix+'['+suffix+']');if(value)expected.add(value.name);
             if(!nativeField(field,c.field)||!(type instanceof HTMLSelectElement)||type.value!==c.op||opt(type,c.op).length!==1||!value)return fail('criteria');
             if(i||link){if(!link||link.value!==c.link||!(link instanceof HTMLSelectElement)&&link.type!=='hidden')return fail('criteria');expected.add(prefix+'[link]');}
+            if(c.group&&!expected.has(c.group+'[link]')){const joined=only(c.group+'[link]');if(!joined||joined.value!=='AND')return fail('criteria');expected.add(c.group+'[link]');}
             if(value instanceof HTMLSelectElement&&value.selectedOptions.length!==1)return fail('criteria');
             if(c.field==='15'||c.field==='19'){
               if(!new RegExp('^'+c.value+'(?:[ T]00:00(?::00)?)?$').test(value.value))return fail('criteria');
             }else if(value.value!==c.value)return fail('criteria');
             if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
-            if(['1','21'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
+            if(['1','21','24'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
             if(c.label||['3','5','7','8','12','80'].includes(c.field)){
               const choices=opt(value,c.value);if(choices.length!==1||c.label&&norm(choices[0].label)!==norm(c.label))return fail('criteria');
               if(c.field==='12')for(const o of value.options)if(/^[1-6]$/.test(o.value))statuses.set(norm(o.label),o.value);
@@ -100,6 +112,9 @@ public sealed partial class BrowserService
           if([...f.elements].some(e=>!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)&&!expected.has(e.name)||
              /^(?:is_deleted|as_map|browse|savedsearches_id)$/.test(e.name)&&e.value!==''&&e.value!=='0')))return fail('criteria');
           if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>(c.field==='15'||c.field==='19')&&c.value===v)))))return fail('criteria');
+          // An administrator of GLPI 11 or later can add a filter of theirs to every search. No criterion shows it: only this switch does.
+          // As soon as the address asks to lift it, GLPI unticks the switch, even for an account that may not: greyed, the filter still applies.
+          const narrowed=!!document.querySelector('input.default-filter:checked,input.default-filter:disabled');
           let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
           const legacy=!owners.length;
           if(legacy)owners=[...document.querySelectorAll('form[name=massformTicket i]')].filter(visible);
@@ -133,7 +148,7 @@ public sealed partial class BrowserService
             const links=[...e.querySelectorAll('a[href]')].map(a=>new URL(a.href)).filter(u=>u.origin+u.pathname===arg.url&&u.searchParams.getAll('sort').length===1);
             return links.length===1?links[0].searchParams.get('sort'):'';
           };
-          const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12');
+          const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12'),titled=optionIds.indexOf('1');
           // GLPI search option 19 is the native ticket modification date. A
           // caption, opening date (15), hidden cell or joined field is not proof.
           const modificationColumns=columns.map((e,i)=>optionIds[i]==='19'&&e.getAttribute('data-nosort')!=='true'
@@ -148,11 +163,14 @@ public sealed partial class BrowserService
             return /^\d{2,4}[-/]\d{2}[-/]\d{2,4}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?$/.test(value)?value:'';
           };
           const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>visible(r)&&r.closest('table')===table&&!Array.from(r.cells).every(c=>c.localName==='th'));
-          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[]};}
+          if(total===0&&table.querySelector('.alert-danger'))return fail('search');
+          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[],Narrowed:narrowed};}
           if(entries.length!==Math.min(size,total-start))return fail('pager');
           const result=[], ids=new Set(), path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
           for(const [ix,row] of entries.entries()){
-            const links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
+            let links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
+            // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
+            const own=titled<0?[]:links.filter(([a])=>a.closest('td,th')===row.cells[titled]);if(own.length)links=own;
             if(!links.length||row.cells.length!==columns.length||new Set(links.map(([,u])=>u.searchParams.get('id'))).size!==1)return fail('pager');
             const id=links[0][1].searchParams.get('id');
             if(ids.has(id))return fail('pager'); ids.add(id);
@@ -160,7 +178,7 @@ public sealed partial class BrowserService
             const statusCell=statusIndex<0?null:row.cells[statusIndex];
             const status=statusCell?.innerText.trim()||[...(statusCell?.querySelectorAll('[title]')||[])].filter(visible).map(e=>e.title).filter(Boolean).join(' ');
             for(const c of arg.criteria){
-              if(c.field==='2'&&id!==c.value||c.field==='1'&&!norm(title).includes(norm(c.value)))return fail('mismatch');
+              if(c.field==='2'&&id!==c.value||c.field==='1'&&!c.group&&!norm(title).includes(norm(c.value)))return fail('mismatch');
               if(['5','7','8','80'].includes(c.field)){
                 const col=optionIds.indexOf(c.field), cell=col<0?null:row.cells[col];
                 const relation={'5':'user','7':'itilcategory','8':'group','80':'entity'}[c.field];
@@ -179,14 +197,21 @@ public sealed partial class BrowserService
               const value=cell&&visible(cell)?cell.innerText.trim():'';
               return value.length<=100&&!/[\r\n]/.test(value)?value:'';
             };
+            // GLPI shows the beginning of a long text, and keeps the whole of it beside.
+            const told=id=>{
+              if(!arg.criteria.some(c=>c.group&&c.field===id))return null;
+              const col=optionIds.indexOf(id);if(col<0)return null;
+              const cell=row.cells[col].cloneNode(true);for(const e of cell.querySelectorAll('script,style'))e.remove();
+              return cell.textContent.replace(/\s+/g,' ').trim().slice(0,4000);
+            };
             if(start+ix>=arg.start&&result.length<arg.take)
-              result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
+              result.push({Told:told('21'),Settled:told('24'),Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
                 Location:datum(s=>/^(lieu|site|localisation|location)$/.test(s)),
                 Equipment:datum(s=>/^(equipements?|materiel|elements? associes?|associated items?|equipment)$/.test(s)),
                 Created:datum((_,field)=>field==='15'),LastModifiedRaw:modified(row)});
           }
           if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
-          return {Error:'',Total:total,Size:size,Rows:result};
+          return {Error:'',Total:total,Size:size,Rows:result,Narrowed:narrowed};
         }
         """;
 }

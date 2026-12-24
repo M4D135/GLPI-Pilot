@@ -20,9 +20,10 @@ public sealed partial class PilotApplication
     private TicketLibraryStore? _ticketLibrary;
     private TeamWorkspaceStore? _teamWorkspace;
 
-    private LibraryPreferences LibrarySettings => _libraryPreferences ??= _libraryPreferencesStore.Load();
-    private TicketLibraryStore TicketLibrary => _ticketLibrary ??= new(LibrarySettings.DatabasePath);
-    private TeamWorkspaceStore TeamWorkspace => _teamWorkspace ??= new(LibrarySettings.DatabasePath);
+    // A question and a page may open them at the same moment: both must get the same store.
+    private LibraryPreferences LibrarySettings => LazyInitializer.EnsureInitialized(ref _libraryPreferences, _libraryPreferencesStore.Load);
+    private TicketLibraryStore TicketLibrary => LazyInitializer.EnsureInitialized(ref _ticketLibrary, () => new(LibrarySettings.DatabasePath));
+    private TeamWorkspaceStore TeamWorkspace => LazyInitializer.EnsureInitialized(ref _teamWorkspace, () => new(LibrarySettings.DatabasePath));
 
     private void RegisterLibraryOperations()
     {
@@ -68,6 +69,7 @@ public sealed partial class PilotApplication
         Register("library.loadRecords", LoadLibraryRecordsAsync);
         RegisterSharedWorkspaceOperations();
         RegisterAdministrationOperations();
+        RegisterBackupOperations();
     }
 
     private async Task<object?> LibraryStateAsync(CancellationToken ct)

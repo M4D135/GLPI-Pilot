@@ -134,7 +134,8 @@ public static partial class InterventionCalendarService
         var localFrom = TimeZoneInfo.ConvertTime(fromUtc, zone).DateTime; var localTo = TimeZoneInfo.ConvertTime(toUtc, zone).DateTime;
         var first = new DateTime(localFrom.Year, localFrom.Month, localFrom.Day, localFrom.Hour, localFrom.Minute / 15 * 15, 0);
         if (first < localFrom) first = first.AddMinutes(15);
-        var result = new List<CalendarSlotSuggestion>(); var checks = 0;
+        // A holiday is never an ordinary day. A weekend is one only for a person whose presence is declared then.
+        var result = new List<CalendarSlotSuggestion>(); var checks = 0; var offDays = new HashSet<CalendarSlotSuggestion>(ReferenceEqualityComparer.Instance); var sameSite = new HashSet<CalendarSlotSuggestion>(ReferenceEqualityComparer.Instance);
         var requested = ParseLocal(proposed.StartLocal);
         IEnumerable<DateTime> Candidates()
         {
@@ -160,20 +161,28 @@ public static partial class InterventionCalendarService
             if (blockers.Length != 0) { rejected?.Invoke(occurrence, blockers); continue; }
             var warnings = conflicts.Where(value => value.Severity == "info").Select(value => value.Message).Distinct().ToList();
             if (candidate.ParticipantKeys.Count == 0) warnings.Add("Aucun technicien affecté : les disponibilités restent à vérifier.");
+            var day = DateOnly.FromDateTime(start); var holiday = WorkingDays.Holiday(day);
+            var off = holiday is not null || WorkingDays.IsWeekend(day) && (candidate.ParticipantKeys.Count == 0 || conflicts.Any(value => value.Kind == "unknownAvailability"));
+            if (off) warnings.Add(holiday is null ? "Week-end, sans présence déclarée." : "Jour férié : " + holiday + ".");
             var reasons = new List<string> { "Aucun chevauchement avec les réservations connues." }; var score = warnings.Count == 0 ? 100 : 60;
             if (warnings.Count == 0 && candidate.ParticipantKeys.Count > 0) reasons.Add("Créneau inclus dans les plages de présence déclarées.");
+            var near = false;
             if (candidate.SiteId.Length > 0 && existing.Any(value => value.State != "cancelled" && value.SiteId == candidate.SiteId
                     && value.ParticipantKeys.Intersect(candidate.ParticipantKeys, Keys).Any() && Math.Min(Math.Abs((value.EndUtc - occurrence.StartUtc).TotalMinutes), Math.Abs((value.StartUtc - occurrence.EndUtc).TotalMinutes)) <= 90))
-            { score += 20; reasons.Add("Une intervention proche est déjà prévue sur ce site pour un participant."); }
-            result.Add(new(candidate.StartLocal, candidate.EndLocal, occurrence.StartUtc, occurrence.EndUtc, score, reasons, warnings));
+            { near = true; score += 20; reasons.Add("Déjà sur place ce jour-là : une intervention proche est prévue sur ce site."); }
+            var suggestion = new CalendarSlotSuggestion(candidate.StartLocal, candidate.EndLocal, occurrence.StartUtc, occurrence.EndUtc, score, reasons, warnings);
+            result.Add(suggestion); if (off) offDays.Add(suggestion); else if (near) sameSite.Add(suggestion);
         }
         // Avoid returning eight nearly identical adjacent slots; retain choices at least 30 minutes apart.
         var selected = new List<CalendarSlotSuggestion>();
-        foreach (var slot in result.OrderBy(value => Math.Abs((ParseLocal(value.StartLocal) - requested).TotalMinutes))
+        // Someone already there saves the whole trip: two such slots come first, the others stay close to the wish.
+        var around = 0;
+        foreach (var slot in result.OrderBy(value => offDays.Contains(value)).ThenByDescending(sameSite.Contains).ThenBy(value => Math.Abs((ParseLocal(value.StartLocal) - requested).TotalMinutes))
             .ThenByDescending(value => value.Score).ThenBy(value => value.StartUtc))
         {
+            if (sameSite.Contains(slot) && around == 2) continue;
             if (selected.Any(value => Math.Abs((value.StartUtc - slot.StartUtc).TotalMinutes) < 30)) continue;
-            selected.Add(slot); if (selected.Count == maximum) break;
+            selected.Add(slot); if (sameSite.Contains(slot)) around++; if (selected.Count == maximum) break;
         }
         return selected;
     }

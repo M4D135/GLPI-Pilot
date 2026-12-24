@@ -8,13 +8,19 @@ on:
   # external changes can be copied onto a repository branch; the check follows that branch SHA.
   push:
     branches-ignore: [main]
-    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', 'tests/TicketLibraryAcquisitionChecks/**', 'tests/RelaisLiveChecks/**', '.github/workflows/interface-pr-check.yml', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
+    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', 'tests/TicketLibraryAcquisitionChecks/**', 'tests/RelaisLiveChecks/**', 'tests/AssistantChecks/**', 'tests/StudyChecks/**', 'tests/TrialChecks/**', 'tests/CanaryChecks/**', 'tests/TicketWorkChecks/**', '.github/workflows/interface-pr-check.yml', '.github/workflows/assistant-check.yml', 'build-tools/Invoke-WindowsCi.ps1', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
 permissions:
   contents: read
 concurrency:
   group: interface-pr-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # What version 6 answers, studies and shows. The real GLPI servers are left to the complete qualification.
+  assistant:
+    name: Assistant sans modèle
+    uses: ./.github/workflows/assistant-check.yml
+    with:
+      glpi: false
   # The assistant is checked by two jobs side by side: together their checks came within a minute of the limit, and a slow runner was cut
   # before the end without any fault to show.
   assistant-components:

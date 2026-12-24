@@ -83,12 +83,8 @@ public sealed partial class PilotApplication
         var people = MapWorkspaceStrings(a, "technicians", 200, 400).ToHashSet(StringComparer.Ordinal);
         var teams = MapWorkspaceStrings(a, "teams", 100, 1200).ToHashSet(StringComparer.Ordinal);
         if (Text(a, "scope", 20, "all") == "mine") people = new(StringComparer.Ordinal) { Settings.Dashboard.PersonalTechnician };
-        var booked = new HashSet<string>(StringComparer.Ordinal);
-        if (Flag(a, "unplanned"))
-        {
-            var view = await CalendarViewAsync(a, ct).ConfigureAwait(false);
-            booked = view.All.Where(value => value.State is not ("cancelled" or "done")).SelectMany(value => value.Tickets).Select(ticket => ticket.Key).ToHashSet(StringComparer.Ordinal);
-        }
+        HashSet<string> booked = [];
+        if (Flag(a, "unplanned")) booked = await CalendarBookedAsync(await CalendarViewAsync(a, ct).ConfigureAwait(false), rows, ct).ConfigureAwait(false);
         var filtered = rows.Where(row => (searchRows is null || searchRows.Contains(row.RowIndex)) && (key.Length == 0 || row.Key == key) && (!a.TryGetProperty("indices", out _) && !a.TryGetProperty("rowIndex", out _) || indices.Contains(row.RowIndex))
             && (!Flag(a, "unplanned") || row.Active && !booked.Contains(row.Key))
             && (people.Count == 0 || row.ParticipantKeys.Any(people.Contains) || people.Contains("@unassigned") && row.ParticipantKeys.Length == 0)
@@ -99,6 +95,32 @@ public sealed partial class PilotApplication
         var offset = Number(a, "offset", 0, 0, 1000000); var limit = Number(a, "limit", indices.Count > 0 ? Math.Min(indices.Count, 2000) : 50, 1, 2000);
         var selectedRows = filtered.Skip(offset).Take(limit).ToArray();
         return new { rows = selectedRows, tickets = selectedRows, total = filtered.Count, offset, limit, revision = Revision, sourceRevision = Revision };
+    }
+    // A ticket booked next month is booked, whatever period the page displays: otherwise the same trip is planned twice.
+    private async Task<HashSet<string>> CalendarBookedAsync(CalendarView view, IReadOnlyList<CalendarTicketRow> catalog, CancellationToken ct)
+    {
+        static bool Open(CalendarOccurrence value) => value.State is not ("cancelled" or "done");
+        var booked = view.All.Where(Open).SelectMany(value => value.Tickets).Select(ticket => ticket.Key).ToHashSet(StringComparer.Ordinal);
+        var today = DateTimeOffset.UtcNow.AddDays(-1);
+        var ahead = CalendarRange(JsonSerializer.SerializeToElement(new
+        {
+            from = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), to = today.AddDays(367).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), timeZoneId = view.Window.Zone
+        }, Json), 367);
+        var entries = (await CalendarDocumentsAsync(ahead, ct).ConfigureAwait(false)).Select(CalendarWorkspaceDocuments.ReadIntervention)
+            .Where(value => value.Tickets.Count > 0 || value.Exceptions.Any(exception => exception.Replacement?.Tickets.Count > 0));
+        foreach (var value in InterventionCalendarService.ExpandDetailed(entries, ahead.From, ahead.To, ct).Occurrences.Where(Open))
+            foreach (var ticket in value.Tickets) booked.Add(ticket.Key);
+        var visits = new HashSet<(string Installation, string Id)>();
+        foreach (var tour in ScheduledTourStore.Load(DataPath("scheduled-tours.json")).Tours.Where(tour => tour.State != "done"))
+        {
+            string installation;
+            try { installation = ObjectIdentity.Installation(tour.SourceKey); }
+            catch (InvalidDataException) { installation = "tour:" + tour.SourceKey; }
+            foreach (var stop in tour.Stops.Where(stop => string.CompareOrdinal(stop.Date.Length > 0 ? stop.Date : tour.Date, ahead.FromDate) >= 0))
+                foreach (var id in stop.TicketIds) visits.Add((installation, id));
+        }
+        booked.UnionWith(catalog.Where(ticket => visits.Contains((ticket.Installation, ticket.Id))).Select(ticket => ticket.Key));
+        return booked;
     }
     private async Task<IReadOnlyList<CalendarResource>> CalendarResourcesAsync(CalendarWindow window, IReadOnlyList<TeamWorkspaceItem> documents, CancellationToken ct)
     {

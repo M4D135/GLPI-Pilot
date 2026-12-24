@@ -44,6 +44,30 @@ internal static class RelaisObservationChecks
         Require(await Found(Secret) == 1 && await Found(Secret) == 1, "La lecture refaite avec les règles actuelles ne doit pas être effacée de nouveau.");
     }
 
+    /// <summary>GLPI shows the minute of a change, never its second: a copy read after that minute is the same ticket, until GLPI shows another one.</summary>
+    internal static async Task MinuteAsync(string root)
+    {
+        Directory.CreateDirectory(root);
+        var store = new TicketLibraryStore(Path.Combine(root, "lectures-a-la-minute.db"));
+        var url = Site + "/front/ticket.form.php?id=502";
+        var (installation, scope, changed) = (ObjectIdentity.Installation(url), new string('b', 64), new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero));
+        var hit = new RelaisLiveHit("502", "Badge refusé au portillon", "Clos", url) { LastModifiedRaw = "2026-12-12 09:00", LastModifiedAt = changed };
+        TicketDetailResult Read(DateTimeOffset at) => new()
+        {
+            Ticket = new("502", url), Title = hit.Title, ReadAt = at, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
+            {
+                Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Complete = true,
+                Rows = [["Suivi", "2026-12-12 08:00", "Technicien synthétique", "Le badge a été réencodé.", "", "Publique"]]
+            } }]
+        };
+        await store.ObserveRelaisDetailAsync(installation, scope, hit, Read(changed.AddSeconds(20)), default);
+        Require(await store.ReadRelaisObservedAsync(installation, scope, hit, default) is null, "Une copie lue pendant la minute du changement peut en ignorer la fin : elle ne doit pas servir.");
+        await store.ObserveRelaisDetailAsync(installation, scope, hit, Read(changed.AddMinutes(5)), default);
+        Require(await store.ReadRelaisObservedAsync(installation, scope, hit, default) is { Sections.Count: 1 }, "Un ticket que GLPI dit inchangé est relu pour rien.");
+        Require(await store.ReadRelaisObservedAsync(installation, scope, hit with { LastModifiedRaw = "2026-12-12 09:01", LastModifiedAt = changed.AddMinutes(1) }, default) is null, "Un ticket changé depuis est servi de l’ancienne copie.");
+    }
+
     private static object? Run(string path, string sql)
     {
         using var direct = new SqliteConnection("Data Source=" + path + ";Pooling=False");

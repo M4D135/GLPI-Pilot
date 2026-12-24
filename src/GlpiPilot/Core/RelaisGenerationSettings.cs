@@ -43,6 +43,9 @@ internal static class RelaisGenerationSettings
     internal static IDisposable Measure(RelaisSamplingProfile profile, string reasoning = "balanced") =>
         Open(new(Create(profile.Thinking, profile.Temperature), Reasoning(reasoning), profile));
 
+    /// <summary>The same turn without its reflection: with the temperature that the person chose, else that of a direct answer.</summary>
+    internal static IDisposable Direct() => Use(Create("off", Current.Value?.Choice.Temperature), Current.Value?.Reasoning ?? "balanced");
+
     /// <summary>An agent plan is a move that the application executes. Without thinking it is decoded greedily, as before 5.8, so that the
     /// same request always gives the same move: sampled, the small model sometimes adds a filter that GLPI does not offer. A plan that
     /// thinks, and everything else in the turn, keep the profile of the turn.</summary>
@@ -57,6 +60,15 @@ internal static class RelaisGenerationSettings
     internal static IDisposable Deciding(RelaisModelFile model, string effort = "off") => (Current.Value ?? (effort == "off" ? null : new(Create("off"), "fast", null))) is { } turn
         ? Open(turn with { Override = Resolve(model, Create(effort), turn.Reasoning) with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
         : new Restore(() => { });
+    /// <summary>An answer drawn from cases copies names, menus and commands. It is written greedily and at once, unless the person chose a
+    /// temperature or a way of thinking for this conversation.</summary>
+    internal static IDisposable Copying(RelaisModelFile model)
+    {
+        var turn = Current.Value ?? new(Create("off"), "balanced", null);
+        var choice = turn.Choice.Thinking == "auto" ? turn.Choice with { Thinking = "off" } : turn.Choice;
+        var profile = Resolve(model, choice, turn.Reasoning);
+        return Open(turn with { Override = choice.Temperature is null && !profile.Thinks ? profile with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } : profile });
+    }
     /// <summary>Below this gap between its « oui » and its « non », Qwen4 hesitates about a ticket.</summary>
     internal const double Doubt = 2;
     internal const int Reflections = 2;
@@ -119,20 +131,28 @@ internal static class RelaisGenerationSettings
         // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
         var requested = settings.Thinking == "auto" && (measured || model.Style == RelaisPromptStyle.Qwen4) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
-        return measured && profile.Thinking == "off"
-            ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
+        // Written at once, an answer keeps to the text it draws from. At the .7 that publishers advise, Qwen4 slips words of another language
+        // into its French more often than at .3, and a presence penalty pushes any model away from the names it must repeat.
+        if (profile.Thinking == "off" && (measured || RelaisModelCatalog.IsCurrent(model.Id)))
+            profile = profile with { Temperature = settings.Temperature ?? .3, TopP = measured ? .9 : profile.TopP, PresencePenalty = 0 };
+        return WritingTrial?.Invoke(profile) ?? profile;
     }
+
+    /// <summary>For measurements only: another way of writing than the one of the model.</summary>
+    internal static Func<RelaisSamplingProfile, RelaisSamplingProfile>? WritingTrial { get; set; }
 
     /// <summary>Published baseline, kept separate from measured application defaults so future sweeps still compare the original.</summary>
     internal static RelaisSamplingProfile Published(RelaisModelFile model, RelaisGenerationChoice settings, string reasoning = "balanced")
     {
         settings = Create(settings.Thinking, settings.Temperature);
         var thinking = settings.Thinking == "auto" ? Reasoning(reasoning) switch { "fast" => "off", "deep" => "high", _ => "low" } : settings.Thinking;
-        if (model.Style is RelaisPromptStyle.Gguf or RelaisPromptStyle.Direct) thinking = "off";
+        if (model.Style is not (RelaisPromptStyle.Thinking or RelaisPromptStyle.Qwen4 or RelaisPromptStyle.Granite)) thinking = "off";
         bool on = thinking != "off", qwen4 = model.Style == RelaisPromptStyle.Qwen4;
         // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
         if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
             return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });
+        // Gemma 4 publishes one profile, for every use.
+        if (model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge) return new(thinking, settings.Temperature ?? 1, .95, 64, 0, 0, 1, 0);
         // Published Qwen text profiles. These are provisional until the packaged Windows benchmark has measured them.
         // Qwen3.5-2B differs from 9B in non-thinking text mode; Qwen4 removes the presence penalty in thinking mode.
         // The distilled 9B publishes a lower thinking temperature. Unspecified penalties and its off profile retain the 9B baseline.

@@ -37,7 +37,7 @@ public sealed partial class PilotApplication
         AdministrationCapabilities.Choices(_assignment.Ceiling), _assignment.CanConfigure);
     private bool ConversationOnly => CurrentAudience == "user";
     private static bool UserOperation(string name) => name is "app.bootstrap" or "app.close" or "session.get" or "profile.select" or "profile.configure"
-        or "operations.cancel" or "relais.agent.unload" or "relais.agent.resume" or "relais.warm" or "relais.agent.status" or "relais.agent.ask" or "relais.agent.connect"
+        or "operations.cancel" or "assistant.ask" or "relais.agent.unload" or "relais.agent.resume" or "relais.warm" or "relais.agent.status" or "relais.agent.ask" or "relais.agent.connect"
         or "relais.chat.status" or "relais.generation.status"
         or "relais.kbza.status" or "relais.kbza.operation"
         or "relais.memory.list" or "relais.memory.save" or "relais.memory.dismiss" or "relais.memory.feedback" or "relais.memory.correct"

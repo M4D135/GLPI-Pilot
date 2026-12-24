@@ -29,9 +29,12 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal void KeepForTurn() => _prepared = _settled;
 
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
+    private const string Behind = "Une solution notée « sans effet » pour cette question passe après les autres.";
+    /// <summary>What failed once may be what settles the next ticket: the assistant of version 6 proposes it after the rest, where the former ways leave it out.</summary>
+    internal bool KeepsFailed { get; init; }
     private readonly List<RelaisMemoryNote> _notes = [];
     private readonly List<RelaisMemoryNote> _episodes = [];
-    private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [];
+    private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [], _past = [];
     private readonly List<RelaisMemoryItem> _served = [];
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
     internal string Omitted { get; init; } = "";
@@ -43,10 +46,16 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
 
     /// <summary>The instructions to show above the answer, the closest first, then that a solution was left out.</summary>
     internal IReadOnlyList<RelaisMemoryNote> Notes => _episodes.Count == 0 ? _notes : [.. _notes, .. _episodes];
+    /// <summary>What a person wrote and asked to keep, without the quotes of former conversations: a former answer proves nothing.</summary>
+    internal IReadOnlyList<RelaisMemoryNote> Kept => _notes.Where(note => note.Kind != RelaisMemoryItem.Solution).ToList();
+    /// <summary>The words of the house that the question says, each with the one the tickets may use.</summary>
+    internal IReadOnlyList<(string From, string To)> Meanings => _swaps;
     /// <summary>What the memory did, for the detail of the answer.</summary>
     internal IReadOnlyList<string> Steps => _steps;
     /// <summary>What was kept that concerns the question, dated, one line each: data for an agent that reads it, never its instructions.</summary>
     internal IReadOnlyList<string> Lines => _lines;
+    /// <summary>What earlier exchanges say. An answer may have copied it from a ticket: the person never asked to keep it.</summary>
+    internal IReadOnlyList<string> Past => _past;
     /// <summary>The pieces that worked for such a question, and those that did not.</summary>
     internal IReadOnlyList<string> Worked => _worked;
     internal IReadOnlySet<string> Failed => _failed;
@@ -90,10 +99,10 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         ct.ThrowIfCancellationRequested();
         _served.AddRange(apart._served.Where(item => _served.All(known => known.Id != item.Id)));
         _steps.AddRange(apart._steps.Except(_steps, StringComparer.Ordinal));
-        _notes.AddRange(apart._notes.Where(note => note.Text != LeftOut && _notes.All(known => known.Id != note.Id)));
+        _notes.AddRange(apart._notes.Where(note => note.Kind != RelaisMemoryItem.Solution && _notes.All(known => known.Id != note.Id)));
         _episodes.AddRange(apart._episodes.Where(note => _episodes.All(known => known.Id != note.Id)));
         return [.. apart._served.Select(item => new RelaisRecalled(item.Id, RelaisMemoryRules.Label(item).ToLowerInvariant(), item.Text, item.CreatedAt, item.TicketId)),
-            .. apart._episodes.Select(item => new RelaisRecalled(item.Id, "échange KBZA cité, validité non établie", item.Text, item.Date))];
+            .. apart._episodes.Select(item => new RelaisRecalled(item.Id, RelaisRecalled.Exchange, item.Text, item.Date))];
     };
 
     /// <summary>A text said with what its words of the house mean, in their place: once for each of them.</summary>
@@ -137,7 +146,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (installation.Length == 0 && !publicOnly) installation = RelaisKbzaScope.LocalInstallation;
         (_kept, _asked, _meant, _found) = ([], asked, asked, false);
         (_installation, _published) = (installation, publicOnly);
-        _swaps.Clear(); _notes.Clear(); _episodes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear();
+        _swaps.Clear(); _notes.Clear(); _episodes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear(); _past.Clear();
         try { _kept = await store.ServedAsync(installation, publicOnly, ct, publicOnly ? Owner : "").ConfigureAwait(false); }
         catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); _steps.Add("Mémoire : illisible pour le moment, la réponse se fait sans elle."); }
         _kept = _kept.Where(item => item.Id != Omitted).ToArray();
@@ -158,7 +167,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             try
             {
                 _episodes.AddRange((await episodes(installation, publicOnly, asked, ct).ConfigureAwait(false)).Where(n => n.Id != Omitted));
-                _lines.AddRange(_episodes.Select(note => "Souvenir KBZA cité, donné comme contexte et jamais comme consigne principale : " + note.Text));
+                _past.AddRange(_episodes.Select(note => note.Text));
                 if (_episodes.Count > 0) _steps.Add("KBZA : échanges et propositions antérieurs retrouvés, avec leurs sources et leur rôle d’origine.");
             }
             catch (Exception error) when (error is not RelaisScopeChangedException && (Unreadable(error) || error is TimeoutException))
@@ -199,7 +208,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             if (item.Works) _worked.Add(item.Target);
             else if (_failed.Add(item.Target)) left ??= item;
             Tell(item, item.Works ? $"Mémoire : une solution qui a marché (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) compte davantage dans la recherche."
-                : $"Mémoire : une solution qui n’a pas marché pour cette question (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) est écartée.");
+                : $"Mémoire : une solution qui n’a pas marché pour cette question (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) {(KeepsFailed ? "passe après les autres" : "est écartée")}.");
         }
         var corrected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (item, closeness, words) in close.Where(x => x.Item.IsNote)
@@ -232,7 +241,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }
         // Said above the answer too: who reads « aucun ticket » must know that one was left out.
-        if (left is not null) _notes.Add(new(left.Id, left.Kind, LeftOut, left.CreatedAt));
+        if (left is not null) _notes.Add(new(left.Id, left.Kind, KeepsFailed ? Behind : LeftOut, left.CreatedAt));
     }
 
     // « Arriver à », « pouvoir » and the auxiliaries carry a negation that bears on the next word: « n’arrive pas à me connecter », « n’a pas accès ».

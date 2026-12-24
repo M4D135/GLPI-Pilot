@@ -12,8 +12,10 @@ namespace GlpiPilot.Runtime;
 public sealed partial class PilotApplication
 {
     private bool RelaisFinalPassActive => RelaisFinalPassFixture && AppPaths.TestDataRoot is not null && RelaisTestHarness is not null;
+    /// <summary>The resident engine answers alone, without the component, through the same page. The examination puts the same questions to both.</summary>
+    private bool RelaisDirect => Way != AnswerWay.OpenCode;
     // Only controlled fixtures and engine calibration may use the raw model interface.
-    private bool OpenCodeControlsChat => !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
+    private bool OpenCodeControlsChat => !RelaisDirect && !IsTestMode && (RelaisFinalPassActive || RelaisTestModel is null && RelaisTestHarness is null) &&
         RelaisLocalModel.Tuning is null && !RelaisLocalModel.ShortProcessOnly && RelaisTurnFacts.Current?.Measuring != true;
     internal bool RelaisFinalPassFixture { get; set; }
     private readonly object _relaisHarnessGate = new();
@@ -135,7 +137,7 @@ public sealed partial class PilotApplication
 
     private bool RelaisHarnessServes(string modelId)
     {
-        if (_disposed || SessionLocked || RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly) return false;
+        if (RelaisDirect || _disposed || SessionLocked || RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly) return false;
         if (RelaisTestHarness is not null) return true;
         return !IsSimulationInstance && RelaisTestModel is null && RelaisHarnessComponent.Available && RelaisHarnessComponent.Enabled && RelaisHarnessComponent.IsInstalled
             && File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)) && RelaisHarnessWeights(modelId) is not null;
@@ -145,7 +147,7 @@ public sealed partial class PilotApplication
         if (!OpenCodeControlsChat) return null;
         if (_disposed || SessionLocked) return "La session n’est plus disponible.";
         if (RelaisFinalPassActive) return null;
-        if (!KbzaReadyForUse()) return KbzaPreparing ? "KBZA est en préparation." : "KBZA n’est pas opérationnel sur ce poste.";
+        if (!KbzaReadyForUse()) return "KBZA n’est pas opérationnel sur ce poste.";
         if (_relaisExecution.Value is not { KbzaConfirmed: true } turn)
             return "Le rappel KBZA n’a pas été confirmé pour cette demande. Vérifiez le rappel et le mode privé.";
         if (!turn.QuestionEmbedded || turn.Meaning.View.State == "fallback") return "La recherche BGE n’a pas pu préparer cette demande.";
@@ -255,8 +257,9 @@ public sealed partial class PilotApplication
             passeFinale = finalPass, reussi = result.Answered, arret = result.Stop, appels = result.Calls,
             demarrageMs = Math.Round(result.StartMs), premierMotMs = Math.Round(result.FirstWordMs), duree = Math.Round(result.TotalMs)
         });
-        if (result.Answered && !result.Claimed && result.Refused == 0 && result.Unverified.Count == 0 && _relaisExecution.Value is { } execution)
+        if (result.Answered && !result.Claimed && result.Refused == 0 && (result.Unverified.Count == 0 || tools.FreeText) && _relaisExecution.Value is { } execution)
         {
+            execution.FreeText = tools.FreeText;
             execution.ModelWording.Clear();
             execution.ModelWording.Add(result.Text.Trim());
             execution.ModelWording.Add(RelaisHarnessText.Numbered(result.Text, tools.SourceIds).Text.Trim());
@@ -335,12 +338,12 @@ public sealed partial class PilotApplication
         await RelaisRecall.SettleAsync(turn.Talk, chat.Installation, publicOnly: false, turn.Question, ct);
         var kept = turn.Talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(chat.PreviousQuestion).Prepend(turn.Question));
-        var tools = new RelaisLiveTools(this, turn, new(named, cited));
+        var tools = new RelaisLiveTools(this, turn, new(named, cited)) { FreeText = !turn.User && AsksText(turn.Question) };
         // Perform the first native search through the *same* MCP toolbox as the
         // model. It runs under the GLPI budget, outside the LLM's silence timer.
         // The results and their evidence are available even if generation stalls.
-        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept);
-        if (OpenCodeControlsChat && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
+        var prompt = RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept, past: turn.Talk.Recall?.Past) + (tools.FreeText ? RelaisHarnessConfig.TextOnly : "");
+        if (OpenCodeControlsChat && !tools.FreeText && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } && !RelaisTurnFacts.Exhausted)
         {
             ReportRelaisComponent("opencode", "working", "Préparation des sources GLPI pour OpenCode.");
             turn.Stage("Recherche des précédents et vérification des solutions dans GLPI");
@@ -426,7 +429,7 @@ public sealed partial class PilotApplication
             return await FindRelaisLiveEvidenceAsync(turn, subject, result.Calls, ct);
         var hasVerifiedReading = tools.Initial is not null && tools.CurrentReadings().Any(p => IsRecordedSolution(p.Source));
         var citedObservations = used.Any(s => s.Ticket is { IndexOnly: false } t && (t.Attempt.Length > 0 || t.Exchanges.Count > 0));
-        if (tools.Initial is { } prepared && tools.Action is null && result.Refused == 0 && !result.Claimed &&
+        if (tools.Initial is { } prepared && !tools.FreeText && tools.Action is null && result.Refused == 0 && !result.Claimed &&
             (text == RelaisChatPolicy.Unknown || used.All(s => s.Conversation is not null || s.Ticket is { Solution.Length: 0 })
                 && (hasVerifiedReading || !citedObservations)))
         {
@@ -453,7 +456,7 @@ public sealed partial class PilotApplication
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
-            sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
+            sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = tools.FreeText && used.Count == 0 ? Proofread(RelaisHarnessAnswer.Mark(tools, 0, result), turn.Question, named + "\n" + previous, text) : RelaisHarnessAnswer.Mark(tools, used.Count, result),
             similar,
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
@@ -638,6 +641,10 @@ public sealed partial class PilotApplication
         }
     }
 
+    // A text to write, to translate or to correct, or a notion to explain. Without the text it is about, nothing can be written. A name that nothing general
+    // explains is looked up.
+    private static bool AsksText(string question) => GlpiPilot.Assistant.TextRequest.Read(question) is { Lacks: false } text && (text.Kind != GlpiPilot.Assistant.TextRequest.Explain || GlpiPilot.Assistant.Notions.Unknown(question).Length == 0);
+
     // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
 
     /// <summary>The answer of the component from the kept tickets, or why there is none.</summary>
@@ -653,8 +660,8 @@ public sealed partial class PilotApplication
         var kept = talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
         var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited))
-            { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports };
-        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
+            { DiagnosticReports = _relaisExecution.Value?.Observed.DiagnosticReports, FreeText = OperatorView().Active != "user" && AsksText(question) };
+        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept, past: talk.Recall?.Past) + (tools.FreeText ? RelaisHarnessConfig.TextOnly : ""), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);
             if (label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) steps.Add(new(label));
@@ -663,12 +670,17 @@ public sealed partial class PilotApplication
         {
             ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
             var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps, talk.Recall);
+            if (tools.FreeText && answer.Sources.Count == 0) answer = answer with { Mark = Proofread(answer.Mark, question, named + "\n" + previous, answer.Message) };
             if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || answer.Points.Any(point => point.Document is not null) || tools.Counted && answer.Message != RelaisChatPolicy.Unknown; probe.Figures = null; }
             return (answer, "");
         }
         talk.Recall?.Reopen();
         return (null, RelaisHarnessAnswer.Failed(result.Stop));
     }
+
+    /// <summary>What is said beside a text without a source, with the sentences that the model wrote on its own.</summary>
+    private static string Proofread(string mark, string question, string given, string text) =>
+        GlpiPilot.Assistant.TextRequest.Read(question) is { } wanted && GlpiPilot.Assistant.TextRequest.Remark(wanted, text, given) is { Length: > 0 } remark ? mark + " " + remark : mark;
 
     // Final drafting cannot call a tool or change a source, filter, preview or permission.
     private sealed class RelaisReviewTools : RelaisToolbox

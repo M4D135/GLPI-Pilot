@@ -100,7 +100,8 @@ internal static partial class Program
             await ReadyAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "Rechercher un écran, une action ou un ticket", Exact = true }).FocusAsync();
             await Open();
-            Require(await Palette().Locator("[data-command-id^='page:']").CountAsync() == 7
+            Require(await Palette().Locator("[data-command-id^='page:']").CountAsync() == 8
+                && await Palette().Locator("[data-command-id='page:assistant']").CountAsync() == 1
                 && await Palette().Locator("[data-command-id='page:relais']").CountAsync() == 1
                 && await Palette().Locator("[data-command-id^='action:']").CountAsync() == 13
                 && await Palette().Locator("[data-command-id^='action:theme-']").CountAsync() == 4

@@ -11,7 +11,8 @@ internal static partial class RelaisCudaRuntime
 {
     internal const string Device = "CUDA0";
     internal const int ReserveMiB = 1024;
-    internal static readonly string[] FitArguments = ["--fit", "on", "--fit-target", ReserveMiB.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+    // Past some two thousand tokens read, CUDA stops the engine with flash attention (llama.cpp issue 33871).
+    internal static readonly string[] FitArguments = ["--fit", "on", "--fit-target", ReserveMiB.ToString(System.Globalization.CultureInfo.InvariantCulture), "--flash-attn", "off"];
     internal static readonly RelaisModelFile Engine = Archive("llama-b13077-bin-win-cuda-13.5-x64.zip", 235293162, "553194b3c8a9206aa686b2afe26b7f1ee8fe77194cd5ab6fb71888bcd37c4e09");
     internal static readonly RelaisModelFile Libraries = Archive("cudart-llama-bin-win-cuda-13.5-x64.zip", 426314199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba");
     private static RelaisModelFile Archive(string name, long size, string sha) => new RelaisModelFile("cuda", name, "ggml-org/llama.cpp", "", "", "", name, size, sha, "", "", RelaisPromptStyle.Direct)
@@ -66,7 +67,7 @@ internal static partial class RelaisCudaRuntime
     internal static void Used(bool cuda, string path, bool graphics = false)
     {
         if (graphics) Notice($"Puce graphique · {path}.");
-        else if (!cuda && Volatile.Read(ref suspended) is { } reason) Notice($"CPU · {path}. {reason}");
+        else if (!cuda && (Volatile.Read(ref suspended) ?? RelaisGraphicsRuntime.Cause) is { Length: > 0 } reason) Notice($"CPU · {path}. {reason}");
         else Notice((cuda ? "CUDA0" : "CPU") + " · " + path + ".");
     }
     internal static void Fallback(string cause)

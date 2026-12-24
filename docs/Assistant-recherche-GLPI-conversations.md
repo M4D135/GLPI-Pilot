@@ -1,6 +1,6 @@
 # Assistant GLPI : chercher dans les conversations avant de répondre
 
-**Statut :** cahier des charges suivi pour la 5.9.22. Tout ce qui est décrit ici n’est pas livré : les [notes de la 5.9.22](RELEASE-5.9.22.md) disent ce que fait l’application.
+**Statut :** cahier des charges suivi jusqu’à la 5.9.22, puis repris par l’Assistant de la 6.0. Tout ce qui est décrit ici n’est pas livré : les [notes de la 6.0.0](RELEASE-6.0.0.md) disent ce que fait l’application.
 
 ## Le problème à corriger
 

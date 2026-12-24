@@ -100,8 +100,10 @@ public static class TicketLibrarySearch
     internal static bool IsExplicitlyPublicSolution(IReadOnlyList<string> headers, IReadOnlyList<string> row) =>
         row.Count > 0 && row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase) && IsExplicitlyPublic(headers, row);
 
-    internal static bool IsExplicitlyPublicHistory(IReadOnlyList<string> headers, IReadOnlyList<string> row) =>
-        row.Count > 0 && row[0] is ("Suivi" or "Tâche") && IsExplicitlyPublic(headers, row);
+    /// <summary>A follow-up or a task that whoever sees the ticket also sees. GLPI marks what is private and never what is public, so the
+    /// absence of a mark on its own timeline says enough for a technician. It publishes nothing: a requester needs « Publique ».</summary>
+    internal static bool IsSharedHistory(IReadOnlyList<string> headers, IReadOnlyList<string> row) =>
+        row.Count > 5 && row[0] is ("Suivi" or "Tâche") && IsNativeTimeline(headers) && row[5] is ("" or "Publique") && !IsWithheld(row);
 
     /// <summary>An event that GLPI marks as private, or whose audience its reader could not tell. The assistant never repeats its text.
     /// False does not prove that an event is public.</summary>
@@ -112,16 +114,21 @@ public static class TicketLibrarySearch
             || row.Count > 4 && row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(Private);
     }
 
+    /// <summary>What a technician must see beside such an event before repeating it. Empty when nothing holds it back.</summary>
+    internal static string Audience(IReadOnlyList<string> row) => !IsWithheld(row) ? ""
+        : row.Count > 5 && DashboardService.Normalize(row[5]) == "ambigue" ? "Visibilité à vérifier" : "Privé";
+
     private static bool IsExplicitlyPublic(IReadOnlyList<string> headers, IReadOnlyList<string> row)
     {
         // The native GLPI timeline reader owns this column. Old captures have no audience
         // field. Neither a ticket body nor a footer mentioning "Public" is an access grant.
-        if (headers.Count < 6 || row.Count < 6 || headers[0] != "Type" || headers[3] != "Contenu"
-            || headers[4] != "Informations" || headers[5] != "Visibilité"
-            || !row[5].Equals("Publique", StringComparison.Ordinal) || headers.Skip(6).Any(h => h.Equals("Visibilité", StringComparison.OrdinalIgnoreCase))) return false;
+        if (!IsNativeTimeline(headers) || row.Count < 6 || !row[5].Equals("Publique", StringComparison.Ordinal)) return false;
         return !row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Any(s => s.Equals("Privé", StringComparison.OrdinalIgnoreCase) || s.Equals("Private", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool IsNativeTimeline(IReadOnlyList<string> headers) => headers.Count >= 6 && headers[0] == "Type" && headers[3] == "Contenu"
+        && headers[4] == "Informations" && headers[5] == "Visibilité" && !headers.Skip(6).Any(h => h.Equals("Visibilité", StringComparison.OrdinalIgnoreCase));
 
     internal static IEnumerable<string> Parts(string text)
     {

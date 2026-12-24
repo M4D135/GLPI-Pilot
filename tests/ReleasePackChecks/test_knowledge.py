@@ -113,6 +113,21 @@ class KnowledgePackChecks(unittest.TestCase):
                     f.build(kbza=component, kbza_runtime_manifest_sha256="1" * 64, public_release=True)
             self.assertFalse(f.output.exists())
 
+    def test_kbza_ships_in_public_packs_because_its_notice_allows_these_alone(self):
+        notice = (REPO / "tools/kbza/NOTICE-KBZA.txt").read_text(encoding="utf-8")
+        self.assertIn("packs", notice)
+        for distribution, allowed in (("glpi_pilot_packs_only", True), ("private", False), (None, False)):
+            with self.subTest(distribution=distribution):
+                view = {"included": True, "windowsQualified": True, "boundedKbzaSearch": False, "distribution": distribution}
+                manifest = pack.describe(pack.base_inventory(), view)
+                self.assertIs(manifest["publicationAllowed"], allowed)
+
+    def test_the_folder_of_kbza_carries_the_version_that_the_application_opens(self):
+        program = (REPO / "src/GlpiPilot/Core/RelaisKbza.cs").read_text(encoding="utf-8")
+        self.assertIn('Version = "' + pack.KBZA_VERSION + '"', program)
+        self.assertIn('Folder = "kbza-" + Version', program)
+        self.assertEqual(pack.KBZA_PREFIX, "wad/components/kbza-" + pack.KBZA_VERSION + "/")
+
     def test_full_archive_is_verified_without_extracting_weights(self):
         with fixture() as f:
             expected = f.build()

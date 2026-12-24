@@ -28,36 +28,16 @@ public sealed partial class PilotApplication
     private object WorkTicketList(JsonElement a)
     {
         var search = Text(a, "search", 300); var page = Number(a, "page", 0, 0, 100000); var size = Number(a, "pageSize", 50, 1, 100);
+        using var words = new SearchText(search);
         if (Flag(a, "saved") || Result is null)
         {
-            var found = WorkDocument().Tickets.Where(t => search.Length == 0 || TicketReadingService.Contains(t.Id + " " + t.Title + " " + t.Notes, search)).OrderByDescending(t => t.Pinned).ThenByDescending(t => t.LastOpenedAt).ToArray();
+            var found = WorkDocument().Tickets.Where(t => search.Length == 0 || words.Matches([t.Id, t.Title, t.Notes])).OrderByDescending(t => t.Pinned).ThenByDescending(t => t.LastOpenedAt).ToArray();
             return new { revision = Revision, total = found.Length, page, pageSize = size, saved = true, rows = found.Skip(page * size).Take(size).Select(t => new { ticketKey = t.Key, id = t.Id, title = t.Title, status = "État à relire", t.Pinned, t.LastReadAt }).ToArray() };
         }
         CheckRevision(a); var data = RequireResult(); var columns = DashboardService.ResolveColumns(data.Headers, EffectiveSettings.Dashboard);
         string Cell(int index, string role) => columns.FirstOrDefault(c => c.Role == role)?.Index is int col ? data.Rows[index][col] : "";
-        var filtered = Enumerable.Range(0, data.Rows.Count).Where(i => search.Length == 0 || data.Rows[i].Any(cell => TicketReadingService.Contains(cell, search))).ToArray();
+        var filtered = Enumerable.Range(0, data.Rows.Count).Where(i => search.Length == 0 || words.Matches(data.Rows[i])).ToArray();
         return new { revision = Revision, total = filtered.Length, page, pageSize = size, saved = false, rows = filtered.Skip(page * size).Take(size).Select(i => new { rowIndex = i, id = Cell(i, "id"), title = Cell(i, "title"), status = Cell(i, "status"), assignee = Cell(i, "assignee"), due = Cell(i, "due") }).ToArray() };
-    }
-    private async Task<object?> WorkTicketOpenAsync(JsonElement a, CancellationToken ct)
-    {
-        var doc = WorkDocument().Copy(); PersonalTicket p;
-        if (a.TryGetProperty("rowIndex", out _))
-        {
-            CheckRevision(a); var data = RequireResult(); var index = Number(a, "rowIndex", -1, 0, Math.Max(0, data.Rows.Count - 1));
-            if (data.Rows.Count == 0) throw new InvalidOperationException("Le relevé ne contient aucune ligne.");
-            var settings = WorkTicketReferenceSettings(); var reference = IsSimulationInstance ? SimulationReference(index) : TicketReferenceResolver.Resolve(data, data.Rows[index], settings);
-            var titleCol = DashboardService.ResolveColumns(data.Headers, settings.Dashboard).FirstOrDefault(c => c.Role == "title")?.Index;
-            p = WorkplaceStore.Remember(doc, reference, titleCol is int col ? data.Rows[index][col] : "Ticket " + reference.Id, previewReplacement: true);
-        }
-        else { var known = WorkPersonal(a); p = WorkplaceStore.Remember(doc, new(known.Id, known.Url), known.Title, previewReplacement: true); }
-        var displaced = WorkDocument().OpenTicketKeys.Except(doc.OpenTicketKeys).SingleOrDefault();
-        if (displaced is not null && Text(a, "replaceKey", 2048) != displaced)
-        {
-            var old = doc.Tickets.Single(t => t.Key == displaced);
-            return new { replacement = new { old.Key, old.Id, old.Title, old.LastOpenedAt } };
-        }
-        await WorkLoadCachedTicketAsync(p, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested(); WorkSave(doc); return WorkTicketView(p.Key);
     }
     private TicketDetailResult? WorkOptionalDetail(PersonalTicket p)
     {
@@ -79,7 +59,7 @@ public sealed partial class PilotApplication
         var doc = WorkDocument();
         var first = WorkPersonal(a); var other = Text(a, "otherKey", 2048);
         if (first.Key == other || !doc.OpenTicketKeys.Contains(first.Key) || !doc.OpenTicketKeys.Contains(other))
-            throw new InvalidOperationException("Choisissez deux onglets ouverts.");
+            throw new InvalidOperationException("Choisissez deux tickets ouverts récemment.");
         object Side(PersonalTicket p)
         {
             if (IsCachedSource)
@@ -90,13 +70,14 @@ public sealed partial class PilotApplication
             }
             else WorkValidateReference(new(p.Id, p.Url));
             var detail = WorkDetail(p.Key);
-            if (WorkplaceStore.TicketKey(detail.Ticket) != p.Key) throw new InvalidOperationException("L’identité de la fiche ne correspond pas à cet onglet.");
+            if (WorkplaceStore.TicketKey(detail.Ticket) != p.Key) throw new InvalidOperationException("L’identité de la fiche ne correspond pas à ce ticket.");
             var fields = detail.Sections.Where(s => s.Kind == "fields").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 2).ToArray();
             var timeline = detail.Sections.Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 4).ToArray();
             string Fields(params string[] labels) => string.Join("\n", fields.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
                 .Take(8).Select(r => WorkClip(r[0] + " · " + r[1], 500)));
             string Entries(params string[] labels) => string.Join("\n", timeline.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
-                .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4).Select(r => WorkClip(r[1] + " · " + r[3], 800)));
+                .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4)
+                .Select(r => WorkClip(r[1] + (TicketLibrarySearch.Audience(r) is { Length: > 0 } audience ? " · " + audience : "") + " · " + r[3], 800)));
             // Keep the surrounding product name. An isolated decimal or IP address is not a version.
             var evidence = new[] { detail.Title }.Concat(fields.Where(r => TicketReadingService.Contains(r[0], "description")
                 || TicketReadingService.Contains(r[0], "version") || TicketReadingService.Contains(r[0], "logiciel"))
@@ -135,7 +116,7 @@ public sealed partial class PilotApplication
         return new { count = items.Count, rows = items.OrderBy(i => i.At).Take(20).Select(i => new { i.Key, i.Index, i.Label, i.Text }).ToArray() };
     }
 
-    private object WorkTicketView(string key)
+    private object WorkTicketView(string key, int? rowIndex = null, string listedNumber = "")
     {
         var p = WorkDocument().Tickets.Single(t => t.Key == key); var detail = WorkOptionalDetail(p); var canRead = true; var reason = "";
         if (IsCachedSource)
@@ -149,7 +130,7 @@ public sealed partial class PilotApplication
         var changes = _workplaceChanges.GetValueOrDefault(key);
         return new
         {
-            revision = Revision, personal = WorkPersonalView(p), canRead, readReason = reason, loaded = detail is not null,
+            revision = Revision, rowIndex, listedNumber, outsideList = listedNumber.Length > 0 && rowIndex is null, personal = WorkPersonalView(p), canRead, readReason = reason, loaded = detail is not null,
             cache = WorkTicketCacheStatus(p),
             unread = WorkUnreadRows(detail, changes),
             readAt = detail?.ReadAt, title = detail?.Title ?? p.Title, warnings = detail?.Warnings.ToArray() ?? Array.Empty<string>(),
@@ -254,7 +235,8 @@ public sealed partial class PilotApplication
                 index = v.rowIndex, values = v.row.Select(c => WorkClip(c)).ToArray(),
                 truncatedColumns = v.row.Select((c, column) => (c, column)).Where(c => c.c.Length > 12000).Select(c => c.column).ToArray(),
                 occurredAt = section.Kind == "timeline" && v.row.Length > 1 && TicketReadingService.TryDate(v.row[1], out var occurredAt) ? occurredAt : (DateTime?)null,
-                changed = highlights?.Contains(TicketReadingService.RowFingerprint(v.row)) == true
+                changed = highlights?.Contains(TicketReadingService.RowFingerprint(v.row)) == true,
+                withheld = section.Kind == "timeline" ? TicketLibrarySearch.Audience(v.row) : ""
             }).ToArray()
         };
     }

@@ -31,7 +31,8 @@ internal static class RelaisPresent
 
     internal static string Notice(string question, RelaisLocalAnswer answer)
     {
-        if (!Asks(question)) return "";
+        // A ticket told in a few lines was just read, and says itself how old it is.
+        if (!Asks(question) || answer.Talk.Length > 0) return "";
         if (answer.Sources.Count == 0 && answer.Similar is [] or [{ Date: null }]) return "";
         const string warning = "Les tickets disent ce qui a été noté, pas l’état actuel. ";
         static string Date(DateTimeOffset date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);

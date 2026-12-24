@@ -22,6 +22,7 @@ var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-SharedFolderChecks-" + G
 var checks = 0;
 try
 {
+    await ForwardChecks.RunAsync(root, Check);
     await Check("Two independent replicas share identity and literal team documents without SQLite in the share", async () =>
     {
         var folder = Share("identity"); var a = Team(folder); var b = Team(folder);

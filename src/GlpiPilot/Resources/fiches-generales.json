@@ -1895,13 +1895,13 @@
   "reponse": "GLPI est l'outil de gestion du support : on y déclare incidents et demandes (tickets), on suit les réponses, et les équipes y tiennent l'inventaire du matériel, les logiciels et la base de connaissances. Chaque ticket garde un numéro et tout l'historique des échanges."
  },
  {
-  "titre": "C'est quoi GLPI-AIPilot et Relais",
+  "titre": "C'est quoi GLPI-AIPilot et son assistant",
   "questions": [
    "à quoi sert cet assistant",
-   "comment fonctionne relais",
+   "comment fonctionne l'assistant",
    "d'où viennent les réponses"
   ],
-  "reponse": "Relais, l'assistant de GLPI-AIPilot, cherche dans les tickets résolus enregistrés sur ce poste (ou dans GLPI en direct) et dans des fiches générales, puis rédige une réponse avec un modèle installé sur ce poste. Les numéros entre crochets renvoient aux sources. Aucune question ne part vers un service en ligne."
+  "reponse": "GLPI-AIPilot est l'application qui travaille avec GLPI. Pour un technicien, son assistant cherche dans les tickets déjà résolus et dans la base de connaissances. Pour les autres, il cherche dans l'aide publiée. Il lit aussi des fiches générales, puis rédige une réponse avec un modèle installé sur ce poste. Chaque geste indique d'où il vient. Aucune question ne part vers un service en ligne."
  },
  {
   "titre": "Base de connaissances GLPI",

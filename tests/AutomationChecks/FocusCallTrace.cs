@@ -17,6 +17,8 @@ sealed class FocusCallTrace(bool stallCdpCreation = false)
     public ConcurrentQueue<string> RequestedWindowStates { get; } = new();
     public string? ReportedWindowState { get; set; }
     public string? CdpCreationFailure { get; set; }
+    // What Playwright gives, without any error, for a page that closes while a session is asked for it.
+    public bool CdpSessionMissing { get; set; }
 
     public IBrowserContext WrapContext(IBrowserContext actual)
     {
@@ -27,6 +29,7 @@ sealed class FocusCallTrace(bool stallCdpCreation = false)
             {
                 Interlocked.Increment(ref _newCdpSessionCalls);
                 if (stallCdpCreation) return (true, new TaskCompletionSource<ICDPSession>(TaskCreationOptions.RunContinuationsAsynchronously).Task);
+                if (CdpSessionMissing) return (true, Task.FromResult<ICDPSession>(null!));
                 if (CdpCreationFailure is { } error) return (true, Task.FromException<ICDPSession>(new PlaywrightException(error)));
                 var page = (IPage)ForwardingSpy.Unwrap(args![0])!;
                 return (true, ObserveSessionAsync(actual.NewCDPSessionAsync(page)));

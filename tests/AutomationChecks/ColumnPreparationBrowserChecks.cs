@@ -324,7 +324,8 @@ internal static class ColumnPreparationBrowserChecks
                 return;
             }
             var result = await service.PrepareColumnsAsync(original, settings, progress, cancellation.Token);
-            if (scenario is "not-persisted" or "scope-change" or "cancel" or "missing-after-unpersisted" or "missing-scope-close" or "missing-scope-before-close" or "already-unpersisted" or "user-change" or "missing-cancel") throw new Exception("The unsafe or cancelled preparation should have stopped.");
+            string Observed() => $"State={result.Receipt.State}, added={result.Receipt.AddedCount}, posts={mutations}, reads={reads}. {result.Receipt.Message}";
+            if (scenario is "not-persisted" or "scope-change" or "cancel" or "missing-after-unpersisted" or "missing-scope-close" or "missing-scope-before-close" or "already-unpersisted" or "user-change" or "missing-cancel") throw new Exception("The unsafe or cancelled preparation should have stopped. " + Observed());
             if (scenario == "current") Require(mutations == 0 && reads == 0 && result.Receipt.State == "current", "Current view must not open or modify preferences.");
             else if (scenario == "global-only") Require(mutations == 0 && result.Receipt.State == "unavailable" && result.Receipt.Warnings.Count == 1, "Global-only scope must be preserved with an explicit fallback.");
             else if (scenario is "missing" or "missing-after-add")
@@ -342,7 +343,7 @@ internal static class ColumnPreparationBrowserChecks
             else
             {
                 var count = scenario == "all" ? 5 : scenario == "already-present" ? 0 : 4;
-                Require(result.Receipt.State == "ready" && result.Receipt.AddedCount == count && adds == count && mutations == count + (alreadyActive ? 0 : 1), "Every native addition and activation must be verified once.");
+                Require(result.Receipt.State == "ready" && result.Receipt.AddedCount == count && adds == count && mutations == count + (alreadyActive ? 0 : 1), "Every native addition and activation must be verified once. " + Observed());
                 Require(result.Table.Selector != original.Selector && result.Table.Headers.Count == original.Headers.Count + count + (scenario == "already-present" ? 1 : 0), "Native reload must replace the table choice even when its random ID changes.");
                 Require(persisted.Take(2).SequenceEqual(new[] { "2", "12" }) && ColumnPreparationPolicy.PreservesHeaders(original.Headers, result.Table.Headers), "Existing columns and their order must be retained.");
                 Require(!result.Receipt.SourceChanged && page.Url == Target, "Preparation must preserve ticket sample and filters.");

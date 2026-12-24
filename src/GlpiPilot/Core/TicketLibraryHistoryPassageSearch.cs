@@ -81,7 +81,7 @@ public sealed partial class TicketLibraryStore
             var priority = score + (solution ? .03 : 0);
             if (priority <= rank || priority < minimum) continue;
             var id = reader.GetString(4);
-            if (excludedIds?.Contains(id) == true) continue;
+            if (excludedIds?.Contains(id) == true || RelaisExamVeil.Hides(id)) continue;
             rank = priority;
             winner = new(reader.GetString(3), id, solution, score);
         }

@@ -23,6 +23,13 @@ public sealed partial class PilotApplication
         // A targeted, host-authored clarification is already the outcome. It
         // must reach the operator before any search or model drafting pass.
         if (Read(answer, "talk") == "describe" && (live && Read(answer, "stopReason") == "conversation" || !live && Read(answer, "mode") == "describe")) return;
+        // GLPI gave the list or the count, and the application wrote it down. A second writing would only keep the person waiting,
+        // and its failure would take the right answer away.
+        if (live && answer["listed"]?.GetValue<bool>() == true)
+        {
+            ReportRelaisComponent("opencode", "skipped", "Liste donnée par GLPI : rien à rédiger.");
+            return;
+        }
         var revision = Revision;
         var audience = OperatorView().Active;
         var space = RelaisMemorySpace();
@@ -171,7 +178,7 @@ public sealed partial class PilotApplication
         Check();
         if (RelaisModelBarrier() is { } problem) { await Unavailable(problem); return; }
         if (prior.State == "used" && original.Length is >= 3 and <= 6000 && run.ModelWording.Contains(original) &&
-            !Regex.IsMatch(original, @"https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
+            (run.FreeText || !Regex.IsMatch(original, @"https?://|\bwww\.|\S+@\S+|<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) &&
             !original.StartsWith("Voici les passages vérifiés", StringComparison.Ordinal))
         {
             if (scope.Length != 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), scope, ct).ConfigureAwait(false);

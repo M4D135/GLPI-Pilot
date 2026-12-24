@@ -257,7 +257,7 @@ public static class WorkBrowserChecks
         await ui.Page.GetByRole(AriaRole.Dialog, new() { Name = "Observations du ticket", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).ClickAsync();
         await ui.Page.SetViewportSizeAsync(900, 900);
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Actions assistées", Exact = true }).ClickAsync();
-        await ui.Page.GetByLabel("Adaptateur de formulaire", new() { Exact = true }).WaitForAsync();
+        await ui.Page.GetByLabel("Formulaire", new() { Exact = true }).WaitForAsync();
         Check(await NullTextNodes(ui.Page) == 0, "An absent assisted-action warning must not appear as null.");
         await ui.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Check(await ui.Page.EvaluateAsync<bool>("""
@@ -435,26 +435,24 @@ public static class WorkBrowserChecks
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Enregistrer", Exact = true }).ClickAsync();
         await ui.Page.WaitForFunctionAsync("()=>workNotices.some(n=>n.text==='Travail personnel enregistré dans la simulation.')");
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Actions assistées", Exact = true }).ClickAsync();
-        await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Inspecter les formulaires simulés", Exact = true }).ClickAsync();
-        await ui.Page.GetByLabel("Adaptateur de formulaire", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Changer le statut (simulation)" });
+        await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Relire les formulaires simulés", Exact = true }).ClickAsync();
+        await ui.Page.GetByLabel("Formulaire", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Changer le statut (simulation)" });
         await ui.Page.GetByLabel("Statut simulé", new() { Exact = true }).SelectOptionAsync("5");
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Prévisualiser l’action…", Exact = true }).ClickAsync();
         var preview = ui.Page.GetByRole(AriaRole.Dialog, new() { Name = "Relire la modification simulée", Exact = true }); await preview.WaitForAsync();
         var before = await ui.Fixture.Call("records.list", new { revision = ui.Fixture.App.Revision });
         Check(before.GetProperty("rows")[1].GetProperty("cells")[2].GetString() == "En attente",
             "The status preview alone never changes its imported occurrence.");
-        await preview.GetByRole(AriaRole.Button, new() { Name = "Appliquer dans la simulation…", Exact = true }).ClickAsync();
-        var confirmation = ui.Page.GetByRole(AriaRole.Dialog, new() { Name = "Modifier le ticket simulé ?", Exact = true }); await confirmation.WaitForAsync();
-        await confirmation.GetByRole(AriaRole.Button, new() { Name = "Appliquer la simulation", Exact = true }).ClickAsync();
+        await preview.GetByRole(AriaRole.Button, new() { NameRegex = new("^Appliquer au ticket simulé ") }).ClickAsync();
         await ui.Page.GetByText("Modification simulée appliquée", new() { Exact = true }).WaitForAsync();
         await ui.Page.WaitForFunctionAsync("()=>document.querySelector('.tickets-record-grid')?.textContent.includes('Résolu')");
         await ui.Page.GetByRole(AriaRole.Dialog, new() { Name = "Actions assistées", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).ClickAsync();
         await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Retour à la liste", Exact = true }).ClickAsync();
         await ui.Page.WaitForFunctionAsync("()=>workLastRecords?.result.rows.some(row=>row.cells[0]==='7000002'&&row.cells[2]==='Résolu')");
         await ui.Page.WaitForFunctionAsync("()=>document.querySelector('.tickets-record-grid')?.textContent.includes('Résolu')");
-        Check(await list.Locator(".tickets-record-grid tbody tr").CountAsync() == 2 && await list.Locator(".tickets-record-grid tbody input:checked").CountAsync() == 0
-            && await ui.Page.EvaluateAsync<bool>("()=>workNotices.some(n=>n.text.includes('anciennes sélections'))"),
-            "A simulated action rebuilds the current source list, clears obsolete row selections and never duplicates the imported tickets.");
+        Check(await list.Locator(".tickets-record-grid tbody tr").CountAsync() == 2 && await list.Locator(".tickets-record-grid tbody input:checked").CountAsync() == 1
+            && await list.GetByLabel("Sélectionner la ligne 2", new() { Exact = true }).IsCheckedAsync(),
+            "A simulated action redraws the current source list, keeps the ticket that was selected and never duplicates the imported tickets.");
         Check((await File.ReadAllBytesAsync(csv)).SequenceEqual(originalFile)
             && (await File.ReadAllBytesAsync(Path.Combine(ui.Fixture.Folder, "workplace.json"))).SequenceEqual(realWorkplace)
             && JsonSerializer.Serialize(ui.Fixture.Source.Rows) == realRows,

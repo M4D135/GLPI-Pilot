@@ -230,6 +230,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     {
         _limit = reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 };
         Slot.Value = this;
+        if (RelaisTurnWatch.Current is { Turn: null } watch) { watch.Turn = this; _watched = true; }
     }
     internal TimeSpan Remaining => TimeSpan.FromMilliseconds(Math.Max(0, _limit * 1000L - _clock.ElapsedMilliseconds));
     private int _documentsRanked;
@@ -240,13 +241,16 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal string Trial { get; init; } = "standard";
     // Bench only. Never copy a query, ticket number, filename or tool payload to the trace.
     internal bool Measuring { get; init; }
+    // The page's own turn, read by the examination: the same answer, and the figures are kept.
+    private readonly bool _watched;
+    internal bool Counts => Measuring || _watched;
     private readonly List<string> _candidates = [];
     private readonly List<object> _calls = [];
     private int _loadsFailed, _readCalls;
     private long? _firstFact;
     internal void CandidateTickets(IEnumerable<string> ids, bool finalOrder = false)
     {
-        if (!Measuring) return;
+        if (!Counts) return;
         lock (_read)
         {
             if (finalOrder) _candidates.Clear();
@@ -259,7 +263,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     internal void Instrument(string kind, int count)
     {
-        if (!Measuring) return;
+        if (!Counts) return;
         lock (_read)
         {
             if (kind == "load-failure") { _loadsFailed++; return; }
@@ -278,6 +282,11 @@ internal sealed class RelaisTurnFacts : IDisposable
             int? rank = expected is { Count: > 0 } ? 1 + _candidates.FindIndex(expected.Contains) : null;
             return new { candidats = _candidates.Count, rang = rank, premierFaitMs = _firstFact };
         }
+    }
+    // The tickets this question met, for the examination: numbers only, compared on this workstation and never written in a report.
+    internal (string[] Candidates, string[] Read, bool Late) Met()
+    {
+        lock (_read) return (_candidates.ToArray(), _read.ToArray(), _finalPassTimedOut || Exploration <= TimeSpan.Zero);
     }
     internal static int Candidates => Current?.Trial == "wide" ? 10 : RelaisThresholds.SolutionCandidates;
     internal bool HasConsulted { get { lock (_read) return _queries + _checks + _read.Count > 0; } }
@@ -385,5 +394,29 @@ internal sealed class RelaisTurnFacts : IDisposable
             budgetSeconds = Interactive ? (int?)null : _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }
+    public void Dispose() => Slot.Value = _previous;
+}
+
+/// <summary>Lets the examination read the figures of a question asked at the door of the Assistant page. The answer is the one the page
+/// would give: the turn is opened by that door, never by the examination.</summary>
+internal sealed class RelaisTurnWatch : IDisposable
+{
+    private static readonly AsyncLocal<RelaisTurnWatch?> Slot = new();
+    private readonly RelaisTurnWatch? _previous = Slot.Value;
+    internal static RelaisTurnWatch? Current => Slot.Value;
+    internal RelaisTurnFacts? Turn { get; set; }
+    // What the person waits for: the end of the search, the first thing worth reading on the page, the first sentence written.
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private long _searched, _useful, _written;
+    internal double Elapsed => _clock.Elapsed.TotalSeconds;
+    internal double Searched => Seconds(ref _searched);
+    internal double Useful => Seconds(ref _useful);
+    internal double Written => Seconds(ref _written);
+    internal void SearchOver() => Once(ref _searched);
+    internal void Showed(bool written) { Once(ref _useful); if (written) Once(ref _written); }
+    private void Once(ref long at) => Interlocked.CompareExchange(ref at, Math.Max(1, _clock.ElapsedMilliseconds), 0);
+    // What never came is waited for until the end.
+    private double Seconds(ref long at) => Interlocked.Read(ref at) is > 0 and var ms ? ms / 1000d : Elapsed;
+    internal RelaisTurnWatch() => Slot.Value = this;
     public void Dispose() => Slot.Value = _previous;
 }

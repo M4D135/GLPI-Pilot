@@ -7,16 +7,17 @@ using System.Security.Cryptography;
 namespace GlpiPilot.Core;
 
 // Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation. Generation names the Qwen release of the
-// weights. MemoryEstimated: that need was not measured yet.
+// weights. MemoryEstimated: that need was not measured yet. Trial: proposed for comparison, never advised.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
     bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false, int FileCount = 1,
-    bool CanAdopt = false);
+    bool CanAdopt = false, bool Trial = false);
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
-/// before every answer, for a reasoning model whose thinking stays off.</summary>
-internal enum RelaisPromptStyle { Gguf, Thinking, Direct, Qwen4 }
+/// before every answer, for a reasoning model whose thinking stays off. Granite: ChatML whose empty block holds no line. Gemma: the turns
+/// of Gemma 4, answered at once; GemmaLarge: the same with the empty thought channel its larger weights expect.</summary>
+internal enum RelaisPromptStyle { Gguf, Thinking, Direct, Qwen4, Granite, Gemma, GemmaLarge }
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,
@@ -52,7 +53,11 @@ internal static partial class RelaisModelCatalog
     internal const string Qwen4Iq2Id = "qwen4-35b-a3b-iq2-xxs";
     internal const string Qwen4Iq3Id = "qwen4-35b-a3b-iq3-xxs";
     internal const string Qwen4Id = "qwen4-35b-a3b";
-    internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Iq2Id, Qwen4Iq3Id, Qwen4Id];
+    internal const string Qwen4Iq3SId = "qwen4-35b-a3b-iq3-s", Qwen4Iq2SId = "qwen4-35b-a3b-iq2-s", Qwen4UdIq2MId = "qwen4-35b-a3b-ud-iq2-m";
+    internal const string Gemma26Id = "gemma-4-26b-a4b", Gemma12Id = "gemma-4-12b", Gemma4Id = "gemma-4-e4b";
+    /// <summary>Offered on trial, never by default: no workstation is advised one, and none is taken in place of the model chosen.</summary>
+    internal static readonly string[] TrialIds = [Qwen4Iq3SId, Qwen4Iq2SId, Qwen4UdIq2MId, Gemma26Id, Gemma12Id, Gemma4Id];
+    internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Iq2Id, Qwen4Iq3Id, Qwen4Id, .. TrialIds];
     internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
     internal static string SelectionNotice(string modelId) => IsCurrent(modelId) ? "" :
         "Votre ancien modèle est conservé et reste utilisable. Choisissez un modèle du catalogue pour le remplacer.";
@@ -84,6 +89,61 @@ internal static partial class RelaisModelCatalog
                     "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e", "", "Qwen 4", RelaisPromptStyle.Qwen4)
             ]
         },
+        // On trial: chosen by hand only. Sizes and digests were read from the repositories on 22/12/2026; none was measured on a workstation of ours.
+        new(Qwen4Iq3SId, "Qwen4-35B-A3B · GSQ-RCO IQ3_S", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5b8788d17dd22efd7ba0b78c05ac2d02ce35a121",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf", "qwen4-35b-a3b-gsq-rco-iq3_s-00001-of-00002.gguf", 16613949728,
+            "4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6",
+            "Qwen4 un peu moins compressé que celui de 32 Go. D’après les essais publiés, il suit bien moins souvent un ordre glissé dans un texte. Ses deux fichiers restent ensemble.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
+        {
+            Reads = true,
+            AdditionalFiles =
+            [
+                new(Qwen4Iq3SId, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5b8788d17dd22efd7ba0b78c05ac2d02ce35a121",
+                    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "qwen4-35b-a3b-gsq-rco-iq3_s-00002-of-00002.gguf", 21760487616,
+                    "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e", "", "Qwen 4", RelaisPromptStyle.Qwen4)
+            ]
+        },
+        new(Qwen4Iq2SId, "Qwen4-35B-A3B · GSQ-RCO IQ2_S", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5b8788d17dd22efd7ba0b78c05ac2d02ce35a121",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf", "qwen4-35b-a3b-gsq-rco-iq2_s-00001-of-00002.gguf", 13386391840,
+            "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11",
+            "Le plus léger des Qwen4 du même auteur, pour un poste de 32 Go chargé ou une carte graphique de 16 Go. Plus compressé, il peut perdre en précision. Ses deux fichiers restent ensemble.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
+        {
+            Reads = true,
+            AdditionalFiles =
+            [
+                new(Qwen4Iq2SId, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5b8788d17dd22efd7ba0b78c05ac2d02ce35a121",
+                    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "qwen4-35b-a3b-gsq-rco-iq2_s-00002-of-00002.gguf", 21760487616,
+                    "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e", "", "Qwen 4", RelaisPromptStyle.Qwen4)
+            ]
+        },
+        new(Qwen4UdIq2MId, "Qwen4-35B-A3B · UD-IQ2_M", "Qwen/Qwen4-35B-A3B", "unsloth/Qwen4-35B-A3B-GGUF", "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+            "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf", "qwen4-35b-a3b-ud-iq2_m-00001-of-00002.gguf", 15092736096,
+            "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd",
+            "Qwen4 compressé par Unsloth, avec une table deux fois plus légère sur le SSD. Ses deux fichiers restent ensemble.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
+        {
+            Reads = true,
+            AdditionalFiles =
+            [
+                new(Qwen4UdIq2MId, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "unsloth/Qwen4-35B-A3B-GGUF", "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+                    "UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf", "qwen4-35b-a3b-ud-iq2_m-00002-of-00002.gguf", 11520258240,
+                    "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", "", "Qwen 4", RelaisPromptStyle.Qwen4)
+            ]
+        },
+        new(Gemma26Id, "Gemma 4 26B A4B QAT · Q4_0", "google/gemma-4-26B-A4B-it", "google/gemma-4-26B-A4B-it-qat-q4_0-gguf", "d1c082be9cf3c8a514acf63b8761f4b41935842e",
+            "gemma-4-26B_q4_0-it.gguf", "gemma-4-26b-a4b-qat-q4_0.gguf", 14439363584, "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d",
+            "Modèle de Google pour un poste de 32 Go : le meilleur français des essais publiés, faits sur sa version non compressée. Des textes abîmés sont signalés sur une puce graphique AMD.",
+            "Gemma 4", RelaisPromptStyle.GemmaLarge, Slow: true) { Reads = true },
+        new(Gemma12Id, "Gemma 4 12B QAT · Q4_0", "google/gemma-4-12B-it", "google/gemma-4-12B-it-qat-q4_0-gguf", "29d097773436b69ff9feafd636ab4cf873786537",
+            "gemma-4-12b-it-qat-q4_0.gguf", "gemma-4-12b-qat-q4_0.gguf", 6975879296, "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+            "Modèle de Google pour un poste de 16 Go, à comparer au Qwen3.8-9B distillé. Il écrit lentement sur un processeur.",
+            "Gemma 4", RelaisPromptStyle.GemmaLarge, Slow: true) { Reads = true },
+        new(Gemma4Id, "Gemma 4 E4B QAT · Q4_0", "google/gemma-4-E4B-it", "google/gemma-4-E4B-it-qat-q4_0-gguf", "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
+            "gemma-4-E4B_q4_0-it.gguf", "gemma-4-e4b-qat-q4_0.gguf", 5154941280, "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+            "Petit modèle de Google pour un poste de 16 Go sans carte graphique, à comparer au Qwen3.8-4B distillé.",
+            "Gemma 4", RelaisPromptStyle.Gemma),
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             "Qwen3.5-2B-Q4_K_M.gguf", "qwen3.5-2b-q4_k_m.gguf", 1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
             "Rapide, pour les petits postes. Il comprend la question et l’application cherche ; les étapes des tickets sont citées telles quelles, car il invente trop quand il rédige.", "Qwen 3.5", RelaisPromptStyle.Thinking, Quotes: true),
@@ -169,12 +229,15 @@ internal static partial class RelaisModelCatalog
     // (7.4 GiB, resident engine). The others are estimates: each 4B is scaled from its weights with the same ratio; the Qwen 3.8
     // 27B counts its weights (10.2 GiB) plus the context and buffers. The distilled 9B borrows the measured need of its
     // Qwen3.5-9B architecture; Qwen4 counts 14.5 GiB of resident weights plus context and buffers, excluding the SSD n-gram table.
+    // The Qwen4 files on trial count theirs the same way; the Gemma 4 ones count their weights, their context and their calculation.
     // The single-file variants carry an 11,520,258,048-byte n-gram table. Allow ~2 GiB beyond the remaining 9.02 / 12.89 GiB.
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
         [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [PortableId] = 41 * Gibibyte / 10, [DistilledId] = 41 * Gibibyte / 10,
         [BalancedId] = 82 * Gibibyte / 10, [MediumId] = 82 * Gibibyte / 10, [Qwen4Id] = 165 * Gibibyte / 10,
         [Qwen4Iq2Id] = 111 * Gibibyte / 10, [Qwen4Iq3Id] = 15 * Gibibyte,
+        [Qwen4Iq3SId] = 175 * Gibibyte / 10, [Qwen4Iq2SId] = 145 * Gibibyte / 10, [Qwen4UdIq2MId] = 161 * Gibibyte / 10,
+        [Gemma26Id] = 152 * Gibibyte / 10, [Gemma12Id] = 82 * Gibibyte / 10, [Gemma4Id] = 58 * Gibibyte / 10,
         [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
@@ -212,9 +275,11 @@ internal static partial class RelaisModelCatalog
         return memory.Total <= 0 ? DistilledId : string.Empty;
     }
 
+    /// <summary>A size in Gio, as a person reads it.</summary>
+    internal static string Size(long bytes) => (bytes / (double)Gibibyte).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+
     internal static string FitNote(long need, (long Total, long Available) memory)
     {
-        static string Size(long bytes) => (bytes / (double)Gibibyte).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
         var fit = Fit(need, memory.Total);
         if (fit == "unknown") return "";
         if (fit == "too-large") return $"Trop lourd pour ce poste : {Size(need)} Gio nécessaires pour {Size(memory.Total)} Gio de RAM.";
@@ -224,7 +289,12 @@ internal static partial class RelaisModelCatalog
             : "Adapté à la mémoire de ce poste.";
     }
 
-    internal static IReadOnlyList<RelaisModelOption> List(string packRoot) => List(packRoot, RelaisDecisionHardware.Memory());
+    internal static IReadOnlyList<RelaisModelOption> List(string packRoot) => List(packRoot,
+        RelaisLocalModel.LoadedWeights is { } weights && LanguageForWeights(weights) is { } model ? Without(RelaisDecisionHardware.Memory(), model.Id) : RelaisDecisionHardware.Memory());
+
+    /// <summary>The memory as it would be without the model that is loaded: the one in service must not make itself look too heavy.</summary>
+    internal static (long Total, long Available) Without((long Total, long Available) memory, string modelId) =>
+        memory with { Available = Math.Min(memory.Total, memory.Available + MemoryNeed(modelId)) };
 
     internal static IReadOnlyList<RelaisModelOption> List(string packRoot, (long Total, long Available) memory)
     {
@@ -240,7 +310,7 @@ internal static partial class RelaisModelCatalog
                 // The free memory of the moment does not cover the model, whatever the installed memory allows.
                 memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
                 !MeasuredNeeds.Contains(model.Id), installed ? "" : WeightsIssue(packRoot, model, canAdopt),
-                Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count, CanAdopt: canAdopt);
+                Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count, CanAdopt: canAdopt, Trial: TrialIds.Contains(model.Id));
         }).ToArray();
     }
 
@@ -380,7 +450,9 @@ internal static partial class RelaisModelCatalog
             if (verified.Contains(part.FileName))
             { completed += part.Bytes; received?.Report(completed); continue; }
             var offset = completed;
-            var partial = await PrepareFileAsync(destination, part, http, ct, received is null ? null : new BytesProgress(value => received.Report(offset + value))).ConfigureAwait(false);
+            var progress = new BytesProgress(value => received?.Report(offset + value));
+            if (destination != target) await CopyCompanionAsync(destination, part, BundledWeightsDirectories(packRoot, model).Prepend(directory), progress, ct).ConfigureAwait(false);
+            var partial = await PrepareFileAsync(destination, part, http, ct, progress).ConfigureAwait(false);
             prepared.Add((partial, destination));
             completed += part.Bytes;
         }
@@ -405,6 +477,29 @@ internal static partial class RelaisModelCatalog
     {
         UpdateService.EnsureNoLinks(path);
         return File.Exists(path) && new FileInfo(path).Length <= maximum ? new FileInfo(path).Length : 0;
+    }
+
+    // The compressions of Qwen4 share one table, and each keeps its own copy: the one that is already here is copied, not received again.
+    private static async Task CopyCompanionAsync(string target, RelaisModelFile part, IEnumerable<string> directories, IProgress<long> progress, CancellationToken ct)
+    {
+        var partial = target + ".partial";
+        if (PartialBytes(partial, part.Bytes) > 0) return;
+        foreach (var twin in directories.Where(Directory.Exists).SelectMany(folder => new DirectoryInfo(folder).GetFiles("*.gguf"))
+            .Where(file => file.Length == part.Bytes && file.FullName != Path.GetFullPath(target)).ToList())
+        {
+            var same = false;
+            try
+            {
+                UpdateService.EnsureNoLinks(twin.FullName);
+                await using var source = twin.OpenRead();
+                await using var copy = File.Create(partial);
+                same = Convert.ToHexString(await HashAndCopyAsync(source, copy, 0, progress, ct).ConfigureAwait(false)).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase);
+            }
+            // A twin that cannot be read changes nothing: the file is received as usual.
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            finally { if (!same) File.Delete(partial); }
+            if (same) return;
+        }
     }
 
     private static async Task<string> PrepareFileAsync(string target, RelaisModelFile model, HttpClient http, CancellationToken ct, IProgress<long>? received)
@@ -507,7 +602,7 @@ internal static partial class RelaisModelCatalog
         const long chunk = 256L * 1024 * 1024;
         var end = segmented ? Math.Min(model.Bytes, offset + chunk) - 1 : model.Bytes - 1;
         using var request = new HttpRequestMessage(HttpMethod.Get, model.DownloadUrl);
-        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/5.9.9");
+        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/" + AppPaths.ApplicationVersion);
         request.Headers.AcceptEncoding.ParseAdd("identity");
         if (segmented || offset > 0) request.Headers.Range = new RangeHeaderValue(offset, segmented ? end : null);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);

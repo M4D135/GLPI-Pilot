@@ -24,6 +24,7 @@ public sealed partial class PilotApplication
         private bool closed;
         // These are per-turn receipts, never inferred from installation badges or persisted history.
         internal HashSet<string> ModelWording { get; } = new(StringComparer.Ordinal);
+        internal bool FreeText { get; set; }
         internal RelaisObservation Observed { get; } = new();
         // Bound to the current execution only. Never infer a topic from another saved conversation.
         internal string FollowUpIncident { get; set; } = "";

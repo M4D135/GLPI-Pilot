@@ -281,11 +281,7 @@ public sealed partial class BrowserService
                     tabRequested = true;
                     continue;
                 }
-                var loading = await page.MainFrame.EvaluateAsync<bool>("""
-                    () => { const body=document.querySelector('#tabsbody'); return document.readyState==='loading' || !body ||
-                      body.getAttribute('aria-busy')==='true' || !body.querySelector('input[name="itemtype"],input[name="users_id"],form,button,select') && !body.textContent.trim(); }
-                    """).WaitAsync(ct);
-                if (!loading && !tabRequested)
+                if (!preferences.Loading && !tabRequested)
                     throw new ColumnRecoveryRefusal("restoration-unsupported", "Les préférences personnelles de tickets ne sont pas disponibles dans ce contexte. Le journal est conservé.");
             }
             else

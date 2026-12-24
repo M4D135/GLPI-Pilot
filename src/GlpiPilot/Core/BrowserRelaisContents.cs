@@ -10,7 +10,8 @@ public sealed partial class BrowserService
     {
         var stamp = ReadLibraryModification(hit.LastModifiedRaw, true, sourceDateOrder);
         DateTimeOffset? version = null;
-        if (stamp.Reliable && stamp.Precision == "seconds")
+        // GLPI shows the minute. The copy is compared with it later, once that minute is over.
+        if (stamp.Reliable)
         {
             try
             {
