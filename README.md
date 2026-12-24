@@ -395,7 +395,7 @@ Depuis la 5.8, `build.ps1` exige en plus le composant de connaissances, qui n’
 
 ### Construction hors ligne
 
-Dans une VM Windows, avec PowerShell 7.2 ou ultérieur, depuis la racine des sources, avec les chemins du laboratoire décrits dans [REPRISE.md de Domenia 2](https://github.com/M4D135/domenia-d120/blob/master/v2/REPRISE.md) :
+Dans une VM Windows, avec PowerShell 7.2 ou ultérieur, depuis la racine des sources, en adaptant les chemins à votre poste :
 
 ```powershell
 $env:DOTNET_CLI_HOME = 'C:\DomeniaDev\dotnet-home'
