@@ -1,0 +1,61 @@
+name: Essai jetable · aller-retour
+
+on:
+  push:
+    branches: [agent/claude-60-ensemble-essai64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GLPI_VERSION: 6.0.0
+
+jobs:
+  retour:
+    name: Mémoire · aller-retour entre la 5.9.22 et la 6.0
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Télécharger la 5.9.22 publiée et le correctif du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir D:\pack\ancien
+          if ($LASTEXITCODE) { throw "La 5.9.22 n’a pas été téléchargée." }
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\assets --pattern '*vers*.zip'
+          if ($LASTEXITCODE) { throw "Le correctif du brouillon n’a pas été téléchargé." }
+          python -m pip install -q playwright==1.56.0
+          if ($LASTEXITCODE) { throw "Playwright n’est pas installé." }
+      - name: Reconstituer la 5.9.22 comme une personne
+        run: |
+          Push-Location D:\pack\ancien
+          cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+          Pop-Location
+          7z x D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+          Remove-Item D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip*
+      - name: Aller et revenir
+        run: |
+          python -X utf8 essai-page/build-tools/essai/retour.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: retour
+          path: D:\pack\preuves
+          if-no-files-found: ignore
+          retention-days: 3
