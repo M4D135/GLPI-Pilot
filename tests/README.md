@@ -16,7 +16,7 @@ Les dernières suites vérifient notamment :
 
 - **AnalyticsChecks** : comparabilité, ruptures, cohortes, mouvements, scénarios, index, effectifs datés et reconstruction des périmètres historiques.
 - **CompletionChecks** : isolation des profils/identités, points de reprise, échantillon de valeurs, horaires, recettes, santé des sources, alertes de variation, conflits de configuration et ordonnanceur.
-- **UpdateChecks** : provenance et inventaire des ZIP, chemins Windows, intégrité, politique de signature, correctif publié et ses refus, dossier réseau, préparation et restauration sur fichiers synthétiques.
+- **UpdateChecks** : provenance et inventaire des ZIP, chemins Windows, intégrité, politique de signature, correctif publié et ses refus, dossier réseau, préparation, restauration et effacement des anciennes sauvegardes sur fichiers synthétiques.
 - **LanguageAssistantChecks** : contexte choisi, DSL borné, citations exactes, rejet des sorties incorrectes et du contexte périmé. Les fournisseurs sont simulés, sans appel externe.
 
 Les tests créent leurs fichiers dans des répertoires temporaires. Les preuves finales et nombres de contrôles sont consignés dans [Rapport-verification.txt](../docs/Rapport-verification.txt) et les journaux du commit livré.

@@ -505,7 +505,7 @@ La mise à jour remplace le pack sans toucher aux données de travail. L'assista
 
 ## Retour arrière
 
-« Préparer un retour arrière » puis « Vérifier la sauvegarde » prépare le retour à la version conservée ; « Installer la version conservée » l'applique.
+« Préparer un retour arrière » puis « Vérifier la sauvegarde » prépare le retour à la version conservée ; « Installer la version conservée » l'applique. À partir de la 6.1, seule la dernière sauvegarde reste sur le poste : les plus anciennes sont effacées une fois la nouvelle version ouverte.
 
 ## Confiance
 

@@ -46,7 +46,9 @@ module.exports = async ({ page, reset, ok, capture }) => {
   const origin = page.getByRole('dialog', { name: 'Origine non prouvée', exact: true });
   ok((await origin.innerText()).includes('a'.repeat(64)) && await page.evaluate(() => installs.length) === 0, 'The person gets the checksum to compare before any installation');
   await origin.getByRole('button', { name: 'Je l’ai comparée, continuer', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Installer cette version', exact: true }).getByRole('button', { name: 'Fermer et installer', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Installer cette version', exact: true });
+  ok((await replace.innerText()).includes('les plus anciennes seront effacées'), 'The confirmation says that the older backups leave');
+  await replace.getByRole('button', { name: 'Fermer et installer', exact: true }).click();
   await page.waitForFunction(() => installs.length === 1);
   ok(await page.evaluate(() => installs[0].unprovenOrigin === true), 'The origin has its own confirmation');
   await page.evaluate(() => showUpdate(true)); await install.click();
@@ -55,7 +57,8 @@ module.exports = async ({ page, reset, ok, capture }) => {
   await page.evaluate(() => showUpdate(true, { files: 1216, reused: 989, preservedModels: ['Modèle du poste'], impact: { backupBytes: 4e9, incomingBytes: 4e9, helperBytes: 1e8,
     volumes: [], changedComponents: ['Programme'], added: 1, changed: 4, removed: 2, unchanged: 1209, unknown: 2, unknownSample: ['wad/sites.csv', 'wad/notes.txt'], rollbackVersion: '6.0.0' } }));
   const review = await page.locator('#root').innerText();
-  ok(review.includes('1216, dont 989 repris du programme installé') && review.includes('inconnus de la version installée · 2 : wad/sites.csv, wad/notes.txt') && review.includes('Modèle du poste'),
-    'A patch says what it takes from the installed program, what the new version leaves out and which models stay');
+  ok(review.includes('1216, dont 989 repris du programme installé') && review.includes('inconnus de la version installée · 2 : wad/sites.csv, wad/notes.txt') && review.includes('Modèle du poste')
+    && review.includes('jusqu’à la mise à jour suivante') && review.includes('Une fois la version 9.9.9 ouverte, les sauvegardes plus anciennes de cette installation sont effacées.'),
+    'A patch says what it takes from the installed program, what the new version leaves out, which models stay and which backups leave');
   await capture('update-patch');
 };

@@ -19,7 +19,7 @@ export async function renderUpdates(ctx) {
     const doubtful = unproven();
     if (doubtful && !await confirm('Origine non prouvée', originWarning + ` Comparez cette empreinte à celle de la publication officielle : ${prepared.archiveSha256}`, 'Je l’ai comparée, continuer')) return;
     if (!await confirm(prepared.isRollback ? 'Installer la version conservée' : 'Installer cette version',
-      simulation?`La version ${prepared.version} deviendra la version de simulation. Retour arrière disponible depuis cet écran.`:`GLPI Pilot va se fermer pour installer la version ${prepared.version}. Cela peut durer quelques minutes, sans fenêtre à l’écran. La nouvelle version s’ouvre ensuite toute seule : ne relancez pas GLPI Pilot entre-temps. Une sauvegarde vérifiée des binaires sera conservée. Si le démarrage de la nouvelle version échoue, l’auxiliaire tentera de restaurer le pack précédent.`, label('Fermer et installer','Appliquer la simulation'))) return;
+      simulation?`La version ${prepared.version} deviendra la version de simulation. Retour arrière disponible depuis cet écran.`:`GLPI Pilot va se fermer pour installer la version ${prepared.version}. Cela peut durer quelques minutes, sans fenêtre à l’écran. La nouvelle version s’ouvre ensuite toute seule : ne relancez pas GLPI Pilot entre-temps. Une sauvegarde vérifiée de la version actuelle sera conservée ; les plus anciennes seront effacées une fois la nouvelle version ouverte. Si le démarrage de la nouvelle version échoue, l’auxiliaire tentera de restaurer le pack précédent.`, label('Fermer et installer','Appliquer la simulation'))) return;
     const result = await p.call('update.install', { token: prepared.token, version: prepared.version, confirmed: true, unprovenOrigin: doubtful });
     if (result.closing) p.message('Installation lancée ; fermeture de GLPI Pilot…');
     else if(result.simulation){state=result.state||await p.call('update.state');prepared=state.prepared;paintSummary();paintArchive();paintPrepared();p.message(`Installation simulée terminée : version ${result.version||state.version}. Le retour arrière est disponible.`);}
@@ -69,7 +69,7 @@ export async function renderUpdates(ctx) {
   paintSummary(); paintArchive(); paintPrepared(); return () => p.cleanup();
 }
 
-function updateImpact({ impact, preservedModels }) {
+function updateImpact({ version, impact, preservedModels }) {
   const size = value => value == null ? 'espace inconnu'
     : formatNumber(value) + ' octets (' + formatNumber(value / 1048576, { maximumFractionDigits: 1 }) + ' Mio)';
   return el('section', {},
@@ -78,9 +78,10 @@ function updateImpact({ impact, preservedModels }) {
       ? 'Seul le programme change, avec son inventaire. Le dossier wad est recopié à contenu fonctionnel identique.'
       : 'Le programme et wad seront remplacés ensemble. Composants modifiés · ' + (impact.changedComponents.join(', ') || 'aucun') + '.' }),
     el('p', { text: [impact.added + ' fichiers ajoutés', impact.changed + ' modifiés', impact.removed + ' retirés', impact.unchanged + ' identiques'].join(' · ') }),
-    impact.unknown ? el('p', { class: 'terrain-warning', text: 'Fichiers de wad inconnus de la version installée · ' + formatNumber(impact.unknown) + (impact.unknown > impact.unknownSample.length ? ', dont ' : ' : ') + impact.unknownSample.join(', ') + '. Ce sont des ajouts, ou des restes d’une version plus ancienne. La nouvelle version ne les reprend pas ; la sauvegarde les garde.' }) : null,
+    impact.unknown ? el('p', { class: 'terrain-warning', text: 'Fichiers de wad inconnus de la version installée · ' + formatNumber(impact.unknown) + (impact.unknown > impact.unknownSample.length ? ', dont ' : ' : ') + impact.unknownSample.join(', ') + '. Ce sont des ajouts, ou des restes d’une version plus ancienne. La nouvelle version ne les reprend pas. La sauvegarde les garde jusqu’à la mise à jour suivante : copiez ailleurs ceux qui vous servent.' }) : null,
     facts([['Sauvegarde de la version actuelle', size(impact.backupBytes)], ['Copie de remplacement', size(impact.incomingBytes)],
       ['Auxiliaire temporaire', size(impact.helperBytes)]]),
+    el('p', { text: `Une fois la version ${version} ouverte, les sauvegardes plus anciennes de cette installation sont effacées. Le retour arrière ne remonte donc que d’une version.` }),
     el('p', { class: 'terrain-muted', text: 'Le pack extrait est déjà sur le disque. Les volumes indiqués ci-dessous restent à copier, hors allocation du système de fichiers et journaux.' }),
     ...impact.volumes.map(volume => el('p', { class: volume.insufficient || volume.available == null ? 'terrain-warning' : '',
       text: volume.drive + ' · ' + size(volume.required) + ' nécessaires · ' + size(volume.available) + (volume.available == null ? '' : ' libres')

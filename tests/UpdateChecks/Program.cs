@@ -636,6 +636,64 @@ Test("The shared folder offers the public patch to the public pack only and says
     Check(Prepare(copy, open, commit: SharedUpdateSource.ReadCopiedMetadata(copy, found).SourceCommit) is { Package.Version: "6.1.0", Reused.Count: > 0 });
 });
 
+// One updates folder for the whole life of an installation, as on a workstation.
+PreparedUpdate NextUpdate(string install, string updates, string version, string current)
+{
+    var zip = Zip(Patch(Public(version), Public(current))); return UpdateService.PrepareArchive(zip, UpdateService.HashFile(zip), "", install, updates, current, false, default);
+}
+Test("A successful update keeps only the backup it has just made, and the rollback uses it", () =>
+{
+    var install = InstallPublic(); var updates = NewDirectory("last-backup"); var before = UpdateService.Inventory(install);
+    var abandoned = NextUpdate(install, updates, "6.1.0", "6.0.0"); var failed = NextUpdate(install, updates, "6.1.0", "6.0.0");
+    Check(UpdateService.ApplyAndKeepLastBackup(failed, _ => false).State == "rolled-back" && Directory.Exists(abandoned.StageRoot) && Directory.Exists(failed.StageRoot), "A failed update erased something.");
+    UpdateService.VerifyInventory(failed.BackupRoot, before);
+    var first = NextUpdate(install, updates, "6.1.0", "6.0.0");
+    Check(UpdateService.ApplyAndKeepLastBackup(first, _ => true).State == "installed" && Directory.GetDirectories(updates).Single() == first.WorkRoot && !Directory.Exists(first.StageRoot));
+    UpdateService.VerifyInventory(first.BackupRoot, before);
+    var second = NextUpdate(install, updates, "6.2.0", "6.1.0"); var middle = UpdateService.Inventory(install); var waited = false;
+    Check(UpdateService.ApplyAndKeepLastBackup(second, _ => waited = Directory.Exists(first.BackupRoot)).State == "installed" && waited && Directory.GetDirectories(updates).Single() == second.WorkRoot, "The older backup must leave after the new window, not before.");
+    UpdateService.VerifyInventory(second.BackupRoot, middle);
+    var rollback = UpdateService.PrepareRollback(UpdateService.FindRollback(updates, install)!, updates);
+    Check(UpdateService.ApplyAndKeepLastBackup(rollback, _ => true).State == "installed" && Directory.GetDirectories(updates).Single() == rollback.WorkRoot && !Directory.Exists(rollback.StageRoot));
+    UpdateService.VerifyInventory(install, middle); Untouched(install);
+    Check(UpdateService.FindRollback(updates, install)?.Id == rollback.Id && UpdateService.PrepareRollback(rollback, updates).Package.Version == "6.2.0");
+});
+Test("The cleaning leaves an interrupted update, another installation, an unreadable folder, a link and what the new version prepares", () =>
+{
+    var install = InstallPublic(); var updates = NewDirectory("protected"); PreparedUpdate? next = null;
+    PreparedUpdate Left(string state, string folder)
+    {
+        var update = NextUpdate(folder, updates, "6.1.0", "6.0.0"); update.State = state; UpdateService.WriteJson(update.TransactionPath, update);
+        Directory.CreateDirectory(update.BackupRoot); File.WriteAllText(Path.Combine(update.BackupRoot, "GLPI-Pilot.exe"), "only copy"); return update;
+    }
+    var gone = Left("installed", install); var kept = new[] { Left("installing", install), Left("recovery-needed", install), Left("installed", InstallPublic()), Left("installed", install), Left("installed", install) }.Select(update => update.WorkRoot).ToList();
+    File.WriteAllText(Path.Combine(kept[^1], "transaction.json"), "{"); File.Delete(Path.Combine(kept[^2], "transaction.json"));
+    kept.Add(Path.Combine(updates, "downloads")); Directory.CreateDirectory(kept[^1]); File.WriteAllText(Path.Combine(kept[^1], "pack.zip"), "being copied");
+    // An older update moved to another disk behind a link.
+    var moved = Left("installed", install).WorkRoot; kept.Add(Path.Combine(NewDirectory("other-disk"), "moved")); Directory.Move(moved, kept[^1]); Directory.CreateSymbolicLink(moved, kept[^1]);
+    string Content(string folder) => string.Join('\n', Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(file => file + " " + UpdateService.HashFile(file)));
+    var before = kept.Select(Content).ToArray(); var plan = NextUpdate(install, updates, "6.1.0", "6.0.0");
+    Check(UpdateService.ApplyAndKeepLastBackup(plan, _ => { next = NextUpdate(install, updates, "6.2.0", "6.1.0"); return true; }).State == "installed" && !Directory.Exists(gone.WorkRoot));
+    Check(kept.Select(Content).SequenceEqual(before) && Directory.Exists(moved), "A protected folder changed."); Check(Directory.Exists(next!.StageRoot) && File.Exists(next.TransactionPath));
+});
+if (OperatingSystem.IsWindows())
+    Test("A file still open or an unrecorded result postpones the cleaning, never spoils the update or the rollback", () =>
+    {
+        var install = InstallPublic(); var updates = NewDirectory("postponed"); var before = UpdateService.Inventory(install);
+        var abandoned = NextUpdate(install, updates, "6.1.0", "6.0.0"); var first = NextUpdate(install, updates, "6.1.0", "6.0.0"); Check(UpdateService.ApplyPrepared(first, _ => true).State == "installed");
+        var second = NextUpdate(install, updates, "6.2.0", "6.1.0");
+        using (File.OpenRead(Path.Combine(first.BackupRoot, "GLPI-Pilot.exe"))) using (File.OpenRead(Path.Combine(abandoned.StageRoot, "GLPI-Pilot.exe")))
+            Check(UpdateService.ApplyAndKeepLastBackup(second, _ => true).State == "installed");
+        // The older backup is whole, and the rollback still takes the last one.
+        UpdateService.VerifyInventory(first.BackupRoot, before); Check(File.Exists(abandoned.TransactionPath) && UpdateService.FindRollback(updates, install)?.Id == second.Id);
+        var third = NextUpdate(install, updates, "6.3.0", "6.2.0"); FileStream? held = null; UpdateOutcome outcome;
+        try { outcome = UpdateService.ApplyAndKeepLastBackup(third, plan => { held = File.OpenRead(plan.TransactionPath); return true; }); } finally { held?.Dispose(); }
+        // The rollback cannot find this backup: the previous ones stay.
+        Check(outcome.State == "installed" && outcome.Detail.Contains("bilan a échoué") && Directory.Exists(third.StageRoot) && UpdateService.FindRollback(updates, install)?.Id == second.Id); UpdateService.VerifyInventory(first.BackupRoot, before);
+        var last = NextUpdate(install, updates, "6.4.0", "6.3.0"); Check(UpdateService.ApplyAndKeepLastBackup(last, _ => true).State == "installed");
+        Check(Directory.GetDirectories(updates).Order().SequenceEqual(new[] { third.WorkRoot, last.WorkRoot }.Order()), "Only the interrupted update and the last backup may remain.");
+    });
+
 var passed = 0;
 try
 {
