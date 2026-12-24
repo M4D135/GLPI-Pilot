@@ -57,6 +57,8 @@ Limiter les droits d’écriture du partage aux responsables de diffusion.
 Les agents ont besoin de lecture avec leur session Windows ; l’application
 ne demande ni ne mémorise de mot de passe SMB.
 
+La page demande le profil Technicien ou Administrateur. Un poste limité au
+profil Utilisateur se met à jour à la main.
 Dans Réglages › Mises à jour et journal › Mettre à jour, renseigner et
 enregistrer le dossier partagé, rechercher le pack, contrôler le bilan, puis
 demander sa copie et sa vérification. La copie est locale : la taille, le

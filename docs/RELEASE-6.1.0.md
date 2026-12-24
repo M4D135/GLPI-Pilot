@@ -13,10 +13,10 @@ Vous venez d’une version 5.9 ? L’Assistant et le moteur de mémoire ont chan
 ## Installer les prochaines versions depuis l’application
 
 1. Téléchargez le correctif de la nouvelle version, nommé `GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip`. Relevez son empreinte dans le `SHA256SUMS.txt` de la même publication.
-2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisissez ce ZIP, collez l’empreinte et lancez la vérification.
+2. Avec le profil Technicien ou Administrateur, ouvrez **Réglages › Mises à jour et journal › Mettre à jour**. Choisissez ce ZIP, collez l’empreinte et lancez la vérification. Le profil Utilisateur n’a pas cette page.
 3. Lisez le bilan, puis confirmez. L’application se ferme quelques minutes, sans fenêtre à l’écran, puis la nouvelle version s’ouvre toute seule.
 
-Prévoyez 9 Gio libres ; le bilan donne la place exacte. L’ancien programme est sauvegardé avant le remplacement. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models`, les réglages et l’historique ne sont pas touchés.
+Prévoyez 9 Gio libres ; le bilan donne la place exacte. L’ancien programme est sauvegardé avant le remplacement. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models`, les réglages et l’historique ne sont pas touchés. Un fichier que vous avez ajouté dans `wad` n’est pas repris, sauf `GLPI-Pilot.deployment.json` : copiez-le ailleurs s’il vous sert.
 
 Le correctif est refusé, sans rien changer, si un fichier qu’il doit reprendre du programme installé a été modifié ou supprimé, ou si le dossier installé n’est pas le pack public complet. Le message donne la raison et dit quoi faire.
 

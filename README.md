@@ -348,7 +348,7 @@ Une base centrale est réservée à une équipe autorisée à consulter l’ense
 À partir de la 6.1, l’application installe elle-même le correctif publié. Une version plus ancienne se met à jour à la main, comme indiqué en haut de cette page.
 
 1. Télécharger `GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip`. Relever l’empreinte de ce fichier dans le `SHA256SUMS.txt` de la même publication.
-2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisir le ZIP, coller l’empreinte et lancer la vérification.
+2. Avec le profil Technicien ou Administrateur, ouvrir **Réglages › Mises à jour et journal › Mettre à jour**. Choisir le ZIP, coller l’empreinte et lancer la vérification.
 3. Lire le bilan, puis confirmer l’installation. Prévoir 9 Gio libres ; le bilan donne la place exacte. L’application se ferme quelques minutes, puis la nouvelle version s’ouvre toute seule.
 
 Le correctif apporte les fichiers changés et reprend les autres du programme installé. Avant le remplacement, l’ensemble est contrôlé et l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Sinon, seule cette dernière sauvegarde reste sur le poste : les plus anciennes sont effacées. Le dossier `models` n’est pas touché.
