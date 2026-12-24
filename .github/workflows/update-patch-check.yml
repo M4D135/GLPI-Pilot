@@ -1,12 +1,12 @@
 name: Mise à jour par le correctif
-# Two real builds of the app make a small installed pack and its patch. The installed program applies the patch, then gives the
-# former version back. Nothing is published.
+# Two real builds of the app make a small public pack and its patch. The installed program applies the patch from its page, then
+# gives the former version back. Nothing is published.
 on:
   workflow_call:
   workflow_dispatch:
   push:
     branches-ignore: [main]
-    paths: ['src/GlpiPilot/Core/UpdateService*.cs', 'src/GlpiPilot/Runtime/PilotApplication.*Update*.cs', 'src/GlpiPilot/Desktop/**', 'tests/UpdateChecks/**', 'tests/WindowsUpdateChecks/**', '.github/workflows/update-patch-check.yml']
+    paths: ['src/GlpiPilot/Core/UpdateService*.cs', 'src/GlpiPilot/Runtime/PilotApplication.*Update*.cs', 'src/GlpiPilot/Desktop/**', 'web/js/pages/terrain-update*.js', 'tests/UpdateChecks/**', 'tests/WindowsUpdateChecks/**', '.github/workflows/update-patch-check.yml']
 permissions:
   contents: read
 jobs:
