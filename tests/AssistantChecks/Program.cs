@@ -123,15 +123,16 @@ void Sentences()
     var lent = new AnswerCheck(Cases(("Lignes verticales copie", "Des lignes sur les copies.", mirror)), roller, Access.Technician, new(roller));
     lent.Read("UTILES : A\nNettoyage du rouleau de transfert avec un chiffon microfibre sec. [A]\n" + mirror + " [A]", over: true);
     Check("un geste déjà essayé n'est pas prêté à un ticket qui ne le dit pas", lent.Lines is [{ Text: mirror }] && lent.Refused is [{ Reason: "déjà essayé, absent du cas" }], Seen(lent));
-    // What was tried takes no other gesture away with it. Half a parenthesis, « réinstallez-la » or what follows a condition says too little alone.
+    // What was tried takes no other gesture away with it. Half a parenthesis, « réinstallez-la » or what follows a condition would say too little alone.
     const string muted = "Plus rien ne sort, j'ai déjà redémarré l'imprimante.", again = "Redémarrez l'imprimante", proven = "Réinstallez le pilote.";
     foreach (var (asks, holds) in new[]
     {
-        (again + ", puis réinstallez le pilote.", proven), (again + " et réinstallez le pilote.", proven), ("Réinstallez le pilote, puis redémarrez l'imprimante.", proven), (again + ". " + proven, proven),
-        (again + " et réinstallez-la.", ""), (again + " (débranchez, puis rebranchez le câble).", ""), ("Si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", "")
+        (again + ", puis réinstallez le pilote.", proven), (again + " et réinstallez le pilote.", proven), ("Réinstallez le pilote, et redémarrez l'imprimante.", proven), (again + ". " + proven, proven),
+        (again + ", puis désactivez et réactivez le pilote.", "Désactivez et réactivez le pilote."), (again + " et réinstallez-la.", ""), (again + " (débranchez, puis rebranchez le câble).", ""),
+        ("Si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", ""), ("Sur ce modèle, si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", "")
     })
     {
-        var halves = new AnswerCheck(Cases(("Édition bloquée au quai", "Rien ne sort depuis ce matin.", "Réinstallation du pilote.")), muted, Access.Technician, new(muted));
+        var halves = new AnswerCheck(Cases(("Édition bloquée au quai", "Rien ne sort depuis ce matin.", "Désactivation, réactivation et réinstallation du pilote.")), muted, Access.Technician, new(muted));
         halves.Read("UTILES : A\n" + asks + " [A]", over: true);
         Check($"« {asks} » après « {muted} »", string.Join(' ', halves.Lines.Select(line => line.Text)) == holds && halves.Refused is [{ Reason: "déjà essayé, absent du cas" } refused] && refused.Text == (holds.Length > 0 ? again + "." : asks), Seen(halves));
     }

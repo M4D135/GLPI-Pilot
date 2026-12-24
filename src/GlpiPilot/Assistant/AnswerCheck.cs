@@ -18,9 +18,9 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly Regex Named = new(@"\b([Cc])as ([A-Z])\b", Options);
     private static readonly Regex Label = new(@"^(?:UTILES|R[ée]ponse|MESSAGE|EXEMPLE|CAS R[ÉE]SOLUS)\b\s*:?", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Sentence = new(@"(?<=[.!?;])\s+(?=[\p{Lu}«\d])", Options);
-    // « Redémarrez l'imprimante, puis réinstallez le pilote » asks for two things. « Rebranchez-la » says nothing alone, what follows a condition keeps
-    // it, and a parenthesis stays whole.
-    private static readonly Regex Then = new(@"(?<!^(?:si\s|s['’]il|lorsqu|quand\s).*)(?:(?:,|\s+et)?\s+(?:puis|ensuite)|\s+et)\s+(?=\p{L}{3,}ez\b(?!-(?:l|y\b|en\b)))(?![^()]*\))",
+    // « Redémarrez l'imprimante, puis réinstallez le pilote » asks for two things. « Rebranchez-la », a verb alone or half a parenthesis say nothing, and
+    // what follows a condition keeps it.
+    private static readonly Regex Then = new(@"(?<!\b(?:si\s|s['’]il|lorsqu|quand\s).*|ez(?:,|\s+et)?)(?:(?:,?\s+et)?,?\s+(?:puis|ensuite)|,?\s+et)\s+(?=\p{L}{3,}ez\b(?!-(?:l|y\b|en\b)|\s*$))(?![^()]*\))",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     // What a text that stops too early had finished saying. The full stop of a version or of an address ends nothing.
     private static readonly Regex Ended = new(@"^.*(?:[.!?…](?=\s)|\])", Options);
@@ -176,7 +176,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     }
 
     /// <summary>The gestures that one sentence asks for, each in its own sentence.</summary>
-    private static IEnumerable<string> Gestures(string sentence) => Then.Split(sentence.TrimEnd('.')).Select(part => Begun(part) + (sentence.EndsWith('.') ? "." : ""));
+    private static IEnumerable<string> Gestures(string sentence) => Then.Split(sentence.TrimEnd('.'))
+        .Select((part, index) => (index == 0 ? part : char.ToUpper(part[0], CultureInfo.InvariantCulture) + part[1..]) + (sentence.EndsWith('.') ? "." : ""));
 
     private void Keep((string Text, IReadOnlyList<char> Letters, string Left, string Fault) part)
     {

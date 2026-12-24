@@ -248,7 +248,7 @@ internal static class AssistantAnswer
             var before = read.Useful.Contains(gesture.From[0].Letter) ? gestures.FindIndex(other => other.Score < gesture.Score) : -1;
             gestures.Insert(before < 0 ? gestures.Count : before, gesture);
         }
-        gestures = SheetsLast(gestures, gesture => gesture.From.All(piece => piece.ToldBy(question.Failed)) ? (float?)null : gesture.Score, gesture => gesture.From.All(piece => piece.Guide is { Sheet: true }));
+        gestures = SheetsLast(gestures, gesture => gesture.From.Where(piece => !piece.ToldBy(question.Failed)).Max(piece => piece.Remedy?.Score), gesture => gesture.From.All(piece => piece.Guide is { Sheet: true }));
         if (gestures is [{ Written: true } first, ..]) gestures[0] = first with { Steps = [Alone(first.Steps[0]), .. first.Steps.Skip(1)] };
         var pieces = gestures.SelectMany(gesture => gesture.From).ToList();
         var several = gestures.Count > 1;
