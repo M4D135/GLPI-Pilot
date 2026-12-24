@@ -39,7 +39,8 @@ jobs:
             dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -o "$env:RUNNER_TEMP/$version"
             if ($LASTEXITCODE -ne 0) { throw "Build failed: $version" }
           }
-          python -I tests/WindowsUpdateChecks/compose_patch.py "$env:RUNNER_TEMP/6.9.0" "$env:RUNNER_TEMP/6.9.1" "$env:RUNNER_TEMP/packs"
+          $runtime = Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application" -Directory | Where-Object Name -Match '^\d+(\.\d+){3}$' | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          python -I tests/WindowsUpdateChecks/compose_patch.py "$env:RUNNER_TEMP/6.9.0" "$env:RUNNER_TEMP/6.9.1" $runtime.FullName "$env:RUNNER_TEMP/packs"
           if ($LASTEXITCODE -ne 0) { throw 'The patch was not composed.' }
       - name: Mettre à jour avec le programme installé, puis revenir en arrière
         run: |

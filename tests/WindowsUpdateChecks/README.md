@@ -66,7 +66,7 @@ Le dossier installé contient `GLPI-Pilot.exe` et `wad` d’une version qui sait
 | Retour arrière demandé | Tous les fichiers de la version précédente reviennent et sa fenêtre s’ouvre. |
 | Nouvelle version arrêtée au démarrage | La version précédente est remise, vérifiée et rouverte. |
 
-[Le workflow](../../.github/workflows/update-patch-check.yml) construit deux versions du programme, puis [compose_patch.py](compose_patch.py) en fait un petit pack installé et son correctif.
+[Le workflow](../../.github/workflows/update-patch-check.yml) construit deux versions du programme, puis [compose_patch.py](compose_patch.py) en fait un petit pack public installé et son correctif. Le moteur WebView2 de la machine de contrôle y tient lieu de celui du pack.
 
 ## Isolation et preuve
 
