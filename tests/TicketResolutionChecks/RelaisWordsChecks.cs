@@ -59,6 +59,21 @@ internal static class RelaisWordsChecks
         while (await existing.FillWordsAsync(default)) { }
         Require((await Found("lecteur de badge", existing)).SequenceEqual([Key("11"), Key("12")]) && (await Found("tournesol", existing)).Count == 0, "Une bibliothèque existante n’a pas les mêmes lignes qu’une nouvelle.");
 
+        // A version from before this index writes in the same library: the ticket, its fragments and their mark, but no word. The ticket is
+        // found all the same after the next opening.
+        var former = new TicketLibraryStore(Path.Combine(root, "mots-avant.db"));
+        await SaveAsync(former, "15", "Portique Antarès bloqué", "Le portique Antarès reste fermé.", "Le verrou a été débloqué.");
+        await SqlAsync(store, $"""
+            ATTACH DATABASE '{former.DatabasePath}' AS former;
+            INSERT INTO main.ticket_library_tickets SELECT * FROM former.ticket_library_tickets;
+            INSERT INTO main.ticket_library_chunks(ticket_key,citation_json,body) SELECT ticket_key,citation_json,body FROM former.ticket_library_chunks;
+            INSERT INTO main.ticket_library_knowledge_index SELECT * FROM former.ticket_library_knowledge_index;
+            DELETE FROM main.knowledge_pending WHERE ticket_key IN (SELECT ticket_key FROM former.ticket_library_tickets);
+            """);
+        existing = new TicketLibraryStore(store.DatabasePath);
+        while (await existing.FillWordsAsync(default)) { }
+        Require((await Found("portique antarès", existing)).SequenceEqual([Key("15")]), "Un ticket ajouté par une version précédente n’est jamais retrouvé.");
+
         // Prepared from the tickets: the preview of a deletion does not change with it, and the deletion leaves no word behind.
         using var administrator = AdministrationCapabilities.Enter("admin");
         var before = await LocalDatabaseMaintenance.PreviewAsync(store.DatabasePath, false);

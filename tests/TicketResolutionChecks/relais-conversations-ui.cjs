@@ -131,6 +131,8 @@ const web = path.resolve(__dirname, '../../web');
     await page.getByRole('button', { name: 'Supprimer définitivement', exact: true }).click();
     await page.waitForFunction(() => H.deleted.includes('two'));
     assert.equal(await page.getByRole('listitem').count(), 1);
+    await page.evaluate(() => H.panel.refresh());
+    assert.equal(await page.getByRole('status').textContent(), '1 conversation affichée.');
     await page.evaluate(async () => { H.fail = true; await H.panel.refresh(); });
     assert.match(await page.getByRole('status').textContent(), /Historique indisponible.*KBZA/);
     assert.doesNotMatch(await page.getByRole('status').textContent(), /Aucune conversation/);

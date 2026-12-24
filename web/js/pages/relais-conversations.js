@@ -136,7 +136,7 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
           el('p', { class: 'help', text: roleOf(match.role) + ' · ' + at(match.at) }),
           match.correctionNotice ? el('strong', { text: idOf(match.correctionNotice) }) : null,
           el('p', { text: idOf(match.excerpt) }))));
-        notice.textContent = (result.matches.length ? result.matches.length + ' passages retrouvés. ' : 'Aucun passage correspondant dans la recherche effectuée. ')
+        notice.textContent = (result.matches.length ? result.matches.length + (result.matches.length > 1 ? ' passages retrouvés. ' : ' passage retrouvé. ') : 'Aucun passage correspondant dans la recherche effectuée. ')
           + (result.backend === 'local_native' ? 'Recherche par mots et par le sens. ' : 'Recherche par mots utilisée pour ces résultats. ')
           + (result.coverage === 'bounded' ? 'Le périmètre est celui des conversations indexées disponibles.' : '')
           + (result.withheld ? ' Certains passages ne sont plus accessibles et restent masqués.' : '');
@@ -146,7 +146,7 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
         const incoming = result.sessions.filter(item => typeof item.id === 'string');
         sessions = append ? [...sessions.filter(old => !incoming.some(item => item.id === old.id)), ...incoming] : incoming;
         after = result.after || null; more.hidden = !(result.hasMore && after); drawSessions();
-        notice.textContent = sessions.length ? sessions.length + ' conversations affichées.' : 'Aucune conversation enregistrée dans cet espace.';
+        notice.textContent = sessions.length ? sessions.length + (sessions.length > 1 ? ' conversations affichées.' : ' conversation affichée.') : 'Aucune conversation enregistrée dans cet espace.';
       }
     } catch (error) { if (!request || current(request.token, request.captured)) failed(error); }
   }

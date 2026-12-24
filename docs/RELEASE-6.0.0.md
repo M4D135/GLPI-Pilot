@@ -2,7 +2,7 @@
 
 ## Mettre à jour
 
-Depuis une version 5.9.11 à 5.9.22, préversion comprise, fermez GLPI-Pilot. Extrayez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip) sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe. Acceptez le remplacement des fichiers. Les modèles déjà installés, les réglages et l’historique restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste. Une ancienne note `wad/docs/RELEASE-*.md` peut rester dans la copie ; c’est normal, le correctif ne supprime pas les fichiers.
+Depuis une version 5.9.11 à 5.9.22, préversion comprise, fermez GLPI-Pilot. Extrayez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip) sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe. Acceptez le remplacement des fichiers. Les modèles déjà installés, les réglages et l’historique restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste : pour revenir en arrière, fermez la 6.0 et rouvrez-le, l’historique y reste lisible. Une ancienne note `wad/docs/RELEASE-*.md` peut rester dans la copie ; c’est normal, le correctif ne supprime pas les fichiers.
 
 Le moteur de mémoire change. Après la première réponse réussie, l’application efface elle-même l’ancien : 1,3 Go dans le dossier, et autant dans vos données locales.
 

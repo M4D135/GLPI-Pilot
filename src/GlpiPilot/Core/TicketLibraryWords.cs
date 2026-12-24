@@ -16,6 +16,7 @@ public sealed partial class TicketLibraryStore
     // Made from the tickets, and outside the « ticket_library_ » names: it says nothing they do not, so the fingerprint of the library
     // ignores it. A ticket is in relais_words_ticket only while it is solved, complete, current and confirmed: leaving is immediate, entering
     // waits for its document to be read. This narrow table also spares the search by meaning the long rows of the tickets.
+    // The triggers also serve a version from before this index: a person who goes back to it for a while adds tickets that are found later.
     private const string WordsSchemaSql = """
         CREATE TABLE IF NOT EXISTS relais_words_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL,ready INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS relais_words_dirty(ticket_key TEXT PRIMARY KEY);
@@ -34,6 +35,8 @@ public sealed partial class TicketLibraryStore
               THEN json_extract(old.document_json,'$.confirmedContentHash','$.confirmationId','$.confirmationPending')
                 IS NOT json_extract(new.document_json,'$.confirmedContentHash','$.confirmationId','$.confirmationPending') ELSE 1 END BEGIN
           DELETE FROM relais_words_ticket WHERE ticket_key=new.ticket_key;
+          INSERT INTO relais_words_dirty SELECT new.ticket_key WHERE new.status_code IN (5,6) ON CONFLICT DO NOTHING; END;
+        CREATE TRIGGER IF NOT EXISTS relais_words_input_ai AFTER INSERT ON ticket_library_tickets BEGIN
           INSERT INTO relais_words_dirty SELECT new.ticket_key WHERE new.status_code IN (5,6) ON CONFLICT DO NOTHING; END;
         CREATE TRIGGER IF NOT EXISTS relais_words_input_ad AFTER DELETE ON ticket_library_tickets BEGIN
           DELETE FROM relais_words_ticket WHERE ticket_key=old.ticket_key;
