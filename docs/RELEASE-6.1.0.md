@@ -18,13 +18,13 @@ Vous venez d’une version 5.9 ? L’Assistant et le moteur de mémoire ont chan
 
 Prévoyez 9 Gio libres ; le bilan donne la place exacte. L’ancien programme est sauvegardé avant le remplacement. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models`, les réglages et l’historique ne sont pas touchés.
 
-Le correctif est refusé, sans rien changer, si un fichier du programme a été modifié ou supprimé sur le poste, ou si le dossier installé n’est pas le pack public complet. Le message donne la raison et dit quoi faire.
+Le correctif est refusé, sans rien changer, si un fichier qu’il doit reprendre du programme installé a été modifié ou supprimé, ou si le dossier installé n’est pas le pack public complet. Le message donne la raison et dit quoi faire.
 
 Un dossier réseau partagé peut aussi distribuer le correctif à plusieurs postes. L’application ne contacte aucun site de publication : c’est vous qui téléchargez le fichier.
 
 ## Une seule sauvegarde gardée
 
-Après une mise à jour réussie depuis l’application, seule la dernière sauvegarde reste sur le poste. Les plus anciennes, de 3,4 à 4,7 Gio chacune, sont effacées. Le retour arrière ne remonte donc que d’une version. Ce ménage commence à la mise à jour qui suivra la 6.1.
+Après une mise à jour réussie depuis l’application, seule la dernière sauvegarde reste sur le poste. Les plus anciennes, de 3,4 à 4,7 Gio chacune, sont effacées. Le retour arrière ne remonte donc que d’une version. La sauvegarde d’une mise à jour interrompue, elle, est toujours gardée. Ce ménage commence à la mise à jour qui suivra la 6.1.
 
 ## L’Assistant
 
