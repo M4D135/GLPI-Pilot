@@ -230,6 +230,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             if (!Says(_message, name) && !pieces.Any(piece => Says(piece.Whole, name))) return "nom absent du cas : " + name;
         if (access.PublishedOnly && Reserved.IsMatch(text)) return "réservé au technicien";
         var said = WordRoots.In(text);
+        // The words of the message are believed below. Those of an attempt that failed are no context: they would lend it to the ticket.
+        if (attempts.Repeats(said, root => pieces.Any(piece => piece.Whole.Roots.Contains(root)))) return "déjà essayé, absent du cas";
         foreach (var (one, other) in Contraries)
             foreach (var (written, settled) in new[] { (one, other), (other, one) })
                 if (said.Contains(written) && !said.Contains(settled) && !pieces.Any(piece => piece.Settled.Roots.Contains(written)) && pieces.Any(piece => piece.Settled.Roots.Contains(settled)))
