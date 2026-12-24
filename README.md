@@ -43,7 +43,7 @@ Le ZIP inclut BGE-M3, le reclasseur, KBZA, OpenCode et le modèle de départ. Le
 
 1. Extraire intégralement le ZIP dans un nouveau dossier local. Conserver les dossiers `wad` et, pour un MasterPack, `models`.
 2. Ouvrir `GLPI-Pilot.exe`. Le runtime WebView2 fixe est inclus.
-3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, choisir Edge, Chrome ou Firefox, puis lancer la collecte. En profil Utilisateur, le bouton **Me connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
+3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, choisir Edge, Chrome ou le Firefox fourni avec le pack, puis lancer la collecte. En profil Utilisateur, le bouton **Me connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
 4. Dans **Réglages › Assistant**, choisir un modèle déjà installé ou le télécharger. Pour une installation hors connexion, utiliser **Importer un GGUF ou un ZIP**. Pour un Qwen4 en deux fichiers (GSQ-RCO ou UD-IQ2_M), les sélectionner ensemble.
 5. Poser une question dans **Assistant**, comme à un collègue : « jarrive pu a me connecté au vpn ». La réponse donne des gestes numérotés. Le numéro de ticket à côté de chacun ouvre le passage exact qui le prouve. « Recherche les tickets clos dont le titre contient Imprimante. » vise GLPI lui-même : la demande passe dans l’**Atelier**, où **Ce que j’ai fait** montre les étapes et leurs filtres.
 
@@ -141,9 +141,9 @@ Dans **Réglages › Assistant › Assistant local › Choisir ou gérer les mod
 | Qwen4-35B-A3B · IQ3_XXS | 25,4 Go | 15 Gio | Un GGUF, compression intermédiaire |
 | Qwen4-35B-A3B · GSQ-RCO IQ3_XXS | 37,3 Go | 16,5 Gio | Deux GGUF téléchargés ensemble |
 
-Les trois Qwen4 utilisent le même modèle de base avec des compressions différentes. Les deux nouveaux formats restent à évaluer sur Windows. Les mesures du GSQ-RCO ne permettent pas de prédire leur précision. Prévoyez un SSD. Le conseil automatique choisit parmi ces cinq modèles, selon la mémoire du poste. Six autres portent la mention **À l’essai** et ne se choisissent qu’à la main : [modèles et réglages de la 6.0](docs/MODELES-6.0.md). [Détails du catalogue](docs/Assistant-Modeles-Generation.md).
+Les trois Qwen4 de ce tableau utilisent le même modèle de base avec des compressions différentes. Les deux nouveaux formats restent à évaluer sur Windows. Les mesures du GSQ-RCO ne permettent pas de prédire leur précision. Prévoyez un SSD. Le conseil automatique choisit parmi ces cinq modèles, selon la mémoire du poste. Six autres portent la mention **À l’essai** et ne se choisissent qu’à la main : [modèles et réglages de la 6.0](docs/MODELES-6.0.md). [Détails du catalogue](docs/Assistant-Modeles-Generation.md).
 
-Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 4B distillé, fourni dans le pack, et passer ensuite à un modèle plus gros.
+Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 4B distillé, fourni dans le pack publié, et passer ensuite à un modèle plus gros.
 
 Depuis la 5.6.1, **Vérifier / réparer** reste disponible même pour le modèle utilisé : il contrôle toute son empreinte et ne retélécharge les poids que si nécessaire. Un fichier incomplet ou dont l’en-tête GGUF est invalide est signalé avec **Réparer**. La nouvelle copie doit être intégralement vérifiée avant le remplacement ; l’ancienne copie utilisateur est conservée à côté sous un nom terminé par `.invalid.<identifiant>`. Le contrôle rapide de l’inventaire porte sur la taille et l’en-tête ; **Vérifier / réparer** permet de vérifier tout le contenu. Les boutons suivent le dernier événement reçu, y compris si un téléchargement s’arrête pendant l’ouverture des réglages. [Notes 5.6.1](docs/RELEASE-5.6.1.md).
 
@@ -254,7 +254,7 @@ Le constructeur propose expressions imbriquées **ET / OU / NON**, comparaison e
 
 ### Premier réglage, puis un clic
 
-1. Dans **Données**, renseigner l’adresse complète de la recherche GLPI, filtres compris, puis choisir Edge, Chrome ou Firefox. Les profils de sources et leurs réglages sont accessibles dans le même espace.
+1. Dans **Données**, renseigner l’adresse complète de la recherche GLPI, filtres compris, puis choisir Edge, Chrome ou le Firefox fourni avec le pack. Les profils de sources et leurs réglages sont accessibles dans le même espace.
 2. Cliquer **Lancer la collecte**. Le navigateur dédié reste réduit ; il s’affiche temporairement lorsqu’une validation SSO visible demande une intervention, puis la collecte reprend discrètement.
 3. Vérifier les contrôles de données, puis ouvrir **Rechercher**, **Interventions** ou **Supervision**. Les chiffres utilisent le même relevé.
 4. Cliquer **Choisir l’identité** dans le bandeau supérieur ou sur **Accueil**, rechercher son nom et cliquer **Sélectionner**. Si nécessaire, utiliser **Ajouter une identité** et recopier le nom présent dans les affectations des tickets. Le référentiel de sites se gère dans **Interventions → Carte → Carte des tickets → Gérer le référentiel**.
@@ -264,7 +264,7 @@ Le constructeur propose expressions imbriquées **ET / OU / NON**, comparaison e
 
 ### Tester tout le logiciel avec un fichier local
 
-Choisir **Importer un fichier** sur Accueil, **Importer CSV / Excel** dans Données, ou utiliser **Ctrl+K**. CSV, TSV, TXT, XLSX et XLSM sont acceptés. Pour Excel, choisir la feuille et la ligne d’en-têtes ; un profil compatible peut reprendre la météo, les équipes et les sites du classeur. Les valeurs enregistrées sont lues sans exécuter les macros ni les formules. L’ancien XLS doit être enregistré en XLSX ou CSV.
+Choisir **Importer un fichier** sur Accueil, tant qu’aucun relevé n’est chargé, **Importer CSV / Excel** dans Données, ou utiliser **Ctrl+K**. CSV, TSV, TXT, XLSX et XLSM sont acceptés. Pour Excel, choisir la feuille et la ligne d’en-têtes ; un profil compatible peut reprendre la météo, les équipes et les sites du classeur. Les valeurs enregistrées sont lues sans exécuter les macros ni les formules. L’ancien XLS doit être enregistré en XLSX ou CSV.
 
 Tous les espaces et leurs outils utilisent l’extrait importé dans un contexte isolé : fiches, actions simulées, météo, bibliothèque, requêtes, sites, calendrier, tournées, partage simulé et mise à jour virtuelle. Les données absentes du fichier restent signalées comme absentes. Annuler le choix du fichier conserve le travail courant. **Quitter la simulation** retrouve le relevé et le profil habituels. Les rues demandent Internet ; le fond local conserve les repères hors ligne.
 
@@ -274,7 +274,7 @@ Les seuils météo initiaux sont **100/200** pour le stock, **50/100** pour inci
 
 **Il n’y a pas de séparation Technicien / Chef d’équipe.** Le choix d’une identité filtre ses tickets et ses interventions ; il ne crée ni compte, ni mot de passe, ni permission GLPI Pilot.
 
-Le menu propose six espaces de travail, avec les deux accès utilitaires en bas :
+En profil Technicien, le menu propose six espaces de travail, avec les deux accès utilitaires en bas :
 
 | Espace | Travail proposé |
 | --- | --- |
@@ -343,7 +343,7 @@ Les données de travail résident par défaut dans `%LOCALAPPDATA%\GLPI-Pilot`, 
 
 Une base centrale est réservée à une équipe autorisée à consulter l’ensemble du corpus qu’elle reçoit. Elle ne reproduit pas automatiquement les permissions GLPI de chaque utilisateur. L’espace d’équipe partage ses propres commentaires et affectations ; publier une contribution ne modifie pas le ticket dans GLPI.
 
-Les versions publiées sur GitHub s’installent à la main, comme indiqué en haut de cette page : leur pack contient des modèles et dépasse la taille que l’application accepte. La page **Réglages › Mises à jour et journal › Mettre à jour** sert aux packs d’entreprise sans modèle, nommés `GLPI-Pilot_<version>_PROD_Windows-x64.zip`, de 4 Gio au plus. Choisir un dossier de diffusion réseau qui contient ce ZIP et `SHA256SUMS.txt`, ou un ZIP local, vérifier le pack, puis confirmer son installation. La page contrôle l’archive, son commit et chaque fichier, conserve une sauvegarde complète et exige un démarrage confirmé de l’interface. Après un échec, l’ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération nécessaire est signalée. L’application ne contacte aucun site de publication.
+Les versions publiées sur GitHub s’installent à la main, comme indiqué en haut de cette page : leur pack contient des modèles et dépasse la taille que l’application accepte. La page **Réglages › Mises à jour et journal › Mettre à jour** sert aux packs d’entreprise sans modèle. Choisir un ZIP local de 768 Mio au plus, ou un dossier de diffusion réseau qui contient `SHA256SUMS.txt` et un ZIP de 4 Gio au plus, nommé `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Vérifier le pack, puis confirmer son installation. La page contrôle l’empreinte de l’archive et chaque fichier, sauvegarde l’ancien pack et exige un démarrage confirmé de l’interface. Depuis un dossier réseau, l’empreinte prouve que le pack est entier, pas qui l’a déposé : sans signature approuvée, une confirmation à part est demandée. Après un échec, l’ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération nécessaire est signalée. L’application ne contacte aucun site de publication.
 
 Pour un pack complet, à la main : fermer l’application et extraire le nouveau ZIP dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`. Le correctif cumulatif s’extrait, lui, sur une copie du dossier actuel. Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
 
@@ -357,7 +357,7 @@ Pour un pack complet, à la main : fermer l’application et extraire le nouveau
 - [Assistant · Lot qualité du 15 décembre 2026](docs/chantier-5.9/LOT-QUALITE-20261215.md)
 - [Guide technicien 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-technicien.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-technicien.docx) : suivre ses tickets et préparer ses interventions au quotidien.
 - [Guide administrateur 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.docx) : installation, configuration d’équipe, collecte, partage, sécurité, mises à jour et diagnostic. Sources et méthode dans `guides/`.
-- [Guide de prise en main](docs/Guide-GLPI-Pilot.html), écrit pour la version 5 : l’Assistant et l’Atelier n’y figurent pas, et les espaces Rechercher et Supervision s’y appellent Tickets et Pilotage.
+- [Guide de prise en main](docs/Guide-GLPI-Pilot.html), écrit pour la version 3.10 : l’Assistant et l’Atelier n’y figurent pas, et les espaces Rechercher et Supervision s’y appellent Tickets et Pilotage.
 - [Diffusion réseau, patchs de sites et administration](docs/Diffusion-et-administration.txt)
 - [Calendrier et interventions](docs/Calendrier-et-interventions.md)
 - [Bibliothèque, résolution, base locale et partage central](docs/Bibliotheque-et-partage.md)
@@ -414,7 +414,7 @@ $runtime = .\build-tools\Get-WebView2Runtime.ps1 `
 
 ### Contrôles et CI
 
-Le [workflow Windows et PostgreSQL](.github/workflows/windows.yml) vérifie les moteurs C#, les pages branchées aux vrais services et les parcours navigateur synthétiques. D’autres travaux vérifient la synchronisation contre un vrai serveur PostgreSQL 17 temporaire, et l’Assistant contre de vrais GLPI 9.5, 10, 11 et 12. Depuis la 5.8, il ne construit aucun pack : le pack publié est assemblé à part, en brouillon, puis essayé sur ses vrais fichiers avant sa publication. Les suites de contrôle sont décrites dans [tests/README.md](tests/README.md) ; les commandes, caches et prérequis dans [GitHub et compilation](docs/GitHub-et-compilation.txt).
+Le [workflow Windows et PostgreSQL](.github/workflows/windows.yml) vérifie les moteurs C#, les pages branchées aux vrais services et les parcours navigateur synthétiques. D’autres jobs du même workflow vérifient la synchronisation contre un vrai serveur PostgreSQL 17 temporaire, et l’Assistant contre de vrais GLPI 9.5, 10, 11 et 12. Depuis la 5.8, il ne construit aucun pack : le pack publié est assemblé à part, en brouillon, puis essayé sur ses vrais fichiers avant sa publication. Les suites de contrôle sont décrites dans [tests/README.md](tests/README.md) ; les commandes, caches et prérequis dans [GitHub et compilation](docs/GitHub-et-compilation.txt).
 
 Une compilation croisée ne prouve pas le fonctionnement de l’EXE sous Windows. Les résultats définitifs sont les journaux du [workflow associé au commit livré](https://github.com/M4D135/GLPI-Pilot/actions/workflows/windows.yml). Le portail d’entreprise et son SSO réel restent à confirmer dans cet environnement.
 
