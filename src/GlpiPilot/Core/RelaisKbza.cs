@@ -213,7 +213,9 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             Service? service;
             lock (_state) { service = _service; _service = null; }
-            service?.Child.Stop(TimeSpan.FromSeconds(2));
+            if (service is null) return;
+            service.Child.Stop(TimeSpan.FromSeconds(2));
+            if (testPython is null) RelaisKbzaWindows.Settle(DataRoot);
         }
         finally { _turn.Release(); }
     }

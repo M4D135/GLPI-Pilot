@@ -108,6 +108,18 @@ try
     }
     if (!written.OrderBy(item => item.Key).SequenceEqual(Contents(data).OrderBy(item => item.Key)))
         throw new InvalidDataException("Giving a journal its private rights changed its content.");
+    stage = "return-to-the-former-runtime";
+    using (var later = new RelaisKbza(component, data))
+    {
+        // A second space: this runtime creates its files itself. They too must be left as the former one accepts them.
+        await later.CallAsync(RelaisKbzaScope.Of("https://second.invalid/glpi", false, ""), "glpi-capture", new { conversation = "rights-" + run, turn = "rights-turn-" + run,
+            question = "Le scanner du bureau reste muet. Essai synthétique " + run + ".", answer = "Proposition : relancer son service. Essai synthétique " + run + ".",
+            model = "sans-modele", sources = Array.Empty<object>(), learn = false }, true, Callback, ct);
+        await later.StopAsync();
+        if (Contents(data).Count <= written.Count) throw new InvalidDataException("The second space created no file.");
+        if (new DirectoryInfo(data).EnumerateFiles("*", SearchOption.AllDirectories).FirstOrDefault(file => !AcceptedByTheFormerRuntime(file)) is { } refused)
+            throw new InvalidDataException("A person who goes back to a version with the former runtime would lose the memory: " + refused.Name);
+    }
     result["legacyJournals"] = true;
     Console.WriteLine("PASS Windows KBZA: real BGE projection, durable recall, cancellation, subsequent operation and journals of the former runtime.");
 }
@@ -137,6 +149,17 @@ finally
 
 static Dictionary<string, string> Contents(string root) => new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories)
     .ToDictionary(file => file.FullName, file => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.FullName))));
+
+// Cygwin shows a file as private, 0600, when its own list lets its owner read and write, not execute, and gives nobody else a right. An inherited
+// list would be widened again as soon as the former version prepares its folder.
+static bool AcceptedByTheFormerRuntime(FileInfo file)
+{
+    if (!OperatingSystem.IsWindows()) return false;
+    var acl = file.GetAccessControl(); var me = WindowsIdentity.GetCurrent().User!;
+    return acl.AreAccessRulesProtected && me.Equals(acl.GetOwner(typeof(SecurityIdentifier)))
+        && acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray() is [{ AccessControlType: AccessControlType.Allow } only]
+        && me.Equals(only.IdentityReference) && only.FileSystemRights.HasFlag(FileSystemRights.Read | FileSystemRights.Write) && !only.FileSystemRights.HasFlag(FileSystemRights.ExecuteFile);
+}
 
 // Cygwin wrote its own explicit list on each entry: every right for the owner, reading of the attributes for the group and for everyone.
 static void LeaveFormerRights(FileSystemInfo item)

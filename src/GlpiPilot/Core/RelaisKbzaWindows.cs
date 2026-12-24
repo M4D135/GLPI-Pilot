@@ -97,8 +97,14 @@ internal static class RelaisKbzaWindows
             if (File.Exists(current) || Directory.Exists(current)) RefuseLink(current);
     }
 
-    /// <summary>Journals written by the former Cygwin runtime carry their own list of rights. Each file is given back the rights of its
-    /// folder, without reading, copying or rewriting its content. A file that already has them is left alone.</summary>
+    /// <summary>What a file of the memory allows: everything to this account but its execution, and nothing to anyone else. The Cygwin runtime
+    /// of the versions before 6.0 reads the right to execute as an opening and refuses the whole memory: with it, a person who goes back
+    /// to the former folder would lose their conversations.</summary>
+    [SupportedOSPlatform("windows")]
+    private const FileSystemRights Kept = FileSystemRights.FullControl & ~FileSystemRights.ExecuteFile;
+
+    /// <summary>Gives each folder the rights of the private one, and each file its own list, which a former version cannot widen again by
+    /// inheritance. No content is read, copied or rewritten. An entry that already has its rights is left alone.</summary>
     [SupportedOSPlatform("windows")]
     private static void CloseContents(string root, SecurityIdentifier sid, CancellationToken ct)
     {
@@ -111,24 +117,52 @@ internal static class RelaisKbzaWindows
                 const AccessControlSections parts = AccessControlSections.Access | AccessControlSections.Owner;
                 if (item is DirectoryInfo directory)
                 {
-                    if (!Closed(directory.GetAccessControl(parts), sid)) directory.SetAccessControl(Inherited(new DirectorySecurity(), sid));
+                    if (!Closed(directory.GetAccessControl(parts), sid)) directory.SetAccessControl(Inherited(sid));
                     folders.Push(directory);
                 }
-                else if (item is FileInfo file && !Closed(file.GetAccessControl(parts), sid)) file.SetAccessControl(Inherited(new FileSecurity(), sid));
+                else if (item is FileInfo file && !Closed(file.GetAccessControl(parts), sid)) file.SetAccessControl(Own(sid));
             }
     }
 
-    [SupportedOSPlatform("windows")]
-    private static bool Closed(FileSystemSecurity acl, SecurityIdentifier sid) =>
-        !acl.AreAccessRulesProtected && sid.Equals(acl.GetOwner(typeof(SecurityIdentifier)))
-        && acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)) is { Count: > 0 } rules
-        && rules.Cast<FileSystemAccessRule>().All(rule => rule.IsInherited && rule.AccessControlType == AccessControlType.Allow && sid.Equals(rule.IdentityReference));
+    /// <summary>After the process has ended: the files it created have the rights of their folder until now.</summary>
+    internal static void Settle(string dataRoot)
+    {
+        if (!OperatingSystem.IsWindows() || !Directory.Exists(dataRoot) || WindowsIdentity.GetCurrent().User is not { } sid) return;
+        try { CloseContents(Whole(dataRoot), sid, CancellationToken.None); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { } // The next start does it again, and says why it cannot.
+    }
 
     [SupportedOSPlatform("windows")]
-    private static T Inherited<T>(T acl, SecurityIdentifier sid) where T : FileSystemSecurity
+    private static bool Closed(DirectorySecurity acl, SecurityIdentifier sid) => Allowed(acl, sid, isProtected: false) is { Length: > 0 } rules && rules.All(rule => rule.IsInherited);
+
+    [SupportedOSPlatform("windows")]
+    private static bool Closed(FileSecurity acl, SecurityIdentifier sid) => Allowed(acl, sid, isProtected: true) is [{ FileSystemRights: Kept }];
+
+    /// <summary>The entries of this account when it owns the item and no entry names another one or denies anything. Nothing otherwise.</summary>
+    [SupportedOSPlatform("windows")]
+    private static FileSystemAccessRule[] Allowed(FileSystemSecurity acl, SecurityIdentifier sid, bool isProtected)
     {
+        FileSystemAccessRule[] rules = [.. acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()];
+        return acl.AreAccessRulesProtected == isProtected && sid.Equals(acl.GetOwner(typeof(SecurityIdentifier)))
+            && rules.All(rule => rule.AccessControlType == AccessControlType.Allow && sid.Equals(rule.IdentityReference)) ? rules : [];
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static DirectorySecurity Inherited(SecurityIdentifier sid)
+    {
+        var acl = new DirectorySecurity();
         acl.SetOwner(sid);
         acl.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+        return acl;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static FileSecurity Own(SecurityIdentifier sid)
+    {
+        var acl = new FileSecurity();
+        acl.SetOwner(sid);
+        acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        acl.AddAccessRule(new(sid, Kept, AccessControlType.Allow));
         return acl;
     }
 
