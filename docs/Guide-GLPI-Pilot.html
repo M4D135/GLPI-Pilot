@@ -56,7 +56,7 @@
     <section id="demarrer">
       <h2>1. Installer le pack et reprendre ses réglages</h2>
       <p>Choisir <strong>PROD</strong> pour le runtime WebView2 embarqué ou <strong>PROD-LIGHT</strong> pour utiliser le runtime Evergreen installé sur le poste. Les sources et tests se téléchargent séparément depuis le tag GitHub. Extraire tout le ZIP : sa racine contient <code>GLPI-Pilot.exe</code> et <code>wad</code>. Ouvrir <code>GLPI-Pilot.exe</code> en conservant <code>wad</code> à côté. .NET, le runtime fixe WebView2 (dans PROD) et le pilote Playwright sont inclus. L’interface fonctionne localement ; Edge ou Chrome doit être installé et autorisé pour la collecte GLPI et son SSO.</p>
-      <p>Pour une mise à jour, fermer l’ancienne application et extraire le nouveau pack dans un nouveau dossier. Les préférences restent dans les données locales du compte Windows. Une sauvegarde précède la première ouverture d’une nouvelle version. Un deuxième lancement rappelle la fenêtre déjà ouverte.</p>
+      <p>Pour une mise à jour à la main, fermer l’ancienne application et extraire le nouveau pack dans un nouveau dossier. À partir de la 6.1, l’application installe aussi elle-même le correctif publié : voir <a href="#diffusion-reseau">Diffusion réseau</a>. Les préférences restent dans les données locales du compte Windows. Une sauvegarde précède la première ouverture d’une nouvelle version. Un deuxième lancement rappelle la fenêtre déjà ouverte.</p>
       <p>Si les fichiers téléchargés sont bloqués, <code>wad\support\DEBLOQUER_TOUT.cmd</code> débloque le dossier complet de cette application et ses sous-dossiers.</p>
     </section>
     <section id="pilotage-natif">

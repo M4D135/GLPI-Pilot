@@ -1,4 +1,4 @@
-"""The 6.0 pack rebuilt from a small invented base, and the actual generated Assembler.cmd."""
+"""The 6.x pack rebuilt from a small invented base, and the actual generated Assembler.cmd."""
 
 import hashlib
 import json
@@ -14,7 +14,7 @@ import zipfile
 
 
 REPO = Path(__file__).resolve().parents[2]
-with patch.dict(os.environ, {"GLPI_VERSION": "6.0.0"}):
+with patch.dict(os.environ, {"GLPI_VERSION": "6.1.0"}):
     spec = importlib.util.spec_from_file_location(
         "refresh_windows_pack", REPO / "build-tools/refresh_windows_pack.py"
     )
@@ -91,7 +91,7 @@ class RebuildTest(unittest.TestCase):
         listed = dict(reversed(line.split("  ", 1)) for line in full[pack.INVENTORY].decode().splitlines())
         self.assertEqual(listed.keys(), {name for name in full if not name.startswith("models/")} - {pack.INVENTORY})
         meta = json.loads(full[pack.VERSION_FILE])
-        self.assertEqual((meta["version"], meta["source_commit"], meta["webview2_runtime"]), ("6.0.0", COMMIT, "154"))
+        self.assertEqual((meta["version"], meta["source_commit"], meta["webview2_runtime"]), ("6.1.0", COMMIT, "154"))
         self.assertEqual(meta["knowledge_manifest_sha256"], pack.sha(self.own[pack.KNOWLEDGE]))
         self.assertIs(meta["windows_qualified"], False)
 
