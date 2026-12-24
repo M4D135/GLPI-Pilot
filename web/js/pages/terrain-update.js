@@ -76,7 +76,7 @@ function updateImpact({ impact, preservedModels }) {
       ? 'Seul le programme change, avec son inventaire. Le dossier wad est recopié à contenu fonctionnel identique.'
       : 'Le programme et wad seront remplacés ensemble. Composants modifiés · ' + (impact.changedComponents.join(', ') || 'aucun') + '.' }),
     el('p', { text: [impact.added + ' fichiers ajoutés', impact.changed + ' modifiés', impact.removed + ' retirés', impact.unchanged + ' identiques'].join(' · ') }),
-    impact.unknown ? el('p', { class: 'terrain-warning', text: 'Fichiers de wad inconnus de la version installée · ' + impact.unknown + ', dont ' + impact.unknownSample.join(', ') + '. La nouvelle version ne les reprend pas ; la sauvegarde les garde.' }) : null,
+    impact.unknown ? el('p', { class: 'terrain-warning', text: 'Fichiers de wad inconnus de la version installée · ' + formatNumber(impact.unknown) + (impact.unknown > impact.unknownSample.length ? ', dont ' : ' : ') + impact.unknownSample.join(', ') + '. Ce sont des ajouts, ou des restes d’une version plus ancienne. La nouvelle version ne les reprend pas ; la sauvegarde les garde.' }) : null,
     facts([['Sauvegarde de la version actuelle', size(impact.backupBytes)], ['Copie de remplacement', size(impact.incomingBytes)],
       ['Auxiliaire temporaire', size(impact.helperBytes)]]),
     el('p', { class: 'terrain-muted', text: 'Le pack extrait est déjà sur le disque. Les volumes indiqués ci-dessous restent à copier, hors allocation du système de fichiers et journaux.' }),

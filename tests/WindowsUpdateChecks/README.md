@@ -33,7 +33,7 @@ dotnet publish tests/WindowsUpdateChecks/WindowsUpdateChecks.csproj `
   .\artifacts\windows-ci\deployment-native-fixture\GLPI-Pilot.deployment.json
 ```
 
-Le harnais attend exactement trois arguments : le ZIP PROD-LIGHT (ou PROD), le dossier de preuves et la configuration de déploiement fictive. Adapter les chemins à la construction. La publication du harnais nécessite le SDK .NET 10 et ses dépendances ; dans un environnement hors ligne, effectuer d’abord la restauration depuis les sources locales autorisées, puis publier avec `--no-restore`. Les commandes du laboratoire sont décrites dans [GitHub et compilation](../../docs/GitHub-et-compilation.txt).
+Pour un pack, le harnais attend exactement trois arguments : le ZIP PROD-LIGHT (ou PROD), le dossier de preuves et la configuration de déploiement fictive. [Pour un correctif](#le-correctif-publié), il en attend quatre. Adapter les chemins à la construction. La publication du harnais nécessite le SDK .NET 10 et ses dépendances ; dans un environnement hors ligne, effectuer d’abord la restauration depuis les sources locales autorisées, puis publier avec `--no-restore`. Les commandes du laboratoire sont décrites dans [GitHub et compilation](../../docs/GitHub-et-compilation.txt).
 
 ## Les quatre contrôles
 
@@ -47,6 +47,26 @@ Le harnais attend exactement trois arguments : le ZIP PROD-LIGHT (ou PROD), le d
 Les deux versions de fixture utilisent **le même EXE actuel**. La copie dite précédente possède des métadonnées de version `0.0.1` et un document propre à la fixture, avec un inventaire recalculé. Cela vérifie le remplacement et la restauration du pack entier ; cela ne prétend pas valider une migration de données entre deux véritables versions historiques.
 
 Un fichier racine `personal-export.csv`, extérieur à l’inventaire du produit, doit être conservé. Le reçu de démarrage est contrôlé par nonce, version et PID. La politique de signature vérifie un état Windows explicite `Valid` ou `NotSigned` ; le harnais ne signe pas l’application et ne fournit aucun certificat.
+
+## Le correctif publié
+
+```powershell
+.\artifacts\update-harness\WindowsUpdateChecks.exe `
+  .\GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip `
+  .\artifacts\windows-patch-evidence `
+  --patch .\dossier-installe
+```
+
+Le dossier installé contient `GLPI-Pilot.exe` et `wad` d’une version qui sait lire un correctif (6.1 ou plus récente). Le harnais travaille sur une copie et exige `4/4 Windows patch checks passed.` :
+
+| Contrôle | Comportement exigé |
+| --- | --- |
+| Fichier du programme modifié | Le correctif est refusé, le message nomme le fichier et rien n’est préparé. |
+| Installation | Le programme installé reconstitue la nouvelle version avec le correctif et ses propres fichiers. La nouvelle fenêtre s’ouvre, la sauvegarde est complète, `models` et les fichiers voisins restent identiques. |
+| Retour arrière demandé | Tous les fichiers de la version précédente reviennent et sa fenêtre s’ouvre. |
+| Nouvelle version arrêtée au démarrage | La version précédente est remise, vérifiée et rouverte. |
+
+[Le workflow](../../.github/workflows/update-patch-check.yml) construit deux versions du programme, puis [compose_patch.py](compose_patch.py) en fait un petit pack installé et son correctif.
 
 ## Isolation et preuve
 

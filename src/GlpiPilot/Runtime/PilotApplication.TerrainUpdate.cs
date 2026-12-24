@@ -64,14 +64,16 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested(); _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(policy);
         return TerrainPreparedReview(prepared);
     }
-    private Task<object?> TerrainPrepareRollbackAsync(JsonElement args, CancellationToken ct)
+    private async Task<object?> TerrainPrepareRollbackAsync(JsonElement args, CancellationToken ct)
     {
         if (!Flag(args, "confirmed")) throw new InvalidDataException("Confirmez la préparation de la version antérieure conservée.");
         _terrainPreparedUpdate = null; Publish("update.progress", new { message = "Vérification de la sauvegarde des binaires de cette installation…" });
-        var installed = UpdateService.FindRollback(TerrainUpdatesRoot, TerrainInstallRoot) ?? throw new InvalidOperationException("Aucune version antérieure vérifiée n’est conservée pour cette installation.");
-        var prepared = UpdateService.PrepareRollback(installed, TerrainUpdatesRoot, ct); ct.ThrowIfCancellationRequested();
-        prepared.OriginProven = true; _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
-        return Task.FromResult<object?>(TerrainPreparedReview(prepared));
+        // Reading and copying a whole public pack takes minutes: the window stays usable meanwhile.
+        var prepared = await Task.Run(() => UpdateService.PrepareRollback(UpdateService.FindRollback(TerrainUpdatesRoot, TerrainInstallRoot)
+            ?? throw new InvalidOperationException("Aucune version antérieure vérifiée n’est conservée pour cette installation."), TerrainUpdatesRoot, ct), ct);
+        ct.ThrowIfCancellationRequested(); prepared.OriginProven = true;
+        _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
+        return TerrainPreparedReview(prepared);
     }
     private async Task<object?> TerrainInstallUpdateAsync(JsonElement args, CancellationToken ct)
     {

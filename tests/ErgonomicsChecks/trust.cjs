@@ -55,7 +55,7 @@ module.exports = async ({ page, reset, ok, capture }) => {
   await page.evaluate(() => showUpdate(true, { files: 1216, reused: 989, preservedModels: ['Modèle du poste'], impact: { backupBytes: 4e9, incomingBytes: 4e9, helperBytes: 1e8,
     volumes: [], changedComponents: ['Programme'], added: 1, changed: 4, removed: 2, unchanged: 1209, unknown: 2, unknownSample: ['wad/sites.csv', 'wad/notes.txt'], rollbackVersion: '6.0.0' } }));
   const review = await page.locator('#root').innerText();
-  ok(review.includes('1216, dont 989 repris du programme installé') && review.includes('inconnus de la version installée · 2, dont wad/sites.csv, wad/notes.txt') && review.includes('Modèle du poste'),
+  ok(review.includes('1216, dont 989 repris du programme installé') && review.includes('inconnus de la version installée · 2 : wad/sites.csv, wad/notes.txt') && review.includes('Modèle du poste'),
     'A patch says what it takes from the installed program, what the new version leaves out and which models stay');
   await capture('update-patch');
 };

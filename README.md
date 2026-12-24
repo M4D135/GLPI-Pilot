@@ -10,7 +10,7 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 **[Télécharger GLPI-Pilot 6.0.0 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v6.0.0)**
 
-Vous utilisez déjà une version de la 5.9.11 à la 5.9.22 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place.
+Vous utilisez déjà une version de la 5.9.11 à la 5.9.22 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place. À partir de la 6.1, l’application [installe elle-même les correctifs](#mettre-à-jour).
 
 [Découvrir l’Assistant de la 6.0](docs/RELEASE-6.0.0.md) · [Dépanner à partir des échanges d’un ticket](docs/RELEASE-5.9.22.md) · [Lire la FAQ et obtenir une liste entière](docs/RELEASE-5.9.21.md) · [Comprendre les sources et les demandes de précision](docs/RELEASE-5.9.20.md) · [Dépanner une erreur précise et préparer un ticket](docs/RELEASE-5.9.19.md) · [Retrouver une intervention et contrôler ses sources](docs/RELEASE-5.9.18.md) · [Suivre les débits et élargir une recherche](docs/RELEASE-5.9.17.md) · [Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
 
@@ -87,7 +87,7 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 - Maintenance SQLite et préparation PostgreSQL.
 - Aperçu des vues Technicien et Utilisateur dans le sélecteur de profil.
 - **Profil du poste**, avec l’application lancée avec élévation, pour attribuer le profil. Pour un déploiement administré, la valeur chaîne `Profile` dans `HKLM\SOFTWARE\GLPI-AIPilot` accepte `user`, `tech` ou `admin`. Une valeur chaîne portant le SID du compte dans la sous-clé `Profiles` est prioritaire pour ce compte. Relancer l’application après un changement externe de stratégie.
-- **Mise à jour et retour arrière** : vérification du pack, sauvegarde complète et restauration après un échec. Diffusion par dossier réseau possible.
+- **Mise à jour et retour arrière** : vérification du correctif publié ou du pack d’entreprise, sauvegarde complète et restauration après un échec. Diffusion par dossier réseau possible.
 
 ## L’Assistant
 
@@ -343,9 +343,23 @@ Les données de travail résident par défaut dans `%LOCALAPPDATA%\GLPI-Pilot`, 
 
 Une base centrale est réservée à une équipe autorisée à consulter l’ensemble du corpus qu’elle reçoit. Elle ne reproduit pas automatiquement les permissions GLPI de chaque utilisateur. L’espace d’équipe partage ses propres commentaires et affectations ; publier une contribution ne modifie pas le ticket dans GLPI.
 
-Les versions publiées sur GitHub s’installent à la main, comme indiqué en haut de cette page : leur pack contient des modèles et dépasse la taille que l’application accepte. La page **Réglages › Mises à jour et journal › Mettre à jour** sert aux packs d’entreprise sans modèle. Choisir un ZIP local de 768 Mio au plus, ou un dossier de diffusion réseau qui contient `SHA256SUMS.txt` et un ZIP de 4 Gio au plus, nommé `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Vérifier le pack, puis confirmer son installation. La page contrôle l’empreinte de l’archive et chaque fichier, sauvegarde l’ancien pack et exige un démarrage confirmé de l’interface. Depuis un dossier réseau, l’empreinte prouve que le pack est entier, pas qui l’a déposé : sans signature approuvée, une confirmation à part est demandée. Après un échec, l’ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération nécessaire est signalée. L’application ne contacte aucun site de publication.
+### Mettre à jour
 
-Pour un pack complet, à la main : fermer l’application et extraire le nouveau ZIP dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`. Le correctif cumulatif s’extrait, lui, sur une copie du dossier actuel. Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
+À partir de la 6.1, l’application installe elle-même le correctif publié. Une version plus ancienne se met à jour à la main, comme indiqué en haut de cette page.
+
+1. Télécharger `GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip`. Relever l’empreinte de ce fichier dans le `SHA256SUMS.txt` de la même publication.
+2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisir le ZIP, coller l’empreinte et lancer la vérification.
+3. Lire le bilan, puis confirmer l’installation. Prévoir environ 7 Gio libres.
+
+Le correctif apporte les fichiers changés et reprend les autres du programme installé. L’ensemble est contrôlé avant le remplacement, puis l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models` n’est pas touché.
+
+Le correctif est refusé, sans rien changer, si un fichier du programme a été modifié sur le poste ou si le pack installé n’est pas le bon. Le message nomme le fichier et dit quoi faire. Un fichier ajouté à la main dans `wad` n’est pas repris ; il reste dans la sauvegarde.
+
+Le pack complet en trois parties ne se choisit pas dans cette page. Pour l’installer, fermer l’application et l’extraire dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`.
+
+La même page reçoit le correctif depuis un dossier réseau, et les packs d’entreprise sans modèle, nommés `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Le ZIP ne dépasse pas 4 Gio. Depuis un dossier réseau, l’empreinte prouve que le fichier est entier, pas qui l’a déposé : sans signature approuvée, une confirmation à part est demandée. L’application ne contacte aucun site de publication. Les dossiers à préparer et la place des sauvegardes sont décrits dans [Diffusion et administration](docs/Diffusion-et-administration.txt).
+
+Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
 
 ## Documentation
 
