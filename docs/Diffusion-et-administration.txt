@@ -68,6 +68,8 @@ Aucune recherche réseau automatique ni bascule silencieuse de source.
 Si le dossier est inaccessible ou le fichier incomplet/modifié, la préparation
 est refusée ; l’installation courante demeure utilisable. Réessayer après la
 fin de publication. Fermer toutes les instances Standard/Admin avant remplacement.
+Le remplacement peut durer quelques minutes, sans fenêtre à l’écran. Ne pas
+relancer le programme : la nouvelle version s’ouvre toute seule.
 L’assistant conserve les binaires précédents, attend la confirmation de démarrage
 de la nouvelle interface et restaure les anciens en cas d’échec. Si Windows
 bloque aussi la restauration, garder la sauvegarde indiquée dans le bilan.
