@@ -89,6 +89,7 @@ public sealed partial class PilotApplication
         var impact = await Task.Run(() => UpdateService.InspectImpact(prepared), ct);
         if (impact.Insufficient) throw new InvalidOperationException("Espace insuffisant pour le remplacement et sa sauvegarde. Libérez de la place puis vérifiez de nouveau le pack.");
         ct.ThrowIfCancellationRequested(); SaveSettings();
+        Publish("update.progress", new { message = "Dernier contrôle des fichiers, puis fermeture de GLPI Pilot…" });
         // The updater replaces this executable and the pack, both held by the resident engine of the local model and by the component.
         await StopRelaisHarnessAsync(ct);
         await RelaisLocalModel.UnloadAsync(ct);
