@@ -155,15 +155,18 @@ with Session(new, "6.0.0", "6.0 à jour") as s:
     shown = page.locator("dialog[open] .as-history").inner_text(); s.shot("2-questions-precedentes"); check("Mercure" in shown and "VPN" in shown, "6.0 à jour : « Questions précédentes » montre les deux : " + " / ".join(l.strip() for l in shown.splitlines() if l.strip())[:400])
 rights("2-apres-la-6.0")
 
-with Session(old, "5.9.22", "5.9.22 rouverte telle quelle") as s:
-    found, said = heard(s); info("5.9.22 rouverte telle quelle :", "historique lu" if "Mercure" in found else "historique refusé", "|", said)
-rights("3-apres-le-refus")
-done = subprocess.run(["pwsh", "-NoProfile", "-Command", REPAIR], capture_output=True, text=True, encoding="utf-8", errors="replace"); info("droits rendus :", done.stdout.split(), done.stderr[:600])
-rights("4-rendus")
+# Avec un pack corrigé, la 6.0 laisse elle-même des droits que la 5.9.22 accepte : rien n'est réparé entre les deux.
+fixed = os.environ.get("CORRIGE") == "1"; back = "5.9.22 rouverte" + ("" if fixed else ", droits rendus")
+if not fixed:
+    with Session(old, "5.9.22", "5.9.22 rouverte telle quelle") as s:
+        found, said = heard(s); info("5.9.22 rouverte telle quelle :", "historique lu" if "Mercure" in found else "historique refusé", "|", said)
+    rights("3-apres-le-refus")
+    done = subprocess.run(["pwsh", "-NoProfile", "-Command", REPAIR], capture_output=True, text=True, encoding="utf-8", errors="replace"); info("droits rendus :", done.stdout.split(), done.stderr[:600])
+    rights("4-rendus")
 
-with Session(old, "5.9.22", "5.9.22 rouverte, droits rendus") as s:
-    found, said = heard(s); check("Mercure" in found, f"5.9.22 rouverte, droits rendus : l'ancien échange est relu {said}"); check("VPN" in found, "5.9.22 rouverte, droits rendus : la question posée en 6.0 aussi")
-    check(reread(s, KEPT) and reread(s, VPN), "5.9.22 rouverte, droits rendus : les deux se rouvrent"); check("Vénus" in tell(s, AGAIN, "Vénus", "3-retour"), "5.9.22 rouverte, droits rendus : un nouvel échange est gardé")
+with Session(old, "5.9.22", back) as s:
+    found, said = heard(s); check("Mercure" in found, f"{back} : l'ancien échange est relu {said}"); check("VPN" in found, f"{back} : la question posée en 6.0 aussi")
+    check(reread(s, KEPT) and reread(s, VPN), f"{back} : les deux se rouvrent"); check("Vénus" in tell(s, AGAIN, "Vénus", "3-retour"), f"{back} : un nouvel échange est gardé")
 rights("5-apres-le-retour")
 
 with Session(new, "6.0.0", "6.0 rouverte") as s:
