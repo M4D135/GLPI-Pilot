@@ -57,7 +57,7 @@ internal static class RelaisDocumentRuntimeChecks
             }
             return Answer(prompt);
         }, Vectors);
-        await CommitImportAsync(f); await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await CommitImportAsync(f); await f.App.WaitDocumentFixtureAsync(began.Task);
         using (f.App.QuietDocumentFixture())
         {
             using (f.App.QuietDocumentFixture()) await interrupted.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -79,7 +79,7 @@ internal static class RelaisDocumentRuntimeChecks
             if (++vectorCalls == 2) { waiting.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); }
             return await Vectors(texts, ct);
         });
-        await CommitImportAsync(f); await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await CommitImportAsync(f); await f.App.WaitDocumentFixtureAsync(waiting.Task);
         await f.Call("relais.documents.cancel");
         var cancelled = await f.Call("relais.documents.status"); var item = cancelled.GetProperty("documents")[0];
         Require(cancelled.GetProperty("job").GetProperty("state").GetString() == "cancelled" && item.GetProperty("indexed").GetInt32() == 8, "the completed embedding batch was lost");
@@ -153,12 +153,28 @@ namespace GlpiPilot.Runtime
     {
         internal void ConfigureDocumentFixture(Func<string, CancellationToken, Task<string>> analysis, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
         { RelaisDocumentTestAnalysis = analysis; RelaisTestVectors = vectors; }
-        internal async Task WaitDocumentFixtureAsync()
+        // The preparation commits every step to the disk before the next one. About eleven minutes after a GitHub machine starts, Windows itself
+        // keeps its system disk busy: a commit then takes up to 12 s instead of 20 ms, and the preparation stayed silent for up to 26 s. Its total
+        // duration therefore says nothing. The checks follow its progress, and only a preparation that no longer moves at all has failed.
+        private static readonly TimeSpan DocumentStandstill = TimeSpan.FromSeconds(60);
+        /// <summary>Waits for the end of the preparation, or for <paramref name="step"/> when the check expects something during it.</summary>
+        internal async Task WaitDocumentFixtureAsync(Task? step = null)
         {
             RelaisDocumentJob? job;
             Task completion;
             lock (_relaisDocumentsGate) { job = _relaisDocumentsJob; completion = job?.Completion ?? Task.CompletedTask; }
-            try { await completion.WaitAsync(TimeSpan.FromSeconds(15)); }
+            var reached = step is null ? completion : Task.WhenAny(step, completion);
+            try
+            {
+                while (!reached.IsCompleted)
+                {
+                    var still = TimeSpan.FromMilliseconds(Environment.TickCount64 - Volatile.Read(ref job!.ChangedAt));
+                    if (still >= DocumentStandstill) throw new TimeoutException($"The document preparation has not moved for {still.TotalSeconds:0} s.");
+                    await Task.WhenAny(reached, Task.Delay(DocumentStandstill - still));
+                }
+                await reached;
+                if (step is { IsCompleted: false }) throw new InvalidOperationException("The document preparation ended before the expected step.");
+            }
             catch (TimeoutException)
             {
                 // Capture before fixture disposal cancels the job. Diagnostics must neither wait for a gate nor hide this timeout.

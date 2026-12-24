@@ -370,7 +370,9 @@ foreach (var test in tests)
     // StageTimeout, then for the cancelled report and one whole retry: its outer
     // deadline exceeds those five bounds plus two CaptureTimeout, so the case reports
     // its own slow step instead of being cut by this deadline.
+    // The document cases report a preparation that stands still themselves; this deadline only has to exceed theirs.
     var timeout = OperatingSystem.IsWindows() && test.Name.StartsWith("KBZA:", StringComparison.Ordinal)
+        || test.Name.StartsWith("Relais documents:", StringComparison.Ordinal)
         ? TimeSpan.FromMinutes(5)
         : test.Name == LibraryCaptureRuntimeChecks.CancelFinalCase
         ? LibraryCaptureRuntimeChecks.StageTimeout * 5 + LibraryCaptureRuntimeChecks.CaptureTimeout * 2

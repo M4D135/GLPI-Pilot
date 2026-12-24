@@ -75,6 +75,12 @@ Non vérifié : le comportement sur un runner lent. Le prochain échec, s'il y e
   - si une étape scriptée est en vol (`stepInFlight`). Si aucune ne l'est, l'attente se situe dans le magasin, entre deux étapes.
 - La borne de 15 s reste : le travail légitime prend environ une seconde.
 
+**Cause établie le 24 décembre 2026 : le disque système de la machine GitHub, pas l'application.** Le même contrôle, et celui de la reprise après annulation, échouaient encore au hasard.
+- Environ onze minutes après le démarrage de la machine, Windows occupe lui-même le disque `C:`. Une validation SQLite y prend jusqu'à 11,6 s au lieu de 20 ms, alors que `D:` reste normal. La base des contrôles est dans le dossier temporaire, donc sur `C:`, et la préparation enchaîne une vingtaine de validations.
+- Mesuré sur 14 machines (run 51591828054). Rallonger les seules validations redonne les mêmes échecs et les mêmes traces (run 51592679316).
+- Déclencheur probable, non prouvé : le service de clichés instantanés de Windows, qui démarre seul à ce moment sur les 14 machines.
+- Les contrôles suivent maintenant l'avancée de la préparation et n'échouent que si elle reste immobile 60 s ; le plus long silence mesuré est de 26,4 s.
+
 ### Nouveaux échecs intermittents, 11 décembre 2026
 
 Run 48762281698 sur `cb99a44`, première tentative. Deux échecs sans rapport avec le diagnostic qualifié, verts en relançant les seuls jobs en échec :
