@@ -213,7 +213,7 @@ internal sealed partial class WindowsUpdateFixture
             {
                 // Starting with the real v4 Admin helper exercises its old transaction schema. The v5
                 // helper must now restore both v4 launchers and start a verified v4 application.
-                StopOwnedProcesses();
+                StopOwnedProcesses(); CopyDiagnostics(); // The rollback erases this update, with its receipt.
                 BeginCheck("restauration manuelle des deux lanceurs v4",20);
                 var rollback=UpdateService.PrepareRollback(applied,Path.Combine(_state,"Updates"),_deadline.Token);
                 Require(rollback.Files.ContainsKey(UpdateService.AdminExecutable) && rollback.Package.Version=="4.0.19",
