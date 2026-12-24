@@ -52,7 +52,7 @@ export function sharedUpdatePanels(p, options) {
     p.message('Le patch exporté contient le référentiel enregistré. Déposez ses deux fichiers dans le dossier de diffusion après validation.');
   }), disabled) : null;
   const network = card('Dossier réseau partagé',
-    el('p', { text: 'Déposez le ZIP de l’édition du poste (PROD ou PROD-LIGHT) et SHA256SUMS.txt dans ce dossier. Le logiciel copie le pack localement avant de le vérifier.' }),
+    el('p', { text: 'Déposez dans ce dossier le correctif publié, ou le pack d’entreprise de l’édition du poste (PROD ou PROD-LIGHT), avec son SHA256SUMS.txt. Le logiciel copie le fichier localement avant de le vérifier.' }),
     simulation ? el('p', { class: 'terrain-warning', text: 'Démonstration : aucun dossier réseau réel n’est consulté. Quittez la démonstration pour utiliser une publication réelle.' }) : null,
     field('Dossier de diffusion', folder, 'Chemin Windows UNC ou dossier local accessible avec les droits de la session.'), toolbar(choose, save, find, copy), sharedReview);
   const sites = card('Patch des sites',

@@ -8,7 +8,7 @@ using GlpiPilot.Core;
 // the actual packaged EXE and its maintenance helper against disposable pack copies.
 return new WindowsUpdateFixture().Run(args);
 
-internal sealed class WindowsUpdateFixture
+internal sealed partial class WindowsUpdateFixture
 {
     private readonly string _owner = Guid.NewGuid().ToString("N");
     private readonly List<Process> _started = new();
@@ -35,7 +35,8 @@ internal sealed class WindowsUpdateFixture
         var success = false;
         try
         {
-            if (arguments.Length != 3) throw new ArgumentException("Usage: WindowsUpdateChecks <PROD-LIGHT-or-PROD-pack.zip> <isolated-log-directory> <synthetic-deployment-default.json>");
+            _installed = arguments is [_, _, "--patch", var folder] ? Path.GetFullPath(folder) : "";
+            if (arguments.Length != 3 && _installed.Length == 0) throw new ArgumentException("Usage: WindowsUpdateChecks <PROD-LIGHT-or-PROD-pack.zip> <isolated-log-directory> <synthetic-deployment-default.json>, or WindowsUpdateChecks <patch.zip> <isolated-log-directory> --patch <installed-pack-directory>");
             Require(OperatingSystem.IsWindows(), "NOT RUN: this test requires real Windows process and file-lock behavior.");
             using (var current = Process.GetCurrentProcess()) Require(Environment.UserInteractive && current.SessionId != 0, "An interactive Windows desktop is required.");
             foreach (var existing in new[] { "GLPI-Pilot", "GLPI-Pilot-Admin" }.SelectMany(Process.GetProcessesByName))
@@ -45,7 +46,7 @@ internal sealed class WindowsUpdateFixture
             var pinned = typeof(WindowsUpdateFixture).Assembly
                 .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
                 .Cast<System.Reflection.AssemblyMetadataAttribute>().SingleOrDefault(a => a.Key == "MigrationSha256")?.Value;
-            Require(File.Exists(_previousArchive) && UpdateService.HashFile(_previousArchive) == (pinned ?? V4Sha256),
+            Require(_installed.Length > 0 || File.Exists(_previousArchive) && UpdateService.HashFile(_previousArchive) == (pinned ?? V4Sha256),
                 "GLPI_TEST_V4_PACK must match the v4.0.19 PROD-LIGHT digest pinned at build time.");
             using (var next = ZipFile.OpenRead(_archive))
             {
@@ -83,16 +84,7 @@ internal sealed class WindowsUpdateFixture
             _archiveHash = UpdateService.HashFile(_archive);
             Log("Fixture copies only. The guarded temporary profile isolates all state. No GLPI session or browser extraction is requested; the real WebView2 (Evergreen for PROD-LIGHT, embedded for PROD) renders locally.");
 
-            BeginCheck("application déjà en cours d’exécution"); CheckRunningProcess(); CleanupCompletedPlans();
-            // Mesuré sur le runner qualifié : ce contrôle à lui seul a consommé 730 s (deux copies de pack de
-            // 655 fichiers, deux vrais démarrages d'EXE et quatre ré-inventaires complets). Son budget propre
-            // évite qu'il affame les trois autres, comme le faisait le sablier unique de 15 minutes.
-            BeginCheck("exécutable verrouillé pendant le remplacement", 20); CheckLockedExecutable(); CleanupCompletedPlans();
-            // Ces deux controles laissent l'assistant real faire son travail : leur budget doit depasser le
-            // budget de l'assistant lui-meme (HelperBudgetSeconds), sinon c'est le controle qui lache le premier.
-            BeginCheck("migration v4 Standard vers v5", 20); CheckHealthyReplacement(dual: false); CleanupCompletedPlans();
-            BeginCheck("migration v4 double et restauration explicite des deux lanceurs", 20); CheckHealthyReplacement(dual: true); CleanupCompletedPlans();
-            BeginCheck("retour arrière après démarrage raté", 20); CheckFailedStartupRollback(); CleanupCompletedPlans();
+            if (_installed.Length > 0) CheckPatch(); else CheckRelease();
             Require(UpdateService.HashFile(Path.Combine(_state, "settings.json")) == _settingsHash, "Synthetic settings changed during the update tests.");
             Require(UpdateService.HashFile(_archive) == _archiveHash, "The original CI release archive changed.");
             success = true;
@@ -120,8 +112,22 @@ internal sealed class WindowsUpdateFixture
             if (_output.Length > 0) File.WriteAllLines(Path.Combine(_output, "windows-update-fixture.log"), _messages, new UTF8Encoding(false));
         }
         if (!success) return 1;
-        Console.WriteLine($"{_passed}/4 Windows update checks passed.");
+        Console.WriteLine($"{_passed}/4 Windows {(_installed.Length > 0 ? "patch" : "update")} checks passed.");
         return _passed == 4 ? 0 : 1;
+    }
+
+    private void CheckRelease()
+    {
+        BeginCheck("application déjà en cours d’exécution"); CheckRunningProcess(); CleanupCompletedPlans();
+        // Mesuré sur le runner qualifié : ce contrôle à lui seul a consommé 730 s (deux copies de pack de
+        // 655 fichiers, deux vrais démarrages d'EXE et quatre ré-inventaires complets). Son budget propre
+        // évite qu'il affame les trois autres, comme le faisait le sablier unique de 15 minutes.
+        BeginCheck("exécutable verrouillé pendant le remplacement", 20); CheckLockedExecutable(); CleanupCompletedPlans();
+        // Ces deux controles laissent l'assistant real faire son travail : leur budget doit depasser le
+        // budget de l'assistant lui-meme (HelperBudgetSeconds), sinon c'est le controle qui lache le premier.
+        BeginCheck("migration v4 Standard vers v5", 20); CheckHealthyReplacement(dual: false); CleanupCompletedPlans();
+        BeginCheck("migration v4 double et restauration explicite des deux lanceurs", 20); CheckHealthyReplacement(dual: true); CleanupCompletedPlans();
+        BeginCheck("retour arrière après démarrage raté", 20); CheckFailedStartupRollback(); CleanupCompletedPlans();
     }
 
     // Chaque contrôle repart avec son propre budget et sa propre horloge : une échéance est ainsi toujours
@@ -380,7 +386,7 @@ internal sealed class WindowsUpdateFixture
             {
                 var selected = false;
                 try { if (!process.HasExited && string.Equals(process.MainModule?.FileName, Path.Combine(install, launcher), StringComparison.OrdinalIgnoreCase)) { selected = true; return process; } }
-                catch (InvalidOperationException) { }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { /* A process which starts or ends cannot be read yet. */ }
                 finally { if (!selected) process.Dispose(); }
             }
             Thread.Sleep(100);

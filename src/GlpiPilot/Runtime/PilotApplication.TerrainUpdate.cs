@@ -39,18 +39,18 @@ public sealed partial class PilotApplication
     private static object TerrainPreparedReview(PreparedUpdate value) => new
     {
         token = value.Id, version = value.Package.Version, edition = value.Package.Edition, commit = value.Package.SourceCommit,
-        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, value.IsRollback, value.OriginProven,
+        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, reused = value.Reused.Count, value.IsRollback, value.OriginProven,
         signature = new { value.Signature.Status, value.Signature.Publisher, value.Signature.CertificateSha256, value.Signature.Description },
         backup = value.BackupRoot,
         impact = UpdateService.InspectImpact(value),
         preservedModels = RelaisModelCatalog.ChatIds.Append(RelaisModelCatalog.MeaningId).Append(RelaisModelCatalog.RankingId)
             .Select(RelaisModelCatalog.Get).Where(model => RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model) is { } path
-                && !UpdateService.Within(path, value.InstallRoot)).Select(model => model.Name).ToArray()
+                && !UpdateService.Within(path, Path.Combine(value.InstallRoot, "wad"))).Select(model => model.Name).ToArray()
     };
     private async Task<object?> TerrainSelectUpdateAsync(JsonElement args, CancellationToken ct)
     {
-        var path = await Host.OpenFileAsync("Choisir un pack Windows GLPI Pilot", "Pack ZIP (*.zip)|*.zip"); if (path is null) return new { cancelled = true };
-        ct.ThrowIfCancellationRequested(); var info = new FileInfo(path); if (!info.Exists || info.Length is <= 0 or > 768L * 1024 * 1024) throw new InvalidDataException("Choisissez une archive existante de moins de 768 Mio.");
+        var path = await Host.OpenFileAsync("Choisir le correctif ou le pack à installer", "Correctif ou pack (*.zip)|*.zip;*.zip.001;*.zip.002;*.zip.003"); if (path is null) return new { cancelled = true };
+        ct.ThrowIfCancellationRequested(); UpdateService.EnsureUpdateArchive(path); var info = new FileInfo(path);
         _terrainUpdateArchive = path; _terrainPreparedUpdate = null; return new { name = info.Name, bytes = info.Length };
     }
     private async Task<object?> TerrainPrepareLocalUpdateAsync(JsonElement args, CancellationToken ct)
@@ -58,9 +58,9 @@ public sealed partial class PilotApplication
         var path = _terrainUpdateArchive ?? throw new InvalidOperationException("Choisissez l’archive depuis le sélecteur de fichiers.");
         var hash = Text(args, "sha256", 64).Trim(); var commit = Text(args, "commit", 40).Trim();
         var policy = UpdatePolicy.Load(DataPath("update-policy.json")); _terrainPreparedUpdate = null;
-        Publish("update.progress", new { message = "Vérification du pack local, de sa provenance et de tous ses fichiers…" });
+        Publish("update.progress", new { message = "Vérification du ZIP et du programme installé. Cela peut prendre quelques minutes…" });
         var prepared = await UpdateService.PrepareAsync(path, hash, commit, TerrainInstallRoot, TerrainUpdatesRoot, AppPaths.ApplicationVersion, policy, ct: ct);
-        prepared.OriginProven = true; // The person typed the hash and the commit, read in the publication.
+        prepared.OriginProven = true; // The person typed the hash, read in the publication.
         ct.ThrowIfCancellationRequested(); _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(policy);
         return TerrainPreparedReview(prepared);
     }

@@ -41,6 +41,7 @@ public sealed class UpdatePackageMetadata
     [JsonPropertyName("webview2_runtime")] public string WebView2Runtime { get; set; } = "";
     [JsonPropertyName("webview2_runtime_sha256")] public string WebView2RuntimeSha256 { get; set; } = "";
     [JsonPropertyName("webview2_loader")] public string WebView2Loader { get; set; } = "";
+    [JsonPropertyName("publication_scope")] public string PublicationScope { get; set; } = "";
 }
 public sealed record UpdateSignature(string Status, string Publisher, string CertificateSha256)
 {
@@ -57,6 +58,8 @@ public sealed class PreparedUpdate
     public UpdateSignature Signature { get; set; } = new("NotChecked", "", "");
     public Dictionary<string, string> Files { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PreviousFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The files of the new version that a patch leaves out: the replacement copies them from the installed pack.</summary>
+    public List<string> Reused { get; set; } = [];
     public string HealthNonce { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     public int ParentProcessId { get; set; }
     public long ParentStartedUtcTicks { get; set; }
@@ -93,7 +96,8 @@ public static partial class UpdateService
     public static async Task<PreparedUpdate> PrepareAsync(string zipPath, string expectedSha256, string expectedCommit, string installRoot, string updatesRoot,
         string currentVersion, UpdatePolicy policy, bool allowOlder = false, CancellationToken ct = default)
     {
-        policy.Validate(); if (!IsHash(expectedSha256) || !IsCommit(expectedCommit)) throw new InvalidDataException("Indiquez l’empreinte SHA-256 de l’archive et le commit source de 40 caractères, obtenus depuis la publication de confiance.");
+        // The hash fixes every byte, the commit in version.json included: a person may leave the commit out.
+        policy.Validate(); if (!IsHash(expectedSha256) || expectedCommit.Length > 0 && !IsCommit(expectedCommit)) throw new InvalidDataException("Indiquez l’empreinte SHA-256 de l’archive, lue dans la publication de confiance. Le commit est facultatif ; il compte 40 caractères.");
         var prepared = await Task.Run(() => PrepareArchive(zipPath, expectedSha256, expectedCommit, installRoot, updatesRoot, currentVersion, allowOlder, ct), ct);
         try
         {
@@ -128,7 +132,7 @@ public static partial class UpdateService
         if (zipFile.Length is <= 0 or > MaximumArchiveBytes) throw new InvalidDataException("L’archive doit être un ZIP non vide d’au plus 4 Gio.");
         var archiveHash = HashStream(zipFile, MaximumArchiveBytes, ct); if (!archiveHash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("L’empreinte de l’archive ne correspond pas à la publication attendue. Aucun fichier n’a été installé.");
         zipFile.Position = 0; using var archive = new ZipArchive(zipFile, ZipArchiveMode.Read, false);
-        if (archive.Entries.Count is < 4 or > MaximumFiles + 5000) throw new InvalidDataException("Le nombre d’entrées de l’archive est invalide.");
+        if (archive.Entries.Count is < 3 or > MaximumFiles + 5000) throw new InvalidDataException("Le nombre d’entrées de l’archive est invalide.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var files = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase); long total = 0;
         foreach (var entry in archive.Entries)
         {
@@ -137,25 +141,29 @@ public static partial class UpdateService
             var unixType = (entry.ExternalAttributes >> 16) & 0xf000;
             if (unixType == 0xa000 || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0 || unixType is not (0 or 0x8000 or 0x4000)
                 || !isDirectory && unixType == 0x4000 || isDirectory && unixType == 0x8000) throw new InvalidDataException("Les liens et entrées spéciales ou incohérentes ne sont pas acceptés dans une mise à jour.");
+            if (name.Split('/')[0].Equals("models", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(CompletePack);
             if (isDirectory) { if (name != "wad" && !name.StartsWith("wad/", StringComparison.Ordinal)) throw new InvalidDataException("Le pack contient un dossier racine inattendu."); continue; }
             if (!IsLauncher(name) && !name.StartsWith("wad/", StringComparison.Ordinal)) throw new InvalidDataException("Le pack doit contenir les lanceurs GLPI-Pilot.exe, éventuellement GLPI-Pilot-Admin.exe, et wad à sa racine.");
             if (entry.Length < 0 || entry.Length > MaximumFileBytes || (total += entry.Length) > MaximumPayloadBytes || entry.Length > 1024 * 1024 && entry.CompressedLength > 0 && entry.Length / entry.CompressedLength > 250)
                 throw new InvalidDataException("La taille décompressée ou le ratio de compression dépasse la limite autorisée.");
             files.Add(name, entry);
         }
-        if (files.Count > MaximumFiles || !files.ContainsKey("GLPI-Pilot.exe") || !files.ContainsKey("wad/version.json") || !files.ContainsKey("wad/SHA256SUMS.txt")
-            || !files.ContainsKey("wad/.playwright/node/win32_x64/node.exe") || !files.ContainsKey("wad/.playwright/package/cli.js")) throw new InvalidDataException("Le pack est incomplet : exécutable, inventaire, provenance ou pilote Windows manquant.");
-        var hashes = ParseHashes(ReadEntry(files["wad/SHA256SUMS.txt"], 3 * 1024 * 1024, ct));
-        if (hashes.Count != files.Count - 1 || hashes.Keys.Any(name => !files.ContainsKey(name) || name == "wad/SHA256SUMS.txt")) throw new InvalidDataException("L’inventaire SHA-256 ne couvre pas exactement tous les fichiers du pack.");
-        var metadata = JsonSerializer.Deserialize<UpdatePackageMetadata>(ReadEntry(files["wad/version.json"], 32768, ct), JsonOptions) ?? throw new InvalidDataException("Provenance de version vide.");
-        ValidateMetadata(metadata, expectedCommit, hashes["GLPI-Pilot.exe"]);
-        if (files.ContainsKey(AdminExecutable) != (metadata.AdminExecutableSha256.Length > 0)
+        if (files.Count > MaximumFiles || !files.ContainsKey("GLPI-Pilot.exe") || !files.ContainsKey(VersionFile) || !files.ContainsKey(InventoryFile)) throw new InvalidDataException("Le pack est incomplet : exécutable, inventaire ou provenance manquant.");
+        var hashes = ParseHashes(ReadEntry(files[InventoryFile], 3 * 1024 * 1024, ct));
+        // Every file of the archive is declared, except the inventory itself.
+        if (files.Keys.FirstOrDefault(name => (name == InventoryFile) == hashes.ContainsKey(name)) is { } unexpected) throw new InvalidDataException("Le contenu du ZIP ne correspond pas à son inventaire SHA-256 : " + unexpected);
+        if (!hashes.ContainsKey("wad/.playwright/node/win32_x64/node.exe") || !hashes.ContainsKey("wad/.playwright/package/cli.js")) throw new InvalidDataException("Le pack est incomplet : pilote Windows manquant.");
+        var metadata = JsonSerializer.Deserialize<UpdatePackageMetadata>(ReadEntry(files[VersionFile], 32768, ct), JsonOptions) ?? throw new InvalidDataException("Provenance de version vide.");
+        ValidateMetadata(metadata, expectedCommit.Length > 0 ? expectedCommit : metadata.SourceCommit, hashes["GLPI-Pilot.exe"]);
+        if (files.ContainsKey(AdminExecutable) != (metadata.AdminExecutableSha256.Length > 0) || files.ContainsKey(AdminExecutable) != hashes.ContainsKey(AdminExecutable)
             || files.ContainsKey(AdminExecutable) && (!IsHash(metadata.AdminExecutableSha256) || metadata.AdminExecutableSha256 != hashes[AdminExecutable]))
             throw new InvalidDataException("Le lanceur Admin ne correspond pas à l’inventaire et aux métadonnées du pack.");
-        ValidateWebViewPackage(metadata, files.Keys);
+        ValidateWebViewPackage(metadata, hashes.Keys);
         EnsureSameLoader(installRoot, metadata);
         if (!Version.TryParse(currentVersion, out var current) || !Version.TryParse(metadata.Version, out var next) || !allowOlder && next <= current) throw new InvalidDataException("Le pack doit être plus récent que la version installée. Le retour à une version conservée dispose de sa propre action.");
-        var prepared = new PreparedUpdate { InstallRoot = installRoot, WorkRoot = Path.Combine(updatesRoot, Guid.NewGuid().ToString("N")), ArchiveSha256 = archiveHash, Package = metadata, Files = hashes };
+        // An enterprise pack brings every file of its inventory. A patch leaves out those that the installed pack already holds.
+        var previous = Inventory(installRoot, ct); var reused = hashes.Keys.Where(name => !files.ContainsKey(name)).ToList(); EnsureReusable(installRoot, previous, hashes, reused);
+        var prepared = new PreparedUpdate { InstallRoot = installRoot, WorkRoot = Path.Combine(updatesRoot, Guid.NewGuid().ToString("N")), ArchiveSha256 = archiveHash, Package = metadata, Files = hashes, PreviousFiles = previous, Reused = reused };
         if (Within(prepared.WorkRoot, installRoot) || Within(installRoot, prepared.WorkRoot)) throw new InvalidDataException("Le dossier de préparation doit être séparé du dossier d’installation.");
         try
         {
@@ -168,12 +176,11 @@ public static partial class UpdateService
                 while ((count = input.Read(buffer)) != 0) { ct.ThrowIfCancellationRequested(); if ((written += count) > entry.Length) throw new InvalidDataException("Un fichier décompressé dépasse sa taille déclarée."); hash.AppendData(buffer, 0, count); output.Write(buffer, 0, count); }
                 if (written != entry.Length) throw new InvalidDataException("Un fichier décompressé est tronqué.");
                 var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-                if (name == "wad/SHA256SUMS.txt") prepared.Files.Add(name, actual);
+                if (name == InventoryFile) prepared.Files.Add(name, actual);
                 else if (!actual.Equals(hashes[name], StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("L’empreinte d’un fichier du pack est incorrecte : " + name);
             }
-            prepared.PreviousFiles = Inventory(installRoot, ct);
             PreserveDeploymentDefault(prepared, restoringBackup: false, ct);
-            VerifyInventory(prepared.StageRoot, prepared.Files, ct);
+            VerifyInventory(prepared.StageRoot, Staged(prepared), ct);
             WriteJson(prepared.TransactionPath, prepared); return prepared;
         }
         catch { DeleteOwnDirectory(prepared.WorkRoot); throw; }
@@ -231,15 +238,14 @@ public static partial class UpdateService
         if (light && files.Any(path => path.StartsWith("wad/runtime/", StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("Le pack allégé ne doit contenir aucun runtime intégré.");
     }
     // The edition whose packs may replace this installation: PROD-LIGHT when it runs on the installed Windows runtime.
-    public static string InstalledEdition(string installRoot)
+    public static string InstalledEdition(string installRoot) => InstalledMetadata(installRoot)?.WebView2Loader == EvergreenLoader ? "PROD-LIGHT" : "PROD";
+    /// <summary>The complete pack published for everybody, the only one that the public patch can update.</summary>
+    public static bool IsPublicPack(string installRoot) => InstalledMetadata(installRoot)?.PublicationScope == "public";
+    private static UpdatePackageMetadata? InstalledMetadata(string installRoot)
     {
         var path = Path.Combine(installRoot, "wad", "version.json");
-        try
-        {
-            if (!File.Exists(path) || new FileInfo(path).Length > 32768) return "PROD";
-            return JsonSerializer.Deserialize<UpdatePackageMetadata>(File.ReadAllBytes(path), JsonOptions)?.WebView2Loader == EvergreenLoader ? "PROD-LIGHT" : "PROD";
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return "PROD"; }
+        try { return File.Exists(path) && new FileInfo(path).Length <= 32768 ? JsonSerializer.Deserialize<UpdatePackageMetadata>(File.ReadAllBytes(path), JsonOptions) : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
     // Only light packs are published since 3.14.0. A complete installation may move to one once this workstation has
     // an engine outside the pack: the Socle runtime installed as a component, or (set by the WebView host) Evergreen.
@@ -259,7 +265,7 @@ public static partial class UpdateService
         throw new InvalidDataException(next.WebView2Loader == EvergreenLoader
             ? "Ce poste utilise le pack complet avec son runtime intégré, que le pack allégé n’emporte pas. "
                 + PackComponents.SocleSourceInstructions + ", puis installez-le dans Réglages · Composants. Installation de WebView2 Evergreen également possible. Relancez ensuite la mise à jour."
-            : "Ce poste utilise le pack allégé ; le pack complet ne le remplace pas. Installez le pack allégé de la nouvelle version.");
+            : "Ce poste utilise le pack allégé ; ni le pack complet ni son correctif ne le remplacent. Installez le pack allégé de la nouvelle version.");
     }
     public static string ValidRelativePath(string name)
     {

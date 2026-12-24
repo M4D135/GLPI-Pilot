@@ -13,7 +13,7 @@ public sealed record SharedSiteOffer(string Folder, string Name, string Sha256, 
 /// <summary>A user-selected Windows share is read as a distribution source; all execution stays local.</summary>
 public static class SharedUpdateSource
 {
-    public const string SiteFile = "GLPI-Pilot-Sites-v1.csv", SiteHashes = "GLPI-Pilot-Sites.sha256";
+    public const string SiteFile = "GLPI-Pilot-Sites-v1.csv", SiteHashes = "GLPI-Pilot-Sites.sha256", Patch = "correctif";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public static string ValidateFolder(string value)
     {
@@ -39,15 +39,31 @@ public static class SharedUpdateSource
     // The edition is the installed one (UpdateService.InstalledEdition): a light installation only takes PROD-LIGHT packs.
     public static async Task<SharedUpdateOffer> FindAsync(string folder, string edition, CancellationToken ct = default)
     {
-        if (edition is not ("PROD" or "PROD-LIGHT")) throw new InvalidDataException("Édition attendue sur le partage : PROD ou PROD-LIGHT.");
+        if (edition is not ("PROD" or "PROD-LIGHT" or Patch)) throw new InvalidDataException("Édition attendue sur le partage : PROD ou PROD-LIGHT.");
+        var pattern = edition == Patch ? @"^GLPI-Pilot_\d+\.\d+\.\d+-vers-(\d+\.\d+\.\d+)_Windows-x64\.zip$" : @"^GLPI-Pilot_(\d+\.\d+\.\d+)_" + Regex.Escape(edition) + @"_Windows-x64\.zip$";
         folder = ValidateFolder(folder); var hashes = UpdateService.ParseHashes(await TextFile(Path.Combine(folder, "SHA256SUMS.txt"), ct));
-        var candidates = hashes.Select(pair => (Pair: pair, Match: Regex.Match(pair.Key, @"^GLPI-Pilot_(\d+\.\d+\.\d+)_" + Regex.Escape(edition) + @"_Windows-x64\.zip$", RegexOptions.CultureInvariant)))
+        var candidates = hashes.Select(pair => (Pair: pair, Match: Regex.Match(pair.Key, pattern, RegexOptions.CultureInvariant)))
             .Where(item => item.Match.Success).Select(item => (item.Pair, Version: Version.Parse(item.Match.Groups[1].Value))).OrderByDescending(item => item.Version).ToArray();
-        if (candidates.Length == 0) throw new InvalidDataException("Le partage ne contient aucun pack " + edition + " Windows x64 déclaré dans SHA256SUMS.txt.");
-        if (candidates.Count(item => item.Version == candidates[0].Version) != 1) throw new InvalidDataException("Plusieurs archives correspondent à la même version " + edition + ". Corrigez le manifeste du partage.");
+        if (candidates.Length == 0) throw new InvalidDataException(edition == Patch
+            ? "Le partage ne contient aucun correctif déclaré dans SHA256SUMS.txt. Le pack complet en trois parties s’installe à la main, dans un nouveau dossier. Déposez aussi le correctif de la même publication, nommé GLPI-Pilot_…-vers-…_Windows-x64.zip."
+            : "Le partage ne contient aucun pack " + edition + " Windows x64 déclaré dans SHA256SUMS.txt. Le correctif public ne met à jour que le pack public complet.");
+        if (candidates.Count(item => item.Version == candidates[0].Version) != 1) throw new InvalidDataException("Plusieurs archives (" + edition + ") annoncent la même version. Corrigez le manifeste du partage.");
         var chosen = candidates[0]; var info = new FileInfo(Path.Combine(folder, chosen.Pair.Key));
         if (!info.Exists || info.Length is <= 0 or > UpdateService.MaximumArchiveBytes) throw new InvalidDataException("Le pack annoncé est absent, incomplet ou dépasse la taille autorisée.");
         return new(folder, chosen.Pair.Key, chosen.Version.ToString(3), chosen.Pair.Value, info.Length);
+    }
+    /// <summary>The newest archive this installation may take. A complete one also considers the light packs, the only enterprise packs published
+    /// since 3.14.0; UpdateService.EnsureSameLoader still requires an engine outside the pack. The public pack takes its patch first:
+    /// an enterprise pack of the same version would remove its offline components.</summary>
+    public static async Task<SharedUpdateOffer> FindForAsync(string folder, string installRoot, CancellationToken ct = default)
+    {
+        var installed = UpdateService.InstalledEdition(installRoot);
+        string[] editions = installed != "PROD" ? [installed] : UpdateService.IsPublicPack(installRoot) ? [Patch, "PROD", "PROD-LIGHT"] : ["PROD", "PROD-LIGHT"];
+        SharedUpdateOffer? newest = null; InvalidDataException? refusal = null;
+        foreach (var edition in editions)
+            try { var offer = await FindAsync(folder, edition, ct); if (newest is null || Version.Parse(offer.Version) > Version.Parse(newest.Version)) newest = offer; }
+            catch (InvalidDataException error) { refusal ??= error; }
+        return newest ?? throw refusal!;
     }
     public static async Task<SharedSiteOffer> FindSitesAsync(string folder, CancellationToken ct = default)
     {

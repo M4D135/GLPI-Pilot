@@ -12,6 +12,11 @@ var tests = new List<(string Name, Action Run)>();
 void Test(string name, Action action) => tests.Add((name, action));
 void Check(bool value, string reason = "Assertion failed") { if (!value) throw new InvalidOperationException(reason); }
 void Reject<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new InvalidOperationException("Expected " + typeof(T).Name); }
+void Refuse(Action action, params string[] words)
+{
+    try { action(); } catch (InvalidDataException error) { foreach (var word in words) Check(error.Message.Contains(word, StringComparison.Ordinal), "Missing « " + word + " » in: " + error.Message); return; }
+    throw new InvalidOperationException("Expected a refusal: " + string.Join(", ", words));
+}
 string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 Dictionary<string, byte[]> Payload(string version = "2.0.0")
 {
@@ -171,7 +176,7 @@ Test("Archive case duplicates symbolic links and unknown roots are refused", () 
 Test("Inventory must cover exactly the archive and include the Windows browser driver", () =>
 {
     var files = Payload(); files["wad/extra.txt"] = Encoding.UTF8.GetBytes("unlisted"); Reject<InvalidDataException>(() => Prepare(Zip(files)));
-    files = Payload(); files.Remove("wad/.playwright/package/cli.js"); Reject<InvalidDataException>(() => Prepare(Zip(files)));
+    files = Payload(); files.Remove("wad/.playwright/package/cli.js"); Seal(files); Reject<InvalidDataException>(() => Prepare(Zip(files)));
     files = Payload(); files.Remove("wad/SHA256SUMS.txt"); Reject<InvalidDataException>(() => Prepare(Zip(files)));
 });
 Test("A complete v3 WebView pack preserves runtime provenance through preparation and the transaction journal", () =>
@@ -520,6 +525,115 @@ Test("Site diffusion accepts only the versioned CSV and its independent checksum
     var offer = SharedUpdateSource.FindSitesAsync(folder).GetAwaiter().GetResult(); Check(offer.Name == SharedUpdateSource.SiteFile && offer.Sha256 == hash);
     File.AppendAllText(Path.Combine(folder, SharedUpdateSource.SiteHashes), hash + "  other.csv\n");
     Reject<InvalidDataException>(() => SharedUpdateSource.FindSitesAsync(folder).GetAwaiter().GetResult());
+});
+
+// The published patch: the launcher, the version, the complete inventory of the new version, and only the files that changed since the base.
+Dictionary<string, byte[]> Public(string version, byte[]? executable = null)
+{
+    var files = Payload(version); if (executable != null) files["GLPI-Pilot.exe"] = executable; files["wad/portable-models.enabled"] = [1]; files["wad/offline/moteur.bin"] = Encoding.UTF8.GetBytes("offline engine, the same in every version");
+    if (version is "6.0.0") files["wad/docs/retired.txt"] = Encoding.UTF8.GetBytes("dropped by 6.1.0");
+    if (version is "6.1.0") files["wad/docs/added.txt"] = Encoding.UTF8.GetBytes("new in 6.1.0");
+    var metadata = JsonSerializer.Deserialize<UpdatePackageMetadata>(files["wad/version.json"])!; metadata.PublicationScope = "public"; metadata.ExecutableSha256 = Hash(files["GLPI-Pilot.exe"]);
+    files["wad/version.json"] = JsonSerializer.SerializeToUtf8Bytes(metadata); Seal(files); return files;
+}
+string InstallPublic(string version = "6.0.0")
+{
+    var path = NewDirectory("public"); foreach (var (name, content) in Public(version)) { var file = Path.Combine(path, name); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllBytes(file, content); }
+    Directory.CreateDirectory(Path.Combine(path, "models")); File.WriteAllText(Path.Combine(path, "models", "weights.gguf"), "local weights"); File.WriteAllText(Path.Combine(path, "personal-export.csv"), "User-owned root file"); return path;
+}
+Dictionary<string, byte[]> Patch(Dictionary<string, byte[]> target, Dictionary<string, byte[]> basis) =>
+    target.Where(file => file.Key is "GLPI-Pilot.exe" or "wad/version.json" or "wad/SHA256SUMS.txt" || !basis.TryGetValue(file.Key, out var old) || !old.SequenceEqual(file.Value)).ToDictionary();
+Dictionary<string, byte[]> NextPatch() => Patch(Public("6.1.0"), Public("6.0.0"));
+void Untouched(string install) => Check(File.ReadAllText(Path.Combine(install, "models", "weights.gguf")) == "local weights"
+    && File.ReadAllText(Path.Combine(install, "personal-export.csv")) == "User-owned root file" && !Directory.EnumerateDirectories(install, ".glpi-*").Any(), "Models or user files changed.");
+
+Test("A published patch rebuilds the complete new version from the installed pack, then rolls back to it", () =>
+{
+    var install = InstallPublic(); var patch = NextPatch(); var before = UpdateService.Inventory(install);
+    Check(patch.Count == 5 && !patch.ContainsKey("wad/offline/moteur.bin"), "The fixture is not a patch: " + string.Join(", ", patch.Keys));
+    var plan = UpdateService.ReadPrepared(Prepare(Zip(patch), install, commit: "").TransactionPath);
+    Check(plan.Package.SourceCommit == Commit && plan.Files.Count == Public("6.1.0").Count && plan.Reused.Count == plan.Files.Count - patch.Count);
+    Check(Directory.EnumerateFiles(plan.StageRoot, "*", SearchOption.AllDirectories).Count() == patch.Count, "A reused file was copied before the replacement.");
+    var impact = UpdateService.InspectImpact(plan); Check(impact is { Added: 1, Removed: 1, Changed: 4, Unknown: 0 } && impact.IncomingBytes == Public("6.1.0").Sum(file => file.Value.Length));
+    Check(UpdateService.ApplyPrepared(plan, value => UpdateService.HashFile(Path.Combine(value.InstallRoot, "GLPI-Pilot.exe")) == value.Files["GLPI-Pilot.exe"]).State == "installed");
+    UpdateService.VerifyInventory(install, Public("6.1.0").ToDictionary(file => file.Key, file => Hash(file.Value))); UpdateService.VerifyInventory(plan.BackupRoot, before); Untouched(install);
+    var rollback = UpdateService.PrepareRollback(plan, NewDirectory("patch-rollback")); Check(rollback.Reused.Count == 0 && UpdateService.ApplyPrepared(rollback, _ => true).State == "installed");
+    UpdateService.VerifyInventory(install, before); Untouched(install);
+});
+Test("A patched version that does not start gives back the previous one, models untouched", () =>
+{
+    var install = InstallPublic(); var before = UpdateService.Inventory(install); var plan = Prepare(Zip(NextPatch()), install);
+    Check(UpdateService.ApplyPrepared(plan, _ => false).State == "rolled-back"); UpdateService.VerifyInventory(install, before); Untouched(install);
+});
+Test("A patch refuses a program file changed or deleted on the workstation and names it", () =>
+{
+    foreach (var change in new Action<string>[] { path => File.AppendAllText(path, "edited here"), File.Delete })
+    {
+        var install = InstallPublic(); change(Path.Combine(install, "wad/offline/moteur.bin")); var updates = NewDirectory("refused"); var zip = Zip(NextPatch());
+        Refuse(() => UpdateService.PrepareArchive(zip, UpdateService.HashFile(zip), "", install, updates, "6.0.0", false, default), "modifiés ou supprimés sur ce poste", "wad/offline/moteur.bin", "Aucun fichier n’a été remplacé");
+        Check(!Directory.EnumerateFileSystemEntries(updates).Any(), "A refused patch left files behind."); Untouched(install);
+    }
+    // The patch itself brings the changed files: a local edit of one of them does not matter.
+    var edited = InstallPublic(); File.AppendAllText(Path.Combine(edited, "wad/docs/help.txt"), "edited here"); Check(Prepare(Zip(NextPatch()), edited).Reused.Count > 0);
+});
+Test("A patch refuses an installed version older than its base, an enterprise pack and a light pack", () =>
+{
+    var old = Public("5.9.0"); old["wad/offline/moteur.bin"] = Encoding.UTF8.GetBytes("older engine"); Seal(old);
+    var install = InstallPublic("5.9.0"); foreach (var name in new[] { "wad/offline/moteur.bin", "wad/SHA256SUMS.txt" }) File.WriteAllBytes(Path.Combine(install, name), old[name]);
+    Refuse(() => Prepare(Zip(NextPatch()), install), "trop ancienne", "wad/offline/moteur.bin", "pack complet"); Untouched(install);
+    Refuse(() => Prepare(Zip(NextPatch()), InstallWith(Payload("6.0.0"))), "pack public complet", "wad/offline/moteur.bin");
+    Refuse(() => Prepare(Zip(NextPatch()), InstallWith(LightPayload("6.0.0"))), "pack allégé", "correctif");
+});
+Test("A file unknown to the installed version is announced, left out of the new one and kept in the backup", () =>
+{
+    var install = InstallPublic(); File.WriteAllText(Path.Combine(install, "wad", "sites.csv"), "added by hand"); var plan = Prepare(Zip(NextPatch()), install);
+    var impact = UpdateService.InspectImpact(plan); Check(impact.Unknown == 1 && impact.UnknownSample.Single() == "wad/sites.csv");
+    Check(UpdateService.ApplyPrepared(plan, _ => true).State == "installed" && !File.Exists(Path.Combine(install, "wad", "sites.csv")) && File.ReadAllText(Path.Combine(plan.BackupRoot, "wad", "sites.csv")) == "added by hand");
+});
+Test("A patch carries nothing outside its inventory and always brings its launcher, version and inventory", () =>
+{
+    var files = NextPatch(); files["wad/extra.txt"] = [1]; Refuse(() => Prepare(Zip(files), InstallPublic()), "wad/extra.txt");
+    foreach (var name in new[] { "GLPI-Pilot.exe", "wad/version.json", "wad/SHA256SUMS.txt" }) { files = NextPatch(); files.Remove(name); Refuse(() => Prepare(Zip(files), InstallPublic()), "incomplet"); }
+    files = NextPatch(); files["wad/docs/help.txt"] = [1]; Refuse(() => Prepare(Zip(files), InstallPublic()), "wad/docs/help.txt");
+});
+Test("The checksum proves the patch and a typed commit must still match", () =>
+{
+    Refuse(() => Prepare(Zip(NextPatch()), InstallPublic(), commit: new string('b', 40)), "commit"); Refuse(() => Prepare(Zip(NextPatch()), InstallPublic(), new string('0', 64), ""), "empreinte");
+    // The whole preparation also reads the signature: this one needs a real unsigned executable.
+    var zip = Zip(Patch(Public("6.1.0", File.ReadAllBytes(typeof(WindowsDirectoryLock).Assembly.Location)), Public("6.0.0")));
+    PreparedUpdate Typed(string commit) => UpdateService.PrepareAsync(zip, UpdateService.HashFile(zip), commit, InstallPublic(), NewDirectory("typed"), "6.0.0", new()).GetAwaiter().GetResult();
+    Refuse(() => Typed("abc"), "facultatif"); Check(Typed("") is { Package.Version: "6.1.0", Reused.Count: > 0 });
+});
+Test("The complete public pack is refused with the name of the file to choose instead", () =>
+{
+    var folder = NewDirectory("complete");
+    foreach (var name in new[] { "GLPI-Pilot_6.1.0_Windows-x64.zip.001", "GLPI-Pilot_6.1.0_Windows-x64.ZIP.003" }) { var part = Path.Combine(folder, name); File.WriteAllText(part, "part"); Refuse(() => UpdateService.EnsureUpdateArchive(part), "pack complet", "-vers-"); }
+    var files = Public("6.1.0"); files["models/weights.gguf"] = [1]; var zip = Zip(files); UpdateService.EnsureUpdateArchive(zip); Refuse(() => Prepare(zip, InstallPublic()), "pack complet", "-vers-");
+    Refuse(() => UpdateService.EnsureUpdateArchive(Path.Combine(folder, "absent.zip")), "existante");
+});
+Test("A transaction cannot reuse a launcher or a file that the installed pack does not hold", () =>
+{
+    foreach (var name in new[] { "GLPI-Pilot.exe", "wad/version.json", "wad/SHA256SUMS.txt", "wad/docs/added.txt", "wad/docs/help.txt", "wad/absent.txt" })
+    { var plan = Prepare(Zip(NextPatch()), InstallPublic()); plan.Reused.Add(name); Reject<InvalidDataException>(() => UpdateService.ApplyPrepared(plan, _ => true)); Check(!Directory.Exists(plan.BackupRoot)); }
+    var changed = Prepare(Zip(NextPatch()), InstallPublic()); File.AppendAllText(Path.Combine(changed.InstallRoot, "wad/offline/moteur.bin"), "changed after the check");
+    Reject<InvalidDataException>(() => UpdateService.ApplyPrepared(changed, _ => true)); Check(!Directory.Exists(changed.BackupRoot));
+});
+Test("The shared folder offers the public patch to the public pack only and says what to add beside the complete pack", () =>
+{
+    string Share(params string[] names)
+    {
+        var folder = NewDirectory("share"); foreach (var name in names) File.WriteAllText(Path.Combine(folder, name), name);
+        File.WriteAllLines(Path.Combine(folder, "SHA256SUMS.txt"), names.Select(name => UpdateService.HashFile(Path.Combine(folder, name)) + "  " + name)); return folder;
+    }
+    string Offer(string install, params string[] names) => SharedUpdateSource.FindForAsync(Share(names), install).GetAwaiter().GetResult().ArchiveName;
+    const string Complete = "GLPI-Pilot_6.1.0_Windows-x64.zip.001", Published = "GLPI-Pilot_5.9.11-vers-6.1.0_Windows-x64.zip", Full = "GLPI-Pilot_6.1.0_PROD_Windows-x64.zip", Light = "GLPI-Pilot_6.2.0_PROD-LIGHT_Windows-x64.zip";
+    var open = InstallPublic(); var enterprise = InstallWith(Payload("6.0.0")); var light = InstallWith(LightPayload("6.0.0"));
+    Check(Offer(open, Complete, "GLPI-Pilot_5.9.11-vers-6.0.10_Windows-x64.zip", Published) == Published && Offer(open, Full, Published) == Published);
+    Check(Offer(enterprise, Published, Full) == Full && Offer(enterprise, Published, Full, Light) == Light && Offer(light, Published, Full, Light) == Light);
+    Refuse(() => Offer(open, Complete), "correctif", "-vers-"); Refuse(() => Offer(enterprise, Published), "PROD", "pack public complet"); Refuse(() => Offer(light, Published, Full), "PROD-LIGHT");
+    var share = NewDirectory("published"); var archive = Path.Combine(share, Published); File.Copy(Zip(NextPatch()), archive); File.WriteAllText(Path.Combine(share, "SHA256SUMS.txt"), UpdateService.HashFile(archive) + "  " + Published + "\n");
+    var found = SharedUpdateSource.FindForAsync(share, open).GetAwaiter().GetResult(); var copy = SharedUpdateSource.CopyVerifiedAsync(share, found.ArchiveName, found.Sha256, found.Bytes, NewDirectory("copied")).GetAwaiter().GetResult();
+    Check(Prepare(copy, open, commit: SharedUpdateSource.ReadCopiedMetadata(copy, found).SourceCommit) is { Package.Version: "6.1.0", Reused.Count: > 0 });
 });
 
 var passed = 0;

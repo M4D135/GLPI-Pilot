@@ -23,7 +23,7 @@ public sealed partial class PilotApplication
         Register("update.shared.pick", async (_, ct) =>
         {
             RequireSharedUpdateAccess(); ct.ThrowIfCancellationRequested();
-            var folder = await Host.PickFolderAsync("Choisir le dossier de diffusion des packs PROD");
+            var folder = await Host.PickFolderAsync("Choisir le dossier de diffusion");
             return new { cancelled = folder is null, folder = folder is null ? "" : SharedUpdateSource.ValidateFolder(folder) };
         });
         Register("update.shared.save", (a, ct) =>
@@ -37,7 +37,7 @@ public sealed partial class PilotApplication
         Register("update.shared.find", async (a, ct) =>
         {
             RequireSharedUpdateAccess(); if (!Flag(a, "consent")) throw new InvalidDataException("Lancez explicitement la recherche sur le partage.");
-            var offer = await FindSharedOfferAsync(SharedUpdateFolder(), ct); ct.ThrowIfCancellationRequested();
+            var offer = await SharedUpdateSource.FindForAsync(SharedUpdateFolder(), TerrainInstallRoot, ct); ct.ThrowIfCancellationRequested();
             _sharedUpdateOffer = offer; _sharedUpdateToken = Guid.NewGuid().ToString("N");
             return new { token = _sharedUpdateToken, offer.Version, offer.ArchiveName, archiveSha256 = offer.Sha256, offer.Bytes,
                 newer = Version.Parse(offer.Version) > Version.Parse(AppPaths.ApplicationVersion) };
@@ -48,8 +48,8 @@ public sealed partial class PilotApplication
             if (offer is null || Text(a, "token", 40) != _sharedUpdateToken || !Flag(a, "consent") || offer.Folder != SharedUpdateFolder())
                 throw new InvalidOperationException("Recherchez le pack sur le partage puis confirmez sa copie locale.");
             _terrainPreparedUpdate = null; _terrainPreparedPolicy = "";
-            if (await FindSharedOfferAsync(offer.Folder, ct) != offer) throw new InvalidOperationException("La publication du partage a changé. Actualisez son bilan avant de préparer le pack.");
-            Publish("update.progress", new { message = "Copie du pack partagé dans le dossier local et vérification de son empreinte…" });
+            if (await SharedUpdateSource.FindForAsync(offer.Folder, TerrainInstallRoot, ct) != offer) throw new InvalidOperationException("La publication du partage a changé. Actualisez son bilan avant de préparer le pack.");
+            Publish("update.progress", new { message = "Copie du pack partagé, puis vérification du pack et du programme installé. Cela peut prendre quelques minutes…" });
             var path = await SharedUpdateSource.CopyVerifiedAsync(offer.Folder, offer.ArchiveName, offer.Sha256, offer.Bytes, Path.Combine(TerrainUpdatesRoot, "downloads"), ct);
             try
             {
@@ -64,22 +64,5 @@ public sealed partial class PilotApplication
             finally { if (File.Exists(path)) File.Delete(path); }
         });
         RegisterSitePatchOperations();
-    }
-
-    // Only light packs are published since 3.14.0: a complete installation also considers them and takes the newest;
-    // UpdateService.EnsureSameLoader still requires an engine outside the pack before such a move.
-    private async Task<SharedUpdateOffer> FindSharedOfferAsync(string folder, CancellationToken ct)
-    {
-        var installed = UpdateService.InstalledEdition(TerrainInstallRoot);
-        if (installed != "PROD") return await SharedUpdateSource.FindAsync(folder, installed, ct);
-        SharedUpdateOffer complete;
-        try { complete = await SharedUpdateSource.FindAsync(folder, "PROD", ct); }
-        catch (InvalidDataException) { return await SharedUpdateSource.FindAsync(folder, "PROD-LIGHT", ct); }
-        try
-        {
-            var light = await SharedUpdateSource.FindAsync(folder, "PROD-LIGHT", ct);
-            return Version.Parse(light.Version) > Version.Parse(complete.Version) ? light : complete;
-        }
-        catch (InvalidDataException) { return complete; }
     }
 }
