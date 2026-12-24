@@ -497,9 +497,9 @@ La mise à jour remplace le pack sans toucher aux données de travail. L'assista
 1. **Ouvrir.** « Réglages », section « Mises à jour et journal », « Mettre à jour » ouvre « Mise à jour et retour arrière ».
 2. **Choisir le fichier.** « Rechercher le pack réseau » dans un dossier de diffusion contenant SHA256SUMS.txt et le ZIP du poste, ou « Choisir le ZIP… » pour un fichier local. Pour le pack public, à partir de la 6.1, ce ZIP est le correctif cumulatif de la publication. L'application ne contacte aucun dépôt en ligne.
 3. **Vérifier.** « Copier et vérifier le pack réseau » ou « Vérifier le ZIP local » contrôle l'archive et chaque fichier. Pour un fichier local, renseignez le « SHA-256 attendu de l’archive », lu dans la publication ; le « Commit attendu (facultatif) » peut rester vide.
-4. **Installer.** « Fermer GLPI Pilot et installer la version vérifiée ». La version en cours reste inchangée jusqu'à ce clic.
+4. **Installer.** Lisez le bilan, puis « Fermer GLPI Pilot et installer cette version ». La version en cours reste inchangée jusqu'à ce clic. Pour un pack réseau sans signature approuvée, l'application demande d'abord de comparer l'empreinte affichée à celle de la publication.
 
-> [!RESULTAT] « Tous les fichiers du pack ont été contrôlés. L’installation reste à votre initiative. » précède l'installation. Après un échec, l'ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération est signalée.
+> [!RESULTAT] « Tous les fichiers du pack sont vérifiés. Installation en attente de confirmation. » précède l'installation. Après un échec, l'ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération est signalée.
 
 ![Deux extraits de « Mise à jour et retour arrière » : un dossier de diffusion réseau ou un ZIP local.](fig:admin-mise-a-jour)
 
