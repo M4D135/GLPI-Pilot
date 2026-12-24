@@ -349,7 +349,7 @@ Une base centrale est réservée à une équipe autorisée à consulter l’ense
 
 1. Télécharger `GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip`. Relever l’empreinte de ce fichier dans le `SHA256SUMS.txt` de la même publication.
 2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisir le ZIP, coller l’empreinte et lancer la vérification.
-3. Lire le bilan, puis confirmer l’installation. Prévoir environ 7 Gio libres.
+3. Lire le bilan, puis confirmer l’installation. Prévoir 9 Gio libres ; le bilan donne la place exacte.
 
 Le correctif apporte les fichiers changés et reprend les autres du programme installé. L’ensemble est contrôlé avant le remplacement, puis l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models` n’est pas touché.
 

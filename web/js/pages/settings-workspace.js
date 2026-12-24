@@ -97,7 +97,7 @@ const INDEX = [
   ['Diffuser cette version', 'masterpack distribuer pack collegues modeles llm defaut installer copie cache fiches tickets glpi prive', 'diffusion', 'distribution'],
   ['Définir comme configuration par défaut', 'defaut pack wad premier lancement diffuser deploiement', 'deploiement', 'deployment'],
   ['Exporter ou examiner la configuration complète', 'configuration complete exporter examiner importer remplacer sauvegarde', 'deploiement', 'deployment'],
-  ['Mettre à jour GLPI Pilot', 'mise a jour pack zip dossier partage version installer', 'entretien', 'updates'],
+  ['Mettre à jour GLPI Pilot', 'mise a jour correctif pack zip dossier partage version installer', 'entretien', 'updates'],
   ['Journal et diagnostic', 'journal diagnostic rapport erreurs operations', 'entretien', 'operations'],
   ['Ouvrir la démonstration', 'demonstration tickets fictifs essayer decouvrir simulation', 'demonstration', 'demo'],
   ['Version de GLPI Pilot', 'version a propos windows webview2 c#', 'apropos', 'about'],
@@ -243,11 +243,11 @@ export async function renderSettingsWorkspace(ctx) {
   into('equipe', card('Partage entre postes', el('p', { class: 'help', text: 'Un dossier réseau facultatif ou PostgreSQL partage le planning et les données communes de l’équipe. Le réglage se fait dans Données.' }),
     el('div', { class: 'workspace-settings-tools cfg-tools' }, tool('Partage entre postes', 'Dossier réseau facultatif ou PostgreSQL · planning et données communes', 'connection', 'users'))));
   into('entretien', card('Entretien', el('div', { class: 'workspace-settings-tools cfg-tools' },
-    tool('Mettre à jour', 'Vérifier un pack et préparer son installation', 'updates', 'refresh'),
+    tool('Mettre à jour', 'Vérifier un correctif ou un pack, puis l’installer', 'updates', 'refresh'),
     tool('Journal et diagnostic', 'Résultats des opérations et rapport partageable', 'operations', 'log'))),
   card('Sources des mises à jour', el('ul', { class: 'cfg-notes' },
-    note('Un pack vient d’un dossier réseau partagé ou d’un ZIP local ; GLPI Pilot ne contacte aucun site de publication.'),
-    note('Chaque pack est contrôlé (SHA-256, version et contenu) et la version en place est sauvegardée avant l’installation.'))));
+    note('Le correctif ou le pack vient d’un dossier réseau partagé ou d’un ZIP local ; GLPI Pilot ne contacte aucun site de publication.'),
+    note('Chaque fichier est contrôlé (SHA-256, version et contenu) et la version en place est sauvegardée avant l’installation.'))));
   const assistant = createAssistantSettings(ctx);
   into('assistant', ...assistant.cards);
   const distribution = createDistribution(ctx, assistant);
