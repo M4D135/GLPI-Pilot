@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 import faux_glpi
 
 old, patch, out = (pathlib.Path(a) for a in sys.argv[1:4]); out.mkdir(parents=True, exist_ok=True)
-new = old.parent / "GLPI-Pilot 6.0"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"; failed = []
+NEW = os.environ["GLPI_VERSION"]; new = old.parent / f"GLPI-Pilot {NEW}"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"; failed = []
 NOTE, VISIT = "Relire le portillon nord lundi", "Passage au portillon nord"
 RULE = "Ne jamais proposer un passage sur site avant dix heures"
 BADGE, VPN, PRINTER = "Le badge est refusé au portillon nord depuis ce matin.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?", "Mon imprimante est bloquée, rien ne sort."
@@ -143,17 +143,17 @@ rights("1-ecrits-par-la-5.9.22")
 
 shutil.copytree(old, new)
 with zipfile.ZipFile(patch) as z: z.extractall(new)
-with Session(new, "6.0.0", "6.0 à jour") as s:
-    found, said = heard(s); check("Mercure" in found, f"6.0 à jour : l'échange de la 5.9.22 est dans la liste {said}"); check(reread(s, KEPT), "6.0 à jour : il se rouvre en entier")
+with Session(new, NEW, "version neuve à jour") as s:
+    found, said = heard(s); check("Mercure" in found, f"version neuve à jour : l'échange de la 5.9.22 est dans la liste {said}"); check(reread(s, KEPT), "version neuve à jour : il se rouvre en entier")
     page = s.page; page.locator("nav [data-page=assistant], [data-page=assistant]:not(.page-content)").first.click(timeout=15000)
     box = page.locator(".as-page textarea[data-focus=input]"); box.wait_for(timeout=30000); s.call("relais.agent.connect"); time.sleep(10); t = time.time(); box.fill(VPN); box.press("Enter")
     while True:
         time.sleep(5)
         if "VPN" in heard(s)[0] or time.time() - t > 600: break
-    info(f"6.0 à jour : question gardée après {time.time() - t:.0f} s"); check("VPN" in heard(s)[0], "6.0 à jour : la nouvelle question est gardée")
+    info(f"version neuve à jour : question gardée après {time.time() - t:.0f} s"); check("VPN" in heard(s)[0], "version neuve à jour : la nouvelle question est gardée")
     page.locator(".as-page [data-focus=menu]").click(); page.get_by_role("menuitem", name="Questions précédentes", exact=True).click(); time.sleep(5)
-    shown = page.locator("dialog[open] .as-history").inner_text(); s.shot("2-questions-precedentes"); check("Mercure" in shown and "VPN" in shown, "6.0 à jour : « Questions précédentes » montre les deux : " + " / ".join(l.strip() for l in shown.splitlines() if l.strip())[:400])
-rights("2-apres-la-6.0")
+    shown = page.locator("dialog[open] .as-history").inner_text(); s.shot("2-questions-precedentes"); check("Mercure" in shown and "VPN" in shown, "version neuve à jour : « Questions précédentes » montre les deux : " + " / ".join(l.strip() for l in shown.splitlines() if l.strip())[:400])
+rights("2-apres-la-version-neuve")
 
 # Avec un pack corrigé, la 6.0 laisse elle-même des droits que la 5.9.22 accepte : rien n'est réparé entre les deux.
 fixed = os.environ.get("CORRIGE") == "1"; back = "5.9.22 rouverte" + ("" if fixed else ", droits rendus")
@@ -165,11 +165,11 @@ if not fixed:
     rights("4-rendus")
 
 with Session(old, "5.9.22", back) as s:
-    found, said = heard(s); check("Mercure" in found, f"{back} : l'ancien échange est relu {said}"); check("VPN" in found, f"{back} : la question posée en 6.0 aussi")
+    found, said = heard(s); check("Mercure" in found, f"{back} : l'ancien échange est relu {said}"); check("VPN" in found, f"{back} : la question posée dans la version neuve aussi")
     check(reread(s, KEPT) and reread(s, VPN), f"{back} : les deux se rouvrent"); check("Vénus" in tell(s, AGAIN, "Vénus", "3-retour"), f"{back} : un nouvel échange est gardé")
 rights("5-apres-le-retour")
 
-with Session(new, "6.0.0", "6.0 rouverte") as s:
-    found, said = heard(s); check(all(x in found for x in ("Mercure", "VPN", "Vénus")), f"6.0 rouverte : les trois échanges sont là {said}"); check(reread(s, AGAIN), "6.0 rouverte : le dernier se rouvre")
-rights("6-apres-la-6.0-rouverte")
+with Session(new, NEW, "version neuve rouverte") as s:
+    found, said = heard(s); check(all(x in found for x in ("Mercure", "VPN", "Vénus")), f"version neuve rouverte : les trois échanges sont là {said}"); check(reread(s, AGAIN), "version neuve rouverte : le dernier se rouvre")
+rights("6-apres-la-version-neuve-rouverte")
 print(f"BILAN {len(failed)} écart(s)", *failed, sep="\n  ", flush=True); sys.exit(1 if failed else 0)

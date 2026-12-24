@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 import faux_glpi
 
 old, patch, out = (pathlib.Path(a) for a in sys.argv[1:4]); out.mkdir(parents=True, exist_ok=True)
-new = old.parent / "GLPI-Pilot 6.0"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"; failed = []
+NEW = os.environ["GLPI_VERSION"]; new = old.parent / f"GLPI-Pilot {NEW}"; state = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GLPI-Pilot"; failed = []
 NOTE, VISIT = "Relire le portillon nord lundi", "Passage au portillon nord"
 RULE = "Ne jamais proposer un passage sur site avant dix heures"
 BADGE, VPN, PRINTER = "Le badge est refusé au portillon nord depuis ce matin.", "Le VPN coupe toutes les dix minutes en télétravail. Que faire ?", "Mon imprimante est bloquée, rien ne sort."
@@ -156,11 +156,11 @@ if WITNESS: info("témoin : la 6.0 n'est jamais ouverte")
 else:
     t = time.time(); shutil.copytree(old, new)
     with zipfile.ZipFile(patch) as z: names = z.namelist(); z.extractall(new)
-    info(f"copie du dossier et correctif de {len(names)} fichiers en {time.time() - t:.0f} s"); listed = intact(new, "copie mise à jour en 6.0")
+    info(f"copie du dossier et correctif de {len(names)} fichiers en {time.time() - t:.0f} s"); listed = intact(new, "copie mise à jour")
     extra = [n for p in new.rglob("*") if p.is_file() and (n := p.relative_to(new).as_posix()).lower() not in listed and not n.startswith(("models/", "wad/components/kbza/"))]
     info("restes de l'ancienne version dans la copie :", extra[:20], len(extra))
 
-    with Session(new, "6.0.0", "6.0 à jour") as s:
+    with Session(new, NEW, "version neuve à jour") as s:
         kept(s, note, visit); page = s.page
         page.locator("nav [data-page=assistant], [data-page=assistant]:not(.page-content)").first.click(timeout=15000)
         box = page.locator(".as-page textarea[data-focus=input]"); box.wait_for(timeout=30000); info("connexion :", json.dumps(s.call("relais.agent.connect"), ensure_ascii=False)[:200])
@@ -169,23 +169,23 @@ else:
             time.sleep(1)
             talk = page.evaluate("async()=>{const {talk}=await import('/js/pages/assistant/question.js');return JSON.parse(JSON.stringify({state:talk.state,view:talk.view||null,message:talk.message||'',notice:talk.notice||'',error:talk.error||''}))}")
             if talk["state"] != "working" and time.time() - t > 3 or time.time() - t > 900: break
-        s.shot("2-nouvelle-reponse"); info(f"6.0 à jour, {time.time() - t:.0f} s :", talk["state"], talk["message"][:700].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"])
-        check(talk["state"] == "answer" and not talk["error"] and '"42"' in json.dumps(talk["view"]), "6.0 à jour : la question reçoit une réponse qui cite le ticket 42")
-        remembered(s); check(reread(s, KEPT), "6.0 à jour : la conversation de la 5.9.22 est relue par le nouveau moteur de mémoire")
+        s.shot("2-nouvelle-reponse"); info(f"version neuve à jour, {time.time() - t:.0f} s :", talk["state"], talk["message"][:700].replace("\n", " / "), "| avis :", talk["notice"], "| erreur :", talk["error"])
+        check(talk["state"] == "answer" and not talk["error"] and '"42"' in json.dumps(talk["view"]), "version neuve à jour : la question reçoit une réponse qui cite le ticket 42")
+        remembered(s); check(reread(s, KEPT), "version neuve à jour : la conversation de la 5.9.22 est relue par le nouveau moteur de mémoire")
         page.locator(".as-page [data-focus=menu]").click(); page.get_by_role("menuitem", name="Questions précédentes", exact=True).click(); time.sleep(5)
         history = page.locator("dialog[open] .as-history").inner_text(); s.shot("3-questions-precedentes")
-        check(("badge" in history.lower() or "mercure" in history.lower()) and "vpn" in history.lower(), "6.0 à jour : « Questions précédentes » montre l'ancienne et la nouvelle : " + " / ".join(l.strip() for l in history.splitlines() if l.strip())[:400])
+        check(("badge" in history.lower() or "mercure" in history.lower()) and "vpn" in history.lower(), "version neuve à jour : « Questions précédentes » montre l'ancienne et la nouvelle : " + " / ".join(l.strip() for l in history.splitlines() if l.strip())[:400])
         page.keyboard.press("Escape")
         for _ in range(90):
             if not (new / "wad/components/kbza").exists() and not (state / "kbza-runtime").exists(): break
             time.sleep(1)
-        check(not (new / "wad/components/kbza").exists(), "6.0 à jour : l'ancien moteur de mémoire a quitté le dossier")
-        check(not (state / "kbza-runtime").exists(), "6.0 à jour : sa copie a quitté le profil Windows")
-    profile("après la 6.0"); intact(new, "copie 6.0 après usage"); intact(old, "ancien dossier, resté de côté")
+        check(not (new / "wad/components/kbza").exists(), "version neuve à jour : l'ancien moteur de mémoire a quitté le dossier")
+        check(not (state / "kbza-runtime").exists(), "version neuve à jour : sa copie a quitté le profil Windows")
+    profile("après la version neuve"); intact(new, "copie neuve après usage"); intact(old, "ancien dossier, resté de côté")
 
 with Session(old, "5.9.22", "5.9.22 rouverte") as s:
     kept(s, note, visit); text = ask_former(s, PRINTER, "4-retour")
     found(s, text, ("77", "bac"), "la question reçoit le ticket 77")
-    remembered(s); check(reread(s, KEPT), "5.9.22 rouverte : l'ancienne conversation est relue"); check(WITNESS or reread(s, VPN), "5.9.22 rouverte : la question posée en 6.0 aussi")
+    remembered(s); check(reread(s, KEPT), "5.9.22 rouverte : l'ancienne conversation est relue"); check(WITNESS or reread(s, VPN), "5.9.22 rouverte : la question posée dans la version neuve aussi")
     check(tell(s, AGAIN, "4b-consigne-dictee"), "5.9.22 rouverte : un nouvel échange est gardé")
 profile("après le retour"); print(f"BILAN {len(failed)} écart(s)", *failed, sep="\n  ", flush=True); sys.exit(1 if failed else 0)
