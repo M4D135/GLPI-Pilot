@@ -1,5 +1,8 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using GlpiPilot.Core;
+using Microsoft.Playwright;
 
 // The published patch on an installed pack. Both versions are real builds of the application, and the installed one does the replacement.
 internal sealed partial class WindowsUpdateFixture
@@ -34,13 +37,14 @@ internal sealed partial class WindowsUpdateFixture
         Pass("The patch refuses a program file changed on the workstation, names it and prepares nothing.");
 
         BeginCheck("installation du correctif", 20);
-        var plan = PreparePatch("patch-installed", install, updates); Finish(plan, LaunchRealHelper(plan), 0, "installed");
+        var plan = InstallFromPageAsync(install, updates).GetAwaiter().GetResult();
         Installed(plan.Files); UpdateService.VerifyInventory(plan.BackupRoot, before, _deadline.Token);
         using (var receipt = JsonDocument.Parse(File.ReadAllText(Path.Combine(plan.WorkRoot, "health.json"))))
             Require(receipt.RootElement.GetProperty("Version").GetString() == plan.Package.Version, "The new version did not confirm its own window.");
-        Pass("The installed program rebuilds the new version from the patch and its own files; the new window opens, the backup is complete, models and other files are untouched.");
+        Pass("From the page of the installed program, the patch of the shared folder becomes the new version; its window opens, the backup is complete, models and other files are untouched.");
 
-        StopOwnedProcesses(); BeginCheck("retour arrière demandé", 20);
+        StopOwnedProcesses(); _settingsHash = UpdateService.HashFile(Path.Combine(_state, "settings.json")); // The application saved its settings before it closed.
+        BeginCheck("retour arrière demandé", 20);
         var rollback = UpdateService.PrepareRollback(UpdateService.ReadPrepared(plan.TransactionPath), updates, _deadline.Token); _plans.Add(("patch-rollback", rollback));
         Finish(rollback, LaunchRealHelper(rollback), 0, "installed"); Installed(before);
         Pass("The rollback asked for gives back every file of the previous version, which opens its window.");
@@ -54,6 +58,43 @@ internal sealed partial class WindowsUpdateFixture
         using (var restarted = FindOwnedApplication(install, plan.CurrentExecutable, TimeSpan.FromSeconds(20))) WaitForWindow(restarted, TimeSpan.FromSeconds(60));
         Pass("A new version which stops at startup is replaced by the previous one, verified and reopened.");
         CleanupCompletedPlans();
+    }
+
+    /// <summary>What a person does: choose the shared folder, check the patch, confirm. The application closes itself and its helper replaces it.</summary>
+    private async Task<PreparedUpdate> InstallFromPageAsync(string install, string updates)
+    {
+        var share = Path.Combine(_sandbox, "diffusion"); Directory.CreateDirectory(share); var published = $"GLPI-Pilot_5.9.11-vers-{_nextVersion}_Windows-x64.zip";
+        File.Copy(_archive, Path.Combine(share, published)); File.WriteAllText(Path.Combine(share, "SHA256SUMS.txt"), $"{_archiveHash}  {published}\n");
+        var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
+        var application = Start(Path.Combine(install, "GLPI-Pilot.exe"), "--test-port", port.ToString());
+        using var playwright = await Playwright.CreateAsync(); IPage page = await OpenedPageAsync(playwright, application, port);
+        page.SetDefaultTimeout(60_000); await page.Locator("body[data-ready=true]").WaitForAsync();
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        if (!await page.Locator(".sidebar").IsVisibleAsync()) await Button("Navigation").ClickAsync();
+        foreach (var step in new[] { ".nav-item[data-page='settings']", "[data-settings-nav=entretien]", "[data-open-panel=updates]" }) await page.Locator(step).ClickAsync();
+        await page.GetByLabel("Dossier de diffusion", new() { Exact = true }).FillAsync(share);
+        await Button("Enregistrer le dossier").ClickAsync(); await page.GetByText("Dossier de diffusion enregistré.").First.WaitForAsync();
+        foreach (var name in new[] { "Rechercher le pack réseau", "Copier et vérifier le pack réseau", "Copier et vérifier" }) await Button(name).ClickAsync();
+        var confirm = Button("Fermer GLPI Pilot et installer cette version"); await Assertions.Expect(confirm).ToBeEnabledAsync(new() { Timeout = 600_000 });
+        await page.ScreenshotAsync(new() { Path = Path.Combine(_output, "correctif-verifie.png"), FullPage = true });
+        var plan = UpdateService.ReadPrepared(Directory.EnumerateFiles(updates, "transaction.json", SearchOption.AllDirectories).Single()); _plans.Add(("patch-installed", plan));
+        foreach (var button in new[] { confirm, Button("Je l’ai comparée, continuer"), Button("Fermer et installer") }) await button.ClickAsync();
+        var helper = FindOwnedApplication(Path.Combine(plan.WorkRoot, "helper"), plan.CurrentExecutable, TimeSpan.FromSeconds(HelperBudgetSeconds)); _ = helper.SafeHandle;
+        Finish(plan, helper, 0, "installed"); Require(application.HasExited, "The installed application is still open."); return plan;
+    }
+
+    private async Task<IPage> OpenedPageAsync(IPlaywright playwright, System.Diagnostics.Process application, int port)
+    {
+        while (true)
+        {
+            Require(!application.HasExited, "The installed application closed before its page opened."); await Task.Delay(500, _deadline.Token);
+            try
+            {
+                var browser = await playwright.Chromium.ConnectOverCDPAsync($"http://127.0.0.1:{port}", new() { Timeout = 5000 });
+                if (browser.Contexts.SelectMany(context => context.Pages).FirstOrDefault(page => page.Url.StartsWith("https://glpi-pilot.local/", StringComparison.Ordinal)) is { } opened) return opened;
+            }
+            catch (Exception error) when (error is PlaywrightException or TimeoutException) { /* The window is still opening. */ }
+        }
     }
 
     private PreparedUpdate PreparePatch(string name, string install, string updates)

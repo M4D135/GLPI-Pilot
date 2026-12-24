@@ -23,7 +23,7 @@ internal sealed partial class WindowsUpdateFixture
     private int _budgetMinutes = CheckBudgetMinutes;
     private readonly Stopwatch _phaseWatch = new();
     private const string V4Sha256 = "601e94271257fdcaa9996f8d29f22c3da9eaa67f5ff5c4d133aa820833c95cd7";
-    private string _sandbox = "", _output = "", _archive = "", _archiveHash = "", _state = "", _previousArchive = "", _nextCommit = "";
+    private string _sandbox = "", _output = "", _archive = "", _archiveHash = "", _state = "", _previousArchive = "", _nextCommit = "", _nextVersion = "";
     private string _settingsHash = "";
     private byte[]? _deploymentDefault;
     private string _deploymentHash = "";
@@ -52,7 +52,7 @@ internal sealed partial class WindowsUpdateFixture
             {
                 Require(next.GetEntry(UpdateService.AdminExecutable) == null, "The v5 pack must have one launcher.");
                 using var metadata = next.GetEntry("wad/version.json")!.Open();
-                _nextCommit = JsonSerializer.Deserialize<UpdatePackageMetadata>(metadata)!.SourceCommit;
+                var package = JsonSerializer.Deserialize<UpdatePackageMetadata>(metadata)!; _nextCommit = package.SourceCommit; _nextVersion = package.Version;
             }
             if (arguments.Length == 3)
             {
@@ -78,7 +78,7 @@ internal sealed partial class WindowsUpdateFixture
             UpdateService.WriteJson(Path.Combine(_state, "settings.json"), new
             {
                 PortalUrl = "https://glpi.example.invalid/front/ticket.php", Theme = "dark", ExportFolder = Path.Combine(_sandbox, "exports"),
-                Interface = new { OnboardingCompleted = true }, Automation = new { ScheduledExtraction = false, ResumeAfterReconnect = false }
+                Interface = new { OnboardingCompleted = true }, Automation = new { CollectOnStartup = false, ScheduledExtraction = false, ResumeAfterReconnect = false }
             });
             _settingsHash = UpdateService.HashFile(Path.Combine(_state, "settings.json"));
             _archiveHash = UpdateService.HashFile(_archive);
