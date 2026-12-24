@@ -25,6 +25,13 @@ internal sealed class Attempts
         "vérifier contrôler tester essayer effectuer procéder aller rendre utiliser suivre appliquer permettre fonctionner marcher résoudre régler corriger confirmer regarder"
         + " problème cas ticket solution possible correctement utilisateur personne poste ordinateur machine session panne erreur suite étape action nouveau complet simple ensuite pc plusieurs fois effet succès").Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
 
+    // What a repair does. The thing it is done to tells one attempt from another: « l'imprimante » alone repeats none.
+    private static readonly HashSet<string> Actions = new((
+        "nettoyer redémarrer réinstaller installer désinstaller relancer arrêter vider purger remplacer brancher débrancher rebrancher connecter déconnecter reconnecter activer désactiver réactiver"
+        + " réinitialiser recréer reconfigurer configurer réparer supprimer modifier mettre remettre couper éteindre débloquer déverrouiller réencoder recalibrer").Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
+    // How an attempt ended, not what it was: « n'a rien donné ».
+    private static readonly HashSet<string> Outcome = new("rien donner résultat amélioration".Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
+
     /// <summary>The part of the words of a gesture that the message must have said of an attempt.</summary>
     private const double Known = .8;
     private readonly List<HashSet<string>> _tried = [];
@@ -60,6 +67,15 @@ internal sealed class Attempts
         var roots = WordRoots.In(gesture);
         return _tried.Any(tried => 2 * tried.Count(roots.Contains) > tried.Count);
     }
+
+    /// <summary>This gesture tells an attempt again, what was done and to what, and nothing that is cited speaks of that thing: it was taken from the
+    /// message, not from the ticket. « Le nettoyage du rouleau n'a rien donné », then « nettoyez le rouleau » lent to a ticket about a scanner.</summary>
+    internal bool Repeats(IReadOnlySet<string> gesture, Func<string, bool> told) => _tried.Any(tried =>
+    {
+        var words = tried.Where(root => !Outcome.Contains(root)).ToList();
+        var again = words.Where(gesture.Contains).ToList();
+        return 2 * again.Count > words.Count && again.Any(Actions.Contains) && again.Any(root => !Actions.Contains(root) && !told(root));
+    });
 
     /// <summary>All that this gesture asks for was said to be tried. « Redémarrez le spouleur » is not: the message only speaks of the computer.</summary>
     internal bool Covers(string gesture)

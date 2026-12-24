@@ -18,6 +18,10 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private static readonly Regex Named = new(@"\b([Cc])as ([A-Z])\b", Options);
     private static readonly Regex Label = new(@"^(?:UTILES|R[ée]ponse|MESSAGE|EXEMPLE|CAS R[ÉE]SOLUS)\b\s*:?", Options | RegexOptions.IgnoreCase);
     private static readonly Regex Sentence = new(@"(?<=[.!?;])\s+(?=[\p{Lu}«\d])", Options);
+    // « Redémarrez l'imprimante, puis réinstallez le pilote » asks for two things. « Rebranchez-la », a verb alone or half a parenthesis say nothing, and
+    // what follows a condition keeps it.
+    private static readonly Regex Then = new(@"(?<!\b(?:si\s|s['’]il|lorsqu|quand\s).*|ez(?:,|\s+et)?)(?:(?:,?\s+et)?,?\s+(?:puis|ensuite)|,?\s+et)\s+(?=\p{L}{3,}ez\b(?!-(?:l|y\b|en\b)|\s*$))(?![^()]*\))",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     // What a text that stops too early had finished saying. The full stop of a version or of an address ends nothing.
     private static readonly Regex Ended = new(@"^.*(?:[.!?…](?=\s)|\])", Options);
     private static readonly Regex Imperative = new(@"(?<![\p{L}])(ne\s+|n['’])?(?:vous\s+)?(\p{L}{3,}ez)(?![\p{L}])", Options | RegexOptions.IgnoreCase);
@@ -47,7 +51,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
 
     /// <summary>The part of the words a line adds to the message that its case must say.</summary>
     private const double Enough = .5;
-    private const string Unnamed = "aucun cas cité";
+    private const string Unnamed = "aucun cas cité", Retold = "déjà essayé, absent du cas";
     private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
 
     private readonly Evidence _message = new(message), _typed = new(typed ?? message);
@@ -158,17 +162,22 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (part.Text.Length > 0) Keep(part); else if (line.Length > 0) _refused.Add((line, part.Fault));
     }
 
-    /// <summary>What these pieces prove of a line: all of it, else the sentences that hold, as long as one of them says something of the remedy.</summary>
+    /// <summary>What these pieces prove of a line: all of it, else the sentences that hold, as long as one of them says something of the remedy. What was
+    /// already tried goes away alone: the gesture told in the same breath stays.</summary>
     private (string Text, IReadOnlyList<char> Letters, string Left, string Fault) Part(string line, IReadOnlyList<char> cited)
     {
         var (text, letters, fault) = Proven(line, cited);
         if (text.Length > 0) return (text, letters, "", "");
-        var sentences = Sentence.Split(line);
+        var sentences = Sentence.Split(line).SelectMany(sentence => Proven(sentence, cited).Fault == Retold ? Gestures(sentence) : [sentence]).ToArray();
         var kept = sentences.Length < 2 ? [] : sentences.Select(sentence => Proven(sentence, cited)).Where(part => part.Text.Length > 0).ToList();
         if (kept.Count == 0) return ("", [], line, fault);
         var proving = kept.SelectMany(part => part.Letters).Distinct().ToList();
         return cited.Count == 0 ? Part(line, proving) : (string.Join(' ', kept.Select(part => part.Text)), proving, string.Join(' ', sentences.Except(kept.Select(part => part.Text))), fault);
     }
+
+    /// <summary>The gestures that one sentence asks for, each in its own sentence.</summary>
+    private static IEnumerable<string> Gestures(string sentence) => Then.Split(sentence.TrimEnd('.'))
+        .Select((part, index) => (index == 0 ? part : char.ToUpper(part[0], CultureInfo.InvariantCulture) + part[1..]) + (sentence.EndsWith('.') ? "." : ""));
 
     private void Keep((string Text, IReadOnlyList<char> Letters, string Left, string Fault) part)
     {
@@ -230,6 +239,8 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             if (!Says(_message, name) && !pieces.Any(piece => Says(piece.Whole, name))) return "nom absent du cas : " + name;
         if (access.PublishedOnly && Reserved.IsMatch(text)) return "réservé au technicien";
         var said = WordRoots.In(text);
+        // The words of the message are believed below. Those of an attempt that failed are no context: they would lend it to the ticket.
+        if (attempts.Repeats(said, root => pieces.Any(piece => piece.Whole.Roots.Contains(root)))) return Retold;
         foreach (var (one, other) in Contraries)
             foreach (var (written, settled) in new[] { (one, other), (other, one) })
                 if (said.Contains(written) && !said.Contains(settled) && !pieces.Any(piece => piece.Settled.Roots.Contains(written)) && pieces.Any(piece => piece.Settled.Roots.Contains(settled)))

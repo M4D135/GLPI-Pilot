@@ -118,6 +118,24 @@ void Sentences()
     Check("un demandeur ne reçoit jamais un geste réservé au technicien", reserved.Lines is [{ Text: "Vérifiez que le câble est bien branché." }], Seen(reserved));
     var tried = Read("UTILES : B\nInstallez le pilote ZDesigner 8.6 sur le poste. [B]", said: "Les étiquettes de la balance sortent vides. J'ai déjà installé le pilote ZDesigner 8.6 sur le poste, sans effet.");
     Check("un geste que la personne a déjà essayé n'est pas proposé", tried.Lines.Count == 0 && tried.Refused is [{ Reason: "déjà essayé" }], Seen(tried));
+    // The words of the message are believed, except those of an attempt that failed: a ticket on a scanner never said to clean the roller again.
+    const string roller = "J'ai des lignes noires verticales sur mes impressions et le nettoyage du rouleau de transfert n'a rien donné, que faire ?", mirror = "Nettoyage du miroir interne du scanner avec un chiffon microfibre sec.";
+    var lent = new AnswerCheck(Cases(("Lignes verticales copie", "Des lignes sur les copies.", mirror)), roller, Access.Technician, new(roller));
+    lent.Read("UTILES : A\nNettoyage du rouleau de transfert avec un chiffon microfibre sec. [A]\n" + mirror + " [A]", over: true);
+    Check("un geste déjà essayé n'est pas prêté à un ticket qui ne le dit pas", lent.Lines is [{ Text: mirror }] && lent.Refused is [{ Reason: "déjà essayé, absent du cas" }], Seen(lent));
+    // What was tried takes no other gesture away with it. Half a parenthesis, « réinstallez-la » or what follows a condition would say too little alone.
+    const string muted = "Plus rien ne sort, j'ai déjà redémarré l'imprimante.", again = "Redémarrez l'imprimante", proven = "Réinstallez le pilote.";
+    foreach (var (asks, holds) in new[]
+    {
+        (again + ", puis réinstallez le pilote.", proven), (again + " et réinstallez le pilote.", proven), ("Réinstallez le pilote, et redémarrez l'imprimante.", proven), (again + ". " + proven, proven),
+        (again + ", puis désactivez et réactivez le pilote.", "Désactivez et réactivez le pilote."), (again + " et réinstallez-la.", ""), (again + " (débranchez, puis rebranchez le câble).", ""),
+        ("Si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", ""), ("Sur ce modèle, si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", "")
+    })
+    {
+        var halves = new AnswerCheck(Cases(("Édition bloquée au quai", "Rien ne sort depuis ce matin.", "Désactivation, réactivation et réinstallation du pilote.")), muted, Access.Technician, new(muted));
+        halves.Read("UTILES : A\n" + asks + " [A]", over: true);
+        Check($"« {asks} » après « {muted} »", string.Join(' ', halves.Lines.Select(line => line.Text)) == holds && halves.Refused is [{ Reason: "déjà essayé, absent du cas" } refused] && refused.Text == (holds.Length > 0 ? again + "." : asks), Seen(halves));
+    }
     // The limit of the model stops its text anywhere, even inside a version number.
     AnswerCheck Stopped(string text) { var check = new AnswerCheck(file, message, Access.Technician, new(message)); check.Read(text, over: true, cut: true); return check; }
     foreach (var (name, end, kept) in new[]
@@ -156,6 +174,15 @@ void Tries()
         ("J'ai redémarré le PC.", "Redémarrez le service spouleur.", false), ("Depuis hier, l'imprimante est déjà arrivée en panne deux fois.", "Redémarrez l'imprimante.", false), ("L'imprimante ne marche plus.", "Redémarrez l'imprimante.", false),
         ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false)
     }) Check($"« {gesture} » après « {message} »", new Attempts(message).Covers(gesture) == covered);
+    // The same gesture told again, on a thing that the cited ticket never names. An object alone repeats nothing, nor does an action on something else.
+    foreach (var (message, gesture, source, repeated) in new[]
+    {
+        ("Le nettoyage du rouleau de transfert n'a rien donné.", "Nettoyez le rouleau de transfert avec un chiffon.", "Nettoyage du miroir du scanner.", true),
+        ("Le nettoyage du rouleau de transfert n'a rien donné.", "Nettoyez le rouleau de transfert, puis remplacez le tambour.", "Nettoyage du rouleau de transfert et remplacement du tambour.", false),
+        ("J'ai redémarré l'imprimante Zebra, rien ne change.", "Réinstallez le pilote de l'imprimante Zebra.", "Réinstallation du pilote.", false),
+        ("J'ai redémarré le PC.", "Redémarrez le service spouleur.", "Arrêt puis relance du spouleur.", false),
+        ("J'ai changé le câble de l'écran.", "Branchez le câble de l'écran sur l'autre port.", "Changement de port vidéo.", false)
+    }) Check($"« {gesture} » après « {message} », cité d'un ticket qui dit « {source} »", new Attempts(message).Repeats(WordRoots.In(gesture), WordRoots.In(source).Contains) == repeated);
     const string badge = "Réencodage du badge du gardien depuis le poste d’accueil.", reader = "Remplacement du lecteur de badge du portillon par le fournisseur Orion.";
     Check("le geste dont la personne parle est reconnu, pas son voisin", new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(badge) && !new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(reader));
 }
@@ -514,6 +541,34 @@ async Task AnswersAsync()
     Check("ce qui a été noté ici ordonne la réponse, et se lit", order.Count == 3 && backwards.View.Gestures.All(gesture => gesture.Past.Length == 0)
         && learned.View.Gestures.Select(gesture => gesture.Key).SequenceEqual(order.AsEnumerable().Reverse()) && learned.View.Gestures is [{ Past: ViewGesture.Worked }, .., { Past: ViewGesture.Failed }] && Numbered(learned.Answer)
         && learned.Answer.Message.IndexOf("« A réglé » déjà noté ici", StringComparison.Ordinal) is > 0 and var praisedAt && praisedAt < learned.Answer.Message.IndexOf("« Sans effet » déjà noté ici", StringComparison.Ordinal), string.Join(", ", order) + " ‖ " + learned.Answer.Message);
+    // « Déjà réglé » is said of a case. The one that the reranker is sure of is told before a general sheet, even when the model wrote the sheet first
+    // or left the case out.
+    foreach (var written in new[] { true, false })
+    {
+        var settled = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician), new()
+        {
+            Sheets = [new(1, "Réseau", [asked], "Notez le nom de la prise murale. Essayez une autre prise.")], Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => index == 0 ? 2f : -6f).ToArray()),
+            Write = (_, text, _, _) =>
+            {
+                var card = Regex.Match(text, @"\[([A-Z])\] Fiche générale : ").Groups[1].Value;
+                var told = Regex.Match(text, @"\[([A-Z])\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)");
+                return Task.FromResult($"UTILES : {card}{(written ? ", " + told.Groups[1].Value : "")}\nNotez le nom de la prise murale. [{card}]" + (written ? $"\n{told.Groups[2].Value} [{told.Groups[1].Value}]" : ""));
+            }
+        }, "balanced", CancellationToken.None);
+        Check("un cas résolu sûr passe avant la fiche générale, " + (written ? "rédigé après elle" : "oublié par le modèle"), settled.View is { State: AnswerView.Settled, Gestures: [{ Sure: true }, { Sources: [{ Kind: ViewSource.Sheet }] }] } && Numbered(settled.Answer), settled.View.State + " · " + settled.Answer.Message);
+    }
+    // What did not help is told last, whatever the reranker says of it: it sends no general sheet behind a case that nothing makes sure.
+    var useless = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Failed = [.. order.Where(key => key.EndsWith("10001", StringComparison.Ordinal))] }, new()
+    {
+        Sheets = [new(1, "Réseau", [asked], "Notez le nom de la prise murale. Essayez une autre prise.")],
+        Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => passage.Contains("LaserJet Pro M404", StringComparison.Ordinal) ? 2f : -1f).ToArray()),
+        Write = (_, text, _, _) =>
+        {
+            var card = Regex.Match(text, @"\[([A-Z])\] Fiche générale : ").Groups[1].Value;
+            return Task.FromResult($"UTILES : {card}\nNotez le nom de la prise murale. [{card}]\n" + string.Join('\n', Regex.Matches(text, @"\[([A-Z])\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Select(match => match.Groups[2].Value + " [" + match.Groups[1].Value + "]")));
+        }
+    }, "balanced", CancellationToken.None);
+    Check("un cas sûr noté « sans effet » ne fait pas reculer la fiche générale", useless.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet }] }, { Past: "" }, .., { Past: ViewGesture.Failed, Sure: true }], useless.Answer.Message);
     // What worked here is told first even when the model leaves it out: in what it writes, when it finds nothing useful, and while it is still writing.
     foreach (var (name, says) in new (string, Func<string, string>)[] { ("écarté par le modèle", text => Regex.Replace(Backwards(text), @"\n[^\n]*\[A\]", "")), ("jugé inutile", _ => "UTILES : aucun\nCONSEIL : Comparez avec un autre poste.") })
     {
