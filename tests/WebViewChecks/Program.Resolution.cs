@@ -196,6 +196,9 @@ internal static partial class Program
                   const schedule=window.setTimeout.bind(window),cancel=window.clearTimeout.bind(window);
                   let serial=0;window.resolutionReadTimers=new Map();
                   window.setTimeout=(callback,delay,...args)=>{
+                    // The editor also saves by itself after 800 ms without typing (ticket-drafts.js). A slow machine reaches
+                    // that pause before the dialog closes: hold it too, so only a save caused by the dialog is seen.
+                    if(delay===800)return --serial;
                     if(delay!==500)return schedule(callback,delay,...args);
                     const id=--serial;resolutionReadTimers.set(id,()=>callback(...args));return id;
                   };
