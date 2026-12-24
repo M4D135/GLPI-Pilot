@@ -25,7 +25,7 @@ export async function renderUpdates(ctx) {
     else if(result.simulation){state=result.state||await p.call('update.state');prepared=state.prepared;paintSummary();paintArchive();paintPrepared();p.message(`Installation simulée terminée : version ${result.version||state.version}. Le retour arrière est disponible.`);}
   }), { primary: true, disabled: !prepared || !state.windows });
   const shared = sharedUpdatePanels(p, { simulation, administration: state.administration, sharedFolder: state.sharedFolder, ensurePolicySaved,
-    clearPrepared: () => { prepared = null; paintPrepared(); }, setPrepared: value => { prepared = value; paintPrepared(); } });
+    clearPrepared: () => { prepared = null; paintPrepared(); }, setPrepared: showPrepared });
   p.body.append(summary,
     shared.network, shared.sites,
     card(label('Préparer un pack ZIP local','Préparer un pack de démonstration'), toolbar(button(label('Choisir le ZIP…','Utiliser le pack de démonstration'), p.act(async () => {
@@ -34,20 +34,22 @@ export async function renderUpdates(ctx) {
       references.controls.get('sha256').control.value = result.simulation?result.sha256||'':''; references.controls.get('commit').control.value = result.simulation?result.commit||'':'';
       paintArchive(); paintPrepared();
     }))), simulation ? null : el('p', { text: 'Choisissez le correctif publié, nommé GLPI-Pilot_…-vers-…_Windows-x64.zip, ou un pack d’entreprise. Le pack complet en trois parties ne se choisit pas ici : il s’installe à la main, dans un nouveau dossier.' }), archiveInfo, references.element,
-      button('Vérifier le ZIP local', p.act(async () => { ensurePolicySaved(); prepared = null; paintPrepared(); prepared = await p.call('update.prepareLocal', references.read()); paintPrepared(); p.message('Tous les fichiers du pack sont vérifiés. Installation en attente de confirmation.'); }))),
+      button('Vérifier le ZIP local', p.act(async () => { ensurePolicySaved(); prepared = null; paintPrepared(); showPrepared(await p.call('update.prepareLocal', references.read())); p.message('Tous les fichiers du pack sont vérifiés. Installation en attente de confirmation.'); }))),
     card('Confiance dans l’éditeur', policy.element,
       el('p', { text: 'La signature est facultative tant qu’aucun certificat de confiance n’est fourni. L’empreinte du fichier vérifie son intégrité ; l’état réel de signature de l’exécutable est affiché séparément dans le bilan.' }),
       button('Enregistrer la politique de confiance', p.act(async () => { state = await p.call('update.policy', { policy: policy.read() }); policyInitial = JSON.stringify(policy.read()); prepared = null; paintPrepared(); p.message('Politique enregistrée. Vérifiez de nouveau le pack avant de l’installer.'); }))),
     card('Pack préparé', review, toolbar(install,
       button('Préparer le retour à la version conservée', p.act(async () => {
         ensurePolicySaved(); if (!await confirm('Préparer un retour arrière', 'La dernière sauvegarde des binaires de cette installation sera vérifiée. Retour arrière soumis à confirmation.', 'Vérifier la sauvegarde')) return;
-        prepared = null; paintPrepared(); prepared = await p.call('update.prepareRollback', { confirmed: true }); paintPrepared(); p.message('Retour arrière préparé à partir de la sauvegarde vérifiée.');
+        prepared = null; paintPrepared(); showPrepared(await p.call('update.prepareRollback', { confirmed: true })); p.message('Retour arrière préparé à partir de la sauvegarde vérifiée.');
       }))),
       el('p', { class: 'terrain-muted', text: label('L’auxiliaire attend la fermeture de l’application, conserve l’ancien pack, remplace les binaires et vérifie le démarrage réel de WebView. Les données et préférences locales restent dans leur emplacement habituel. Une erreur de disque ou des fichiers maintenus ouverts peut nécessiter une récupération manuelle depuis la sauvegarde indiquée.','L’installation simulée actualise la version et conserve un bilan dans cet espace. Le retour arrière permet de retrouver la version simulée précédente.') })));
 
   function unproven() { return !simulation && !prepared.originProven; }
   function ensurePolicySaved() { if (JSON.stringify(policy.read()) !== policyInitial) throw new Error('Enregistrez la politique de confiance modifiée avant de préparer ou d’installer un pack.'); }
   function paintArchive() { archiveInfo.replaceChildren(el('p', { text: state.archive?.name ? `Archive choisie : ${state.archive.name}` : 'Aucune archive locale choisie.' })); }
+  // The progress is above the button that starts a verification, and its review is below.
+  function showPrepared(value) { prepared = value; paintPrepared(); review.closest('.card').scrollIntoView({ block: 'start' }); }
   function paintPrepared() {
     install.disabled = !prepared || !state.windows || !!prepared.impact?.insufficient;
     review.replaceChildren(prepared ? el('div', {}, badge(prepared.isRollback ? 'Retour arrière préparé' : label('Fichiers complets','Pack fictif préparé'), 'ok'),
@@ -63,7 +65,7 @@ export async function renderUpdates(ctx) {
     if (!state.windows) summary.append(el('p', { class: 'terrain-warning', text: 'Le contrôle et l’installation Authenticode nécessitent Windows. Cet environnement permet la vérification des moteurs et des fixtures hors ligne.' }));
     if (state.outcome) summary.append(card('Dernière opération', facts([['Date', formatDate(state.outcome.at)], ['État', state.outcome.state], ['Version', state.outcome.version], ['Bilan', state.outcome.detail], ['Sauvegarde', state.outcome.backupPath]])));
   }
-  p.on('update.progress', value => p.message(value.total ? `${value.message} ${formatNumber(value.bytes / 1048576, { maximumFractionDigits: 1 })} / ${formatNumber(value.total / 1048576, { maximumFractionDigits: 1 })} Mio` : value.message));
+  p.on('update.progress', value => { p.root.scrollIntoView({ block: 'start' }); p.message(value.total ? `${value.message} ${formatNumber(value.bytes / 1048576, { maximumFractionDigits: 1 })} / ${formatNumber(value.total / 1048576, { maximumFractionDigits: 1 })} Mio` : value.message); });
   paintSummary(); paintArchive(); paintPrepared(); return () => p.cleanup();
 }
 

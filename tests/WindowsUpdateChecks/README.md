@@ -62,7 +62,7 @@ Le dossier installé contient `GLPI-Pilot.exe` et `wad` d’une version qui sait
 | Contrôle | Comportement exigé |
 | --- | --- |
 | Fichier du programme modifié | Le correctif est refusé, le message nomme le fichier et rien n’est préparé. |
-| Installation depuis la page | Le harnais fait les gestes d’une personne dans le programme installé : dossier de diffusion, vérification, confirmation. Le programme se ferme et sa nouvelle fenêtre s’ouvre. La sauvegarde est complète, `models` et les fichiers voisins restent identiques. |
+| Installation depuis la page | Le harnais fait les gestes d’une personne dans le programme installé : dossier de diffusion, vérification, confirmation. L’avancement, puis le bilan, sont à l’écran. Le programme se ferme et sa nouvelle fenêtre s’ouvre. La sauvegarde est complète, `models` et les fichiers voisins restent identiques. |
 | Retour arrière demandé | Tous les fichiers de la version précédente reviennent et sa fenêtre s’ouvre. |
 | Nouvelle version arrêtée au démarrage | La version précédente est remise, vérifiée et rouverte. |
 

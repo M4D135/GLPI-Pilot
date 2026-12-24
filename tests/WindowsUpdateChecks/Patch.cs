@@ -75,8 +75,10 @@ internal sealed partial class WindowsUpdateFixture
         await page.GetByLabel("Dossier de diffusion", new() { Exact = true }).FillAsync(share);
         await Button("Enregistrer le dossier").ClickAsync(); await page.GetByText("Dossier de diffusion enregistré.").First.WaitForAsync();
         foreach (var name in new[] { "Rechercher le pack réseau", "Copier et vérifier le pack réseau", "Copier et vérifier" }) await Button(name).ClickAsync();
+        await Assertions.Expect(page.GetByText("Copie du pack partagé, puis vérification")).ToBeInViewportAsync();
         var confirm = Button("Fermer GLPI Pilot et installer cette version"); await Assertions.Expect(confirm).ToBeEnabledAsync(new() { Timeout = 600_000 });
-        await page.ScreenshotAsync(new() { Path = Path.Combine(_output, "correctif-verifie.png"), FullPage = true });
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Pack préparé", Exact = true })).ToBeInViewportAsync();
+        await page.ScreenshotAsync(new() { Path = Path.Combine(_output, "correctif-verifie.png") });
         var plan = UpdateService.ReadPrepared(Directory.EnumerateFiles(updates, "transaction.json", SearchOption.AllDirectories).Single()); _plans.Add(("patch-installed", plan));
         foreach (var button in new[] { confirm, Button("Je l’ai comparée, continuer"), Button("Fermer et installer") }) await button.ClickAsync();
         var helper = FindOwnedApplication(Path.Combine(plan.WorkRoot, "helper"), plan.CurrentExecutable, TimeSpan.FromSeconds(HelperBudgetSeconds)); _ = helper.SafeHandle;
