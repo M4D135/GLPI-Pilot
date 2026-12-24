@@ -43,8 +43,8 @@ Le ZIP inclut BGE-M3, le reclasseur, KBZA, OpenCode et le modèle de départ. Le
 
 1. Extraire intégralement le ZIP dans un nouveau dossier local. Conserver les dossiers `wad` et, pour un MasterPack, `models`.
 2. Ouvrir `GLPI-Pilot.exe`. Le runtime WebView2 fixe est inclus.
-3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, choisir Edge ou Chrome, puis lancer la collecte. En profil Utilisateur, le bouton **Me connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
-4. Dans **Réglages › Assistant**, choisir un modèle déjà installé ou le télécharger. Pour une installation hors connexion, utiliser **Importer un GGUF ou un ZIP**. Sélectionner les deux fichiers ensemble pour Qwen4 GSQ.
+3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, choisir Edge, Chrome ou le Firefox fourni avec le pack, puis lancer la collecte. En profil Utilisateur, le bouton **Me connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
+4. Dans **Réglages › Assistant**, choisir un modèle déjà installé ou le télécharger. Pour une installation hors connexion, utiliser **Importer un GGUF ou un ZIP**. Pour un Qwen4 en deux fichiers (GSQ-RCO ou UD-IQ2_M), les sélectionner ensemble.
 5. Poser une question dans **Assistant**, comme à un collègue : « jarrive pu a me connecté au vpn ». La réponse donne des gestes numérotés. Le numéro de ticket à côté de chacun ouvre le passage exact qui le prouve. « Recherche les tickets clos dont le titre contient Imprimante. » vise GLPI lui-même : la demande passe dans l’**Atelier**, où **Ce que j’ai fait** montre les étapes et leurs filtres.
 
 Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille l’installation et la connexion. Ses écrans de conversation sont ceux de l’Atelier. La collecte des fiches et la configuration d’équipe sont décrites plus bas dans [Premier réglage, puis un clic](#premier-réglage-puis-un-clic).
@@ -74,10 +74,10 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 - **Recherche dans l’historique** : **Données → Actualiser tout l’historique** charge tous les statuts visibles dans les entités actives, hors corbeille. **Chercher dans les fiches** étend la recherche aux contenus déjà collectés, notamment aux solutions.
 - **Collecte des fiches** : collecte maître de l’historique complet, réglage **Grand volume**, reprise d’un passage avec son périmètre d’origine et bilan des fiches examinées et confirmées.
 - **Bibliothèque** : cache SQLite local des tickets, recherche des précédents résolus avec citations exactes, **Ctrl+K** pour retrouver tickets, écrans et actions.
-- **Tickets et travail personnel** : file ordonnée, notes, checklists, rappels locaux, jusqu’à 12 onglets de tickets, identité personnelle avec **C’est moi**.
+- **Tickets et travail personnel** : file ordonnée, notes, checklists, rappels locaux, jusqu’à 12 onglets de tickets, identité personnelle, choisie avec **Choisir l’identité**.
 - **Interventions** : calendrier jour, semaine, ressources, mois ou agenda, récurrences, contrôle des conflits, exports ICS et fiches imprimables.
 - **Carte et tournées** : carte intégrée des tickets, sites et visites prévues, tournées datées et répartition sur plusieurs jours et techniciens.
-- **Pilotage** : météo du stock, tableaux de bord composables, indicateurs, atelier de requêtes (80 modèles, sans SQL ni script arbitraire), alertes et qualité du relevé.
+- **Supervision** : météo du stock, tableaux de bord composables, indicateurs, atelier de requêtes (80 modèles, sans SQL ni script arbitraire), alertes et qualité du relevé.
 - **Sources** : import CSV, TSV, TXT, XLSX et XLSM, simulation isolée et démonstration fictive complète.
 - **Partage facultatif** entre postes par dossier réseau ou serveur PostgreSQL.
 
@@ -141,9 +141,9 @@ Dans **Réglages › Assistant › Assistant local › Choisir ou gérer les mod
 | Qwen4-35B-A3B · IQ3_XXS | 25,4 Go | 15 Gio | Un GGUF, compression intermédiaire |
 | Qwen4-35B-A3B · GSQ-RCO IQ3_XXS | 37,3 Go | 16,5 Gio | Deux GGUF téléchargés ensemble |
 
-Les trois Qwen4 utilisent le même modèle de base avec des compressions différentes. Les deux nouveaux formats restent à évaluer sur Windows. Les mesures du GSQ-RCO ne permettent pas de prédire leur précision. Prévoyez un SSD. Le conseil automatique reste limité au 4B, au 9B et au GSQ-RCO, selon la mémoire du poste. [Détails du catalogue](docs/Assistant-Modeles-Generation.md).
+Les trois Qwen4 de ce tableau utilisent le même modèle de base avec des compressions différentes. Les deux nouveaux formats restent à évaluer sur Windows. Les mesures du GSQ-RCO ne permettent pas de prédire leur précision. Prévoyez un SSD. Le conseil automatique choisit parmi ces cinq modèles, selon la mémoire du poste. Six autres portent la mention **À l’essai** et ne se choisissent qu’à la main : [modèles et réglages de la 6.0](docs/MODELES-6.0.md). [Détails du catalogue](docs/Assistant-Modeles-Generation.md).
 
-Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 2B et passer ensuite à un modèle plus gros.
+Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 4B distillé, fourni dans le pack publié, et passer ensuite à un modèle plus gros.
 
 Depuis la 5.6.1, **Vérifier / réparer** reste disponible même pour le modèle utilisé : il contrôle toute son empreinte et ne retélécharge les poids que si nécessaire. Un fichier incomplet ou dont l’en-tête GGUF est invalide est signalé avec **Réparer**. La nouvelle copie doit être intégralement vérifiée avant le remplacement ; l’ancienne copie utilisateur est conservée à côté sous un nom terminé par `.invalid.<identifiant>`. Le contrôle rapide de l’inventaire porte sur la taille et l’en-tête ; **Vérifier / réparer** permet de vérifier tout le contenu. Les boutons suivent le dernier événement reçu, y compris si un téléchargement s’arrête pendant l’ouverture des réglages. [Notes 5.6.1](docs/RELEASE-5.6.1.md).
 
@@ -201,7 +201,7 @@ Le volume du contexte et le matériel influencent la durée. Le petit modèle d�
 
 - Thèmes clair, sombre et contraste élevé complets, sélecteur à quatre icônes dans la barre du haut (soleil, lune, contraste, écran « suivre Windows ») et choix « Thème » de Réglages : Suivre Windows, Clair, Sombre ou Contraste élevé. Cinq couleurs d’accent, contraste renforcé et réduction des animations.
 - Zoom **75–150 %**, boutons − / 100 % / + et raccourcis ; densité compacte, équilibrée ou confortable, colonnes figées et mémorisation de la fenêtre.
-- Navigation par groupes repliables ou réduite en rail, tiroir sur fenêtre étroite, journal repliable, palette **Ctrl+K**, éditeurs de colonnes et de configuration intégrés à la fenêtre. Les commandes restent accessibles au clavier et respectent la réduction des animations de l’application ou du système.
+- Navigation par espaces, réduite en rail au besoin, tiroir sur fenêtre étroite, journal repliable, palette **Ctrl+K**, éditeurs de colonnes et de configuration intégrés à la fenêtre. Les commandes restent accessibles au clavier et respectent la réduction des animations de l’application ou du système.
 - Recherche, filtres par colonne et tri multiple calculés en C# sur **toutes les lignes chargées**, avec pages d’affichage bornées. Vues nommées mémorisant filtres, recherche, tri et présentation pour la structure du relevé.
 - Export complet ou export explicite de la vue filtrée ; import local CSV, TSV, TXT, XLSX et XLSM en simulation complète. Le fichier natif reçu reste intact.
 
@@ -254,17 +254,17 @@ Le constructeur propose expressions imbriquées **ET / OU / NON**, comparaison e
 
 ### Premier réglage, puis un clic
 
-1. Dans **Données**, renseigner l’adresse complète de la recherche GLPI, filtres compris, puis choisir Edge ou Chrome. Les profils de sources et leurs réglages sont accessibles dans le même espace.
+1. Dans **Données**, renseigner l’adresse complète de la recherche GLPI, filtres compris, puis choisir Edge, Chrome ou le Firefox fourni avec le pack. Les profils de sources et leurs réglages sont accessibles dans le même espace.
 2. Cliquer **Lancer la collecte**. Le navigateur dédié reste réduit ; il s’affiche temporairement lorsqu’une validation SSO visible demande une intervention, puis la collecte reprend discrètement.
-3. Vérifier les contrôles de données, puis ouvrir **Tickets**, **Interventions** ou **Pilotage**. Les chiffres utilisent le même relevé.
-4. Cliquer **Choisir mon identité** dans le bandeau supérieur ou sur **Accueil**, rechercher son nom et choisir **C’est moi**. Si nécessaire, utiliser **Mon nom n’est pas dans la liste** et recopier le nom présent dans les affectations des tickets. Le référentiel de sites se gère dans **Interventions → Carte → Carte des tickets → Gérer le référentiel**.
-5. Réutiliser les sources et réglages enregistrés aux ouvertures suivantes. **Réglages → Seuils, équipes et règles météo** permet d’adapter le pilotage au service.
+3. Vérifier les contrôles de données, puis ouvrir **Rechercher**, **Interventions** ou **Supervision**. Les chiffres utilisent le même relevé.
+4. Cliquer **Choisir l’identité** dans le bandeau supérieur ou sur **Accueil**, rechercher son nom et cliquer **Sélectionner**. Si nécessaire, utiliser **Ajouter une identité** et recopier le nom présent dans les affectations des tickets. Le référentiel de sites se gère dans **Interventions → Carte → Carte des tickets → Gérer le référentiel**.
+5. Réutiliser les sources et réglages enregistrés aux ouvertures suivantes. **Réglages › Pilotage › Seuils, équipes et règles météo** permet d’adapter le pilotage au service.
 
 **Afficher le navigateur** redonne la main à tout moment ; cet affichage manuel reste visible après connexion. L’utilisateur actionne les formulaires, la case « Se souvenir de moi » et le bouton de connexion. Une interface GLPI personnalisée peut demander l’apprentissage initial du tableau ou des sections.
 
 ### Tester tout le logiciel avec un fichier local
 
-Choisir **Importer en simulation** sur Accueil, **Importer CSV / Excel** dans Données, ou utiliser **Ctrl+K**. CSV, TSV, TXT, XLSX et XLSM sont acceptés. Pour Excel, choisir la feuille et la ligne d’en-têtes ; un profil compatible peut reprendre la météo, les équipes et les sites du classeur. Les valeurs enregistrées sont lues sans exécuter les macros ni les formules. L’ancien XLS doit être enregistré en XLSX ou CSV.
+Choisir **Importer un fichier** sur Accueil, tant qu’aucun relevé n’est chargé, **Importer CSV / Excel** dans Données, ou utiliser **Ctrl+K**. CSV, TSV, TXT, XLSX et XLSM sont acceptés. Pour Excel, choisir la feuille et la ligne d’en-têtes ; un profil compatible peut reprendre la météo, les équipes et les sites du classeur. Les valeurs enregistrées sont lues sans exécuter les macros ni les formules. L’ancien XLS doit être enregistré en XLSX ou CSV.
 
 Tous les espaces et leurs outils utilisent l’extrait importé dans un contexte isolé : fiches, actions simulées, météo, bibliothèque, requêtes, sites, calendrier, tournées, partage simulé et mise à jour virtuelle. Les données absentes du fichier restent signalées comme absentes. Annuler le choix du fichier conserve le travail courant. **Quitter la simulation** retrouve le relevé et le profil habituels. Les rues demandent Internet ; le fond local conserve les repères hors ligne.
 
@@ -272,16 +272,18 @@ Les seuils météo initiaux sont **100/200** pour le stock, **50/100** pour inci
 
 ### Calendrier commun et partage entre postes
 
-**Il n’y a pas de séparation Technicien / Chef d’équipe.** Le choix **C’est moi** filtre les tickets et interventions d’une identité déclarée ; il ne crée ni compte, ni mot de passe, ni permission GLPI Pilot.
+**Il n’y a pas de séparation Technicien / Chef d’équipe.** Le choix d’une identité filtre ses tickets et ses interventions ; il ne crée ni compte, ni mot de passe, ni permission GLPI Pilot.
 
-Le menu propose quatre espaces principaux, avec les deux accès utilitaires en bas :
+En profil Technicien, le menu propose six espaces de travail, avec les deux accès utilitaires en bas :
 
 | Espace | Travail proposé |
 | --- | --- |
 | **Accueil** | Priorités du périmètre ou de sa file personnelle, alertes et interventions des sept prochains jours |
-| **Tickets** | Liste et dossier réunis, filtres cumulables d’équipes et de techniciens, notes, rappels et planification d’une sélection |
+| **Rechercher** | Liste et dossier réunis, filtres cumulables d’équipes et de techniciens, notes, rappels et planification d’une sélection |
 | **Interventions** | Calendrier jour, semaine, ressources, mois ou agenda ; carte des rendez-vous et tickets ; tournées conservées |
-| **Pilotage** | Météo, stock, attention, équipes, demandes, contribution et notes dans une seule composition |
+| **Supervision** | Météo, stock, attention, équipes, demandes, contribution et notes dans une seule composition |
+| **Assistant** | Un problème écrit comme il vient, les gestes qui l’ont déjà réglé, des textes et des résumés de tickets |
+| **Atelier** | Conversation avec des fichiers et le web, listes et actions dans GLPI |
 | **Données** | Collecte GLPI, recherches mémorisées, import CSV/Excel, relevés partagés, qualité, bibliothèque et contributions |
 | **Réglages** | Présentation, météo, automatismes, stockage, partage entre postes, mises à jour et diagnostic |
 
@@ -297,7 +299,7 @@ Une intervention à plusieurs participants compte une fois ; les heures-technici
 
 #### Partager entre sessions et machines — facultatif
 
-Dans **Réglages → Partage entre postes**, choisir :
+Dans **Réglages › Équipe et partage › Partage entre postes**, choisir :
 
 - **Sur ce poste uniquement** pour conserver le fonctionnement autonome ;
 - **Dossier réseau partagé** pour utiliser le même dossier accessible depuis les comptes Windows concernés ;
@@ -313,15 +315,15 @@ Les mots de passe, profils de connexion GLPI/SSO, identité personnelle, notes p
 
 #### Carte, météo et lecture des tickets
 
-**Pilotage partage un même périmètre** entre ses sept sections. Cumuler plusieurs équipes ne compte pas deux fois un ticket commun. Chaque mesure ouvre ses lignes exactes. **Personnaliser la vue** règle les cartes, leurs dimensions et leur ordre ; les compositions existantes sont conservées.
+**Supervision partage un même périmètre** entre ses sept sections. Cumuler plusieurs équipes ne compte pas deux fois un ticket commun. Chaque mesure ouvre ses lignes exactes. **Personnaliser la vue** règle les cartes, leurs dimensions et leur ordre ; les compositions existantes sont conservées.
 
 La carte intégrée affiche les tickets localisés et les visites prévues. Les rues OpenStreetMap se chargent par défaut, y compris en simulation ; le fond vectoriel local prend le relais hors connexion. Les lieux inconnus ou sans coordonnées restent visibles dans les listes. Une position de commune est explicitement approximative. Les affectations et visites prévues ne constituent pas une position GPS de la personne.
 
-Les filtres d’équipes dédupliqués et la météo du périmètre introduits en [3.4.1](docs/RELEASE-3.4.1.md) restent en place. Le design inspiré de Domenia v2 renforce les scènes météo : soleil et rayons mobiles, nuages sur deux plans, pluie et ondulations visibles dans les petites cartes. Les widgets et le calendrier reçoivent des médaillons animés, des halos et des reflets, avec des entrées en cascade. Les chiffres et la longueur des barres restent fixes. Les réglages **Expressives / Suivre Windows / Réduites** et la pause hors écran restent disponibles. Assistant, Lectures ciblées et Effectifs des sites restent masqués par défaut.
+Les filtres d’équipes dédupliqués et la météo du périmètre introduits en [3.4.1](docs/RELEASE-3.4.1.md) restent en place. Le design inspiré de Domenia v2 renforce les scènes météo : soleil et rayons mobiles, nuages sur deux plans, pluie et ondulations visibles dans les petites cartes. Les widgets et le calendrier reçoivent des médaillons animés, des halos et des reflets, avec des entrées en cascade. Les chiffres et la longueur des barres restent fixes. Les réglages **Expressives / Suivre Windows / Réduites** et la pause hors écran restent disponibles. Assistant de langage, Lectures ciblées et Effectifs des sites restent masqués par défaut.
 
 La pagination réutilise un cache borné des index de lignes, les anciennes lectures de liste sont annulées lorsque le filtre change, et les vues mémorisent leur position. Les chiffres sont calculés depuis le relevé effectivement chargé ; aucune échéance, présence ou donnée absente n’est inventée.
 
-Voir les [notes 3.5.0](docs/RELEASE-3.5.0.md), le [guide actuel](docs/Guide-GLPI-Pilot.html) et le [rapport de vérification](docs/Rapport-verification.txt).
+Voir les [notes 3.5.0](docs/RELEASE-3.5.0.md), le [guide de prise en main](docs/Guide-GLPI-Pilot.html) et le [rapport de vérification](docs/Rapport-verification.txt).
 
 ### Fiabilité de l’extraction
 
@@ -337,13 +339,13 @@ La limite de lignes de l’application peut réduire le volume chargé ; elle ne
 
 ### Données et partage
 
-Les données de travail résident par défaut dans `%LOCALAPPDATA%\GLPI-Pilot`, indépendamment du dossier de l’EXE : profil du navigateur, préférences, archives, notes et tournées. La bibliothèque SQLite réside dans le sous-dossier `Library`, ou dans le dossier local choisi dans **Réglages → Partage entre postes**. Les exports vont dans le dossier choisi. Le partage facultatif transmet les données communes par dossier réseau ou PostgreSQL ; les bases et index SQLite restent locaux. La configuration partageable contient les définitions d’équipe et les adresses autorisées, pas la session SSO. La connexion PostgreSQL et son mot de passe restent propres au poste ; leur mémorisation facultative utilise la protection du compte Windows.
+Les données de travail résident par défaut dans `%LOCALAPPDATA%\GLPI-Pilot`, indépendamment du dossier de l’EXE : profil du navigateur, préférences, archives, notes et tournées. La bibliothèque SQLite réside dans le sous-dossier `Library`, ou dans le dossier local choisi dans **Réglages › Équipe et partage › Partage entre postes**. Les exports vont dans le dossier choisi. Le partage facultatif transmet les données communes par dossier réseau ou PostgreSQL ; les bases et index SQLite restent locaux. La configuration partageable contient les définitions d’équipe et les adresses autorisées, pas la session SSO. La connexion PostgreSQL et son mot de passe restent propres au poste ; leur mémorisation facultative utilise la protection du compte Windows.
 
 Une base centrale est réservée à une équipe autorisée à consulter l’ensemble du corpus qu’elle reçoit. Elle ne reproduit pas automatiquement les permissions GLPI de chaque utilisateur. L’espace d’équipe partage ses propres commentaires et affectations ; publier une contribution ne modifie pas le ticket dans GLPI.
 
-Dans **Mise à jour et retour arrière**, examiner la release officielle, sélectionner un dossier de diffusion réseau contenant le ZIP PROD et `SHA256SUMS.txt`, ou choisir un ZIP local, vérifier le pack puis confirmer son installation. L’assistant contrôle l’archive, son commit et chaque fichier, conserve une sauvegarde complète et exige un démarrage confirmé de l’interface. Après un échec, il restaure l’ancien pack ; si un fichier reste verrouillé, il conserve la sauvegarde et signale la récupération nécessaire. Aucun contrôle de release n’est lancé automatiquement au démarrage.
+Les versions publiées sur GitHub s’installent à la main, comme indiqué en haut de cette page : leur pack contient des modèles et dépasse la taille que l’application accepte. La page **Réglages › Mises à jour et journal › Mettre à jour** sert aux packs d’entreprise sans modèle. Choisir un ZIP local de 768 Mio au plus, ou un dossier de diffusion réseau qui contient `SHA256SUMS.txt` et un ZIP de 4 Gio au plus, nommé `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Vérifier le pack, puis confirmer son installation. La page contrôle l’empreinte de l’archive et chaque fichier, sauvegarde l’ancien pack et exige un démarrage confirmé de l’interface. Depuis un dossier réseau, l’empreinte prouve que le pack est entier, pas qui l’a déposé : sans signature approuvée, une confirmation à part est demandée. Après un échec, l’ancien pack est restauré ; si un fichier reste verrouillé, la sauvegarde est conservée et la récupération nécessaire est signalée. L’application ne contacte aucun site de publication.
 
-Le remplacement manuel reste possible : fermer l’application et extraire le nouveau ZIP dans un nouveau dossier. Ne pas mélanger ses fichiers avec un ancien `wad`. Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
+Pour un pack complet, à la main : fermer l’application et extraire le nouveau ZIP dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`. Le correctif cumulatif s’extrait, lui, sur une copie du dossier actuel. Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
 
 ## Documentation
 
@@ -355,7 +357,7 @@ Le remplacement manuel reste possible : fermer l’application et extraire le no
 - [Assistant · Lot qualité du 15 décembre 2026](docs/chantier-5.9/LOT-QUALITE-20261215.md)
 - [Guide technicien 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-technicien.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-technicien.docx) : suivre ses tickets et préparer ses interventions au quotidien.
 - [Guide administrateur 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.docx) : installation, configuration d’équipe, collecte, partage, sécurité, mises à jour et diagnostic. Sources et méthode dans `guides/`.
-- [Guide utilisateur](docs/Guide-GLPI-Pilot.html)
+- [Guide de prise en main](docs/Guide-GLPI-Pilot.html), écrit pour la version 3.10 : l’Assistant et l’Atelier n’y figurent pas, et les espaces Rechercher et Supervision s’y appellent Tickets et Pilotage.
 - [Diffusion réseau, patchs de sites et administration](docs/Diffusion-et-administration.txt)
 - [Calendrier et interventions](docs/Calendrier-et-interventions.md)
 - [Bibliothèque, résolution, base locale et partage central](docs/Bibliotheque-et-partage.md)
@@ -373,6 +375,10 @@ Le remplacement manuel reste possible : fermer l’application et extraire le no
 
 Projet **C# .NET 10, WinForms et WebView2**. L’hôte C# assure les calculs, la pagination, les validations, la persistance et les accès au navigateur. L’interface locale HTML/CSS/JavaScript se trouve dans `web/` ; elle n’a besoin d’aucun site hébergé et aucune chaîne npm n’est nécessaire pour construire le produit. Le SDK WebView2 est épinglé à `1.0.4258.31`, le runtime fixe à `154.0.4258.62` et Playwright à `1.63.0`. Le modèle de migration est documenté dans le [contrat WebView](docs/WebView-contract.md).
 
+Les packs publiés sont assemblés par [ce travail GitHub](.github/workflows/refresh-windows-pack.yml), à partir de la base publique 5.9.11. Pour compiler seulement l’application : `dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true`.
+
+Depuis la 5.8, `build.ps1` exige en plus le composant de connaissances, qui n’est pas dans ce dépôt : `-KnowledgePackDirectory`, `-KnowledgeRuntimeManifestSha256` et `-KnowledgeQualification`. Sans lui, les deux exemples ci-dessous s’arrêtent dès le début.
+
 ### Construction hors ligne
 
 Dans une VM Windows, avec PowerShell 7.2 ou ultérieur, depuis la racine des sources, avec les chemins du laboratoire décrits dans [REPRISE.md de Domenia 2](https://github.com/M4D135/domenia-d120/blob/master/v2/REPRISE.md) :
@@ -387,7 +393,7 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
   -DotNetPath 'C:\DomeniaDev\dotnet\dotnet.exe' `
   -NuGetOfflineSource 'C:\DomeniaDev\cache\nuget' `
   -RuntimePath 'C:\DomeniaDev\cache\webview2\runtime' `
-  -OutputDirectory 'C:\DomeniaDev\builds\glpi-pilot-3.3.2'
+  -OutputDirectory 'C:\DomeniaDev\builds\glpi-pilot-6.0.0'
 ```
 
 Le runtime doit être déjà extrait et tous les paquets nécessaires présents dans le cache NuGet. Une dépendance absente arrête la compilation ; aucun téléchargement de secours n’est tenté. Le script refuse d’écraser une distribution existante. La VM de référence dispose de Windows 11, 4 vCPU et 8 Go.
@@ -401,14 +407,14 @@ $runtime = .\build-tools\Get-WebView2Runtime.ps1 `
   -CacheDirectory 'C:\GLPI-BuildCache\webview2'
 
 .\build.ps1 -RuntimePath $runtime -AllowOnlineRestore `
-  -OutputDirectory '.\artifacts\release-3.3.2'
+  -OutputDirectory '.\artifacts\release-6.0.0'
 ```
 
 `Get-WebView2Runtime.ps1` utilise uniquement l’URL Microsoft épinglée et vérifie le CAB et chaque fichier extrait. `build.ps1` ne télécharge jamais le runtime. L’accès NuGet en ligne nécessite `-AllowOnlineRestore` ; il est incompatible avec `-NuGetOfflineSource`.
 
 ### Contrôles et CI
 
-Le [workflow Windows et PostgreSQL](.github/workflows/windows.yml) vérifie les moteurs C#, les pages branchées aux vrais services, les parcours navigateur synthétiques, puis les packs et le vrai hôte WinForms/WebView2. Un job distinct vérifie la synchronisation contre un vrai serveur PostgreSQL 17 temporaire. La promotion en Release n’utilise que les archives d’un run dont tous les jobs requis ont réussi. Les suites de contrôle sont décrites dans [tests/README.md](tests/README.md) ; les commandes, caches et prérequis dans [GitHub et compilation](docs/GitHub-et-compilation.txt).
+Le [workflow Windows et PostgreSQL](.github/workflows/windows.yml) vérifie les moteurs C#, les pages branchées aux vrais services et les parcours navigateur synthétiques. D’autres jobs du même workflow vérifient la synchronisation contre un vrai serveur PostgreSQL 17 temporaire, et l’Assistant contre de vrais GLPI 9.5, 10, 11 et 12. Depuis la 5.8, il ne construit aucun pack : le pack publié est assemblé à part, en brouillon, puis essayé sur ses vrais fichiers avant sa publication. Les suites de contrôle sont décrites dans [tests/README.md](tests/README.md) ; les commandes, caches et prérequis dans [GitHub et compilation](docs/GitHub-et-compilation.txt).
 
 Une compilation croisée ne prouve pas le fonctionnement de l’EXE sous Windows. Les résultats définitifs sont les journaux du [workflow associé au commit livré](https://github.com/M4D135/GLPI-Pilot/actions/workflows/windows.yml). Le portail d’entreprise et son SSO réel restent à confirmer dans cet environnement.
 
