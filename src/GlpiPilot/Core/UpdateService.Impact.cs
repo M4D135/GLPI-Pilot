@@ -12,7 +12,7 @@ public static partial class UpdateService
 
     internal sealed record UpdateImpact(long BackupBytes, long IncomingBytes, long HelperBytes, UpdateVolume[] Volumes,
         string[] ChangedComponents, int Added, int Removed, int Changed, int Unchanged, bool ExecutableOnly,
-        int ReplacedWeights, bool EmbeddingsChanged, string RollbackVersion)
+        int ReplacedWeights, bool EmbeddingsChanged, string RollbackVersion, int Unknown, string[] UnknownSample)
     {
         public bool Insufficient => Volumes.Any(volume => volume.Insufficient);
     }
@@ -29,7 +29,7 @@ public static partial class UpdateService
             return new FileInfo(path).Length;
         }
         var backup = value.PreviousFiles.Keys.Sum(name => Size(value.InstallRoot, name));
-        var incoming = value.Files.Keys.Sum(name => Size(value.StageRoot, name));
+        var incoming = Staged(value).Keys.Sum(name => Size(value.StageRoot, name)) + value.Reused.Sum(name => Size(value.InstallRoot, name));
         var helper = Size(value.InstallRoot, value.CurrentExecutable);
         var required = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var installDrive = Path.GetPathRoot(value.InstallRoot)!;
@@ -47,6 +47,8 @@ public static partial class UpdateService
         var removed = previous.Keys.Except(value.Files.Keys, StringComparer.OrdinalIgnoreCase).ToArray();
         var changed = value.Files.Where(row => previous.TryGetValue(row.Key, out var old)
             && !string.Equals(old, row.Value, StringComparison.OrdinalIgnoreCase)).Select(row => row.Key).ToArray();
+        // Files of wad that no pack declares: the new version leaves them out and the backup keeps them.
+        var declared = DeclaredFiles(value.InstallRoot); string[] unknown = declared.Count == 0 ? [] : removed.Where(name => !declared.ContainsKey(name)).ToArray();
         var affected = added.Concat(removed).Concat(changed).Select(name => name.ToLowerInvariant()).ToArray();
         static bool Weight(string name) => name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase);
         static bool Embedding(string name) => Weight(name) &&
@@ -67,7 +69,7 @@ public static partial class UpdateService
         var executableOnly = components.Contains("Programme") && components.All(name => name is "Programme" or "Inventaire et version");
         return new(backup, incoming, helper, volumes, components, added.Length, removed.Length, changed.Length,
             value.Files.Count - added.Length - changed.Length, executableOnly, removed.Concat(changed).Count(Weight),
-            affected.Any(Embedding), RollbackVersion(value));
+            affected.Any(Embedding), RollbackVersion(value), unknown.Length, [.. unknown.Take(3)]);
     }
 
     // Check an inverse inventory using the same acceptance rules as PrepareRollback. No files are copied or installed.

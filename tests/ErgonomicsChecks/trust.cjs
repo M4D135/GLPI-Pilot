@@ -32,8 +32,8 @@ module.exports = async ({ page, reset, ok, capture }) => {
     window.installs = [];
     const prepared = { token: 'pack', version: '9.9.9', edition: 'PROD', commit: 'c'.repeat(40), archiveSha256: 'a'.repeat(64), files: 3, isRollback: false, originProven: false, signature: { description: 'Programme non signé.' }, backup: 'C:\\Essai' };
     const state = { version: '6.0.0', installRoot: 'C:\\Essai', policy: { requireSignature: false, trustedPublisherSha256: '' }, sharedFolder: '', windows: true, prepared };
-    window.showUpdate = async originProven => {
-      document.querySelector('#root').replaceChildren(); prepared.originProven = originProven;
+    window.showUpdate = async (originProven, more = {}) => {
+      document.querySelector('#root').replaceChildren(); Object.assign(prepared, { originProven }, more);
       await renderUpdates({ root: document.querySelector('#root'), signal: controller.signal, state: { session: {} }, navigate() {}, notify() {},
         api: { on: () => () => {}, call: async (op, args) => { if (op === 'update.install') { installs.push(args); return { closing: true }; } return structuredClone(state); } } });
     };
@@ -52,4 +52,10 @@ module.exports = async ({ page, reset, ok, capture }) => {
   await page.evaluate(() => showUpdate(true)); await install.click();
   ok(await origin.count() === 0 && !(await page.locator('#root').innerText()).includes('Origine non prouvée'), 'A pack whose checksum was typed asks nothing more about its origin');
   await page.keyboard.press('Escape');
+  await page.evaluate(() => showUpdate(true, { files: 1216, reused: 989, preservedModels: ['Modèle du poste'], impact: { backupBytes: 4e9, incomingBytes: 4e9, helperBytes: 1e8,
+    volumes: [], changedComponents: ['Programme'], added: 1, changed: 4, removed: 2, unchanged: 1209, unknown: 2, unknownSample: ['wad/sites.csv', 'wad/notes.txt'], rollbackVersion: '6.0.0' } }));
+  const review = await page.locator('#root').innerText();
+  ok(review.includes('1216, dont 989 repris du programme installé') && review.includes('inconnus de la version installée · 2 : wad/sites.csv, wad/notes.txt') && review.includes('Modèle du poste'),
+    'A patch says what it takes from the installed program, what the new version leaves out and which models stay');
+  await capture('update-patch');
 };

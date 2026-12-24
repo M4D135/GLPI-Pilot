@@ -21,6 +21,7 @@ on:
       - '.github/workflows/library-compatibility-check.yml'
       - '.github/workflows/ergonomics-check.yml'
       - '.github/workflows/terrain-interface-check.yml'
+      - '.github/workflows/update-patch-check.yml'
       - '.github/workflows/publish-verified-release.yml'
       - 'global.json'
       - 'NuGet.Config'
@@ -217,6 +218,12 @@ jobs:
     if: needs.already-qualified.outputs.skip != 'true'
     name: Prévalidation Terrain et derniers parcours Standard/Admin
     uses: ./.github/workflows/terrain-interface-check.yml
+
+  update-patch:
+    needs: already-qualified
+    if: needs.already-qualified.outputs.skip != 'true'
+    name: Mise à jour par le correctif publié
+    uses: ./.github/workflows/update-patch-check.yml
 
   windows-checks:
     needs: already-qualified

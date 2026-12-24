@@ -21,7 +21,16 @@ L’ancien fichier à côté des EXE reste lu seulement si le fichier de wad est
 
 MISE À JOUR PAR PARTAGE RÉSEAU
 
-Exemple du dossier administré \\serveur\diffusion\GLPI-Pilot :
+Pack public. Déposer dans le dossier de diffusion deux fichiers de la
+publication, sans les renommer ni les modifier :
+  GLPI-Pilot_5.9.11-vers-6.1.0_Windows-x64.zip      (correctif cumulatif)
+  SHA256SUMS.txt
+Ce manifeste cite aussi les trois parties du pack complet. Elles ne servent pas
+ici : ce pack s’installe à la main, dans un nouveau dossier.
+Un poste en 6.1 ou plus récent installe le correctif depuis l’application. Un
+poste plus ancien reçoit la 6.1 à la main, sur une copie de son dossier.
+
+Pack d’entreprise. Exemple du dossier administré \\serveur\diffusion\GLPI-Pilot :
   GLPI-Pilot_3.10.1_PROD_Windows-x64.zip
   SHA256SUMS.txt
   GLPI-Pilot-Sites-v1.csv      (facultatif)
@@ -32,10 +41,13 @@ caractères hexadécimaux ; ne pas utiliser ce texte comme manifeste) :
   <SHA-256 du ZIP>  GLPI-Pilot_3.10.1_PROD_Windows-x64.zip
 
 Le même dossier peut garder plusieurs versions, le PROD-LIGHT et le DEV.
-L’assistant retient la version Windows x64 la plus récente de l’édition du
-poste inscrite au manifeste : PROD pour un poste installé avec le pack
-complet, PROD-LIGHT pour un poste installé avec le pack allégé (sans runtime
-WebView2 embarqué) ; il ignore les autres éditions et fichiers temporaires. Utiliser les noms de livraison officiels.
+L’assistant retient la version Windows x64 la plus récente inscrite au
+manifeste pour le pack du poste :
+  - pack public : le correctif ;
+  - pack complet d’entreprise : PROD ;
+  - pack allégé, sans runtime WebView2 embarqué : PROD-LIGHT.
+Il ignore les autres éditions et les fichiers temporaires. Utiliser les noms de
+livraison officiels.
 Ne pas décompresser le ZIP dans le partage pour cette mise à jour.
 
 Côté diffuseur : télécharger les octets officiels vérifiés, transférer le ZIP
@@ -45,17 +57,19 @@ Limiter les droits d’écriture du partage aux responsables de diffusion.
 Les agents ont besoin de lecture avec leur session Windows ; l’application
 ne demande ni ne mémorise de mot de passe SMB.
 
-Dans Réglages, ouvrir Mise à jour et retour arrière. Renseigner et enregistrer
-le dossier partagé, rechercher le pack, contrôler le bilan, puis demander sa
-copie et sa vérification. La copie est locale : la taille, le SHA-256 et les
-métadonnées sont contrôlés avant la préparation. L’installation reste une
-action séparée et explicite. Le choix d’un ZIP local reste disponible ;
+Dans Réglages › Mises à jour et journal › Mettre à jour, renseigner et
+enregistrer le dossier partagé, rechercher le pack, contrôler le bilan, puis
+demander sa copie et sa vérification. La copie est locale : la taille, le
+SHA-256 et les métadonnées sont contrôlés avant la préparation. L’installation
+reste une action séparée et explicite. Le choix d’un ZIP local reste disponible ;
 depuis 3.14.1, l’application ne consulte plus GitHub.
 Aucune recherche réseau automatique ni bascule silencieuse de source.
 
 Si le dossier est inaccessible ou le fichier incomplet/modifié, la préparation
 est refusée ; l’installation courante demeure utilisable. Réessayer après la
 fin de publication. Fermer toutes les instances Standard/Admin avant remplacement.
+Le remplacement peut durer quelques minutes, sans fenêtre à l’écran. Ne pas
+relancer le programme : la nouvelle version s’ouvre toute seule.
 L’assistant conserve les binaires précédents, attend la confirmation de démarrage
 de la nouvelle interface et restaure les anciens en cas d’échec. Si Windows
 bloque aussi la restauration, garder la sauvegarde indiquée dans le bilan.
@@ -65,6 +79,30 @@ Un SHA-256 voisin du ZIP vérifie la cohérence des fichiers. L’authenticité
 dépend de la source de confiance et, si configurée, de la signature Authenticode.
 Une publication sans certificat est signalée comme non signée ; aucune signature
 n’est fabriquée. La politique de signature s’applique aux deux exécutables.
+
+CE QUE LE CORRECTIF CONTRÔLE
+
+Le correctif contient les fichiers changés et l’inventaire complet de la
+nouvelle version. Les autres fichiers sont repris du programme installé, puis
+l’ensemble est comparé à cet inventaire avant le remplacement.
+Il est refusé, sans rien changer sur le poste :
+  - si un fichier à reprendre a été modifié ou supprimé ; le message le nomme ;
+  - si la version installée est plus ancienne que la base du correctif, inscrite
+    dans son nom ;
+  - si le poste utilise un pack d’entreprise ou l’édition allégée.
+Dans ces cas, installer le pack complet dans un nouveau dossier.
+
+Le dossier models n’est ni lu ni modifié. wad/GLPI-Pilot.deployment.json est
+repris tel quel. Un autre fichier ajouté à la main dans wad, par exemple
+wad/sites.csv, n’empêche pas la mise à jour : le bilan le signale, la nouvelle
+version ne le reprend pas et la sauvegarde le garde. Il en va de même des restes
+d’une ancienne version, laissés par une mise à jour faite à la main.
+
+Chaque mise à jour garde le programme précédent en entier dans
+%LOCALAPPDATA%\GLPI-Pilot\Updates, soit 3,4 à 4,7 Gio pour le pack public.
+L’application ne supprime pas les anciennes sauvegardes. Garder le dossier qui
+contient la plus récente pour le retour arrière ; les autres peuvent être
+supprimés quand l’application est fermée.
 
 PATCH DES SITES INDÉPENDANT DE L’APPLICATION
 

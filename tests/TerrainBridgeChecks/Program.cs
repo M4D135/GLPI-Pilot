@@ -193,6 +193,8 @@ try
     foreach (var removed in new[] { "update.findOfficial", "update.downloadOfficial", "update.openReleases" })
         await Reject(() => Call(removed), "updates no longer contact GitHub");
     await Reject(() => Call("update.prepareLocal", new { path = "/arbitrary/file.zip", sha256 = new string('A', 64), commit = new string('B', 40) }), "ZIP path cannot be injected through web arguments");
+    var chosen = host.OpenPath; host.OpenPath = Path.Combine(root, "GLPI-Pilot_6.1.0_Windows-x64.zip.001"); File.WriteAllText(host.OpenPath, "part");
+    await Reject(() => Call("update.selectArchive"), "the complete public pack is refused as soon as it is chosen"); host.OpenPath = chosen;
     await Reject(() => Call("update.install", new { confirmed = true, token = "invented", version = "99.0.0" }), "installation requires a prepared verified pack");
     await Reject(() => Call("update.policy", new { policy = new UpdatePolicy { RequireSignature = true, TrustedPublisherSha256 = "invalid" } }), "signature policy requires a complete certificate digest");
     update = await Call("update.policy", new { policy = new UpdatePolicy { RequireSignature = true, TrustedPublisherSha256 = new string('A', 64) } });

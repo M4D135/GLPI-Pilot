@@ -46,7 +46,7 @@ public static partial class UpdateService
     }
     private static void ValidatePrepared(PreparedUpdate value)
     {
-        if (value.Format != 1 || !Guid.TryParseExact(value.Id, "N", out _) || !IsHash(value.HealthNonce) || !IsHash(value.ArchiveSha256) || value.Files == null || value.PreviousFiles == null
+        if (value.Format != 1 || !Guid.TryParseExact(value.Id, "N", out _) || !IsHash(value.HealthNonce) || !IsHash(value.ArchiveSha256) || value.Files == null || value.PreviousFiles == null || value.Reused == null
             || value.Files.Count is < 2 or > MaximumFiles || value.PreviousFiles.Count is < 2 or > MaximumFiles || !value.Files.ContainsKey("GLPI-Pilot.exe") || !value.PreviousFiles.ContainsKey("GLPI-Pilot.exe")
             || value.State is not ("prepared" or "installing" or "installed" or "rolled-back" or "recovery-needed") || value.Package == null || value.Signature == null)
             throw new InvalidDataException("Transaction de mise à jour invalide.");
@@ -55,8 +55,11 @@ public static partial class UpdateService
         foreach (var (name, hash) in value.Files.Concat(value.PreviousFiles))
             if (!IsHash(hash) || ValidRelativePath(name) != name || !IsLauncher(name) && !name.StartsWith("wad/", StringComparison.Ordinal)) throw new InvalidDataException("Inventaire de transaction invalide.");
         if (value.Files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Files.Count || value.PreviousFiles.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.PreviousFiles.Count
-            || new[] { "wad/version.json", "wad/SHA256SUMS.txt", "wad/.playwright/node/win32_x64/node.exe", "wad/.playwright/package/cli.js" }.Any(name => !value.Files.ContainsKey(name)))
+            || new[] { VersionFile, InventoryFile, "wad/.playwright/node/win32_x64/node.exe", "wad/.playwright/package/cli.js" }.Any(name => !value.Files.ContainsKey(name)))
             throw new InvalidDataException("L’inventaire de transaction est incomplet ou contient des chemins ambigus pour Windows.");
+        var installed = new Dictionary<string, string>(value.PreviousFiles, StringComparer.OrdinalIgnoreCase);
+        if (value.Reused.Any(name => IsLauncher(name) || name is VersionFile or InventoryFile || !value.Files.TryGetValue(name, out var hash) || installed.GetValueOrDefault(name) != hash))
+            throw new InvalidDataException("La transaction reprend un fichier que le pack installé ne contient pas.");
         if (!IsLauncher(value.CurrentExecutable) || !value.PreviousFiles.ContainsKey(value.CurrentExecutable)
             || !IsLauncher(value.LaunchExecutable) || !value.Files.ContainsKey(value.LaunchExecutable)
             || value.Files.TryGetValue(AdminExecutable, out var adminHash) && adminHash != value.Package.AdminExecutableSha256)
@@ -70,7 +73,7 @@ public static partial class UpdateService
     {
         ArgumentNullException.ThrowIfNull(verifyStartup); ValidatePrepared(value);
         if (value.State != "prepared") throw new InvalidDataException("Cette transaction a déjà été appliquée ou interrompue.");
-        ValidateInstallRoot(value.InstallRoot); EnsureInstallNotRunning(value.InstallRoot); VerifyInventory(value.InstallRoot, value.PreviousFiles, ct); VerifyInventory(value.StageRoot, value.Files, ct);
+        ValidateInstallRoot(value.InstallRoot); EnsureInstallNotRunning(value.InstallRoot); VerifyInventory(value.InstallRoot, value.PreviousFiles, ct); VerifyInventory(value.StageRoot, Staged(value), ct);
         if (Directory.Exists(value.BackupRoot)) throw new InvalidDataException("Le dossier de sauvegarde de cette transaction existe déjà.");
         var lockPath = Path.Combine(value.InstallRoot, ".glpi-update.lock"); using var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
         var oldAdminMoved = false; var newAdminMoved = false; var oldExeMoved = false; var oldWadMoved = false; var newExeMoved = false; var newWadMoved = false; var healthy = false;
@@ -80,8 +83,8 @@ public static partial class UpdateService
         try
         {
             ct.ThrowIfCancellationRequested(); value.State = "installing"; WriteJson(value.TransactionPath, value);
-            CopyInventory(value.InstallRoot, value.BackupRoot, value.PreviousFiles, ct); VerifyInventory(value.BackupRoot, value.PreviousFiles, ct);
-            CopyInventory(value.StageRoot, incoming, value.Files, ct); VerifyInventory(incoming, value.Files, ct); EnsureInstallNotRunning(value.InstallRoot); Directory.CreateDirectory(previous);
+            CopyFiles(value.InstallRoot, value.BackupRoot, value.PreviousFiles.Keys, ct); VerifyInventory(value.BackupRoot, value.PreviousFiles, ct);
+            CopyFiles(value.StageRoot, incoming, Staged(value).Keys, ct); CopyFiles(value.InstallRoot, incoming, value.Reused, ct); VerifyInventory(incoming, value.Files, ct); EnsureInstallNotRunning(value.InstallRoot); Directory.CreateDirectory(previous);
             File.Move(Path.Combine(value.InstallRoot, "GLPI-Pilot.exe"), Path.Combine(previous, "GLPI-Pilot.exe")); oldExeMoved = true;
             if (value.PreviousFiles.ContainsKey(AdminExecutable)) { File.Move(Path.Combine(value.InstallRoot, AdminExecutable), Path.Combine(previous, AdminExecutable)); oldAdminMoved = true; }
             Directory.Move(Path.Combine(value.InstallRoot, "wad"), Path.Combine(previous, "wad")); oldWadMoved = true;
@@ -138,11 +141,10 @@ public static partial class UpdateService
             { Thread.Sleep(100); }
         }
     }
-    private static void CopyInventory(string source, string target, Dictionary<string, string> files, CancellationToken ct)
+    private static void CopyFiles(string source, string target, IEnumerable<string> names, CancellationToken ct)
     {
-        if (Directory.Exists(target)) throw new InvalidDataException("Le dossier de copie doit être nouveau.");
         EnsureNoLinks(source); EnsureNoLinks(target); Directory.CreateDirectory(target);
-        foreach (var name in files.Keys) { ct.ThrowIfCancellationRequested(); var destination = Combine(target, name); Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(Combine(source, name), destination, false); }
+        foreach (var name in names) { ct.ThrowIfCancellationRequested(); var destination = Combine(target, name); Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(Combine(source, name), destination, false); }
     }
     private static void EnsureInstallNotRunning(string root)
     {
@@ -221,7 +223,7 @@ public static partial class UpdateService
     public static void LaunchUpdater(PreparedUpdate prepared)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Le remplacement des binaires est disponible sous Windows.");
-        var value = ReadPrepared(prepared.TransactionPath); ValidateInstallRoot(value.InstallRoot); VerifyInventory(value.StageRoot, value.Files); VerifyInventory(value.InstallRoot, value.PreviousFiles);
+        var value = ReadPrepared(prepared.TransactionPath); ValidateInstallRoot(value.InstallRoot); VerifyInventory(value.StageRoot, Staged(value)); VerifyInventory(value.InstallRoot, value.PreviousFiles);
         var root = Path.Combine(AppPaths.DataRoot, "Updates"); if (!Within(value.WorkRoot, root)) throw new InvalidDataException("La transaction ne se trouve pas dans le dossier local des mises à jour.");
         var ownExe = Environment.ProcessPath ?? throw new InvalidDataException("Chemin de l’exécutable courant inconnu.");
         if (!HashFile(ownExe).Equals(value.PreviousFiles[value.CurrentExecutable], StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("La version en cours n’est pas celle du dossier à remplacer.");

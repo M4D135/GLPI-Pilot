@@ -39,18 +39,18 @@ public sealed partial class PilotApplication
     private static object TerrainPreparedReview(PreparedUpdate value) => new
     {
         token = value.Id, version = value.Package.Version, edition = value.Package.Edition, commit = value.Package.SourceCommit,
-        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, value.IsRollback, value.OriginProven,
+        archiveSha256 = value.ArchiveSha256, files = value.Files.Count, reused = value.Reused.Count, value.IsRollback, value.OriginProven,
         signature = new { value.Signature.Status, value.Signature.Publisher, value.Signature.CertificateSha256, value.Signature.Description },
         backup = value.BackupRoot,
         impact = UpdateService.InspectImpact(value),
         preservedModels = RelaisModelCatalog.ChatIds.Append(RelaisModelCatalog.MeaningId).Append(RelaisModelCatalog.RankingId)
             .Select(RelaisModelCatalog.Get).Where(model => RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model) is { } path
-                && !UpdateService.Within(path, value.InstallRoot)).Select(model => model.Name).ToArray()
+                && !UpdateService.Within(path, Path.Combine(value.InstallRoot, "wad"))).Select(model => model.Name).ToArray()
     };
     private async Task<object?> TerrainSelectUpdateAsync(JsonElement args, CancellationToken ct)
     {
-        var path = await Host.OpenFileAsync("Choisir un pack Windows GLPI Pilot", "Pack ZIP (*.zip)|*.zip"); if (path is null) return new { cancelled = true };
-        ct.ThrowIfCancellationRequested(); var info = new FileInfo(path); if (!info.Exists || info.Length is <= 0 or > 768L * 1024 * 1024) throw new InvalidDataException("Choisissez une archive existante de moins de 768 Mio.");
+        var path = await Host.OpenFileAsync("Choisir le correctif ou le pack à installer", "Correctif ou pack (*.zip)|*.zip;*.zip.001;*.zip.002;*.zip.003"); if (path is null) return new { cancelled = true };
+        ct.ThrowIfCancellationRequested(); UpdateService.EnsureUpdateArchive(path); var info = new FileInfo(path);
         _terrainUpdateArchive = path; _terrainPreparedUpdate = null; return new { name = info.Name, bytes = info.Length };
     }
     private async Task<object?> TerrainPrepareLocalUpdateAsync(JsonElement args, CancellationToken ct)
@@ -58,20 +58,22 @@ public sealed partial class PilotApplication
         var path = _terrainUpdateArchive ?? throw new InvalidOperationException("Choisissez l’archive depuis le sélecteur de fichiers.");
         var hash = Text(args, "sha256", 64).Trim(); var commit = Text(args, "commit", 40).Trim();
         var policy = UpdatePolicy.Load(DataPath("update-policy.json")); _terrainPreparedUpdate = null;
-        Publish("update.progress", new { message = "Vérification du pack local, de sa provenance et de tous ses fichiers…" });
+        Publish("update.progress", new { message = "Vérification du ZIP et du programme installé. Cela peut prendre quelques minutes…" });
         var prepared = await UpdateService.PrepareAsync(path, hash, commit, TerrainInstallRoot, TerrainUpdatesRoot, AppPaths.ApplicationVersion, policy, ct: ct);
-        prepared.OriginProven = true; // The person typed the hash and the commit, read in the publication.
+        prepared.OriginProven = true; // The person typed the hash, read in the publication.
         ct.ThrowIfCancellationRequested(); _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(policy);
         return TerrainPreparedReview(prepared);
     }
-    private Task<object?> TerrainPrepareRollbackAsync(JsonElement args, CancellationToken ct)
+    private async Task<object?> TerrainPrepareRollbackAsync(JsonElement args, CancellationToken ct)
     {
         if (!Flag(args, "confirmed")) throw new InvalidDataException("Confirmez la préparation de la version antérieure conservée.");
         _terrainPreparedUpdate = null; Publish("update.progress", new { message = "Vérification de la sauvegarde des binaires de cette installation…" });
-        var installed = UpdateService.FindRollback(TerrainUpdatesRoot, TerrainInstallRoot) ?? throw new InvalidOperationException("Aucune version antérieure vérifiée n’est conservée pour cette installation.");
-        var prepared = UpdateService.PrepareRollback(installed, TerrainUpdatesRoot, ct); ct.ThrowIfCancellationRequested();
-        prepared.OriginProven = true; _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
-        return Task.FromResult<object?>(TerrainPreparedReview(prepared));
+        // Reading and copying a whole public pack takes minutes: the window stays usable meanwhile.
+        var prepared = await Task.Run(() => UpdateService.PrepareRollback(UpdateService.FindRollback(TerrainUpdatesRoot, TerrainInstallRoot)
+            ?? throw new InvalidOperationException("Aucune version antérieure vérifiée n’est conservée pour cette installation."), TerrainUpdatesRoot, ct), ct);
+        ct.ThrowIfCancellationRequested(); prepared.OriginProven = true;
+        _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
+        return TerrainPreparedReview(prepared);
     }
     private async Task<object?> TerrainInstallUpdateAsync(JsonElement args, CancellationToken ct)
     {
@@ -87,6 +89,7 @@ public sealed partial class PilotApplication
         var impact = await Task.Run(() => UpdateService.InspectImpact(prepared), ct);
         if (impact.Insufficient) throw new InvalidOperationException("Espace insuffisant pour le remplacement et sa sauvegarde. Libérez de la place puis vérifiez de nouveau le pack.");
         ct.ThrowIfCancellationRequested(); SaveSettings();
+        Publish("update.progress", new { message = "Dernier contrôle des fichiers, puis fermeture de GLPI Pilot…" });
         // The updater replaces this executable and the pack, both held by the resident engine of the local model and by the component.
         await StopRelaisHarnessAsync(ct);
         await RelaisLocalModel.UnloadAsync(ct);
