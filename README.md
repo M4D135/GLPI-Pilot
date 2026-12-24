@@ -351,13 +351,13 @@ Une base centrale est réservée à une équipe autorisée à consulter l’ense
 2. Dans **Réglages › Mises à jour et journal › Mettre à jour**, choisir le ZIP, coller l’empreinte et lancer la vérification.
 3. Lire le bilan, puis confirmer l’installation. Prévoir 9 Gio libres ; le bilan donne la place exacte.
 
-Le correctif apporte les fichiers changés et reprend les autres du programme installé. L’ensemble est contrôlé avant le remplacement, puis l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models` n’est pas touché.
+Le correctif apporte les fichiers changés et reprend les autres du programme installé. Avant le remplacement, l’ensemble est contrôlé et l’ancien programme est sauvegardé. Il revient si la nouvelle version n’ouvre pas sa fenêtre. Le dossier `models` n’est pas touché.
 
-Le correctif est refusé, sans rien changer, si un fichier du programme a été modifié sur le poste ou si le pack installé n’est pas le bon. Le message nomme le fichier et dit quoi faire. Un fichier ajouté à la main dans `wad` n’est pas repris ; il reste dans la sauvegarde.
+Le correctif est refusé, sans rien changer, si un fichier à reprendre a été modifié ou supprimé sur le poste. Il l’est aussi si le pack installé est trop ancien ou n’est pas le pack public complet. Le message donne la raison et dit quoi faire. Un fichier ajouté à la main dans `wad` n’est pas repris ; il reste dans la sauvegarde.
 
 Le pack complet en trois parties ne se choisit pas dans cette page. Pour l’installer, fermer l’application et l’extraire dans un nouveau dossier, sans mélanger ses fichiers avec un ancien `wad`.
 
-La même page reçoit le correctif depuis un dossier réseau, et les packs d’entreprise sans modèle, nommés `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Le ZIP ne dépasse pas 4 Gio. Depuis un dossier réseau, l’empreinte prouve que le fichier est entier, pas qui l’a déposé : sans signature approuvée, une confirmation à part est demandée. L’application ne contacte aucun site de publication. Les dossiers à préparer et la place des sauvegardes sont décrits dans [Diffusion et administration](docs/Diffusion-et-administration.txt).
+La même page reçoit le correctif depuis un dossier réseau. Elle reçoit aussi les packs d’entreprise sans modèle, nommés `GLPI-Pilot_<version>_PROD_Windows-x64.zip` (`PROD-LIGHT` pour un poste en édition allégée). Le ZIP ne dépasse pas 4 Gio. Depuis un dossier réseau, l’empreinte prouve que le fichier est entier, pas qui l’a déposé. Sans signature approuvée, une confirmation à part est demandée. L’application ne contacte aucun site de publication. Les dossiers à préparer et la place des sauvegardes sont décrits dans [Diffusion et administration](docs/Diffusion-et-administration.txt).
 
 Une sauvegarde des préférences existantes précède la première ouverture d’une nouvelle version. Un second lancement rappelle la fenêtre déjà ouverte. Si aucune fenêtre n’apparaît, utiliser `wad/support/DIAGNOSTIC_DEMARRAGE.cmd` ; le dernier journal est `Logs/demarrage-dernier.log` dans les données locales.
 
