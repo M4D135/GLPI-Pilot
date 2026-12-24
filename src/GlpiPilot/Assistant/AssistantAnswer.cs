@@ -201,7 +201,7 @@ internal static class AssistantAnswer
                 // Close by their words is all that is known of cases that no engine has read.
                 : read is null && !found.Judged ? (AnswerView.Close, chosen.Count > 1 ? "Cas proches, à comparer avec le vôtre :" : "Cas proche, à comparer avec le vôtre :")
                 : (chosen.Any(piece => piece.Remedy?.Score >= Sure) ? AnswerView.Settled : AnswerView.Close, chosen.Count > 1 ? "Ce qui a réglé les cas les plus proches :" : "Ce qui a réglé le cas le plus proche :");
-            return new(state, heading, Told(SheetsLast(chosen, piece => piece.Remedy?.Score, piece => piece.Guide is { Sheet: true }), attempts));
+            return new(state, heading, Told(SheetsLast(chosen, piece => piece.ToldBy(question.Failed) ? null : piece.Remedy?.Score, piece => piece.Guide is { Sheet: true }), attempts));
         }
         return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near switch { 0 => "", 1 => " Le plus proche est listé dessous.", _ => " Les plus proches sont listés dessous." }), [])
         {
@@ -248,7 +248,7 @@ internal static class AssistantAnswer
             var before = read.Useful.Contains(gesture.From[0].Letter) ? gestures.FindIndex(other => other.Score < gesture.Score) : -1;
             gestures.Insert(before < 0 ? gestures.Count : before, gesture);
         }
-        gestures = SheetsLast(gestures, gesture => gesture.Score, gesture => gesture.From.All(piece => piece.Guide is { Sheet: true }));
+        gestures = SheetsLast(gestures, gesture => gesture.From.All(piece => piece.ToldBy(question.Failed)) ? (float?)null : gesture.Score, gesture => gesture.From.All(piece => piece.Guide is { Sheet: true }));
         if (gestures is [{ Written: true } first, ..]) gestures[0] = first with { Steps = [Alone(first.Steps[0]), .. first.Steps.Skip(1)] };
         var pieces = gestures.SelectMany(gesture => gesture.From).ToList();
         var several = gestures.Count > 1;
@@ -262,7 +262,8 @@ internal static class AssistantAnswer
         return new(state, heading, gestures) { Question = Asked(read) };
     }
 
-    /// <summary>« Déjà réglé » is said of a case: a general sheet comes after the last one that the reranker is sure of. The others keep their order.</summary>
+    /// <summary>« Déjà réglé » is said of a case: a general sheet comes after the last one that the reranker is sure of, unless it did not help here. The
+    /// others keep their order.</summary>
     private static List<T> SheetsLast<T>(List<T> told, Func<T, float?> score, Func<T, bool> sheet)
     {
         var known = told.FindLastIndex(item => score(item) >= Sure) + 1;

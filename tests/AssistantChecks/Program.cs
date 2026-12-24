@@ -123,6 +123,18 @@ void Sentences()
     var lent = new AnswerCheck(Cases(("Lignes verticales copie", "Des lignes sur les copies.", mirror)), roller, Access.Technician, new(roller));
     lent.Read("UTILES : A\nNettoyage du rouleau de transfert avec un chiffon microfibre sec. [A]\n" + mirror + " [A]", over: true);
     Check("un geste déjà essayé n'est pas prêté à un ticket qui ne le dit pas", lent.Lines is [{ Text: mirror }] && lent.Refused is [{ Reason: "déjà essayé, absent du cas" }], Seen(lent));
+    // What was tried takes no other gesture away with it. Half a parenthesis, « réinstallez-la » or what follows a condition says too little alone.
+    const string muted = "Plus rien ne sort, j'ai déjà redémarré l'imprimante.", again = "Redémarrez l'imprimante", proven = "Réinstallez le pilote.";
+    foreach (var (asks, holds) in new[]
+    {
+        (again + ", puis réinstallez le pilote.", proven), (again + " et réinstallez le pilote.", proven), ("Réinstallez le pilote, puis redémarrez l'imprimante.", proven), (again + ". " + proven, proven),
+        (again + " et réinstallez-la.", ""), (again + " (débranchez, puis rebranchez le câble).", ""), ("Si le voyant clignote, redémarrez l'imprimante, puis réinstallez le pilote.", "")
+    })
+    {
+        var halves = new AnswerCheck(Cases(("Édition bloquée au quai", "Rien ne sort depuis ce matin.", "Réinstallation du pilote.")), muted, Access.Technician, new(muted));
+        halves.Read("UTILES : A\n" + asks + " [A]", over: true);
+        Check($"« {asks} » après « {muted} »", string.Join(' ', halves.Lines.Select(line => line.Text)) == holds && halves.Refused is [{ Reason: "déjà essayé, absent du cas" } refused] && refused.Text == (holds.Length > 0 ? again + "." : asks), Seen(halves));
+    }
     // The limit of the model stops its text anywhere, even inside a version number.
     AnswerCheck Stopped(string text) { var check = new AnswerCheck(file, message, Access.Technician, new(message)); check.Read(text, over: true, cut: true); return check; }
     foreach (var (name, end, kept) in new[]
@@ -544,6 +556,18 @@ async Task AnswersAsync()
         }, "balanced", CancellationToken.None);
         Check("un cas résolu sûr passe avant la fiche générale, " + (written ? "rédigé après elle" : "oublié par le modèle"), settled.View is { State: AnswerView.Settled, Gestures: [{ Sure: true }, { Sources: [{ Kind: ViewSource.Sheet }] }] } && Numbered(settled.Answer), settled.View.State + " · " + settled.Answer.Message);
     }
+    // What did not help is told last, whatever the reranker says of it: it sends no general sheet behind a case that nothing makes sure.
+    var useless = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Failed = [.. order.Where(key => key.EndsWith("10001", StringComparison.Ordinal))] }, new()
+    {
+        Sheets = [new(1, "Réseau", [asked], "Notez le nom de la prise murale. Essayez une autre prise.")],
+        Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => passage.Contains("LaserJet Pro M404", StringComparison.Ordinal) ? 2f : -1f).ToArray()),
+        Write = (_, text, _, _) =>
+        {
+            var card = Regex.Match(text, @"\[([A-Z])\] Fiche générale : ").Groups[1].Value;
+            return Task.FromResult($"UTILES : {card}\nNotez le nom de la prise murale. [{card}]\n" + string.Join('\n', Regex.Matches(text, @"\[([A-Z])\][\s\S]*?\n(?:Réglé par|Fait, d’après un suivi) : ([^\n]+)").Select(match => match.Groups[2].Value + " [" + match.Groups[1].Value + "]")));
+        }
+    }, "balanced", CancellationToken.None);
+    Check("un cas sûr noté « sans effet » ne fait pas reculer la fiche générale", useless.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet }] }, { Past: "" }, .., { Past: ViewGesture.Failed, Sure: true }], useless.Answer.Message);
     // What worked here is told first even when the model leaves it out: in what it writes, when it finds nothing useful, and while it is still writing.
     foreach (var (name, says) in new (string, Func<string, string>)[] { ("écarté par le modèle", text => Regex.Replace(Backwards(text), @"\n[^\n]*\[A\]", "")), ("jugé inutile", _ => "UTILES : aucun\nCONSEIL : Comparez avec un autre poste.") })
     {
