@@ -1,0 +1,63 @@
+name: Essai jetable · notes d'un ticket
+
+on:
+  push:
+    branches: [agent/claude-61-essai-notes-essai74]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notes:
+    name: ${{ matrix.cas }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cas: 'sans correction, machine lente', correction: 'non', lente: 'oui' }
+          - { cas: 'avec correction, machine lente', correction: 'oui', lente: 'oui' }
+          - { cas: 'avec correction, machine normale', correction: 'oui', lente: 'non' }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Ouvrir et fermer les solutions similaires pendant la saisie d'une note
+        env:
+          CORRECTION: ${{ matrix.correction }}
+          LENTE: ${{ matrix.lente }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $PWD 'tests/WebViewChecks/Program.Resolution.cs'
+          $text = [IO.File]::ReadAllText($file)
+          $hold = 'if(delay===800)return --serial;'
+          $close = 'await Capture("resolution-work-ticket"); await Button("Fermer").ClickAsync();'
+          if (-not $text.Contains($hold) -or -not $text.Contains($close)) { throw 'Le texte attendu manque.' }
+          if ($env:CORRECTION -eq 'non') { $text = $text.Replace($hold, '') }
+          if ($env:LENTE -eq 'oui') { $text = $text.Replace($close, 'await Task.Delay(1000); ' + $close) }
+          [IO.File]::WriteAllText($file, $text)
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium browser on the runner.' }
+          $env:GLPI_TEST_CHROMIUM = $browser
+          New-Item -ItemType Directory -Path artifacts/essai -Force | Out-Null
+          dotnet run --project tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win -- --resolution-only --screenshots artifacts/essai 2>&1 | Tee-Object artifacts/essai/sortie.log
+          $code = $LASTEXITCODE
+          $report = Get-Content artifacts/essai/sortie.log -Raw
+          if ($env:CORRECTION -eq 'non') {
+            if ($code -eq 0 -or -not $report.Contains('Work-ticket close failure: no unintended save') -or -not $report.Contains('22/23 ticket resolution WebView checks passed.')) { throw 'Le rouge attendu ne se reproduit pas.' }
+            'Rouge reproduit : la meme ligne que sur main, et elle seule.'
+            exit 0
+          }
+          if ($code -ne 0 -or -not $report.Contains('23/23 ticket resolution WebView checks passed.')) { throw 'La correction ne suffit pas.' }
