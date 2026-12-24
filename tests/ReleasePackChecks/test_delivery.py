@@ -15,7 +15,7 @@ sys.path.insert(0, str(TOOLS))
 import deliver  # noqa: E402
 import prepare  # noqa: E402
 
-with mock.patch.dict(os.environ, {"GLPI_VERSION": "6.0.0"}):
+with mock.patch.dict(os.environ, {"GLPI_VERSION": "6.1.0"}):
     SPEC = importlib.util.spec_from_file_location("refresh_windows_pack_delivery", REPO / "build-tools/refresh_windows_pack.py")
     refresh = importlib.util.module_from_spec(SPEC)
     SPEC.loader.exec_module(refresh)

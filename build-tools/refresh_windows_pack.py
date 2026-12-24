@@ -23,8 +23,8 @@ import zipfile
 
 BASE = "5.9.11"
 VERSION = os.environ.get("GLPI_VERSION", "")
-if not re.fullmatch(r"6[.]0[.](0|[1-9][0-9]{0,2})", VERSION):
-    raise ValueError("Expected a 6.0 release")
+if not re.fullmatch(r"6[.](?:0|[1-9][0-9]?)[.](?:0|[1-9][0-9]{0,2})", VERSION):
+    raise ValueError("Expected a 6.x release")
 BASE_SHA = "bd3dbb171eb1dc41374717ae0d09b1765de367ef99de0cdf33cc6482bbf10a24"
 PART_SIZE = 1984 * 1024**2
 BASE_PARTS = (

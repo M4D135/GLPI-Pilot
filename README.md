@@ -8,17 +8,17 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**[Télécharger GLPI-Pilot 6.0.0 pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/tag/v6.0.0)**
+**[Télécharger la dernière version de GLPI-Pilot pour Windows x64](https://github.com/M4D135/GLPI-Pilot/releases/latest)**
 
-Vous utilisez déjà une version de la 5.9.11 à la 5.9.22 ? [Téléchargez le correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.0.0/GLPI-Pilot_5.9.11-vers-6.0.0_Windows-x64.zip). Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place. À partir de la 6.1, l’application [installe elle-même les correctifs](#mettre-à-jour).
+Vous utilisez déjà la 5.9.11 ou une version plus récente ? Sur [la même page](https://github.com/M4D135/GLPI-Pilot/releases/latest), téléchargez seulement le correctif cumulatif, `GLPI-Pilot_5.9.11-vers-<version>_Windows-x64.zip`. Fermez le logiciel et extrayez le ZIP sur une copie de votre dossier actuel en acceptant le remplacement des fichiers. Vos modèles restent en place. À partir de la 6.1, l’application [installe elle-même les correctifs](#mettre-à-jour).
 
-[Découvrir l’Assistant de la 6.0](docs/RELEASE-6.0.0.md) · [Dépanner à partir des échanges d’un ticket](docs/RELEASE-5.9.22.md) · [Lire la FAQ et obtenir une liste entière](docs/RELEASE-5.9.21.md) · [Comprendre les sources et les demandes de précision](docs/RELEASE-5.9.20.md) · [Dépanner une erreur précise et préparer un ticket](docs/RELEASE-5.9.19.md) · [Retrouver une intervention et contrôler ses sources](docs/RELEASE-5.9.18.md) · [Suivre les débits et élargir une recherche](docs/RELEASE-5.9.17.md) · [Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
+[Mettre à jour depuis l’application](docs/RELEASE-6.1.0.md) · [Découvrir l’Assistant de la 6.0](docs/RELEASE-6.0.0.md) · [Dépanner à partir des échanges d’un ticket](docs/RELEASE-5.9.22.md) · [Lire la FAQ et obtenir une liste entière](docs/RELEASE-5.9.21.md) · [Comprendre les sources et les demandes de précision](docs/RELEASE-5.9.20.md) · [Dépanner une erreur précise et préparer un ticket](docs/RELEASE-5.9.19.md) · [Retrouver une intervention et contrôler ses sources](docs/RELEASE-5.9.18.md) · [Suivre les débits et élargir une recherche](docs/RELEASE-5.9.17.md) · [Suivre les passages indexés par BGE](docs/RELEASE-5.9.16.md) · [Reprendre un dépannage et diffuser un MasterPack](docs/RELEASE-5.9.15.md) · [Comprendre les sources de l’Assistant](docs/RELEASE-5.9.14.md) · [Synchroniser tous les tickets](docs/RELEASE-5.9.13.md)
 
 ### Première installation
 
 Téléchargez les trois parties et `Assembler.cmd` dans le même dossier. Lancez le script pour reconstituer le ZIP et vérifier son empreinte. Extrayez tout dans un dossier local neuf. Ouvrez ensuite `GLPI-Pilot.exe` en gardant `wad` et `models` à côté. Cette version complète embarque WebView2, Firefox, les composants locaux et **Qwen3.8‑4B distillé Q4_K_M** utilisable hors ligne. Les autres modèles se choisissent dans **Réglages › Assistant**.
 
-Les [notes de la 6.0.0](docs/RELEASE-6.0.0.md) disent ce qui a été essayé et ce qui reste à mesurer.
+Les notes de la [6.1.0](docs/RELEASE-6.1.0.md) et de la [6.0.0](docs/RELEASE-6.0.0.md) disent ce qui a été essayé et ce qui reste à mesurer.
 
 La synchronisation des titres, historiques et solutions démarre en arrière-plan dans une session technique GLPI en direct. Dans **Accueil › Historique de l’Assistant › BGE · Titres et contenu des fiches**, le compteur **Fiches entièrement indexées** se compare au total GLPI tous statuts du périmètre autorisé. Le tableau garde ses propres filtres.
 
@@ -407,7 +407,7 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
   -DotNetPath 'C:\DomeniaDev\dotnet\dotnet.exe' `
   -NuGetOfflineSource 'C:\DomeniaDev\cache\nuget' `
   -RuntimePath 'C:\DomeniaDev\cache\webview2\runtime' `
-  -OutputDirectory 'C:\DomeniaDev\builds\glpi-pilot-6.0.0'
+  -OutputDirectory 'C:\DomeniaDev\builds\glpi-pilot-6.1.0'
 ```
 
 Le runtime doit être déjà extrait et tous les paquets nécessaires présents dans le cache NuGet. Une dépendance absente arrête la compilation ; aucun téléchargement de secours n’est tenté. Le script refuse d’écraser une distribution existante. La VM de référence dispose de Windows 11, 4 vCPU et 8 Go.
@@ -421,7 +421,7 @@ $runtime = .\build-tools\Get-WebView2Runtime.ps1 `
   -CacheDirectory 'C:\GLPI-BuildCache\webview2'
 
 .\build.ps1 -RuntimePath $runtime -AllowOnlineRestore `
-  -OutputDirectory '.\artifacts\release-6.0.0'
+  -OutputDirectory '.\artifacts\release-6.1.0'
 ```
 
 `Get-WebView2Runtime.ps1` utilise uniquement l’URL Microsoft épinglée et vérifie le CAB et chaque fichier extrait. `build.ps1` ne télécharge jamais le runtime. L’accès NuGet en ligne nécessite `-AllowOnlineRestore` ; il est incompatible avec `-NuGetOfflineSource`.
