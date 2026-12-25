@@ -1,0 +1,37 @@
+name: Essai jetable · 6.3
+
+on:
+  push:
+    branches: [agent/claude-63-ensemble-essai-106]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controles:
+    name: Contrôles · ${{ matrix.nom }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: 'réponses', projet: AssistantChecks, option: '' }
+          - { nom: 'essai', projet: TrialChecks, option: '' }
+          - { nom: 'examen', projet: RelaisExamRun, option: '--sans-moteur --coeur --questions 60 --sortie sans-moteur.json' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Lancer
+        shell: pwsh
+        env: { GLPI_TEST_CHROMIUM: 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
+        run: dotnet run --project tests/${{ matrix.projet }} -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- ${{ matrix.option }}
