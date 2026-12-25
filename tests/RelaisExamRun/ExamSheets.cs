@@ -36,7 +36,7 @@ internal static class ExamSheets
             var scores = new float[close.Count];
             times.Add(watch.Elapsed.TotalSeconds);
             watch.Restart();
-            var said = !close.Any(item => Risky.Contains(item.Sheet.Title)) ? [] : await RelaisLocalModel.RankAsync(root, weights, one.Message, phrases, CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
+            var said = await RelaisLocalModel.RankAsync(root, weights, one.Message, phrases, CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
             spent.Add(watch.Elapsed.TotalSeconds);
             var places = new int[ways.Length];
             for (var way = 0; way < ways.Length; way++)
