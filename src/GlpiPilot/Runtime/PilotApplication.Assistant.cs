@@ -44,7 +44,7 @@ public sealed partial class PilotApplication
         // For a technician, a text to write, a ticket to tell and a word to the memory are no problem to solve: none of them is answered with an alert.
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
         if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0
-            && (access.PublishedOnly || Flag(args, "plain") || RelaisMemoryCommand.Read(question) is null) && Safeguards.Alert(question, access) is { Length: > 0 } alert)
+            && (access.PublishedOnly || Flag(args, "plain") || MemoryOrder(question) is null) && Safeguards.Alert(question, access) is { Length: > 0 } alert)
             Publish("assistant.view", new { requestId, view = new AnswerView(AnswerView.Alert) { Warning = alert, Draft = true } });
         var asked = JsonSerializer.SerializeToNode(args)!.AsObject();
         if (Text(args, "installation", 3000).Length == 0) asked["installation"] = await AssistantInstallationAsync(ct).ConfigureAwait(false);
@@ -62,7 +62,7 @@ public sealed partial class PilotApplication
     private byte[][]? _perilMeanings;
     private async Task<double?> PerilLeaningAsync(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> read, byte[] message, CancellationToken ct)
     {
-        try { _perilMeanings ??= await read(Peril.Sentences, ct).ConfigureAwait(false); }
+        try { _perilMeanings ??= await read(Peril.Sentences, ct).ConfigureAwait(false) is { } made && made.Length == Peril.Sentences.Count ? made : null; }
         catch (Exception) { ct.ThrowIfCancellationRequested(); }
         return Peril.Leaning(message, _perilMeanings);
     }

@@ -118,10 +118,14 @@ internal static class AssistantDoorChecks
             f.App.SealRelaisMemoryFixture();
             // The technician's own order goes to GLPI, and what is told to the memory is kept.
             Require((await f.Call("assistant.ask", new { question = "Crée un ticket : la batterie est gonflée", requestId = "premier-0", history = false })).GetProperty("route").GetString() == "glpi", "Un ordre de technicien va à GLPI.");
+            // A long word to the memory is read by its first words everywhere: what is shown first stays in the answer.
+            var lengthy = "Note que " + string.Concat(Enumerable.Repeat("mon écran clignote un peu, ", 90)) + "et ma batterie est gonflée";
+            var noted = await f.Call("assistant.ask", new { question = lengthy, requestId = "premier-6", history = false });
+            Require(Sent(f, "assistant.view", "premier-6").Count == 0 || noted.TryGetProperty("view", out var kept) && kept.ValueKind == JsonValueKind.Object && kept.GetProperty("warning").GetString()!.Length > 0, noted.GetRawText());
             f.App.UseOperatorFixture("user"); f.App.UseRelaisIdentityFixture("compte-un");
             foreach (var (request, question, warns) in new[]
             {
-                ("premier-1", "Crée un ticket : ma batterie est gonflée", true), ("premier-2", "Note que mon chargeur fume", true), ("premier-3", "Crée un ticket pour mon écran", false), ("premier-4", "Note que mon écran clignote", false)
+                ("premier-7", lengthy, true), ("premier-1", "Crée un ticket : ma batterie est gonflée", true), ("premier-2", "Note que mon chargeur fume", true), ("premier-3", "Crée un ticket pour mon écran", false), ("premier-4", "Note que mon écran clignote", false)
             })
             {
                 var answer = await f.Call("assistant.ask", new { question, requestId = request, history = false });

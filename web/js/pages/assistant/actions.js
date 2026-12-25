@@ -76,7 +76,7 @@ export function previousQuestions(ctx) {
   const list = relaisConversations({ api: ctx.env.api, signal: ctx.signal, getScope: () => ({ source: 'cache', installation: ctx.env.installation }),
     onNew: () => { ctx.fresh(); modal.close(); },
     onOpen: value => {
-      newTalk(); ctx.request = null;
+      newTalk(); shown.page?.renewed();
       Object.assign(talk, { state: 'resumed', title: value.title, messages: value.messages, ...(value.restorable ? { id: value.id } : { passing: true }) });
       modal.close(); shown.page?.paint(); shown.page?.focus('input');
     } });

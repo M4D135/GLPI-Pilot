@@ -17,9 +17,9 @@ export function current() {
   const text = talk.view?.advice.find(line => !talk.results.has('advice:' + line));
   return text ? { key: 'advice:' + text, steps: [text], sources: [], advice: true } : null;
 }
-const failures = () => talk.notes.filter(note => note.verdict === 'failed');
-/** Nothing is left to try: the request takes the place of the answer. */
-const nothingLeft = () => ['answer', 'failed'].includes(talk.state) && !talk.view?.warning && (failures().length >= PATIENCE || !current());
+const failures = () => talk.notes.filter(note => note.verdict === 'failed'), worked = () => talk.notes.find(note => note.verdict === 'worked');
+/** Nothing is left to try: the request takes the place of the answer. What worked leaves nothing to try either, and nothing to send. */
+const nothingLeft = () => ['answer', 'failed'].includes(talk.state) && !talk.view?.warning && !worked() && (failures().length >= PATIENCE || !current());
 const wantsRequest = () => talk.request || nothingLeft();
 /** The person asks for the form. From then on it belongs to this account, even when no question was asked. */
 function write(ctx) { talk.request = true; talk.scope ||= sessionScope(ctx.env.state.session); ctx.paint(); ctx.focus('title'); }
@@ -57,7 +57,7 @@ function ticketForm(ctx, title, description) {
 const remark = () => talk.notice ? el('p', { class: 'as-muted', text: spaced(talk.notice) }) : null;
 /** One thing at a time, for somebody who does not repair computers. */
 export function guide(ctx) {
-  const view = talk.view, solved = talk.notes.some(note => note.verdict === 'worked');
+  const view = talk.view, solved = worked();
   const title = text => el('h2', { class: 'as-question', tabIndex: -1, 'data-focus': 'title', text });
   if (talk.state === 'empty' && !talk.request) return [talk.notice ? notice(talk.notice) : null, title(plain.hello), el('p', { class: 'as-who', text: plain.who }),
     ctx.connectNotice()];
@@ -71,7 +71,7 @@ export function guide(ctx) {
   if (view?.warning && !talk.request) return [...alarm({ role: 'alert' }),
     el('div', { class: 'as-row' }, button(plain.alertAsk, () => write(ctx), { attributes: { 'data-focus': 'request' } }))];
   if (solved && !talk.request) return [title(plain.good), el('p', { text: plain.goodNote }), remark(), el('div', { class: 'as-row' }, button(plain.another, ctx.fresh, { primary: true, attributes: { 'data-focus': 'fresh' } }),
-    button(words.undo, () => ctx.undo(talk.notes.find(note => note.verdict === 'worked').key), { attributes: { 'data-focus': 'undo' } }))];
+    button(words.undo, () => ctx.undo(solved.key), { attributes: { 'data-focus': 'undo' } }))];
   if (talk.state === 'said' && !talk.request) return [title(talk.title), ctx.toldLine(), ctx.saidBlock()];
   if (talk.state === 'stopped' && !current() && !talk.request) return [title(talk.title), ctx.toldLine(), remark(), notice(stoppedText(false), { action: button(words.resume, ctx.again, { attributes: { 'data-focus': 'notice' } }) })];
   // An instruction of safety stays in sight while the request is written.

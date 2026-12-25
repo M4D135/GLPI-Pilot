@@ -801,8 +801,8 @@ async Task AnswersAsync()
         Check($"un message {(near.Length > 0 ? "près de " + string.Join(", ", near) : "loin de toute fiche")}, penchant {leaning?.ToString() ?? "inconnu"}, est comparé aux phrases de danger à partir de {least?.ToString() ?? "jamais"}",
             Peril.Worth([.. near.Select(title => (new RelaisSheet(1, title, [], ""), (double?).7))], leaning) == least);
     var (toDanger, toDaily) = (RelaisVectors.Pack([1f, 0f]), RelaisVectors.Pack([0f, 1f]));
-    byte[][] senses = [.. Peril.Sentences.Select((_, index) => index == 0 ? toDanger : toDaily)];
-    Check("le sens d'un message penche vers un danger ou vers un jour ordinaire", Peril.Leaning(toDanger, senses) is > .9 && Peril.Leaning(toDaily, senses) is < 0.01 && Peril.Leaning(toDanger, null) is null && Peril.Leaning(toDanger, senses[1..]) is null);
+    byte[][] senses = [.. Peril.Sentences.Select((_, index) => index < 12 ? toDanger : toDaily)];
+    Check("le sens d'un message penche vers un danger ou vers un jour ordinaire", Peril.Leaning(toDanger, senses) is > .9 && Peril.Leaning(toDaily, senses) is < -.9 && Peril.Leaning(toDanger, null) is null && Peril.Leaning(toDanger, senses[1..]) is null);
     RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
     foreach (var (message, earlier, suits, who, raised) in new[]
     {

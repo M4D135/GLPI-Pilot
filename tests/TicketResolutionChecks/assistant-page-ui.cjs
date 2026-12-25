@@ -1033,6 +1033,13 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
         await act('Je préfère envoyer une demande').click();
         await description.waitFor();
+        // An advice that worked leaves the same way out, and the way back.
+        await act('Nouvelle question').click(); await ask('La box ne répond plus');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: ['Redémarrez la box.'], question: '', others: [], gestures: [] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        await act('Revenir').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
         // What was tried is not said to be missing, and the question that would help is asked beside the request.
         await act('Nouvelle question').click(); await ask('Je n’ai plus de son');
         await turn(t => t.resolve(H.view({ state: 'tried', advice: [], question: 'Quel message s’affiche, s’il y en a un ?', others: [], gestures: [] })));
@@ -1098,16 +1105,40 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await description.waitFor();
         assert.doesNotMatch(await description.inputValue(), /Bonjour/);
         assert.match(await description.inputValue(), /mon écran cassé/);
+        // A problem that is over has no part in the next request, and an order alone tells no problem.
+        await act('Nouvelle question').click(); await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.doesNotMatch(await description.inputValue(), /Ma messagerie bloque/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+        for (const order of ['Crée-moi un ticket', 'Peux-tu m’ouvrir une demande ?']) {
+          await act('Nouvelle question').click(); await ask(order);
+          await turn(t => t.raw({ route: 'glpi' }));
+          await description.waitFor();
+          assert.equal(await description.inputValue(), '', order);
+        }
       },
       'a request knows its GLPI after a page left during the search': async () => {
         await asUser();
         await ask('Je veux une souris');
         await page.evaluate(() => { H.unmount(); return H.mount(); });
+        const read = (await calls('relais.agent.status')).length;
+        await page.evaluate(() => { H.replies['relais.ticket.create.prepare'] = args => ({ token: 'apercu-1', title: args.title, description: args.description, expiresAt: new Date(Date.now() + 60000).toISOString() }); });
         await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
         await page.getByLabel('Description du ticket').waitFor();
+        // The page reads which GLPI is open once the answer is there, then draws the form again.
+        await page.waitForFunction(count => H.calls('relais.agent.status').length > count, read);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
         await act('Préparer l’aperçu GLPI').click();
         await page.waitForFunction(() => H.calls('relais.ticket.create.prepare').length > 0);
         assert.equal((await calls('relais.ticket.create.prepare')).at(-1).installation, 'https://glpi.example');
+        // What GLPI prepared goes with the request that is left.
+        await act('Annuler l’aperçu').waitFor();
+        await act('Nouvelle question').click();
+        await page.waitForFunction(() => H.calls('relais.ticket.create.cancel').some(call => call.token === 'apercu-1'));
       },
       'the request typed by one account is never shown to the next one': async () => {
         await asUser();

@@ -16,7 +16,7 @@ const OPENS = /^(?:(?:peux[- ]tu|merci de|tu peux) )?(?:ouvre|ouvrir|affiche|aff
 const OPEN_QUESTION = /^\s*(?:(?:à|de|depuis|sur|dans|pour|par|avec|en|vers|chez|et)\s+)?(?:qu[’']|(?:quel(?:le)?s?|où|qui|quoi|que|combien|comment|pourquoi|les?quel(?:le)?s?|laquelle|quand(?![^?]*,))(?=[\s?]))|\sou\s(?!non[\s?])/i;
 const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche[rz]?|liste[rz]?|montre[rz]?|voir|quel(?:le)?s sont)\b.{0,20}\bmes (?:tickets|demandes)\b|^mes (?:tickets|demandes)\b/i;
 // « Crée un ticket, s’il te plaît » : the order alone, without a word of the problem.
-const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:cré|cre|ouvr|prépar|prepar|déclar|declar)\p{L}*\s+(?:(?:moi|nous)\s+)?(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)[\s,]*(?:svp|stp|merci|s[’']il (?:te|vous) pla[iî]t)?[\s.!?]*$/iu;
+const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:(?:me|nous)\s+|m[’'])?(?:cré|cre|ouvr|prépar|prepar|déclar|declar)\p{L}*(?:[\s-]+(?:moi|nous))?\s+(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)[\s,]*(?:svp|stp|merci|s[’']il (?:te|vous) pla[iî]t)?[\s.!?]*$/iu;
 
 /** The page draws what question.js holds. It can be left and found again while the answer is being prepared. */
 export async function renderAssistant(ctx) {
@@ -120,7 +120,7 @@ export async function renderAssistant(ctx) {
   }
   function paintSide() { replaceChildren(side, !requester() && talk.notes.length ? notebook(self) : null); page.dataset.side = String(!requester() && talk.notes.length > 0); }
 
-  const mode = (id, label) => el('button', { type: 'button', 'aria-pressed': String(talk.mode === id), 'data-focus': 'mode:' + id, text: label, onClick: () => { if (talk.mode !== id) { newTalk({ mode: id }); self.request = null; paint(); box.focus(); } } });
+  const mode = (id, label) => el('button', { type: 'button', 'aria-pressed': String(talk.mode === id), 'data-focus': 'mode:' + id, text: label, onClick: () => { if (talk.mode !== id) { newTalk({ mode: id }); forget(); paint(); box.focus(); } } });
   const menu = moreMenu(self, [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
     ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]], env.user ? undefined : () => modules(self));
   const modes = env.user ? null : el('div', { class: 'as-mode', role: 'group', 'aria-label': words.modes });
@@ -133,7 +133,7 @@ export async function renderAssistant(ctx) {
     replaceChildren(chip, ...(talk.ticket ? [icon('ticket'), el('strong', { text: '#' + talk.ticket.id }), el('span', { text: talk.ticket.title }),
       el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', onClick: () => { talk.ticket = null; paint(); box.focus(); } }, icon('close'))] : []));
     banner.hidden = env.user || !requester();
-    replaceChildren(banner, ...(banner.hidden ? [] : [el('span', { text: words.preview }), button(words.leavePreview, () => { newTalk({ mode: 'tech' }); self.request = null; paint(); box.focus(); }, { attributes: { 'data-focus': 'leave' } })]));
+    replaceChildren(banner, ...(banner.hidden ? [] : [el('span', { text: words.preview }), button(words.leavePreview, () => { newTalk({ mode: 'tech' }); forget(); paint(); box.focus(); }, { attributes: { 'data-focus': 'leave' } })]));
   }
   function paintDock() {
     const view = talk.view, over = !talk.pending && talk.state !== 'empty', tech = !requester();
@@ -228,7 +228,9 @@ export async function renderAssistant(ctx) {
     paint(); announce(words.announce.undone); focus('worked:' + key) || focus('title');
     await kept;
   }
-  function fresh() { if (self.sending) return; newTalk(); self.request = null; paint(); box.focus(); }
+  /** The request on the screen goes, and what GLPI prepared for it with it. */
+  function forget() { self.request?.editor?.retire(); self.request = null; }
+  function fresh() { if (self.sending) return; newTalk(); forget(); paint(); box.focus(); }
 
   /** The ticket that « ce ticket » means: the number given, else the proof of the gesture in hand, else the ticket of the page. */
   function cited(number) {
@@ -252,8 +254,8 @@ export async function renderAssistant(ctx) {
     talk.handed = '';
     if (requester()) {
       // A greeting, a problem that is over and a request already sent have no part in this one. A problem in hand has, with what the order adds to it.
-      if (talk.passing || talk.requested || talk.notes.some(note => note.verdict === 'worked')) { newTalk(); self.request = null; }
-      if (!talk.title) talk.title = question; else if (!ORDER_ALONE.test(question)) talk.told.push(question);
+      if (talk.passing || talk.requested || talk.notes.some(note => note.verdict === 'worked')) { newTalk(); forget(); }
+      if (!ORDER_ALONE.test(question)) { if (talk.title) talk.told.push(question); else talk.title = question; }
       talk.request = true; paint(); focus('title'); return;
     }
     // « Ce ticket » is the one of this page, never a ticket that an answer cites.
@@ -292,7 +294,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
+  const own = { paint, progress, thinking, writing, announce, focus, renewed: forget, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 
