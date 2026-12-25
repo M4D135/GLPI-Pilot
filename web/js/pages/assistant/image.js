@@ -6,7 +6,8 @@ const WIDEST = 6000, HEAVIEST = 3900000;
 
 /** `limit()` is what the box accepts, `tell(text, wrong)` writes the line under it. */
 export function readPastedPictures(box, { api, signal, limit, tell }) {
-  let queue = Promise.resolve();
+  let queue = Promise.resolve(), pending = 0, reading = new AbortController();
+  signal.addEventListener('abort', () => reading.abort(), { once: true });
   document.addEventListener('paste', event => {
     // Whoever comes back from the capture tool pastes at once, wherever the page had left the keyboard.
     const field = event.target.closest?.('input, textarea, [contenteditable]');
@@ -15,17 +16,20 @@ export function readPastedPictures(box, { api, signal, limit, tell }) {
     // The cells of a workbook come with their picture: their text is worth more than what would be read in it.
     if (!picture || given.getData('text/plain').trim()) return;
     event.preventDefault();
-    queue = queue.then(() => read(picture));
+    const mine = reading;
+    pending++;
+    queue = queue.then(() => read(picture, mine));
   }, { signal });
 
-  async function read(picture) {
-    if (signal.aborted) return;
+  async function read(picture, mine) {
+    if (mine.signal.aborted) return;
     tell(words.picture.reading);
     try {
       const encoded = await encode(picture);
+      if (mine.signal.aborted) return;
       if (!encoded) return tell(words.picture.unread + ' ' + words.picture.crop, true);
-      const { text } = await api.call('assistant.picture.read', { picture: encoded }, { signal });
-      if (signal.aborted) return;
+      const { text } = await api.call('assistant.picture.read', { picture: encoded }, { signal: mine.signal });
+      if (mine.signal.aborted) return;
       if (!text) return tell(words.picture.none, true);
       const from = box.selectionStart, to = box.selectionEnd, before = box.value.slice(0, from), after = box.value.slice(to);
       const said = (/\S$/.test(before) ? '\n' : '') + text + (/^\S/.test(after) ? '\n' : '');
@@ -34,8 +38,15 @@ export function readPastedPictures(box, { api, signal, limit, tell }) {
       box.dispatchEvent(new Event('input', { bubbles: true }));
       if (!document.activeElement?.closest('input, textarea, [contenteditable], dialog')) box.focus();
       tell(words.picture.read);
-    } catch (error) { if (!signal.aborted) tell((error?.message || words.picture.unread) + ' ' + words.picture.copy, true); }
+    } catch (error) { if (!mine.signal.aborted) tell((error?.message || words.picture.unread) + ' ' + words.picture.copy, true); }
+    finally { if (mine === reading && pending > 0) pending--; }
   }
+  function cancel() {
+    if (!pending) return;
+    // A new question must neither wait behind nor receive a picture read for the former one.
+    reading.abort(); reading = new AbortController(); pending = 0; queue = Promise.resolve(); tell('');
+  }
+  return { reading: () => pending > 0, cancel };
 }
 
 /** A PNG in base 64, or a JPEG where the PNG is too heavy for one message to the host. Empty when it is no picture. */

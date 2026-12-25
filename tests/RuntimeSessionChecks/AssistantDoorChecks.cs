@@ -82,6 +82,64 @@ internal static class AssistantDoorChecks
             Require(last.GetProperty("message").GetString()! is var end && end.Contains("vous l’avez déjà essayé", StringComparison.Ordinal) && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal) && last.GetProperty("view").GetProperty("state").GetString() == "tried"
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
+        ("Assistant: what cannot wait is shown before anything is prepared, and a text to write raises no alert", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "Bonjour,\n\nVotre poste est contrôlé.");
+            const string given = "J'ai cliqué sur un lien reçu par mail et j'ai tapé mon mot de passe dessus", badge = "Le badge du gardien est refusé au portillon";
+            var opened = await f.Call("assistant.ask", new { question = badge, requestId = "alerte-0", memory = false, history = false });
+            foreach (var (request, question, mode, warning, follows) in new[]
+            {
+                ("alerte-1", given, "", "Isolez le poste", false), ("alerte-2", given, "requester", "N’utilisez plus ce poste", false),
+                // « C'est bon » closes a problem, and not this one.
+                ("alerte-3", "C'est bon, mais j'ai perdu mon téléphone", "", "Bloquez l’appareil", true),
+                ("alerte-4", "Rédige un mail pour dire à Paul que j'ai cliqué sur un lien piégé et donné mon mot de passe", "", "", false), ("alerte-5", badge, "", "", false)
+            })
+            {
+                var answer = await f.Call("assistant.ask", new { question, requestId = request, memory = false, history = false, mode, thread = follows ? opened.GetProperty("thread") : (JsonElement?)null });
+                var (first, data) = f.Events.Where(item => item.Name is "assistant.view" or "assistant.step" or "relais.components" or "relais.agent.progress").Select(item => (item.Name, Data: Seen(item)))
+                    .First(item => item.Data.TryGetProperty("requestId", out var id) && id.GetString() == request);
+                var warned = Sent(f, "assistant.view", request).Select(item => item.GetProperty("view").GetProperty("warning").GetString()!).ToList();
+                var last = answer.TryGetProperty("view", out var final) && final.ValueKind == JsonValueKind.Object && final.TryGetProperty("warning", out var kept) ? kept.GetString()! : "";
+                Require(warning.Length == 0 ? last.Length == 0 && warned.All(text => text.Length == 0) : first == "assistant.view" && data.GetProperty("view").GetProperty("draft").GetBoolean() && warned.Count > 0
+                    && warned.Append(last).All(text => text.Contains(warning, StringComparison.Ordinal)), request + " · " + first + " · " + string.Join(" ‖ ", warned) + " · " + answer.GetRawText());
+            }
+            // What is said to the memory is no problem to solve: no alert is shown, to be taken back a moment later.
+            f.App.SealRelaisMemoryFixture();
+            var card = await f.Call("assistant.ask", new { question = "Retiens que j'ai perdu mon téléphone", requestId = "alerte-6", history = false });
+            Require(card.GetProperty("mode").GetString() == "memory" && Sent(f, "assistant.view", "alerte-6").Count == 0, card.GetRawText());
+        }),
+        ("Assistant: a requester reads what to do first, whatever they ask for, and nothing of the tickets of the others", async () =>
+        {
+            await using var f = new SessionFixture(new RelaisResponseBrowser().Service);
+            f.App.UseAssistantFixture((_, _) => "RIEN");
+            f.App.SealRelaisMemoryFixture();
+            // The technician's own order goes to GLPI, and what is told to the memory is kept.
+            Require((await f.Call("assistant.ask", new { question = "Crée un ticket : la batterie est gonflée", requestId = "premier-0", history = false })).GetProperty("route").GetString() == "glpi", "Un ordre de technicien va à GLPI.");
+            // A long word to the memory is read by its first words everywhere: what is shown first stays in the answer.
+            var lengthy = "Note que " + string.Concat(Enumerable.Repeat("mon écran clignote un peu, ", 90)) + "et ma batterie est gonflée";
+            var noted = await f.Call("assistant.ask", new { question = lengthy, requestId = "premier-6", history = false });
+            Require(Sent(f, "assistant.view", "premier-6").Count == 0 || noted.TryGetProperty("view", out var kept) && kept.ValueKind == JsonValueKind.Object && kept.GetProperty("warning").GetString()!.Length > 0, noted.GetRawText());
+            f.App.UseOperatorFixture("user"); f.App.UseRelaisIdentityFixture("compte-un");
+            foreach (var (request, question, warns) in new[]
+            {
+                ("premier-7", lengthy, true), ("premier-1", "Crée un ticket : ma batterie est gonflée", true), ("premier-2", "Note que mon chargeur fume", true), ("premier-3", "Crée un ticket pour mon écran", false), ("premier-4", "Note que mon écran clignote", false)
+            })
+            {
+                var answer = await f.Call("assistant.ask", new { question, requestId = request, history = false });
+                var shown = Sent(f, "assistant.view", request).Select(item => item.GetProperty("view").GetProperty("warning").GetString()!).ToList();
+                Require(warns ? answer.GetProperty("view").GetProperty("warning").GetString()!.StartsWith("N’utilisez plus cet appareil", StringComparison.Ordinal) && shown.Count > 0 && shown.All(text => text.Length > 0)
+                    : shown.Count == 0 && (answer.TryGetProperty("route", out _) || answer.GetProperty("mode").GetString() == "memory"), request + " · " + answer.GetRawText());
+            }
+            var vague = await f.Call("assistant.ask", new { question = "J'ai un problème", requestId = "premier-5", memory = false, history = false });
+            Require(vague.GetProperty("mode").GetString() == "describe" && vague.GetProperty("message").GetString()! is var said && said.Contains("l’aide du service", StringComparison.Ordinal) && !said.Contains("ticket", StringComparison.Ordinal), vague.GetRawText());
+            // The page compares whose session it is, to show nothing of one account to the next: two accounts differ, and neither is named.
+            var owned = await f.Call("session.get", new { }); f.App.UseRelaisIdentityFixture("compte-deux"); var other = await f.Call("session.get", new { });
+            Require(owned.GetProperty("account").GetString()!.Length > 0 && other.GetProperty("account").GetString()!.Length > 0 && owned.GetProperty("account").GetString() != other.GetProperty("account").GetString()
+                && !owned.GetRawText().Contains("compte-", StringComparison.Ordinal) && owned.GetProperty("installation").GetString() == other.GetProperty("installation").GetString(), owned.GetRawText());
+        }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
         ("Assistant: the text of a message is told from what is asked of it", () => { AssistantGivenTable.Check(); return Task.CompletedTask; }),
         ("Assistant: a name that nothing general explains is told from a notion of the trade", () => { AssistantNotionTable.Check(); return Task.CompletedTask; }),
@@ -193,6 +251,10 @@ internal static class AssistantDoorChecks
             var next = await f.Call("assistant.ask", new { question = "Ça ne marche toujours pas", ticket = "4512", requestId = "essai-13", memory = false, history = false, thread = answer.GetProperty("thread") });
             Require(!browser.Events.Contains("read:4512", StringComparer.Ordinal) && next.GetProperty("message").GetString()! is var end && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal)
                 && next.GetProperty("thread").GetProperty("problem").GetProperty("ticket").GetString() == "4512", next.GetRawText() + " ‖ " + string.Join(" ", browser.Events));
+            // A mail of GLPI is pasted with one more line. The ticket does not hold this line, and the answer keeps what it called for.
+            var pasted = await f.Call("assistant.ask", new { question = "[GLPI #0004512] Nouveau ticket Badge du gardien refusé\nLa batterie du lecteur est gonflée", requestId = "essai-13b", memory = false, history = false });
+            Require(Sent(f, "assistant.view", "essai-13b").Select(item => item.GetProperty("view")).Append(pasted.GetProperty("view")).All(view => view.GetProperty("warning").GetString()!.StartsWith("Danger possible", StringComparison.Ordinal))
+                && pasted.GetProperty("view").GetProperty("about").GetProperty("ticket").GetString() == "4512", pasted.GetRawText());
         }),
         ("Assistant: a ticket is told in a few lines, from what GLPI says of it now", async () =>
         {

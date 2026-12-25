@@ -124,7 +124,7 @@ export function clearRelaisContext() {
 }
 function questionScope(session) {
   const profile = session?.profile;
-  return JSON.stringify([session?.revision, session?.sourceId, session?.accountScope, session?.entityScope, profile?.active, profile?.assigned, !!profile?.canConfigure,
+  return JSON.stringify([session?.revision, session?.installation, session?.account, session?.sourceId, session?.accountScope, session?.entityScope, profile?.active, profile?.assigned, !!profile?.canConfigure,
     [...(profile?.choices || [])].sort(), !!session?.testMode]);
 }
 function watchQuestion(api, pending) {
@@ -1766,6 +1766,13 @@ export async function renderRelais(ctx) {
     gate.replaceChildren(...parts);
     if (focused) gate.querySelector('button')?.focus();
   }
+  /** A session of GLPI was just opened. When it is not the one of the person before, nothing of their conversation stays. */
+  function entered(session) {
+    const former = state.session?.account;
+    state.session = session;
+    if (former && session.account && former !== session.account) { clearRelaisContext(); void history.clearSearch(); }
+    chat.displayScope = questionScope(session);
+  }
   async function connect() {
     if (connecting) return;
     const pending = new AbortController(); connecting = pending;
@@ -1774,7 +1781,7 @@ export async function renderRelais(ctx) {
     try {
       const connected = await api.call('relais.agent.connect', {}, { signal: pending.signal });
       if (signal.aborted || pending.signal.aborted) return;
-      if (connected.session) state.session = connected.session;
+      if (connected.session) entered(connected.session);
       env.agent = await api.call('relais.agent.status', {}, { signal });
       if (signal.aborted) return;
       connecting = null; switchSource('live'); paint();
@@ -1795,7 +1802,7 @@ export async function renderRelais(ctx) {
     let refused = null;
     try {
       const opened = await api.call(over ? 'collect.connect' : 'relais.agent.connect', {}, { signal });
-      if (!over && opened?.session) state.session = opened.session;
+      if (!over && opened?.session) entered(opened.session);
     } catch (error) { refused = error; }
     asking = false;
     if (signal.aborted) return;

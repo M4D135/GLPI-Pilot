@@ -109,7 +109,8 @@ export async function renderInterventionsWorkspace(ctx){
   const sequence=++loadVersion;readController?.abort();readController=new AbortController();const abort=()=>readController?.abort();signal?.addEventListener('abort',abort,{once:true});
   status.textContent='Actualisation…';shell.setAttribute('aria-busy','true');
   try{
-   const result=await call('calendar.get',request(),{signal:readController.signal});if(disposed||sequence!==loadVersion)return;
+   // A newer reading stops this one: what waits for it goes on, instead of being dropped with it.
+   const result=await call('calendar.get',request(),{signal:readController.signal}).catch(error=>{if(sequence===loadVersion)throw error;});if(disposed||sequence!==loadVersion)return;
    model=result;occurrences=(result.occurrences||[]).map(item=>displayOccurrence(item,displayZone()));
    notice.replaceChildren();paintScope();paintMetrics();updateTabs();
    const days=range().days,first=days[0],last=days.at(-1),fullLabel=view==='month'?dateLabel(date,{month:'long',year:'numeric'}):days.length===1?dateLabel(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}):`${dateLabel(first)} – ${dateLabel(last)}`;

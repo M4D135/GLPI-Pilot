@@ -37,7 +37,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const load = async () => {
       await page.goto('https://relais.test/');
       await page.evaluate(() => {
-        const H = window.H = { ops: [], navigations: [], listeners: new Map(), asked: [], said: [], replies: {}, unmount: null };
+        const H = window.H = { ops: [], navigations: [], toasts: [], listeners: new Map(), asked: [], said: [], replies: {}, unmount: null };
         H.calls = op => H.ops.filter(item => item.op === op).map(item => item.args);
         H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
         const source = (ticket, title, problem, text, extra = {}) => ({ key: 'essai-' + ticket, kind: 'solution', title, text, ticket, url: 'https://glpi.example/front/ticket.form.php?id=' + ticket, problem, date: '2026-11-04T09:00:00Z', also: [], ...extra });
@@ -74,13 +74,13 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
             return Promise.resolve({});
           }
         };
-        H.state = { session: { revision: 1, sourceId: 'essai', accountScope: 'a', profile: { active: 'tech', assigned: 'tech', choices: [] } } };
+        H.state = { session: { revision: 1, installation: 'essai', account: 'a', profile: { active: 'tech', assigned: 'tech', choices: [] } } };
         H.mount = async (params = {}) => {
           H.unmount?.();
           const { renderAssistant } = await import('/js/pages/assistant/page.js');
           const root = document.createElement('div'), controller = new AbortController(); root.className = 'page-content';
           document.querySelector('#content').replaceChildren(root);
-          await renderAssistant({ root, api: H.api, state: H.state, signal: controller.signal, params, navigate: (to, given = {}) => H.navigations.push({ to, params: given }) });
+          await renderAssistant({ root, api: H.api, state: H.state, signal: controller.signal, params, navigate: (to, given = {}) => H.navigations.push({ to, params: given }), notify: (message, tone) => H.toasts.push([message, tone]) });
           const line = root.querySelector('.as-live'); H.said = [];
           new MutationObserver(() => H.said.push(line.textContent)).observe(line, { childList: true });
           H.unmount = () => { controller.abort(); root.remove(); H.unmount = null; };
@@ -587,7 +587,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.getByRole('menuitem').first().waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Conversation et suivi de mes demandes', 'Libérer la mémoire du poste']);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, accountScope: 'b' } }); });
+    await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, account: 'b' } }); });
     await act('Me connecter à GLPI').click();
     await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(node => node.textContent === 'Me connecter à GLPI'));
     await act('Où en est ma demande ?').click();
@@ -629,7 +629,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await ask('Une dernière question'); await turn(t => t.resolve()); await act('A réglé').waitFor();
     await page.evaluate(() => H.emit('session.changed', { ...H.state.session, revision: 2 }));
     assert.equal(await page.locator('.as-gesture').count(), 2, 'a new collection keeps the answer');
-    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, accountScope: 'autre' }));
+    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, account: 'autre' }));
     assert.equal(await page.locator('.as-gesture').count(), 0);
     assert.ok(await page.getByText('La session a changé').isVisible());
 
@@ -735,6 +735,67 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await page.getByText('ce texte est incomplet').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera');
         await ask('Une phrase de plus'); await turn(t => t.step('text', 'J’écris le texte')); await act('Arrêter').click();
         await act('Copier le texte').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera', 'the former text comes back');
+      },
+      'a stop or a failure leaves the answer in hand on the screen, with its alert': async () => {
+        await ask('Le badge est refusé au portillon'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+        await ask('Au bureau 4'); await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'what was found stays after a stop');
+        await act('Préparer un suivi').waitFor();
+        await act('Reprendre').click(); await page.waitForFunction(() => H.asked.at(-1).args.question === 'Au bureau 4');
+        await turn(t => t.fail(new Error('Panne inventée'))); await act('Réessayer').waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'what was found stays after a failure');
+        await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Isolez le poste du réseau.', gestures: [], advice: [], question: '', others: [] })));
+        const alert = page.locator('.as-notice.is-danger'); await alert.waitFor();
+        await ask('Le poste est au bureau 4'); await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.ok(await alert.isVisible(), 'the instruction of safety is not lost with a stop');
+      },
+      'what was stopped can be resumed by a requester': async () => {
+        await asUser(); await ask('Le VPN est refusé'); await turn(t => t.resolve()); await act('Ça marche').first().waitFor();
+        await ask('Au bureau 4'); await act('Arrêter').click();
+        assert.ok(await act('Ça marche').first().isVisible(), 'the step in hand stays');
+        const before = await page.evaluate(() => H.asked.length); await act('Reprendre').click(); await asks(before + 1);
+        assert.equal((await last()).question, 'Au bureau 4');
+      },
+      'the solution tells the gesture of the answer on the screen': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await ask('Le badge est refusé au portillon'); await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(0, 1) }))); await act('A réglé').first().click();
+        await ask('Et au portail ?'); await turn(t => t.resolve(H.view({ gestures: [{ ...H.gestures()[1], key: 'autre', steps: ['Changer la pile du lecteur'] }] }))); await act('A réglé').first().click();
+        await ask('Et au garage ?'); await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(0, 1) })));
+        await act('Relire la solution').click();
+        const text = await page.getByRole('dialog').getByLabel('Texte à relire').inputValue(), first = await page.evaluate(() => H.gestures()[0].steps[0]);
+        assert.ok(text.startsWith(first.slice(0, 12)), text); assert.doesNotMatch(text, /pile du lecteur/);
+      },
+      'a text being changed is not replaced by its first words, and a resumed question keeps what it asked': async () => {
+        const letter = message => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: true, view: null, thread: null, notice: '', mark: 'Relisez avant d’envoyer.', message: told }), message);
+        await ask('Écris une annonce pour la coupure de lundi'); await letter('Lundi, le réseau sera coupé de 8 h à 10 h.'); await act('Copier le texte').waitFor();
+        await ask('Plus court'); await turn(t => t.write('Lundi')); await page.locator('.as-letter-text').filter({ hasText: /^Lundi$/ }).waitFor();
+        await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera coupé de 8 h à 10 h.');
+        await act('Nouvelle question').click(); await ask('Écris une consigne pour la salle'); await letter('Éteignez l’écran en partant.');
+        await act('Chercher dans les tickets résolus').click(); await page.waitForFunction(() => H.asked.at(-1).args.search === true);
+        await act('Arrêter').click(); await act('Reprendre').click();
+        await page.waitForFunction(count => H.asked.length === count, await page.evaluate(() => H.asked.length));
+        assert.equal((await last()).question, 'Écris une consigne pour la salle'); assert.equal((await last()).search, true, 'the search in the tickets is resumed, not the text');
+      },
+      'a conversation goes on when its account is known, and stops for another one': async () => {
+        await asUser();
+        const before = await page.evaluate(() => ({ agent: H.agent, session: H.state.session, connect: H.replies['relais.agent.connect'] }));
+        const connect = account => page.evaluate(name => { H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, account: name } }); H.agent = { ...H.agent, canConnect: true, available: false }; H.unmount(); return H.mount(); }, account);
+        try {
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: '' }; });
+          await connect('premier'); await ask('Mon dossier personnel est vide');
+          await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+          const description = page.getByLabel('Description du ticket'); await description.waitFor();
+          await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'premier');
+          assert.match(await description.inputValue(), /Mon dossier personnel est vide/, 'nobody loses their words by connecting');
+          // The connection is lost, and something is still written before the next person signs in.
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: '' }; H.emit('session.changed', H.state.session); });
+          await ask('Depuis lundi'); await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] }))); await description.waitFor();
+          assert.match(await description.inputValue(), /Mon dossier personnel est vide/, 'a lost connection takes nothing away');
+          await connect('second'); await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'second');
+          await page.waitForFunction(() => !document.body.innerText.includes('Mon dossier personnel') && ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
+        } finally { await page.evaluate(kept => { H.agent = kept.agent; H.state.session = kept.session; delete H.replies['relais.agent.connect']; }, before); }
       },
       'what was stopped is still known when the search goes on': async () => {
         await ask('Le badge est refusé au portillon'); await lead(); await act('Arrêter').click();
@@ -982,8 +1043,511 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await paste([[420, 130]]); await page.locator('.as-hint.is-note').getByText('Relisez-le').waitFor();
         assert.equal(await page.locator('.as-write textarea').inputValue(), 'Votre session a expiré');
         await readable('capture, demandeur'); await noOverflow('capture, demandeur'); await shot('demandeur-capture');
+      },
+      'a requester reads an answer that holds in one line': async () => {
+        await asUser(); await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [{ ...H.gestures()[0], steps: ['1. Rebranchez le câble. 2. Redémarrez le poste.'] }] })));
+        await act('Ça marche').waitFor();
+        assert.equal(await page.locator('.as-card .as-said').textContent(), '1. Rebranchez le câble.\n2. Redémarrez le poste.');
+        await shot('dem-une-ligne');
+      },
+      // Nobody waits for the models to be told not to touch this computer any more.
+      'a requester reads an alert before the search is over': async () => {
+        await asUser(); await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => { H.said = []; t.show(H.view({ state: 'alert', draft: true, warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })); });
+        const alarm = page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }); await alarm.waitFor();
+        await turn(t => t.step('search', 'Je cherche dans l’aide publiée')); await page.waitForTimeout(100);
+        assert.deepEqual([await alarm.count(), await page.getByText('Je cherche dans l’aide du service.').count(), await page.getByRole('alert').filter({ hasText: 'N’utilisez plus' }).count()], [1, 0, 0], 'nothing says that the person should wait, and nothing repeats the alert');
+        await readable('alert, requester'); await shot('dem-alerte-tout-de-suite');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+        await act('Préparer aussi une demande écrite').waitFor();
+        assert.equal(await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).count(), 1);
+        assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('N’utilisez plus ce poste')).length), 1, 'a screen reader says this alert once');
+      },
+      'a requester writes a request from any screen': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('Bonjour');
+        await turn(t => t.raw({ mode: 'chat', message: 'Bonjour ! Que se passe-t-il ?', view: null, thread: null }));
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.equal(await description.inputValue(), '', 'a greeting is no problem to send');
+        assert.equal(await title.innerText(), 'Votre demande');
+        await readable('a blank request'); await noOverflow('a blank request'); await shot('dem-demande-vide');
+        await act('Revenir').click();
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await act('Nouvelle question').click(); await ask('ça marche pas');
+        await turn(t => t.raw({ mode: 'describe', message: 'Pouvez-vous préciser ce qui bloque ?', view: null, thread: null }));
+        await page.getByText('Pouvez-vous préciser ce qui bloque ?').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /ça marche pas/);
+        await act('Nouvelle question').click(); await ask('Mon écran est noir');
+        await act('Arrêter').click(); await act('Reprendre').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Mon écran est noir/);
+        await act('Revenir').click(); await act('Reprendre').waitFor();
+        await act('Nouvelle question').click(); await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        // An advice that worked leaves the same way out, and the way back.
+        await act('Nouvelle question').click(); await ask('La box ne répond plus');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: ['Redémarrez la box.'], question: '', others: [], gestures: [] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        await act('Revenir').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        // What was tried is not said to be missing, and the question that would help is asked beside the request.
+        await act('Nouvelle question').click(); await ask('Je n’ai plus de son');
+        await turn(t => t.resolve(H.view({ state: 'tried', advice: [], question: 'Quel message s’affiche, s’il y en a un ?', others: [], gestures: [] })));
+        await page.getByText(/Je n’ai pas d’autre aide sur ce problème\. Quel message s’affiche/).waitFor();
+        await shot('dem-deja-essaye');
+      },
+      'a requester keeps the alert beside the request': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+        await act('Préparer aussi une demande écrite').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /lien suspect/);
+        assert.ok(await page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }).isVisible());
+        assert.equal(await page.getByText('Je n’ai pas trouvé d’aide sur ce problème.').count(), 0);
+        await readable('a request under an alert'); await noOverflow('a request under an alert'); await shot('dem-demande-alerte');
+        await act('Revenir').click(); await act('Préparer aussi une demande écrite').waitFor();
+      },
+      'what a requester writes after « Ça marche » is answered': async () => {
+        await asUser();
+        await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Merci');
+        await turn(t => t.raw({ mode: 'chat', message: 'Avec plaisir !', view: null, thread: null }));
+        await page.getByText('Avec plaisir !').waitFor();
+        assert.ok(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).isVisible());
+        await ask('En fait ça ne marche plus');
+        await turn(t => { const view = H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[1]] }); t.resolve(view, { thread: { ...H.answer(t.args, view).thread, root: 'r1' } }); });
+        await act('Ça marche').waitFor();
+        assert.equal(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).count(), 0);
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Mon écran est noir');
+        await turn(t => t.fail(new Error('panne')));
+        await page.getByText('Je n’ai pas pu répondre cette fois.').waitFor();
+        assert.equal(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).count(), 0);
+      },
+      'the words of an order reach the request of a requester': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Ma messagerie bloque/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+        await act('Nouvelle question').click(); await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').waitFor();
+        await ask('Crée un ticket');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Ma messagerie bloque/);
+        assert.doesNotMatch(await description.inputValue(), /Crée un ticket/);
+        await act('Nouvelle question').click(); await ask('Bonjour');
+        await turn(t => t.raw({ mode: 'chat', message: 'Bonjour ! Que se passe-t-il ?', view: null, thread: null }));
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.doesNotMatch(await description.inputValue(), /Bonjour/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+        // A problem that is over has no part in the next request, and an order alone tells no problem.
+        await act('Nouvelle question').click(); await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.doesNotMatch(await description.inputValue(), /Ma messagerie bloque/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+        for (const order of ['Crée-moi un ticket', 'Peux-tu m’ouvrir une demande ?']) {
+          await act('Nouvelle question').click(); await ask(order);
+          await turn(t => t.raw({ route: 'glpi' }));
+          await description.waitFor();
+          assert.equal(await description.inputValue(), '', order);
+        }
+      },
+      'a request knows its GLPI after a page left during the search': async () => {
+        await asUser();
+        await ask('Je veux une souris');
+        await page.evaluate(() => { H.unmount(); return H.mount(); });
+        const read = (await calls('relais.agent.status')).length;
+        await page.evaluate(() => { H.replies['relais.ticket.create.prepare'] = args => ({ token: 'apercu-1', title: args.title, description: args.description, expiresAt: new Date(Date.now() + 60000).toISOString() }); });
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+        await page.getByLabel('Description du ticket').waitFor();
+        // The page reads which GLPI is open once the answer is there, then draws the form again.
+        await page.waitForFunction(count => H.calls('relais.agent.status').length > count, read);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await act('Préparer l’aperçu GLPI').click();
+        await page.waitForFunction(() => H.calls('relais.ticket.create.prepare').length > 0);
+        assert.equal((await calls('relais.ticket.create.prepare')).at(-1).installation, 'https://glpi.example');
+        // What GLPI prepared goes with the request that is left.
+        await act('Annuler l’aperçu').waitFor();
+        await act('Nouvelle question').click();
+        await page.waitForFunction(() => H.calls('relais.ticket.create.cancel').some(call => call.token === 'apercu-1'));
+      },
+      'the request typed by one account is never shown to the next one': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket'), account = await page.evaluate(() => H.state.session.account);
+        try {
+          await act('Je préfère envoyer une demande').click();
+          await description.fill('Mon dossier personnel');
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: 'autre' }; H.emit('session.changed', H.state.session); });
+          await page.waitForFunction(() => ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
+          await act('Je préfère envoyer une demande').click();
+          await description.waitFor();
+          assert.equal(await description.inputValue(), '');
+        } finally { await page.evaluate(value => { H.state.session = { ...H.state.session, account: value }; }, account); }
+      },
+      'a word to the memory is no title, and can be asked as it is': async () => {
+        await asUser();
+        const card = () => turn(t => t.raw({ mode: 'memory', message: 'À confirmer avant d’être retenu.', memoryCard: { action: 'none' }, view: null, thread: null }));
+        await ask('Retiens que je suis au bureau 4');
+        await card();
+        await act('Poser la question telle quelle').click();
+        await asks(2);
+        assert.equal((await last()).plain, true);
+        await card();
+        await act('Poser la question telle quelle').waitFor();
+        await ask('Mon écran est noir');
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+        await page.getByLabel('Titre du ticket').waitFor();
+        assert.equal(await page.getByLabel('Titre du ticket').inputValue(), 'Mon écran est noir');
+      },
+      'a verified follow-up is not prepared twice for the same ticket': async () => {
+        await page.evaluate(() => {
+          H.saved = { prepare: H.replies['library.relais.action.prepare'], confirm: H.replies['workplace.actions.confirm'] };
+          H.confirmState = 'verified';
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'jeton-' + H.calls('library.relais.action.prepare').length, text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+          H.replies['workplace.actions.confirm'] = () => ({ state: H.confirmState, message: 'Résultat : ' + H.confirmState });
+          return H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } });
+        });
+        try {
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' }), field = sheet.getByLabel('Texte à relire');
+          await field.fill('Suivi vérifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await sheet.getByText('Résultat : verified').waitFor();
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await sheet.getByText('Déjà ajouté au ticket #91010. Changez le texte pour en ajouter un autre.').waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 1);
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await act('Préparer un suivi').click();
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await sheet.getByText('Déjà ajouté au ticket #91010. Changez le texte pour en ajouter un autre.').waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 1);
+          await field.fill('Suivi modifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 2);
+          for (const state of ['unknown', 'notSent']) {
+            await page.evaluate(value => { H.confirmState = value; }, state);
+            await field.fill('Suivi ' + state);
+            await act('Préparer l’ajout au ticket #91010', sheet).click();
+            await act('Confirmer dans GLPI', sheet).click();
+            await sheet.getByText('Résultat : ' + state).waitFor();
+            const sent = (await calls('library.relais.action.prepare')).length;
+            await act('Préparer l’ajout au ticket #91010', sheet).click();
+            await act('Confirmer dans GLPI', sheet).waitFor();
+            assert.equal((await calls('library.relais.action.prepare')).length, sent + 1, state + ' does not block');
+          }
+          await page.keyboard.press('Escape');
+        } finally {
+          await page.evaluate(() => {
+            for (const [key, op] of [['prepare', 'library.relais.action.prepare'], ['confirm', 'workplace.actions.confirm']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.confirmState;
+          });
+        }
+      },
+      'a write confirmed after its window was closed is always told': async () => {
+        await page.evaluate(() => {
+          H.saved = { prepare: H.replies['library.relais.action.prepare'], confirm: H.replies['workplace.actions.confirm'] };
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'jeton-' + H.calls('library.relais.action.prepare').length, text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+          H.replies['workplace.actions.confirm'] = () => new Promise(resolve => { H.finishConfirm = resolve; });
+        });
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          // Closing the dialog before the confirmation finishes.
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' }), field = sheet.getByLabel('Texte à relire');
+          await field.fill('Suivi fermé');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Suivi relu après fermeture.' }));
+          await page.locator('.as-notice').filter({ hasText: 'Suivi relu après fermeture.' }).waitFor();
+          // Leaving and returning before the confirmation finishes.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi quitté');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await page.evaluate(() => { H.unmount(); return H.mount(); });
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Suivi relu après retour.' }));
+          await page.locator('.as-notice').filter({ hasText: 'Suivi relu après retour.' }).waitFor();
+          // A question sent without waiting: the result stands over the page, and the answer does not hide it.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi pressé');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await ask('Au bureau 4');
+          await page.evaluate(() => H.finishConfirm({ state: 'unknown', message: 'À vérifier dans GLPI.' }));
+          await page.waitForFunction(() => H.toasts.length === 1);
+          assert.deepEqual(await page.evaluate(() => H.toasts), [['Ticket #91010 : À vérifier dans GLPI.', 'warning']]);
+          await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          // Another conversation is not told about it in its own text.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi abandonné');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await act('Nouvelle question').click();
+          await title.filter({ hasText: 'Que cherchez-vous ?' }).waitFor();
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Ancien suivi.' }));
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          assert.equal(await page.getByText('Ancien suivi.').count(), 0);
+          assert.deepEqual(await page.evaluate(() => H.toasts.at(-1)), ['Ticket #91010 : Ancien suivi.', 'success']);
+        } finally {
+          await page.evaluate(() => {
+            for (const [key, op] of [['prepare', 'library.relais.action.prepare'], ['confirm', 'workplace.actions.confirm']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.finishConfirm;
+          });
+        }
+      },
+      'file, historical and test sessions do not offer direct GLPI writing': async () => {
+        const session = await page.evaluate(() => structuredClone(H.state.session));
+        try {
+          for (const flag of ['fileSource', 'historical', 'testMode']) {
+            const warmed = await page.evaluate(() => H.calls('relais.warm').length);
+            const asked = await page.evaluate(() => H.asked.length);
+            await page.evaluate(([base, key]) => {
+              H.state.session = { ...structuredClone(base), [key]: true };
+              return H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } });
+            }, [session, flag]);
+            await page.waitForFunction(count => H.calls('relais.warm').length > count, warmed);
+            await act('Enquêter sur ce ticket').click(); await asks(asked + 1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+            await act('Préparer un suivi').click();
+            const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+            assert.equal(await sheet.getByRole('button', { name: 'Préparer l’ajout au ticket #91010' }).count(), 0, flag);
+            await sheet.getByText('Copiez ce texte dans le ticket concerné.').waitFor();
+            await page.keyboard.press('Escape');
+            await act('Nouvelle question').click();
+          }
+        } finally {
+          await page.evaluate(base => { H.state.session = base; }, session);
+        }
+      },
+      'changing session closes an open sheet window': async () => {
+        const session = await page.evaluate(() => structuredClone(H.state.session));
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+          await sheet.waitFor();
+          await page.evaluate(() => { H.state.session = { ...H.state.session, profile: { ...H.state.session.profile, assigned: 'autre' } }; H.emit('session.changed', H.state.session); });
+          await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+          assert.equal(await sheet.count(), 0);
+          await page.getByText('La session a changé').waitFor();
+        } finally {
+          await page.evaluate(base => { H.state.session = base; }, session);
+        }
+      },
+      'sending waits for a pasted picture and a new question drops it': async () => {
+        await page.evaluate(() => {
+          H.saved = { picture: H.replies['assistant.picture.read'] };
+          H.replies['assistant.picture.read'] = () => new Promise(resolve => { H.read = text => resolve({ text }); });
+        });
+        try {
+          const box = page.locator('.as-write textarea'), note = page.locator('.as-hint.is-note');
+          await box.fill('Depuis ce matin');
+          assert.equal(await paste([[420, 130]]), true);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 1);
+          assert.equal(await note.innerText(), 'Je lis le texte de l’image sur ce poste…');
+          await box.press('Enter');
+          await act('Envoyer').click();
+          assert.equal(await page.evaluate(() => H.asked.length), 0);
+          assert.equal(await box.inputValue(), 'Depuis ce matin');
+          assert.equal(await note.innerText(), 'Je lis le texte de l’image sur ce poste…');
+          await page.evaluate(() => H.read('Erreur 5'));
+          await note.getByText('Relisez-le').waitFor();
+          await box.press('Enter');
+          await asks(1);
+          assert.equal((await last()).question, 'Depuis ce matin\nErreur 5');
+          await turn(t => t.resolve());
+          await act('Nouvelle question').waitFor();
+          // « Nouvelle question » while reading drops the late result without blocking the next capture.
+          await box.fill('Avant');
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 2);
+          await act('Nouvelle question').click();
+          await title.filter({ hasText: 'Que cherchez-vous ?' }).waitFor();
+          assert.equal(await note.isVisible(), false);
+          await page.evaluate(() => H.read('Trop tard'));
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 3);
+          await page.evaluate(() => H.read('Nouveau texte'));
+          await note.getByText('Relisez-le').waitFor();
+          assert.equal(await box.inputValue(), 'Avant\nNouveau texte');
+          assert.doesNotMatch(await box.inputValue(), /Trop tard/);
+          await box.press('Enter');
+          await asks(2);
+          assert.equal((await last()).question, 'Avant\nNouveau texte');
+          await turn(t => t.resolve()); await act('Nouvelle question').waitFor();
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 4);
+          await page.evaluate(() => { H.kept = H.state.session; H.state.session = { ...H.state.session, account: 'autre' }; H.emit('session.changed', H.state.session); });
+          await page.getByText('La session a changé').waitFor();
+          await page.evaluate(() => H.read('Lu pour un autre'));
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          assert.equal(await box.inputValue(), '', 'what was read for the former session does not arrive in this one');
+          await box.fill('À moi'); await box.press('Enter'); await asks(3);
+          await page.evaluate(() => { H.state.session = H.kept; delete H.kept; });
+        } finally {
+          await page.evaluate(() => {
+            if (H.saved?.picture) H.replies['assistant.picture.read'] = H.saved.picture; else delete H.replies['assistant.picture.read'];
+            delete H.saved; delete H.read;
+          });
+        }
+      },
+      'a later answer hides the settled banner and shows advice unless the worked gesture is back': async () => {
+        await ask('La messagerie redemande le mot de passe');
+        await turn(t => t.resolve());
+        await act('A réglé').click();
+        await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
+        assert.equal(await page.getByText('Conseil général, à vérifier').count(), 0);
+        // Same problem (root r1), without the gesture that worked (g1).
+        await ask('Toujours pareil');
+        await turn(t => t.resolve(H.view({ gestures: [H.gestures()[1]] })));
+        await page.getByText('Conseil général, à vérifier').waitFor();
+        assert.equal(await page.getByText('Réglé. Le texte du suivi est prêt à relire.').count(), 0);
+        assert.equal(await page.getByText('Réglé. Le suivi et la solution sont prêts à relire.').count(), 0);
+        assert.match(await page.locator('.as-side .as-notebook').innerText(), /A réglé/);
+        assert.ok(await act('Préparer un suivi').isVisible());
+        assert.ok(await act('Message au demandeur').isVisible());
+        // Same problem again, with the gesture that worked back in the answer.
+        await ask('Et si on vérifie ?');
+        await turn(t => t.resolve(H.view()));
+        await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
+        assert.equal(await page.getByText('Conseil général, à vérifier').count(), 0);
+      },
+      'dropping the ticket also removes it from the conversation thread without mutating it': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+        await act('Enquêter sur ce ticket').click(); await asks(1);
+        await turn(t => t.resolve(H.view(), { thread: { ...H.answer(t.args).thread, problem: { ...H.answer(t.args).thread.problem, ticket: '91010' } } }));
+        await act('Préparer un suivi').waitFor();
+        // Keep a stopped follow-up so talk.asked.thread exists and carries the ticket too.
+        await ask('Au bureau 4');
+        assert.ok(await act('Ne plus partir de ce ticket').isDisabled(), 'the answer on its way would bring the ticket back');
+        await act('Arrêter').click();
+        await act('Reprendre').waitFor();
+        const talked = await page.evaluate(async () => { const { talk } = await import('/js/pages/assistant/question.js'); H.keptThread = talk.thread; H.keptAskedThread = talk.asked.thread; return [talk.thread.problem.ticket, talk.asked.thread.problem.ticket]; });
+        assert.deepEqual(talked, ['91010', '91010']);
+        await act('Ne plus partir de ce ticket').click();
+        assert.equal(await page.locator('.as-chip').isVisible(), false);
+        const afterDrop = await page.evaluate(async () => {
+          const { talk } = await import('/js/pages/assistant/question.js');
+          const result = { threadTicket: talk.thread.problem.ticket, askedTicket: talk.asked.thread.problem.ticket, keptThreadTicket: H.keptThread.problem.ticket, keptAskedTicket: H.keptAskedThread.problem.ticket, sameThread: talk.thread === H.keptThread, sameAskedThread: talk.asked.thread === H.keptAskedThread };
+          delete H.keptThread; delete H.keptAskedThread;
+          return result;
+        });
+        assert.deepEqual(afterDrop, { threadTicket: '', askedTicket: '', keptThreadTicket: '91010', keptAskedTicket: '91010', sameThread: false, sameAskedThread: false });
+        await ask('Depuis lundi');
+        assert.equal((await last()).ticket, undefined);
+        assert.equal((await last()).thread.problem.ticket, '');
+      },
+      'a ticket with the same number on another GLPI starts a new conversation': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://un.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Copier').waitFor();
+        // Same number, unknown address: the conversation stays.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: '' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Badge refusé');
+        // Same number, same server: the conversation stays.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://un.example/front/ticket.form.php?id=91010' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Badge refusé');
+        // Same number, another server: a new conversation starts.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Imprimante', url: 'https://deux.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').waitFor();
+        assert.equal(await title.innerText(), 'Imprimante');
+        assert.equal(await act('Copier').count(), 0);
+        // Existing ticket without address: same number with an address keeps the conversation.
+        await page.evaluate(() => H.mount({ ticket: { id: '91011', title: 'Sans adresse', url: '' } }));
+        await act('Enquêter sur ce ticket').click(); await asks(2); await turn(t => t.resolve()); await act('Copier').waitFor();
+        await page.evaluate(() => H.mount({ ticket: { id: '91011', title: 'Avec adresse', url: 'https://deux.example/front/ticket.form.php?id=91011' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Sans adresse');
+      },
+      'mounting during a search keeps the installation of the search': async () => {
+        await page.evaluate(() => {
+          H.saved = { status: H.replies['relais.agent.status'], prepare: H.replies['library.relais.action.prepare'] };
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'essai', text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+        });
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1);
+          // Keep the status call pending so env.installation can only come from talk.installation.
+          await page.evaluate(() => {
+            H.replies['relais.agent.status'] = () => new Promise(resolve => { H.releaseAgent = () => resolve(H.agent); });
+            H.unmount();
+            return H.mount();
+          });
+          await turn(t => t.resolve());
+          await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+          await sheet.getByLabel('Texte à relire').fill('Suivi vérifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).at(-1).installation, 'https://glpi.example');
+          await page.keyboard.press('Escape');
+        } finally {
+          await page.evaluate(() => {
+            H.releaseAgent?.();
+            for (const [key, op] of [['status', 'relais.agent.status'], ['prepare', 'library.relais.action.prepare']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.releaseAgent;
+          });
+        }
       }
     };
+    const asUser = () => page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
     // A capture as the clipboard gives it: a file, and the text that may come with it. No size, no picture: the file is damaged.
     const paste = (pictures, text = '', where = '.as-write textarea') => page.evaluate(async ([list, words, target]) => {
       const data = new DataTransfer();

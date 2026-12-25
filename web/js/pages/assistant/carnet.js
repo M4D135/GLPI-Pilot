@@ -41,9 +41,11 @@ export function followUpText() {
   return ['Constat : ' + [talk.title, ...talk.told].map(clean).map(line => /[.!?…]$/.test(line) ? line : line + '.').join(' '), ...failed.map(note => 'Sans effet : ' + clean(note.text)), ...worked.map(note => 'A réglé : ' + clean(note.text)),
     worked.length ? 'Contrôle : [à compléter]' : 'Suite : [à compléter]'].join('\n');
 }
+/** What worked: the gesture of the answer on the screen first, then the last one that was kept. */
+const settled = () => { const list = talk.notes.filter(note => note.verdict === 'worked'); return list.findLast(note => talk.view?.gestures.some(item => item.key === note.key)) || list.at(-1); };
 /** The solution says what worked, and nothing else. */
 export function solutionText() {
-  const note = talk.notes.findLast(item => item.verdict === 'worked'), gesture = talk.view?.gestures.find(item => item.key === note?.key), steps = gesture?.steps || [note?.text || '[à compléter]'];
+  const note = settled(), gesture = talk.view?.gestures.find(item => item.key === note?.key), steps = gesture?.steps || [note?.text || '[à compléter]'];
   return [...steps.map(clean), 'Contrôle : [à compléter]'].join('\n');
 }
 
@@ -59,7 +61,7 @@ export function withoutTickets(text, sources = citedSources()) {
 }
 /** A simple text for the requester: the gesture that worked, or the question that decides. A raw ticket is never quoted to them. */
 export function messageText() {
-  const worked = talk.notes.findLast(note => note.verdict === 'worked'), gesture = talk.view?.gestures.find(item => item.key === worked?.key), first = gesture?.sources[0];
+  const worked = settled(), gesture = talk.view?.gestures.find(item => item.key === worked?.key), first = gesture?.sources[0];
   const publishable = gesture && (gesture.written || first?.kind === 'article' || first?.kind === 'sheet');
   const body = worked ? ['Votre problème est réglé. Voici ce qui a été fait :', publishable ? withoutTickets(gesture.steps.join('\n')) : '[à compléter]', 'Si cela recommence, répondez à ce message.']
     : ['Nous cherchons d’où vient votre problème.', withoutTickets(talk.view?.question || '') || '[à compléter]', 'Merci de votre réponse.'];

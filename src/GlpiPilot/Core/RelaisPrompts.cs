@@ -313,6 +313,7 @@ internal static class RelaisPrompts
 
     /// <summary>What the assistant says itself of a message that names nothing, and the subject of the exchange that follows.</summary>
     internal const string Vague = "De quoi s’agit-il ? Dites-moi l’appareil ou le logiciel, ce qui s’affiche et depuis quand, et je cherche dans les tickets résolus.";
+    internal const string VagueForRequester = "De quoi s’agit-il ? Dites-moi l’appareil ou le logiciel, ce qui s’affiche et depuis quand, et je cherche dans l’aide du service.";
     internal const string VagueSubject = "à préciser";
     /// <summary>What it says itself where nothing answers and the model does not know either: first, then once something was offered.</summary>
     internal const string Unknown = "Je n’ai trouvé ni ticket résolu ni fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";

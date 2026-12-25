@@ -266,10 +266,14 @@ public sealed partial class PilotApplication
         catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException) { ct.ThrowIfCancellationRequested(); return false; }
     }
 
+    /// <summary>What a message asks of the memory. A long one is read by its first words, wherever this is asked.</summary>
+    private static RelaisMemoryCommand? MemoryOrder(string question) => RelaisMemoryCommand.Read(RelaisVectors.Cut(question, 2000));
+
     private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, string owner, CancellationToken ct)
     {
-        var question = RelaisVectors.Cut(Text(args, "question", LongestMessage).Trim(), 2000);
-        if (RelaisMemoryCommand.Read(question) is not { } command) return null;
+        var whole = Text(args, "question", LongestMessage).Trim();
+        if (MemoryOrder(whole) is not { } command || Way == AnswerWay.Assistant && WarnsRequester(args, whole)) return null;
+        var question = RelaisVectors.Cut(whole, 2000);
         var conversation = Text(args, "conversationId", 64);
         object Reply(string message, object? card) => new
         {

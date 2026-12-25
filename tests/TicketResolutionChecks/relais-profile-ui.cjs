@@ -12,7 +12,8 @@ module.exports = async function checkProfiles(browser) {
   const calls = [], errors = [];
   let active = 'user', assigned = 'user', canConfigure = false, token = '', seq = 0;
   const profile = () => ({ active, assigned, canConfigure, choices: assigned === 'admin' ? ['admin','tech','user'] : ['user'] });
-  const session = () => ({profile:profile(), loaded:false, revision:1, administration:active==='admin'});
+  let account='', who='compte-a';
+  const session = () => ({profile:profile(), installation:'opaque', account, loaded:false, revision:1, administration:active==='admin'});
   const settings = { theme:'light', interfaceZoomPercent:100, exportFolder:'C:\\Exemple\\Exports', sources:[], activeSourceId:'', dashboard:{personalTechnician:'',columnMappings:{}},
     interface:{density:'compact',accent:'blue',colorVision:'standard',reduceMotion:true,followWindowsTheme:false,followWindowsMotion:false,hiddenNavigation:[],frozenColumns:0},
     ticketDetails:{sections:[],maxRowsPerSection:500}, history:{enabled:true,retentionDays:90,maximumSnapshots:100,storageBudgetMb:512}, automation:{}, library:{}, updates:{}, cities:{cities:[],sites:[]} };
@@ -31,7 +32,7 @@ module.exports = async function checkProfiles(browser) {
   await page.exposeFunction('profileBridge', async (op,args) => {
     calls.push({op,args});
     if(op==='app.bootstrap') return { version:'5.4.0', session:session(), settings: active==='user' ? {theme:'light'} : structuredClone(settings), capabilities:[] };
-    if (op==='relais.agent.connect'){connected=true;return {available:true,session:session()};}
+    if (op==='relais.agent.connect'){connected=true;account=who;return {available:true,session:session()};}
     if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',reach,models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
     if (op==='relais.agent.ask' && args.question.startsWith('Volume ')) {
       const start = performance.now();
@@ -171,6 +172,18 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(askCount('relais.ticket.create.confirm'),1);
     assert.deepEqual([...new Set(calls.map(c=>c.op))].sort(),['app.bootstrap','app.ready','relais.agent.status','relais.agent.connect','relais.agent.ask','relais.chat.status','relais.generation.status','relais.kbza.operation','relais.ticket.create.prepare','relais.ticket.create.cancel','relais.ticket.create.confirm','relais.warm'].sort());
     assert.ok(calls.filter(c=>c.op==='relais.kbza.operation').every(c=>c.args.source==='live'&&c.args.installation==='opaque-fixture-key'&&c.args.action==='glpi-conversations'));
+
+    // The session of GLPI ends. The same person finds their conversation again; the next one finds nothing of it.
+    const back=async()=>{
+      connected=false;await page.getByRole('button',{name:'Revenir à l’assistant'}).click();
+      await page.getByRole('button',{name:'Autres outils de l’assistant'}).click();
+      await page.getByRole('menuitem',{name:'Conversation et suivi de mes demandes'}).click();
+      await page.getByRole('button',{name:'Se connecter à GLPI'}).click();await question.waitFor();
+    };
+    await back();
+    assert.equal(await page.getByText('Ticket créé dans GLPI · nº 998').count(),1,'the same account keeps its conversation');
+    who='compte-b';await back();
+    await page.waitForFunction(()=>!/998|Problème de VPN/.test(document.querySelector('section.assistant').innerText));
 
     // A workstation assigned to an administrator offers the views beside the title of the user view.
     // The host persists the choice and the production shell mounts a fresh bootstrap when that choice changes.

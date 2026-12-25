@@ -37,6 +37,8 @@ internal sealed record LibraryQuestion(string Installation, string Message, Acce
     internal string Meant { get; init; } = "";
     /// <summary>One word, which names a thing and says nothing of what is wrong with it.</summary>
     internal bool Bare { get; init; }
+    /// <summary>The instruction that the words typed call for, which the person may have read already: whatever the ticket in hand says, the answer keeps it.</summary>
+    internal string Alarm { get; init; } = "";
     /// <summary>What was proposed in this conversation, in the words that the person read.</summary>
     internal IReadOnlyList<RelaisStep> Proposed { get; init; } = [];
     internal string Searched => string.Join('\n', new[] { Before, Adds ?? Message, string.Join(", ", Words.Select(word => word.Means)) }.Where(part => part.Length > 0));
@@ -156,6 +158,8 @@ internal sealed record AssistantTools
 {
     /// <summary>The vector of a text, for the search by meaning.</summary>
     internal Func<string, CancellationToken, Task<byte[]?>>? Vector { get; init; }
+    /// <summary>How far a message, given by its vector, leans to a danger rather than to an ordinary day. Null when nobody can say.</summary>
+    internal Func<byte[], CancellationToken, Task<double?>>? Leaning { get; init; }
     /// <summary>One score for each passage, for a question. Null keeps the order of the search.</summary>
     internal Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? Rank { get; init; }
     internal RelaisWriter? Write { get; init; }

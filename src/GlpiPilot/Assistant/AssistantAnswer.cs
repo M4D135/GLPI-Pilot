@@ -28,7 +28,7 @@ internal static class AssistantAnswer
     internal static async Task<AssistantReply> AskAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, string reasoning, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var alert = Safeguards.Alert(question.Message, question.Access);
+        var alert = question.Alarm.Length > 0 ? question.Alarm : Safeguards.Alert(question.Message, question.Access);
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
         if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         // A technician searches too, and reads first what cannot wait for the end of the search.
@@ -95,7 +95,7 @@ internal static class AssistantAnswer
         var notices = new[]
         {
             alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : seuls les tickets copiés sur ce poste ont été cherchés.",
-            file.Ordered || question.Ticket is { Ordered: true } ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
+            file.Ordered || question.Ticket is { Ordered: true } ? (question.PublishedOnly ? "Un texte d’aide" : "Un ticket") + " contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
         var (sources, points) = Sourced(cited);
         var answer = new RelaisLocalAnswer(parts.Gestures.Count > 0 ? "written" : "advice", Text(parts), sources)
