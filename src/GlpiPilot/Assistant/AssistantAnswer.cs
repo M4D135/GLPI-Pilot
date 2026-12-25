@@ -47,10 +47,10 @@ internal static class AssistantAnswer
         CaseFile Pieces(Findings known) => CaseFile.Of(alert.Length > 0 ? Under(alert, known, question, tools.Sheets) : known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
-        // An alert is raised once for a problem: by the words of a message, or by the meaning of the first one.
+        // The words of the message raise the alert at once, and its meaning a moment later.
         var found = await LibraryInquiry.SearchAsync(store, question, tools with
         {
-            Known = known => Preview(question, Pieces(known), Tried(known), tools), Danger = alert.Length > 0 || question.Before.Length > 0 ? null : danger => { alert = danger; Warn(); }
+            Known = known => Preview(question, Pieces(known), Tried(known), tools), Danger = alert.Length > 0 ? null : danger => { alert = danger; Warn(); }
         }, ct).ConfigureAwait(false);
         if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();

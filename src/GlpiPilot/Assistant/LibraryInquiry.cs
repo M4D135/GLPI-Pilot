@@ -49,7 +49,9 @@ internal static class LibraryInquiry
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
         }
         // No rule on words holds all the ways to tell a danger. Where a sheet about one is close, the reranker reads the message for it, before anything else.
-        if (tools.Danger is { } tell && close.Any(item => Safeguards.Perilous(item.Sheet.Title)) && await ScoresAsync(Breach.Own(searched), Peril.Told, tools, ct).ConfigureAwait(false) is { } told
+        // What was told before in this conversation had its alert then: only this message counts.
+        if (tools.Danger is { } tell && close.Any(item => Safeguards.Perilous(item.Sheet.Title))
+            && await ScoresAsync(Breach.Own(question.Before.Length > 0 ? question.Message : searched), Peril.Told, tools, ct).ConfigureAwait(false) is { } told
             && Safeguards.AlertOf(Peril.Sheet(told), question.Access) is { Length: > 0 } danger)
         {
             tell(danger);
