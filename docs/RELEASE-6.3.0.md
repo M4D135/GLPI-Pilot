@@ -21,7 +21,7 @@ La même question, posée après cinq minutes et demie de pause, demandait 82 se
 
 - **Plus de question dont vous avez déjà donné la réponse.** Vous écrivez « le voyant du micro est éteint » : l’Assistant ne demande plus si le micro est allumé. S’il ne trouve rien, il ne demande que ce qui manque : le message affiché, la date, ou si d’autres personnes sont touchées.
 - **Un autre code d’erreur est une autre panne.** Un ticket réglé pour le code 0x80070005 n’est plus présenté comme proche d’une question sur le code 0x80072F0D.
-- **Des fiches d’aide mieux choisies.** Le reclasseur les relit avant de les montrer, et la deuxième ne reste que si elle convient presque autant que la première. Sur 423 messages écrits pour l’essai, la bonne fiche arrive en tête 392 fois au lieu de 382, et 39 fiches étrangères sont montrées au lieu de 329.
+- **Des fiches d’aide mieux choisies.** Le reclasseur les relit avant de les montrer. Sur 423 messages écrits pour l’essai, la bonne fiche arrive en tête 392 fois au lieu de 382. Quand aucun ticket n’est proche, l’Assistant en montrait deux, et la seconde était presque toujours étrangère. Elle ne reste que si elle convient presque autant que la première : 39 fiches étrangères au lieu de 329.
 - **Ce que vous n’avez pas essayé peut être proposé.** « Je n’ai pas essayé de redémarrer » comptait comme un redémarrage déjà fait. À l’inverse, « éteint puis rallumé » compte maintenant comme un redémarrage.
 - **Sous une alerte de sécurité, rien d’étranger.** Un lien douteux, une fausse alerte, un appareil volé ou une batterie gonflée : la consigne vient seule, avec la fiche sur ce danger quand il y en a une. Un technicien voit toujours les cas proches dessous.
 
