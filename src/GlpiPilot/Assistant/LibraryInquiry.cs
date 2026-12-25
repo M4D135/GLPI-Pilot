@@ -40,6 +40,22 @@ internal static class LibraryInquiry
         }
         var searched = RelaisVectors.Cut(question.Asking, SearchedCharacters);
         var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
+        bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
+        List<(RelaisSheet Sheet, double? Closeness)> close = [];
+        if (tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+        {
+            var asked = Telling(searched);
+            close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
+                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
+        }
+        // No rule on words holds all the ways to tell a danger. Where a sheet about one is close, the reranker reads the message for it, before anything else.
+        if (tools.Danger is { } tell && close.Any(item => Safeguards.Perilous(item.Sheet.Title)) && await ScoresAsync(Breach.Own(searched), Peril.Told, tools, ct).ConfigureAwait(false) is { } told
+            && Safeguards.AlertOf(Peril.Sheet(told), question.Access) is { Length: > 0 } danger)
+        {
+            tell(danger);
+            // A requester gets this instruction, and nothing else.
+            if (question.PublishedOnly) return Findings.None;
+        }
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
@@ -54,13 +70,9 @@ internal static class LibraryInquiry
         var (articles, missed) = await reading.ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var unreachable = found.Unreachable || missed;
-        bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
         var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
-        if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+        if (guides.Count < MostGuides && close.Count > 0)
         {
-            var asked = Telling(searched);
-            var close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
             // The person waits for each sheet that the reranker reads. It reads none when none will stay beside the cases, and two are enough to choose one.
             var most = CaseFile.Beside(found.Near.Count, found.Near.Count(remedy => remedy.Score >= AssistantAnswer.Sure), guides.Any(guide => guide.Url.Length > 0));
             guides.AddRange((await FittingAsync(most == 1 ? close.Take(2).ToList() : close, searched, most == 0 ? tools with { Rank = null } : tools, ct).ConfigureAwait(false))

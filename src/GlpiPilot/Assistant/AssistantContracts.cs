@@ -161,6 +161,8 @@ internal sealed record AssistantTools
     internal RelaisWriter? Write { get; init; }
     /// <summary>What this computer found, before GLPI is read.</summary>
     internal Action<Findings>? Known { get; init; }
+    /// <summary>What to do at once, as soon as the meaning of the message tells a danger. Null when nobody has to look for one.</summary>
+    internal Action<string>? Danger { get; init; }
     /// <summary>The remedies found, before a word is written.</summary>
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>
