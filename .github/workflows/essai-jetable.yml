@@ -1,0 +1,71 @@
+# L'attente après une pause : la 6.2.0 publiée, puis la même avec le programme et la page de cette branche.
+name: Essai jetable · attente après une pause
+
+on:
+  push:
+    branches: [agent/claude-63-ensemble-essai-102]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GLPI_VERSION: 6.2.0
+
+jobs:
+  attente:
+    name: Attente · ${{ matrix.programme }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        programme: [publie, neuf]
+    env:
+      PROGRAMME: ${{ matrix.programme }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Préparer
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          python -m pip install -q playwright==1.56.0
+          if ($env:PROGRAMME -eq 'neuf') {
+            dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true "-p:Version=$($env:GLPI_VERSION)" -o D:\pack\neuf
+            if ($LASTEXITCODE) { throw "Échec de compilation." }
+          }
+      - name: Télécharger la version publiée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\assets
+          if ($LASTEXITCODE) { throw "La version n’a pas été téléchargée." }
+          Push-Location D:\pack\assets
+          cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+          Pop-Location
+          7z x "D:\pack\assets\GLPI-Pilot_$($env:GLPI_VERSION)_Windows-x64.zip" -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+          Remove-Item "D:\pack\assets\*"
+          if ($env:PROGRAMME -eq 'neuf') {
+            Copy-Item D:\pack\neuf\GLPI-Pilot.exe D:\pack\ouvert\GLPI-Pilot.exe -Force
+            Copy-Item D:\pack\neuf\wad\web\* D:\pack\ouvert\wad\web -Recurse -Force
+          }
+          Get-Item D:\pack\ouvert\GLPI-Pilot.exe, D:\pack\ouvert\wad\web\js\pages\assistant\page.js | Select-Object Name, Length | Out-Host
+      - name: Mesurer
+        run: |
+          python -X utf8 essai-page/build-tools/essai/attente.py D:\pack\ouvert D:\pack\preuves
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: 'attente-${{ matrix.programme }}', path: D:\pack\preuves, if-no-files-found: ignore }
