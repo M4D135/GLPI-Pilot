@@ -26,6 +26,8 @@ internal static class ExamSheets
         var ways = new[] { 0, Deepest };
         var phrases = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!, "alertes-phrases.json")))!;
         var spent = new List<double>();
+        var read = new List<byte[]>();
+        foreach (var phrase in phrases) read.Add(await RelaisAnswer.VectorAsync(talk, phrase, CancellationToken.None) ?? throw new InvalidOperationException("Une phrase n’a pas de vecteur."));
         var (first, second, times, right, wrong) = (new int[ways.Length], new int[ways.Length], new List<double>(), new List<float>(), new List<float>());
         foreach (var one in asked)
         {
@@ -47,7 +49,7 @@ internal static class ExamSheets
                 if (places[way] is 1 or 2) second[way]++;
             }
             for (var index = 0; index < close.Count; index++) (good.Contains(close[index].Sheet.Title) ? right : wrong).Add(scores[index]);
-            rows.Add(new { one.Message, one.Fiche, places, phrases = said, mots = spent[^1], vues = close.Select((item, index) => new { titre = item.Sheet.Title, proche = item.Closeness, score = scores[index] }) });
+            rows.Add(new { one.Message, one.Fiche, places, phrases = said, sens = read.Select(told => vector is null ? 0 : Math.Round(RelaisVectors.Cosine(vector, told), 3)).ToArray(), mots = spent[^1], vues = close.Select((item, index) => new { titre = item.Sheet.Title, proche = item.Closeness, score = scores[index] }) });
             say(string.Join('/', places) + " · " + one.Message + " → " + one.Fiche + " · vu d’abord : " + (close.Count == 0 ? "aucune" : close[0].Sheet.Title));
         }
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
