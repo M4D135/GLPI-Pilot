@@ -1,0 +1,56 @@
+name: Essai jetable · 6.3.1
+
+on:
+  push:
+    branches: [agent/claude-63-fiches-lues-essai-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controles:
+    name: Contrôles · ${{ matrix.nom }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: 'réponses', projet: AssistantChecks, option: '' }
+          - { nom: 'session', projet: RuntimeSessionChecks, option: '--assistant-only' }
+          - { nom: 'essai', projet: TrialChecks, option: '' }
+          - { nom: 'savoir', projet: StudyChecks, option: '' }
+          - { nom: 'preuve', projet: AssistantChecks, option: '' }
+          - { nom: 'examen', projet: RelaisExamRun, option: '--sans-moteur --coeur --questions 60 --sortie sans-moteur.json' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Imports des pages
+        if: matrix.projet == 'AssistantChecks'
+        shell: pwsh
+        run: node --test --test-reporter=tap tests/ErgonomicsChecks/imports.test.mjs tests/ErgonomicsChecks/operation-status.test.mjs
+      - name: Lancer sans le branchement, le nouveau contrôle doit échouer
+        if: matrix.nom == 'preuve'
+        shell: pwsh
+        run: |
+          $p = Join-Path $PWD 'src/GlpiPilot/Core/RelaisSheets.cs'; $s = [IO.File]::ReadAllText($p); $a = 'if (!meaning.ContainsKey(sheet.Key) && RelaisShippedVectors'
+          if (-not $s.Contains($a)) { throw 'Branchement introuvable.' }
+          [IO.File]::WriteAllText($p, $s.Replace($a, 'if (sheets.Count < 0 && !meaning.ContainsKey(sheet.Key) && RelaisShippedVectors'))
+          $vu = dotnet run --project tests/AssistantChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 | Out-String
+          $code = $LASTEXITCODE; $vu | Out-Host
+          if ($code -eq 0 -or $vu -notmatch "CHEC . la première question d'un poste neuf donne l'alerte") { throw 'Le contrôle passe aussi sans le correctif.' }
+          exit 0
+      - name: Lancer
+        if: matrix.nom != 'preuve'
+        shell: pwsh
+        env: { GLPI_TEST_CHROMIUM: 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
+        run: dotnet run --project tests/${{ matrix.projet }} -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- ${{ matrix.option }}
