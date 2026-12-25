@@ -16,7 +16,7 @@ module.exports = async function checkProfiles(browser) {
   const settings = { theme:'light', interfaceZoomPercent:100, exportFolder:'C:\\Exemple\\Exports', sources:[], activeSourceId:'', dashboard:{personalTechnician:'',columnMappings:{}},
     interface:{density:'compact',accent:'blue',colorVision:'standard',reduceMotion:true,followWindowsTheme:false,followWindowsMotion:false,hiddenNavigation:[],frozenColumns:0},
     ticketDetails:{sections:[],maxRowsPerSection:500}, history:{enabled:true,retentionDays:90,maximumSnapshots:100,storageBudgetMb:512}, automation:{}, library:{}, updates:{}, cities:{cities:[],sites:[]} };
-  let connected=false, confirmGate=null, pendingIndex=null;
+  let connected=false, confirmGate=null, pendingIndex=null, reach;
   const volume = [], navigationMs = [], readMs = [], seenIds = new Set();
   let duplicates = 0, resumed = 0;
   const askCount = op => calls.filter(c => c.op===op).length;
@@ -32,7 +32,7 @@ module.exports = async function checkProfiles(browser) {
     calls.push({op,args});
     if(op==='app.bootstrap') return { version:'5.4.0', session:session(), settings: active==='user' ? {theme:'light'} : structuredClone(settings), capabilities:[] };
     if (op==='relais.agent.connect'){connected=true;return {available:true,session:session()};}
-    if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
+    if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',reach,models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
     if (op==='relais.agent.ask' && args.question.startsWith('Volume ')) {
       const start = performance.now();
       const id = Number(args.question.slice(7));
@@ -115,8 +115,12 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await page.locator('.assistant-empty .assistant-suggestions, .assistant-empty .assistant-chip').count(),0);
     assert.equal(askCount('relais.agent.connect'),1);
     assert.equal(await page.locator('.assistant-state').innerText(),'Connecté à GLPI');
-    await question.fill('Problème de VPN, impossible de se connecter, erreur de conformité. Contact test@example.test.'); await send.click();
+    await question.fill('Problème de VPN, impossible de se connecter, erreur de conformité. Contact test@example.test.'); reach={state:'silent',at:new Date(2026,2,2,9,5).toISOString()}; await send.click();
     await page.getByText('Aucune solution vérifiée.').waitFor();
+    // A user is told that GLPI did not answer the last page asked of it, and is given nothing to operate.
+    await page.locator('.assistant-state').getByText('GLPI n’a pas répondu le 2 mars à 09:05',{exact:true}).waitFor();
+    assert.equal(await page.locator('.assistant-state').getByRole('button').count(),0);
+    reach=undefined;
     const request=calls.find(c=>c.op==='relais.agent.ask').args;
     assert.equal(request.audience,'user');
     assert.equal(request.documents,false);

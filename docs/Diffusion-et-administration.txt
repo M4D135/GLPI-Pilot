@@ -23,12 +23,12 @@ MISE À JOUR PAR PARTAGE RÉSEAU
 
 Pack public. Déposer dans le dossier de diffusion deux fichiers de la
 publication, sans les renommer ni les modifier :
-  GLPI-Pilot_5.9.11-vers-6.1.0_Windows-x64.zip      (correctif cumulatif)
+  GLPI-Pilot_5.9.11-vers-6.2.0_Windows-x64.zip      (correctif cumulatif)
   SHA256SUMS.txt
 Ce manifeste cite aussi les trois parties du pack complet. Elles ne servent pas
 ici : ce pack s’installe à la main, dans un nouveau dossier.
 Un poste en 6.1 ou plus récent installe le correctif depuis l’application. Un
-poste plus ancien reçoit la 6.1 à la main, sur une copie de son dossier.
+poste plus ancien reçoit cette version à la main, sur une copie de son dossier.
 
 Pack d’entreprise. Exemple du dossier administré \\serveur\diffusion\GLPI-Pilot :
   GLPI-Pilot_3.10.1_PROD_Windows-x64.zip

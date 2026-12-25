@@ -261,7 +261,7 @@ public sealed partial class PilotApplication
         {
             // A scripted model is not one of the catalog.
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Reads = RelaisTestModel is not null || model.Reads, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
-            Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
+            Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text, quoted = true }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = RelaisTurnFacts.Current?.Measuring == true ? null : KbzaArchive(args, where),
             // Interactive questions always use the ranker. Only controlled measurements can opt out.

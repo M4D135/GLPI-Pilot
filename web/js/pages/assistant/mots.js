@@ -11,8 +11,10 @@ export const words = {
   welcome: 'Que cherchez-vous ?', welcomeHelp: 'Un symptôme, une erreur, un numéro de ticket, ou un texte à écrire.',
   aboutTicket: 'Enquêter sur ce ticket', ticketAsked: id => `Comment résoudre le ticket ${id} ?`, tellTicket: 'Résumer ce ticket', tellAsked: id => `Résume le ticket ${id}`, dropTicket: 'Ne plus partir de ce ticket', ticket: 'Ticket',
   input: 'Votre message', send: 'Envoyer',
-  hints: { empty: 'Décrivez le problème ou collez le message d’erreur', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', letter: 'Demandez un changement (plus court, en anglais), ou décrivez un problème', requester: 'Ce que vous vouliez faire, et ce qui s’est passé', requesterMore: 'Vous pouvez aussi m’écrire ici' },
+  hints: { empty: 'Décrivez le problème, collez le message d’erreur ou une capture d’écran', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', letter: 'Demandez un changement (plus court, en anglais), ou décrivez un problème', requester: 'Ce que vous vouliez faire, ce qui s’est passé, ou une capture d’écran du message', requesterMore: 'Vous pouvez aussi m’écrire ici' },
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',
+  picture: { reading: 'Je lis le texte de l’image sur ce poste…', read: 'Texte lu dans l’image, sur ce poste. Relisez-le, surtout les codes et les chemins.', none: 'Aucun texte lisible dans cette image. Recadrez-la sur le message, ou recopiez-le.',
+    unread: 'Cette image n’a pas pu être lue.', long: count => `Cette image contient trop de texte (${count.toLocaleString('fr-FR')} caractères).`, crop: 'Recadrez-la sur le message d’erreur : Windows + Maj + S.', copy: 'Recopiez le message affiché.' },
   stages: ['Je cherche', 'Je lis', 'Je compare', 'J’écris'], stageList: 'Étapes de la recherche',
   starting: 'La question part…', wait: 'Vous pouvez continuer à travailler.', stop: 'Arrêter',
   thought: 'Réflexion de l’assistant', thoughtNote: 'Ses notes de travail, non vérifiées. Seule la réponse est contrôlée.',
@@ -36,6 +38,8 @@ export const words = {
   closest: count => count > 1 ? 'Les cas les plus proches, à comparer avec le vôtre' : 'Le cas le plus proche, à comparer avec le vôtre',
   ongoing: count => count > 1 ? `${count} tickets encore ouverts parlent de ce problème` : 'Un ticket encore ouvert parle de ce problème',
   ongoingNote: count => count > 1 ? 'Aucun ne dit encore comment le régler.' : 'Il ne dit pas encore comment le régler.',
+  shared: (count, since) => `${count} tickets ouverts depuis ${since} ressemblent à ce problème`, sharedMore: count => count > 1 ? `Et ${count} autres tickets.` : 'Et un autre ticket.',
+  sharedNote: 'Peut-être une panne commune : vérifiez le service concerné avant d’intervenir poste par poste.',
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' }, sheetNamed: title => `Fiche « ${title} »`,
   notices: {
     failed: 'Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.', failedAlone: 'Je n’ai pas pu répondre cette fois.',
@@ -83,6 +87,11 @@ export const seconds = ms => plural(Math.max(1, Math.round(ms / 1000)), 'seconde
 export function shortDate(value) {
   const date = value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(date) : '';
+}
+/** « 08:32 », « hier 16:05 »: a ticket at the hour that GLPI wrote, with its day once the answer has been on the screen for longer. */
+export function hourLine(value) {
+  const date = new Date(value), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 864e5);
+  return (days > 1 ? 'le ' + shortDate(date) + ' ' : days === 1 ? 'hier ' : '') + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 /** « En attente, vu le 4 nov. 2026 »: the state of an open ticket changes, and GLPI showed it on that day. */
 export const stateLine = item => [item.status, shortDate(item.seen) && 'vu le ' + shortDate(item.seen)].filter(Boolean).join(', ');

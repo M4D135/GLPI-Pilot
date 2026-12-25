@@ -48,7 +48,8 @@ internal static class HarnessJourney
             new("42", "VPN coupé en télétravail", "Le VPN coupe toutes les dix minutes.", vpnSolution),
             new("77", "Imprimante bloquée", "Rien ne sort.", "Le bac a été vidé.")
         ];
-        var read = new List<string>(); string entity = "Nord", denied = "", moving = "";
+        // GLPI stops answering for good once the ticket « falling » is opened: « 503 », « connectionrefused », or « login » where its session is over.
+        var read = new List<string>(); string entity = "Nord", denied = "", moving = "", falling = "", outage = "", way = "";
         static string H(string s) => WebUtility.HtmlEncode(s);
         static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
             + string.Concat(options.Select(o => "<option value='" + H(o.Key) + "' " + (o.Key == selected ? "selected" : "") + ">" + H(o.Label) + "</option>")) + "</select>";
@@ -61,6 +62,13 @@ internal static class HarnessJourney
             var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(p => p.Key, p => p.Value);
             string Q(int i, string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
             var header = "<div id='header_top'>Profil Technicien · Entité " + entity + "</div>";
+            if (falling.Length > 0 && query.GetValueOrDefault("id") == falling) outage = way;
+            if (outage == "connectionrefused") { await r.AbortAsync(outage); return; }
+            if (outage.Length > 0)
+            {
+                await r.FulfillAsync(new() { Status = outage == "503" ? 503 : 200, ContentType = "text/html; charset=utf-8", Body = "<!doctype html><meta charset=utf-8>" + (outage == "503" ? "<h1>Service indisponible</h1>"
+                    : "<form method=post action='login.php'><input name=login_name><input type=password name=login_password><button>Se connecter</button></form>") }); return;
+            }
             if (uri.AbsolutePath.EndsWith("ticket.form.php"))
             {
                 var ticket = tickets.Single(t => t.Id == query["id"]); read.Add(ticket.Id);
@@ -103,7 +111,7 @@ internal static class HarnessJourney
         try
         {
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", scratch);
-            var labels = new List<string>(); var shown = new List<string>(); var components = new List<JsonElement>(); var engines = Path.Combine(scratch, "moteur.log");
+            var labels = new List<string>(); var shown = new List<string>(); var components = new List<JsonElement>(); var engines = Path.Combine(scratch, "moteur.log"); var ended = 0;
             var lastQuestion = "";
             var app = new PilotApplication(new AgentJourney.NoDialogs(), (name, data) =>
             {
@@ -114,6 +122,7 @@ internal static class HarnessJourney
                     if (name == "relais.components") components.Add(json);
                 }
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
+                if (name == "relais.scope.changed") ended++;
             }, settings, service);
             await using var shutdown = new Shutdown(() => Stop("Fermeture de l’application", _ => app.DisposeAsync().AsTask()));
             var asked = new List<string>(); var subject = "VPN coupé"; var takes = false;
@@ -347,8 +356,41 @@ internal static class HarnessJourney
             await UntilAsync(async () => JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.harness.status", JsonSerializer.SerializeToElement(new { })), PilotApplication.Json).GetProperty("running").GetBoolean(), "running again");
             reply = await Ask("[[outil]] mon VPN coupe");
             Ensure(Text(reply) == vpnQuoted && Pid() == again, "the next question goes on from there", Trace(reply));
-            // A refusal of GLPI leaves nothing to answer from; a changed scope ends the conversation.
             chat = reply.GetProperty("conversationId").GetString()!;
+            // GLPI goes down while a question is answered: the question ends there and says why, its conversation stays, and the next question goes on from it.
+            async Task<string> Reach() => JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.status", JsonSerializer.SerializeToElement(new { })), PilotApplication.Json)
+                .GetProperty("reach") is { ValueKind: JsonValueKind.Object } reach ? reach.GetProperty("state").GetString()! : "";
+            async Task<Exception?> Fails(string question, string conversation)
+            {
+                try { await Ask(question, conversation); return null; }
+                catch (TimeoutException error) when (error.Message.Contains("hors délai", StringComparison.Ordinal)) { throw; }
+                catch (Exception error) { return error; }
+            }
+            Ensure(await Reach() == GlpiReach.Answered, "the state of GLPI follows the pages asked of it", await Reach());
+            foreach (var (down, says) in new[] { ("503", "GLPI ne répond pas"), ("connectionrefused", "GLPI est injoignable depuis ce poste.") })
+            {
+                (falling, way, ended) = ("42", down, 0);
+                var failed = await Fails("[[outil]] mon VPN coupe", chat);
+                Ensure(failed is GlpiSilentException && AppPaths.SafeError(failed).StartsWith(says, StringComparison.Ordinal) && ended == 0 && await Reach() == GlpiReach.Silent,
+                    "GLPI down during a question (" + down + ")", (failed?.ToString() ?? "aucune erreur") + " · conversations closes : " + ended + " · " + await Reach());
+                // Still down when the next question comes: the same reason, before anything is asked of the model.
+                failed = await Fails("[[outil]] et maintenant ?", chat);
+                Ensure(failed is GlpiSilentException && ended == 0 && read.Count == 0, "GLPI still down at the next question (" + down + ")", (failed?.ToString() ?? "aucune erreur") + " · conversations closes : " + ended);
+                falling = outage = "";
+                reply = await Ask("[[outil]] mon VPN coupe", chat);
+                Ensure(Text(reply) == vpnQuoted && reply.GetProperty("conversationId").GetString() == chat && await Reach() == GlpiReach.Answered,
+                    "the conversation goes on once GLPI answers again (" + down + ")", Trace(reply));
+            }
+            // A session that GLPI has ended is another matter: nothing tells any more what it may read, so its conversation ends.
+            (falling, way, ended) = ("42", "login", 0);
+            var over = await Fails("[[outil]] mon VPN coupe", chat);
+            Ensure(over is InvalidOperationException && ended == 1 && await Reach() == GlpiReach.Closed, "a session that is over", (over?.ToString() ?? "aucune erreur") + " · conversations closes : " + ended + " · " + await Reach());
+            falling = outage = "";
+            reply = await Ask("[[outil]] mon VPN coupe");
+            Ensure(Text(reply) == vpnQuoted && await Reach() == GlpiReach.Answered, "a new conversation once the session is open again", Trace(reply));
+            chat = reply.GetProperty("conversationId").GetString()!;
+            Pass("GLPI en panne : la question dit pourquoi et la conversation reste ; une session finie la ferme");
+            // A refusal of GLPI leaves nothing to answer from; a changed scope ends the conversation.
             denied = "42";
             reply = await Ask("[[appel]] que dit le ticket 42 ? ((lire_ticket {\"ticket\":\"42\"}))", chat);
             Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des sources n’a pas abouti", StringComparison.Ordinal))
@@ -482,7 +524,34 @@ internal static class HarnessJourney
                 try { await Ask("[[sans-fin]] mon VPN coupe", ct: stop.Token); throw new InvalidDataException("A stop must end the question."); }
                 catch (OperationCanceledException) { }
             Ensure(components.Count > 0 && State(components[^1]) == "stopped" && components.All(c => State(c) != "used"), "cancelled orchestration is never presented as used", string.Join(" | ", components));
-            Ensure(Text(await Ask("[[outil]] mon VPN coupe")) == vpnQuoted, "after a stop", "");
+            reply = await Ask("[[outil]] mon VPN coupe");
+            Ensure(Text(reply) == vpnQuoted, "after a stop", Trace(reply));
+            // What was read before the stop is not lost: it is counted, read again in GLPI before it is shown, and shown once.
+            chat = reply.GetProperty("conversationId").GetString()!;
+            async Task<(int Count, JsonElement Told)> Recover(object args)
+            {
+                var told = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.recover", JsonSerializer.SerializeToElement(args)), PilotApplication.Json);
+                return (told.GetProperty("count").GetInt32(), told);
+            }
+            var cited = app.HarnessCitationsFixture(chat);
+            using (var stop = new CancellationTokenSource())
+            {
+                var stopped = Ask("[[patiente]] mon VPN coupe", chat, ct: stop.Token);
+                await UntilAsync(() => Task.FromResult(app.HarnessCitationsFixture(chat) > cited), "a passage read before the stop");
+                await stop.CancelAsync();
+                try { await stopped; throw new InvalidDataException("A stop must end the question."); }
+                catch (OperationCanceledException) { }
+            }
+            var receipt = await Recover(new { requestId = "deep" });
+            Ensure(receipt.Count == 1 && !receipt.Told.TryGetProperty("sources", out _), "a stop tells how many passages were read, and nothing of them", receipt.Told.GetRawText());
+            outage = "503";
+            try { await Recover(new { requestId = "deep", confirmed = true }); Ensure(false, "no passage is shown while GLPI is down", "aucune erreur"); }
+            catch (GlpiSilentException) { }
+            outage = "";
+            receipt = await Recover(new { requestId = "deep", confirmed = true });
+            Ensure(receipt.Count == 1 && ContainsText(receipt.Told, vpnSolution), "the passage is shown once GLPI has confirmed it", receipt.Told.GetRawText());
+            receipt = await Recover(new { requestId = "deep" });
+            Ensure(receipt.Count == 0, "a passage is shown once", receipt.Told.GetRawText());
             var status = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.harness.status", JsonSerializer.SerializeToElement(new { })), PilotApplication.Json);
             Ensure(status.GetProperty("running").GetBoolean() && !status.GetProperty("suspended").GetBoolean() && !status.GetProperty("enabled").GetBoolean() && status.GetProperty("downloadBytes").GetInt64() == RelaisHarnessComponent.Published.Bytes, "status", status.GetRawText());
             var pids = File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -525,6 +594,7 @@ namespace GlpiPilot.Runtime
         }
         internal void DecideRelaisFixture(Func<string, RelaisDecisionResult> decide) => RelaisTestDecision = decide;
         internal void RetryHarnessFixture() => RelaisHarnessHost().Retry();
+        internal int HarnessCitationsFixture(string conversation) => _relaisChats.TryGetValue(conversation, out var chat) ? chat.Citations.Count : 0;
         internal async Task ReopenHarnessTicketFixture(string id)
         {
             var seed = (await TicketLibrary.GetAsync(new TicketReference(id, "https://glpi-harness.invalid/glpi/front/ticket.form.php?id=" + id)))!.Seed;

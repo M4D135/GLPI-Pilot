@@ -13,10 +13,10 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs();
+Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
-try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); }
+try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
 Console.WriteLine($"{passed} contrôles réussis, {failed.Count} en échec.");
 if (failed.Count > 0) Environment.ExitCode = 1;
@@ -48,6 +48,26 @@ void Sound()
     Check("« le son » cherche aussi « audio » et « plus de son »", query.Contains("\"audio\"", StringComparison.Ordinal) && query.Contains("\"plus-de-son\"", StringComparison.Ordinal), query);
     Check("une expression se lit dans un passage à sa place", TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.").Any(item => item is (14, "audio")), string.Join(' ', TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.")));
     Check("GLPI est interrogé avec les mots tels qu'ils s'écrivent", new[] { "le-son", "mot-de-passe", "vpn" }.Select(TicketLibraryResolutionService.RelaisWritten).SequenceEqual(["de son", "mot de passe", "vpn"]));
+}
+
+// ── The words of a picture pasted in the question, as Windows reads them ───
+
+void Pictures()
+{
+    foreach (var (read, kept) in new[]
+    {
+        ("Lecteur réseau\r\nX\r\nImpossible d’accéder à \\\\srv-exemple\\commun.\r\nCode d’erreur : Ox8007OO35\r\nOK Annuler", "Lecteur réseau\nImpossible d’accéder à \\\\srv-exemple\\commun.\nCode d’erreur : 0x80070035"),
+        ("Échec de la mise à jour   (0x 800F0Sl F)\n\n—\nRéessayer", "Échec de la mise à jour (0x 800F0Sl F)"), ("Erreur 0X800f08lf\nOui\nNon", "Erreur 0x800f081f"),
+        ("Voulez-vous continuer ?\nOui\nNon", "Voulez-vous continuer ?"), ("Total\n5\nFermer", "Total\n5"), ("Disque plein\n0K", "Disque plein"), ("échec (0x800f081 f)", "échec (0x800f081f)"), ("erreur OxOOOOOI I b.", "erreur 0x0000011b."), ("Code 0x5 a déjà été vu", "Code 0x5 a déjà été vu"), ("Code 0x80070035 Le chemin", "Code 0x80070035 Le chemin"),
+        // The buttons alone are better than nothing, and what looks like a code without being one is left as it was read.
+        ("OK\nAnnuler", "OK\nAnnuler"), ("Boxe a l’oxOlisle", "Boxe a l’oxOlisle"), ("Erreur 0x5 et 0x800700350", "Erreur 0x5 et 0x800700350"), (" \r\n · \n", "")
+    }) Check("texte lu dans une image : " + kept.ReplaceLineEndings(" ⏎ "), PictureWords.Tidy(read) == kept, PictureWords.Tidy(read));
+    foreach (var (picture, taken) in new[] { ("iVBORw0KGgo=", true), ("/9j/4AAQ", true), ("R0lGODlhAQABAAAAACw=", false), ("JVBERi0xLjc=", false), ("pas une image", false), ("", false) })
+    {
+        var told = "";
+        try { _ = PictureWords.Picture(picture); } catch (InvalidDataException error) { told = error.Message; }
+        Check("image acceptée ou refusée : " + picture, taken == (told.Length == 0), told);
+    }
 }
 
 void Terms()
@@ -236,6 +256,18 @@ void Alerts()
         Check("pas d'alerte de danger : " + message, Safeguards.Alert(message, Access.Technician).Length == 0, Safeguards.Alert(message, Access.Technician));
     foreach (var message in new[] { "J'ai perdu mes favoris sur mon PC.", "Le lien du portail ne marche plus.", "Je ne retrouve plus mon mot de passe Windows.", "Comment installer l'antivirus sur le nouveau poste ?", "Le site affiche une erreur quand j'entre mon numéro.", "Le Wi-Fi du portable coupe sans arrêt." })
         Check("pas d'alerte : " + message, Safeguards.Alert(message, Access.Requester).Length == 0, Safeguards.Alert(message, Access.Requester));
+    // The false support: these numbers are kept for fiction.
+    foreach (var message in new[] { "Windows Defender\nVotre ordinateur est bloqué.\nAppelez le support\nMicrosoft au :\n01 99 00 12 34", "ALERTE CRITIQUE virus détecté contactez l'assistance au 01.99.00.12.34, ne pas éteindre",
+        "J'ai une page Microsoft qui dit que mon PC est infecté et qu'il faut appeler le 01 99 00 12 34 pour débloquer Windows", "Une page me dit que mon ordinateur est verrouillé et qu'il faut composer le +33 1 99 00 12 34 pour un technicien certifié",
+        "Your computer has been blocked. Call Microsoft support immediately at +1 (888) 555-0142", "Mon navigateur affiche un virus et un numéro 01 99 00 12 34 à appeler pour le support Windows", "Merci d'appeler immédiatement le support technique au 0199001234 : cheval de Troie trouvé" })
+    {
+        var (alone, helped) = (Safeguards.Alert(message, Access.Requester), Safeguards.Alert(message, Access.Technician));
+        Check("fausse alerte reconnue : " + message.ReplaceLineEndings(" "), alone.StartsWith("C’est très probablement une arnaque", StringComparison.Ordinal) && helped.StartsWith("Fausse alerte probable", StringComparison.Ordinal), alone + " / " + helped);
+    }
+    foreach (var message in new[] { "Windows est bloqué sur mon poste, vous pouvez m'appeler au 01 99 00 12 34 ?", "Mon PC est bloqué, vous pouvez appeler au 01 99 00 12 34", "Windows est bloqué, merci d'appeler le 01 99 00 12 34", "Mon ordinateur est verrouillé, contactez-moi au 06 39 98 12 34",
+        "Compte Microsoft verrouillé, poste 4521, contactez le service informatique au 01 99 00 12 34 pour le déverrouiller", "Le logiciel de paie est bloqué, contactez le support de l'éditeur au 01 99 00 12 34", "Le PC est infecté, appelez l'accueil au 01 99 00 12 34",
+        "Impossible d'appeler le 01 99 00 12 34 depuis le standard", "Le copieur affiche « appelez le technicien » au 01 99 00 12 34", "En cas de compte bloqué, appelez l'assistance au 4512", "Alerte antivirus : virus trouvé sur le poste 12, prévenir le service informatique au 01 99 00 12 34" })
+        Check("pas de fausse alerte : " + message, !Safeguards.Alert(message, Access.Technician).StartsWith("Fausse alerte", StringComparison.Ordinal), Safeguards.Alert(message, Access.Technician));
     Check("l'identité est vérifiée avant de changer un mot de passe", Safeguards.Cautions("Une personne a oublié son mot de passe", "Réinitialisez le mot de passe du compte.") is [var identity, ..] && identity.Contains("identité", StringComparison.Ordinal));
     Check("vider une file d'impression prévient de la perte", Safeguards.Cautions("L'imprimante est bloquée", "Videz la file d'impression.") is [var lost] && lost.Contains("perdus", StringComparison.Ordinal));
     Check("un geste sans risque ne reçoit aucun avertissement", Safeguards.Cautions("L'écran reste noir", "Rebranchez le câble de l'écran.").Count == 0);
@@ -724,6 +756,110 @@ async Task ElsewhereAsync()
 }
 
 // ── What is not settled yet ────────────────────────────────────────────────
+
+// Several people report one trouble on the same day. The vectors stand at chosen distances from each other.
+async Task SharedAsync()
+{
+    var now = new DateTime(2026, 3, 2, 10, 0, 0);
+    var installation = ObjectIdentity.Installation(Site.Url + "/front/ticket.form.php?id=1");
+    static TicketReference At(int id) => new(id.ToString(), Site.Url + "/front/ticket.form.php?id=" + id);
+    static double[] Unit(double[] vector) { var length = Math.Sqrt(vector.Sum(value => value * value)); return vector.Select(value => value / length).ToArray(); }
+    static double[] Any(int seed) { var random = new Random(seed); return Unit(Enumerable.Range(0, 1024).Select(_ => random.NextDouble() - .5).ToArray()); }
+    static double[] Beside(double[] center, double closeness, int seed)
+    {
+        var other = Any(seed); var along = center.Zip(other, (one, two) => one * two).Sum();
+        other = Unit(other.Zip(center, (one, two) => one - along * two).ToArray());
+        return Unit(center.Zip(other, (one, two) => closeness * one + Math.Sqrt(1 - closeness * closeness) * two).ToArray());
+    }
+    static byte[] Pack(double[] vector) => RelaisVectors.Pack(vector.Select(value => (float)value).ToArray());
+    var trouble = Any(1);
+    // Two people who tell the same trouble: .74 of one another. The question is a little farther.
+    double[] Same(int seed) => Beside(trouble, .86, seed);
+    var asked = Pack(Beside(trouble, .82, 2));
+
+    TicketLibraryStore Store(string name)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, name));
+        return new(Path.Combine(folder, name, "essai.db"));
+    }
+    async Task KeepAsync(TicketLibraryStore store, int id, string title, string opened, double[] vector, int status = 2, string solution = "")
+    {
+        var rows = new List<string[]> { new[] { "Description initiale", opened, "Demandeur", title + " depuis ce matin.", "", "" } };
+        if (solution.Length > 0) rows.Add(["Solution", "2026-02-21 09:00", "Technicien", solution, "", ""]);
+        var seed = new TicketLibrarySeed { Ticket = At(id), Title = title, StatusCode = status, Status = status == 6 ? "Clos" : "Nouveau", LastModifiedRaw = "2026-03-02 09:30:00", LastModifiedAt = new DateTimeOffset(now, TimeSpan.Zero), LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = new DateTimeOffset(now, TimeSpan.Zero) };
+        await store.SaveDetailAsync(seed, new() { Ticket = seed.Ticket, Title = title, ReadAt = seed.ObservedAt, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }] }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "essai-v1");
+        var key = TicketLibraryRules.Key(seed.Ticket);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, [new(key, false, (await store.GetAsync(key))!.ContentHash, Pack(vector))], CancellationToken.None);
+    }
+    // The tickets of the days before: this many of them tell the same trouble.
+    async Task PastAsync(TicketLibraryStore store, int alike)
+    {
+        for (var index = 0; index < 120; index++) await KeepAsync(store, 5001 + index, "Ancienne demande " + index, "2026-02-20 09:00", index < alike ? Same(3000 + index) : Any(4000 + index), 6);
+    }
+
+    var store = Store("panne");
+    await PastAsync(store, 1);
+    await KeepAsync(store, 5130, "Messagerie Outlook inaccessible", "2026-02-21 08:00", Any(19), 6, "Redémarrage du service de messagerie Outlook sur le serveur.");
+    await KeepAsync(store, 5204, "Plus de mails du tout", "2026-03-02 08:47", Same(12));
+    await KeepAsync(store, 5201, "Outlook HS", "2026-03-02 08:32", Same(11));
+    await KeepAsync(store, 5206, "Messagerie plantée", "2026-03-02 09:05", Same(13));
+    await KeepAsync(store, 5207, "Messagerie rétablie", "2026-03-02 09:06", Same(14), 6);
+    await KeepAsync(store, 5190, "Messagerie muette", "2026-02-27 09:00", Same(15));
+    await KeepAsync(store, 5208, "Messagerie sans date", "", Same(16));
+    await KeepAsync(store, 5209, "Toner vide", "2026-03-02 09:10", Any(17));
+    // Close to one of them only: it speaks of the same thing, and of another problem.
+    await KeepAsync(store, 5205, "Signature des mails", "2026-03-02 09:00", Beside(Same(11), .73, 18));
+    var list = OpenCase.InList(new()
+    {
+        SourceUrl = Site.Url + "/front/ticket.php", ExtractedAt = new DateTimeOffset(now, TimeSpan.Zero), Headers = ["ID", "Titre", "Statut", "Date d'ouverture"],
+        Rows = [["5210", "Messagerie Outlook inaccessible", "Nouveau", "2026-03-02 09:40"], ["5211", "Messagerie Outlook inaccessible", "Nouveau", "2026-02-20 09:40"], ["5212", "Messagerie Outlook inaccessible", "Clos", "2026-03-02 09:41"], ["5213", "Écran noir", "Nouveau", "2026-03-02 09:42"]]
+    }, new() { PortalUrl = Site.Url + "/front/ticket.php" }, installation);
+    Check("la liste affichée donne ses tickets ouverts, et leur date d'ouverture", list.Select(item => item.Ticket.Id).SequenceEqual(["5210", "5211", "5213"]) && list[0].Opened == new DateTime(2026, 3, 2, 9, 40, 0), string.Join(" / ", list.Select(item => item.Ticket.Id + ":" + item.Opened)));
+
+    const string message = "La messagerie Outlook est inaccessible pour un agent";
+    var given = "";
+    var drafts = new List<AnswerView>();
+    AssistantTools Tools(IReadOnlyList<OpenCase>? listed = null, bool meaning = true) => new()
+    {
+        Vector = meaning ? (_, _) => Task.FromResult<byte[]?>(asked) : null, Listed = () => listed ?? [], Now = now, Drawn = drafts.Add,
+        Write = (writing, text, _, _) => { given = writing.Instructions + text; return Task.FromResult("UTILES : A\nRedémarrez le service de messagerie. [A]"); }
+    };
+    var question = new LibraryQuestion(installation, message, Access.Technician);
+    static string Seen(AssistantReply reply) => reply.View.Shared is { } shared ? shared.Count + " depuis " + shared.Since + " : " + string.Join(", ", shared.Tickets.Select(item => item.Ticket)) : "rien";
+    var reply = await AssistantAnswer.AskAsync(store, question, Tools(), "balanced", CancellationToken.None);
+    Check("plusieurs tickets du jour pour le même problème sont signalés, le premier ouvert en tête", reply.View.Shared is { Count: 3 } shown && shown.Since == new DateTime(2026, 3, 2, 8, 32, 0) && shown.Tickets.Select(item => item.Ticket).SequenceEqual(["5201", "5204", "5206"]), Seen(reply));
+    Check("les premières pistes le disent déjà", drafts.Count > 0 && drafts.All(view => view.Shared is { Count: 3 }), string.Join(" ; ", drafts.Select(view => view.Shared?.Count)));
+    Check("un ticket de la panne commune n'est pas répété parmi les tickets ouverts", reply.View.Ongoing.All(item => item.Ticket is not ("5201" or "5204" or "5206")), string.Join(", ", reply.View.Ongoing.Select(item => item.Ticket)));
+    Check("le modèle ne lit rien d'une panne commune", given.Length > 0 && !given.Contains("Plus de mails du tout", StringComparison.Ordinal) && !given.Contains("Messagerie plantée", StringComparison.Ordinal), given);
+    var fresh = await AssistantAnswer.AskAsync(store, question, Tools(list), "balanced", CancellationToken.None);
+    Check("un ticket de la liste, pas encore copié, compte par son titre", fresh.View.Shared is { Count: 4 } && fresh.View.Shared.Tickets is [.., { Ticket: "5210", Listed: true }], Seen(fresh));
+    var requester = await AssistantAnswer.AskAsync(store, question with { Access = Access.Requester }, Tools(list), "balanced", CancellationToken.None);
+    Check("un demandeur ne voit pas une panne commune", requester.View.Shared is null && requester.Found.Shared is null);
+    var hand = TicketInHand.Read((await store.GetAsync(TicketLibraryRules.Key(At(5204))))!);
+    var held = await AssistantAnswer.AskAsync(store, question with { Ticket = hand }, Tools(), "balanced", CancellationToken.None);
+    Check("le ticket en main ne compte pas : deux autres ne suffisent pas", held.View.Shared is null, Seen(held));
+    var plain = await AssistantAnswer.AskAsync(store, question, Tools(list, meaning: false), "balanced", CancellationToken.None);
+    Check("sans moteur de sens, rien n'est signalé", plain.View.Shared is null, Seen(plain));
+    var later = await AssistantAnswer.AskAsync(store, question, Tools() with { Now = now.AddDays(2) }, "balanced", CancellationToken.None);
+    Check("une panne d'avant-hier n'est plus signalée", later.View.Shared is null, Seen(later));
+
+    // A computer that knows nothing of the days before cannot tell what is unusual.
+    var young = Store("neuf");
+    foreach (var (id, hour) in new[] { (5201, "08:32"), (5204, "08:47"), (5206, "09:05") }) await KeepAsync(young, id, "Outlook HS", "2026-03-02 " + hour, Same(id));
+    var unknown = await AssistantAnswer.AskAsync(young, question, Tools(), "balanced", CancellationToken.None);
+    Check("sans tickets des jours précédents, rien n'est signalé", unknown.View.Shared is null, Seen(unknown));
+
+    // Three or four such tickets a day are usual here: a forgotten password is no trouble common to all.
+    var usual = Store("routine");
+    await PastAsync(usual, 40);
+    foreach (var (id, hour) in new[] { (5201, "08:32"), (5204, "08:47"), (5206, "09:05"), (5209, "09:10") }) await KeepAsync(usual, id, "Mot de passe oublié", "2026-03-02 " + hour, Same(id));
+    var routine = await AssistantAnswer.AskAsync(usual, question, Tools(), "balanced", CancellationToken.None);
+    Check("ce qui revient tous les jours n'est pas une panne commune", routine.View.Shared is null, Seen(routine));
+    foreach (var id in Enumerable.Range(5210, 12)) await KeepAsync(usual, id, "Mot de passe refusé", "2026-03-02 09:30", Same(id));
+    var many = await AssistantAnswer.AskAsync(usual, question, Tools(), "balanced", CancellationToken.None);
+    Check("bien plus que d'habitude, c'en est peut-être une", many.View.Shared is { Count: 16, Tickets.Count: 6 }, Seen(many));
+}
 
 async Task OngoingAsync()
 {

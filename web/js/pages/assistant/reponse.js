@@ -1,5 +1,5 @@
 import { el, button, icon } from '../../ui.js';
-import { words, shortDate, stateLine, timesLine, workLine, spaced, stepped } from './mots.js';
+import { words, shortDate, stateLine, hourLine, timesLine, workLine, spaced, stepped } from './mots.js';
 import { talk, activeKey, citedSources, keptTickets, exhausted, nameOf, isSheet } from './question.js';
 import { workDetail } from './enquete.js';
 
@@ -95,7 +95,7 @@ export function answer(ctx) {
   const choice = view.state === 'choice', sheets = new Set(view.gestures.filter(isSheet).map(gesture => gesture.sources[0].key)), sources = citedSources().filter(source => !sheets.has(source.key)), kept = choice ? null : keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
   const silent = choice ? words.choice : view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : onlyHelp(view) && !onlyNotes(view) && view.work?.read ? words.apart : '';
   const solved = talk.notes.some(note => note.verdict === 'worked');
-  return [...list, el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
+  return [...list, shared(ctx), el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
     view.state === 'alert' ? null : el('section', { class: 'as-zone is-glpi', 'aria-labelledby': 'as-source' },
       el('header', {}, el('h3', { id: 'as-source' }, icon('ticket'), el('span', { text: heading(view) })), view.state === 'close' && found ? el('p', { class: 'as-mention', text: words.close }) : null,
         over ? el('button', { type: 'button', class: 'as-work-line', 'data-focus': 'work', ...fold('as-work', open), onClick: () => toggle(ctx, 'work') }, el('span', { text: workLine(view.work, kept) })) : null),
@@ -132,13 +132,25 @@ function others(ctx, list, alone) {
       talk.open.has(source.key) ? passage(ctx, source) : el('p', { class: 'as-exact', text: excerpt(source.text) })))) : null);
 }
 
+const openRow = (ctx, item, said) => el('li', {}, el('button', { type: 'button', class: 'as-ref', title: words.proof.open, 'data-focus': 'ongoing:' + item.key, onClick: () => ctx.openOngoing(item) }, el('span', { text: '#' + item.ticket })),
+  el('strong', { text: item.title }), el('small', { text: said }));
+
+/** Many people have had this problem since yesterday. It comes before the gestures: it may change which one to do first. */
+export function shared(ctx) {
+  const found = ctx.env.user ? null : talk.view?.shared;
+  if (!found) return null;
+  return el('section', { class: 'as-ongoing is-shared', 'aria-labelledby': 'as-shared' }, el('h3', { id: 'as-shared' }, icon('users'), el('span', { text: words.shared(found.count, hourLine(found.since)) })),
+    el('p', { class: 'as-said', text: words.sharedNote }),
+    el('ul', {}, ...found.tickets.map(item => openRow(ctx, item, [hourLine(item.opened), item.status].filter(Boolean).join(', ')))),
+    found.count > found.tickets.length ? el('p', { text: words.sharedMore(found.count - found.tickets.length) }) : null);
+}
+
 /** The tickets not settled yet that tell the same problem. They settle nothing: they say who else has it now. */
 export function ongoing(ctx) {
   const list = ctx.env.user ? [] : talk.view?.ongoing || [];
   if (!list.length) return null;
   return el('section', { class: 'as-ongoing', 'aria-labelledby': 'as-ongoing' }, el('h3', { id: 'as-ongoing' }, icon('clock'), el('span', { text: words.ongoing(list.length) })),
-    el('ul', {}, ...list.map(item => el('li', {}, el('button', { type: 'button', class: 'as-ref', title: words.proof.open, 'data-focus': 'ongoing:' + item.key, onClick: () => ctx.openOngoing(item) }, el('span', { text: '#' + item.ticket })),
-      el('strong', { text: item.title }), el('small', { text: stateLine(item) })))),
+    el('ul', {}, ...list.map(item => openRow(ctx, item, stateLine(item)))),
     el('p', { text: words.ongoingNote(list.length) }));
 }
 

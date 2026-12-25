@@ -480,6 +480,31 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 open tickets'); await page.setViewportSize({ width: 1280, height: 800 });
 
+    // ----- Many people have it since yesterday: said before the gestures, as soon as it is known -----
+    await act('Nouvelle question').click(); await ask('Plus personne ne reçoit de mails');
+    await page.evaluate(() => {
+      const at = (day, hour, minute) => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() - day, hour, minute); };
+      const wall = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+      const row = (id, title, opened, status, listed) => ({ key: 'essai-' + id, ticket: id, title, url: 'https://glpi.example/front/ticket.form.php?id=' + id, status, seen: new Date().toISOString(), listed, opened: wall(opened) });
+      H.shared = { count: 8, since: wall(at(1, 16, 5)), tickets: [row('92001', 'Outlook HS', at(1, 16, 5), 'En cours (attribué)', true), row('92002', 'Plus de mails du tout', at(0, 0, 0), 'Nouveau', false)] };
+    });
+    await turn(t => t.show(H.view({ draft: true, question: '', advice: [], shared: H.shared })));
+    const shared = page.locator('.as-ongoing.is-shared');
+    await shared.getByRole('heading', { name: '8 tickets ouverts depuis hier 16:05 ressemblent à ce problème' }).waitFor();
+    await turn(t => t.resolve(H.view({ shared: H.shared, ongoing: H.open })));
+    await act('A réglé').waitFor();
+    assert.match(await shared.innerText(), /Peut-être une panne commune : vérifiez le service concerné avant d’intervenir poste par poste\./);
+    assert.match(await shared.innerText(), /#92001\s+Outlook HS\s+hier 16:05, En cours \(attribué\)\s+#92002\s+Plus de mails du tout\s+00:00, Nouveau\s+Et 6 autres tickets\./);
+    assert.match(await page.evaluate(async () => { const { hourLine } = await import('/js/pages/assistant/mots.js'), at = new Date(); at.setDate(at.getDate() - 3); at.setHours(16, 5); return hourLine(at); }), /^le \d+ \S+ \d{4} 16:05$/, 'an answer left on the screen for days');
+    assert(await page.evaluate(() => { const first = document.querySelector('.as-ongoing.is-shared'), gestures = document.querySelector('.as-gestures'), others = document.querySelector('.as-ongoing:not(.is-shared)');
+      return Boolean(first.compareDocumentPosition(gestures) & Node.DOCUMENT_POSITION_FOLLOWING && first.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'a trouble common to many people is read before the gestures');
+    assert.doesNotMatch(await visible(), engines);
+    await readable('shared trouble'); await noOverflow('1280 shared trouble'); await shot('tech-panne-commune');
+    const sharedFrom = await page.evaluate(() => H.navigations.length);
+    await shared.getByRole('button', { name: '#92001' }).click();
+    assert.deepEqual(await page.evaluate(from => H.navigations.slice(from), sharedFrom), [{ to: 'records', params: { ticketId: '92001' } }]);
+    await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 shared trouble'); await shot('tech-panne-commune-etroit'); await page.setViewportSize({ width: 1280, height: 800 });
+
     // ----- As a requester would see it -----
     await page.locator('.as-mode').getByRole('button', { name: 'Demandeur' }).click();
     assert.equal(await title.innerText(), 'Bonjour. Que se passe-t-il ?');
@@ -849,8 +874,79 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await page.getByText('Votre demande est prête. Relisez-la.').waitFor();
         assert.match(await page.getByLabel('Description du ticket').inputValue(), /Mon téléphone ne sonne plus/);
         assert.match(await page.getByLabel('Titre du ticket').inputValue(), /erreur #1045/, 'the words of the person are theirs');
+      },
+      'a capture pasted in the box: its words come there, to be read again': async () => {
+        await page.evaluate(() => { H.replies['assistant.picture.read'] = () => new Promise((resolve, reject) => { H.read = text => resolve({ text }); H.unread = message => reject(new Error(message)); }); });
+        const box = page.locator('.as-write textarea'), note = page.locator('.as-hint.is-note'), hint = page.locator('#as-hint');
+        const sent = () => calls('assistant.picture.read').then(list => list.map(item => item.picture));
+        const reading = async count => { await page.waitForFunction(n => H.calls('assistant.picture.read').length === n, count); assert.equal(await note.innerText(), 'Je lis le texte de l’image sur ce poste…'); };
+        await box.fill('Depuis ce matin');
+        assert.equal(await paste([[420, 130]]), true); await reading(1);
+        assert.match((await sent())[0], /^iVBORw0KGgo/, 'a PNG, without the header of a data address');
+        await page.evaluate(() => H.read('Impossible d’accéder au partage\nCode d’erreur : 0x80070035'));
+        await note.getByText('Relisez-le, surtout les codes et les chemins.').waitFor();
+        assert.equal(await box.inputValue(), 'Depuis ce matin\nImpossible d’accéder au partage\nCode d’erreur : 0x80070035');
+        assert.ok((await page.evaluate(() => H.said)).some(line => /Relisez-le/.test(line)), 'told to a screen reader');
+        assert.equal(await page.evaluate(() => H.asked.length), 0, 'nothing leaves before the person sends it');
+        assert.ok(await box.evaluate(node => node.scrollHeight <= node.clientHeight + 1), 'every line read shows');
+        await readable('capture'); await noOverflow('capture'); await shot('tech-capture');
+        await page.evaluate(() => { H.unmount(); return H.mount(); });
+        assert.match(await box.inputValue(), /0x80070035$/, 'kept with the words typed');
+        await box.press('Enter'); await asks(1);
+        assert.match(await page.evaluate(() => H.asked.at(-1).args.question), /^Depuis ce matin\nImpossible/); assert.equal(await note.isVisible(), false);
+        // While the answer is prepared, and from anywhere on the page.
+        assert.equal(await paste([[420, 130]], '', '.as-question'), true); await reading(2);
+        await page.evaluate(() => H.read('Accès refusé')); await note.getByText('Relisez-le').waitFor();
+        assert.equal(await box.inputValue(), 'Accès refusé'); assert.equal(await box.evaluate(node => document.activeElement === node), true);
+        // At the cursor, in the middle of a sentence.
+        await box.fill('Avant après'); await box.evaluate(node => node.setSelectionRange(5, 6));
+        await paste([[420, 130]]); await reading(3); await page.evaluate(() => H.read('Erreur 5')); await note.getByText('Relisez-le').waitFor();
+        assert.equal(await box.inputValue(), 'Avant\nErreur 5\naprès');
+        // The cells of a workbook bring their text and their picture: the browser pastes the text, as before.
+        assert.equal(await paste([[420, 130]], 'Cellule'), false); assert.equal(await paste([], 'Un texte'), false); assert.equal((await sent()).length, 3);
+        // Two captures, one after the other.
+        await box.fill(''); await paste([[420, 130]]); await paste([[300, 90]]); await reading(4);
+        await page.evaluate(() => H.read('Première')); await page.waitForFunction(() => H.calls('assistant.picture.read').length === 5);
+        await page.evaluate(() => H.read('Seconde')); await page.waitForFunction(() => /Seconde/.test(document.querySelector('.as-write textarea').value));
+        assert.equal(await box.inputValue(), 'Première\nSeconde');
+        // What does not work is said, and the words typed stay.
+        await paste([[420, 130]]); await reading(6); await page.evaluate(() => H.read(''));
+        await hint.getByText('Aucun texte lisible dans cette image. Recadrez-la sur le message, ou recopiez-le.').waitFor(); assert.equal(await note.isVisible(), false);
+        await paste([[420, 130]]); await reading(7); assert.equal(await hint.isVisible(), false); await page.evaluate(() => H.read('mot '.repeat(1100).trim()));
+        await hint.getByText(/trop de texte \(4\s399 caractères\)\. Recadrez-la sur le message d’erreur : Windows \+ Maj \+ S\./).waitFor();
+        await paste([[420, 130]]); await reading(8); await page.evaluate(() => H.unread('Aucune langue de reconnaissance de texte n’est installée pour ce compte Windows.'));
+        await hint.getByText('Aucune langue de reconnaissance de texte n’est installée pour ce compte Windows. Recopiez le message affiché.').waitFor();
+        await paste([[0, 0]]); await hint.getByText('Cette image n’a pas pu être lue.').waitFor(); assert.equal((await sent()).length, 8);
+        assert.equal(await box.inputValue(), 'Première\nSeconde');
+        // A capture of several screens is brought down to a size that the host accepts.
+        await paste([[7200, 60]]); await reading(9);
+        assert.deepEqual(await page.evaluate(() => { const bytes = Uint8Array.from(atob(H.calls('assistant.picture.read').at(-1).picture.slice(0, 64)), letter => letter.charCodeAt(0)), view = new DataView(bytes.buffer); return [view.getUint32(16), view.getUint32(20)]; }), [6000, 50]);
+        // The page was left: what comes late goes nowhere.
+        await page.evaluate(() => { H.unmount(); H.read('Trop tard'); return H.mount(); });
+        assert.equal(await box.inputValue(), 'Première\nSeconde'); assert.equal(await note.isVisible(), false);
+        assert.equal(await paste([[420, 130]]), true); await reading(10); await page.evaluate(() => H.read('Une seule fois')); await note.getByText('Relisez-le').waitFor();
+        assert.equal(await box.inputValue(), 'Première\nSeconde\nUne seule fois', 'a page shown again listens once');
+      },
+      'a requester pastes a capture too': async () => {
+        await page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; H.replies['assistant.picture.read'] = () => Promise.resolve({ text: 'Votre session a expiré' }); return H.mount(); });
+        assert.match(await page.locator('.as-write textarea').getAttribute('placeholder'), /capture d’écran/);
+        await paste([[420, 130]]); await page.locator('.as-hint.is-note').getByText('Relisez-le').waitFor();
+        assert.equal(await page.locator('.as-write textarea').inputValue(), 'Votre session a expiré');
+        await readable('capture, demandeur'); await noOverflow('capture, demandeur'); await shot('demandeur-capture');
       }
     };
+    // A capture as the clipboard gives it: a file, and the text that may come with it. No size, no picture: the file is damaged.
+    const paste = (pictures, text = '', where = '.as-write textarea') => page.evaluate(async ([list, words, target]) => {
+      const data = new DataTransfer();
+      for (const [width, height] of list) {
+        const canvas = Object.assign(document.createElement('canvas'), { width, height }); canvas.getContext('2d').fillRect(2, 2, 10, 10);
+        data.items.add(new File([await new Promise(done => canvas.toBlob(done)) || 'rien'], 'image.png', { type: 'image/png' }));
+      }
+      if (words) data.setData('text/plain', words);
+      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector(target).dispatchEvent(event);
+      return event.defaultPrevented;
+    }, [pictures, text, where]);
     const only = process.argv[2] === '--case' ? process.argv[3] : '', failures = [];
     page.setDefaultTimeout(2500);
     for (const [name, run] of Object.entries(cases)) {

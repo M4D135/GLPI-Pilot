@@ -36,6 +36,33 @@ internal static class Safeguards
         + @"|\b(?:renvers|fait tomber)\w*\b[^,;.(]{0,30}\b(?:cafe|(?:du|le|mon|son|un) the|eau|verre|boisson|soda|liquide|tasse|bouteille|jus|vin|soupe)\b|\b(?:cafe|eau|the|soda|liquide|boisson|vin|soupe|verre)\b (?:\w+[ ']){0,3}?(?:renverse|coule|tombe)\w* (?:\w+ )?(?:sur|dans)\b"
         + @"|\b(?:pris|prend) l'eau\b|\bde l'eau (?:sur|dans|sous) (?:le|la|les|l'|un|une|mon|ma|mes) ?(?:\w+ )?(?:serveurs?|pc|ordinateurs?|ordis?|portables?|baies?|prises?|multiprises?|ecrans?|onduleurs?|armoires?|imprimantes?|copieurs?|telephones?|claviers?)\b", Options);
 
+    // The page of a false support locks the browser, speaks of a virus and gives a number to call. A real alert gives none. Between the verb and the number stand
+    // only words that such a page uses: « appelez Mme Petit au », « contactez le service informatique au » and « vous pouvez m'appeler au » name somebody of the
+    // place, and a mobile is never the number of a support. When the text only says that something is locked, the page must also say that a support answers.
+    private const string Support = "support|assistance|technicien(?:ne)?s?|technicians?|microsoft|windows|apple|defender|hotline|helpline",
+        Phone = @"(?:\+(?!33[ .()0-]*[67])\d|\b0(?!033[ .()0-]*[67]|[ .-]?[67]))(?:[ .()-]{0,3}\d){8,13}(?!\d)";
+    private static readonly Regex Called = new(@"(?<!\bm'|\b(?:me|nous) )\b(?:appele[rz]|contacte[rz]|compose[rz]|telephone[rz]|joignez|joindre|call|contact|dial)"
+        + @"(?:[ :,!""'*-]+(?:" + Support + @"|le|la|les|l|une?|a|au|ce|cet|cette|notre|nos|votre|numero|suivant|gratuit|technique|certifies?|certified|agrees?|officiel(?:le)?|en ligne|tech|technical|the|our|us|this|number|at|on"
+        + @"|now|immediately|immediatement|maintenant|vite|rapidement|(?:d')?urgence|sans (?:attendre|delai)|toll|free|security|securite)\b)*[ :,!""'*-]*" + Phone + "|" + Phone + @" (?:a|to) (?:appeler|composer|call)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Threat = new(@"\b(?:virus|trojan|troie|spyware|malware|logiciels? (?:espions?|malveillants?)|infecte\w*|infection|infected|pirate\w*|hackers?|hacked|defender|donnees bancaires)\b", RegexOptions.CultureInvariant);
+    private const string Computer = "microsoft|windows|apple|mac|iphone|ordinateur|pc|computer", Lock = "bloque|verrouille|suspendu|blocked|locked|suspended";
+    private static readonly Regex Locked = new(@"\b(?:" + Computer + @")\b.{0,60}\b(?:" + Lock + @")|\b(?:" + Lock + @")\w*.{0,60}\b(?:" + Computer + @")\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Answering = new(@"\b(?:" + Support + @")\b", RegexOptions.CultureInvariant);
+    // « J'ai un virus, merci d'appeler le… »: the person gives their own number.
+    private static readonly Regex Kindly = new(@"\b(?:(?:pouvez|vous) |merci d')$", RegexOptions.CultureInvariant);
+    private static readonly Regex Blank = new(@"\s+", RegexOptions.CultureInvariant);
+
+    private static bool FalseSupport(string plain)
+    {
+        // The words of a capture come line by line.
+        var said = Blank.Replace(plain, " ");
+        return Called.Matches(said).Any(call => (Answering.IsMatch(call.Value) || !Kindly.IsMatch(said[..call.Index]))
+            && (Threat.IsMatch(said) || Locked.IsMatch(said) && Answering.IsMatch(said[call.Index..Math.Min(said.Length, call.Index + call.Length + 60)])));
+    }
+
+    private const string ScamAlone = "C’est très probablement une arnaque : une vraie alerte de Microsoft n’affiche jamais de numéro à appeler. N’appelez pas, ne cliquez sur rien et ne donnez aucun code. Prévenez le service informatique. Si vous avez déjà appelé, payé ou laissé quelqu’un prendre la main, débranchez le réseau et dites-le tout de suite.",
+        ScamTechnician = "Fausse alerte probable, l’arnaque au faux support : une vraie alerte de Microsoft n’affiche jamais de numéro. Personne ne doit l’appeler. Fermez le navigateur par le Gestionnaire des tâches, sans rouvrir les onglets. Si quelqu’un a appelé, payé ou laissé prendre la main, isolez le poste du réseau et changez ses mots de passe depuis un autre poste.";
+
     private const string IsolateAlone = "N’utilisez plus ce poste. Débranchez le câble réseau et coupez le Wi-Fi, sans éteindre l’ordinateur. Prévenez tout de suite le service informatique, par téléphone, et dites ce qui s’est passé.",
         LostAlone = "Prévenez tout de suite le service informatique, par téléphone. Il peut bloquer l’appareil et votre compte. Dites quand et où vous l’avez eu en main pour la dernière fois.",
         IsolateTechnician = "Alerte de sécurité. Isolez le poste du réseau sans l’éteindre. Depuis un autre poste, changez le mot de passe du compte et fermez ses sessions ouvertes. Gardez le message d’origine et prévenez la personne chargée de la sécurité.",
@@ -49,6 +76,7 @@ internal static class Safeguards
     {
         var plain = WordRoots.Plain(message);
         if (Dangerous.IsMatch(plain)) return access.PublishedOnly ? DangerAlone : DangerTechnician;
+        if (FalseSupport(plain)) return access.PublishedOnly ? ScamAlone : ScamTechnician;
         if (Deceived.IsMatch(plain) || Infected.IsMatch(plain)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
         return Missing.IsMatch(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }

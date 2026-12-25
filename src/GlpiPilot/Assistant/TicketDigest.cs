@@ -56,7 +56,7 @@ internal sealed record TicketDigest(string Head, string Given, string Extracts, 
         var (settling, others) = (read.Where(step => step.Row[0] == "Solution" && !Refused(step.Row)).TakeLast(1).ToList(), read.Where(step => step.Row[0] != "Solution" || Refused(step.Row)).TakeLast(StepsQuoted).ToList());
         string[] extracts = [problem.Length == 0 ? "" : $"{Problem} : {Short(problem, Quoted)}", .. others.Select(step => Line((step.Row, Short(step.Text, Quoted)))), .. settling.Select(step => $"{Remedy} : {Short(step.Text, Quoted)}")];
         var dates = rows.Select(TicketInHand.At).Where(date => date > DateTime.MinValue).ToList();
-        var opened = rows.Where(row => row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase)).Select(TicketInHand.At).FirstOrDefault(date => date > DateTime.MinValue);
+        var opened = TicketInHand.Opened(rows);
         var facts = new[] { state.Length == 0 ? "" : "État : " + state, opened == default ? "" : "ouvert le " + Day(opened), dates.Count == 0 || dates.Max().Date == opened.Date ? "" : "dernier échange le " + Day(dates.Max()) };
         var head = $"Ticket {ticket.Id}" + (ticket.Title.Length == 0 ? "" : " : " + ticket.Title) + (string.Join(", ", facts.Where(fact => fact.Length > 0)) is { Length: > 0 } said ? "\n" + char.ToUpper(said[0], CultureInfo.InvariantCulture) + said[1..] : "");
         return new(head, string.Join('\n', given), string.Join('\n', extracts.Where(line => line.Length > 0)), ticket.Solved)

@@ -167,6 +167,9 @@ internal static class AgentJourney
             var bootstrap = await Call("app.bootstrap",new {});
             Ensure(!bootstrap.TryGetProperty("operations",out _) && !bootstrap.GetProperty("settings").TryGetProperty("sources",out _),"Staff information reached the user bootstrap.");
             await Refused("records.list",new {});
+            // A capture is read for everybody: here its content is refused, not the operation.
+            try { await Call("assistant.picture.read",new {picture="AAAA"}); throw new IOException("A picture that is none was accepted."); }
+            catch (InvalidDataException error) { Ensure(error.Message=="Cette image n’a pas pu être lue.","The words of a picture were refused to the end user: " + error.Message); }
             await Refused("profile.select",new {audience="admin"});
             await Refused("relais.agent.ask",new {audience="tech",question="Lis le ticket 42"});
             var miss = await Call("relais.agent.ask",new {audience="user",question="Mon imprimante ne fonctionne plus",reasoning="fast",modelId});

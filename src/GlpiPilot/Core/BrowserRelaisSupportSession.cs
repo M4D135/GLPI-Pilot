@@ -22,10 +22,9 @@ public sealed partial class BrowserService
     }
 
     /// <summary>Opens the home of a requester, and gives back its address.</summary>
-    private static async Task<string> OpenSupportHomeAsync(IPage page, string installation, AppSettings settings, CancellationToken ct)
+    private async Task<string> OpenSupportHomeAsync(IPage page, string installation, AppSettings settings, CancellationToken ct)
     {
-        var response = await page.GotoAsync(installation + SupportPage, new() { WaitUntil = WaitUntilState.DOMContentLoaded,
-            Timeout = Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000 }).WaitAsync(ct);
+        var response = await AskGlpiAsync(page, installation + SupportPage, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
         if (response is not { Status: >= 400 }) return installation + SupportPage;
         await LiveGotoAsync(page, installation + SupportHome, settings, ct);
         return installation + SupportHome;
