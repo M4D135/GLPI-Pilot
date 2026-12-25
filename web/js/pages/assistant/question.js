@@ -37,6 +37,11 @@ export function sameScope(one, other) {
   const known = JSON.parse(other);
   return JSON.parse(one).every((value, index) => index < 2 && (!value || !known[index]) || JSON.stringify(value) === JSON.stringify(known[index]));
 }
+/** Whose conversation it is, once more is known: a connection that is lost takes no name away. */
+export function joinScope(one, other) {
+  const known = one ? JSON.parse(one) : [];
+  return JSON.stringify(JSON.parse(other).map((value, index) => index < 2 ? value || known[index] || '' : value));
+}
 
 const durations = () => { try { return JSON.parse(localStorage.getItem(USUAL) || '[]').filter(Number.isFinite); } catch { return []; } };
 /** What a question usually takes here, in milliseconds. Unknown until three were measured. */
@@ -108,7 +113,7 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
   if (talk.passing) Object.assign(talk, { title: '', told: [], passing: false });
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
-  const { api } = env, scope = sessionScope(env.state.session);
+  const { api } = env, scope = joinScope(before.title ? talk.scope : '', sessionScope(env.state.session));
   Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, search, explain, plain, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead, letter: null });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   /** A text to copy is no answer to the problem in hand: what was on the screen stays under it. One that changes the former text keeps its title. */

@@ -77,7 +77,7 @@ export function guide(ctx) {
   // An instruction of safety stays in sight while the request is written.
   if (wantsRequest()) return [title(ownWords().length ? plain.request : plain.blank), view?.warning ? notice(view.warning, { tone: 'is-danger', symbol: 'shield' }) : talk.state === 'failed' ? notice(plain.failed, { action: button(words.retry, ctx.again, { attributes: { 'data-focus': 'notice' } }) })
     : view && !citedSources(view).length && !view.advice.length ? el('p', { text: spaced([view.state === 'tried' ? plain.exhausted : plain.nothing, view.question].filter(Boolean).join(' ')) }) : null, remark(), ...requestForm(ctx)];
-  return [title(talk.title), ctx.toldLine(), talk.state === 'stopped' ? notice(stoppedText(true)) : null, remark(), view?.work?.unreachable ? ctx.connectNotice() : null, step(ctx, current())];
+  return [title(talk.title), ctx.toldLine(), talk.state === 'stopped' ? notice(stoppedText(true), { action: button(words.resume, ctx.again, { attributes: { 'data-focus': 'notice' } }) }) : null, remark(), view?.work?.unreachable ? ctx.connectNotice() : null, step(ctx, current())];
 }
 function step(ctx, gesture) {
   const source = gesture.sources[0];

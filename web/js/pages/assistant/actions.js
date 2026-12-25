@@ -38,6 +38,12 @@ export function openSheet(ctx, kind) {
       button(words.sheet.form, () => api.call('workplace.ticket.browser', { ticketKey: action.ticketKey }, { signal: request.signal })), button(words.sheet.readForm, () => prepare(true, action.ticketId))));
     else status.textContent = action.message || words.sheet.refused;
   }
+  /** The window is gone. What became of the text is told in its conversation, and over the page when that conversation went on or is not in sight. */
+  function outcome(message, tone) {
+    const here = talk.id === talkId && !talk.pending;
+    if (here) { talk.notice = message; shown.page?.paint(); }
+    if (!here || !shown.page) ctx.env.notify?.(words.sheet.outcome(ticket.id, message), tone);
+  }
   const commit = (action, value) => {
     let sent = false;
     const control = button(words.sheet.confirm, async () => {
@@ -49,16 +55,15 @@ export function openSheet(ctx, kind) {
       try { result = await api.call('workplace.actions.confirm', { ticketKey: action.ticketKey, token: action.preview.token, confirmed: true }); }
       catch (error) {
         if (!request.signal.aborted) throw error;
-        if (talk.id === talkId && error?.name !== 'AbortError' && error?.code !== 'CANCELLED') { talk.notice = error?.message || String(error); shown.page?.paint(); }
+        if (error?.name !== 'AbortError' && error?.code !== 'CANCELLED') outcome(error?.message || String(error), 'danger');
         return;
       }
-      if (talk.id !== talkId) return;
-      if (result?.state === 'verified') {
+      if (talk.id === talkId && result?.state === 'verified') {
         const entry = talk.sheets.get(kind) || { base: kept?.base === base ? kept.base : base, text: base };
         talk.sheets.set(kind, { ...entry, sent: new Set(entry.sent).add(sentKey(value)) });
       }
       const message = result?.message || '';
-      if (request.signal.aborted) { talk.notice = message; shown.page?.paint(); return; }
+      if (request.signal.aborted) { outcome(message, result?.state === 'verified' ? 'success' : 'warning'); return; }
       status.textContent = message;
       status.focus();
     }, { primary: true });

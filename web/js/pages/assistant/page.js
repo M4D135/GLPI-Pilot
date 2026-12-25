@@ -3,7 +3,7 @@ import { openLibraryTicket } from '../../library-ticket.js';
 import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
-import { shown, talk, newTalk, clearAssistantContext, sessionScope, sameScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, host, LONGEST } from './question.js';
+import { shown, talk, newTalk, clearAssistantContext, sessionScope, sameScope, joinScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, host, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
 import { answer, answerText, notice, naming } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
@@ -22,7 +22,7 @@ const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:(?:me|nous)\
 export async function renderAssistant(ctx) {
   const { root, api, state, signal } = ctx;
   if (!sameScope(talk.scope, sessionScope(state.session))) clearAssistantContext();
-  const env = { api, state, signal, user: state.session?.profile?.active === 'user', installation: '', agent: null, navigate: ctx.navigate };
+  const env = { api, state, signal, user: state.session?.profile?.active === 'user', installation: '', agent: null, navigate: ctx.navigate, notify: ctx.notify };
   if (env.user) talk.mode = 'user';
   const given = ctx.params?.ticket;
   if (given?.id) {
@@ -133,7 +133,7 @@ export async function renderAssistant(ctx) {
     modes?.replaceChildren(mode('tech', words.technician), mode('user', words.requester));
     chip.hidden = !talk.ticket || requester(); restart.hidden = talk.state === 'empty' && !talk.request;
     replaceChildren(chip, ...(talk.ticket ? [icon('ticket'), el('strong', { text: '#' + talk.ticket.id }), el('span', { text: talk.ticket.title }),
-      el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', onClick: () => {
+      el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', disabled: !!talk.pending, onClick: () => {
         const clear = item => item?.problem ? { ...item, problem: { ...item.problem, ticket: '' } } : item;
         talk.ticket = null;
         if (talk.thread?.problem) talk.thread = clear(talk.thread);
@@ -282,7 +282,7 @@ export async function renderAssistant(ctx) {
       if (result.session) state.session = result.session;
       // Someone else opened their session: nothing of the former conversation is theirs.
       if (!sameScope(talk.scope, sessionScope(state.session))) retire();
-      talk.scope = talk.state === 'empty' && !talk.request ? '' : sessionScope(state.session);
+      talk.scope = talk.state === 'empty' && !talk.request ? '' : joinScope(talk.scope, sessionScope(state.session));
       await readAgent();
     } finally { connecting = false; }
     if (!signal.aborted) { paint(); box.focus(); }
@@ -304,7 +304,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && !talk.pending && !sameScope(talk.scope, sessionScope(session))) retire(); });
-  const own = { paint, progress, thinking, writing, announce, focus, renewed: forget, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
+  const own = { paint, progress, thinking, writing, announce, focus, renewed() { pictures.cancel(); forget(); }, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 

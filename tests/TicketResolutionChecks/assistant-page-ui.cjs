@@ -37,7 +37,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const load = async () => {
       await page.goto('https://relais.test/');
       await page.evaluate(() => {
-        const H = window.H = { ops: [], navigations: [], listeners: new Map(), asked: [], said: [], replies: {}, unmount: null };
+        const H = window.H = { ops: [], navigations: [], toasts: [], listeners: new Map(), asked: [], said: [], replies: {}, unmount: null };
         H.calls = op => H.ops.filter(item => item.op === op).map(item => item.args);
         H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
         const source = (ticket, title, problem, text, extra = {}) => ({ key: 'essai-' + ticket, kind: 'solution', title, text, ticket, url: 'https://glpi.example/front/ticket.form.php?id=' + ticket, problem, date: '2026-11-04T09:00:00Z', also: [], ...extra });
@@ -80,7 +80,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           const { renderAssistant } = await import('/js/pages/assistant/page.js');
           const root = document.createElement('div'), controller = new AbortController(); root.className = 'page-content';
           document.querySelector('#content').replaceChildren(root);
-          await renderAssistant({ root, api: H.api, state: H.state, signal: controller.signal, params, navigate: (to, given = {}) => H.navigations.push({ to, params: given }) });
+          await renderAssistant({ root, api: H.api, state: H.state, signal: controller.signal, params, navigate: (to, given = {}) => H.navigations.push({ to, params: given }), notify: (message, tone) => H.toasts.push([message, tone]) });
           const line = root.querySelector('.as-live'); H.said = [];
           new MutationObserver(() => H.said.push(line.textContent)).observe(line, { childList: true });
           H.unmount = () => { controller.abort(); root.remove(); H.unmount = null; };
@@ -750,6 +750,22 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await ask('Le poste est au bureau 4'); await act('Arrêter').click(); await act('Reprendre').waitFor();
         assert.ok(await alert.isVisible(), 'the instruction of safety is not lost with a stop');
       },
+      'what was stopped can be resumed by a requester': async () => {
+        await asUser(); await ask('Le VPN est refusé'); await turn(t => t.resolve()); await act('Ça marche').first().waitFor();
+        await ask('Au bureau 4'); await act('Arrêter').click();
+        assert.ok(await act('Ça marche').first().isVisible(), 'the step in hand stays');
+        const before = await page.evaluate(() => H.asked.length); await act('Reprendre').click(); await asks(before + 1);
+        assert.equal((await last()).question, 'Au bureau 4');
+      },
+      'the solution tells the gesture of the answer on the screen': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await ask('Le badge est refusé au portillon'); await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(0, 1) }))); await act('A réglé').first().click();
+        await ask('Et au portail ?'); await turn(t => t.resolve(H.view({ gestures: [{ ...H.gestures()[1], key: 'autre', steps: ['Changer la pile du lecteur'] }] }))); await act('A réglé').first().click();
+        await ask('Et au garage ?'); await turn(t => t.resolve(H.view({ gestures: H.gestures().slice(0, 1) })));
+        await act('Relire la solution').click();
+        const text = await page.getByRole('dialog').getByLabel('Texte à relire').inputValue(), first = await page.evaluate(() => H.gestures()[0].steps[0]);
+        assert.ok(text.startsWith(first.slice(0, 12)), text); assert.doesNotMatch(text, /pile du lecteur/);
+      },
       'a text being changed is not replaced by its first words, and a resumed question keeps what it asked': async () => {
         const letter = message => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: true, view: null, thread: null, notice: '', mark: 'Relisez avant d’envoyer.', message: told }), message);
         await ask('Écris une annonce pour la coupure de lundi'); await letter('Lundi, le réseau sera coupé de 8 h à 10 h.'); await act('Copier le texte').waitFor();
@@ -773,6 +789,10 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           const description = page.getByLabel('Description du ticket'); await description.waitFor();
           await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'premier');
           assert.match(await description.inputValue(), /Mon dossier personnel est vide/, 'nobody loses their words by connecting');
+          // The connection is lost, and something is still written before the next person signs in.
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: '' }; H.emit('session.changed', H.state.session); });
+          await ask('Depuis lundi'); await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] }))); await description.waitFor();
+          assert.match(await description.inputValue(), /Mon dossier personnel est vide/, 'a lost connection takes nothing away');
           await connect('second'); await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'second');
           await page.waitForFunction(() => !document.body.innerText.includes('Mon dossier personnel') && ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
         } finally { await page.evaluate(kept => { H.agent = kept.agent; H.state.session = kept.session; delete H.replies['relais.agent.connect']; }, before); }
@@ -1259,7 +1279,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           });
         }
       },
-      'a write confirmed after closing or leaving shows in the notice of the same conversation': async () => {
+      'a write confirmed after its window was closed is always told': async () => {
         await page.evaluate(() => {
           H.saved = { prepare: H.replies['library.relais.action.prepare'], confirm: H.replies['workplace.actions.confirm'] };
           H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'jeton-' + H.calls('library.relais.action.prepare').length, text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
@@ -1289,7 +1309,20 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           await page.evaluate(() => { H.unmount(); return H.mount(); });
           await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Suivi relu après retour.' }));
           await page.locator('.as-notice').filter({ hasText: 'Suivi relu après retour.' }).waitFor();
-          // A conversation change drops the late result instead of showing it in the new one.
+          // A question sent without waiting: the result stands over the page, and the answer does not hide it.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi pressé');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await ask('Au bureau 4');
+          await page.evaluate(() => H.finishConfirm({ state: 'unknown', message: 'À vérifier dans GLPI.' }));
+          await page.waitForFunction(() => H.toasts.length === 1);
+          assert.deepEqual(await page.evaluate(() => H.toasts), [['Ticket #91010 : À vérifier dans GLPI.', 'warning']]);
+          await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          // Another conversation is not told about it in its own text.
           await page.evaluate(() => { H.finishConfirm = null; });
           await act('Préparer un suivi').click();
           await field.fill('Suivi abandonné');
@@ -1302,6 +1335,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Ancien suivi.' }));
           await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
           assert.equal(await page.getByText('Ancien suivi.').count(), 0);
+          assert.deepEqual(await page.evaluate(() => H.toasts.at(-1)), ['Ticket #91010 : Ancien suivi.', 'success']);
         } finally {
           await page.evaluate(() => {
             for (const [key, op] of [['prepare', 'library.relais.action.prepare'], ['confirm', 'workplace.actions.confirm']]) {
@@ -1391,6 +1425,16 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           await box.press('Enter');
           await asks(2);
           assert.equal((await last()).question, 'Avant\nNouveau texte');
+          await turn(t => t.resolve()); await act('Nouvelle question').waitFor();
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 4);
+          await page.evaluate(() => { H.kept = H.state.session; H.state.session = { ...H.state.session, account: 'autre' }; H.emit('session.changed', H.state.session); });
+          await page.getByText('La session a changé').waitFor();
+          await page.evaluate(() => H.read('Lu pour un autre'));
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          assert.equal(await box.inputValue(), '', 'what was read for the former session does not arrive in this one');
+          await box.fill('À moi'); await box.press('Enter'); await asks(3);
+          await page.evaluate(() => { H.state.session = H.kept; delete H.kept; });
         } finally {
           await page.evaluate(() => {
             if (H.saved?.picture) H.replies['assistant.picture.read'] = H.saved.picture; else delete H.replies['assistant.picture.read'];
@@ -1427,6 +1471,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await act('Préparer un suivi').waitFor();
         // Keep a stopped follow-up so talk.asked.thread exists and carries the ticket too.
         await ask('Au bureau 4');
+        assert.ok(await act('Ne plus partir de ce ticket').isDisabled(), 'the answer on its way would bring the ticket back');
         await act('Arrêter').click();
         await act('Reprendre').waitFor();
         const talked = await page.evaluate(async () => { const { talk } = await import('/js/pages/assistant/question.js'); H.keptThread = talk.thread; H.keptAskedThread = talk.asked.thread; return [talk.thread.problem.ticket, talk.asked.thread.problem.ticket]; });
