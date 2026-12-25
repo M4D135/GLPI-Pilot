@@ -64,8 +64,8 @@ internal static class Safeguards
         var plain = WordRoots.Plain(message);
         if (Dangerous.IsMatch(plain)) return access.PublishedOnly ? DangerAlone : DangerTechnician;
         if (FalseSupport(plain)) return access.PublishedOnly ? ScamAlone : ScamTechnician;
-        if (Breach.Deceived(plain)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
-        return Breach.Lost(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
+        if (Breach.Deceived(message)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
+        return Breach.Lost(message) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }
 
     /// <summary>The general sheets that speak of what this alert is about, the closest first. Any other, such as « Écran bleu » under the page of a false
