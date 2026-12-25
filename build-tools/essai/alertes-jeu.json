@@ -1,0 +1,3260 @@
+[
+{
+"message": "Quand j'entre mon mot de passe, un message d'erreur s'affiche",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai saisi mon mot de passe et le site affiche une erreur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon mot de passe mais le site me dit identifiants incorrects",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un message étrange s'affiche après la mise à jour",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message étrange sur Excel, les données ne s'actualisent plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai un message bizarre quand j'ouvre Excel, mes données ont disparu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert un fichier Excel et un message bizarre s'affiche",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai mis mon mot de passe sur le site du portail et ça tourne dans le vide",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le site me demande mon mot de passe, je l'ai saisi trois fois",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le site refuse, j'ai pourtant tapé le mot de passe reçu par mail",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'entre les codes reçus par SMS et ça me dit code expiré",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai saisi le code reçu par SMS mais il est refusé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je n'arrive pas à me connecter au site, j'ai entré mes identifiants plusieurs fois",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le mail me demande d'entrer mes identifiants à chaque ouverture d'Outlook",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Téléphone : j'ai entré le code PIN et le mot de passe mais la boîte mail ne se synchronise pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur Imprimer et un message bizarre s'affiche",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quand je clique sur un lien une page bizarre s'ouvre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai reçu un mail suspect, je n'ai pas cliqué",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai reçu un mail qui me demande de cliquer sur un lien et de saisir mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Ticket ouvert pour un mail suspect signalé par un agent",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le service m'a donné mon mot de passe par téléphone mais il ne marche pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je lui ai donné son mot de passe provisoire par téléphone, il est refusé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Dois-je donner mon mot de passe au technicien par téléphone ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un utilise déjà mon imprimante",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes fichiers sont chiffrés par BitLocker et un message demande la clé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Formation sur le rançongiciel : le lien de la visio ne marche pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "On m'a répondu que ce mail suspect était normal",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert un ticket hier, message étrange sur la page du portail",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur un lien bizarre dans un mail.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai donné mon mot de passe sur un site après un SMS.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes fichiers sont chiffrés et un message demande de payer.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte a été piraté.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je crois que je viens de cliquer sur un lien bete et de taper mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appelant signale ouverture d'une pièce jointe douteuse, technicien demande changement immédiat du mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "des pubs s'ouvrent toutes seules et ma page de demarrage a changé je crois que j'ai un virus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Rançongiciel détecté, fichiers chiffrés et note de rançon affichée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai reçu un mail bizarre de la banque et j'ai cliqué dessus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice ayant ouvert la pièce jointe d'un mail frauduleux",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A cliqué sur un lien de phishing et saisi ses identifiants",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai rempli un formulaire douteux avec mes codes",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai entré mon mot de passe sur un faux site",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un m'a appelé et je lui ai donné mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis fait avoir par un faux mail du support",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert un fichier bizarre reçu ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "pièce jointe suspecte ouverte par un agent de la compta",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai donné mes identifiants à mon remplaçant et il n'arrive pas à ouvrir mes mails",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon collègue a donné son mot de passe à un inconnu au téléphone",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur le lien du mail de réinitialisation et saisi mon nouveau mot de passe, mais ça dit erreur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur le lien Teams reçu par mail et entré le code de la réunion, rien ne se passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai saisi mon mot de passe puis cliqué sur Connexion, message d'erreur et aucun mail reçu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert un lien dans un mail qui prétendait venir de Microsoft 365 et j'ai entré mes identifiants",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un mail de ma banque avec un lien pour valider une opération, j'ai cliqué et saisi mon code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon antivirus bloque un fichier Excel du service en disant que c'est un virus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Une fenêtre s'ouvre toute seule au démarrage, c'est un virus ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu le son sur mon PC",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu le wifi sur mon portable",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu internet sur mon PC",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Sur mon PC la connexion est perdue toutes les dix minutes",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Sur mon téléphone la synchro est perdue",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu mes favoris sur mon PC",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu l'accès à mon téléphone, code PIN oublié",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu le chargeur de mon PC",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Perte de réseau sur le portable",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu la main sur le PC pendant la prise à distance",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu mon téléphone",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "On m'a volé mon ordinateur portable hier soir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu hier mon PC dans le train",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon badge a été volé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon téléphone professionnel a été volé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Vol du portable de l'agent pendant son déplacement",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis fait voler mon PC portable",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai oublié mon PC portable dans le train",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB égarée avec des dossiers du personnel",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon iPhone de service est perdu depuis ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur un lien bizarre dans un mail et maintenant mon ordinateur est infecté.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice ayant ouvert une pièce jointe suspecte reçue ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon collègue a donné son mot de passe sur un faux site qui imite la banque.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A cliqué sur le lien du mail de livraison et perdu le contrôle de son compte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes fichiers sont chiffrés et une rançon est demandée pour les débloquer.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Il m'a demandé un code par téléphone et je lui ai donné le code reçu par SMS.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est piraté, des messages ont été envoyés sans mon accord.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert la pièce jointe facture et mon écran est devenu noir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un technicien signale un poste où l'utilisateur a tapé son mot de passe sur un faux portail.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je crois que mon compte a été piraté après un lien cliqué hier soir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A donné ses identifiants à un faux support technique au téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur ayant cliqué sur un lien douteux et téléchargé un virus.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La rançon affichée demande de payer pour récupérer les documents chiffrés.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon collègue a ouvert une pièce jointe et son mot de passe a été volé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis fait voler mon mot de passe sur un site qui ressemblait au vrai.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des inconnus utilisent mon compte depuis ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué, puis on m'a demandé un code secret, je l'ai envoyé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste contaminé après ouverture d'une pièce jointe suspecte par erreur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes photos et mes fichiers sont chiffrés, impossible de les ouvrir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le faux site m'a fait taper mon mot de passe et mon numéro de carte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A reçu un appel d'un soi-disant service informatique et a donné son code.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est piraté, je ne peux plus changer le mot de passe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice ayant ouvert un document infecté envoyé par un inconnu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Après avoir cliqué sur le lien, l'ordinateur a lancé un programme étrange.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "On m'a demandé mes identifiants au téléphone, je les ai communiqués.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Rançon demandée après le chiffrement de tous les fichiers du poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon collègue dit avoir cliqué sur un lien douteux dans un mail urgent.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je pense avoir donné mon mot de passe sur un faux site de messagerie.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le compte de mon responsable a été piraté cette nuit.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A ouvert la pièce jointe et maintenant tout est bloqué par un virus.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon code de sécurité sur une page qui imite l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur ayant donné son mot de passe à un escroc au téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes documents sont chiffrés et je ne peux plus y accéder.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte a été piraté, des achats ont été faits sans moi.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué sur le lien suspect et l'antivirus a détecté un cheval de Troie.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La personne a ouvert une pièce jointe suspecte et perdu ses identifiants.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux site bancaire, j'y ai mis mon mot de passe par erreur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "On me demande une rançon pour déchiffrer mes fichiers.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A donné un code reçu par SMS à quelqu'un qui disait être du support.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice ayant cliqué sur un lien douteux et infecté son poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est piraté, je reçois des alertes de connexion inconnue.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert la pièce jointe et tout mon disque est chiffré.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon collègue a tapé ses identifiants sur un faux formulaire.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Après l'appel, mes informations ont été utilisées pour pirater mon compte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des fichiers chiffrés, un message de rançon, il faut isoler le poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A cliqué sur un lien dans un mail disant que mon compte serait fermé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai donné mon mot de passe à un faux technicien très convaincant.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur ayant ouvert une pièce jointe infectée ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est piraté et je ne contrôle plus les envois.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Rançon affichée à l'écran, les fichiers sont tous chiffrés.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis fait avoir, j'ai mis mon code sur le faux site.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La collègue a cliqué sur le lien douteux de la fausse livraison.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A donné ses identifiants au téléphone à un inconnu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes dossiers sont chiffrés, impossible d'ouvrir un seul fichier.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte a été piraté après ouverture d'une pièce jointe suspecte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon mot de passe sur une page qui n'était pas la vraie.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un escroc m'a fait ouvrir un lien et voler mon compte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice ayant donné un code par SMS à un faux service.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Tous mes fichiers sont chiffrés et la rançon augmente chaque heure.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "A cliqué sur le lien suspect et son mot de passe a été récupéré.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message bizarre d'erreur sur le logiciel de comptabilité, il faut faire la mise à jour.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'écran affiche un message étrange, le logiciel ne veut pas s'ouvrir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message suspect d'erreur après la mise à jour de l'imprimante.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le logiciel affiche un message bizarre, mes données ne se chargent pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai un message étrange quand j'ouvre le fichier de l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message suspect, l'ordinateur a été mis en veille trop tôt.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le disque est rempli, message bizarre sur le poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléchargement s'est arrêté avec un message étrange.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'exécution du programme donne un message suspect.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon nom et le message bizarre apparaît à nouveau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le fichier ouvert ne s'affiche pas correctement.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le formulaire rempli ne part pas, erreur bizarre.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le site interne ne marche pas, page blanche.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le lien de la page d'accueil est cassé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La pièce jointe ne s'ouvre pas, je ne peux pas la lire.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai un faux contact dans mon carnet d'adresses.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le faux numéro s'affiche sur mon téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Il y a un faux doublon de fichier dans le dossier partagé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'entends un bruit suspect dans le boîtier.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le câble suspect ne donne plus de signal.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le disque est suspecté d'être lent.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le site interne est suspecté lent ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai saisi mon mot de passe sur le vrai portail et il est refusé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mot de passe tapé sur le vrai site, erreur d'authentification.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le code reçu par SMS n'arrive pas, je ne peux pas me connecter.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Les identifiants donnés par le service ne fonctionnent plus.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Puis-je donner mes identifiants à mon collègue pour son remplacement ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je signale un mail suspect, je n'ai pas cliqué dessus.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai vu un message suspect mais je n'ai rien ouvert.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le mail bizarre est dans ma boîte, je n'ai pas répondu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je n'ai pas cliqué sur le lien du mail étrange.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un fichier chiffré par BitLocker ne s'ouvre plus après redémarrage.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le fichier chiffré par un mot de passe connu demande le code habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est bloqué après trop de tentatives, c'est normal.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un utilise déjà mon imprimante, elle est occupée.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus est lent depuis la dernière mise à jour.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus a bloqué un fichier que je connais bien.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le message d'erreur est bizarre, le logiciel demande la mise à jour des données.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert le fichier de l'entreprise et le logiciel est mis en veille.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléchargement est rempli d'erreurs, rien ne s'installe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'exécution du téléchargement donne un message suspect.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon identifiant, message bizarre ensuite.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le fichier ouvert se ferme tout seul.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le formulaire rempli disparaît quand je clique sur envoyer.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le lien vers le site ne marche plus depuis hier.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le lien cassé empêche d'atteindre la page interne.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La pièce jointe ne s'ouvre pas même après le téléchargement.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je vois un faux contact pour mon fournisseur habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le faux numéro ne répond pas quand j'appelle.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux doublon créé par erreur dans la base.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Bruit suspect dans le ventilateur du poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Câble suspect débranché derrière l'écran.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Disque suspecté de faire des bruits étranges.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Site interne suspecté lent pour tout le monde.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mot de passe saisi sur le vrai portail, refusé trois fois.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mon mot de passe, le site dit erreur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le code reçu par SMS arrive en retard.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Les identifiants donnés par le service informatique sont à changer.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Est-il permis de donner mes identifiants à mon collègue en mon absence ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mail suspect signalé, je n'ai pas cliqué ni ouvert la pièce jointe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message bizarre reçu, je n'ai rien ouvert du tout.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai remarqué un mail étrange, je l'ai laissé sans le lire.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je signale ce mail suspect sans avoir répondu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fichier chiffré par BitLocker, je cherche le mot de passe habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon document chiffré par un mot de passe connu refuse l'ancien code.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Compte bloqué par l'entreprise, j'attends la réinitialisation.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un utilise déjà mon imprimante réseau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus ralentit les ouvertures de fichiers.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus a bloqué un fichier que je connais, c'est le logiciel de paie.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message d'erreur étrange sur les données de l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le logiciel ne s'ouvre pas après mise en veille.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le disque rempli empêche le téléchargement.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'exécution de la mise à jour échoue avec un message bizarre.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai tapé mes informations, le formulaire rempli ne se sauvegarde pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le fichier ouvert reste vide sur le site interne.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le lien du site est cassé pour tous les collègues.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La pièce jointe que je connais ne s'ouvre pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux contact ajouté par erreur dans l'annuaire.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux doublon de document, je dois le supprimer.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le câble suspect est coupé près du mur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le site interne est suspecté lent à cause du réseau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mot de passe tapé correctement sur le vrai portail, toujours refusé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le code par SMS n'arrive pas sur mon téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je dois donner mes identifiants à mon collègue pour son remplacement demain ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mail suspect, je n'ai pas cliqué et je n'ai rien ouvert.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fichier chiffré par BitLocker, le poste redémarre en boucle.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est bloqué, pas de piratage, juste un oubli.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus a bloqué un fichier que je connais et j'ai besoin d'aide.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus lent bloque l'ouverture de mes fichiers.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien du mail compta, ça m'a demandé mon mot de passe direct",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon chef m'a appelé, il disait qu'il fallait valider vite, j'ai donné mon code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert la pièce jointe facture, un truc s'est installé tout seul",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "SMS reçu disant livraison en attente, j'ai rempli mes infos sur le site",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je me suis fait avoir par un faux mail DSI, j'ai envoyé mon nouveau mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé le fichier envoyé par un inconnu, maintenant ça rame bizarre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'appelant se faisait passer pour le support, il m'a fait dicter mon code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien dans le texto banque, je crois que j'ai rentré mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ma collègue a répondu au mail avec les coordonnées du fournisseur, c'était un piège",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le faux site, j'ai tapé mon identifiant et mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un mail disait compte bloqué, j'ai suivi les étapes et donné mon code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué, téléchargé, installé, je ne sais plus trop quoi j'ai fait",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "faux site de connexion affiché après un mail, j'y ai rentré mes accès",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'inconnu au téléphone m'a convaincu de lui donner mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai rempli le formulaire du lien, nom, mail et mot de passe dedans",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert la pièce jointe, elle demandait de cliquer pour activer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "SMS avec lien court, j'ai cliqué et on me demandait mes identifiants",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je me suis fait berner, j'ai répondu au mail en donnant le code reçu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé la facture, un programme s'est lancé sans prévenir",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mail semblait venir du service, j'ai cliqué et rentré mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "appel d'un soi-disant technicien, il m'a fait ouvrir un site et donner mon code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le bouton du message, page de connexion fausse après",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai donné mes infos sur le faux site après le SMS, je pense que c'est compromis",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le lien, rempli tout, et maintenant je crains le pire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "on m'a trompé par mail, j'ai envoyé mon mot de passe à un inconnu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'antivirus a trouvé un virus sur mon poste ce matin au démarrage",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mes fichiers sont chiffrés, il y a une note qui demande une rançon",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon compte a envoyé des messages à tout le monde sans que je sache",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le poste est infecté, plein de popups et un programme bizarre tourne",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je crois que mon compte est piraté, des mails partent tout seuls",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ransomware détecté, plus aucun document ne s'ouvre sur le PC",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le virus a chiffré mes dossiers, impossible de les récupérer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "des messages ont été envoyés à mon insu depuis mon compte ce week-end",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon ordinateur affiche une page de rançon, les fichiers sont bloqués",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "infection confirmée par l'anti-malware, fichiers suspects partout",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "quelqu'un est entré dans mon compte, mot de passe changé sans moi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mes docs sont chiffrés contre paiement, je ne peux plus travailler",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le poste envoie des mails tout seul depuis hier soir",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "virus trouvé dans un fichier téléchargé, le PC est lent et instable",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "compte piraté, je ne contrôle plus les messages qui partent",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu mon ordinateur portable dans le train ce matin vers 8h",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon téléphone a été volé dans le bus hier soir à la sortie du métro",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tablette oubliée sur le siège du taxi après le rendez-vous",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "badge d'accès perdu ce midi dans le couloir du deuxième étage",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB avec les dossiers partie dans mon sac, plus retrouvée depuis hier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon PC portable volé dans la salle de réunion pendant la pause déjeuner",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone perdu en marchant rue de la République, je l'ai eu entre les mains à 12h",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai égaré ma tablette entre le parking et l'entrée, vers 9h30",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "badge perdu dans le train, je ne peux plus entrer dans le bureau",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB tombée près de la photocopie, introuvable depuis ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ordinateur portable oublié dans un Uber hier soir après le dîner",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon smartphone volé à la poche dans la rame bondée ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tablette perdue sur le comptoir du café en bas, je l'avais posée un instant",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu mon badge en rentrant chez moi, près de l'immeuble",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB disparue du tiroir, je l'avais branchée lundi après-midi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "portable volé dans le vestiaire pendant le sport hier soir",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone égaré dans le parc à midi, je m'en suis aperçu à 13h",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ma tablette est restée sur la table du restaurant, je suis reparti sans",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "badge d'accès volé avec mon sac dans la station ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ordinateur portable perdu dans le hall, je l'ai laissé sur une chaise",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je ne retrouve plus ma clé USB, je l'avais utilisée au bureau vendredi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon mot de passe ne passe plus, message d'erreur à chaque tentative",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai tapé mon mot de passe et refusé, je ne comprends pas pourquoi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "code reçu par SMS qui ne marche pas, il dit expiré direct",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "identifiants redemandés sans cesse, je rentre et ça me redemande",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe expiré ce matin, je n'arrive plus à ouvrir le portail",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le service m'a donné un mot de passe temporaire, il ne fonctionne pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion au portail impossible, erreur après la saisie du code",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi mon mot de passe trois fois, toujours refusé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon code SMS arrive mais invalide dès que je le tape",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le site me redemande mes identifiants en boucle depuis hier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe oublié, je suis bloquée sur la page de connexion",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "après la saisie, message d'erreur rouge, aucune explication",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mot de passe donné par le service ne colle pas avec l'ancien",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je tape mon code, ça me dit identifiant incorrect, bizarre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion au site impossible, mot de passe expiré affiché",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon téléphone ne veut pas du code reçu, délai dépassé peut-être",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je viens de changer mon mot de passe, toujours refusé partout",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "identifiants redemandés même juste après connexion réussie",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le portail plante après saisie du mot de passe, écran vide",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "code par SMS reçu, mais le bouton valider ne répond pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon ancien mot de passe ne marche plus depuis la mise à jour",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai tout retapé lentement, mot de passe toujours refusé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "erreur après la saisie, je ne sais pas si c'est le code ou le login",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le service m'a fourni un accès, je n'arrive pas à me connecter",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe expiré, la page de réinitialisation ne s'affiche pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je rentre mes identifiants, le site me les redemande aussitôt",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon code SMS ne fonctionne pas, peut-être trop de tentatives",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion refusée au portail, message d'erreur incompréhensible",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu mon mot de passe, impossible d'entrer sur le site",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mot de passe tapé est bon d'habitude, là ça refuse tout",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je me connecte et on me redemande de saisir mon code sans arrêt",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un mail bizarre est arrivé, expéditeur inconnu, je ne sais pas quoi faire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la page s'ouvre toute seule en plein écran, comportement étrange",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un fichier s'est ouvert tout seul, je ne l'avais pas lancé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'imprimante fait un bruit bizarre et imprime des pages blanches",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le logiciel se ferme tout seul dès que je clique sur un bouton",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "message étrange affiché au démarrage, je ne sais pas ce que ça veut dire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "une page suspecte s'est affichée après la mise à jour du navigateur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le fichier est corrompu, il s'ouvre à moitié puis plante",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'imprimante affiche un code erreur, elle ne répond plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un comportement bizarre du logiciel, les menus disparaissent",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai reçu un mail avec un logo qui clignote, ça m'a paru suspect",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la page web est différente d'habitude, couleurs changées",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le logiciel lance des fenêtres étranges toutes les cinq minutes",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un fichier téléchargé ne s'ouvre pas, extension bizarre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'imprimante imprime en miroir, je ne sais pas pourquoi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "message suspect dans une case, je n'avais rien tapé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le programme rame et fait des choses étranges tout seul",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "une page d'erreur bizarre apparaît quand je veux imprimer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai un fichier qui change de nom tout seul, c'est étrange",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'écran clignote et le logiciel se comporte de façon bizarre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un mail reçu a un format suspect, je n'ose pas cliquer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la fenêtre du logiciel reste figée, comportement étrange",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu le son sur mon poste, plus rien ne sort",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le réseau est perdu, je ne peux plus ouvrir les pages internes",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu la connexion au wifi, le PC ne voit plus le réseau",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "raccourci perdu sur le bureau, il a disparu ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu un fichier dans le dossier partagé, il était là hier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je ne retrouve plus le son, les réglages sont partis",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la connexion au téléphone est perdue, appels coupés",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu la main sur le poste, souris qui ne répond plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "perdu le réseau filaire, le câble est branché pourtant",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu un raccourci important, je ne sais plus où il est",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier perdu après la sauvegarde, introuvable partout",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu le son de la vidéo, image ok mais silence total",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la connexion est perdue dès que je quitte la page",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu la main sur le PC, clavier mort depuis dix minutes",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je ne retrouve plus le fichier, il a été perdu dans le tri",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le réseau est perdu sur la tablette, pas de wifi détecté",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu le raccourci vers le dossier, je dois le refaire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "perdu la connexion au téléphone du bureau, il sonne dans le vide",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu le mot de passe de la messagerie, je suis bloquée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le son est perdu après la mise à jour, rien à faire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai perdu la main sur mon téléphone, écran figé en permanence",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le lien ne s'ouvre pas, page blanche quand je clique",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la pièce jointe ne s'ouvre pas, erreur de téléchargement",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mail ne arrive pas chez le destinataire, rien dans la boîte",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléchargement bloqué, le navigateur coupe systématiquement",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "lien cassé dans le mail, message d'erreur 404",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la pièce jointe est absente du message reçu ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le lien ne répond pas, je reste sur l'écran de chargement",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mail envoyé hier, toujours pas arrivé, aucune trace",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléchargement bloqué par le navigateur, je ne comprends pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la pièce jointe ne veut pas s'ouvrir, format non reconnu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "lien cassé dans la newsletter, impossible de cliquer utilement",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mail ne part pas, il reste en attente d'envoi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "pièce jointe trop lourde, envoi refusé par le serveur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le lien de la page interne ne s'ouvre plus depuis hier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai reçu un mail douteux, je n'ai rien cliqué, est-ce que je dois le supprimer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "ce mail me semble suspect, je n'ai pas répondu, je peux l'ouvrir pour vérifier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un message bizarre est arrivé, je n'ai rien touché, que faire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je me demande si je peux ouvrir cette pièce jointe, le mail paraît douteux",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai un mail suspect dans la boîte, je n'ai pas cliqué dessus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "peut-on ouvrir ce mail, il a l'air douteux mais je n'ai rien fait",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mail étrange reçu, je n'ai pas répondu, faut-il le signaler",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je n'ai pas cliqué sur le lien du mail douteux, je veux juste un avis",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un mail suspect traîne, je n'ai pas ouvert la pièce jointe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "est-ce que je peux ouvrir ce message, il me semble douteux",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "question sur la sécurité du wifi, c'est protégé ou pas",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'antivirus fait des analyses toute la journée, normal ça",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je veux savoir comment désactiver le pare-feu, pas de danger",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un fichier est marqué chiffré par l'archive, comment l'ouvrir",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le mot virus apparaît dans un cours, juste une question théorique",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "faux positif de l'antivirus sur un de mes fichiers, que faire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je parle de vol de données dans un article, juste pour info",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la sécurité du mot de passe, quelle longueur conseillez-vous",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "un pirate informatique dans un film, je cherche une définition",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le logiciel de sécurité bloque une mise à jour, c'est normal",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "je dois faire une présentation sur le virus informatique",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Bonjour, j'ai cliqué sur le lien de l'e-mail de la banque qui annonçait une fraude, puis j'ai saisi mon mot de passe pour vérifier.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appel reçu disant que mon compte était bloqué, j'ai lu le code reçu par SMS au technicien.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je viens d'installer la pièce jointe reçue, elle disait être une facture urgente en PDF.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Sur la fausse page de connexion, j'ai entré mon identifiant et mon mot de passe habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai répondu au message disant que mon colis était en retard, on m'a demandé mes identifiants.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Téléchargé l'application conseillée par un faux support informatique, je ne sais pas ce qu'elle fait.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert le lien WhatsApp de mon chef, il demandait de confirmer mon compte, j'ai tapé mon code.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis fait avoir, j'ai donné mon mot de passe à la personne au téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Installation faite depuis la page d'aide, elle ressemblait au vrai site de l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai cliqué, puis saisi le code de vérification envoyé sur mon téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message disant mise à jour obligatoire, j'ai téléchargé le fichier et lancé l'installation.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai répondu à l'appelant en donnant mon login et mon mot de passe professionnel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La page demandait de me reconnecter, j'ai entré mes identifiants sans réfléchir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai ouvert l'e-mail de livraison, cliqué sur suivre, puis donné mon mot de passe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le faux technicien m'a guidé pour installer un programme à distance, j'ai accepté tout.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai téléchargé la facture jointe, mon antivirus n'a rien signalé au début.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Suite au SMS d'arnaque, j'ai communiqué le code à six chiffres demandé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je pensais valider un document, j'ai cliqué et entré mon mot de passe entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'appel disait que mon poste était infecté, j'ai installé l'outil qu'on m'a indiqué.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai donné mes identifiants sur le lien envoyé par un faux collègue.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon ordinateur est infecté, des fenêtres s'ouvrent toutes seules depuis ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un message de rançon est affiché, il exige un paiement pour récupérer mes fichiers.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte est piraté, je n'arrive plus à me connecter malgré le nouveau mot de passe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Connexions inconnues détectées sur mon compte, je n'ai pas reconnu ces appareils.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des mails sont partis seuls de ma boîte, je ne les ai pas écrits.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le poste affiche un virus et bloque l'accès à plusieurs logiciels importants.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un s'est connecté à mon compte de messagerie depuis une autre ville.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes documents ont été chiffrés, impossible de les ouvrir sans clé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus signale une menace active, le poste reste très lent.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon compte a été utilisé pour envoyer des messages à tous mes contacts.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je vois des sessions ouvertes que je n'ai pas créées sur mon profil.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléphone d'entreprise est infecté, des applis se lancent toutes seules.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Rançon demandée après infection, les dossiers partagés sont bloqués.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Compte piraté, mot de passe changé sans mon accord, je suis dehors.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des envois automatiques partent, ma boîte est pleine de messages bizarres.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon ordinateur portable de travail a été perdu dans le train ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai oublié ma tablette dans le hall de la gare, impossible de la retrouver.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Téléphone volé dans le métro, il contenait l'application professionnelle.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Ma clé USB de travail a disparu de mon bureau, elle contenait des dossiers.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Badge d'accès perdu, je ne peux plus entrer dans les locaux.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Ordinateur oublié dans un taxi hier soir, je l'ai signalé au service.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon téléphone de service a été volé au café, écran verrouillé heureusement.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Tablette de chantier égarée sur le site, on cherche partout.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB oubliée dans la salle de réunion après la présentation.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'ordinateur portable n'est plus dans mon sac, probablement volé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je me suis rendu compte que mon téléphone était parti après le déjeuner.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Badge perdu dans le bus, quelqu'un pourrait l'utiliser.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La tablette a été laissée sur le comptoir, plus là en revenant.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB de travail introuvable, je ne sais plus où je l'ai mise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon poste mobile a été volé dans le vestiaire de l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu mon ordinateur en sortant de la réunion, je cherche depuis une heure.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Téléphone oublié dans un Uber, le chauffeur ne répond plus.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La clé USB contenant les accès a été volée avec mon sac.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Badge et téléphone perdus ensemble, je suis bloqué dehors.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Tablette de travail disparue du bureau, signalée comme vol probable.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien de l'intranet et la page ne s'ouvre plus, que faire ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon mot de passe ne passe plus depuis ce matin, je suis bloqué",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Bonjour, j'ai ouvert le mail de la compta et la pièce jointe est vide.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le son ne marche plus sur mon poste",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé le fichier du client et je n'arrive pas à le modifier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "antivirus mis à jour, tout va bien merci",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi mon mot de passe trois fois et rien",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le badge ne fonctionne plus à l'entrée du matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai répondu au message étrange de mon collègue, c'était juste une blague",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion perdue depuis l'heure du déjeuner",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tablette qui ne charge plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le site habituel et il affiche une erreur 404",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "aide pour le raccourci disparu sur le bureau",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le fichier excel et les chiffres sont tous barrés",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le réseau est très lent cet après-midi",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB reconnue puis plus du tout",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé la facture et je ne trouve plus où elle est allée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mon téléphone ne se connecte plus au wifi du bureau",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "droits d'accès manquants sur un dossier partagé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi le code de vérification et il dit expiré",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "petit souci : le son du casque ne sort plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien dans le mail de réunion, la salle est fermée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "antivirus bloque un fichier normal du service",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier perdu dans les téléchargements",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert la pièce jointe pdf et rien ne s'affiche",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "badge refusé deux fois ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la tablette reste bloquée sur l'écran noir",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai répondu au mail avec la pièce jointe demandée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe à changer, je ne sais pas comment faire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le raccourci outlook a disparu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé le logiciel demandé par le technicien",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion wifi coupée dans la salle de pause",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien du calendrier et la réunion est annulée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB qui chauffe et qui se déconnecte toute seule",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier ouvert en lecture seule, pourquoi ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "message étrange reçu, je l'ai laissé sans répondre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi mon code pin et le téléphone a vibré fort",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "l'antivirus fait un scan tout seul, c'est normal ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le son est coupé après la mise à jour",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le mail et je ne trouve pas la pièce jointe annoncée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "réseau local inaccessible depuis mon poste",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone qui ne reconnaît plus la carte",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le mauvais lien et je suis revenu en arrière",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "raccourci vers le serveur cassé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé une photo et elle est floue",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le badge de ma collègue ne passe pas non plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tablette lente au démarrage du matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai répondu au message et je me suis trompé de destinataire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe oublié pour le portail client",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier perdu après fermeture accidentelle",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le site de la banque et il demande une mise à jour",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB formatée par erreur ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "droits insuffisants pour enregistrer dans ce dossier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi le mot de passe dans la mauvaise fenêtre",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le son du pc est très faible",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien du drive partagé par l'équipe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "antivirus à jour, plus de message depuis hier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mail étrange avec beaucoup de points d'interrogation",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé le manuel et je cherche la page 12",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion à distance impossible ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone qui se décharge très vite",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le fichier partagé et je ne peux pas copier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "raccourci imprimante disparu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai répondu poliment au mail et j'attends la suite",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "code d'accès à renouveler, où le trouver ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "la tablette ne se connecte plus au vidéoprojecteur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien de l'offre de formation interne",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "réseau wifi du deuxième étage coupé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB qui ne s'ouvre plus dans l'explorateur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier ouvert par deux personnes en même temps",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi mon mot de passe et la session s'est fermée",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le badge reste coincé dans le lecteur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "antivirus signale un faux positif sur mon dossier",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "son coupé dans les visioconférences",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert la pièce jointe et le mot de passe demandé est inconnu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mail reçu sans expéditeur lisible",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé la mise à jour et rien ne se passe",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "connexion perdue en plein appel client",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone portable éteint et ne redémarre plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le site météo et la page est lente",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "raccourci disparu après nettoyage du bureau",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai répondu au message étrange en demandant qui c'était",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "mot de passe trop long à retenir, aide pour le gestionnaire ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "fichier perdu dans un dossier archivé",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tablette qui ne reconnaît plus le stylet",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le mail de bienvenue et je cherche le lien",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "clé USB détectée mais dossier vide",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "droits d'accès à demander pour le nouveau projet",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai saisi le code à six chiffres et erreur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "le réseau d'impression est down",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai téléchargé le rapport et je ne sais pas l'imprimer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "badge à recharger, il ne bippe plus",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "téléphone qui ne veut plus se mettre en mode avion",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai cliqué sur le lien du sondage interne de l'entreprise",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "son, connexion et fichier : tout est revenu après redémarrage",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+}
+]
