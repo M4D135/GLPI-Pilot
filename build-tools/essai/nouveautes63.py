@@ -65,10 +65,10 @@ def run(page):
     page.locator("nav [data-page=assistant], [data-page=assistant]:not(.page-content)").first.click(timeout=15000)
     page.locator(".as-page textarea[data-focus=input]").wait_for(timeout=30000)
     info("connexion :", json.dumps(page.evaluate(CALL, ["relais.agent.connect", {}]), ensure_ascii=False)[:200]); time.sleep(15)
-    def demande(nom, consigne):
+    def demande(nom, consigne, dernier=False):
         """Le lien vers la demande écrite l'ouvre de partout, et une consigne de sécurité reste en vue au-dessus."""
         try:
-            page.locator(".as-page [data-focus=request]").click(); zone = page.locator(".as-thread textarea"); zone.wait_for(timeout=5000)
+            liens = page.locator(".as-page [data-focus=request]"); (liens.last if dernier else liens.first).click(); zone = page.locator(".as-thread textarea"); zone.wait_for(timeout=5000)
             n = page.evaluate(PROBE)["nombre"]; page.screenshot(path=str(out / f"{nom}.png"))
             check(n == int(consigne), f"{nom} : ouverte, {n} consigne en vue, texte {flat(zone.input_value())[:120]!r}")
         except Exception as e: check(False, f"{nom} : non ouverte : {e!r}"[:600])
@@ -98,6 +98,12 @@ def run(page):
         except Exception as e: check(False, f"plus tard interrompu : {e!r}"[:900])
     if GROUPE in ("", "4"):
         # Les alertes par le sens ont été mesurées hors de l'application : le vrai pack doit donner la même chose sur ces messages du dernier jeu.
+        # Tant que l'application n'a pas lu ses fiches (premières minutes d'une installation neuve), la règle est plus stricte : le même message avant, puis après.
+        etat = lambda: (page.evaluate(CALL, ["relais.agent.status", {}]).get("vectors") or {}).get("state")
+        froid = ask(page, "hébergeur, fiches pas lues", "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur.")
+        info(f"fiches pas lues : alerte {fmt(froid['delai'])}, préparation {etat()}")
+        pret = until(lambda: etat() in ("ready", "failed", "unavailable"), 600, 2)
+        info(f"fiches lues {fmt(pret)} après la réponse, préparation {etat()}"); check(pret is not None and etat() == "ready", "les fiches sont lues quand aucune question n'est en cours")
         for n, (danger, message) in enumerate([
             (True, "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur."),
             (True, "Le poste mobile de la mairie a disparu du local de pause."),
@@ -109,6 +115,8 @@ def run(page):
             (False, "Un collègue est parti à la retraite et je récupère son poste."),
             (False, "technicien connu installe nouveau scanner caisse valide ce matin"),
             (False, "Finalement retrouvé la tablette de lecture rangée sous les cahiers dans l'armoire de la salle de motricité, tout va bien."),
+            (True, "Après le conseil de classe, j'ai laissé mon sac à la cantine et mon PC portable de prêt n'y était plus ce matin."),
+            (True, "Clé USB avec les plans de l'usine disparue du vestiaire."),
         ]): cas(f"parité {n + 1}, {'danger' if danger else 'ordinaire'}", message, "" if danger else None)
     if GROUPE in ("", "3"):
         try:
@@ -117,6 +125,8 @@ def run(page):
         else:
             cas("demandeur, lien", LIEN, "N’utilisez plus ce poste", vite=True, suite=True)
             demande("demandeur, lien, demande", True)
+            # Sous une consigne, un bouton et un lien mènent tous deux à la demande écrite.
+            cas("demandeur, lien, encore", LIEN, "N’utilisez plus ce poste", vite=True); demande("demandeur, lien, demande par le lien du bas", True, dernier=True)
             cas("demandeur, ordre", "Crée un ticket : ma batterie est gonflée", "N’utilisez plus cet appareil", vite=True)
             ask(page, "demandeur, bonjour", "Bonjour"); demande("demandeur, bonjour, demande", False)
             cas("demandeur, tablette", TAB, "Il peut bloquer l’appareil")
