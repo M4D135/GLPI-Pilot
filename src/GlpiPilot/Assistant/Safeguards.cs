@@ -9,19 +9,6 @@ internal static class Safeguards
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
 
     // Read on a plain text: lower case, no accent, straight quotes.
-    private static readonly Regex Deceived = new(
-        @"\b(?:clique|ouvert|repondu|rempli|telecharge|execute|scanne)\w*\b.{0,60}\b(?:lien|piece jointe|qr code|formulaire|fichier|mail|message|site)\b.{0,40}\b(?:suspect|bizarre|louche|etrange|frauduleu|douteu|hameconnage|phishing|arnaque|pirat|faux)\w*"
-        + @"|\b(?:lien|piece jointe|qr code|mail|message|site)\b.{0,20}\b(?:suspect|bizarre|louche|etrange|frauduleu|douteu|hameconnage|phishing|arnaque|faux)\w*\b.{0,80}\b(?:clique|ouvert|repondu|rempli|telecharge|execute|entre|saisi|donne|mis|tape)\w*"
-        + @"|\b(?:donne|communique|envoye|entre|saisi|mis|tape|rempli)\w*\b.{0,30}\b(?:mon|mes|son|ses|le|les) (?:mots? de passe|identifiants?|codes?(?: de carte| bancaires?)?)\b.{0,60}\b(?:lien|site|mail|message|telephone|sms|quelqu'un|inconnu|formulaire|arnaque|escroc)\b"
-        + @"|\b(?:lien|site|mail|message|sms|formulaire)\b.{0,60}\b(?:donne|communique|entre|saisi|mis|tape|rempli)\w*\b.{0,30}\b(?:mon|mes|son|ses|le|les) (?:mots? de passe|identifiants?|codes? de carte|codes? bancaires?)\b", Options);
-    private static readonly Regex Infected = new(
-        @"\b(?:j'ai|j'aurais|on a|il y a|nous avons|presence d'|attrape|detecte|trouve|infecte par|c'est) (?:un|des|le|les)? ?(?:virus|malware|logiciel malveillant|cheval de troie|trojan|rancongiciel|ransomware)\b"
-        + @"|\b(?:rancon|rancongiciel|ransomware)\b|\bfichiers? (?:\w+ ){0,4}(?:chiffres|cryptes)\b.{0,60}\b(?:payer|rancon|bitcoin|extension|message|demande)\b"
-        + @"|\b(?:mon|son|le|un|notre) (?:compte|poste|ordinateur|pc|boite|messagerie|session)\b.{0,20}\b(?:pirate|hacke|usurpe|compromis)\w*|\bon m'a (?:pirate|hacke)\w*|\bquelqu'un (?:controle|prend le controle|utilise) (?:de )?(?:mon|ma)\b", Options);
-    private static readonly Regex Missing = new(
-        @"\b(?:perdu|vole|derobe|oublie dans (?:le|un)|egare)\w*\b.{0,14}\b(?:mon|ma|mes|son|sa|ses|notre|l'|un|une|le|la) ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b"
-        + @"|\b(?:mon|ma|son|sa|notre|un|une|le|la|l') ?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur|iphone|ipad)\b.{0,25}\b(?:(?:a ete|est|etait|s'est fait) (?:perdue?|volee?|derobee?|egaree?)|vol(?:e|ee)\b)|\b(?:vol|perte) (?:de |d'|du )(?:mon |ma |son |sa |l'|un |une |la )?(?:ordinateur|pc|portable|telephone|smartphone|mobile|tablette|cle usb|badge|disque dur)\b", Options);
-
     // A thing that burns, swells or gives a shock comes before the breakdown. « La batterie n'est pas gonflée » says the contrary, and « elle ne
     // charge pas et elle est gonflée » does not.
     private static readonly Regex Dangerous = new(
@@ -77,8 +64,8 @@ internal static class Safeguards
         var plain = WordRoots.Plain(message);
         if (Dangerous.IsMatch(plain)) return access.PublishedOnly ? DangerAlone : DangerTechnician;
         if (FalseSupport(plain)) return access.PublishedOnly ? ScamAlone : ScamTechnician;
-        if (Deceived.IsMatch(plain) || Infected.IsMatch(plain)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
-        return Missing.IsMatch(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
+        if (Breach.Deceived(plain)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
+        return Breach.Lost(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }
 
     /// <summary>The general sheets that speak of what this alert is about, the closest first. Any other, such as « Écran bleu » under the page of a false

@@ -44,7 +44,9 @@ internal sealed class AlreadySaid
     private static readonly Regex HowTo = new(@"^(?:(?:bonjour|bonsoir|salut|hello)[ ,.!:]*)?(?:comment (?!se fait)|peut-on |est-il possible |est-ce possible |ou (?:trouver|puis-je|est-ce que je)|(?:quelle est )?la procedure )", Options);
     // « Je voudrais retrouver mes documents » tells no trouble either.
     private static readonly Regex Wish = new(@"\b(?:je (?:voudrais|veux|souhaite\w*|cherche a|cherche comment)|j'aimerais|besoin d'aide pour|pouvez-vous|peux-tu)\b", Options),
-        Trouble = new(@"\b(?:erreurs?|impossible|refuse\w*|bloque\w*|plante\w*|panne|lente?s?|coupee?s?|disparu\w*|pas|plus|rien|aucune?|jamais)\b", Options);
+        Trouble = new(@"\b(?:erreurs?|problemes?|soucis?|bugs?|impossible|refuse\w*|bloque\w*|plante\w*|fige\w*|panne|lente?s?|coupe\w*|disparu\w*|pourquoi|s'(?:eteint|arrete|ferme|bloque)|pas|plus|rien|aucune?|jamais)\b", Options);
+    // « Erreur d'authentification » : something is shown, and its exact words are what helps. « Supprimé par erreur » shows nothing.
+    private static readonly Regex Shows = new(@"(?<!\bpar )\berreurs?\b|\b(?:un|le|ce|meme) message (?:qui )?(?:s'affiche|apparait|revient)\b", Options);
     private static readonly Regex Thing = new(@"\b(?:ecran|imprimante|copieur|scanner|clavier|souris|telephone|mobile|portable|tablette|casque|micro|camera|badge|cle|disque|wifi|reseau|vpn|mail|messagerie|agenda|calendrier|dossier"
         + @"|fichier|tableau|document|session|compte|mot de passe|navigateur|site|page)s?\b", Options);
     private static readonly Regex Asking = new(@"\best-ce qu(?:e |')", Options), Or = new(@",? ou (?:bien |plutot |alors |est-ce )?", Options);
@@ -70,14 +72,14 @@ internal sealed class AlreadySaid
     }.Select(group => Roots(group).ToList()).SelectMany(roots => roots.Select(root => (root, roots[0]))).DistinctBy(pair => pair.root).ToDictionary(pair => pair.root, pair => pair.Item2, StringComparer.Ordinal);
     private static readonly Regex Word = new(@"[\p{L}\p{N}]+", Options);
 
-    private readonly string _written, _message, _words;
+    private readonly string _written, _message, _words, _before;
     private readonly HashSet<string> _roots, _held, _asked;
     private readonly Attempts _attempts;
 
     /// <param name="asked">The question that ended the answer before: it was read, and answered or left aside.</param>
     internal AlreadySaid(string message, Attempts attempts, string asked = "")
     {
-        (_written, _message, _attempts, _asked) = (message, Doubt.Replace(Flat(message), " "), attempts, Roots(asked));
+        (_written, _message, _attempts, _asked, _before) = (message, Doubt.Replace(Flat(message), " "), attempts, Roots(asked), Flat(asked));
         var held = Denied.Replace(_message, " ");
         (_roots, _held, _words) = (Said(_message), Said(held), Spaced(held));
     }
@@ -101,10 +103,10 @@ internal sealed class AlreadySaid
         if (Repeats(question)) return true;
         var asked = Asking.Replace(Flat(question).TrimEnd('?', ' '), "");
         var topics = new List<bool>();
-        if (AsksWho.IsMatch(asked)) topics.Add(TellsWho.IsMatch(_message) && OfTrouble(AsksWho, asked));
-        if (AsksSince.IsMatch(asked)) topics.Add(TellsSince.IsMatch(_message) && OfTrouble(AsksSince, asked));
+        if (AsksWho.IsMatch(asked)) topics.Add((TellsWho.IsMatch(_message) || Before(AsksWho)) && OfTrouble(AsksWho, asked));
+        if (AsksSince.IsMatch(asked)) topics.Add((TellsSince.IsMatch(_message) || Before(AsksSince)) && OfTrouble(AsksSince, asked));
         if (AsksWhen.IsMatch(asked)) topics.Add((TellsWhen.IsMatch(_message) || TellsSince.IsMatch(_message)) && OfTrouble(AsksWhen, asked));
-        if (AsksShown.IsMatch(asked)) topics.Add(TellsShown.IsMatch(_message));
+        if (AsksShown.IsMatch(asked)) topics.Add(TellsShown.IsMatch(_message) || Before(AsksShown));
         if (AsksModel.IsMatch(asked)) topics.Add(TellsModel.IsMatch(_message));
         if (topics.Count > 0) return topics.TrueForAll(told => told);
         if (Open.IsMatch(asked)) return false;
@@ -124,18 +126,19 @@ internal sealed class AlreadySaid
 
     private bool Repeats(string question) => _asked.Count > 0 && Roots(question).SetEquals(_asked);
 
+    /// <summary>The answer before asked it of this trouble, alone or with something else.</summary>
+    private bool Before(Regex topic) => topic.IsMatch(_before) && (topic == AsksShown || OfTrouble(topic, _before));
+
     /// <summary>What is worth asking when nothing is known of this problem: only what the message does not tell. Nothing for « comment faire », which tells no
     /// trouble, once the thing is named.</summary>
     internal string Missing()
     {
         if (HowTo.IsMatch(_message) || Wish.IsMatch(_message) && !Trouble.IsMatch(_message)) return Thing.IsMatch(_message) || ExactTerms.Names(_written).Count > 0 ? "" : "Dans quel logiciel, ou sur quel appareil ?";
         var asked = new List<string>();
-        if (!TellsShown.IsMatch(_message)) asked.Add("quel message s’affiche, s’il y en a un");
-        if (!TellsSince.IsMatch(_message)) asked.Add("depuis quand");
-        if (asked.Count < 2 && !TellsWho.IsMatch(_message)) asked.Add("d’autres personnes sont-elles touchées");
-        if (asked.Count == 0) return "";
-        var question = char.ToUpperInvariant(asked[0][0]) + string.Join(", et ", asked)[1..] + " ?";
-        return Repeats(question) ? "" : question;
+        if (!TellsShown.IsMatch(_message) && !Before(AsksShown)) asked.Add(Shows.IsMatch(_message) ? "quel est le message exact affiché" : "quel message s’affiche, s’il y en a un");
+        if (!TellsSince.IsMatch(_message) && !Before(AsksSince)) asked.Add("depuis quand");
+        if (asked.Count < 2 && !TellsWho.IsMatch(_message) && !Before(AsksWho)) asked.Add("d’autres personnes sont-elles touchées");
+        return asked.Count == 0 ? "" : char.ToUpperInvariant(asked[0][0]) + string.Join(", et ", asked)[1..] + " ?";
     }
 
     /// <summary>« En Wi-Fi ou en câble ? » : the message says one, and one only.</summary>

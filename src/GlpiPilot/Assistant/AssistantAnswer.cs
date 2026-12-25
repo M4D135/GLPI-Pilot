@@ -32,6 +32,13 @@ internal static class AssistantAnswer
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
         if (alert.Length > 0 && question.PublishedOnly)
             return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
+        // A technician searches too, and reads first what cannot wait for the end of the search.
+        if (alert.Length > 0 && tools.Drawn is { } page)
+        {
+            void Draw(AnswerView view) => page(view with { Warning = alert });
+            tools = tools with { Drawn = Draw };
+            Draw(new(AnswerView.Alert) { Draft = true });
+        }
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         // What the service noted about this thing is shown with the rest, the usual way.
@@ -69,8 +76,9 @@ internal static class AssistantAnswer
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
         if (found.Closest is { } akin && !attempts.Covers(akin.Case.Remedy)) near = [akin];
         var parts = Warned(question, Learned(question, Compose(question, found, file, read, near.Count, attempts, tried)));
-        // What to do is said: the message displayed can wait.
-        if (alert.Length > 0) parts = parts with { Question = "" };
+        // What to do is said: the message displayed can wait, and a model adds no advice of its own. To say that no ticket tells this problem would be no help.
+        if (alert.Length > 0) parts = parts.Gestures.Count > 0 ? parts with { Question = "", Advice = [] }
+            : new(AnswerView.Alert, near.Count switch { 0 => "Suivez d’abord cette consigne.", 1 => "Le cas le plus proche est listé dessous.", _ => "Les cas les plus proches sont listés dessous." }, []);
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
@@ -95,7 +103,7 @@ internal static class AssistantAnswer
     }
 
     /// <summary>What stays beside an alert: the cases that the reranker is sure of or that worked here, what the service wrote, and the sheet on this very
-    /// danger. The others are still listed under the answer.</summary>
+    /// danger. Where there is no such sheet, as for a swollen battery, the close cases stay too. The others are still listed under the answer.</summary>
     private static Findings Under(string alert, Findings found, LibraryQuestion question, IReadOnlyList<RelaisSheet> sheets)
     {
         var titles = Safeguards.Sheets(alert);
@@ -103,7 +111,7 @@ internal static class AssistantAnswer
             ?? sheets.Where(known => titles.Count > 0 && known.Title == titles[0] && !question.Tried.Contains(known.Key)).Select(Guide.Of).FirstOrDefault();
         return found with
         {
-            Remedies = found.Remedies.Where(remedy => remedy.Score >= Sure || remedy.ToldBy(question.Worked)).ToList(),
+            Remedies = found.Remedies.Where(remedy => remedy.Score >= Sure || titles.Count == 0 && remedy.Near || remedy.ToldBy(question.Worked)).ToList(),
             Guides = [.. found.Guides.Where(guide => !guide.Sheet), .. sheet is null ? Array.Empty<Guide>() : [sheet]]
         };
     }

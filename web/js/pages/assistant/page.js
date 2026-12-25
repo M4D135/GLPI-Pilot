@@ -141,7 +141,7 @@ export async function renderAssistant(ctx) {
     const names = words.actions;
     tools.hidden = !tech || !over || !(view || talk.message);
     replaceChildren(tools, ...(tools.hidden ? [] : [act('layers', [names.copy, names.copy], async () => { await copy(self, answerText()); announce(names.copied); }, 'copy', 'Alt+C'),
-      ...(view && !['alert', 'choice'].includes(view.state) ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
+      ...(view && view.state !== 'choice' ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
       ...(view?.gestures.length ? [act('refresh', names.another, another, 'another')] : [])]));
     tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', names.group);
     const asked = tech && over && talk.state === 'answer' && !talk.decided ? view?.question : '';

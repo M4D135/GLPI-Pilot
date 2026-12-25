@@ -15,6 +15,7 @@ void Check(string name, bool holds, string seen = "")
 
 Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
+Breaches.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
@@ -241,10 +242,17 @@ void Questions()
         ("L'imprimante affiche un message d'erreur.", "Quel est le message exact affiché ?", false), ("L'imprimante affiche « Bourrage bac 2 ».", "Quel est le message exact affiché ?", true)
     }) Check($"« {question} » après « {message} »", new AlreadySaid(message, new(message)).Answers(question) == answered);
     Check("la question à laquelle la personne vient de répondre n'est pas reposée", new AlreadySaid("Le badge est refusé\nnon", new(""), "Un autre badge passe-t-il ?").Answers("Un autre badge passe-t-il ?"));
+    foreach (var (said, asked, missing) in new[]
+    {
+        ("Depuis ce matin", "Quel message s’affiche, s’il y en a un, et depuis quand ?", "D’autres personnes sont-elles touchées ?"), ("Je ne sais pas", "Quel message s’affiche, s’il y en a un, et depuis quand ?", "D’autres personnes sont-elles touchées ?"),
+        ("Depuis ce matin", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?", ""), ("Il clignote rouge", "Un autre badge passe-t-il ?", "Quel message s’affiche, s’il y en a un, et depuis quand ?")
+    }) Check($"« {said} » après « {asked} » : {missing}", new AlreadySaid("Le badge est refusé\n" + said, new(""), asked).Missing() == missing, new AlreadySaid("Le badge est refusé\n" + said, new(""), asked).Missing());
+    Check("une information demandée avec une autre n'est pas redemandée seule", new AlreadySaid("Le badge est refusé\nDepuis ce matin", new(""), "Quel message s’affiche, s’il y en a un, et depuis quand ?").Answers("Quel est le message exact affiché ?"));
     foreach (var (message, missing) in new[]
     {
         ("Le badge est refusé au portillon.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le partage « Marketing » est inaccessible.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?"),
-        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Je voudrais retrouver les documents de mon équipe.", ""), ("Je voudrais imprimer mais rien ne sort.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Comment créer une règle dans Outlook ?", "")
+        ("Le partage est inaccessible, erreur d'authentification.", "Quel est le message exact affiché, et depuis quand ?"), ("J'ai supprimé un dossier par erreur hier.", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?"),
+        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Je voudrais retrouver les documents de mon équipe.", ""), ("Je voudrais comprendre pourquoi Teams s'éteint tout seul.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Je voudrais imprimer mais rien ne sort.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Comment créer une règle dans Outlook ?", "")
     }) Check("ce qui manque : " + message, new AlreadySaid(message, new(message)).Missing() == missing, new AlreadySaid(message, new(message)).Missing());
 }
 
@@ -760,7 +768,21 @@ async Task AnswersAsync()
         var written = false;
         var held = await Ask(text => { written = true; return First(text); }, message);
         Check($"sous une alerte, rien d'étranger ni d'attente : « {message} »", !written && held.View is { Warning.Length: > 0, Question.Length: 0, Advice.Count: 0, Work.Model: ViewWork.Spared }
-            && (title.Length == 0 ? held.View.Gestures.Count == 0 : held.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } source] }] && source.Title == title), held.Answer.Message);
+            && (title.Length == 0 ? held.View is { State: AnswerView.Alert, Gestures.Count: 0 } && !held.Answer.Message.Contains("Aucun ticket", StringComparison.Ordinal) : held.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } source] }] && source.Title == title), held.Answer.Message);
+    }
+    // No sheet tells which battery to order: the close case does. Under a link that somebody followed, a case that is only close is listed with the others.
+    foreach (var (message, keepsClose) in new[] { ("La batterie du portable est gonflée : " + asked, true), ("Une personne a cliqué sur un lien suspect : " + asked, false) })
+    {
+        var early = new List<AnswerView>();
+        var guarded = await AssistantAnswer.AskAsync(store, new(installation, message, Access.Technician), new()
+        {
+            Sheets = RelaisSheets.All, Drawn = early.Add, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => index == 0 ? -1f : -9f).ToArray()),
+            Write = (_, text, _, _) => Task.FromResult(First(text) + "\nCONSEIL : Comparez avec un autre poste.\nQUESTION : Depuis quand ?")
+        }, "balanced", CancellationToken.None);
+        Check($"sous une alerte, un cas seulement proche est {(keepsClose ? "repris" : "listé à part")}", guarded.View.Gestures.Any(gesture => gesture.Sources.Any(source => source.Kind != ViewSource.Sheet)) == keepsClose
+            && guarded.View is { Warning.Length: > 0, Advice.Count: 0, Question.Length: 0 } && (keepsClose || guarded.View.Others.Count > 0), guarded.Answer.Message);
+        Check($"l'alerte est à l'écran avant la recherche, et reste au-dessus des pistes : « {message[..24]}… »", early is [{ State: AnswerView.Alert, Draft: true, Gestures.Count: 0 }, ..] && early.All(view => view.Warning == guarded.View.Warning)
+            && early.Any(view => view.Gestures.Count > 0) == keepsClose, string.Join(" ‖ ", early.Select(view => view.State + " " + view.Gestures.Count + " " + view.Warning)));
     }
 
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
