@@ -1,0 +1,962 @@
+[
+{
+"message": "Employée a cliqué sur un mail disant que son salaire allait être retardé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un SMS pour un colis l'a menée vers un site qui demandait son mot de passe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appel d'un faux support informatique, elle a lu le code qu'on lui demandait.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien rapporte qu'une utilisatrice a scanné un QR code affiché dans l'ascenseur pour ouvrir le wifi.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faussse page de connexion copiée, identifiant et mot de passe tapés deux fois.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fenêtre surgissante sur l'écran annonçant une infection, bouton bleu cliqué sans réfléchir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux chef par message interne lui a demandé d'envoyer les coordonnées bancaires de l'entreprise.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mise à jour de sécurité factice installée, l'écran est resté noir pendant cinq minutes.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Faux concours sur un réseau social, elle a confirmé ses accès en croyant gagner un cadeau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un employé a ouvert une pièce jointe en pensant qu'elle venait de la comptabilité.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Elle a répondu oui à un appel qui se faisait passer pour le service des ressources humaines pour débloquer son compte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "QR code sur un faux ticket de parking, le téléphone a ouvert une page demandant ses codes.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message urgent d'un prétendu directeur, elle a transféré un document confidentiel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le technicien signale que quelqu'un a téléchargé un logiciel de mise à jour venu d'une publicité.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fausse alerte de livraison, mot de passe saisi sur un site qui ressemblait à celui du transporteur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un stagiaire a cliqué partout dans une page de faux concours et a validé une demande d'accès.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appel en se faisant passer pour un ami collègue, elle a donné son code de session.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Elle a accepté une invitation à distance d'un inconnu qui disait aider à réparer l'imprimante.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mail avec une fausse facture, le bouton de paiement a mené vers une page de vol d'identifiants.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "SMS disant que son compte était bloqué, elle a tapé ses informations sur le site indiqué.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'utilisateur a installé une extension de navigateur proposée par un faux technicien au téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un faux chef a envoyé un message vocal demandant de changer le mot de passe partagé, elle l'a fait aussitôt.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'écran affiche une session ouverte alors qu'elle n'a pas ouvert l'ordinateur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des collègues disent recevoir des messages bizarres envoyés depuis son compte.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'outil de sécurité signale plusieurs connexions depuis un pays qu'elle ne connaît pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le poste s'allume tout seul la nuit et des fichiers disparaissent du bureau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur signale que ses favoris ont changé et qu'une nouvelle application tourne sans arrêt.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Son compte envoie des courriels à des gens qu'elle ne connaît pas, d'après ses contacts.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le logiciel de suivi montre des actions faites à des heures où elle dormait.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mot de passe changé deux fois sans qu'elle le demande, puis plus aucun accès possible.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'écran de verrouillage demande un code qu'elle n'a jamais défini.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des documents partagés apparaissent dans son dossier alors qu'elle ne les a pas créés.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléphone d'entreprise reçoit des appels qu'elle n'a pas passés.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un collègue voit son nom apparaître sur un appel de réunion auquel elle n'assiste pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'outil interne affiche une session active sur un autre poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des photos de son écran sont envoyées à une adresse inconnue, selon le service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le clavier tape parfois des lettres seul, sans qu'elle touche le poste.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Compte bloqué après des tentatives de connexion qu'elle dit ne pas avoir faites.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Ordinateur portable oublié dans un train, sac encore ouvert.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Tablette laissée sur le comptoir d'un café après la réunion.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléphone de service n'est plus dans la poche du chauffeur depuis ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB avec des factures introuvable dans le tiroir.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un employé a emporté son PC à domicile et il n'est pas revenu lundi.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Disque dur externe posé sur le rebord d'une fenêtre, plus là à la pause.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Sac de voyage avec l'ordinateur pris dans le métro, personne ne l'a revu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La tablette de caisse a disparu entre deux services.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un badge et un téléphone d'entreprise sont restés dans un taxi.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'ordinateur portable a été laissé dans la voiture toute la journée, il manque.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Une clé de chiffrement est restée branchée dans un PC qui a été nettoyé par la ménage.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le technicien a mis une étiquette sur le boîtier, l'appareil n'a pas été retrouvé dans le local de stockage.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Elle a prêté son poste à un ami pour regarder un film, puis elle ne l'a plus retrouvé dans son appartement.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un disque portable est sorti du bureau avec un carton de déménagement et personne ne sait où il est passé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléphone de garde a été oublié sur le toit d'une voiture après une intervention, il a disparu pendant la nuit.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'ordinateur de présentation a été emporté par un intervenant externe qui n'a jamais rendu le matériel.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Une tablette neuve est restée sur le siège arrière d'un bus, le conducteur l'a gardée puis l'a perdue.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le sac informatique d'un technicien a été pris dans un vestiaire ouvert, le contenu n'a pas été retrouvé.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un disque dur de sauvegarde a été glissé dans un paquet de déménagement et est arrivé sans destinataire.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La clé USB d'un commercial est restée dans un distributeur automatique après avoir retiré de l'argent.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'ordinateur portable d'une stagiaire a été laissé dans une salle de réunion vide pendant le week-end, il n'y était plus lundi matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le téléphone de travail a été oublié dans une chambre d'hôtel, le réceptionniste dit ne pas l'avoir vu.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mot de passe oublié, je peux le réinitialiser ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur signale que son mot de passe a expiré ce matin et qu'il ne peut plus ouvrir sa session.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "j ai perdu mon code de connexion pour le pc du bureau et je sais plus lequel c est",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon compte est verrouillé après trois erreurs de saisie hier soir, quelqu'un peut vérifier ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Nouveau collègue dans l'équipe, le service informatique doit lui donner un identifiant pour le partage.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "La double authentification ne fonctionne pas avec mon téléphone, le code arrive en retard.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Je partage mon compte de messagerie avec ma remplaçante pendant mes congés, est-ce possible autrement ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Bonjour, mon ancien mot de passe est refusé alors que je suis sûr de l'avoir tapé correctement, merci de regarder.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice indique que son compte a été désactivé sans préavis et demande ce qu'il faut faire pour le réactiver.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Code PIN de l'application de validation expiré, je n'arrive plus à confirmer mes connexions.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "On m'a donné un nouvel identifiant par le service informatique mais le mot de passe temporaire ne passe pas.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon compte de test a été fermé, je dois en recréer un pour la formation de demain.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "je suis bloquée sur la page de connexion depuis ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le mot de passe de l'imprimante réseau est à changer, qui gère ça dans le service ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Deux personnes utilisent le même poste avec le même compte, est-ce qu'on peut séparer les sessions ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur demande si son mot de passe doit être changé après la mise à jour du logiciel de sécurité.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai reçu un nouveau code d'accès par mail mais je ne sais pas si je dois le changer tout de suite.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon identifiant est refusé sur le site interne alors qu'il marche sur le portable.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Compte partagé pour l'équipe de garde de nuit, on voudrait un accès unique pour les interventions.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "La double authentification demande un appareil que je n'ai plus, comment le remplacer ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "mot de passe trop court selon le message d'erreur",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice signale un verrouillage de compte après avoir changé son mot de passe deux fois de suite.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Je viens de prendre le poste de mon collègue parti en retraite, on m'a transmis ses accès, que faire ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon code de récupération est introuvable, je suis bloqué hors de mon espace personnel.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le service informatique m'a créé un compte provisoire pour le week-end, il finit quand ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai ouvert un mail de la banque, la pièce jointe ne s'ouvre pas.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai cliqué sur le lien du site de la mutuelle, la page ne charge pas.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai installé la mise à jour de Word, maintenant le document ne s'enregistre plus.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur raconte qu'il a répondu au mail de livraison de la poste et que le suivi ne fonctionne pas.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai téléchargé le logiciel de messagerie recommandé, l'installation s'arrête à la fin.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "j ai ouvert la piece jointe du fournisseur et mon excel plante",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le lien reçu par mail pour le calendrier d'équipe mène à une page vide.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai installé l'application météo, elle demande des autorisations que je ne comprends pas.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon antivirus m'a bloqué le téléchargement du logiciel de paie habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice signale qu'après avoir cliqué sur un lien de la newsletter de la mairie, son navigateur affiche une erreur.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai répondu au mail de l'école pour les horaires, aucune réponse depuis deux jours.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le site de réservation de salles ne reconnaît pas mon clic de connexion.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai téléchargé une photo depuis un mail de vacances, le fichier est corrompu.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "installation de zoom impossible message d erreur",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai ouvert le mail de l'association, je voudrais savoir comment joindre le fichier.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur a cliqué sur le bouton du mail de confirmation de commande, la page du magasin ne répond plus.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai mis à jour mon navigateur, maintenant mes favoris ont disparu de l'écran principal.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "La pièce jointe du devis ne veut pas s'ouvrir avec le logiciel habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "j ai installe l antivirus suggere par un magazine et maintenant le pc est lent",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai suivi le lien du site de transport pour suivre mon colis, le numéro n'est pas reconnu.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le logiciel que j'ai installé pour lire les vidéos ne démarre plus après redémarrage.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice indique avoir ouvert un mail de son assurance et demande si elle peut télécharger le contrat.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon téléchargement du nouveau calendrier s'est coupé, je dois recommencer ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai cliqué sur le lien de réinitialisation du mot de passe, rien ne se passe.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le site de la bibliothèque ne veut pas afficher la liste des prêts.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un mail bizarre est arrivé ce matin, je n'ai rien ouvert, que dois-je faire ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Message suspect avec beaucoup de fautes, je n'ai pas cliqué, avis ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "L'antivirus bloque le logiciel de confiance de la comptabilité, pourquoi ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur demande un avis sur un mail reçu, il n'a rien fait pour le moment.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "L'antivirus demande une mise à jour, je dois accepter ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Campagne de sensibilisation prévue vendredi sur les bons réflexes, programme ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un test de sécurité est prévu dans l'entreprise, quand aura-t-il lieu ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mail suspect d'un inconnu, je l'ai laissé dans la boîte, conseil ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "mon antivirus bloque excel est ce normal",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice signale l'arrivée d'un message inhabituel et demande si elle doit le supprimer.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Sensibilisation à la sécurité informatique, je peux assister à la session de midi ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "L'antivirus de la salle de réunion demande une autorisation pour un logiciel habituel.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Test prévu pour vérifier les procédures, le service informatique nous a prévenus.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Je n'ai pas répondu au mail étrange, est-ce que je dois prévenir quelqu'un ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Antivirus à jour, il signale une vérification en cours, je dois patienter ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Je prête mon ordinateur portable à mon collègue pour la semaine, que faut-il verrouiller ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Retour du matériel prêté hier, où le déposer au bureau ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Remplacement de l'écran cassé, le nouveau arrive demain par le service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Livraison d'un nouveau clavier prévue, qui signe la réception ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Inventaire des postes, mon nom est associé au mauvais ordinateur.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un collègue part en retraite, son ordinateur doit être récupéré, procédure ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai retrouvé un casque audio dans la salle de pause, à qui le rendre ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Appareil laissé au support pour réparation, délai estimé ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai perdu le son sur mon poste après la mise à jour, réglage à vérifier.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "perdu le reseau wifi dans la salle de reunion",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai perdu un fichier important après le nettoyage du bureau, il est où ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le raccourci de mon logiciel habituel a disparu du bureau.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mes droits d'accès au dossier partagé ont changé sans que je sache pourquoi.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Les réglages de l'imprimante par défaut ont été modifiés.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur signale la perte du signal de son casque Bluetooth.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Prêt d'une tablette pour la visite des locaux, elle revient lundi.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon poste a été déplacé dans la salle voisine, le réseau ne se connecte plus.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Remplacement du clavier, l'ancien est retourné au magasin central.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai égaré le lien vers le dossier partagé, pas le fichier lui-même.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "L'appareil photo de la salle de réunion a été laissé au support pour contrôle.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le prestataire habituel prend la main avec mon accord et l'accord du service informatique pour une mise à jour.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Technicien connu vient installer le nouveau logiciel, rendez-vous pris.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le prestataire demande un accès temporaire pour dépanner l'imprimante, autorisé ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un technicien du service informatique prend la main pour régler le réseau, je le regarde faire.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Installateur agréé vient mettre à jour le parc, il a l'accord du service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le prestataire de maintenance demande de se connecter à distance, procédure validée.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "technicien passe demain installer le logiciel de caisse",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisateur confirme la prise en main par le technicien habituel, avec accord du service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le fournisseur installe la nouvelle version, il doit accéder au poste pendant dix minutes.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Prise en main autorisée pour vérifier la sauvegarde, je reste devant l'écran.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le technicien connu remplace le disque, il a l'autorisation du service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Prestataire demande un accès pour configurer le nouveau téléphone, accord donné.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Installation par le technicien de l'antenne, il entre avec le badge du service informatique.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Utilisatrice signale la visite du technicien prévu pour la mise à jour du logiciel de gestion.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le prestataire prend la main pour tester la connexion, je confirme que c'est bien lui.",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+}
+]
