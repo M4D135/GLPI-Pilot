@@ -18,6 +18,8 @@ using GlpiPilot.Runtime;
 //       other 48 messages on the same subjects, kept to confirm a result.
 //     --fiches messages.json : instead of the paper, which general sheet comes first for each message, with the reranker and without.
 //     --textes demandes.txt : instead of the paper, what the model writes for each request, to be read by a person.
+//   RelaisExamRun --vecteurs src/GlpiPilot/Resources/vecteurs-livres.bin
+//     the vectors that ship with the application, to make again when a general sheet or a sentence of Peril.cs changes.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -52,6 +54,7 @@ await using var app = new PilotApplication(new ExamHost(), (name, data) =>
         lock (labels) labels.Enqueue(string.Create(CultureInfo.InvariantCulture, $"{clock.Elapsed.TotalSeconds:0.0} {label.GetString()}"));
 }, new AppSettings { PortalUrl = "https://assistance.example/glpi/front/ticket.php" });
 app.Way = core ? AnswerWay.Assistant : direct ? AnswerWay.Engine : AnswerWay.OpenCode;
+if (Option("vecteurs", "") is { Length: > 0 } shipped) { await ExamSheets.ShipAsync(shipped, Say); return; }
 async Task<JsonElement> Call(string operation, object? arguments = null) =>
     JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
 

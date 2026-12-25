@@ -91,8 +91,12 @@ internal static class RelaisSheets
         var known = sheets.ToDictionary(sheet => sheet.Key, StringComparer.Ordinal);
         var meaning = new Dictionary<string, double>(StringComparer.Ordinal);
         if (vector is not null)
+        {
             foreach (var row in (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Values)
                 if (known.TryGetValue(row.Source, out var sheet) && sheet.ContentHash == row.ContentHash) meaning[row.Source] = RelaisVectors.Cosine(vector, row.Vector);
+            foreach (var sheet in sheets)
+                if (!meaning.ContainsKey(sheet.Key) && RelaisShippedVectors.Of(sheet.VectorText, vector.Length) is { } shipped) meaning[sheet.Key] = RelaisVectors.Cosine(vector, shipped);
+        }
         if (vector is not null) meaningRun?.Sheets(meaning.Keys);
         var candidates = RelaisSearch.Fuse(ByWords(sheets, RelaisRecall.Words(recall, words)).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList(),
             worked: recall?.Worked.Where(known.ContainsKey).ToList()).Where(key => !RelaisRecall.Leaves(recall, key))

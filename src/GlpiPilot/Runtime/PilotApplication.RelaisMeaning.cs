@@ -109,7 +109,8 @@ public sealed partial class PilotApplication
             if (_relaisIndex is null)
             {
                 _relaisIndex = new(() => TicketLibrary, (texts, ct) => SessionLocked ? Task.FromResult<byte[][]?>(null)
-                    : RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct, background: true));
+                    : RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct, background: true))
+                    { Sheets = () => RelaisSheets.All.Where(sheet => RelaisShippedVectors.Of(sheet.VectorText) is null).ToArray() };
                 _relaisIndex.Changed += () => Publish("relais.vectors.progress", RelaisMeaningState());
             }
             return _relaisIndex;

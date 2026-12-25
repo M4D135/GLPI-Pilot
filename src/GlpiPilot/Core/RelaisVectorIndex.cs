@@ -1,6 +1,6 @@
 namespace GlpiPilot.Core;
 
-/// <summary>Gives each solved ticket, and each sheet of the application, the vector the search by meaning compares. It works in the
+/// <summary>Gives each solved ticket, and each sheet that did not ship with its own, the vector the search by meaning compares. It works in the
 /// background a few texts at a time, stops at once when a question arrives and goes on after the answer. The search uses what is ready.</summary>
 internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
 {
