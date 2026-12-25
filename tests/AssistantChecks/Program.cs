@@ -200,7 +200,10 @@ void Tries()
     {
         ("J'ai déjà redémarré l'imprimante, rien ne change.", "Redémarrez l'imprimante.", true), ("Pilote réinstallé sans effet.", "Réinstallez le pilote.", true), ("On a vidé le cache Outlook hier.", "Videz le cache d'Outlook.", true),
         ("J'ai redémarré le PC.", "Redémarrez le service spouleur.", false), ("Depuis hier, l'imprimante est déjà arrivée en panne deux fois.", "Redémarrez l'imprimante.", false), ("L'imprimante ne marche plus.", "Redémarrez l'imprimante.", false),
-        ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false)
+        ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false),
+        // What was not done is still worth proposing. Off, then on again, is a restart.
+        ("Je n'ai pas essayé de redémarrer l'imprimante.", "Redémarrez l'imprimante.", false), ("Je n'ai jamais changé le câble.", "Changez le câble.", false), ("J'ai redémarré sans succès, pas testé un autre câble.", "Testez un autre câble.", false),
+        ("J'ai redémarré le poste mais ça n'a pas changé le problème.", "Redémarrez le poste.", true), ("J'ai éteint et rallumé l'imprimante, pareil.", "Redémarrez l'imprimante.", true)
     }) Check($"« {gesture} » après « {message} »", new Attempts(message).Covers(gesture) == covered);
     // The same gesture told again, on a thing that the cited ticket never names. An object alone repeats nothing, nor does an action on something else.
     foreach (var (message, gesture, source, repeated) in new[]
@@ -229,12 +232,18 @@ void Questions()
         ("Plus de réseau depuis ce matin au bureau 12.", "Depuis quand le réseau est-il coupé ?", true),
         ("Erreur 407 sur le poste 12, le navigateur tourne en rond.", "L'erreur 407 apparaît-elle sur plusieurs sites ?", false), ("Mon VPN se coupe toutes les 5 minutes.", "Le VPN se coupe-t-il aussi sur un autre poste ou en Wi-Fi ?", false),
         ("Des lignes noires sur mes impressions, le rouleau est propre.", "Les lignes sont-elles présentes uniquement sur les impressions ou aussi sur les scans ?", false),
-        ("Mon client VPN affiche une erreur de certificat expiré.", "Le certificat a-t-il déjà été renouvelé ?", false), ("Le badge est refusé au portillon.", "Quel est le numéro du badge ?", false)
+        ("Mon client VPN affiche une erreur de certificat expiré.", "Le certificat a-t-il déjà été renouvelé ?", false), ("Le badge est refusé au portillon.", "Quel est le numéro du badge ?", false),
+        // What the person puts aside is an answer. What they do not know is none.
+        ("La souris ne répond plus, ce n'est pas le clavier.", "Le problème concerne-t-il la souris ou le clavier ?", true), ("Le clavier ne répond plus, je ne sais pas s'il est débranché.", "Le clavier est-il débranché ?", false),
+        ("Je n'arrive plus à imprimer.", "Le problème vient-il de l'imprimante ou du pilote ?", false), ("Mon écran est noir.", "Le problème vient-il de l'écran ou du câble ?", false),
+        ("Ça fait trois jours que le poste redémarre tout seul.", "Depuis quand cela arrive-t-il ?", true), ("Le poste redémarre tout seul au démarrage de Teams.", "Depuis quand cela arrive-t-il ?", false),
+        ("Depuis hier, mon compte est bloqué.", "Quand avez-vous changé votre mot de passe pour la dernière fois ?", false), ("Depuis que mon PC a été changé, l'imprimante a disparu.", "D'autres personnes sont-elles touchées ?", false),
+        ("L'imprimante affiche un message d'erreur.", "Quel est le message exact affiché ?", false), ("L'imprimante affiche « Bourrage bac 2 ».", "Quel est le message exact affiché ?", true)
     }) Check($"« {question} » après « {message} »", new AlreadySaid(message, new(message)).Answers(question) == answered);
     Check("la question à laquelle la personne vient de répondre n'est pas reposée", new AlreadySaid("Le badge est refusé\nnon", new(""), "Un autre badge passe-t-il ?").Answers("Un autre badge passe-t-il ?"));
     foreach (var (message, missing) in new[]
     {
-        ("Le badge est refusé au portillon.", "Quel est le message exact affiché, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel est le message exact affiché, et d’autres personnes sont-elles touchées ?"),
+        ("Le badge est refusé au portillon.", "Quel est le message exact affiché, et depuis quand ?"), ("Le partage « Marketing » est inaccessible.", "Quel est le message exact affiché, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel est le message exact affiché, et d’autres personnes sont-elles touchées ?"),
         ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Comment créer une règle dans Outlook ?", "")
     }) Check("ce qui manque : " + message, new AlreadySaid(message, new(message)).Missing() == missing, new AlreadySaid(message, new(message)).Missing());
 }
