@@ -244,7 +244,7 @@ public sealed partial class PilotApplication
             throw;
         }
         // It counts as a failure too: a component that changed is not read again at every question.
-        catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
+        catch (Exception error) when (error is not (RelaisScopeChangedException or GlpiSilentException) && !ct.IsCancellationRequested)
         { result = await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
         // Also report the native tool execution supplied to the initial prompt.
         result = result with { Calls = Math.Max(tools.Calls, result.Calls) };

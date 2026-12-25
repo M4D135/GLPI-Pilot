@@ -338,7 +338,7 @@ async function run(request, reply) {
   // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, then the answer replaces them.
   const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Premiers éléments · vérification en cours' });
   const earlyBlock = el('div', { class: 'assistant-early' }, earlyLabel);
-  // What the sources say, word for word, stays after « Arrêter ». A count that is not final does not.
+  // What the sources say, word for word, stays after « Arrêter ». A count that is not final does not, nor what the application takes back.
   let quoted = '';
   const early = (text, verbatim = false) => {
     if (verbatim || !text) quoted = text;
@@ -348,7 +348,7 @@ async function run(request, reply) {
     env.page?.follow(reply.node);
   };
   const show = text => {
-    if (!text) { writing.remove(); earlyBlock.remove(); return; }
+    if (!text) { writing.remove(); early(''); return; }
     writing.replaceChildren(...answerBlocks(text));
     if (!writing.parentNode) reply.bubble.append(writing);
     earlyBlock.remove();
@@ -1555,7 +1555,7 @@ export async function renderRelais(ctx) {
   });
   input.addEventListener('input', () => {
     invalidatePreview();
-    if (hint.classList.contains('is-warning')) { hint.classList.remove('is-warning'); paintHint(); }
+    if (hint.hasAttribute('data-said')) { hint.classList.remove('is-warning'); paintHint(); }
     fit();
   });
   sendButton.setAttribute('aria-keyshortcuts', 'Alt+S');
@@ -1622,6 +1622,7 @@ export async function renderRelais(ctx) {
   }
   function ready() { return !chat.readOnly && (chat.source === 'live' ? !!env.agent?.available : !user); }
   function paintHint(text = '') {
+    hint.toggleAttribute('data-said', !!text);
     hint.replaceChildren(...(text ? [text] : [el('kbd', { text: 'Entrée' }), ' envoyer · ', el('kbd', { text: 'Maj+Entrée' }), ' nouvelle ligne · ',
       el('kbd', { text: 'Alt+Q' }), ' saisie · ', el('kbd', { text: 'Alt+S' }), ' arrêter · ', el('kbd', { text: 'Alt+R' }), ' retour à la citation']));
   }
@@ -1794,7 +1795,7 @@ export async function renderRelais(ctx) {
     if (over && !refused) hintWarning('Connectez-vous dans la fenêtre de GLPI, puis posez votre question.');
     else if (reach === 'silent') hintWarning('GLPI ne répond toujours pas.' + (env.installations.length ? ' « Hors connexion » interroge les fiches de ce poste.' : ''));
     else if (refused) hintWarning(refused.message || 'GLPI n’a pas pu être ouvert.');
-    else paintHint('GLPI répond de nouveau.');
+    else { hint.classList.remove('is-warning'); paintHint('GLPI répond de nouveau.'); }
     input.focus();
   }
   // The header after an answer: how GLPI took it. A user whose session ended is shown the connection again.

@@ -145,16 +145,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           H.release = () => resolve(structuredClone(written));
         }),
         // Passages found before a model that writes: shown as they are, then replaced by the answer.
-        'passages trouvés': args => new Promise(resolve => {
+        'passages trouvés': (args, signal) => Promise.race([H.hold(signal), new Promise(resolve => {
           const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi si cela ne suffit pas.';
           const text = value => H.emit('relais.answer.text', { requestId: args.requestId, text: value });
           H.drop = () => text('');
-          H.again = () => H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
-          H.emit('relais.answer.early', { requestId: 'autre', text: 'AUTRE PASSAGE' });
+          H.again = () => H.emit('relais.answer.early', { requestId: args.requestId, text: passages, quoted: true });
+          H.count = () => H.emit('relais.answer.early', { requestId: args.requestId, text: 'Première recherche GLPI · 3 résultats.' });
+          H.emit('relais.answer.early', { requestId: 'autre', text: 'AUTRE PASSAGE', quoted: true });
           H.emit('relais.agent.progress', { requestId: args.requestId, label: 'J’écris' });
-          H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
+          H.emit('relais.answer.early', { requestId: args.requestId, text: passages, quoted: true });
           H.release = () => resolve(structuredClone(vpn));
-        }),
+        })]),
         'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
         'webcam bloquée': { ...advice, mark: '', message: 'J’ai trouvé des tickets proches.', similar: [{ ...advice.similar[0],
@@ -203,7 +204,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           if (args.question === 'panne' && H.failOnce) { H.failOnce = false; throw new Error('La bibliothèque est occupée.'); }
           const answer = answers[args.question];
           if (!answer) throw new Error('Question inattendue.');
-          return typeof answer === 'function' ? answer(args) : structuredClone(answer);
+          return typeof answer === 'function' ? answer(args, signal) : structuredClone(answer);
         }
         if (op === 'library.open') return {};
         if (op === 'library.ticket') throw new Error('Fiche synthétique absente.');
@@ -536,6 +537,22 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.release()); await settled();
     assert.equal(await early.count(), 0, 'The answer replaces the passages shown');
     assert.equal(await reply.getByText('Une solution documentée, tirée de 1 ticket résolu.', { exact: true }).count(), 1);
+    // « Arrêter » keeps what a source says word for word, without the sentence that waited for a reply. A count that was not final, or a text taken back, is not kept.
+    async function halted(before) {
+      const at = await replies.count();
+      await input.fill('passages trouvés'); await input.press('Enter');
+      await replies.nth(at).locator('.assistant-early').waitFor();
+      await page.evaluate(name => H[name](), before);
+      await sendButton.click(); await settled();
+      await replies.nth(at).getByText('Réponse arrêtée.', { exact: true }).waitFor();
+      return replies.nth(at).locator('.assistant-early');
+    }
+    const held = await halted('count');
+    assert.equal(await held.locator('.assistant-early-label').innerText(), 'Trouvé avant l’arrêt · à vérifier dans la source citée');
+    assert.deepEqual(await held.locator('ol > li').allTextContents(), ['Renouvelez le certificat du poste.']);
+    assert.match(await held.innerText(), /La fiche générale « Accès distant » dit/);
+    assert.doesNotMatch(await held.innerText(), /Dites-moi|Première recherche/);
+    assert.equal(await (await halted('drop')).count(), 0, 'A text the application took back does not come back with a stop');
     await freshConversation();
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
 
@@ -1078,10 +1095,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
         Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
       H.live = async (op, args, { signal } = {}) => {
-        if (op === 'relais.agent.status') return { available: live, canConnect: !live, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, engineInstalled: true,
+        if (op === 'relais.agent.status') return { available: live, reach: H.reach, canConnect: !live, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, engineInstalled: true,
           modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }], meaning: { id: 'sens', name: 'Recherche par le sens', installed: false, downloadBytes: 0.44e9 } };
         if (op === 'library.relais.status') return { installations: [], installed: false, model: '' };
         if (op === 'relais.agent.connect') { live = true; return { available: true, session: { cachedSource: false, revision: 1 } }; }
+        if (op === 'collect.connect') return {};
+        if (op === 'relais.agent.recover' && H.recover) return H.recover(args);
         if (op === 'library.relais.action.prepare') {
           if (args.question === 'Ferme le ticket #42') return { state: 'preview', ticketKey: 'ticket42', message: 'Aperçu de la clôture.',
             preview: { token: 'jeton-' + ++token, text: 'Ticket 42 — Nouveau → Clos', expiresAt: new Date(Date.now() + 60000).toISOString() } };
@@ -1401,6 +1420,77 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.locator('.assistant-msg.is-pending').waitFor();
     await page.getByRole('button', { name: 'Arrêter' }).click();
     await page.getByText('Réponse arrêtée.', { exact: true }).waitFor();
+    // The header tells how GLPI took the last page asked of it: a session open on this computer says nothing of it.
+    const header = page.locator('.assistant-state'), headerButton = header.getByRole('button');
+    assert.equal(await header.innerText(), 'Session GLPI ouverte');
+    assert.equal(await headerButton.count(), 0);
+    await page.evaluate(() => { H.reach = { state: 'silent', at: new Date(2026, 2, 2, 9, 5).toISOString() }; });
+    await ask('Erreur');
+    await header.getByText('GLPI n’a pas répondu le 2 mars à 09:05', { exact: true }).waitFor();
+    assert.equal(await header.locator('.assistant-dot').getAttribute('data-tone'), 'warn');
+    assert.equal(await headerButton.innerText(), 'Réessayer');
+    const connections = (await ops('relais.agent.connect')).length;
+    await headerButton.click();
+    await hintLine.getByText('GLPI ne répond toujours pas.', { exact: true }).waitFor();
+    assert.equal((await ops('relais.agent.connect')).length, connections + 1, 'GLPI is asked again once, when the person wants it');
+    await page.evaluate(() => { H.reach = { state: 'answered', at: new Date().toISOString() }; });
+    await headerButton.click();
+    await hintLine.getByText('GLPI répond de nouveau.', { exact: true }).waitFor();
+    assert.equal(await header.innerText(), 'Session GLPI ouverte');
+    assert.equal(await headerButton.count(), 0);
+    await input.press('a');
+    assert.match(await hintLine.innerText(), /^Entrée envoyer/i);
+    await input.fill('');
+    // A session that GLPI has ended needs the person: its window comes forward, nothing is asked again.
+    await page.evaluate(() => { H.reach = { state: 'closed', at: new Date().toISOString() }; });
+    await ask('Erreur');
+    await header.getByText('Session GLPI à rouvrir', { exact: true }).waitFor();
+    assert.equal(await headerButton.innerText(), 'Ouvrir GLPI');
+    await headerButton.click();
+    await hintLine.getByText('Connectez-vous dans la fenêtre de GLPI, puis posez votre question.', { exact: true }).waitFor();
+    assert.deepEqual([(await ops('collect.connect')).length, (await ops('relais.agent.connect')).length], [1, connections + 2]);
+    await page.evaluate(() => { H.reach = undefined; });
+    await input.fill('');
+    // What was read in GLPI before « Arrêter » is counted at once, and read again before it is shown.
+    const extracts = [{ ticketId: '42', label: 'Ticket #42 · Solution', text: 'Galet remplacé.' }, { ticketId: '43', label: 'Ticket #43 · Suivi', text: 'Rouleau essuyé.' }];
+    async function haltLive(found) {
+      await page.evaluate(found => {
+        H.recover = args => {
+          if (args.confirmed && H.down) throw new Error('GLPI est injoignable depuis ce poste.');
+          return args.discard ? { count: 0 } : args.confirmed ? { count: found.length, sources: found } : { count: found.length };
+        };
+      }, found);
+      const at = await replies.count();
+      await input.fill('attente'); await input.press('Enter');
+      await page.locator('.assistant-msg.is-pending').waitFor();
+      await page.getByRole('button', { name: 'Arrêter', exact: true }).click(); await settled();
+      return replies.nth(at);
+    }
+    reply = await haltLive(extracts);
+    await reply.getByText('2 extraits de tickets ont été lus avant l’arrêt. GLPI est relu avant de les afficher.', { exact: true }).waitFor();
+    assert.doesNotMatch(await reply.innerText(), /Galet|Rouleau/);
+    await reply.getByRole('button', { name: 'Revoir les 2 extraits', exact: true }).click();
+    const leads = reply.getByRole('region', { name: '2 pistes GLPI à vérifier' });
+    await leads.waitFor();
+    assert.deepEqual(await leads.locator('details > summary strong').allTextContents(), ['Ticket #42', 'Ticket #43']);
+    await leads.locator('details > summary').last().click();
+    await leads.getByText('Rouleau essuyé.', { exact: true }).waitFor();
+    assert.equal(await reply.getByRole('button', { name: /extrait/ }).count(), 0);
+    assert.equal(await reply.getByText(/lus avant l’arrêt|Je relis/).count(), 0);
+    reply = await haltLive(extracts.slice(0, 1));
+    await reply.getByText('Un extrait de ticket a été lu avant l’arrêt. GLPI est relu avant de l’afficher.', { exact: true }).waitFor();
+    // GLPI down: nothing is shown, and the extract can still be asked for.
+    await page.evaluate(() => { H.down = true; });
+    await reply.getByRole('button', { name: 'Revoir l’extrait', exact: true }).click();
+    await reply.getByText('GLPI n’a pas pu être relu.', { exact: true }).waitFor();
+    assert.doesNotMatch(await reply.innerText(), /Galet/);
+    await page.evaluate(() => { H.down = false; });
+    await reply.getByRole('button', { name: 'Écarter l’extrait', exact: true }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.recover').at(-1)?.discard === true);
+    assert.equal(await reply.getByRole('button', { name: /extrait/ }).count(), 0);
+    reply = await haltLive([]);
+    assert.equal(await reply.getByRole('button', { name: /extrait/ }).count(), 0, 'Nothing was read: nothing is offered');
+    await page.evaluate(() => { H.recover = null; });
     // A new GLPI relevé ends the live conversation on the host: the thread says so before the next question.
     await page.evaluate(() => { H.state.session.revision = 2; });
     await ask('Fini');
