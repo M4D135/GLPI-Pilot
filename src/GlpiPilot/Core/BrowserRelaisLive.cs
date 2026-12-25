@@ -113,7 +113,10 @@ public sealed partial class BrowserService
         var scope = await page.EvaluateAsync<string>(LiveScopeScript, new { origin = source.GetLeftPart(UriPartial.Authority), createForm,
             prefix = source.AbsolutePath[..^"ticket.php".Length] }).WaitAsync(ct);
         if (string.IsNullOrEmpty(scope) || scope.Length > 64000)
+        {
+            if (string.IsNullOrEmpty(scope) && await AsksWhoAsync(page, source, ct)) Reached(ObjectIdentity.Installation(source.AbsoluteUri), GlpiReach.Closed);
             throw new InvalidOperationException("La session, son profil ou ses entités GLPI ne sont pas vérifiables.");
+        }
         if (_context is null) throw new InvalidOperationException("Session GLPI fermée.");
         if (!ReferenceEquals(_relaisScopeContext, _context))
         {
@@ -130,10 +133,12 @@ public sealed partial class BrowserService
     private Task<IPage> LiveNewPageAsync(IBrowserContext context, CancellationToken ct) =>
         NewWorkPageAsync(context, ct);
 
-    private static async Task LiveGotoAsync(IPage page, string address, AppSettings settings, CancellationToken ct)
+    private async Task LiveGotoAsync(IPage page, string address, AppSettings settings, CancellationToken ct)
     {
-        var response = await page.GotoAsync(address, new() { WaitUntil = WaitUntilState.DOMContentLoaded,
-            Timeout = Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000 }).WaitAsync(ct);
+        var response = await AskGlpiAsync(page, address, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
+        // A gateway that finds nobody behind it, or a GLPI closed for maintenance. Any other error may be that of one page.
+        if (response is { Status: 502 or 503 or 504 }) throw new GlpiSilentException($"GLPI ne répond pas (erreur {response.Status} de son serveur). Réessayez dans un moment.");
+        if (response is { Status: >= 500 }) throw new InvalidOperationException($"GLPI n’a pas pu afficher cette page (erreur {response.Status} de son serveur).");
         if (response is { Status: >= 400 }) throw new InvalidOperationException("GLPI a refusé la lecture ou la ressource est absente.");
     }
 

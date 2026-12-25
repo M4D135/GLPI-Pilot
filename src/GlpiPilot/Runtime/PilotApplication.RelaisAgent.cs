@@ -187,8 +187,10 @@ public sealed partial class PilotApplication
         Register("relais.agent.status", async (_, ct) =>
         {
             var root = RelaisModelCatalog.PackDirectory;
+            // The session stays open on this computer while the server is down: what the last page asked of GLPI met goes with it.
+            var reach = RelaisOnline ? Browser.Reach(Settings) : null;
             if (ConversationOnly)
-                return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline,
+                return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline, reach,
                     installation = RelaisOnline ? ObjectIdentity.InstallationKey(Settings.PortalUrl) : "",
                     canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl) };
             object? titleCoverage = null;
@@ -210,7 +212,7 @@ public sealed partial class PilotApplication
             var legacyModels = RelaisModelCatalog.RemovableLegacyIds(root)
                 .Select(key => new { id = key, name = RelaisModelCatalog.Language(key).Name }).ToArray();
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
-            return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
+            return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline, reach, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
                 canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = DecisionStatus(),
                 meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), rankingIssue = RelaisRankingIssue(), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id), titleCoverage, titleActivity = RelaisOnline ? TicketSearchIndexActivity(TicketSearchIndexSourceKey()) : null,
                 version = AppPaths.ApplicationVersion };
@@ -987,15 +989,19 @@ public sealed partial class PilotApplication
     // A GLPI refusal becomes an observation only while the conversation's session and scope provably still hold.
     private async Task<bool> RelaisTurnHoldsAsync(RelaisConversation chat,CancellationToken ct)
     {
+        var asked = DateTimeOffset.UtcNow;
         try
         {
+            if (FindRelaisConversation(chat.Id) is null) return false;
             // Before any successful read there is no scope to verify, and a lost session looks like any refusal: fail closed.
-            if (FindRelaisConversation(chat.Id) is null || chat.Scope.Length == 0) return false;
+            if (chat.Scope.Length == 0) return GlpiSilentSince(default) ? throw new GlpiSilentException() : false;
             await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             return FindRelaisConversation(chat.Id) is not null;
         }
-        catch (Exception error) when (error is not OperationCanceledException) { return false; }
+        // A server that does not answer tells nothing about the session: the question ends there, and its conversation stays.
+        catch (Exception error) when (error is not (OperationCanceledException or GlpiSilentException)) { return GlpiSilentSince(asked) ? throw new GlpiSilentException() : false; }
     }
+    private bool GlpiSilentSince(DateTimeOffset asked) => Browser.Reach(Settings) is { State: GlpiReach.Silent } last && last.At >= asked;
 
     // A failed turn ends an existing conversation unless its GLPI session and scope provably still hold.
     private async Task<bool> KeepsRelaisConversationAsync(RelaisConversation chat,Exception error)
@@ -1003,17 +1009,18 @@ public sealed partial class PilotApplication
         try { if (FindRelaisConversation(chat.Id) is null) return false; }
         catch (InvalidOperationException) { return false; }
         // Cancellation, model and filter errors say nothing about GLPI. Every later use re-verifies the scope anyway.
-        if (error is OperationCanceledException or TimeoutException or InvalidDataException or JsonException or IOException) return true;
+        if (error is OperationCanceledException or TimeoutException or GlpiSilentException or InvalidDataException or JsonException or IOException) return true;
         if (error is not (InvalidOperationException or Microsoft.Playwright.PlaywrightException)) return false;
         if (chat.Scope.Length == 0) return true;
         // GLPI refusals and scope changes share one exception type: ask GLPI again, fail closed.
+        var asked = DateTimeOffset.UtcNow;
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,limit.Token);
             return FindRelaisConversation(chat.Id) is not null;
         }
-        catch (Exception) { return false; }
+        catch (Exception) { return GlpiSilentSince(asked); }
     }
 
     // Reports from the download thread as they happen. Progress<T> would defer them to a captured context.

@@ -251,7 +251,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 return result with { TotalMs = clock.Elapsed.TotalMilliseconds };
             }
             // Whatever fails, a folder that is refused as well as a process that ends, leaves the question to the usual path and counts.
-            catch (Exception error) when (error is not RelaisScopeChangedException)
+            catch (Exception error) when (error is not (RelaisScopeChangedException or GlpiSilentException))
             {
                 ct.ThrowIfCancellationRequested();
                 StopComponent();
@@ -752,7 +752,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             // A question that did not end by itself is cancelled; a component that does not end it is stopped.
             if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent();
         }
-        if (broken is { SourceException: RelaisScopeChangedException }) broken.Throw();
+        if (broken is { SourceException: RelaisScopeChangedException or GlpiSilentException }) broken.Throw();
         if (broken is not null) stop = RelaisHarnessStop.Reading;
         if (stop.Length == 0)
             try

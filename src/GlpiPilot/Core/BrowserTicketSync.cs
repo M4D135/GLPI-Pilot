@@ -64,5 +64,6 @@ public sealed partial class BrowserService
             throw new TicketSyncScopeException("La session GLPI de l’index n’est plus confirmée.");
         if (response is { Status: >= 400 })
             throw new InvalidOperationException("La réponse GLPI ne permet pas de confirmer la lecture du tableau.");
+        Reached(ObjectIdentity.Installation(settings.PortalUrl), GlpiReach.Answered);
     }
 }

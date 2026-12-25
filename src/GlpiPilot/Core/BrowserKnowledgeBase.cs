@@ -122,7 +122,7 @@ public sealed partial class BrowserService
         {
             if (!HasMatchingBrowserContext(settings) || _context is not { } context) throw new InvalidOperationException("Ouvrez une session GLPI.");
             page = await LiveNewPageAsync(context, ct); OwnTicketPage(page);
-            var response = await page.GotoAsync(installation + "/front/knowbaseitem.php", new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000 }).WaitAsync(ct);
+            var response = await AskGlpiAsync(page, installation + "/front/knowbaseitem.php", Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000, settings, ct);
             if (response is { Status: 403 or 404 }) return null;
             // The same proof as for the published help: a page of this GLPI, with a way out, that belongs to somebody.
             if (response is { Status: >= 400 } || (await RelaisSupportIdentityAsync(page, installation, ct)).Length == 0) throw new InvalidOperationException("La session GLPI n’est pas ouverte.");

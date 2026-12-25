@@ -50,6 +50,10 @@ function place(source) {
 }
 
 const plural = (count, one, many) => formatNumber(count) + ' ' + (count > 1 ? many : one);
+const moment = value => {
+  const date = new Date(value), day = date.toDateString() === new Date().toDateString() ? '' : 'le ' + date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + ' ';
+  return Number.isNaN(date.getTime()) ? '' : day + 'à ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+};
 const reduced = () => document.documentElement.dataset.motion === 'reduce';
 function shortDate(value) {
   const date = value ? new Date(value) : null;
@@ -136,7 +140,7 @@ function watchQuestion(api, pending) {
       }
     })),
     api.on('relais.answer.text', receive(event => pending.show(event.text || ''))),
-    api.on('relais.answer.early', receive(event => pending.early(event.text || ''))),
+    api.on('relais.answer.early', receive(event => pending.early(event.text || '', event.quoted === true))),
     api.on('relais.components', receive(event => { pending.components.update(event.components); pending.viewer?.components(event.components); })),
     api.on('relais.scope.changed', receive(() => {
       clearRelaisContext();
@@ -334,7 +338,10 @@ async function run(request, reply) {
   // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, then the answer replaces them.
   const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Premiers éléments · vérification en cours' });
   const earlyBlock = el('div', { class: 'assistant-early' }, earlyLabel);
-  const early = text => {
+  // What the sources say, word for word, stays after « Arrêter ». A count that is not final does not.
+  let quoted = '';
+  const early = (text, verbatim = false) => {
+    if (verbatim || !text) quoted = text;
     if (!text) { earlyBlock.remove(); return; }
     earlyBlock.replaceChildren(earlyLabel, ...answerBlocks(text));
     if (!earlyBlock.parentNode) reply.bubble.insertBefore(earlyBlock, writing.parentNode ? writing : null);
@@ -508,11 +515,12 @@ async function run(request, reply) {
       invalidatePreview(); retireDraft();
       if (chat.pending?.reason === 'stop' && chat.pending.scope === questionScope(state.session)) {
         reply.bubble.append(el('p', { class: 'assistant-note', text: 'Réponse inachevée · brouillon et propositions d’écriture retirés.' }));
+        if (quoted && !env.user) reply.bubble.append(el('div', { class: 'assistant-early' },
+          el('p', { class: 'assistant-early-label', text: 'Trouvé avant l’arrêt · à vérifier dans la source citée' }), ...answerBlocks(quoted.replace(/\s*\nDites-moi [^\n]*$/, ''))));
         if (request.source === 'live' && !env.user && request.only !== 'documents')
           void offerVerifiedExtracts(reply, requestId, chat.pending.scope);
       }
     }
-    if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
     unwatch();
     const pendingCurrent = chat.pending?.controller === controller;
@@ -528,11 +536,13 @@ async function run(request, reply) {
     reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
     env.page?.paint(); env.page?.settle(reply.node);
     if (!env.user) void env.page?.refreshComponents();
+    // The header tells how GLPI took this question: an open session tells nothing of it.
+    if (request.source === 'live') void env.page?.recheck();
     env.page?.refreshAfterReturn?.();
     if (!signal.aborted && history) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
   }
 }
-// A provisional total and partially generated prose are never offered for retention.
+// A provisional total and partially generated prose are never offered for retention: only what a source says, word for word.
 async function offerVerifiedExtracts(reply, requestId, scope) {
   const signal = chat.scope.signal, api = env.api;
   const current = () => !signal.aborted && questionScope(env.state.session) === scope &&
@@ -541,17 +551,22 @@ async function offerVerifiedExtracts(reply, requestId, scope) {
   try {
     const receipt = await recover({ dropPreview: true });
     if (!current() || !receipt?.count) return;
+    const many = receipt.count > 1, count = formatNumber(receipt.count);
+    const told = el('p', { class: 'assistant-meta', text: many ? count + ' extraits de tickets ont été lus avant l’arrêt. GLPI est relu avant de les afficher.'
+      : 'Un extrait de ticket a été lu avant l’arrêt. GLPI est relu avant de l’afficher.' });
     const actions = el('div', { class: 'assistant-row' });
-    actions.append(control('Conserver les extraits vérifiés', async () => {
-      if (!current()) { actions.remove(); return; }
-      const result = await recover({ confirmed: true });
+    actions.append(control(many ? 'Revoir les ' + count + ' extraits' : 'Revoir l’extrait', async () => {
+      if (!current()) { told.remove(); actions.remove(); return; }
+      told.textContent = 'Je relis ' + (many ? 'ces extraits' : 'cet extrait') + ' dans GLPI…';
+      const result = await recover({ confirmed: true }).catch(error => { told.textContent = 'GLPI n’a pas pu être relu.'; throw error; });
       if (!current()) return;
       const leads = (result.sources || []).filter(s => s.ticketId && s.text && !s.administrativeClosure).map(source => ({ source }));
+      told.remove();
       actions.replaceWith(leads.length ? unconfirmedLeads(leads, ({ source }) =>
         el('article', { class: 'assistant-source', tabIndex: -1 }, el('strong', { text: source.label }), passage(source.text))) :
         el('p', { text: 'Aucun extrait encore vérifiable dans cette session.' }));
-    }), control('Écarter les extraits', async () => { actions.remove(); await recover({ discard: true }); }));
-    reply.bubble.append(actions);
+    }), control(many ? 'Écarter les extraits' : 'Écarter l’extrait', async () => { told.remove(); actions.remove(); await recover({ discard: true }); }));
+    reply.bubble.append(told, actions);
   } catch { /* No content is retained by the UI if the host cannot verify the request. */ }
 }
 
@@ -1345,6 +1360,7 @@ export async function renderRelais(ctx) {
   const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
     text: source === 'live' ? 'GLPI en direct' : 'Hors connexion', onClick: () => { switchSource(source); input.focus(); } }));
   const dot = el('span', { class: 'assistant-dot', 'aria-hidden': 'true' }), stateText = el('span');
+  const stateAgain = el('button', { type: 'button', class: 'assistant-link', hidden: true, onClick: () => reachAgain() });
   const filesAllowed = !user && !isSimulation(state.session) && ['tech', 'admin'].includes(state.session?.profile?.active || agent?.profile?.active);
   function openWorkshop(section = 'files', fromChat = false) {
     if (!filesAllowed || chat.pending || chat.sending || signal.aborted) return;
@@ -1369,7 +1385,7 @@ export async function renderRelais(ctx) {
   const bar = el('div', { class: 'assistant-bar' },
     el('strong', { text: contextStatus?.active?.name || (user ? 'Assistance utilisateurs' : 'Chat technique') }),
     user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
-    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, isSimulation(state.session) ? null : power.control, fresh);
+    el('span', { class: 'assistant-state' }, dot, stateText, stateAgain), el('span', { class: 'assistant-bar-gap' }), pilotButton, workshop, isSimulation(state.session) ? null : power.control, fresh);
   const scopeLine = el('span', { class: 'assistant-coverage', hidden: true,
     style: { flex: '1 1 100%', minWidth: '0', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: '12px', color: 'var(--muted)' } });
   if (!user) bar.append(scopeLine);
@@ -1610,7 +1626,7 @@ export async function renderRelais(ctx) {
       el('kbd', { text: 'Alt+Q' }), ' saisie · ', el('kbd', { text: 'Alt+S' }), ' arrêter · ', el('kbd', { text: 'Alt+R' }), ' retour à la citation']));
   }
 
-  let ticker = 0;
+  let ticker = 0, asking = false;
   const recallEnabled = () => chat.pending?.recall ?? (remembers() && !['tickets', 'documents', 'conversations', 'isolated', 'branch'].includes(oneShot?.value));
   function paintComponents() {
     components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza,
@@ -1634,9 +1650,14 @@ export async function renderRelais(ctx) {
     history.node.inert = busy; history.node.setAttribute('aria-busy', String(busy));
     if (searchDepth) searchDepth.disabled = busy;
     for (const node of sourceButtons) { node.setAttribute('aria-pressed', String(node.dataset.source === chat.source)); node.disabled = busy; }
-    const tone = available ? 'ok' : live && env.agent?.canConnect ? 'warn' : 'off';
+    // The session stays open on this computer while GLPI is down, or after GLPI has ended it.
+    const reach = live && available ? env.agent?.reach?.state : '', silent = reach === 'silent', closed = reach === 'closed';
+    const tone = available ? (silent || closed ? 'warn' : 'ok') : live && env.agent?.canConnect ? 'warn' : 'off';
     dot.dataset.tone = tone;
-    stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
+    stateAgain.hidden = user || !silent && !closed; stateAgain.disabled = busy || asking;
+    stateAgain.textContent = closed ? 'Ouvrir GLPI' : 'Réessayer';
+    stateText.textContent = asking ? 'GLPI est interrogé de nouveau…' : silent ? 'GLPI n’a pas répondu ' + moment(env.agent.reach.at) : closed ? 'Session GLPI à rouvrir'
+      : user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Conversation et mémoire de ce poste';
     power.update(env.agent?.sleeping);
@@ -1756,7 +1777,27 @@ export async function renderRelais(ctx) {
       if (!signal.aborted && !gate.querySelector('.assistant-inline-error')) paint();
     }
   }
-  // A user whose session ended after an error is shown the connection again.
+  /** GLPI is asked again when the person wants to know, never by itself. Where the session is over, its window comes forward for the sign-in. */
+  async function reachAgain() {
+    if (asking || connecting || chat.pending) return;
+    const over = env.agent?.reach?.state === 'closed';
+    asking = true; paint();
+    let refused = null;
+    try {
+      const opened = await api.call(over ? 'collect.connect' : 'relais.agent.connect', {}, { signal });
+      if (!over && opened?.session) state.session = opened.session;
+    } catch (error) { refused = error; }
+    asking = false;
+    if (signal.aborted) return;
+    await recheck();
+    const reach = env.agent?.reach?.state;
+    if (over && !refused) hintWarning('Connectez-vous dans la fenêtre de GLPI, puis posez votre question.');
+    else if (reach === 'silent') hintWarning('GLPI ne répond toujours pas.' + (env.installations.length ? ' « Hors connexion » interroge les fiches de ce poste.' : ''));
+    else if (refused) hintWarning(refused.message || 'GLPI n’a pas pu être ouvert.');
+    else paintHint('GLPI répond de nouveau.');
+    input.focus();
+  }
+  // The header after an answer: how GLPI took it. A user whose session ended is shown the connection again.
   async function recheck() {
     const latest = await api.call('relais.agent.status', {}, { signal }).catch(() => null);
     if (latest && !signal.aborted) { env.agent = latest; paint(); }
