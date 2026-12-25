@@ -14,7 +14,9 @@ import { relaisMemory } from '../relais-memory.js';
 
 const OPENS = /^(?:(?:peux[- ]tu|merci de|tu peux) )?(?:ouvre|ouvrir|affiche|afficher|montre|montrer)(?:[- ]moi)? (?:ce|cette|le|la) (?:ticket|fiche|demande)(?:\s*(?:n[°º]\s*|#\s*)?(\d+))?\s*[.!?]*$/i;
 const OPEN_QUESTION = /^\s*(?:(?:à|de|depuis|sur|dans|pour|par|avec|en|vers|chez|et)\s+)?(?:qu[’']|(?:quel(?:le)?s?|où|qui|quoi|que|combien|comment|pourquoi|les?quel(?:le)?s?|laquelle|quand(?![^?]*,))(?=[\s?]))|\sou\s(?!non[\s?])/i;
-const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche|liste|montre|voir|quelles sont)\b.{0,20}\bmes (?:tickets|demandes)\b|^mes (?:tickets|demandes)\b/i;
+const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche[rz]?|liste[rz]?|montre[rz]?|voir|quel(?:le)?s sont)\b.{0,20}\bmes (?:tickets|demandes)\b|^mes (?:tickets|demandes)\b/i;
+// « Crée un ticket, s’il te plaît » : the order alone, without a word of the problem.
+const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:cré|cre|ouvr|prépar|prepar|déclar|declar)\p{L}*\s+(?:(?:moi|nous)\s+)?(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)[\s,]*(?:svp|stp|merci|s[’']il (?:te|vous) pla[iî]t)?[\s.!?]*$/iu;
 
 /** The page draws what question.js holds. It can be left and found again while the answer is being prepared. */
 export async function renderAssistant(ctx) {
@@ -105,7 +107,7 @@ export async function renderAssistant(ctx) {
     if (!talk.memory) return el('section', { class: 'as-card' }, el('p', { class: 'as-said', text: spaced(talk.message) }), talk.notice ? el('p', { class: 'as-muted', text: talk.notice }) : null);
     // The card keeps its fields and its receipts: it is built once for one answer.
     if (self.card?.for !== talk.memory) self.card = { for: talk.memory, node: el('section', { class: 'as-card' }, ...relaisMemory({ env, control: (label, run, options) => button(label, run, options) })
-      .reply(talk.memory, { source: 'cache', installation: env.installation, conversationId: talk.id }, () => submit(talk.asked.message, false))) };
+      .reply(talk.memory, { source: 'cache', installation: env.installation, conversationId: talk.id }, () => ask(env, talk.asked.message, { plain: true }))) };
     return self.card.node;
   }
   function pastMessages() {
@@ -209,7 +211,7 @@ export async function renderAssistant(ctx) {
     // A second click has nothing more to say, and would lose what « Annuler » must forget.
     if (talk.results.get(gesture.key) === 'worked') return;
     const note = mark(gesture, 'worked');
-    paint(); announce(words.announce.settled); focus(requester() ? 'fresh' : 'solution');
+    paint(); announce(requester() ? plain.good : words.announce.settled); focus(requester() ? 'fresh' : 'solution');
     // Kept for the next questions when the memory is on. The follow-up does not depend on it.
     if (!requester()) await keepNote(note, gesture);
   }
@@ -248,7 +250,12 @@ export async function renderAssistant(ctx) {
   function handOver() {
     const question = talk.handed, ticket = talk.ticket;
     talk.handed = '';
-    if (requester()) { talk.request = true; if (!talk.title) talk.title = question; paint(); focus('title'); return; }
+    if (requester()) {
+      // A greeting, a problem that is over and a request already sent have no part in this one. A problem in hand has, with what the order adds to it.
+      if (talk.passing || talk.requested || talk.notes.some(note => note.verdict === 'worked')) { newTalk(); self.request = null; }
+      if (!talk.title) talk.title = question; else if (!ORDER_ALONE.test(question)) talk.told.push(question);
+      talk.request = true; paint(); focus('title'); return;
+    }
     // « Ce ticket » is the one of this page, never a ticket that an answer cites.
     ctx.navigate('relais', { question: ticket ? question.replace(/\bce ticket\b/gi, 'le ticket #' + ticket.id) : question });
   }
@@ -263,7 +270,7 @@ export async function renderAssistant(ctx) {
     try {
       const result = await api.call('relais.agent.connect', {}, { signal });
       if (result.session) state.session = result.session;
-      talk.scope = talk.state === 'empty' ? '' : sessionScope(state.session);
+      talk.scope = talk.state === 'empty' && !talk.request ? '' : sessionScope(state.session);
       await readAgent();
     } finally { connecting = false; }
     if (!signal.aborted) { paint(); box.focus(); }
@@ -285,7 +292,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { woken = Date.now(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
+  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 
@@ -297,12 +304,14 @@ export async function renderAssistant(ctx) {
       if (list.length === 1) env.installation = list[0];
     }
   }
+  /** Which GLPI is open: a request cannot leave without it. */
+  function known() { return readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {}); }
   root.append(page); paint();
   // An order that came back while the page was left opens the request of a requester. A technician finds the button of the workshop.
   if (talk.handed && requester()) handOver();
   showActivity(talk.pending ? 'working' : 'idle');
   // The host answers in turn: a status asked during a question would only wait behind it.
-  const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {});
+  const connected = talk.pending ? Promise.resolve() : known();
   if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return warm(); }).catch(() => {});
   focus('inquire') || box.focus({ preventScroll: true });
 }

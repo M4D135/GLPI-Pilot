@@ -41,9 +41,10 @@ public sealed partial class PilotApplication
         if (question.Length == 0) throw new InvalidDataException("Saisissez une demande.");
         if (!AssistantServes(args, question)) return new { route = "glpi" };
         // What cannot wait is read before a model is loaded or a memory opened: the words of the message are enough. The answer keeps this instruction (Alarm).
-        // A text to write, a ticket to tell and a word to the memory are no problem to solve: none of them is answered with an alert.
-        if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0 && RelaisMemoryCommand.Read(question) is null
-            && Safeguards.Alert(question, Access.Of(OperatorView().Active, Text(args, "mode", 16))) is { Length: > 0 } alert)
+        // For a technician, a text to write, a ticket to tell and a word to the memory are no problem to solve: none of them is answered with an alert.
+        var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
+        if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0
+            && (access.PublishedOnly || Flag(args, "plain") || RelaisMemoryCommand.Read(question) is null) && Safeguards.Alert(question, access) is { Length: > 0 } alert)
             Publish("assistant.view", new { requestId, view = new AnswerView(AnswerView.Alert) { Warning = alert, Draft = true } });
         var asked = JsonSerializer.SerializeToNode(args)!.AsObject();
         if (Text(args, "installation", 3000).Length == 0) asked["installation"] = await AssistantInstallationAsync(ct).ConfigureAwait(false);
@@ -87,7 +88,10 @@ public sealed partial class PilotApplication
     // What the person corrects or branches from a former answer belongs to the way that gave it.
     private bool AssistantServes(JsonElement args, string question) =>
         !args.TryGetProperty("branchRefs", out _) && !Flag(args, "correction")
-            && (TextWanted(args, question) is not null || TicketToTell(args, question).Length > 0 || TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question));
+            && (TextWanted(args, question) is not null || TicketToTell(args, question).Length > 0 || TicketToSettle(args, question).Length > 0 || AssistantAnswers(question) && !OrdersHeldTicket(question, HeldTicket(args)) || ConversationOnly && !NewTicketRequest.IsMatch(question) || WarnsRequester(args, question));
+    /// <summary>What a requester reads first, whatever they ask for: « crée un ticket, ma batterie est gonflée », « note que mon chargeur fume ». A technician may
+    /// well order a ticket about such a battery, or teach the memory what to do with one.</summary>
+    private bool WarnsRequester(JsonElement args, string question) => Access.Of(OperatorView().Active, Text(args, "mode", 16)) is { PublishedOnly: true } access && Safeguards.Alert(question, access).Length > 0;
     /// <summary>A text that a technician asks for, and that no ticket settles. The button « Chercher dans les tickets résolus » refuses that reading.</summary>
     private TextRequest? TextWanted(JsonElement args, string question) => ConversationOnly || Flag(args, "search") || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly
         ? null : TextRequest.Read(question, Text(args, "draft", LongestMessage).Trim().Length > 0);
@@ -162,7 +166,7 @@ public sealed partial class PilotApplication
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
-        if (wanted is null && summed.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
+        if (wanted is null && summed.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(access.PublishedOnly ? RelaisPrompts.VagueForRequester : RelaisPrompts.Vague);
         var requestId = Text(args, "requestId", 80);
         // The trial reads what the page shows, and when. It changes nothing.
         var watch = RelaisTurnWatch.Current;

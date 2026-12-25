@@ -22,7 +22,7 @@ export function newTalk({ mode = talk.mode, ticket = null } = {}) {
   Object.assign(talk, fresh(), { mode, ticket });
   showActivity();
 }
-export function clearAssistantContext() { newTalk(); talk.scope = ''; shown.page?.paint(); }
+export function clearAssistantContext() { newTalk(); talk.scope = ''; shown.page?.renewed(); shown.page?.paint(); }
 
 /** What an answer was given for: another person, another profile or another GLPI must never see it.
  * A new collection of the table is none of these, so its revision does not count. */
@@ -75,7 +75,7 @@ function added(result) {
 function another() { Object.assign(talk, { written: null, requested: false }); shown.page?.renewed(); }
 
 /** Sends one message. <code>told</code> is what the page adds under the title; without a title, the message is the title. */
-export async function ask(env, message, { told = '', lead = '', again = false, search = false, explain = false } = {}) {
+export async function ask(env, message, { told = '', lead = '', again = false, search = false, explain = false, plain = false } = {}) {
   let text = String(message || '').trim();
   if (!text) return;
   talk.installation = env.installation;
@@ -89,10 +89,15 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
   }
   if (thread === undefined) thread = carried({ again });
   const root = talk.thread?.root || '';
-  // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
-  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped', 'decided', 'letter'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
   // A request that GLPI already has, and that nobody searched for, is over: what follows is another one.
   if (talk.requested && !talk.thread) { talk.passing = true; another(); }
+  // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
+  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped', 'decided', 'letter'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  // « Ça marche » closed the problem of a requester: what comes next is answered on the screen, and not under « Bonne journée ».
+  if (talk.mode === 'user' && talk.notes.some(note => note.verdict === 'worked')) {
+    Object.assign(before, { notes: talk.notes, results: talk.results });
+    talk.notes = talk.notes.filter(note => note.verdict !== 'worked'); talk.results = new Map([...talk.results].filter(([, verdict]) => verdict !== 'worked'));
+  }
   // A greeting, or a conversation that is only read again, is not the title of what follows.
   if (talk.passing) Object.assign(talk, { title: '', told: [], passing: false });
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
@@ -118,7 +123,7 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
       ...(preview ? { mode: 'requester' } : {}), ...(number ? { ticket: number } : {}),
       // « Plus court » changes the text on the screen. « Chercher dans les tickets résolus » wants no text at all.
       // « Expliquer quand même » wants the general meaning of a name that nothing here explains.
-      ...(search ? { search: true } : explain ? { explain: true } : before.letter && !before.letter.named && !requester ? { draft: cut(before.letter.text, LONGEST) } : {})
+      ...(plain ? { plain: true } : {}), ...(search ? { search: true } : explain ? { explain: true } : before.letter && !before.letter.named && !requester ? { draft: cut(before.letter.text, LONGEST) } : {})
     }, { signal: controller.signal });
     if (!current()) return;
     talk.took = performance.now() - pending.started;
@@ -141,8 +146,11 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
     if (result.view?.about) talk.ticket = { id: result.view.about.ticket, title: result.view.about.title, url: result.view.about.url };
     if (result.thread) talk.thread = result.thread;
     if (result.view) measured(talk.took);
+    // What is said to the memory is no part of a problem: it neither names it nor enters the request.
+    const aside = result.mode === 'memory' && !!before.title && !before.passing;
+    if (aside) talk.told = before.told;
     Object.assign(talk, { state: result.view ? 'answer' : 'said', view: withKeys(result.view, result.points), message: result.message || '', memory: result.mode === 'memory' ? result : null,
-      notice: added(result), passing: result.mode === 'chat', components: result.components || talk.components });
+      notice: added(result), passing: result.mode === 'chat' || result.mode === 'memory' && !aside, components: result.components || talk.components });
   } catch (error) {
     if (talk.pending !== pending || pending.replaced) return;
     // The host may drop a question by itself, on a lock or a new model: it is stopped, not broken.
@@ -192,7 +200,7 @@ function watching(api, pending, scope, current) {
 }
 /** The rights or the source changed: nothing read before may stay on the screen. */
 export function retire() {
-  const had = talk.state !== 'empty';
+  const had = talk.state !== 'empty' || talk.request;
   clearAssistantContext();
   if (had) { talk.notice = words.notices.changed; shown.page?.paint(); }
 }

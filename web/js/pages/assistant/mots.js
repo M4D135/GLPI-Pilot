@@ -75,7 +75,7 @@ export const plain = {
   ready: 'Si cela ne suffit pas, votre demande sera déjà remplie. Rien ne part sans vous.',
   good: 'Très bien. Bonne journée.', goodNote: 'Je note que ce geste a marché. Rien n’a été envoyé.', another: 'Signaler autre chose',
   request: 'Votre demande est prête. Relisez-la.', blank: 'Votre demande', blankNote: 'Décrivez ce qui bloque et depuis quand. Rien ne part sans vous.', requestNote: 'J’ai noté ce que vous m’avez dit et ce que vous avez essayé. Corrigez ce qu’il faut.',
-  nothing: 'Je n’ai pas trouvé d’aide sur ce problème.', failed: 'Je n’ai pas pu répondre cette fois.',
+  nothing: 'Je n’ai pas trouvé d’aide sur ce problème.', exhausted: 'Je n’ai pas d’autre aide sur ce problème.', failed: 'Je n’ai pas pu répondre cette fois.',
   connect: 'Me connecter à GLPI', connectNote: 'Connectez-vous à GLPI pour lire l’aide du service et envoyer une demande.',
   requested: 'Une demande a déjà été préparée dans GLPI pour ce problème.',
   previewRequest: 'En aperçu, rien ne peut être envoyé. Vous pouvez copier ce texte.', back: 'Revenir', blocked: 'Ce qui bloque :', tried: 'Déjà essayé, sans effet :', subject: 'Demande d’assistance',

@@ -269,7 +269,7 @@ public sealed partial class PilotApplication
     private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, string owner, CancellationToken ct)
     {
         var question = RelaisVectors.Cut(Text(args, "question", LongestMessage).Trim(), 2000);
-        if (RelaisMemoryCommand.Read(question) is not { } command) return null;
+        if (RelaisMemoryCommand.Read(question) is not { } command || Way == AnswerWay.Assistant && WarnsRequester(args, question)) return null;
         var conversation = Text(args, "conversationId", 64);
         object Reply(string message, object? card) => new
         {

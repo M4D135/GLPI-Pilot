@@ -95,7 +95,7 @@ internal static class AssistantAnswer
         var notices = new[]
         {
             alert, !found.Unreachable ? "" : question.PublishedOnly ? "L’aide publiée dans GLPI n’a pas pu être lue." : "GLPI n’a pas pu être lu : seuls les tickets copiés sur ce poste ont été cherchés.",
-            file.Ordered || question.Ticket is { Ordered: true } ? "Un ticket contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
+            file.Ordered || question.Ticket is { Ordered: true } ? (question.PublishedOnly ? "Un texte d’aide" : "Un ticket") + " contenait une phrase adressée à l’assistant : elle n’a pas été suivie." : ""
         };
         var (sources, points) = Sourced(cited);
         var answer = new RelaisLocalAnswer(parts.Gestures.Count > 0 ? "written" : "advice", Text(parts), sources)
