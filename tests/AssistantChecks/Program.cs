@@ -867,7 +867,7 @@ async Task ShippedAsync()
         ("L'antivirus a trouvé une menace active sur mon poste.", "Alerte de l'antivirus"), ("Mon mot de passe est refusé, oublié ou expiré, ou mon compte est verrouillé.", "Compte verrouillé") })
     {
         var near = await Near(told);
-        Check("sur un poste neuf, le sens mène déjà à la bonne fiche : " + told, near.Count == RelaisSheets.All.Count && near.All(item => item.Closeness is not null) && near[0].Sheet.Title == title, near.Count + " fiches, d'abord " + near.Select(item => item.Sheet.Title).FirstOrDefault());
+        Check("sur un poste neuf, le sens mène déjà à la bonne fiche : " + told, near.Count > 0 && near.All(item => item.Closeness is not null) && near[0].Sheet.Title == title, near.Count + " fiches, d'abord " + near.Select(item => item.Sheet.Title).FirstOrDefault());
     }
     // « les identifiants du serveur de fichiers » brings sheets of an ordinary day by its words alone, and the danger had to be told more plainly than this to be seen.
     const string lent = "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur.";

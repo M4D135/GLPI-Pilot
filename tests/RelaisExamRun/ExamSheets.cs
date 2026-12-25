@@ -37,8 +37,8 @@ internal static class ExamSheets
         if (asked.Length == 0 || unknown.Count > 0) throw new InvalidOperationException("Fiches inconnues : " + string.Join(" ; ", unknown));
         var root = RelaisModelCatalog.PackDirectory;
         var weights = RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Ranking) ?? throw new InvalidOperationException("Reclasseur absent.");
-        var unread = RelaisSheets.All.Count(sheet => RelaisShippedVectors.Of(sheet.VectorText) is null);
-        for (var waiting = Stopwatch.StartNew(); (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, CancellationToken.None)).Count < unread; await Task.Delay(1000))
+        var unread = RelaisSheets.All.Where(sheet => RelaisShippedVectors.Of(sheet.VectorText) is null).Select(sheet => sheet.Key).ToHashSet(StringComparer.Ordinal);
+        for (var waiting = Stopwatch.StartNew(); !unread.IsSubsetOf((await store.RelaisSheetVectorsAsync(RelaisVectors.Model, CancellationToken.None)).Keys); await Task.Delay(1000))
             if (waiting.Elapsed > TimeSpan.FromMinutes(10)) throw new TimeoutException("Les fiches n’ont pas toutes leur vecteur.");
         var talk = new RelaisTalk { Vectors = async (texts, ct) => await RelaisLocalModel.VectorsAsync(root, texts, ct) };
         var rows = new List<object>();
