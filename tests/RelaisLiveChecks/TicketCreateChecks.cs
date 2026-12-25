@@ -187,11 +187,13 @@ internal static class TicketCreateChecks
             await Reject(()=>Call(prepare,new {installation,title,description,conversationId="ancienne"}),"bridge refuse une conversation périmée");
             var tech=await Call(prepare,args);await Call("profile.select",new{audience="user"});
             await Reject(()=>Call(confirm,new{token=tech.GetProperty("token").GetString(),confirmed=true}),"changer d’audience invalide l’aperçu précédent");
-            await Call("relais.agent.connect",new{});
+            async Task<string> Account()=>(await Call("relais.agent.connect",new{})).GetProperty("session").GetProperty("account").GetString()??"";
+            var north=await Account();
             var userArgs=new{installation=ObjectIdentity.InstallationKey(anchor.Url),title,description};
             identity="Technicien Sud";
             await Reject(()=>Call(prepare,userArgs),"l’identité du formulaire doit égaler celle attestée au portail Utilisateur");
-            identity="Technicien Nord";await Call("relais.agent.connect",new{});
+            var south=await Account();identity="Technicien Nord";var again=await Account();var told=(await Call("session.get",new{})).GetRawText();
+            Assert(north.Length>0&&south.Length>0&&south!=north&&again==north&&!told.Contains("Technicien Nord",StringComparison.Ordinal),"la page distingue deux comptes GLPI sans les nommer");
             await Reject(()=>Call(prepare,new{installation=ObjectIdentity.InstallationKey("https://elsewhere.invalid"),title,description}),"clé opaque étrangère refusée");
             await Reject(()=>Call(prepare,args),"URL technique refusée dans le profil Utilisateur");
             var bootstrap=await Call("app.bootstrap",new{});
