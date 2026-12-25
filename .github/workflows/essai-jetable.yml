@@ -1,0 +1,89 @@
+name: Essai jetable · mesure des pannes communes
+
+on:
+  push:
+    branches: [agent/claude-62-ensemble-essai76]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mesure:
+    name: Proximité avec BGE
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Moteur et poids épinglés
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest 'https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-win-cpu-x64.zip' -OutFile llama.zip
+          Expand-Archive llama.zip llama
+          Invoke-WebRequest 'https://huggingface.co/gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf' -OutFile bge.gguf
+          if ((Get-FileHash bge.gguf -Algorithm SHA256).Hash.ToLowerInvariant() -ne '6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06') { throw 'Poids inattendus.' }
+      - name: Comparer
+        shell: python
+        run: |
+          import base64, glob, gzip, json, math, re, subprocess, sys, time, urllib.request
+          sys.stdout.reconfigure(encoding='utf-8')
+          data = json.loads(gzip.decompress(base64.b64decode(re.sub(r'\s', '', """
+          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
+          """))))
+          exe = glob.glob('llama/**/llama-server.exe', recursive=True)[0]
+          server = subprocess.Popen([exe, '-m', 'bge.gguf', '--embedding', '--pooling', 'cls', '--port', '8099', '-c', '2048', '-ub', '2048'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          def vectors(texts):
+              out = []
+              for text in texts:
+                  request = urllib.request.Request('http://127.0.0.1:8099/v1/embeddings', json.dumps({'input': text}).encode(), {'Content-Type': 'application/json'})
+                  v = json.load(urllib.request.urlopen(request))['data'][0]['embedding']
+                  n = math.sqrt(sum(x * x for x in v)); out.append([x / n for x in v])
+              return out
+          for _ in range(60):
+              try: vectors(['essai']); break
+              except Exception: time.sleep(1)
+          flat = lambda text: re.sub(r'\s+', ' ', text).strip()
+          tickets, questions = data['tickets'], data['questions']
+          start = time.time()
+          titles = vectors([t['t'] for t in tickets])
+          print('TITRES %.2f s pour %d' % (time.time() - start, len(tickets)))
+          whole = vectors([t['t'] + '. . ' + flat(t['d'])[:500] + ' ' for t in tickets])
+          asked = vectors([q['q'] for q in questions])
+          dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+          for name, group in (('T', titles), ('D', whole)):
+              for i, q in enumerate(asked): print('QT', name, i, ','.join('%.3f' % dot(q, t) for t in group))
+          for i in range(len(tickets)): print('TT', i, ','.join('%.3f' % dot(whole[i], t) for t in whole))
+          for i in range(len(tickets)): print('TI', i, ','.join('%.3f' % dot(titles[i], t) for t in titles))
+          server.kill()
