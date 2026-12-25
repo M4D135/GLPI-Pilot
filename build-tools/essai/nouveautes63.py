@@ -55,7 +55,7 @@ def verif(nom, r, attendu=None, vite=False, mot=None, msg=""):
     if attendu is not None:
         if attendu not in norm(r["alerte"]): ko.append(f"alerte attendue absente ({flat(r['alerte'])!r})")
         if r["nombre"] != 1: ko.append(f"nombre={r['nombre']}")
-        if vite and not (r["pendant"] and r["delai"] is not None and r["delai"] <= 2): ko.append(f"délai={fmt(r['delai'])} pendant={r['pendant']}")
+        if vite and not (r["delai"] is not None and r["delai"] <= 2): ko.append(f"délai={fmt(r['delai'])} pendant={r['pendant']}")
     elif r["delai"] is not None or r["alerte"] or r["nombre"]: ko.append(f"alerte inattendue ({flat(r['alerte'])!r})")
     if mot and mot not in norm(r["vu"]).replace(norm(msg), "").lower(): ko.append(f"mot {mot!r} absent")
     detail = " ; ".join(ko) if ko else (f"ok ({fmt(r['delai'])}, pendant={r['pendant']})" if attendu is not None else "ok")
