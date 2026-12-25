@@ -1013,6 +1013,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await description.waitFor();
         assert.equal(await description.inputValue(), '', 'a greeting is no problem to send');
         assert.equal(await title.innerText(), 'Votre demande');
+        await readable('a blank request'); await noOverflow('a blank request'); await shot('dem-demande-vide');
         await act('Revenir').click();
         await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
         await act('Nouvelle question').click(); await ask('ça marche pas');
@@ -1032,6 +1033,11 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
         await act('Je préfère envoyer une demande').click();
         await description.waitFor();
+        // What was tried is not said to be missing, and the question that would help is asked beside the request.
+        await act('Nouvelle question').click(); await ask('Je n’ai plus de son');
+        await turn(t => t.resolve(H.view({ state: 'tried', advice: [], question: 'Quel message s’affiche, s’il y en a un ?', others: [], gestures: [] })));
+        await page.getByText(/Je n’ai pas d’autre aide sur ce problème\. Quel message s’affiche/).waitFor();
+        await shot('dem-deja-essaye');
       },
       'a requester keeps the alert beside the request': async () => {
         await asUser();
@@ -1043,6 +1049,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         assert.match(await description.inputValue(), /lien suspect/);
         assert.ok(await page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }).isVisible());
         assert.equal(await page.getByText('Je n’ai pas trouvé d’aide sur ce problème.').count(), 0);
+        await readable('a request under an alert'); await noOverflow('a request under an alert'); await shot('dem-demande-alerte');
         await act('Revenir').click(); await act('Préparer aussi une demande écrite').waitFor();
       },
       'what a requester writes after « Ça marche » is answered': async () => {
