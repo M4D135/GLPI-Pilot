@@ -10,18 +10,19 @@ Pour une première installation, utilisez [le pack complet et son assembleur](ht
 
 ## Moins d’attente après une pause
 
-Après cinq minutes sans question, le modèle quitte la mémoire de l’ordinateur. La question suivante payait son retour : <<AVANT>> au lieu de <<OUVERT>> sur la machine d’essai.
+Après cinq minutes sans question, le modèle quitte la mémoire de l’ordinateur. La question suivante payait son retour.
 
 - Le modèle revient maintenant dès le premier mot que vous tapez. Il se charge pendant que vous écrivez, dans l’Assistant comme dans l’Atelier.
 - Quand l’ordinateur garde au moins 6 Gio de mémoire libre, l’Assistant garde son modèle une demi-heure au lieu de cinq minutes. Si la mémoire vient à manquer, il le range au contrôle suivant, comme avant.
 
-Sur la même machine, la question posée après une pause prend maintenant <<APRES>>.
+La même question, posée après cinq minutes et demie de pause, demandait 82 secondes avec la 6.2.0. Elle en demande 23 avec celle-ci. Mesuré une fois, sur deux machines d’essai du même type, sans carte graphique, avec vingt secondes pour écrire la question.
 
 ## Des réponses qui lisent mieux votre message
 
 - **Plus de question dont vous avez déjà donné la réponse.** Vous écrivez « le voyant du micro est éteint » : l’Assistant ne demande plus si le micro est allumé. S’il ne trouve rien, il ne demande que ce qui manque : le message affiché, la date, ou si d’autres personnes sont touchées.
 - **Un autre code d’erreur est une autre panne.** Un ticket réglé pour le code 0x80070005 n’est plus présenté comme proche d’une question sur le code 0x80072F0D.
-- **Des fiches d’aide mieux choisies.** <<FICHES>>
+- **Des fiches d’aide mieux choisies.** Le reclasseur les relit avant de les montrer, et la deuxième ne reste que si elle convient presque autant que la première. Sur 423 messages écrits pour l’essai, la bonne fiche arrive en tête 392 fois au lieu de 382, et 39 fiches étrangères sont montrées au lieu de 329.
+- **Ce que vous n’avez pas essayé peut être proposé.** « Je n’ai pas essayé de redémarrer » comptait comme un redémarrage déjà fait. À l’inverse, « éteint puis rallumé » compte maintenant comme un redémarrage.
 - **Sous une alerte de sécurité, rien d’étranger.** Un lien douteux, une fausse alerte, un appareil volé ou une batterie gonflée : la consigne vient seule, avec la fiche sur ce danger quand il y en a une. Un technicien voit toujours les cas proches dessous.
 
 ## Corrigé
