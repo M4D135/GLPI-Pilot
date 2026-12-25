@@ -12,7 +12,7 @@ internal static class RelaisDocumentOcr
     internal const int MaximumText = 60000;
 
     // Windows PowerShell 5.1 exposes the Windows.Data.Pdf and Windows.Media.Ocr WinRT APIs without an extra SDK or network service.
-    // Both scripts open the same way: the bytes of the page or of the picture arrive on the standard input, in $inputStream.
+    // Both scripts open the same way: the bytes of the page or of the picture arrive on the standard input, in $raw and, for Windows, in $inputStream.
     private const string Opening = """
         $ErrorActionPreference = 'Stop'
         try {
@@ -71,7 +71,8 @@ internal static class RelaisDocumentOcr
         } catch { exit 2 }
         """;
     // The capture of a screen shows its words three times smaller than Windows reads them best. How it is enlarged matters more than how much, and no size
-    // reads everything: a path is lost at one and found at another. A first reading measures the words, and the reading that holds the most is kept.
+    // reads everything: a path is lost at one and found at another. A first reading measures the words. It confuses digits on small words, so it is kept only
+    // when nothing was read larger; otherwise the larger reading that holds the most is kept.
     private const string PictureScript = Opening + """
             $image = [Drawing.Bitmap]::new($raw)
             $width = [double]$image.Width
@@ -88,6 +89,7 @@ internal static class RelaisDocumentOcr
                 $high = [int][Math]::Max(1, [Math]::Floor($height * $factor))
                 $drawn = [Drawing.Bitmap]::new($wide, $high, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
                 $paint = [Drawing.Graphics]::FromImage($drawn)
+                $paint.Clear([Drawing.Color]::White)
                 $paint.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
                 $paint.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
                 $paint.DrawImage($image, [Drawing.Rectangle]::new(0, 0, $wide, $high), 0, 0, $image.Width, $image.Height, [Drawing.GraphicsUnit]::Pixel, $gray)
@@ -104,15 +106,16 @@ internal static class RelaisDocumentOcr
             function Read-PilotText($read) { return ($read.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine }
             function Measure-PilotText([string] $text) { return ($text -replace '[^\p{L}\p{Nd}]', '').Length }
             $first = Read-PilotPicture ([Math]::Min(1, $most))
-            $body = Read-PilotText $first
             $words = @($first.Lines | ForEach-Object { $_.Words } | ForEach-Object { [double]$_.BoundingRect.Height } | Sort-Object)
             $usual = 10
             if ($words.Count) { $usual = [Math]::Max(1, $words[[int][Math]::Floor($words.Count / 2)]) }
             $factors = @(14, 23, 36 | ForEach-Object { [Math]::Min([Math]::Min(4, $_ / $usual), $most) } | Where-Object { $_ -gt 1.1 } | Select-Object -Unique)
+            $body = ''
             foreach ($factor in $factors) {
                 $text = Read-PilotText (Read-PilotPicture $factor)
                 if ((Measure-PilotText $text) -gt (Measure-PilotText $body)) { $body = $text }
             }
+            if (!$body) { $body = Read-PilotText $first }
             if ($body.Length -gt 60000) { exit 4 }
             [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$body)))
             exit 0
