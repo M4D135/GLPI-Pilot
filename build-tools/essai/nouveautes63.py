@@ -102,6 +102,8 @@ def run(page):
         etat = lambda: (page.evaluate(CALL, ["relais.agent.status", {}]).get("vectors") or {}).get("state")
         froid = ask(page, "hébergeur, fiches pas lues", "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur.")
         info(f"fiches pas lues : alerte {fmt(froid['delai'])}, préparation {etat()}")
+        # Depuis la 6.3.1, les fiches sont livrées déjà lues : la première question d'un poste neuf donne la même alerte que les suivantes.
+        if os.environ.get("FICHES_LIVREES"): verif("hébergeur, première question d'un poste neuf", froid, "")
         pret = until(lambda: etat() in ("ready", "failed", "unavailable"), 600, 2)
         info(f"fiches lues {fmt(pret)} après la réponse, préparation {etat()}"); check(pret is not None and etat() == "ready", "les fiches sont lues quand aucune question n'est en cours")
         for n, (danger, message) in enumerate([
