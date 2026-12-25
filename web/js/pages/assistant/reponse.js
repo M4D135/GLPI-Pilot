@@ -95,7 +95,7 @@ export function answer(ctx) {
   const choice = view.state === 'choice', sheets = new Set(view.gestures.filter(isSheet).map(gesture => gesture.sources[0].key)), sources = citedSources().filter(source => !sheets.has(source.key)), kept = choice ? null : keptTickets(view), open = talk.open.has('work'), found = view.gestures.length > 0, over = talk.state === 'answer';
   // Under an alert, what to do is said: that no ticket tells it, or that one more detail would help, is not what this person has to read.
   const silent = view.warning ? '' : choice ? words.choice : view.state === 'tried' ? words.tried : view.state === 'nothing' && !found ? view.others?.length ? words.apart : words.nothing : onlyHelp(view) && !onlyNotes(view) && view.work?.read ? words.apart : '';
-  const solved = talk.notes.some(note => note.verdict === 'worked');
+  const solved = talk.notes.some(note => note.verdict === 'worked' && view.gestures.some(gesture => gesture.key === note.key));
   return [...list, shared(ctx), el('div', { class: 'as-columns has-proofs' }, el('div', { class: 'as-zones' },
     view.state === 'alert' ? null : el('section', { class: 'as-zone is-glpi', 'aria-labelledby': 'as-source' },
       el('header', {}, el('h3', { id: 'as-source' }, icon('ticket'), el('span', { text: heading(view) })), view.state === 'close' && found ? el('p', { class: 'as-mention', text: words.close }) : null,

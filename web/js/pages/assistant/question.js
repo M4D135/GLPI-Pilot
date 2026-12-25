@@ -64,7 +64,7 @@ function carried({ again = false } = {}) {
   const added = cut(silent, 450), told = added ? [cut(problem.told, 899 - added.length), added].filter(Boolean).join('\n') : problem.told;
   return { ...thread, problem: { ...problem, told, offered: (problem.offered || []).filter(key => !talk.tried.has(key)), tried: [...new Set([...(problem.tried || []), ...talk.tried])].slice(-24) } };
 }
-const host = url => { try { return new URL(url).host; } catch { return ''; } };
+export const host = url => { try { return new URL(url).host; } catch { return ''; } };
 /** The number of the ticket in hand. Empty when it belongs to another GLPI than the open one, where the same number is another ticket. */
 export function ticketHere(installation = talk.installation) {
   const { id = '', url = '' } = talk.ticket || {};

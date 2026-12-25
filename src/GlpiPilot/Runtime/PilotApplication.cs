@@ -413,7 +413,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     }
     /// <summary>Which GLPI is open, and whose account the portal was proven for: two fingerprints that the page compares, to show nothing of the one to the other.</summary>
     private string SessionInstallation() { try { return ObjectIdentity.InstallationKey(Settings.PortalUrl); } catch (InvalidDataException) { return ""; } }
-    private string SessionAccount() { try { return RelaisMemoryOwner(); } catch (InvalidOperationException) { return ""; } }
+    private string SessionAccount() { try { return RelaisMemoryOwner(); } catch (Exception error) when (error is InvalidOperationException or InvalidDataException) { return ""; } }
     private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, administration = false, status = "Assistance informatique", installation = SessionInstallation(), account = SessionAccount() }
         : _simulation is { } simulation ? simulation.SessionState() : new
     {

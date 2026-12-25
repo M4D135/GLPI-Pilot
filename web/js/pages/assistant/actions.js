@@ -13,8 +13,10 @@ const orders = { followUp: 'Ajoute un suivi', solution: 'Ajoute une solution' };
 export function openSheet(ctx, kind) {
   const { api, state } = ctx.env, base = written[kind](), kept = talk.sheets.get(kind);
   const text = el('textarea', { rows: Math.min(16, base.split('\n').length + 4), 'aria-label': words.sheet.label, spellcheck: true, value: kept && kept.text !== kept.base ? kept.text : base });
-  const keep = () => talk.sheets.set(kind, { base: kept?.base === base ? kept.base : base, text: text.value });
-  const ticket = kind === 'message' ? null : ctx.ticket(), away = !!talk.view?.work?.unreachable;
+  const keep = () => talk.sheets.set(kind, { base: kept?.base === base ? kept.base : base, text: text.value, sent: talk.sheets.get(kind)?.sent });
+  const ticket = kind === 'message' ? null : ctx.ticket(), away = !!talk.view?.work?.unreachable, talkId = talk.id;
+  const sentKey = value => `${ticket.id}\0${value}`;
+  const already = value => !!ticket && !!talk.sheets.get(kind)?.sent?.has(sentKey(value));
   const status = el('p', { role: 'status', class: 'as-muted' }), preview = el('div', { class: 'as-preview' });
   const request = new AbortController();
   text.addEventListener('input', () => { keep(); preview.replaceChildren(); });
@@ -25,38 +27,55 @@ export function openSheet(ctx, kind) {
     if (value.includes(words.sheet.blank)) { status.textContent = words.sheet.fill; text.focus(); text.setSelectionRange(text.value.indexOf(words.sheet.blank), text.value.indexOf(words.sheet.blank) + words.sheet.blank.length); return; }
     if (value.length > LONGEST_ORDER) { status.textContent = words.sheet.long; return; }
     preview.replaceChildren();
+    if (already(value)) { status.textContent = words.sheet.alreadySent(ticket.id); return; }
     const action = await api.call('library.relais.action.prepare', { question: `${orders[kind]} au ticket #${ticket.id} : ${value}`, installation: ctx.env.installation, conversationId: talk.id, memory: false,
       ...(inspectOpen ? { inspectOpen, expectedTicketId } : {}) }, { signal: request.signal });
     if (request.signal.aborted || text.value.trim() !== value) return;
     // The host names the ticket it found: an order never reaches another one.
     if (String(action.ticketId || ticket.id) !== String(ticket.id)) { status.textContent = words.sheet.expired; return; }
-    if (action.state === 'preview') preview.replaceChildren(el('p', { text: words.sheet.previewed }), el('pre', { text: action.preview.text }), commit(action));
+    if (action.state === 'preview') preview.replaceChildren(el('p', { text: words.sheet.previewed }), el('pre', { text: action.preview.text }), commit(action, value));
     else if (action.state === 'form') preview.replaceChildren(el('p', { text: action.message }), el('div', { class: 'as-row' },
       button(words.sheet.form, () => api.call('workplace.ticket.browser', { ticketKey: action.ticketKey }, { signal: request.signal })), button(words.sheet.readForm, () => prepare(true, action.ticketId))));
     else status.textContent = action.message || words.sheet.refused;
   }
-  const commit = action => {
+  const commit = (action, value) => {
     let sent = false;
     const control = button(words.sheet.confirm, async () => {
       if (sent) return;
       if (!(Date.parse(action.preview.expiresAt) > Date.now())) { preview.replaceChildren(); status.textContent = words.sheet.expired; return; }
       // A second click could write twice: the preview serves once, whatever comes of it.
       sent = true; control.hidden = true;
-      status.textContent = (await api.call('workplace.actions.confirm', { ticketKey: action.ticketKey, token: action.preview.token, confirmed: true })).message;
+      let result;
+      try { result = await api.call('workplace.actions.confirm', { ticketKey: action.ticketKey, token: action.preview.token, confirmed: true }); }
+      catch (error) {
+        if (!request.signal.aborted) throw error;
+        if (talk.id === talkId && error?.name !== 'AbortError' && error?.code !== 'CANCELLED') { talk.notice = error?.message || String(error); shown.page?.paint(); }
+        return;
+      }
+      if (talk.id !== talkId) return;
+      if (result?.state === 'verified') {
+        const entry = talk.sheets.get(kind) || { base: kept?.base === base ? kept.base : base, text: base };
+        talk.sheets.set(kind, { ...entry, sent: new Set(entry.sent).add(sentKey(value)) });
+      }
+      const message = result?.message || '';
+      if (request.signal.aborted) { talk.notice = message; shown.page?.paint(); return; }
+      status.textContent = message;
       status.focus();
     }, { primary: true });
     status.tabIndex = -1;
     return control;
   };
-  const writable = ticket && !away && !state.session?.cachedSource;
+  const session = state.session;
+  const writable = ticket && !away && !session?.cachedSource && !session?.fileSource && !session?.historical && !session?.testMode;
   const modal = dialog(words.sheet[kind], el('div', { class: 'as-sheet' }, text,
     el('p', { class: 'as-muted', text: away ? words.sheet.later : writable ? words.sheet.note : words.sheet.alone }), preview, status), [
     { label: words.actions.copy, icon: 'log', primary: !writable, action: async () => { await copy(ctx, text.value); status.textContent = words.actions.copied; } },
     writable ? { label: kind === 'solution' ? words.sheet.prepareSolution(ticket.id) : words.sheet.prepareFollowUp(ticket.id), primary: true, action: () => prepare() } : null,
     { label: words.sheet.cancel, action: close => close() }].filter(Boolean));
   const leave = () => modal.close();
+  ctx.closeSheet?.(); ctx.closeSheet = leave;
   ctx.signal.addEventListener('abort', leave, { once: true });
-  modal.element.addEventListener('pilot:closed', () => { request.abort(); ctx.signal.removeEventListener('abort', leave); }, { once: true });
+  modal.element.addEventListener('pilot:closed', () => { if (ctx.closeSheet === leave) ctx.closeSheet = null; request.abort(); ctx.signal.removeEventListener('abort', leave); }, { once: true });
   text.focus(); text.setSelectionRange(0, 0);
 }
 export async function copy(ctx, text) {

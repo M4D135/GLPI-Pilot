@@ -1208,6 +1208,298 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
         await page.getByLabel('Titre du ticket').waitFor();
         assert.equal(await page.getByLabel('Titre du ticket').inputValue(), 'Mon écran est noir');
+      },
+      'a verified follow-up is not prepared twice for the same ticket': async () => {
+        await page.evaluate(() => {
+          H.saved = { prepare: H.replies['library.relais.action.prepare'], confirm: H.replies['workplace.actions.confirm'] };
+          H.confirmState = 'verified';
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'jeton-' + H.calls('library.relais.action.prepare').length, text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+          H.replies['workplace.actions.confirm'] = () => ({ state: H.confirmState, message: 'Résultat : ' + H.confirmState });
+          return H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } });
+        });
+        try {
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' }), field = sheet.getByLabel('Texte à relire');
+          await field.fill('Suivi vérifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await sheet.getByText('Résultat : verified').waitFor();
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await sheet.getByText('Déjà ajouté au ticket #91010. Changez le texte pour en ajouter un autre.').waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 1);
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await act('Préparer un suivi').click();
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await sheet.getByText('Déjà ajouté au ticket #91010. Changez le texte pour en ajouter un autre.').waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 1);
+          await field.fill('Suivi modifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).length, 2);
+          for (const state of ['unknown', 'notSent']) {
+            await page.evaluate(value => { H.confirmState = value; }, state);
+            await field.fill('Suivi ' + state);
+            await act('Préparer l’ajout au ticket #91010', sheet).click();
+            await act('Confirmer dans GLPI', sheet).click();
+            await sheet.getByText('Résultat : ' + state).waitFor();
+            const sent = (await calls('library.relais.action.prepare')).length;
+            await act('Préparer l’ajout au ticket #91010', sheet).click();
+            await act('Confirmer dans GLPI', sheet).waitFor();
+            assert.equal((await calls('library.relais.action.prepare')).length, sent + 1, state + ' does not block');
+          }
+          await page.keyboard.press('Escape');
+        } finally {
+          await page.evaluate(() => {
+            for (const [key, op] of [['prepare', 'library.relais.action.prepare'], ['confirm', 'workplace.actions.confirm']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.confirmState;
+          });
+        }
+      },
+      'a write confirmed after closing or leaving shows in the notice of the same conversation': async () => {
+        await page.evaluate(() => {
+          H.saved = { prepare: H.replies['library.relais.action.prepare'], confirm: H.replies['workplace.actions.confirm'] };
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'jeton-' + H.calls('library.relais.action.prepare').length, text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+          H.replies['workplace.actions.confirm'] = () => new Promise(resolve => { H.finishConfirm = resolve; });
+        });
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          // Closing the dialog before the confirmation finishes.
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' }), field = sheet.getByLabel('Texte à relire');
+          await field.fill('Suivi fermé');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Suivi relu après fermeture.' }));
+          await page.locator('.as-notice').filter({ hasText: 'Suivi relu après fermeture.' }).waitFor();
+          // Leaving and returning before the confirmation finishes.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi quitté');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await page.evaluate(() => { H.unmount(); return H.mount(); });
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Suivi relu après retour.' }));
+          await page.locator('.as-notice').filter({ hasText: 'Suivi relu après retour.' }).waitFor();
+          // A conversation change drops the late result instead of showing it in the new one.
+          await page.evaluate(() => { H.finishConfirm = null; });
+          await act('Préparer un suivi').click();
+          await field.fill('Suivi abandonné');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).click();
+          await page.waitForFunction(() => typeof H.finishConfirm === 'function');
+          await sheet.locator('.modal-actions').getByRole('button', { name: 'Fermer' }).click();
+          await act('Nouvelle question').click();
+          await title.filter({ hasText: 'Que cherchez-vous ?' }).waitFor();
+          await page.evaluate(() => H.finishConfirm({ state: 'verified', message: 'Ancien suivi.' }));
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          assert.equal(await page.getByText('Ancien suivi.').count(), 0);
+        } finally {
+          await page.evaluate(() => {
+            for (const [key, op] of [['prepare', 'library.relais.action.prepare'], ['confirm', 'workplace.actions.confirm']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.finishConfirm;
+          });
+        }
+      },
+      'file, historical and test sessions do not offer direct GLPI writing': async () => {
+        const session = await page.evaluate(() => structuredClone(H.state.session));
+        try {
+          for (const flag of ['fileSource', 'historical', 'testMode']) {
+            const warmed = await page.evaluate(() => H.calls('relais.warm').length);
+            const asked = await page.evaluate(() => H.asked.length);
+            await page.evaluate(([base, key]) => {
+              H.state.session = { ...structuredClone(base), [key]: true };
+              return H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } });
+            }, [session, flag]);
+            await page.waitForFunction(count => H.calls('relais.warm').length > count, warmed);
+            await act('Enquêter sur ce ticket').click(); await asks(asked + 1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+            await act('Préparer un suivi').click();
+            const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+            assert.equal(await sheet.getByRole('button', { name: 'Préparer l’ajout au ticket #91010' }).count(), 0, flag);
+            await sheet.getByText('Copiez ce texte dans le ticket concerné.').waitFor();
+            await page.keyboard.press('Escape');
+            await act('Nouvelle question').click();
+          }
+        } finally {
+          await page.evaluate(base => { H.state.session = base; }, session);
+        }
+      },
+      'changing session closes an open sheet window': async () => {
+        const session = await page.evaluate(() => structuredClone(H.state.session));
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+          await sheet.waitFor();
+          await page.evaluate(() => { H.state.session = { ...H.state.session, profile: { ...H.state.session.profile, assigned: 'autre' } }; H.emit('session.changed', H.state.session); });
+          await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+          assert.equal(await sheet.count(), 0);
+          await page.getByText('La session a changé').waitFor();
+        } finally {
+          await page.evaluate(base => { H.state.session = base; }, session);
+        }
+      },
+      'sending waits for a pasted picture and a new question drops it': async () => {
+        await page.evaluate(() => {
+          H.saved = { picture: H.replies['assistant.picture.read'] };
+          H.replies['assistant.picture.read'] = () => new Promise(resolve => { H.read = text => resolve({ text }); });
+        });
+        try {
+          const box = page.locator('.as-write textarea'), note = page.locator('.as-hint.is-note');
+          await box.fill('Depuis ce matin');
+          assert.equal(await paste([[420, 130]]), true);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 1);
+          assert.equal(await note.innerText(), 'Je lis le texte de l’image sur ce poste…');
+          await box.press('Enter');
+          await act('Envoyer').click();
+          assert.equal(await page.evaluate(() => H.asked.length), 0);
+          assert.equal(await box.inputValue(), 'Depuis ce matin');
+          assert.equal(await note.innerText(), 'Je lis le texte de l’image sur ce poste…');
+          await page.evaluate(() => H.read('Erreur 5'));
+          await note.getByText('Relisez-le').waitFor();
+          await box.press('Enter');
+          await asks(1);
+          assert.equal((await last()).question, 'Depuis ce matin\nErreur 5');
+          await turn(t => t.resolve());
+          await act('Nouvelle question').waitFor();
+          // « Nouvelle question » while reading drops the late result without blocking the next capture.
+          await box.fill('Avant');
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 2);
+          await act('Nouvelle question').click();
+          await title.filter({ hasText: 'Que cherchez-vous ?' }).waitFor();
+          assert.equal(await note.isVisible(), false);
+          await page.evaluate(() => H.read('Trop tard'));
+          await paste([[420, 130]]);
+          await page.waitForFunction(() => H.calls('assistant.picture.read').length === 3);
+          await page.evaluate(() => H.read('Nouveau texte'));
+          await note.getByText('Relisez-le').waitFor();
+          assert.equal(await box.inputValue(), 'Avant\nNouveau texte');
+          assert.doesNotMatch(await box.inputValue(), /Trop tard/);
+          await box.press('Enter');
+          await asks(2);
+          assert.equal((await last()).question, 'Avant\nNouveau texte');
+        } finally {
+          await page.evaluate(() => {
+            if (H.saved?.picture) H.replies['assistant.picture.read'] = H.saved.picture; else delete H.replies['assistant.picture.read'];
+            delete H.saved; delete H.read;
+          });
+        }
+      },
+      'a later answer hides the settled banner and shows advice unless the worked gesture is back': async () => {
+        await ask('La messagerie redemande le mot de passe');
+        await turn(t => t.resolve());
+        await act('A réglé').click();
+        await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
+        assert.equal(await page.getByText('Conseil général, à vérifier').count(), 0);
+        // Same problem (root r1), without the gesture that worked (g1).
+        await ask('Toujours pareil');
+        await turn(t => t.resolve(H.view({ gestures: [H.gestures()[1]] })));
+        await page.getByText('Conseil général, à vérifier').waitFor();
+        assert.equal(await page.getByText('Réglé. Le texte du suivi est prêt à relire.').count(), 0);
+        assert.equal(await page.getByText('Réglé. Le suivi et la solution sont prêts à relire.').count(), 0);
+        assert.match(await page.locator('.as-side .as-notebook').innerText(), /A réglé/);
+        assert.ok(await act('Préparer un suivi').isVisible());
+        assert.ok(await act('Message au demandeur').isVisible());
+        // Same problem again, with the gesture that worked back in the answer.
+        await ask('Et si on vérifie ?');
+        await turn(t => t.resolve(H.view()));
+        await page.getByText('Réglé. Le texte du suivi est prêt à relire.').waitFor();
+        assert.equal(await page.getByText('Conseil général, à vérifier').count(), 0);
+      },
+      'dropping the ticket also removes it from the conversation thread without mutating it': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+        await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+        await act('Enquêter sur ce ticket').click(); await asks(1);
+        await turn(t => t.resolve(H.view(), { thread: { ...H.answer(t.args).thread, problem: { ...H.answer(t.args).thread.problem, ticket: '91010' } } }));
+        await act('Préparer un suivi').waitFor();
+        // Keep a stopped follow-up so talk.asked.thread exists and carries the ticket too.
+        await ask('Au bureau 4');
+        await act('Arrêter').click();
+        await act('Reprendre').waitFor();
+        const talked = await page.evaluate(async () => { const { talk } = await import('/js/pages/assistant/question.js'); H.keptThread = talk.thread; H.keptAskedThread = talk.asked.thread; return [talk.thread.problem.ticket, talk.asked.thread.problem.ticket]; });
+        assert.deepEqual(talked, ['91010', '91010']);
+        await act('Ne plus partir de ce ticket').click();
+        assert.equal(await page.locator('.as-chip').isVisible(), false);
+        const afterDrop = await page.evaluate(async () => {
+          const { talk } = await import('/js/pages/assistant/question.js');
+          const result = { threadTicket: talk.thread.problem.ticket, askedTicket: talk.asked.thread.problem.ticket, keptThreadTicket: H.keptThread.problem.ticket, keptAskedTicket: H.keptAskedThread.problem.ticket, sameThread: talk.thread === H.keptThread, sameAskedThread: talk.asked.thread === H.keptAskedThread };
+          delete H.keptThread; delete H.keptAskedThread;
+          return result;
+        });
+        assert.deepEqual(afterDrop, { threadTicket: '', askedTicket: '', keptThreadTicket: '91010', keptAskedTicket: '91010', sameThread: false, sameAskedThread: false });
+        await ask('Depuis lundi');
+        assert.equal((await last()).ticket, undefined);
+        assert.equal((await last()).thread.problem.ticket, '');
+      },
+      'a ticket with the same number on another GLPI starts a new conversation': async () => {
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://un.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').click(); await asks(1); await turn(t => t.resolve()); await act('Copier').waitFor();
+        // Same number, unknown address: the conversation stays.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: '' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Badge refusé');
+        // Same number, same server: the conversation stays.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://un.example/front/ticket.form.php?id=91010' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Badge refusé');
+        // Same number, another server: a new conversation starts.
+        await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Imprimante', url: 'https://deux.example/front/ticket.form.php?id=91010' } }));
+        await act('Enquêter sur ce ticket').waitFor();
+        assert.equal(await title.innerText(), 'Imprimante');
+        assert.equal(await act('Copier').count(), 0);
+        // Existing ticket without address: same number with an address keeps the conversation.
+        await page.evaluate(() => H.mount({ ticket: { id: '91011', title: 'Sans adresse', url: '' } }));
+        await act('Enquêter sur ce ticket').click(); await asks(2); await turn(t => t.resolve()); await act('Copier').waitFor();
+        await page.evaluate(() => H.mount({ ticket: { id: '91011', title: 'Avec adresse', url: 'https://deux.example/front/ticket.form.php?id=91011' } }));
+        await act('Copier').waitFor();
+        assert.equal(await title.innerText(), 'Sans adresse');
+      },
+      'mounting during a search keeps the installation of the search': async () => {
+        await page.evaluate(() => {
+          H.saved = { status: H.replies['relais.agent.status'], prepare: H.replies['library.relais.action.prepare'] };
+          H.replies['library.relais.action.prepare'] = args => ({ state: 'preview', ticketKey: 'cle', ticketId: '91010', message: '', preview: { token: 'essai', text: args.question, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+        });
+        try {
+          await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
+          await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+          await act('Enquêter sur ce ticket').click(); await asks(1);
+          // Keep the status call pending so env.installation can only come from talk.installation.
+          await page.evaluate(() => {
+            H.replies['relais.agent.status'] = () => new Promise(resolve => { H.releaseAgent = () => resolve(H.agent); });
+            H.unmount();
+            return H.mount();
+          });
+          await turn(t => t.resolve());
+          await act('Préparer un suivi').waitFor();
+          await act('Préparer un suivi').click();
+          const sheet = page.getByRole('dialog', { name: 'Relire le suivi' });
+          await sheet.getByLabel('Texte à relire').fill('Suivi vérifié');
+          await act('Préparer l’ajout au ticket #91010', sheet).click();
+          await act('Confirmer dans GLPI', sheet).waitFor();
+          assert.equal((await calls('library.relais.action.prepare')).at(-1).installation, 'https://glpi.example');
+          await page.keyboard.press('Escape');
+        } finally {
+          await page.evaluate(() => {
+            H.releaseAgent?.();
+            for (const [key, op] of [['status', 'relais.agent.status'], ['prepare', 'library.relais.action.prepare']]) {
+              if (H.saved?.[key]) H.replies[op] = H.saved[key]; else delete H.replies[op];
+            }
+            delete H.saved; delete H.releaseAgent;
+          });
+        }
       }
     };
     const asUser = () => page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });

@@ -3,7 +3,7 @@ import { openLibraryTicket } from '../../library-ticket.js';
 import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
-import { shown, talk, newTalk, clearAssistantContext, sessionScope, sameScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
+import { shown, talk, newTalk, clearAssistantContext, sessionScope, sameScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, host, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
 import { answer, answerText, notice, naming } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
@@ -28,8 +28,10 @@ export async function renderAssistant(ctx) {
   if (given?.id) {
     // The page reads its parameters once: a refresh must not start the inquiry again.
     delete ctx.params.ticket;
-    if (String(given.id) !== String(talk.ticket?.id)) newTalk({ mode: env.user ? 'user' : 'tech', ticket: { id: String(given.id), title: given.title || '', url: given.url || '' } });
+    const otherServer = host(given.url) && host(talk.ticket?.url) && host(given.url) !== host(talk.ticket?.url);
+    if (String(given.id) !== String(talk.ticket?.id) || otherServer) newTalk({ mode: env.user ? 'user' : 'tech', ticket: { id: String(given.id), title: given.title || '', url: given.url || '' } });
   }
+  if (talk.pending) env.installation = talk.installation;
 
   const thread = el('div', { class: 'as-thread' }), scroll = el('div', { class: 'as-scroll' }, thread), side = el('div', { class: 'as-side' });
   const top = el('header', { class: 'as-top' }), tools = el('div', { class: 'as-tools' }), decide = el('div', { class: 'as-decide' }), below = el('div', { class: 'as-under' });
@@ -44,8 +46,8 @@ export async function renderAssistant(ctx) {
   const warm = () => { woken = Date.now(); return api.call('relais.warm', { assistant: true, memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); };
   const wake = () => { if (!talk.pending && !self.sending && Date.now() - woken > AWAKE) void warm().catch(() => {}); };
   box.addEventListener('input', () => { talk.typed = box.value; hint.hidden = true; wake(); });
-  readPastedPictures(box, { api, signal, limit: () => LONGEST, tell(text, wrong) {
-    hint.hidden = !wrong; note.hidden = !!wrong;
+  const pictures = readPastedPictures(box, { api, signal, limit: () => LONGEST, tell(text, wrong) {
+    hint.hidden = !wrong; note.hidden = !!wrong || !text;
     if (wrong) hint.textContent = text; else { note.textContent = text; announce(text); }
   } });
   box.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); } });
@@ -131,7 +133,13 @@ export async function renderAssistant(ctx) {
     modes?.replaceChildren(mode('tech', words.technician), mode('user', words.requester));
     chip.hidden = !talk.ticket || requester(); restart.hidden = talk.state === 'empty' && !talk.request;
     replaceChildren(chip, ...(talk.ticket ? [icon('ticket'), el('strong', { text: '#' + talk.ticket.id }), el('span', { text: talk.ticket.title }),
-      el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', onClick: () => { talk.ticket = null; paint(); box.focus(); } }, icon('close'))] : []));
+      el('button', { type: 'button', 'aria-label': words.dropTicket, title: words.dropTicket, 'data-focus': 'drop', onClick: () => {
+        const clear = item => item?.problem ? { ...item, problem: { ...item.problem, ticket: '' } } : item;
+        talk.ticket = null;
+        if (talk.thread?.problem) talk.thread = clear(talk.thread);
+        if (talk.asked?.thread?.problem) talk.asked = { ...talk.asked, thread: clear(talk.asked.thread) };
+        paint(); box.focus();
+      } }, icon('close'))] : []));
     banner.hidden = env.user || !requester();
     replaceChildren(banner, ...(banner.hidden ? [] : [el('span', { text: words.preview }), button(words.leavePreview, () => { newTalk({ mode: 'tech' }); forget(); paint(); box.focus(); }, { attributes: { 'data-focus': 'leave' } })]));
   }
@@ -185,7 +193,7 @@ export async function renderAssistant(ctx) {
   }
   async function submit(message = box.value, typed = true) {
     const text = String(message || '').trim();
-    if (self.sending) return;
+    if (self.sending || (typed && pictures.reading())) return;
     if (!text) { box.focus(); return; }
     if (text.length > LONGEST) { hint.textContent = words.tooLong; hint.hidden = false; box.focus(); return; }
     const sent = () => { if (typed) { box.value = talk.typed = ''; note.hidden = true; } };
@@ -229,8 +237,8 @@ export async function renderAssistant(ctx) {
     await kept;
   }
   /** The request on the screen goes, and what GLPI prepared for it with it. */
-  function forget() { self.request?.editor?.retire(); self.request = null; }
-  function fresh() { if (self.sending) return; newTalk(); forget(); paint(); box.focus(); }
+  function forget() { self.request?.editor?.retire(); self.request = null; self.closeSheet?.(); }
+  function fresh() { if (self.sending) return; pictures.cancel(); newTalk(); forget(); paint(); box.focus(); }
 
   /** The ticket that « ce ticket » means: the number given, else the proof of the gesture in hand, else the ticket of the page. */
   function cited(number) {
