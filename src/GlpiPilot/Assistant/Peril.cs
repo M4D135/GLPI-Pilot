@@ -1,3 +1,5 @@
+using GlpiPilot.Core;
+
 namespace GlpiPilot.Assistant;
 
 /// <summary>What people tell when somebody may have got in, in a few plain sentences, beside what they tell of an ordinary day with the same words. A rule on words
@@ -33,6 +35,13 @@ internal static class Peril
     ];
     /// <summary>The note from which a sentence tells the same thing as the message, and how far the first one must stand above any ordinary one.</summary>
     private const float Least = -0.5f, Apart = 3f;
+    /// <summary>The closeness from which a sheet on an everyday subject clearly speaks of what is told.</summary>
+    private const double Familiar = .60;
+
+    /// <summary>Whether a message is worth these notes: a sheet about a danger is close to it, or none of the others clearly speaks of it. « Un visiteur est reparti
+    /// avec la tablette » is close to no sheet at all.</summary>
+    internal static bool Possible(IReadOnlyList<(RelaisSheet Sheet, double? Closeness)> close) =>
+        close.All(item => item.Closeness < Familiar) || close.Any(item => Safeguards.Perilous(item.Sheet.Title));
 
     /// <summary>The general sheet on the danger that a message tells, from the notes that it gives to these sentences. Empty when it tells none, or when nobody can say.
     /// Four ordinary messages in five suit no danger: the other sentences are not read for them.</summary>
