@@ -17,6 +17,8 @@ public sealed partial class PilotApplication
         // The frame of the application: reads of the memory, and the appearance, which no question reads.
         "session.get" or "settings.get" or "identity.get" or "operations.list" or "app.copy" or "app.appearance"
             or "workplace.reminders.check" or "library.collection.reception" => OperationLane.Beside,
+        // The words of a picture pasted while a question runs: Windows reads them in a process of its own, from the bytes received.
+        "assistant.picture.read" => OperationLane.Beside,
         // A setting that changes the source or the rules of the session waits, or stops the question (StopsQuestions).
         "settings.save" => ReadSentSettings(arguments) is { } sent
             && SourceContextSignature(Settings) == SourceContextSignature(sent)

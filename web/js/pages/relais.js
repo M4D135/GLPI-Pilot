@@ -17,6 +17,7 @@ import { relaisConversations, conversationSourceCard, guardResumption, branchMes
 import { relaisJournal } from './relais-journal.js';
 import { compareEvidence, isRemedy, whyNearby, writtenSource } from './relais-evidence.js';
 import { turnEstimate, recordTiming, assistantQueue } from './relais-work.js';
+import { readPastedPictures } from './assistant/image.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -1558,6 +1559,7 @@ export async function renderRelais(ctx) {
     if (hint.hasAttribute('data-said')) { hint.classList.remove('is-warning'); paintHint(); }
     fit();
   });
+  readPastedPictures(input, { api, signal, limit: () => input.maxLength, tell(text, wrong) { if (wrong) hintWarning(text); else { hint.classList.remove('is-warning'); paintHint(text); } } });
   sendButton.setAttribute('aria-keyshortcuts', 'Alt+S');
   input.setAttribute('aria-keyshortcuts', 'Alt+Q');
   page.addEventListener('focusin', event => {

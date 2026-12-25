@@ -1,3 +1,6 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
@@ -312,6 +315,32 @@ internal static class AssistantDoorChecks
             var everything = after.GetRawText() + string.Join(' ', told);
             Require(new[] { "encodage", "portillon", "505", "101" }.All(word => !everything.Contains(word, StringComparison.Ordinal)), everything);
         }),
+        ("Assistant: the words of a capture are read by Windows, for a requester too, and an open session is needed", async () =>
+        {
+            await using var f = new SessionFixture(new RelaisResponseBrowser().Service);
+            async Task<string> ReadAsync(string picture) => (await f.Call("assistant.picture.read", new { picture })).GetProperty("text").GetString()!;
+            async Task RefusedAsync(string picture, string said)
+            {
+                try { await ReadAsync(picture); } catch (Exception error) when (error is InvalidDataException or InvalidOperationException) { Require(error.Message == said, error.Message); return; }
+                throw new InvalidOperationException("Une image a été lue à tort.");
+            }
+            await RefusedAsync("R0lGODlhAQABAAAAACw=", "Cette image n’a pas pu être lue.");
+            if (OperatingSystem.IsWindowsVersionAtLeast(6, 1))
+            {
+                foreach (var (scale, dark) in new[] { (1f, false), (1.5f, true) })
+                {
+                    var read = await ReadAsync(CapturedWindow(scale, dark));
+                    Console.WriteLine($"Capture lue à l’échelle {scale} : " + read.ReplaceLineEndings(" ⏎ "));
+                    Require(read.Contains("0x80070035", StringComparison.Ordinal) && read.Contains("partage", StringComparison.Ordinal) && !read.Contains("Annuler", StringComparison.Ordinal), read);
+                }
+                await f.Call("profile.select", new { audience = "user" });
+                Require((await ReadAsync(CapturedWindow(1, false))).Contains("0x80070035", StringComparison.Ordinal), "Un demandeur lit aussi sa capture.");
+                // A picture that announces itself as a PNG and is cut short.
+                await RefusedAsync("iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB", "Windows n’a pas pu lire cette image.");
+            }
+            f.App.SessionLocked = true;
+            await RefusedAsync("iVBORw0KGgo=", "Déverrouillez le poste pour utiliser l’assistant.");
+        }),
         ("Assistant: a technician who asks as a requester gets nothing of the tickets", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -534,6 +563,22 @@ internal static class AssistantDoorChecks
     private static List<JsonElement> Sent(SessionFixture f, string name, string request) => f.Events.Where(item => item.Name == name).Select(Seen).Where(item => item.GetProperty("requestId").GetString() == request).ToList();
     private static List<string> Labels(SessionFixture f, string request) => Sent(f, "relais.agent.progress", request).Select(item => item.GetProperty("label").GetString()!).ToList();
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    /// <summary>The window of an error as the screen shows it, in base 64: its title, its text and its buttons, at 100 % or more.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows6.1")]
+    private static string CapturedWindow(float scale, bool dark)
+    {
+        using var picture = new Bitmap((int)(440 * scale), (int)(170 * scale), PixelFormat.Format24bppRgb);
+        using var paint = Graphics.FromImage(picture);
+        using var letters = new Font("Segoe UI", 12 * scale, GraphicsUnit.Pixel);
+        using var ink = new SolidBrush(dark ? Color.White : Color.Black);
+        paint.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        paint.Clear(dark ? Color.FromArgb(32, 32, 32) : Color.White);
+        foreach (var (text, x, y) in new[] { ("Lecteur réseau", 10, 8), ("Impossible d’ouvrir le partage commun.", 60, 48), ("Code d’erreur : 0x80070035", 60, 68), ("Le chemin réseau n’a pas été trouvé.", 60, 88), ("OK", 270, 138), ("Annuler", 350, 138) })
+            paint.DrawString(text, letters, ink, x * scale, y * scale);
+        using var file = new MemoryStream();
+        picture.Save(file, ImageFormat.Png);
+        return Convert.ToBase64String(file.ToArray());
+    }
 }
 
 namespace GlpiPilot.Runtime

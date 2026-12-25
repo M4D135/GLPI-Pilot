@@ -23,6 +23,7 @@ test('without a question the frame reports a collection as before, and says noth
   assert.deepEqual(status.changed({ busy: true, operation: 'collect.run' }), { asking: false, working: true, collecting: true, label: 'Traitement en cours…' });
   assert.equal(status.changed({ busy: false, operation: 'collect.run' }).label, '');
   assert.equal(status.changed({ busy: true, operation: 'automation.tick' }).working, false);
+  assert.equal(status.changed({ busy: true, operation: 'assistant.picture.read' }).working, false, 'the words of a pasted picture never grey the application');
 });
 test('an operation that waits for the answer is announced only during a question, and only if the person asked for it', () => {
   const status = operationStatus();

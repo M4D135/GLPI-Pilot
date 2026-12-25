@@ -191,6 +191,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'relais.agent.status') return { available: false, canConnect: true, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, models: [], modelId: '' };
         if (op === 'library.relais.status') return { installations: H.installations, installed: true, model: 'Qwen fictif' };
         if (op === 'relais.warm') throw new Error('Le modèle est occupé.');
+        if (op === 'assistant.picture.read') return { text: H.words };
         if (op === 'library.relais.ask') {
           if (args.question === 'attente') {
             H.emit('relais.agent.progress', { requestId: 'autre', label: 'AUTRE DEMANDE' });
@@ -261,6 +262,18 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await input.press('a'); await input.press('b');
     assert.equal(await hintLine.evaluate(node => node.firstElementChild?.dataset.mark), 'hint');
     await input.fill('');
+    // A capture pasted here comes as text too, within what this source accepts.
+    for (const [read, kept, said] of [['Erreur 0x80070035', 'Erreur 0x80070035', /^Texte lu dans l’image, sur ce poste\. Relisez-le/], ['mot '.repeat(160).trim(), '', /^Cette image contient trop de texte \(639 caractères\)/]]) {
+      await page.evaluate(async words => {
+        H.words = words;
+        const data = new DataTransfer(), canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 90 }); canvas.getContext('2d').fillRect(2, 2, 10, 10);
+        data.items.add(new File([await new Promise(done => canvas.toBlob(done))], 'image.png', { type: 'image/png' }));
+        document.querySelector('#assistant-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      }, read);
+      await page.waitForFunction(() => /^(?:Texte lu|Cette image)/.test(document.querySelector('#assistant-hint').textContent));
+      assert.match(await hintLine.innerText(), said); assert.equal(await input.inputValue(), kept);
+      await input.press('End'); await input.press('a'); await input.fill(''); assert.match(await hintLine.innerText(), /^Entrée envoyer/i);
+    }
     // Shift+Enter adds a line; Enter sends and empties the field.
     await input.fill('Imprimante'); await input.press('Shift+Enter');
     assert.equal(await input.inputValue(), 'Imprimante\n');

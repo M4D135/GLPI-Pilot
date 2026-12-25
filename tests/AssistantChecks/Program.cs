@@ -13,7 +13,7 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs();
+Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); }
@@ -48,6 +48,26 @@ void Sound()
     Check("« le son » cherche aussi « audio » et « plus de son »", query.Contains("\"audio\"", StringComparison.Ordinal) && query.Contains("\"plus-de-son\"", StringComparison.Ordinal), query);
     Check("une expression se lit dans un passage à sa place", TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.").Any(item => item is (14, "audio")), string.Join(' ', TicketLibraryResolutionService.RelaisPositions("Hier, plus de son.")));
     Check("GLPI est interrogé avec les mots tels qu'ils s'écrivent", new[] { "le-son", "mot-de-passe", "vpn" }.Select(TicketLibraryResolutionService.RelaisWritten).SequenceEqual(["de son", "mot de passe", "vpn"]));
+}
+
+// ── The words of a picture pasted in the question, as Windows reads them ───
+
+void Pictures()
+{
+    foreach (var (read, kept) in new[]
+    {
+        ("Lecteur réseau\r\nX\r\nImpossible d’accéder à \\\\srv-exemple\\commun.\r\nCode d’erreur : Ox8007OO35\r\nOK Annuler", "Lecteur réseau\nImpossible d’accéder à \\\\srv-exemple\\commun.\nCode d’erreur : 0x80070035"),
+        ("Échec de la mise à jour   (0x 800F0Sl F)\n\n—\nRéessayer", "Échec de la mise à jour (0x 800F0Sl F)"), ("Erreur 0X800f08lf\nOui\nNon", "Erreur 0x800f081f"),
+        ("Voulez-vous continuer ?\nOui\nNon", "Voulez-vous continuer ?"), ("Total\n5\nFermer", "Total\n5"),
+        // The buttons alone are better than nothing, and what looks like a code without being one is left as it was read.
+        ("OK\nAnnuler", "OK\nAnnuler"), ("Boxe a l’oxOlisle", "Boxe a l’oxOlisle"), ("Erreur 0x5 et 0x800700350", "Erreur 0x5 et 0x800700350"), (" \r\n · \n", "")
+    }) Check("texte lu dans une image : " + kept.ReplaceLineEndings(" ⏎ "), PictureWords.Tidy(read) == kept, PictureWords.Tidy(read));
+    foreach (var (picture, taken) in new[] { ("iVBORw0KGgo=", true), ("/9j/4AAQ", true), ("R0lGODlhAQABAAAAACw=", false), ("JVBERi0xLjc=", false), ("pas une image", false), ("", false) })
+    {
+        var told = "";
+        try { _ = PictureWords.Picture(picture); } catch (InvalidDataException error) { told = error.Message; }
+        Check("image acceptée ou refusée : " + picture, taken == (told.Length == 0), told);
+    }
 }
 
 void Terms()

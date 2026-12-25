@@ -528,10 +528,10 @@ internal static class HarnessJourney
             Ensure(Text(reply) == vpnQuoted, "after a stop", Trace(reply));
             // What was read before the stop is not lost: it is counted, read again in GLPI before it is shown, and shown once.
             chat = reply.GetProperty("conversationId").GetString()!;
-            async Task<(int Count, string Told)> Recover(object args)
+            async Task<(int Count, JsonElement Told)> Recover(object args)
             {
                 var told = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.recover", JsonSerializer.SerializeToElement(args)), PilotApplication.Json);
-                return (told.GetProperty("count").GetInt32(), told.GetRawText());
+                return (told.GetProperty("count").GetInt32(), told);
             }
             var cited = app.HarnessCitationsFixture(chat);
             using (var stop = new CancellationTokenSource())
@@ -543,15 +543,15 @@ internal static class HarnessJourney
                 catch (OperationCanceledException) { }
             }
             var receipt = await Recover(new { requestId = "deep" });
-            Ensure(receipt.Count == 1 && !receipt.Told.Contains("VPN", StringComparison.Ordinal), "a stop tells how many passages were read, and nothing of them", receipt.Told);
+            Ensure(receipt.Count == 1 && !receipt.Told.TryGetProperty("sources", out _), "a stop tells how many passages were read, and nothing of them", receipt.Told.GetRawText());
             outage = "503";
             try { await Recover(new { requestId = "deep", confirmed = true }); Ensure(false, "no passage is shown while GLPI is down", "aucune erreur"); }
             catch (GlpiSilentException) { }
             outage = "";
             receipt = await Recover(new { requestId = "deep", confirmed = true });
-            Ensure(receipt.Count == 1 && receipt.Told.Contains(vpnSolution, StringComparison.Ordinal), "the passage is shown once GLPI has confirmed it", receipt.Told);
+            Ensure(receipt.Count == 1 && ContainsText(receipt.Told, vpnSolution), "the passage is shown once GLPI has confirmed it", receipt.Told.GetRawText());
             receipt = await Recover(new { requestId = "deep" });
-            Ensure(receipt.Count == 0, "a passage is shown once", receipt.Told);
+            Ensure(receipt.Count == 0, "a passage is shown once", receipt.Told.GetRawText());
             var status = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.harness.status", JsonSerializer.SerializeToElement(new { })), PilotApplication.Json);
             Ensure(status.GetProperty("running").GetBoolean() && !status.GetProperty("suspended").GetBoolean() && !status.GetProperty("enabled").GetBoolean() && status.GetProperty("downloadBytes").GetInt64() == RelaisHarnessComponent.Published.Bytes, "status", status.GetRawText());
             var pids = File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();

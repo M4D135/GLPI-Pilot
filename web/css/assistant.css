@@ -488,8 +488,8 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant .assistant-similar li { flex-wrap: wrap; gap: 3px; }
   .assistant .assistant-similar-date[title] { max-width: 100%; }
   .assistant .assistant-receipt > summary > span + span { display: block; border: 0; margin-inline-start: 0; padding-inline-start: 1em; }
-  .assistant .assistant-hint:not(.is-warning) { display: none; }
-  .assistant .assistant-hint.is-warning { display: block; }
+  .assistant .assistant-hint:not(.is-warning, [data-said]) { display: none; }
+  .assistant .assistant-hint:is(.is-warning, [data-said]) { display: block; }
   .assistant .assistant-source-head, .assistant .assistant-progress { flex-wrap: wrap; }
   .assistant-workspace :is(details,fieldset,select,button,.button,label,pre,.assistant-row > *) {
     min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
@@ -504,7 +504,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 @media (max-height: 580px) {
   .assistant .assistant-input { max-height: 20dvh; }
   .assistant .assistant-composer { padding-block: 3px; }
-  .assistant .assistant-hint:not(.is-warning) { display: none; }
+  .assistant .assistant-hint:not(.is-warning, [data-said]) { display: none; }
   .assistant .assistant-status-fold[open] { max-height: 30dvh; overflow-y: auto; }
 }
 

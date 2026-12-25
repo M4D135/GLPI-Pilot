@@ -9,6 +9,7 @@ import { answer, answerText, notice, naming } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
 import { openSheet, copy, freeMemory, previousQuestions, moreMenu } from './actions.js';
 import { guide, under, current } from './demandeur.js';
+import { readPastedPictures } from './image.js';
 import { relaisMemory } from '../relais-memory.js';
 
 const OPENS = /^(?:(?:peux[- ]tu|merci de|tu peux) )?(?:ouvre|ouvrir|affiche|afficher|montre|montrer)(?:[- ]moi)? (?:ce|cette|le|la) (?:ticket|fiche|demande)(?:\s*(?:n[°º]\s*|#\s*)?(\d+))?\s*[.!?]*$/i;
@@ -32,11 +33,15 @@ export async function renderAssistant(ctx) {
   const top = el('header', { class: 'as-top' }), tools = el('div', { class: 'as-tools' }), decide = el('div', { class: 'as-decide' }), below = el('div', { class: 'as-under' });
   const live = el('p', { class: 'as-live', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
   const box = el('textarea', { rows: 1, 'aria-label': words.input, value: talk.typed, spellcheck: true, 'data-focus': 'input', 'aria-keyshortcuts': 'Alt+Q', 'aria-describedby': 'as-hint' });
-  const hint = el('p', { class: 'as-hint', id: 'as-hint', role: 'alert', hidden: true });
+  const hint = el('p', { class: 'as-hint', id: 'as-hint', role: 'alert', hidden: true }), note = el('p', { class: 'as-hint is-note', hidden: true });
   const send = button(words.send, () => submit(), { icon: 'arrow', primary: true, attributes: { 'data-focus': 'send' } });
-  const composer = el('form', { class: 'as-composer', onSubmit: event => { event.preventDefault(); void submit(); } }, decide, el('div', { class: 'as-write' }, box, send), hint);
+  const composer = el('form', { class: 'as-composer', onSubmit: event => { event.preventDefault(); void submit(); } }, decide, el('div', { class: 'as-write' }, box, send), hint, note);
   const page = el('div', { class: 'as-page' }, top, el('div', { class: 'as-body' }, scroll, side), el('div', { class: 'as-dock' }, tools, composer, below), live);
   box.addEventListener('input', () => { talk.typed = box.value; hint.hidden = true; });
+  readPastedPictures(box, { api, signal, limit: () => LONGEST, tell(text, wrong) {
+    hint.hidden = !wrong; note.hidden = !!wrong;
+    if (wrong) hint.textContent = text; else { note.textContent = text; announce(text); }
+  } });
   box.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(); } });
 
   const self = Object.assign(Object.create(null), { env, root: page, signal, navigate: ctx.navigate, paint, focus, stop, origin: '', request: null, sending: false,
@@ -177,7 +182,7 @@ export async function renderAssistant(ctx) {
     if (self.sending) return;
     if (!text) { box.focus(); return; }
     if (text.length > LONGEST) { hint.textContent = words.tooLong; hint.hidden = false; box.focus(); return; }
-    const sent = () => { if (typed) { box.value = talk.typed = ''; } };
+    const sent = () => { if (typed) { box.value = talk.typed = ''; note.hidden = true; } };
     const opened = OPENS.exec(text);
     if (opened && !requester()) {
       const found = cited(opened[1]);

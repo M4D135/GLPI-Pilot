@@ -25,6 +25,9 @@ public sealed partial class PilotApplication
     private void RegisterAssistant()
     {
         Register("assistant.ask", (args, ct) => AskAssistantAsync(args, recorded: true, ct));
+        // A picture pasted in the question. Its words go back to the box of the page, and nowhere else.
+        Register("assistant.picture.read", async (args, ct) => SessionLocked ? throw new InvalidOperationException("Déverrouillez le poste pour utiliser l’assistant.")
+            : new { text = await PictureWords.ReadAsync(Text(args, "picture", PictureWords.Heaviest), ct).ConfigureAwait(false) });
         RegisterTrialOperations();
     }
 
