@@ -1002,6 +1002,133 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await act('Préparer aussi une demande écrite').waitFor();
         assert.equal(await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).count(), 1);
         assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('N’utilisez plus ce poste')).length), 1, 'a screen reader says this alert once');
+      },
+      'a requester writes a request from any screen': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('Bonjour');
+        await turn(t => t.raw({ mode: 'chat', message: 'Bonjour ! Que se passe-t-il ?', view: null, thread: null }));
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.equal(await description.inputValue(), '', 'a greeting is no problem to send');
+        assert.equal(await title.innerText(), 'Votre demande');
+        await act('Revenir').click();
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await act('Nouvelle question').click(); await ask('ça marche pas');
+        await turn(t => t.raw({ mode: 'describe', message: 'Pouvez-vous préciser ce qui bloque ?', view: null, thread: null }));
+        await page.getByText('Pouvez-vous préciser ce qui bloque ?').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /ça marche pas/);
+        await act('Nouvelle question').click(); await ask('Mon écran est noir');
+        await act('Arrêter').click(); await act('Reprendre').waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Mon écran est noir/);
+        await act('Revenir').click(); await act('Reprendre').waitFor();
+        await act('Nouvelle question').click(); await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await act('Je préfère envoyer une demande').click();
+        await description.waitFor();
+      },
+      'a requester keeps the alert beside the request': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+        await act('Préparer aussi une demande écrite').click();
+        await description.waitFor();
+        assert.match(await description.inputValue(), /lien suspect/);
+        assert.ok(await page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }).isVisible());
+        assert.equal(await page.getByText('Je n’ai pas trouvé d’aide sur ce problème.').count(), 0);
+        await act('Revenir').click(); await act('Préparer aussi une demande écrite').waitFor();
+      },
+      'what a requester writes after « Ça marche » is answered': async () => {
+        await asUser();
+        await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Merci');
+        await turn(t => t.raw({ mode: 'chat', message: 'Avec plaisir !', view: null, thread: null }));
+        await page.getByText('Avec plaisir !').waitFor();
+        assert.ok(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).isVisible());
+        await ask('En fait ça ne marche plus');
+        await turn(t => { const view = H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[1]] }); t.resolve(view, { thread: { ...H.answer(t.args, view).thread, root: 'r1' } }); });
+        await act('Ça marche').waitFor();
+        assert.equal(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).count(), 0);
+        await act('Ça marche').click(); await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).waitFor();
+        await ask('Mon écran est noir');
+        await turn(t => t.fail(new Error('panne')));
+        await page.getByText('Je n’ai pas pu répondre cette fois.').waitFor();
+        assert.equal(await page.locator('h2').filter({ hasText: 'Très bien. Bonne journée.' }).count(), 0);
+      },
+      'the words of an order reach the request of a requester': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket');
+        await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Ma messagerie bloque/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+        await act('Nouvelle question').click(); await ask('Ma messagerie bloque');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [H.gestures()[0]] })));
+        await act('Ça marche').waitFor();
+        await ask('Crée un ticket');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.match(await description.inputValue(), /Ma messagerie bloque/);
+        assert.doesNotMatch(await description.inputValue(), /Crée un ticket/);
+        await act('Nouvelle question').click(); await ask('Bonjour');
+        await turn(t => t.raw({ mode: 'chat', message: 'Bonjour ! Que se passe-t-il ?', view: null, thread: null }));
+        await page.getByText('Bonjour ! Que se passe-t-il ?').waitFor();
+        await ask('Crée un ticket pour mon écran cassé');
+        await turn(t => t.raw({ route: 'glpi' }));
+        await description.waitFor();
+        assert.doesNotMatch(await description.inputValue(), /Bonjour/);
+        assert.match(await description.inputValue(), /mon écran cassé/);
+      },
+      'a request knows its GLPI after a page left during the search': async () => {
+        await asUser();
+        await ask('Je veux une souris');
+        await page.evaluate(() => { H.unmount(); return H.mount(); });
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+        await page.getByLabel('Description du ticket').waitFor();
+        await act('Préparer l’aperçu GLPI').click();
+        await page.waitForFunction(() => H.calls('relais.ticket.create.prepare').length > 0);
+        assert.equal((await calls('relais.ticket.create.prepare')).at(-1).installation, 'https://glpi.example');
+      },
+      'the request typed by one account is never shown to the next one': async () => {
+        await asUser();
+        const description = page.getByLabel('Description du ticket'), account = await page.evaluate(() => H.state.session.accountScope);
+        try {
+          await act('Je préfère envoyer une demande').click();
+          await description.fill('Mon dossier personnel');
+          await page.evaluate(() => { H.state.session = { ...H.state.session, accountScope: 'autre' }; H.emit('session.changed', H.state.session); });
+          await page.waitForFunction(() => ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
+          await act('Je préfère envoyer une demande').click();
+          await description.waitFor();
+          assert.equal(await description.inputValue(), '');
+        } finally { await page.evaluate(value => { H.state.session = { ...H.state.session, accountScope: value }; }, account); }
+      },
+      'a word to the memory is no title, and can be asked as it is': async () => {
+        await asUser();
+        const card = () => turn(t => t.raw({ mode: 'memory', message: 'À confirmer avant d’être retenu.', memoryCard: { action: 'none' }, view: null, thread: null }));
+        await ask('Retiens que je suis au bureau 4');
+        await card();
+        await act('Poser la question telle quelle').click();
+        await asks(2);
+        assert.equal((await last()).plain, true);
+        await card();
+        await act('Poser la question telle quelle').waitFor();
+        await ask('Mon écran est noir');
+        await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+        await page.getByLabel('Titre du ticket').waitFor();
+        assert.equal(await page.getByLabel('Titre du ticket').inputValue(), 'Mon écran est noir');
       }
     };
     const asUser = () => page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
