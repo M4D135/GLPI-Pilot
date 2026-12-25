@@ -814,7 +814,7 @@ async Task SharedAsync()
     {
         SourceUrl = Site.Url + "/front/ticket.php", ExtractedAt = new DateTimeOffset(now, TimeSpan.Zero), Headers = ["ID", "Titre", "Statut", "Date d'ouverture"],
         Rows = [["5210", "Messagerie Outlook inaccessible", "Nouveau", "2026-03-02 09:40"], ["5211", "Messagerie Outlook inaccessible", "Nouveau", "2026-02-20 09:40"], ["5212", "Messagerie Outlook inaccessible", "Clos", "2026-03-02 09:41"], ["5213", "Écran noir", "Nouveau", "2026-03-02 09:42"]]
-    }, new() { PortalUrl = Site.Url }, installation);
+    }, new() { PortalUrl = Site.Url + "/front/ticket.php" }, installation);
     Check("la liste affichée donne ses tickets ouverts, et leur date d'ouverture", list.Select(item => item.Ticket.Id).SequenceEqual(["5210", "5211", "5213"]) && list[0].Opened == new DateTime(2026, 3, 2, 9, 40, 0), string.Join(" / ", list.Select(item => item.Ticket.Id + ":" + item.Opened)));
 
     const string message = "La messagerie Outlook est inaccessible pour un agent";

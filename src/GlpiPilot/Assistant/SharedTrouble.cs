@@ -11,7 +11,7 @@ internal sealed record SharedTrouble(IReadOnlyList<OpenCase> Cases)
     /// <summary>When the first one was opened, as GLPI writes it.</summary>
     internal DateTime Since => Cases[0].Opened!.Value;
 
-    /// <summary>How close two descriptions of one trouble are, and how close each one stays to half of the others. The words of a question are too far from
+    /// <summary>How close two descriptions of one trouble are, and how close each one stays to most of the others. The words of a question are too far from
     /// those of a ticket to count with: at the closeness that finds a trouble, they bring back everything that speaks of the same thing.</summary>
     private const double Same = .70, Linked = .66;
     private const int Least = 3, Tried = 12, Compared = 100;
@@ -46,7 +46,7 @@ internal sealed record SharedTrouble(IReadOnlyList<OpenCase> Cases)
         {
             var links = alike.Select(one => alike.Count(other => other.Vector != one.Vector && RelaisVectors.Cosine(one.Vector, other.Vector) >= Linked)).ToList();
             var fewest = links.Min();
-            if (2 * fewest >= alike.Count - 1) break;
+            if (2 * fewest > alike.Count - 1) break;
             alike.RemoveAt(links.IndexOf(fewest));
         }
 
