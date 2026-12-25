@@ -36,7 +36,7 @@ internal static class AssistantAnswer
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         // What the service noted about this thing is shown with the rest, the usual way.
         if (question.Bare && alert.Length == 0 && question.Notes.Count == 0 && await ChoiceAsync(store, question, tools, ct).ConfigureAwait(false) is { } choice) return choice;
-        CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
+        CaseFile Pieces(Findings known) => CaseFile.Of(alert.Length > 0 ? Under(alert, known, question, tools.Sheets) : known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
         var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(question, Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
@@ -50,7 +50,8 @@ internal static class AssistantAnswer
 
         AnswerCheck? read = null;
         var failed = false;
-        if (tools.Write is not null)
+        // The words of the alert are fixed, and those of a sheet are told as they are: a model would only make the person wait, or add a gesture of its own.
+        if (tools.Write is not null && (alert.Length == 0 || file.Pieces.Any(piece => piece.Guide is not { Sheet: true })))
         {
             var cases = file.Pieces.Count(piece => piece.Remedy is not null);
             tools.Progress?.Invoke(new(InquiryStep.Write, cases == 0 ? "Je rédige" : "Je rédige à partir de " + Count(cases, "cas proche", "cas proches")) { Count = cases });
@@ -67,6 +68,8 @@ internal static class AssistantAnswer
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
         if (found.Closest is { } akin && !attempts.Covers(akin.Case.Remedy)) near = [akin];
         var parts = Warned(question, Learned(question, Compose(question, found, file, read, near.Count, attempts, tried)));
+        // What to do is said: the message displayed can wait.
+        if (alert.Length > 0) parts = parts with { Question = "" };
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
@@ -88,6 +91,20 @@ internal static class AssistantAnswer
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
         return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, failed, attempts) }, found);
+    }
+
+    /// <summary>What stays beside an alert: the cases that the reranker is sure of or that worked here, what the service wrote, and the sheet on this very
+    /// danger. The others are still listed under the answer.</summary>
+    private static Findings Under(string alert, Findings found, LibraryQuestion question, IReadOnlyList<RelaisSheet> sheets)
+    {
+        var titles = Safeguards.Sheets(alert);
+        var sheet = found.Guides.FirstOrDefault(guide => guide.Sheet && titles.Contains(guide.Title))
+            ?? sheets.Where(known => titles.Count > 0 && known.Title == titles[0] && !question.Tried.Contains(known.Key)).Select(Guide.Of).FirstOrDefault();
+        return found with
+        {
+            Remedies = found.Remedies.Where(remedy => remedy.Score >= Sure || remedy.ToldBy(question.Worked)).ToList(),
+            Guides = [.. found.Guides.Where(guide => !guide.Sheet), .. sheet is null ? Array.Empty<Guide>() : [sheet]]
+        };
     }
 
     /// <summary>One word names a thing, and no trouble with it. What was settled about it is listed, the most frequent first, for the person to choose or to

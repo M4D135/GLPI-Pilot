@@ -80,7 +80,7 @@ if (engines)
         if (state is "absent" or "unavailable" or "failed" || waiting.Elapsed > TimeSpan.FromMinutes(40)) throw new InvalidOperationException("Vecteurs absents : " + detail);
     }
 }
-if (Option("fiches", "") is { Length: > 0 } messages) { await ExamSheets.RunAsync(app.ExamLibrary, messages, output, Say); return; }
+if (Option("fiches", "") is { Length: > 0 } messages) { await ExamSheets.RunAsync(app.ExamLibrary, messages, part[0], part[1], output, Say); return; }
 if (args.Contains("--cas")) { await ExamCases.RunAsync(app.ExamLibrary, app.ExamInstallation, part[0], part[1], output, Say); return; }
 // The door of the assistant takes every question of the invented library: none of them asks GLPI for a list or a change.
 var apart = core ? RelaisQualityChecks.Shipped().Questions.Where(question => !PilotApplication.AssistantAnswers(question.Texte)).Select(question => question.Texte).ToList() : [];

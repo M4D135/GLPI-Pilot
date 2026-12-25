@@ -81,6 +81,12 @@ void Terms()
         ("Videz %LOCALAPPDATA%\\Temp.", "%LOCALAPPDATA%\\Temp"), ("Passez à la version 8.6 du pilote.", "8.6"), ("Lancez services.msc.", "services.msc"), ("Choisissez « Réparer en ligne ».", "Réparer en ligne"), ("Allez dans Fichier > Options.", "Options")
     }) Check("terme exact relevé : " + term, ExactTerms.In(text).Contains(term), In(text));
     Check("un trait d'union de phrase n'est pas une commande", ExactTerms.In("Débranchez-le, puis rebranchez-le vous-même.").Count == 0, In("Débranchez-le, puis rebranchez-le vous-même."));
+    // Two codes of the same kind are two troubles. A number and a name can tell the same one.
+    foreach (var (one, other, differ) in new[]
+    {
+        ("Mon téléphone affiche 0x80072F0D", "Erreur code 0x80070005 Office", true), ("Erreur 0x80070005 au scan", "Accès refusé (0x80070005) sur le partage", false), ("Message d'erreur 407", "Page du proxy en boucle, ERR_PROXY_AUTH_REQUESTED", false),
+        ("Erreur 407 sur Chrome", "Erreur 552 quota", true), ("Plus de son depuis ce matin, bureau 12", "Erreur 552 quota", false), ("ERR_CERT_DATE_INVALID", "NET::ERR_CERT_AUTHORITY_INVALID sur l'intranet", true), ("code d'erreur : E04", "Le copieur affiche le code E11", true)
+    }) Check($"codes d'erreur différents : « {one} » et « {other} »", ExactTerms.Differ(ExactTerms.Codes(one), ExactTerms.Codes(other)) == differ, string.Join('|', ExactTerms.Codes(one)) + " / " + string.Join('|', ExactTerms.Codes(other)));
     Check("les noms propres sont relevés, pas le premier mot", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")) == "Outlook|VPN", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")));
 }
 
@@ -685,6 +691,18 @@ async Task AnswersAsync()
     Check("un demandeur en danger reçoit une consigne fixe, tout de suite", victim.Answer is { Mode: "advice", Mark.Length: > 0 } && victim.Found.Opened == 0 && victim.Answer.Message.Contains("service informatique", StringComparison.Ordinal), victim.Answer.Message);
     var warned = await Ask(First, "Une personne a cliqué sur un lien suspect : " + asked);
     Check("un technicien reçoit l'alerte et la recherche", warned.Answer.Notice.StartsWith("Alerte de sécurité", StringComparison.Ordinal) && warned.Found.Opened > 0, warned.Answer.Notice);
+    // Beside an alert, nothing that speaks of something else: the sheet on this danger, or none. Nobody waits for a model to say it.
+    foreach (var (message, title) in new[]
+    {
+        ("Une personne a cliqué sur un lien suspect : " + asked, "J'ai cliqué sur un lien douteux"), ("Écran bleu Windows : votre ordinateur est bloqué par un virus, appelez le support au 01 99 00 12 34", "Fausse alerte ou faux support"),
+        ("Un technicien s'est fait voler son portable dans le train", "Appareil perdu ou volé"), ("La batterie du portable est gonflée et le clavier se soulève", "")
+    })
+    {
+        var written = false;
+        var held = await Ask(text => { written = true; return First(text); }, message);
+        Check($"sous une alerte, rien d'étranger ni d'attente : « {message} »", !written && held.View is { Warning.Length: > 0, Question.Length: 0, Advice.Count: 0 }
+            && (title.Length == 0 ? held.View.Gestures.Count == 0 : held.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } source] }] && source.Title == title), held.Answer.Message);
+    }
 
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
     thoughts.Clear();

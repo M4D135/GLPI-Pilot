@@ -81,6 +81,16 @@ internal static class Safeguards
         return Missing.IsMatch(plain) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }
 
+    /// <summary>The general sheets that speak of what this alert is about, the closest first. Any other, such as « Écran bleu » under the page of a false
+    /// support, sends the technician elsewhere.</summary>
+    internal static IReadOnlyList<string> Sheets(string alert) => alert switch
+    {
+        ScamTechnician => ["Fausse alerte ou faux support"],
+        IsolateTechnician => ["J'ai cliqué sur un lien douteux", "Poste infecté ou publicités", "Rançongiciel", "Mail suspect", "Alerte de l'antivirus", "Expéditeur usurpé", "Clé USB trouvée"],
+        LostTechnician => ["Appareil perdu ou volé"],
+        _ => []
+    };
+
     // Each risk is told once, by the application: a model forgets it, or adds it everywhere.
     private static readonly (Regex Gesture, string Caution)[] Risks =
     [

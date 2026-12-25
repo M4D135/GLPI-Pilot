@@ -4,16 +4,16 @@ using System.Text.Json;
 using GlpiPilot.Core;
 
 /// <summary>Which general sheet a person is given first: by the search alone, then once the reranker has read the closest ones. The messages are invented,
-/// each with the title of the sheet that settles it, and of those that would do as well.</summary>
+/// each with the title of the sheet that settles it, and of those that would do as well; without a title, none of them does.</summary>
 internal static class ExamSheets
 {
     private const int Deepest = 10;
     private sealed record Asked(string Message, string Fiche, string[] Aussi);
 
-    internal static async Task RunAsync(TicketLibraryStore store, string file, string output, Action<string> say)
+    internal static async Task RunAsync(TicketLibraryStore store, string file, int part, int parts, string output, Action<string> say)
     {
-        var asked = JsonSerializer.Deserialize<Asked[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var unknown = asked.SelectMany(one => one.Aussi.Prepend(one.Fiche)).Where(title => RelaisSheets.All.All(sheet => sheet.Title != title)).Distinct().ToList();
+        var asked = JsonSerializer.Deserialize<Asked[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.Where((_, index) => index % parts == part - 1).ToArray();
+        var unknown = asked.SelectMany(one => one.Aussi.Prepend(one.Fiche)).Where(title => title.Length > 0 && RelaisSheets.All.All(sheet => sheet.Title != title)).Distinct().ToList();
         if (asked.Length == 0 || unknown.Count > 0) throw new InvalidOperationException("Fiches inconnues : " + string.Join(" ; ", unknown));
         var root = RelaisModelCatalog.PackDirectory;
         var weights = RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Ranking) ?? throw new InvalidOperationException("Reclasseur absent.");

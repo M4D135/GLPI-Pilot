@@ -184,8 +184,12 @@ internal static class LibraryInquiry
         tools.Progress?.Invoke(new(InquiryStep.Read, opened == 0 ? "Aucun ticket proche sur ce poste" : opened == 1 ? "J’ai lu 1 ticket résolu" : "J’ai lu " + opened.ToString(System.Globalization.CultureInfo.InvariantCulture) + " tickets résolus") { Count = opened, Total = closures.Tickets });
         // A remedy is judged once for a question, even when GLPI brings others beside it.
         var notes = new Dictionary<string, float>(StringComparer.Ordinal);
+        var codes = ExactTerms.Codes(searched);
+        // What a person noted as the remedy of such a question keeps its place, whatever code its ticket gives.
+        bool Another(KnownRemedy remedy) => codes.Count > 0 && !remedy.ToldBy(question.Worked)
+            && remedy.Also.Prepend(remedy.Case).All(item => ExactTerms.Differ(codes, ExactTerms.Codes(item.Title + "\n" + item.Problem)));
         List<KnownRemedy> Weighed(IEnumerable<SolvedCase> known) =>
-            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null) }).ToList();
+            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null), OtherCode = Another(remedy) }).ToList();
         var (remedies, dropped) = await OrderAsync(Weighed(cases), question, notes, tools, ct).ConfigureAwait(false);
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
