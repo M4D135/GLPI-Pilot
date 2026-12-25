@@ -58,7 +58,7 @@ void Pictures()
     {
         ("Lecteur réseau\r\nX\r\nImpossible d’accéder à \\\\srv-exemple\\commun.\r\nCode d’erreur : Ox8007OO35\r\nOK Annuler", "Lecteur réseau\nImpossible d’accéder à \\\\srv-exemple\\commun.\nCode d’erreur : 0x80070035"),
         ("Échec de la mise à jour   (0x 800F0Sl F)\n\n—\nRéessayer", "Échec de la mise à jour (0x 800F0Sl F)"), ("Erreur 0X800f08lf\nOui\nNon", "Erreur 0x800f081f"),
-        ("Voulez-vous continuer ?\nOui\nNon", "Voulez-vous continuer ?"), ("Total\n5\nFermer", "Total\n5"), ("Disque plein\n0K", "Disque plein"),
+        ("Voulez-vous continuer ?\nOui\nNon", "Voulez-vous continuer ?"), ("Total\n5\nFermer", "Total\n5"), ("Disque plein\n0K", "Disque plein"), ("échec (0x800f081 f)", "échec (0x800f081f)"), ("erreur OxOOOOOI I b.", "erreur 0x0000011b."), ("Code 0x5 a déjà été vu", "Code 0x5 a déjà été vu"), ("Code 0x80070035 Le chemin", "Code 0x80070035 Le chemin"),
         // The buttons alone are better than nothing, and what looks like a code without being one is left as it was read.
         ("OK\nAnnuler", "OK\nAnnuler"), ("Boxe a l’oxOlisle", "Boxe a l’oxOlisle"), ("Erreur 0x5 et 0x800700350", "Erreur 0x5 et 0x800700350"), (" \r\n · \n", "")
     }) Check("texte lu dans une image : " + kept.ReplaceLineEndings(" ⏎ "), PictureWords.Tidy(read) == kept, PictureWords.Tidy(read));

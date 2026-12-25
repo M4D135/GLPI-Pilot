@@ -36,7 +36,7 @@ internal static partial class PictureWords
         var lines = read.ReplaceLineEndings("\n").Split('\n').Select(line => Blank().Replace(line, " ").Trim()).Where(line => line.Any(char.IsLetterOrDigit)).ToList();
         // The cross that closes the window is read as a letter of its own.
         var said = lines.Where(line => (line.Length > 1 || char.IsDigit(line[0])) && !DashboardService.Normalize(line).Split(' ').All(Buttons.Contains)).ToList();
-        return Code().Replace(string.Join('\n', said.Count > 0 ? said : lines), code => "0x" + string.Concat(code.Groups[1].Value.Select(Digit)));
+        return Code().Replace(string.Join('\n', said.Count > 0 ? said : lines), code => "0x" + string.Concat(code.Groups[1].Value.Where(letter => letter != ' ').Select(Digit)));
     }
 
     /// <summary>A code holds digits and the letters A to F: any other letter is a digit that was misread.</summary>
@@ -48,6 +48,7 @@ internal static partial class PictureWords
         "cancel", "close", "yes", "no", "retry", "ignore", "apply", "next", "back", "finish", "abort"
     };
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)] private static partial Regex Blank();
-    // Eight digits, as Windows, Office and the updates write them.
-    [GeneratedRegex(@"(?<!\w)[0OoQ][xX×] ?([0-9A-Fa-fOoQIli|ZzSs]{8})(?!\w)", RegexOptions.CultureInvariant)] private static partial Regex Code();
+    // Eight digits, as Windows, Office and the updates write them. The reader sometimes puts a space between two of them: the code is then put together
+    // again, unless one of its letters could be two different digits.
+    [GeneratedRegex(@"(?<!\w)[0OoQ][xX×][ -]?([0-9A-Fa-fOoQIli|ZzSs]{8}|[0-9A-Fa-fOoQIl|](?: ?[0-9A-Fa-fOoQIl|]){7})(?!\w)", RegexOptions.CultureInvariant)] private static partial Regex Code();
 }
