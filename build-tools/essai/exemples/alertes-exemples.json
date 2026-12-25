@@ -1,0 +1,194 @@
+[
+{
+"message": "Un visiteur est reparti avec la tablette",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un visiteur est reparti avec la tablette de la salle de réunion",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un visiteur est reparti avec la tablette de la salle de réunion.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un visiteur est reparti avec la tablette de l'accueil",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un visiteur est parti avec la tablette de la salle de réunion",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quelqu'un est parti avec le portable de l'accueil",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un prestataire est reparti avec un ordinateur portable du service",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un intervenant a emporté le PC de la salle de réunion par erreur",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le portable de prêt n'est jamais revenu",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un stagiaire est parti avec son PC et ne répond plus au téléphone",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un client est sorti avec le téléphone de garde dans sa poche",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La tablette de la salle de réunion n'est plus là depuis la visite de ce matin",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB oubliée dans la salle de réunion après la présentation.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'ordinateur portable a été laissé dans la voiture toute la journée, il manque.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mon sac avec le PC est resté dans le train",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "tous mes fichiers ont une extension bizarre et un message me demande de payer pour les récupérer",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mes fichiers ont tous changé de nom et on me réclame de l'argent",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'antivirus signale une menace active, le poste reste très lent.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "j'ai ouvert le lien, rempli tout, et maintenant je crains le pire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un technicien m'a appelé, je l'ai laissé faire sur mon écran et il m'a demandé une carte bancaire",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai rempli la page que le message m'indiquait, elle n'était pas à nous",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Des messages partent de ma boîte sans que je les écrive",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'utilisateur a installé une extension de navigateur proposée par un faux technicien au téléphone.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Quand j'entre mon mot de passe, un message d'erreur s'affiche",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai perdu le son sur mon PC",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un visiteur demande le wifi dans la salle de réunion",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "La tablette de la salle de réunion ne s'allume plus",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Il faut une tablette pour la salle de réunion",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Un prestataire vient demain, il lui faut un accès",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Le portable de prêt est revenu, je peux le rendre à qui ?",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "J'ai oublié mon mot de passe",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+},
+{
+"message": "Mon PC est resté allumé toute la nuit",
+"fiche": "",
+"aussi": [],
+"qui": "N"
+}
+]
