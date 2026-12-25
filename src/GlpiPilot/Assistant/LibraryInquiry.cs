@@ -50,9 +50,10 @@ internal static class LibraryInquiry
         }
         // No rule on words holds all the ways to tell a danger: the reranker reads the message for one, before anything else.
         // What was told before in this conversation had its alert then: only this message counts. Without the sheets, nothing says which messages are worth this reading.
-        if (tools.Danger is { } tell && tools.Sheets.Count > 0 && Peril.Possible(close)
+        if (tools.Danger is { } tell && tools.Sheets.Count > 0
             && RelaisVectors.Cut(Breach.Own(question.Before.Length > 0 ? question.Message : searched), ToldCharacters) is var told
-            && Safeguards.AlertOf(await Peril.SheetAsync(sentences => ScoresAsync(told, sentences, tools, ct)).ConfigureAwait(false), question.Access) is { Length: > 0 } danger)
+            && Peril.Worth(close, await LeaningAsync(told, searched, vector, tools, ct).ConfigureAwait(false)) is { } least
+            && Safeguards.AlertOf(await Peril.SheetAsync(sentences => ScoresAsync(told, sentences, tools, ct), least).ConfigureAwait(false), question.Access) is { Length: > 0 } danger)
         {
             tell(danger);
             // A requester gets this instruction, and nothing else.
@@ -137,6 +138,13 @@ internal static class LibraryInquiry
     }
 
     // « je », « arrive » and « comment » say nothing of a problem.
+    /// <summary>How far this message leans to a danger, by its own meaning: what was searched may hold what was told before it.</summary>
+    private static async Task<double?> LeaningAsync(string told, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    {
+        if (vector is null || tools.Leaning is null) return null;
+        var own = told == searched ? vector : await tools.Vector!(told, ct).ConfigureAwait(false);
+        return own is null ? null : await tools.Leaning(own, ct).ConfigureAwait(false);
+    }
     private static string[] Telling(string text) => RelaisMessage.Distinctive(text).Select(term => term.Key).ToArray();
 
     /// <summary>Without an engine to compare what two texts mean, one speaks of the message when it holds two of its telling words, or the only one:

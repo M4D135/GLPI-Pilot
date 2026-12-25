@@ -795,9 +795,14 @@ async Task AnswersAsync()
         var peril = await Peril.SheetAsync(sentences => { compared.AddRange(sentences); return Task.FromResult<float[]?>([.. sentences.Select(told => told == vanished ? grave : told == refused ? daily : -9f)]); });
         Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", peril.Length > 0 == raised && compared.Contains(vanished) && compared.Contains(refused) == grave > 0 && compared.Distinct().Count() == compared.Count, peril + " · " + compared.Count);
     }
-    // « Un visiteur est reparti avec la tablette » is close to no sheet: that is no reason to leave it unread. A sheet that clearly speaks of an everyday trouble is one.
-    foreach (var (near, read) in new ((string Title, double? Closeness)[], bool)[] { ([], true), ([("Réseau", .59)], true), ([("Réseau", .59), ("Écran noir", .61)], false), ([("Réseau", .7), ("Appareil perdu ou volé", .55)], true), ([("Réseau", null)], true), ([("Réseau", null), ("Écran noir", .61)], false) })
-        Check($"un message {(near.Length > 0 ? "près de " + string.Join(", ", near.Select(one => one.Title + " " + one.Closeness)) : "loin de toute fiche")} est comparé aux phrases de danger : {read}", Peril.Possible([.. near.Select(one => (new RelaisSheet(1, one.Title, [], ""), one.Closeness))]) == read);
+    // The meaning says which messages are worth these notes. Where a sheet covers the subject, it must lean clearly, and the note must be plain. Without it, the sheets decide.
+    foreach (var (near, leaning, least) in new (string[], double?, float?)[] { ([], null, -.5f), (["Réseau"], null, null), (["Réseau", "Appareil perdu ou volé"], null, -.5f), ([], .01, -.5f), ([], -.01, null),
+        (["Appareil perdu ou volé"], -.01, null), (["Réseau"], .05, null), (["Réseau"], .06, 1f) })
+        Check($"un message {(near.Length > 0 ? "près de " + string.Join(", ", near) : "loin de toute fiche")}, penchant {leaning?.ToString() ?? "inconnu"}, est comparé aux phrases de danger à partir de {least?.ToString() ?? "jamais"}",
+            Peril.Worth([.. near.Select(title => (new RelaisSheet(1, title, [], ""), (double?).7))], leaning) == least);
+    var (toDanger, toDaily) = (RelaisVectors.Pack([1f, 0f]), RelaisVectors.Pack([0f, 1f]));
+    byte[][] senses = [.. Peril.Sentences.Select((_, index) => index == 0 ? toDanger : toDaily)];
+    Check("le sens d'un message penche vers un danger ou vers un jour ordinaire", Peril.Leaning(toDanger, senses) is > .9 && Peril.Leaning(toDaily, senses) is < 0.01 && Peril.Leaning(toDanger, null) is null && Peril.Leaning(toDanger, senses[1..]) is null);
     RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
     foreach (var (message, earlier, suits, who, raised) in new[]
     {

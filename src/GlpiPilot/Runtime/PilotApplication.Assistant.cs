@@ -58,6 +58,15 @@ public sealed partial class PilotApplication
         return await (recorded ? AskWithChatPolicyAsync(ready, live: false, Answer, ct) : AnswerWithChatPolicyAsync(ready, live: false, Answer, ct)).ConfigureAwait(false);
     }
 
+    // The sentences that tell a danger never change: their meaning is read once, with the first question that needs it.
+    private byte[][]? _perilMeanings;
+    private async Task<double?> PerilLeaningAsync(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> read, byte[] message, CancellationToken ct)
+    {
+        try { _perilMeanings ??= await read(Peril.Sentences, ct).ConfigureAwait(false); }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); }
+        return Peril.Leaning(message, _perilMeanings);
+    }
+
     /// <summary>The GLPI that is open, else the only one that this computer kept tickets of.</summary>
     private async Task<string> AssistantInstallationAsync(CancellationToken ct) =>
         RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : (await RelaisInstallationsAsync(ct).ConfigureAwait(false)) is [var only] ? only : "";
@@ -245,6 +254,7 @@ public sealed partial class PilotApplication
         var tools = new AssistantTools
         {
             Vector = talk.Vectors is null ? null : (text, token) => RelaisAnswer.VectorAsync(talk, text, token),
+            Leaning = talk.Vectors is not { } meanings ? null : (sense, token) => PerilLeaningAsync(meanings, sense, token),
             Rank = talk.Rank is null ? null : (asked, passages, token) => talk.Rank(asked, passages, token),
             Write = talk.Write, Early = talk.Early, Written = talk.Written, Progress = Step, Sheets = talk.Sheets, Meaning = talk.Meaning,
             Drawn = requestId.Length == 0 ? null : view =>

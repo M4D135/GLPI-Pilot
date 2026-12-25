@@ -129,7 +129,7 @@ internal static class AssistantDoorChecks
                 Require(warns ? answer.GetProperty("view").GetProperty("warning").GetString()!.StartsWith("N’utilisez plus cet appareil", StringComparison.Ordinal) && shown.Count > 0 && shown.All(text => text.Length > 0)
                     : shown.Count == 0 && (answer.TryGetProperty("route", out _) || answer.GetProperty("mode").GetString() == "memory"), request + " · " + answer.GetRawText());
             }
-            var vague = await f.Call("assistant.ask", new { question = "ça marche pas", requestId = "premier-5", memory = false, history = false });
+            var vague = await f.Call("assistant.ask", new { question = "J'ai un problème", requestId = "premier-5", memory = false, history = false });
             Require(vague.GetProperty("mode").GetString() == "describe" && vague.GetProperty("message").GetString()! is var said && said.Contains("l’aide du service", StringComparison.Ordinal) && !said.Contains("ticket", StringComparison.Ordinal), vague.GetRawText());
         }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
