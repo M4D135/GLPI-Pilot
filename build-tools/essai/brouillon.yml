@@ -1,4 +1,4 @@
-# Les essais des vrais fichiers d'un brouillon : onze faits pour la 6.1.0, trois ajoutés pour la 6.2.0, puis l'attente après une pause et les alertes de sécurité pour la 6.3.0.
+# Les essais des vrais fichiers d'un brouillon : onze faits pour la 6.1.0, trois ajoutés pour la 6.2.0, puis l'attente après une pause et les alertes de sécurité pour la 6.3.0, dès la première question pour la 6.3.1.
 # Pour une autre version : changer GLPI_VERSION et SUIVANTE, écrire le nom de la branche à la place de BRANCHE,
 # puis pousser ce fichier seul dans .github/workflows d'une branche jetable partie de main.
 # PowerShell prend une apostrophe typographique pour une fin de texte entre apostrophes simples : guillemets doubles.
@@ -16,7 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GLPI_VERSION: 6.3.0
+  GLPI_VERSION: 6.3.1
+  # Depuis la 6.3.1, les fiches sont livrées déjà lues : l’alerte est attendue dès la première question.
+  FICHES_LIVREES: '1'
 
 jobs:
   fichiers:
@@ -33,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "v$GLPI_VERSION" --repo "$GITHUB_REPOSITORY" --dir brouillon
-          for v in 5.9.{12..22} 6.0.0 6.1.0 6.2.0; do
+          for v in 5.9.{12..22} 6.0.0 6.1.0 6.2.0 6.3.0; do
             gh release download "v$v" --repo "$GITHUB_REPOSITORY" --dir "anciens/$v" --pattern "*5.9.11-vers-${v}_*.zip" 2>/dev/null || echo "$v : pas de correctif publié"
           done
           ls -l brouillon; find anciens -name '*.zip' | sort
@@ -225,7 +227,7 @@ jobs:
         base: ['5.9.11', '6.0.0']
     env:
       BASE: ${{ matrix.base }}
-      SUIVANTE: 6.3.1
+      SUIVANTE: 6.3.2
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     defaults:
@@ -301,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ['6.2.0', '6.1.0']
+        base: ['6.3.0', '6.2.0', '6.1.0']
     env:
       BASE: ${{ matrix.base }}
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
