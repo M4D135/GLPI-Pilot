@@ -35,6 +35,7 @@ La même question, posée après cinq minutes et demie de pause, demandait 82 se
 ## Corrigé
 
 - **En mode Demandeur, une réponse d’une seule consigne ne s’affichait pas.** La page restait sur « Je cherche dans l’aide du service ». Ce défaut existait depuis la 6.0.0.
+- Dans le planning, après le choix entre deux versions d’une intervention, le panneau « Versions à examiner » pouvait se fermer sans revenir.
 - Une capture lue par un Windows qui ne connaît que l’anglais donnait « Ie » pour « le ». Une fausse alerte collée en image pouvait alors passer inaperçue.
 - Un numéro de mobile écrit « 00 33 6 » n’est plus pris pour celui d’un faux support.
 - Quand le portail d’assistance ne répond pas, un demandeur lit que GLPI ne répond pas, et non que la page n’existe pas.

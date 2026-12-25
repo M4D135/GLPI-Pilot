@@ -12,10 +12,14 @@ module.exports=async({page,reset,ok,capture})=>{
   // Paris is one hour ahead of UTC in November.
   const shifted=value=>({...value,startUtc:new Date(Date.parse(value.startUtc)-3600000).toISOString(),endUtc:new Date(Date.parse(value.endUtc)-3600000).toISOString()});
   const items=[shifted(occurrence(own,'2026-11-10T14:00')),shifted(occurrence(meeting,'2026-11-12T10:00'))];
-  window.planning={calls:[],messages:[]};
+  window.planning={calls:[],messages:[],heard:{}};
   const state={session:{loaded:true,revision:3},settings:{dashboard:{},interface:{}}};
-  const api={on:()=>()=>{},call:async(op,args={})=>{
+  const api={on:(name,heard)=>{planning.heard[name]=heard;return()=>{};},call:async(op,args={},{signal}={})=>{
    planning.calls.push({op,args:structuredClone(args)});
+   if(op==='calendar.get'&&planning.slow)await new Promise((done,stop)=>{const timer=setTimeout(done,planning.slow);signal?.addEventListener('abort',()=>{clearTimeout(timer);stop(new DOMException('Lecture remplacée','AbortError'));});});
+   if(op==='calendar.conflicts.list')return{groups:planning.decided?[]:[{id:'g1',title:'Réunion essai',recordedAt:'2026-11-09T08:00:00Z',itemCount:1,reason:'Deux postes ont modifié cette réunion.'}],total:planning.decided?0:1,hasMore:false};
+   if(op==='calendar.conflicts.get')return{token:'v'.repeat(32),reason:'Deux versions ont été conservées.',items:[{current:{revision:2,intervention:meeting},incoming:{revision:3,intervention:{...meeting,title:'Réunion déplacée'}}}]};
+   if(op==='calendar.conflicts.resolve'){planning.decided=true;setTimeout(()=>planning.heard['calendar.changed']?.(),0);return{resolved:true,message:'Proposition rapprochée.'};}
    if(op==='records.list')return{revision:3,total:12,rows:[]};
    if(op==='calendar.get'&&planning.stale)throw Error('Les données ont changé.');
    if(op==='calendar.get')return{occurrences:items,outsideSearch:args.ticketSearch?2:0,resources:[{key:'alex',label:'Alex',active:true},{key:'sam',label:'Sam',active:true},{key:'lou',label:'Lou',active:true}],teams:[],sites:[],cities:[],issues:[],sync:{},sourceRevision:3,timeZoneId:'Europe/Paris',personalTechnician:'alex'};
@@ -73,5 +77,11 @@ module.exports=async({page,reset,ok,capture})=>{
  await page.waitForFunction(()=>!planning.calls.at(-1).args.technicians?.length);
  await page.evaluate(()=>{planning.stale=true;});await move(meeting,'[data-slot="2026-11-12T16:00"]');
  await page.waitForFunction(()=>/C’est enregistré/.test(planning.messages.at(-1)));ok(!(await page.locator('#root').innerText()).includes('Les données ont changé'),'A saved move is never announced as a failure');
+ // The news of a decision comes while the planning is being read again. The newer reading takes over, and the versions left to examine come back all the same.
+ await page.evaluate(()=>{planning.stale=false;planning.slow=500;return planning.open({},'week');});
+ const button=name=>page.getByRole('button',{name,exact:true});
+ await page.locator('.calendar-more > summary').click();await button('Versions à examiner').click();await button('Comparer les versions').click();await button('Conserver la version actuelle').click();
+ await page.waitForFunction(()=>planning.decided);
+ ok(await button('Fermer le panneau').waitFor({timeout:5000}).then(()=>true,()=>false)&&await page.getByText('0 proposition(s)',{exact:true}).isVisible(),'A decision brings back the versions left to examine, even when the planning changes meanwhile');
  await page.evaluate(()=>planning.cleanup());
 };
