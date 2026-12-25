@@ -1,14 +1,8 @@
-name: Vecteurs livrés
+name: Essai jetable · vecteurs
 
-# À lancer quand une fiche générale (fiches-generales.json) ou une phrase de Peril.cs change : un contrôle d’AssistantChecks le rappelle.
-# Le fichier rendu remplace src/GlpiPilot/Resources/vecteurs-livres.bin. Rien n’est écrit dans le dépôt.
 on:
-  workflow_dispatch:
-    inputs:
-      pack:
-        description: Version publiée dont le moteur BGE lit les textes
-        required: true
-        default: v6.3.0
+  push:
+    branches: [agent/claude-63-fiches-lues-essai-1]
 
 permissions:
   contents: read
@@ -18,8 +12,11 @@ jobs:
     name: Lire les fiches et les phrases de danger
     runs-on: windows-2025
     timeout-minutes: 60
+    strategy:
+      matrix:
+        copie: [1, 2]
     env:
-      PACK: ${{ inputs.pack }}
+      PACK: v6.3.0
     defaults:
       run:
         shell: pwsh
@@ -53,7 +50,7 @@ jobs:
           Get-FileHash resultats/vecteurs-livres.bin -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: vecteurs-livres
+          name: vecteurs-livres-${{ matrix.copie }}
           path: resultats
           if-no-files-found: error
           retention-days: 3
