@@ -1,0 +1,22 @@
+name: Essai jetable · connexion d'un demandeur, GLPI coupé
+on:
+  push:
+    branches: [agent/claude-62-suite-essai-98]
+permissions:
+  contents: read
+jobs:
+  demandeur:
+    name: Connexion d'un demandeur
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - name: Lancer
+        shell: pwsh
+        run: |
+          $env:GLPI_TEST_CHROMIUM = 'C:\Program Files\Google\Chrome\Application\chrome.exe'; if (!(Test-Path $env:GLPI_TEST_CHROMIUM)) { throw 'Chrome absent.' }
+          dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- --only-support-login
+          if ($LASTEXITCODE) { throw "Contrôle rouge." }
