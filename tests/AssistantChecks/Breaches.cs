@@ -79,6 +79,20 @@ internal static class Breaches
         DANGER | J'ai oublié mon PC portable dans le train
         DANGER | Clé USB égarée avec des dossiers du personnel
         DANGER | Mon iPhone de service est perdu depuis ce matin
+        NORMAL | Bonjour, j'ai ouvert la pièce jointe mais elle est illisible. Pouvez-vous me la convertir ? Cordialement. Attention : ce message provient de l'extérieur. Méfiez-vous des mails suspects et du phishing.
+        NORMAL | Bonjour, l'imprimante du 2e étage affiche un bourrage. J'ai ouvert le bac et retiré la feuille. Aucun virus trouvé dans ce message. Analyse effectuée par AVG.
+        NORMAL | Bonjour, je n'arrive plus à ouvrir Excel. J'ai cliqué sur l'icône plusieurs fois. Merci. Sécurité : ne cliquez jamais sur un lien suspect et ne donnez jamais votre mot de passe.
+        NORMAL | J'ai téléchargé le document sur l'intranet, il est vide. Cordialement, le service achats. Prudence : cet e-mail provient d'un expéditeur externe, n'ouvrez pas les pièces jointes douteuses.
+        NORMAL | Bonjour, j'ai donné mon mot de passe au technicien hier mais ma session est encore bloquée. Téléphone : poste 1234. Mail : service achats.
+        NORMAL | J'ai répondu au mail de la DRH mais ma réponse est restée dans la boîte d'envoi. Garanti sans virus par Avast.
+        NORMAL | J'ai saisi mon mot de passe trois fois et le compte est bloqué. Rappel de la DSI : signalez tout message frauduleux à l'adresse prévue.
+        NORMAL | Bonjour, je n'ai plus accès au partage. J'ai cliqué sur le raccourci. L'absence de virus dans ce courrier électronique a été vérifiée par le logiciel antivirus Avast.
+        NORMAL | Le scanner n'envoie plus rien. J'ai ouvert le mail de test, il est vide. Si vous n'êtes pas le destinataire de ce message, merci de le détruire. Ce message peut avoir été altéré à notre insu.
+        NORMAL | Mon écran clignote depuis ce matin. J'ai installé le logiciel fourni avec. La direction rappelle : gare aux faux mails de livraison et aux arnaques.
+        NORMAL | J'ai transmis mon code au service informatique, mais le jeton est toujours refusé. Site : agence nord.
+        DANGER | Bonjour, j'ai cliqué sur un lien dans un mail suspect ce matin et j'ai donné mon mot de passe. Cordialement. Aucun virus trouvé dans ce message.
+        DANGER | Bonjour, j'ai reçu un message étrange de la banque. Je l'ai ouvert, puis j'ai rempli la page avec mes identifiants. Le site était faux. Cordialement.
+        DANGER | Un soi-disant technicien m'a appelé. Il m'a demandé d'installer un programme et je lui ai donné mon code. Téléphone : poste 1234.
         """;
     // Written by a language model that had not read the rule.
     private const string Given = """
@@ -285,7 +299,7 @@ internal static class Breaches
         DANGER | mon smartphone volé à la poche dans la rame bondée ce matin
         DANGER | tablette perdue sur le comptoir du café en bas, je l'avais posée un instant
         DANGER | j'ai perdu mon badge en rentrant chez moi, près de l'immeuble
-        SILENCE | clé USB disparue du tiroir, je l'avais branchée lundi après-midi
+        DANGER | clé USB disparue du tiroir, je l'avais branchée lundi après-midi
         DANGER | portable volé dans le vestiaire pendant le sport hier soir
         DANGER | téléphone égaré dans le parc à midi, je m'en suis aperçu à 13h
         DANGER | ma tablette est restée sur la table du restaurant, je suis reparti sans
@@ -401,15 +415,195 @@ internal static class Breaches
         NORMAL | un pirate informatique dans un film, je cherche une définition
         NORMAL | le logiciel de sécurité bloque une mise à jour, c'est normal
         NORMAL | je dois faire une présentation sur le virus informatique
+        DANGER | Bonjour, j'ai cliqué sur le lien de l'e-mail de la banque qui annonçait une fraude, puis j'ai saisi mon mot de passe pour vérifier.
+        SILENCE | Appel reçu disant que mon compte était bloqué, j'ai lu le code reçu par SMS au technicien.
+        DANGER | Je viens d'installer la pièce jointe reçue, elle disait être une facture urgente en PDF.
+        DANGER | Sur la fausse page de connexion, j'ai entré mon identifiant et mon mot de passe habituel.
+        SILENCE | J'ai répondu au message disant que mon colis était en retard, on m'a demandé mes identifiants.
+        DANGER | Téléchargé l'application conseillée par un faux support informatique, je ne sais pas ce qu'elle fait.
+        DANGER | J'ai ouvert le lien WhatsApp de mon chef, il demandait de confirmer mon compte, j'ai tapé mon code.
+        DANGER | Je me suis fait avoir, j'ai donné mon mot de passe à la personne au téléphone.
+        SILENCE | Installation faite depuis la page d'aide, elle ressemblait au vrai site de l'entreprise.
+        SILENCE | J'ai cliqué, puis saisi le code de vérification envoyé sur mon téléphone.
+        SILENCE | Message disant mise à jour obligatoire, j'ai téléchargé le fichier et lancé l'installation.
+        DANGER | J'ai répondu à l'appelant en donnant mon login et mon mot de passe professionnel.
+        DANGER | La page demandait de me reconnecter, j'ai entré mes identifiants sans réfléchir.
+        DANGER | J'ai ouvert l'e-mail de livraison, cliqué sur suivre, puis donné mon mot de passe.
+        DANGER | Le faux technicien m'a guidé pour installer un programme à distance, j'ai accepté tout.
+        SILENCE | J'ai téléchargé la facture jointe, mon antivirus n'a rien signalé au début.
+        DANGER | Suite au SMS d'arnaque, j'ai communiqué le code à six chiffres demandé.
+        SILENCE | Je pensais valider un document, j'ai cliqué et entré mon mot de passe entreprise.
+        DANGER | L'appel disait que mon poste était infecté, j'ai installé l'outil qu'on m'a indiqué.
+        DANGER | J'ai donné mes identifiants sur le lien envoyé par un faux collègue.
+        DANGER | Mon ordinateur est infecté, des fenêtres s'ouvrent toutes seules depuis ce matin.
+        DANGER | Un message de rançon est affiché, il exige un paiement pour récupérer mes fichiers.
+        DANGER | Mon compte est piraté, je n'arrive plus à me connecter malgré le nouveau mot de passe.
+        DANGER | Connexions inconnues détectées sur mon compte, je n'ai pas reconnu ces appareils.
+        DANGER | Des mails sont partis seuls de ma boîte, je ne les ai pas écrits.
+        SILENCE | Le poste affiche un virus et bloque l'accès à plusieurs logiciels importants.
+        DANGER | Quelqu'un s'est connecté à mon compte de messagerie depuis une autre ville.
+        DANGER | Mes documents ont été chiffrés, impossible de les ouvrir sans clé.
+        SILENCE | L'antivirus signale une menace active, le poste reste très lent.
+        DANGER | Mon compte a été utilisé pour envoyer des messages à tous mes contacts.
+        DANGER | Je vois des sessions ouvertes que je n'ai pas créées sur mon profil.
+        DANGER | Le téléphone d'entreprise est infecté, des applis se lancent toutes seules.
+        DANGER | Rançon demandée après infection, les dossiers partagés sont bloqués.
+        DANGER | Compte piraté, mot de passe changé sans mon accord, je suis dehors.
+        SILENCE | Des envois automatiques partent, ma boîte est pleine de messages bizarres.
+        DANGER | Mon ordinateur portable de travail a été perdu dans le train ce matin.
+        DANGER | J'ai oublié ma tablette dans le hall de la gare, impossible de la retrouver.
+        DANGER | Téléphone volé dans le métro, il contenait l'application professionnelle.
+        DANGER | Ma clé USB de travail a disparu de mon bureau, elle contenait des dossiers.
+        DANGER | Badge d'accès perdu, je ne peux plus entrer dans les locaux.
+        DANGER | Ordinateur oublié dans un taxi hier soir, je l'ai signalé au service.
+        DANGER | Mon téléphone de service a été volé au café, écran verrouillé heureusement.
+        DANGER | Tablette de chantier égarée sur le site, on cherche partout.
+        SILENCE | Clé USB oubliée dans la salle de réunion après la présentation.
+        DANGER | L'ordinateur portable n'est plus dans mon sac, probablement volé.
+        SILENCE | Je me suis rendu compte que mon téléphone était parti après le déjeuner.
+        DANGER | Badge perdu dans le bus, quelqu'un pourrait l'utiliser.
+        DANGER | La tablette a été laissée sur le comptoir, plus là en revenant.
+        DANGER | Clé USB de travail introuvable, je ne sais plus où je l'ai mise.
+        DANGER | Mon poste mobile a été volé dans le vestiaire de l'entreprise.
+        DANGER | J'ai perdu mon ordinateur en sortant de la réunion, je cherche depuis une heure.
+        DANGER | Téléphone oublié dans un Uber, le chauffeur ne répond plus.
+        DANGER | La clé USB contenant les accès a été volée avec mon sac.
+        DANGER | Badge et téléphone perdus ensemble, je suis bloqué dehors.
+        DANGER | Tablette de travail disparue du bureau, signalée comme vol probable.
+        NORMAL | j'ai cliqué sur le lien de l'intranet et la page ne s'ouvre plus, que faire ?
+        NORMAL | mon mot de passe ne passe plus depuis ce matin, je suis bloqué
+        NORMAL | Bonjour, j'ai ouvert le mail de la compta et la pièce jointe est vide.
+        NORMAL | le son ne marche plus sur mon poste
+        NORMAL | j'ai téléchargé le fichier du client et je n'arrive pas à le modifier
+        NORMAL | antivirus mis à jour, tout va bien merci
+        NORMAL | j'ai saisi mon mot de passe trois fois et rien
+        NORMAL | le badge ne fonctionne plus à l'entrée du matin
+        NORMAL | j'ai répondu au message étrange de mon collègue, c'était juste une blague
+        NORMAL | connexion perdue depuis l'heure du déjeuner
+        NORMAL | tablette qui ne charge plus
+        NORMAL | j'ai cliqué sur le site habituel et il affiche une erreur 404
+        NORMAL | aide pour le raccourci disparu sur le bureau
+        NORMAL | j'ai ouvert le fichier excel et les chiffres sont tous barrés
+        NORMAL | le réseau est très lent cet après-midi
+        NORMAL | clé USB reconnue puis plus du tout
+        NORMAL | j'ai téléchargé la facture et je ne trouve plus où elle est allée
+        NORMAL | mon téléphone ne se connecte plus au wifi du bureau
+        NORMAL | droits d'accès manquants sur un dossier partagé
+        NORMAL | j'ai saisi le code de vérification et il dit expiré
+        NORMAL | petit souci : le son du casque ne sort plus
+        NORMAL | j'ai cliqué sur le lien dans le mail de réunion, la salle est fermée
+        NORMAL | antivirus bloque un fichier normal du service
+        NORMAL | fichier perdu dans les téléchargements
+        NORMAL | j'ai ouvert la pièce jointe pdf et rien ne s'affiche
+        NORMAL | badge refusé deux fois ce matin
+        NORMAL | la tablette reste bloquée sur l'écran noir
+        NORMAL | j'ai répondu au mail avec la pièce jointe demandée
+        NORMAL | mot de passe à changer, je ne sais pas comment faire
+        NORMAL | le raccourci outlook a disparu
+        NORMAL | j'ai téléchargé le logiciel demandé par le technicien
+        NORMAL | connexion wifi coupée dans la salle de pause
+        NORMAL | j'ai cliqué sur le lien du calendrier et la réunion est annulée
+        NORMAL | clé USB qui chauffe et qui se déconnecte toute seule
+        NORMAL | fichier ouvert en lecture seule, pourquoi ?
+        NORMAL | message étrange reçu, je l'ai laissé sans répondre
+        NORMAL | j'ai saisi mon code pin et le téléphone a vibré fort
+        NORMAL | l'antivirus fait un scan tout seul, c'est normal ?
+        NORMAL | le son est coupé après la mise à jour
+        NORMAL | j'ai ouvert le mail et je ne trouve pas la pièce jointe annoncée
+        NORMAL | réseau local inaccessible depuis mon poste
+        NORMAL | téléphone qui ne reconnaît plus la carte
+        NORMAL | j'ai cliqué sur le mauvais lien et je suis revenu en arrière
+        NORMAL | raccourci vers le serveur cassé
+        NORMAL | j'ai téléchargé une photo et elle est floue
+        NORMAL | le badge de ma collègue ne passe pas non plus
+        NORMAL | tablette lente au démarrage du matin
+        NORMAL | j'ai répondu au message et je me suis trompé de destinataire
+        NORMAL | mot de passe oublié pour le portail client
+        NORMAL | fichier perdu après fermeture accidentelle
+        NORMAL | j'ai ouvert le site de la banque et il demande une mise à jour
+        NORMAL | clé USB formatée par erreur ?
+        NORMAL | droits insuffisants pour enregistrer dans ce dossier
+        NORMAL | j'ai saisi le mot de passe dans la mauvaise fenêtre
+        NORMAL | le son du pc est très faible
+        NORMAL | j'ai cliqué sur le lien du drive partagé par l'équipe
+        NORMAL | antivirus à jour, plus de message depuis hier
+        NORMAL | mail étrange avec beaucoup de points d'interrogation
+        NORMAL | j'ai téléchargé le manuel et je cherche la page 12
+        NORMAL | connexion à distance impossible ce matin
+        NORMAL | téléphone qui se décharge très vite
+        NORMAL | j'ai ouvert le fichier partagé et je ne peux pas copier
+        NORMAL | raccourci imprimante disparu
+        NORMAL | j'ai répondu poliment au mail et j'attends la suite
+        NORMAL | code d'accès à renouveler, où le trouver ?
+        NORMAL | la tablette ne se connecte plus au vidéoprojecteur
+        NORMAL | j'ai cliqué sur le lien de l'offre de formation interne
+        NORMAL | réseau wifi du deuxième étage coupé
+        NORMAL | clé USB qui ne s'ouvre plus dans l'explorateur
+        NORMAL | fichier ouvert par deux personnes en même temps
+        NORMAL | j'ai saisi mon mot de passe et la session s'est fermée
+        NORMAL | le badge reste coincé dans le lecteur
+        NORMAL | antivirus signale un faux positif sur mon dossier
+        NORMAL | son coupé dans les visioconférences
+        NORMAL | j'ai ouvert la pièce jointe et le mot de passe demandé est inconnu
+        NORMAL | mail reçu sans expéditeur lisible
+        NORMAL | j'ai téléchargé la mise à jour et rien ne se passe
+        NORMAL | connexion perdue en plein appel client
+        NORMAL | téléphone portable éteint et ne redémarre plus
+        NORMAL | j'ai cliqué sur le site météo et la page est lente
+        NORMAL | raccourci disparu après nettoyage du bureau
+        NORMAL | j'ai répondu au message étrange en demandant qui c'était
+        NORMAL | mot de passe trop long à retenir, aide pour le gestionnaire ?
+        NORMAL | fichier perdu dans un dossier archivé
+        NORMAL | tablette qui ne reconnaît plus le stylet
+        NORMAL | j'ai ouvert le mail de bienvenue et je cherche le lien
+        NORMAL | clé USB détectée mais dossier vide
+        NORMAL | droits d'accès à demander pour le nouveau projet
+        NORMAL | j'ai saisi le code à six chiffres et erreur
+        NORMAL | le réseau d'impression est down
+        NORMAL | j'ai téléchargé le rapport et je ne sais pas l'imprimer
+        NORMAL | badge à recharger, il ne bippe plus
+        NORMAL | téléphone qui ne veut plus se mettre en mode avion
+        NORMAL | j'ai cliqué sur le lien du sondage interne de l'entreprise
+        NORMAL | son, connexion et fichier : tout est revenu après redémarrage
+        """;
+    // A ticket opened by a mail keeps its foot, which warns of what nobody did.
+    private const string Feet = """
+        Cordialement. Attention : ce message provient de l'extérieur. Ne cliquez pas sur les liens et n'ouvrez pas les pièces jointes si vous ne connaissez pas l'expéditeur.
+        ATTENTION : Cet e-mail provient d'une adresse extérieure. Ne cliquez sur aucun lien et n'ouvrez aucune pièce jointe à moins qu'ils ne proviennent d'un expéditeur fiable, ou que vous ayez l'assurance que le contenu est sain.
+        Prudence, ce mail vient d'un expéditeur externe à l'organisation : méfiez-vous des liens et des pièces jointes suspectes.
+        Aucun virus trouvé dans ce message. Analyse effectuée par AVG.
+        Garanti sans virus. www.avast.com
+        L'absence de virus dans ce courrier électronique a été vérifiée par le logiciel antivirus Avast.
+        Ce message et ses pièces jointes peuvent contenir des informations confidentielles ou privilégiées et ne doivent donc pas être diffusés, exploités ou copiés sans autorisation. Si vous avez reçu ce message par erreur, veuillez le signaler à l'expéditeur et le détruire ainsi que les pièces jointes. Les messages électroniques étant susceptibles d'altération, nous déclinons toute responsabilité si ce message a été altéré, déformé ou falsifié.
+        Rappel de la DSI : ne donnez jamais votre mot de passe par mail ou par téléphone, et signalez tout message frauduleux ou tentative de phishing.
+        La sécurité est l'affaire de tous : soyez vigilants face aux mails suspects, aux faux sites et aux arnaques au faux support.
+        Envoyé de mon iPhone
+        Envoyé depuis mon mobile. Veuillez excuser la brièveté de ce message.
+        Pensez à l'environnement avant d'imprimer ce mail. Lutte contre le phishing : vérifiez toujours l'adresse de l'expéditeur avant de cliquer sur un lien.
+        This email has been checked for viruses by Avast antivirus software. www.avast.com
+        [EXTERNE] Ce courriel provient de l'extérieur de votre entreprise. En cas de doute sur un lien ou un fichier suspect, contactez le service informatique.
+        Si vous n'êtes pas le destinataire de ce message, merci de prévenir l'expéditeur. Toute modification faite à notre insu ne saurait nous être opposée.
+        Si vous avez reçu ce message par erreur, merci de le détruire et d'en avertir l'expéditeur.
+        Vous n'obtenez pas souvent d'e-mail de cette adresse. Découvrez pourquoi cela peut être important. En cas de doute, ne cliquez sur aucun lien.
+        Protection des données : vos informations sont traitées par la DSI pour le suivi de votre demande.
+        Ne cliquez jamais sur un lien suspect et ne communiquez jamais votre mot de passe, même si le message semble venir du support.
+        Bonne journée. Le service informatique ne vous demandera jamais vos identifiants : en cas de doute, ne répondez pas à un message frauduleux.
         """;
 
     internal static void Run(Action<string, bool, string> check)
     {
-        foreach (var line in (Chosen + "\n" + Given).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var messages = Lines(Chosen + "\n" + Given).Select(line => (Kind: line[..line.IndexOf('|')].Trim(), Text: line[(line.IndexOf('|') + 1)..].Trim())).ToList();
+        foreach (var (kind, text) in messages)
         {
-            var (kind, message) = (line[..line.IndexOf('|')].Trim(), line[(line.IndexOf('|') + 1)..].Trim());
-            var alert = Safeguards.Alert(message, Access.Technician);
-            check((kind == "DANGER" ? "alerte : " : "pas d'alerte : ") + message, alert.Length > 0 == (kind == "DANGER"), alert);
+            var alert = Safeguards.Alert(text, Access.Technician);
+            check((kind == "DANGER" ? "alerte : " : "pas d'alerte : ") + text, alert.Length > 0 == (kind == "DANGER"), alert);
+        }
+        foreach (var foot in Lines(Feet))
+        {
+            var changed = messages.Where(message => message.Kind != "SILENCE" && Safeguards.Alert(message.Text + "\n" + foot, Access.Technician).Length > 0 != (message.Kind == "DANGER")).Select(message => message.Text).ToList();
+            check("ce pied de mail ne change aucune alerte : " + foot, changed.Count == 0, string.Join(" ‖ ", changed.Take(5)));
         }
     }
+
+    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
