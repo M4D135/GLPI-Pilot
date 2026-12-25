@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GLPI_VERSION: 6.1.0
+  GLPI_VERSION: 6.2.0
 
 jobs:
   fichiers:
@@ -210,7 +210,7 @@ jobs:
         base: ['5.9.11', '6.0.0']
     env:
       BASE: ${{ matrix.base }}
-      SUIVANTE: 6.1.1
+      SUIVANTE: 6.2.1
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     defaults:
@@ -275,4 +275,59 @@ jobs:
         if: always()
         with:
           name: brouillon-application-${{ matrix.base }}
+          path: artifacts/essai/
+  depuis-la-precedente:
+    name: Brouillon · la ${{ matrix.base }} publiée installe elle-même la version neuve
+    # Le programme publié de la version d’avant, le code de cette version, et le vrai correctif du brouillon.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['6.1.0']
+    env:
+      BASE: ${{ matrix.base }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: 'refs/tags/v${{ matrix.base }}', path: precedente }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - name: Télécharger le pack publié et le correctif du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:BASE)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\complet --pattern "GLPI-Pilot_$($env:BASE)_Windows-x64.zip.*"
+          if ($LASTEXITCODE) { throw 'Pack publié absent.' }
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\diffusion --pattern '*vers*.zip' --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Correctif du brouillon absent.' }
+          Push-Location D:\pack\diffusion
+          $zip = (Get-ChildItem *vers*.zip).Name; $line = '{0}  {1}' -f (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant(), $zip
+          if ((Get-Content SHA256SUMS.txt) -cnotcontains $line) { throw 'Le correctif ne correspond pas à SHA256SUMS.txt.' }
+          Pop-Location
+      - name: Extraire le pack publié, sans rien d’autre
+        run: |
+          7z x "D:\pack\complet\GLPI-Pilot_$($env:BASE)_Windows-x64.zip.001" -oD:\pack\installed '-x!models' -bso0 -bsp0
+          if ($LASTEXITCODE) { throw 'Pack illisible.' }
+          Remove-Item D:\pack\complet -Recurse
+          $metadata = Get-Content D:\pack\installed\wad\version.json -Raw | ConvertFrom-Json; $metadata | Select-Object version, source_commit | Out-Host
+          if ($metadata.version -cne $env:BASE) { throw "Ce n’est pas la version publiée." }
+      - name: Mettre à jour avec le programme publié, revenir, puis échouer exprès
+        run: |
+          New-Item -ItemType Directory -Path D:\tmp, artifacts/essai -Force | Out-Null; $env:TEMP = 'D:\tmp'; $env:TMP = 'D:\tmp'
+          dotnet run --project precedente/tests/WindowsUpdateChecks -c Release -- (Get-ChildItem D:\pack\diffusion\*vers*.zip).FullName artifacts/essai/windows --patch D:\pack\installed 2>&1 |
+            ForEach-Object { '{0:HH:mm:ss} {1}' -f (Get-Date), $_ } | Tee-Object artifacts/essai/essai.log
+          if (-not (Select-String -Path artifacts/essai/essai.log -Pattern '4/4 Windows patch checks passed\.$' -Quiet)) { throw 'Essai incomplet.' }
+      - uses: ./.github/actions/retain-evidence
+        if: always()
+        with:
+          name: brouillon-depuis-${{ matrix.base }}
           path: artifacts/essai/
