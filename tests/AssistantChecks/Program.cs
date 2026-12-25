@@ -243,8 +243,8 @@ void Questions()
     Check("la question à laquelle la personne vient de répondre n'est pas reposée", new AlreadySaid("Le badge est refusé\nnon", new(""), "Un autre badge passe-t-il ?").Answers("Un autre badge passe-t-il ?"));
     foreach (var (message, missing) in new[]
     {
-        ("Le badge est refusé au portillon.", "Quel est le message exact affiché, et depuis quand ?"), ("Le partage « Marketing » est inaccessible.", "Quel est le message exact affiché, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel est le message exact affiché, et d’autres personnes sont-elles touchées ?"),
-        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Comment créer une règle dans Outlook ?", "")
+        ("Le badge est refusé au portillon.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le partage « Marketing » est inaccessible.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?"),
+        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Je voudrais retrouver les documents de mon équipe.", ""), ("Je voudrais imprimer mais rien ne sort.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Comment créer une règle dans Outlook ?", "")
     }) Check("ce qui manque : " + message, new AlreadySaid(message, new(message)).Missing() == missing, new AlreadySaid(message, new(message)).Missing());
 }
 

@@ -26,7 +26,7 @@ internal sealed class AlreadySaid
         AsksWhen = new(@"(?<!depuis )(?<!partir de )\bquand (?:est-ce qu[e']|cela|ca|c'|ce|le|la|l'|les|avez)|\ba quel(?:le)? (?:moment|heure)\b|\bquel(?:le)? (?:heure|moment)\b", Options),
         TellsWhen = new(@"\b(?:a )?chaque \w+|\bau (?:demarrage|reveil|bout d)|\btoutes les \w+|\btous les (?:matins|jours|soirs|" + Days + @")|(?<!reunion )(?<!rendez-vous )(?<!rdv )(?<!visio )(?<!formation )\b(?:vers|a) \d{1,2} ?(?:h|heures?)\b"
             + @"|\b(?:quand|lorsque|des que|au moment ou) (?:je|on|il|elle|nous|le|la|les)\b|\b(?:lorsqu|des qu|quand j)'", Options),
-        AsksShown = new(@"\b(?:un|une|aucun) (?:message|code|texte|erreur)\b.{0,40}\b(?:affiche\w*|apparait|voyez|donne|dit|indique)|\bquels? (?:est|sont) (?:le|l'|les) ?(?:message|code|erreur|texte|numero d'erreur)|\bque (?:dit|disent|voyez)|\b(?:message|code) (?:d'erreur )?(?:exact|precis|affiche)", Options),
+        AsksShown = new(@"\b(?:un|une|aucun) (?:message|code|texte|erreur)\b.{0,40}\b(?:affiche\w*|apparait|voyez|donne|dit|indique)|\bquel(?:le)?s? (?:message|code|erreur)s?\b|\bquels? (?:est|sont) (?:le|l'|les) ?(?:message|code|erreur|texte|numero d'erreur)|\bque (?:dit|disent|voyez)|\b(?:message|code) (?:d'erreur )?(?:exact|precis|affiche)", Options),
         TellsShown = new(@"\b0x[0-9a-f]{4,}\b|\berr_\w+|\b(?:erreur|error|codes?)(?: d'erreur| http| stop| affiche| est)* ?:? ?(?:[a-z]{1,4}-?)?\d{2,}\b|""[^""]*\w{2} \w{2}[^""]*""|(?<![a-z])'[^']*\w{2} \w{2}[^']*'(?![a-z])|\b(?:aucun|pas de|sans|pas d') ?(?:message|code|erreur)"
             + @"|\bmessages? (?:qui |me |nous )?(?:dit|disant|indique|indiquant|affiche|est)\b|\b(?:ca|il|elle|ecran|copieur|imprimante|application|logiciel|page|pc|poste|teams|outlook|excel|windows) (?:me |m'|nous )?(?:affiche|dit|indique|marque)\b"
             // « Il affiche un message d'erreur » does not say which one.
@@ -42,6 +42,9 @@ internal sealed class AlreadySaid
     // « Quel câble ? » wants a word that no rule can look for.
     private static readonly Regex Open = new(@"\b(?:quel(?:le)?s?|quand|combien|comment|pourquoi|ou se|qui|lequel|laquelle|qu'|que (?:dit|disent|se passe|voyez|faites))\b", Options);
     private static readonly Regex HowTo = new(@"^(?:(?:bonjour|bonsoir|salut|hello)[ ,.!:]*)?(?:comment (?!se fait)|peut-on |est-il possible |est-ce possible |ou (?:trouver|puis-je|est-ce que je)|(?:quelle est )?la procedure )", Options);
+    // « Je voudrais retrouver mes documents » tells no trouble either.
+    private static readonly Regex Wish = new(@"\b(?:je (?:voudrais|veux|souhaite\w*|cherche a|cherche comment)|j'aimerais|besoin d'aide pour|pouvez-vous|peux-tu)\b", Options),
+        Trouble = new(@"\b(?:erreurs?|impossible|refuse\w*|bloque\w*|plante\w*|panne|lente?s?|coupee?s?|disparu\w*|pas|plus|rien|aucune?|jamais)\b", Options);
     private static readonly Regex Thing = new(@"\b(?:ecran|imprimante|copieur|scanner|clavier|souris|telephone|mobile|portable|tablette|casque|micro|camera|badge|cle|disque|wifi|reseau|vpn|mail|messagerie|agenda|calendrier|dossier"
         + @"|fichier|tableau|document|session|compte|mot de passe|navigateur|site|page)s?\b", Options);
     private static readonly Regex Asking = new(@"\best-ce qu(?:e |')", Options), Or = new(@",? ou (?:bien |plutot |alors |est-ce )?", Options);
@@ -125,9 +128,9 @@ internal sealed class AlreadySaid
     /// trouble, once the thing is named.</summary>
     internal string Missing()
     {
-        if (HowTo.IsMatch(_message)) return Thing.IsMatch(_message) || ExactTerms.Names(_written).Count > 0 ? "" : "Dans quel logiciel, ou sur quel appareil ?";
+        if (HowTo.IsMatch(_message) || Wish.IsMatch(_message) && !Trouble.IsMatch(_message)) return Thing.IsMatch(_message) || ExactTerms.Names(_written).Count > 0 ? "" : "Dans quel logiciel, ou sur quel appareil ?";
         var asked = new List<string>();
-        if (!TellsShown.IsMatch(_message)) asked.Add("quel est le message exact affiché");
+        if (!TellsShown.IsMatch(_message)) asked.Add("quel message s’affiche, s’il y en a un");
         if (!TellsSince.IsMatch(_message)) asked.Add("depuis quand");
         if (asked.Count < 2 && !TellsWho.IsMatch(_message)) asked.Add("d’autres personnes sont-elles touchées");
         if (asked.Count == 0) return "";
