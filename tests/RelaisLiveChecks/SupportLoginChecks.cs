@@ -67,9 +67,11 @@ internal static class SupportLoginChecks
         await using var context=await browser.NewContextAsync();
         var requests=new ConcurrentQueue<string>();
         var challenge=new TaskCompletionSource<IPage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var authenticated=false;
+        bool authenticated=false,down=true;
         await context.RouteAsync("**/*",async route=>{
             string url=route.Request.Url;
+            // A gateway with nobody behind it: it says so for a page of its own, and does not know the address of version 11.
+            if(down){await route.FulfillAsync(new(){Status=url==former?502:404,ContentType="text/html",Body="<h1>Passerelle</h1>"});return;}
             if(route.Request.Method!="GET")throw new InvalidOperationException("The support login attempted a write.");
             requests.Enqueue(url);
             if(url==home && !authenticated){await route.FulfillAsync(new(){ContentType="text/html",Body="<script>location.replace('"+login+"')</script>"});return;}
@@ -81,12 +83,15 @@ internal static class SupportLoginChecks
             if(url!=staff && url!=home){await route.AbortAsync();return;}
             await route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><div class='user-menu-dropdown-toggle'><div class='pe-2'>Assistance / Nord</div></div><a href='/glpi/front/logout.php'>Quitter</a></div><h1>"+(url==home?"Portail assistance":"Espace technique")+"</h1>"});
         });
-        var unrelated=await context.NewPageAsync();await unrelated.GotoAsync(staff);
         var settings=new AppSettings{PortalUrl=front+"ticket.php",BrowserChannel="msedge",TimeoutSeconds=15,ListTimeoutSeconds=5};
         await using var service=new BrowserService(_=>Task.FromResult(context));
         await using var app=new PilotApplication(new AgentJourney.NoDialogs(),(_,_)=>{},settings,service);
         async Task<JsonElement> Call(string name, object? args=null) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(args??new {})),PilotApplication.Json);
         await Call("profile.select",new {audience="user"});
+        var told="";try{await Call("relais.agent.connect");}catch(Exception error){told=error.Message;}
+        if(!told.Contains("erreur 502",StringComparison.Ordinal))throw new Exception("A silent server was not told apart from an absent page: "+told);
+        down=false;requests.Clear();
+        var unrelated=await context.NewPageAsync();await unrelated.GotoAsync(staff);
         var before=await Call("relais.agent.status");
         if(before.GetProperty("available").GetBoolean()||!before.GetProperty("canConnect").GetBoolean())throw new Exception("Fresh SSO was bypassed.");
         var connection=Call("relais.agent.connect");

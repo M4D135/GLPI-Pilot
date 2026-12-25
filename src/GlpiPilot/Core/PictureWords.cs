@@ -10,7 +10,7 @@ internal static partial class PictureWords
     /// <summary>In characters of base 64: what one message of the page may carry, with room for the rest of it.</summary>
     internal const int Heaviest = 4_000_000;
 
-    // One picture at a time: a second paste waits for the first, which takes about a second.
+    // One picture at a time: a second paste waits for the first, which takes from one to three seconds.
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     internal static async Task<string> ReadAsync(string encoded, CancellationToken ct)
@@ -30,13 +30,15 @@ internal static partial class PictureWords
         return read.StartsWith(png) || read.StartsWith(jpeg) ? read.ToArray() : throw new InvalidDataException("Cette image n’a pas pu être lue.");
     }
 
-    /// <summary>What was read, without the buttons of the window, and with the error codes as Windows writes them.</summary>
+    /// <summary>What was read, without the buttons of the window, with the error codes as Windows writes them and the small words that only an English
+    /// reader confuses.</summary>
     internal static string Tidy(string read)
     {
         var lines = read.ReplaceLineEndings("\n").Split('\n').Select(line => Blank().Replace(line, " ").Trim()).Where(line => line.Any(char.IsLetterOrDigit)).ToList();
         // The cross that closes the window is read as a letter of its own.
         var said = lines.Where(line => (line.Length > 1 || char.IsDigit(line[0])) && !DashboardService.Normalize(line).Split(' ').All(Buttons.Contains)).ToList();
-        return Code().Replace(string.Join('\n', said.Count > 0 ? said : lines), code => "0x" + string.Concat(code.Groups[1].Value.Where(letter => letter != ' ').Select(Digit)));
+        var text = Article().Replace(string.Join('\n', said.Count > 0 ? said : lines), word => word.Value == "I" ? "l" : "à");
+        return Code().Replace(text, code => "0x" + string.Concat(code.Groups[1].Value.Where(letter => letter != ' ').Select(Digit)));
     }
 
     /// <summary>A code holds digits and the letters A to F: any other letter is a digit that was misread.</summary>
@@ -48,6 +50,8 @@ internal static partial class PictureWords
         "cancel", "close", "yes", "no", "retry", "ignore", "apply", "next", "back", "finish", "abort"
     };
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)] private static partial Regex Blank();
+    // A Windows that reads English only writes « Ie », « Ia », « Ies », « I'ordinateur » and « å » for « à ». None of them is a word, in either language.
+    [GeneratedRegex(@"(?<!\w)(?:I(?=(?:es?|a)(?!\w)|['’][aeiouyhàâéèêëîïôûùœ])|å(?!\w))", RegexOptions.CultureInvariant)] private static partial Regex Article();
     // Eight digits, as Windows, Office and the updates write them. The reader sometimes puts a space between two of them: the code is then put together
     // again, unless one of its letters could be two different digits.
     [GeneratedRegex(@"(?<!\w)[0OoQ][xX×][ -]?([0-9A-Fa-fOoQIli|ZzSs]{8}|[0-9A-Fa-fOoQIl|](?: ?[0-9A-Fa-fOoQIl|]){7})(?!\w)", RegexOptions.CultureInvariant)] private static partial Regex Code();

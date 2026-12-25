@@ -12,9 +12,10 @@ using Microsoft.Playwright;
 
 // The assembled pack, opened for real: its own window, its own engines, and questions typed in the page « Assistant » as a person types them. The
 // library is the invented one: no GLPI is reached, and nothing of this Windows account is read or written.
-//   PackAssistantChecks --dossier <extracted pack> --sortie <folder> [--memoire] [--epreuve]
+//   PackAssistantChecks --dossier <extracted pack> --sortie <folder> [--memoire] [--epreuve] | [--commune]
 //     --memoire : the pack holds the real memory engine: every question of a technician reads it, and what a person noted comes back.
 //     --epreuve : the page « Tester l'assistant » then runs its short trial, and its report is kept.
+//     --commune : tickets of this morning tell one breakdown, and only the questions about it are asked.
 string Option(string name) => Array.IndexOf(args, "--" + name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : throw new ArgumentException("--" + name + " manque.");
 var pack = Path.GetFullPath(Option("dossier")).TrimEnd(Path.DirectorySeparatorChar);
 var output = Directory.CreateDirectory(Path.GetFullPath(Option("sortie"))).FullName;
@@ -42,7 +43,25 @@ var database = new LibraryPreferences().DatabasePath;
 Directory.CreateDirectory(Path.GetDirectoryName(database)!);
 var store = new TicketLibraryStore(database);
 await RelaisQualityChecks.FillAsync(store, new([.. shipped.Tickets, .. later.Tickets], []));
-await OpenTicketAsync("30001", "File d’attente bloquée sur le serveur d’impression", "Plus aucun document ne sort : la file d’attente du serveur d’impression est bloquée.");
+// GLPI numbers its tickets in order: those of this morning follow all the others.
+var coming = shipped.Tickets.Concat(later.Tickets).Max(ticket => long.Parse(ticket.Id, CultureInfo.InvariantCulture)) + 1;
+if (!args.Contains("--commune")) await OpenTicketAsync("30001", "File d’attente bloquée sur le serveur d’impression", "Plus aucun document ne sort : la file d’attente du serveur d’impression est bloquée.");
+if (args.Contains("--commune"))
+{
+    var morning = DateTime.Now.AddHours(-3);
+    (string Title, string Told)[] today =
+    [
+        ("Outlook reste déconnecté", "Depuis ce matin Outlook affiche « Déconnecté » en bas de la fenêtre et je ne reçois plus aucun message."),
+        ("Plus de mails", "Je ne reçois plus de mails depuis 8 h. Outlook dit qu’il essaie de se connecter au serveur."),
+        ("Messagerie en panne ?", "Ma messagerie Outlook ne se connecte plus au serveur ce matin, impossible d’envoyer un mail."),
+        ("Outlook ne se connecte pas", "Impossible d’ouvrir ma boîte mail, Outlook tourne sans se connecter au serveur."),
+        ("Mails bloqués", "Mes mails restent dans la boîte d’envoi, Outlook est déconnecté depuis ce matin."),
+        ("Toner vide", "Le copieur du deuxième étage demande un toner noir."),
+        ("Nouvel arrivant lundi", "Merci de préparer un poste pour une personne qui arrive lundi."),
+        ("Écran noir", "Mon deuxième écran ne s’allume plus.")
+    ];
+    foreach (var (index, ticket) in today.Index()) await OpenTicketAsync((coming + index).ToString(CultureInfo.InvariantCulture), ticket.Title, ticket.Told, morning.AddMinutes(11 * index));
+}
 File.WriteAllText(Path.Combine(state, "settings.json"), JsonSerializer.Serialize(new
 {
     PortalUrl = Site + "/front/ticket.php", Theme = "light", InterfaceZoomPercent = 100, Interface = new { OnboardingCompleted = true },
@@ -74,6 +93,8 @@ try
     await page.Locator(".nav-item[data-page='assistant']").ClickAsync();
     await page.Locator(".as-page textarea[data-focus=input]").WaitForAsync();
     await ShotAsync("accueil");
+
+    if (args.Contains("--commune")) { await VectorsAsync(); await CommonAsync(); throw new OperationCanceledException("commune"); }
 
     // As a person does on the first day: the question is typed at once, while the engines still start and no ticket has its vector.
     var first = await AskAsync("premiere", "outlook-recherche-3");
@@ -156,6 +177,7 @@ try
     }
     if (args.Contains("--epreuve")) await TrialAsync();
 }
+catch (OperationCanceledException error) when (error.Message == "commune") { }
 catch (Exception error)
 {
     Check(false, "Essai interrompu : " + error.GetType().Name + " : " + error.Message);
@@ -196,19 +218,20 @@ finally
 Say($"{passed}/{asked} contrôles du pack ouvert réussis.");
 return passed == asked ? 0 : 1;
 
-async Task OpenTicketAsync(string id, string title, string told)
+async Task OpenTicketAsync(string id, string title, string told, DateTime? opened = null)
 {
-    var at = new DateTimeOffset(2026, 11, 4, 9, 0, 0, TimeSpan.Zero);
+    var at = opened is { } day ? new DateTimeOffset(day) : new DateTimeOffset(2026, 11, 4, 9, 0, 0, TimeSpan.Zero);
+    var read = opened is null ? at.AddDays(1) : at.AddMinutes(5);
     var seed = new TicketLibrarySeed
     {
         Ticket = new(id, Site + "/front/ticket.form.php?id=" + id), Title = title, StatusCode = 2, Status = "En cours (attribué)", Category = "Imprimantes",
-        LastModifiedRaw = "2026-11-04 09:00:00", LastModifiedAt = at, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = at.AddDays(1)
+        LastModifiedRaw = at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), LastModifiedAt = at, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = read
     };
     await store.SaveDetailAsync(seed, new TicketDetailResult
     {
-        Ticket = seed.Ticket, Title = title, ReadAt = at.AddDays(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+        Ticket = seed.Ticket, Title = title, ReadAt = read, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
         Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
-        { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = [["Description initiale", "", "Demandeur synthétique", told, "", ""]], Complete = true } }]
+        { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = [["Description initiale", opened?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "", "Demandeur synthétique", told, "", ""]], Complete = true } }]
     }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
 }
 
@@ -222,6 +245,41 @@ async Task<JsonElement> AskAsync(string name, string id, bool fresh = false)
     var asking = Stopwatch.StartNew();
     await box.PressAsync("Enter");
     return await EndAsync(name, asking);
+}
+
+async Task CommonAsync()
+{
+    static JsonElement? Shared(JsonElement talk) =>
+        talk.GetProperty("view") is { ValueKind: JsonValueKind.Object } view && view.TryGetProperty("shared", out var found) && found.ValueKind == JsonValueKind.Object ? found : null;
+    async Task<JsonElement> SayAsync(string name, string question, bool fresh = true)
+    {
+        if (fresh) await page!.Locator(".as-page [data-focus=fresh]").ClickAsync();
+        Say("QUESTION « " + question + " »");
+        var box = page!.Locator(".as-page textarea[data-focus=input]");
+        await box.FillAsync(question);
+        var asking = Stopwatch.StartNew();
+        await box.PressAsync("Enter");
+        return await EndAsync(name, asking);
+    }
+    var installation = ObjectIdentity.Installation(Site + "/front/ticket.php");
+    var (highest, open) = await store.RelaisLatestOpenAsync(installation, RelaisVectors.Model, 1500, CancellationToken.None);
+    var (known, same) = open.Count == 0 ? (0, 0) : await store.RelaisUsualAsync(installation, RelaisVectors.Model, coming, 2000, open.MinBy(item => item.Number)!.Vector, .70, CancellationToken.None);
+    Say($"   tickets ouverts comparables : {open.Count} sur 8, dernier numéro {highest} ; avant eux, {known} tickets connus dont {same} proches du premier");
+    var outage = await SayAsync("commune", "Un utilisateur m’appelle : Outlook ne se connecte plus au serveur depuis ce matin.", fresh: false);
+    Say("   panne commune : " + (Shared(outage) is { } found ? Flat(found.GetRawText()) : "aucune"));
+    Check(Answered(outage), "La question reçoit une réponse.");
+    Check(Shared(outage) is { } counted && counted.GetProperty("count").GetInt32() is >= 3 and <= 5, "Les tickets de ce matin qui disent la même panne sont signalés.");
+    var shown = await page!.Locator(".as-page .is-shared").CountAsync() > 0 ? Flat(await page.Locator(".as-page .is-shared").InnerTextAsync()) : "";
+    Say("   affiché : " + shown);
+    Check(shown.Contains("ressemblent à ce problème", StringComparison.Ordinal) && shown.Contains("Peut-être une panne commune", StringComparison.Ordinal), "La page le dit, sans l’affirmer.");
+    Check(shown.Length > 0 && !new[] { "Toner vide", "Nouvel arrivant", "Écran noir" }.Any(title => shown.Contains(title, StringComparison.Ordinal)), "Les autres tickets du jour n’y sont pas mêlés.");
+    var toner = await SayAsync("toner", "Le copieur du deuxième étage n’a plus de toner noir.");
+    Check(Shared(toner) is null, "Un toner vide n’est pas annoncé comme une panne commune.");
+    await page.Locator(".as-page [data-focus='mode:user']").ClickAsync();
+    await SayAsync("commune-demandeur", "Outlook ne se connecte plus au serveur depuis ce matin.", fresh: false);
+    var seen = Flat(await page.Locator(".as-page .as-thread").InnerTextAsync());
+    Say("vu par un demandeur : " + seen);
+    Check(!seen.Contains("ressemblent à ce problème", StringComparison.Ordinal) && !Enumerable.Range(0, 8).Any(index => seen.Contains((coming + index).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), "Un demandeur ne voit rien des autres tickets.");
 }
 
 // What the page holds is read as the page itself reads it. A person has no limit; this program stops a question after fifteen minutes.

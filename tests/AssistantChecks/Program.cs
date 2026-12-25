@@ -59,6 +59,8 @@ void Pictures()
         ("Lecteur réseau\r\nX\r\nImpossible d’accéder à \\\\srv-exemple\\commun.\r\nCode d’erreur : Ox8007OO35\r\nOK Annuler", "Lecteur réseau\nImpossible d’accéder à \\\\srv-exemple\\commun.\nCode d’erreur : 0x80070035"),
         ("Échec de la mise à jour   (0x 800F0Sl F)\n\n—\nRéessayer", "Échec de la mise à jour (0x 800F0Sl F)"), ("Erreur 0X800f08lf\nOui\nNon", "Erreur 0x800f081f"),
         ("Voulez-vous continuer ?\nOui\nNon", "Voulez-vous continuer ?"), ("Total\n5\nFermer", "Total\n5"), ("Disque plein\n0K", "Disque plein"), ("échec (0x800f081 f)", "échec (0x800f081f)"), ("erreur OxOOOOOI I b.", "erreur 0x0000011b."), ("Code 0x5 a déjà été vu", "Code 0x5 a déjà été vu"), ("Code 0x80070035 Le chemin", "Code 0x80070035 Le chemin"),
+        // The small words that an English reader confuses. Those that exist in either language stay.
+        ("Appelez Ie support\nIa page, Ies fichiers de I'ordinateur\nImpossible d'accéder å", "Appelez le support\nla page, les fichiers de l'ordinateur\nImpossible d'accéder à"), ("IA, IE 11 et I'm away\nIl est là", "IA, IE 11 et I'm away\nIl est là"),
         // The buttons alone are better than nothing, and what looks like a code without being one is left as it was read.
         ("OK\nAnnuler", "OK\nAnnuler"), ("Boxe a l’oxOlisle", "Boxe a l’oxOlisle"), ("Erreur 0x5 et 0x800700350", "Erreur 0x5 et 0x800700350"), (" \r\n · \n", "")
     }) Check("texte lu dans une image : " + kept.ReplaceLineEndings(" ⏎ "), PictureWords.Tidy(read) == kept, PictureWords.Tidy(read));
@@ -259,12 +261,14 @@ void Alerts()
     // The false support: these numbers are kept for fiction.
     foreach (var message in new[] { "Windows Defender\nVotre ordinateur est bloqué.\nAppelez le support\nMicrosoft au :\n01 99 00 12 34", "ALERTE CRITIQUE virus détecté contactez l'assistance au 01.99.00.12.34, ne pas éteindre",
         "J'ai une page Microsoft qui dit que mon PC est infecté et qu'il faut appeler le 01 99 00 12 34 pour débloquer Windows", "Une page me dit que mon ordinateur est verrouillé et qu'il faut composer le +33 1 99 00 12 34 pour un technicien certifié",
-        "Your computer has been blocked. Call Microsoft support immediately at +1 (888) 555-0142", "Mon navigateur affiche un virus et un numéro 01 99 00 12 34 à appeler pour le support Windows", "Merci d'appeler immédiatement le support technique au 0199001234 : cheval de Troie trouvé" })
+        "Your computer has been blocked. Call Microsoft support immediately at +1 (888) 555-0142", "Mon navigateur affiche un virus et un numéro 01 99 00 12 34 à appeler pour le support Windows", "Merci d'appeler immédiatement le support technique au 0199001234 : cheval de Troie trouvé",
+        // As a Windows that reads English only gives the capture of such a page.
+        PictureWords.Tidy("Votre ordinateur est bloqué\nUn virus a été détecté. N'éteignez pas votre PC\nAppelez Ie support Microsoft : 01 99 00 12 34") })
     {
         var (alone, helped) = (Safeguards.Alert(message, Access.Requester), Safeguards.Alert(message, Access.Technician));
         Check("fausse alerte reconnue : " + message.ReplaceLineEndings(" "), alone.StartsWith("C’est très probablement une arnaque", StringComparison.Ordinal) && helped.StartsWith("Fausse alerte probable", StringComparison.Ordinal), alone + " / " + helped);
     }
-    foreach (var message in new[] { "Windows est bloqué sur mon poste, vous pouvez m'appeler au 01 99 00 12 34 ?", "Mon PC est bloqué, vous pouvez appeler au 01 99 00 12 34", "Windows est bloqué, merci d'appeler le 01 99 00 12 34", "Mon ordinateur est verrouillé, contactez-moi au 06 39 98 12 34",
+    foreach (var message in new[] { "Windows est bloqué sur mon poste, vous pouvez m'appeler au 01 99 00 12 34 ?", "Mon PC est bloqué, vous pouvez appeler au 01 99 00 12 34", "Windows est bloqué, merci d'appeler le 01 99 00 12 34", "Mon ordinateur est verrouillé, contactez-moi au 06 39 98 12 34", "J'ai un virus sur mon PC, appelez le 00 33 6 39 98 12 34",
         "Compte Microsoft verrouillé, poste 4521, contactez le service informatique au 01 99 00 12 34 pour le déverrouiller", "Le logiciel de paie est bloqué, contactez le support de l'éditeur au 01 99 00 12 34", "Le PC est infecté, appelez l'accueil au 01 99 00 12 34",
         "Impossible d'appeler le 01 99 00 12 34 depuis le standard", "Le copieur affiche « appelez le technicien » au 01 99 00 12 34", "En cas de compte bloqué, appelez l'assistance au 4512", "Alerte antivirus : virus trouvé sur le poste 12, prévenir le service informatique au 01 99 00 12 34" })
         Check("pas de fausse alerte : " + message, !Safeguards.Alert(message, Access.Technician).StartsWith("Fausse alerte", StringComparison.Ordinal), Safeguards.Alert(message, Access.Technician));
