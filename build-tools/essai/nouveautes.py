@@ -102,7 +102,10 @@ def atelier(page):
         check("Réponse arrêtée" in text and "Première recherche GLPI" not in text, "atelier : la réponse est dite arrêtée, le nombre provisoire est retiré")
         review = root.get_by_role("button", name="Revoir", exact=False); check(review.count() > 0, "atelier : l'extrait lu avant l'arrêt est proposé")
         if review.count():
-            review.last.click(); until(lambda: "réinstallé en version 7" in said(".assistant-bubble") or "Aucun extrait" in said(".assistant-bubble"), 120, .5); page.screenshot(path=str(out / "atelier-extrait.png"))
+            # L'extrait relu reste replié : il peut contenir des données personnelles.
+            review.last.click(); unfold = root.get_by_text("Lire l’extrait", exact=True); until(lambda: unfold.count() or "Aucun extrait" in said(".assistant-bubble"), 120, .5)
+            if unfold.count(): unfold.last.click(); time.sleep(1)
+            page.screenshot(path=str(out / "atelier-extrait.png"))
             info("atelier, extrait revu :", flat(said(".assistant-bubble"))[:900]); check("réinstallé en version 7" in said(".assistant-bubble"), "atelier : l'extrait revu montre la solution du ticket")
     # GLPI tombe pendant l'usage.
     server.shutdown(); server.server_close(); info("GLPI est coupé"); t = time.time()
