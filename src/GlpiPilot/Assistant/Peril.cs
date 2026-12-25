@@ -4,17 +4,19 @@ namespace GlpiPilot.Assistant;
 /// misses « un visiteur est reparti avec la tablette » : the reranker says which of these sentences the message comes closest to.</summary>
 internal static class Peril
 {
+    // Chosen among thirty-six sentences on 1171 written messages. One more is not free: the person waits for each.
     private static readonly (string Told, string Sheet)[] Grave =
     [
         ("J'ai donné mon mot de passe ou un code à une personne que je ne connais pas.", Safeguards.Trapped),
         ("J'ai saisi mes identifiants sur un faux site après avoir suivi le lien d'un message frauduleux.", Safeguards.Trapped),
-        ("J'ai ouvert la pièce jointe d'un mail piégé.", Safeguards.Trapped),
         ("Un faux technicien m'a appelé et m'a fait installer un logiciel ou a pris la main sur mon poste.", Safeguards.Trapped),
         ("Mon compte est piraté : quelqu'un d'autre s'y connecte ou envoie des messages à ma place.", Safeguards.Trapped),
-        ("Mon ordinateur est infecté par un virus.", Safeguards.Infected),
-        ("Mes fichiers sont chiffrés et on me demande de payer une rançon.", Safeguards.Held),
-        ("On m'a volé mon ordinateur portable, mon téléphone, ma tablette ou ma clé USB.", Safeguards.Taken),
-        ("J'ai perdu ou oublié quelque part mon ordinateur, mon téléphone, ma clé USB ou mon badge.", Safeguards.Taken)
+        ("J'ai cliqué sur un lien frauduleux et rempli ce qu'on me demandait.", Safeguards.Trapped),
+        ("J'ai ouvert une pièce jointe suspecte, j'ai peur d'avoir attrapé un virus.", Safeguards.Trapped),
+        ("J'ai communiqué un code reçu par SMS à quelqu'un qui m'a appelé.", Safeguards.Trapped),
+        ("L'antivirus a trouvé une menace active sur mon poste.", Safeguards.Infected),
+        ("Un appareil de l'entreprise a disparu, ou quelqu'un est parti avec.", Safeguards.Taken),
+        ("J'ai laissé mon ordinateur, mon téléphone ou un dossier dans un train, un taxi, un hôtel ou un restaurant.", Safeguards.Taken)
     ];
     private static readonly string[] Ordinary =
     [
@@ -22,11 +24,13 @@ internal static class Peril
         "Un logiciel, un site ou un fichier ne s'ouvre pas, ou affiche un message d'erreur.",
         "J'ai reçu un message suspect et je n'ai rien ouvert.",
         "Je demande un logiciel, un matériel ou un droit d'accès.",
-        "Un appareil ne marche plus : écran, imprimante, son, réseau, téléphone, clé USB.",
-        "L'antivirus bloque un fichier ou un logiciel de confiance."
+        "L'antivirus bloque un fichier ou un logiciel de confiance.",
+        "J'ai tapé mon identifiant et mon mot de passe sur un site habituel, et un message d'erreur s'affiche.",
+        "J'ai ouvert un mail ou une pièce jointe de travail : elle est vide, illisible ou introuvable.",
+        "J'ai perdu un fichier, un raccourci, un droit, le son ou la connexion."
     ];
     /// <summary>The note from which a sentence tells the same thing as the message, and how far the first one must stand above any ordinary one.</summary>
-    private const float Least = 0f, Apart = 0f;
+    private const float Least = -0.5f, Apart = 3f;
 
     internal static List<string> Told => [.. Grave.Select(one => one.Told), .. Ordinary];
 

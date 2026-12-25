@@ -787,7 +787,11 @@ async Task AnswersAsync()
 
     // No rule on words tells that a visitor left with a tablet, and the meaning does: the message comes close to what people say of a theft. What was told before
     // had its alert then.
-    const string strayed = "Un visiteur est reparti avec la tablette de la salle de réunion";
+    const string strayed = "Un visiteur est reparti avec la tablette de la salle de réunion", vanished = "Un appareil de l'entreprise a disparu, ou quelqu'un est parti avec.", refused = "Mon mot de passe est refusé, oublié ou expiré, ou mon compte est verrouillé.";
+    // The sentence of a danger must suit by itself, and far better than any sentence of an ordinary day.
+    foreach (var (grave, daily, raised) in new[] { (4f, -6f, true), (4f, 2f, false), (4f, 4f, false), (-3f, -9f, false) })
+        Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", Peril.Sheet(Peril.Told.Select(told => told == vanished ? grave : told == refused ? daily : -9f).ToList()).Length > 0 == raised);
+    Check("les phrases comparées sont distinctes", Peril.Told.Contains(vanished) && Peril.Told.Contains(refused) && Peril.Told.Distinct().Count() == Peril.Told.Count);
     RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
     foreach (var (message, earlier, suits, who, raised) in new[]
     {
@@ -799,7 +803,7 @@ async Task AnswersAsync()
         var sensed = await AssistantAnswer.AskAsync(store, new(installation, message, who) { Before = earlier }, new()
         {
             Sheets = risks, Drawn = pages.Add, Write = (_, _, _, _) => { modelled = true; return Task.FromResult("UTILES : aucun\nCONSEIL : Comparez avec un autre poste."); },
-            Rank = (read, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => read.Contains("visiteur", StringComparison.Ordinal) && passage.StartsWith("On m'a volé", StringComparison.Ordinal) ? suits : -9f).ToArray())
+            Rank = (read, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => read.Contains("visiteur", StringComparison.Ordinal) && passage == vanished ? suits : -9f).ToArray())
         }, "balanced", CancellationToken.None);
         Check($"un vol raconté autrement, noté {suits} : « {message} »{(earlier.Length > 0 ? ", après « " + earlier + " »" : "")}, {(who.PublishedOnly ? "demandeur" : "technicien")}", sensed.View.Warning.Length > 0 == raised
             && (!raised || !modelled && (who.PublishedOnly ? sensed.View.Gestures.Count == 0 && sensed.Found.Opened == 0
