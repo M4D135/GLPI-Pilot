@@ -480,6 +480,30 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 open tickets'); await page.setViewportSize({ width: 1280, height: 800 });
 
+    // ----- Many people have it since yesterday: said before the gestures, as soon as it is known -----
+    await act('Nouvelle question').click(); await ask('Plus personne ne reçoit de mails');
+    await page.evaluate(() => {
+      const at = (day, hour, minute) => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() - day, hour, minute); };
+      const wall = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+      const row = (id, title, opened, status, listed) => ({ key: 'essai-' + id, ticket: id, title, url: 'https://glpi.example/front/ticket.form.php?id=' + id, status, seen: new Date().toISOString(), listed, opened: wall(opened) });
+      H.shared = { count: 8, since: wall(at(1, 16, 5)), tickets: [row('92001', 'Outlook HS', at(1, 16, 5), 'En cours (attribué)', true), row('92002', 'Plus de mails du tout', at(0, 0, 0), 'Nouveau', false)] };
+    });
+    await turn(t => t.show(H.view({ draft: true, question: '', advice: [], shared: H.shared })));
+    const shared = page.locator('.as-ongoing.is-shared');
+    await shared.getByRole('heading', { name: '8 tickets ouverts depuis hier 16:05 ressemblent à ce problème' }).waitFor();
+    await turn(t => t.resolve(H.view({ shared: H.shared, ongoing: H.open })));
+    await act('A réglé').waitFor();
+    assert.match(await shared.innerText(), /Peut-être une panne commune : vérifiez le service concerné avant d’intervenir poste par poste\./);
+    assert.match(await shared.innerText(), /#92001\s+Outlook HS\s+hier 16:05, En cours \(attribué\)\s+#92002\s+Plus de mails du tout\s+00:00, Nouveau\s+Et 6 autres tickets\./);
+    assert(await page.evaluate(() => { const first = document.querySelector('.as-ongoing.is-shared'), gestures = document.querySelector('.as-gestures'), others = document.querySelector('.as-ongoing:not(.is-shared)');
+      return Boolean(first.compareDocumentPosition(gestures) & Node.DOCUMENT_POSITION_FOLLOWING && first.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'a trouble common to many people is read before the gestures');
+    assert.doesNotMatch(await visible(), engines);
+    await readable('shared trouble'); await noOverflow('1280 shared trouble'); await shot('tech-panne-commune');
+    const sharedFrom = await page.evaluate(() => H.navigations.length);
+    await shared.getByRole('button', { name: '#92001' }).click();
+    assert.deepEqual(await page.evaluate(from => H.navigations.slice(from), sharedFrom), [{ to: 'records', params: { ticketId: '92001' } }]);
+    await page.setViewportSize({ width: 430, height: 760 }); await noOverflow('430 shared trouble'); await shot('tech-panne-commune-etroit'); await page.setViewportSize({ width: 1280, height: 800 });
+
     // ----- As a requester would see it -----
     await page.locator('.as-mode').getByRole('button', { name: 'Demandeur' }).click();
     assert.equal(await title.innerText(), 'Bonjour. Que se passe-t-il ?');

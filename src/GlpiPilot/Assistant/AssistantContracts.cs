@@ -133,6 +133,8 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     internal IReadOnlyList<KnownRemedy> Dropped { get; init; } = [];
     /// <summary>The tickets not settled yet that tell the same problem. They prove nothing.</summary>
     internal IReadOnlyList<OpenCase> Ongoing { get; init; } = [];
+    /// <summary>Those opened since yesterday, when there are too many of them for a chance. They are not listed twice.</summary>
+    internal SharedTrouble? Shared { get; init; }
     /// <summary>At least one engine gave its opinion of them. Otherwise they are only close by their words.</summary>
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
     /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to
@@ -174,6 +176,8 @@ internal sealed record AssistantTools
     internal Func<LibraryQuestion, GuideChoice, CancellationToken, Task<IReadOnlyList<Guide>>>? Published { get; init; }
     /// <summary>The open tickets of the list that the application read last, for a technician.</summary>
     internal Func<IReadOnlyList<OpenCase>>? Listed { get; init; }
+    /// <summary>The present hour, to compare with those that GLPI writes.</summary>
+    internal DateTime Now { get; init; } = DateTime.Now;
     /// <summary>How long a technician waits for the articles once the solved tickets are ready.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(6);
     /// <summary>What the operator wrote about the service, for the instructions.</summary>

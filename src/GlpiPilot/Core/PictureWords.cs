@@ -44,7 +44,7 @@ internal static partial class PictureWords
 
     private static readonly HashSet<string> Buttons = new(StringComparer.Ordinal)
     {
-        "ok", "annuler", "fermer", "oui", "non", "reessayer", "ignorer", "appliquer", "suivant", "precedent", "terminer", "abandonner",
+        "ok", "0k", "annuler", "fermer", "oui", "non", "reessayer", "ignorer", "appliquer", "suivant", "precedent", "terminer", "abandonner",
         "cancel", "close", "yes", "no", "retry", "ignore", "apply", "next", "back", "finish", "abort"
     };
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)] private static partial Regex Blank();

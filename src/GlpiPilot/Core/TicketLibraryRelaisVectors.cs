@@ -9,6 +9,9 @@ internal sealed record RelaisVectorWanted(string Key, string Installation, bool 
 /// <summary>The vector of one text: a ticket, or a sheet of the application.</summary>
 internal sealed record RelaisVectorRow(string Source, bool Published, string ContentHash, byte[] Vector);
 
+/// <summary>A ticket not settled yet, its number in GLPI, and the vector of what it describes.</summary>
+internal sealed record RelaisOpenVector(string Key, long Number, byte[] Vector);
+
 public sealed partial class TicketLibraryStore
 {
     // Made from the tickets and made again when lost: neither exported nor synchronized. A sheet of the application has its row too.
@@ -207,6 +210,50 @@ public sealed partial class TicketLibraryStore
             return open;
         });
     }, ct);
+
+    /// <summary>The last tickets that GLPI numbered, among those this computer keeps, that are not settled and whose description has a vector. With them, the
+    /// highest number known here, settled or not.</summary>
+    internal Task<(long Highest, List<RelaisOpenVector> Open)> RelaisLatestOpenAsync(string installation, string model, int numbers, CancellationToken ct) => Run(c =>
+    {
+        // A key ends with the number of its ticket. The index of the states holds the keys: no document is opened.
+        var from = TicketPrefix(installation).Length + 1;
+        using var last = Command(c, null, "SELECT MAX(CAST(substr(ticket_key,$from) AS INTEGER)) FROM ticket_library_tickets WHERE installation=$installation", ("$from", from), ("$installation", installation));
+        using var command = Command(c, null, "SELECT t.ticket_key,CAST(substr(t.ticket_key,$from) AS INTEGER) number,v.vector FROM ticket_library_tickets t JOIN ticket_library_relais_vectors v " +
+            "ON v.source=t.ticket_key AND v.published=$audience AND v.model=$model AND v.content_hash=t.content_hash " +
+            "WHERE t.installation=$installation AND t.status_code IN (1,2,3,4) AND number>$after AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)",
+            ("$from", from), ("$audience", DescriptionAudience), ("$model", model), ("$installation", installation));
+        return Interruptible(c, ct, () =>
+        {
+            var highest = last.ExecuteScalar() is long number ? number : 0;
+            command.Parameters.AddWithValue("$after", highest - numbers);
+            var open = new List<RelaisOpenVector>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) { ct.ThrowIfCancellationRequested(); open.Add(new(reader.GetString(0), reader.GetInt64(1), (byte[])reader[2])); }
+            return (highest, open);
+        });
+    }, ct);
+
+    /// <summary>Of the tickets that GLPI numbered just before this one, settled or not, how many have a vector here, and how many of those are as close to it.</summary>
+    internal Task<(int Known, int Same)> RelaisUsualAsync(string installation, string model, long before, int numbers, byte[] told, double close, CancellationToken ct) => Run(c =>
+    {
+        if (before <= 1) return (0, 0);
+        // Each number is a key of the table: the library is not read from end to end.
+        using var command = Command(c, null, "WITH RECURSIVE past(number) AS (SELECT $last UNION ALL SELECT number-1 FROM past WHERE number>$first) " +
+            "SELECT v.vector FROM past CROSS JOIN ticket_library_relais_vectors v ON v.source=$prefix||past.number AND v.published=$audience WHERE v.model=$model",
+            ("$last", before - 1), ("$first", Math.Max(1, before - numbers)), ("$prefix", TicketPrefix(installation)), ("$audience", DescriptionAudience), ("$model", model));
+        return Interruptible(c, ct, () =>
+        {
+            var (known, same) = (0, 0);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested(); known++;
+                if (RelaisVectors.Cosine(told, SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 0)) >= close) same++;
+            }
+            return (known, same);
+        });
+    }, ct);
+    private static string TicketPrefix(string installation) => ObjectIdentity.Key(installation, "Ticket", "1")[..^1];
 
     /// <summary>The vectors of the sheets of the application, by their key.</summary>
     internal Task<Dictionary<string, RelaisVectorRow>> RelaisSheetVectorsAsync(string model, CancellationToken ct) => Run(c =>
