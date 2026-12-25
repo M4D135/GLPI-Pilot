@@ -1,4 +1,5 @@
-# Les onze essais des vrais fichiers d'un brouillon, faits pour la 6.1.0 (tous verts le 24/12/2026).
+# Les essais des vrais fichiers d'un brouillon : onze faits pour la 6.1.0 (tous verts le 24/12/2026), trois ajoutés pour la 6.2.0.
+# La partie « commune » demande un PackAssistantChecks qui connaît --commune : partir de la branche agent/claude-62-essai-commune si main ne l'a pas.
 # Pour une autre version : changer GLPI_VERSION et SUIVANTE, écrire le nom de la branche à la place de BRANCHE,
 # puis pousser ce fichier seul dans .github/workflows d'une branche jetable partie de main.
 # PowerShell prend une apostrophe typographique pour une fin de texte entre apostrophes simples : guillemets doubles.
@@ -71,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partie: [questions, epreuve, mise-a-jour, demarrage, general, atelier, poste]
+        partie: [questions, epreuve, mise-a-jour, demarrage, general, atelier, poste, commune, nouveautes]
     env:
       PARTIE: ${{ matrix.partie }}
     defaults:
@@ -91,7 +92,7 @@ jobs:
           New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
           if ($env:PARTIE -eq 'demarrage') {
             dotnet publish tests/WindowsStartupChecks/WindowsStartupChecks.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PlaywrightPlatform=win -o D:\essai
-          } elseif ($env:PARTIE -in 'general', 'atelier', 'poste') {
+          } elseif ($env:PARTIE -in 'general', 'atelier', 'poste', 'nouveautes') {
             python -m pip install -q playwright==1.56.0
           } else {
             dotnet build tests/PackAssistantChecks/PackAssistantChecks.csproj -c Release -p:PlaywrightPlatform=win -o D:\essai
@@ -135,8 +136,11 @@ jobs:
             python -X utf8 essai-page/build-tools/essai/poste.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
           } elseif ($env:PARTIE -in 'general', 'atelier') {
             python -X utf8 essai-page/build-tools/essai/general.py D:\pack\ouvert D:\pack\preuves $env:PARTIE
+          } elseif ($env:PARTIE -eq 'nouveautes') {
+            python -X utf8 essai-page/build-tools/essai/nouveautes.py D:\pack\ouvert D:\pack\preuves
           } else {
-            $choix = @('--dossier', 'D:\pack\ouvert', '--sortie', 'D:\pack\preuves', '--memoire')
+            $choix = @('--dossier', 'D:\pack\ouvert', '--sortie', 'D:\pack\preuves')
+            $choix += if ($env:PARTIE -eq 'commune') { '--commune' } else { '--memoire' }
             if ($env:PARTIE -eq 'epreuve') { $choix += '--epreuve' }
             & D:\essai\PackAssistantChecks.exe @choix
           }
