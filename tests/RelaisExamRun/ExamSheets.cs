@@ -7,7 +7,7 @@ using GlpiPilot.Core;
 /// each with the title of the sheet that settles it, and of those that would do as well; without a title, none of them does.</summary>
 internal static class ExamSheets
 {
-    private const int Deepest = 10;
+    private const int Deepest = 4;
     private sealed record Asked(string Message, string Fiche, string[] Aussi);
 
     internal static async Task RunAsync(TicketLibraryStore store, string file, int part, int parts, string output, Action<string> say)
@@ -21,7 +21,9 @@ internal static class ExamSheets
             if (waiting.Elapsed > TimeSpan.FromMinutes(10)) throw new TimeoutException("Les fiches n’ont pas toutes leur vecteur.");
         var talk = new RelaisTalk { Vectors = async (texts, ct) => await RelaisLocalModel.VectorsAsync(root, texts, ct) };
         var rows = new List<object>();
-        var ways = new[] { 0, 4, 6, 8, Deepest };
+        var ways = new[] { 0, Deepest };
+        var phrases = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!, "alertes-phrases.json")))!;
+        var spent = new List<double>();
         var (first, second, times, right, wrong) = (new int[ways.Length], new int[ways.Length], new List<double>(), new List<float>(), new List<float>());
         foreach (var one in asked)
         {
@@ -31,6 +33,9 @@ internal static class ExamSheets
             var watch = Stopwatch.StartNew();
             var scores = close.Count == 0 ? [] : await RelaisLocalModel.RankAsync(root, weights, one.Message, close.Select(item => item.Sheet.VectorText).ToList(), CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
             times.Add(watch.Elapsed.TotalSeconds);
+            watch.Restart();
+            var said = await RelaisLocalModel.RankAsync(root, weights, one.Message, phrases, CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
+            spent.Add(watch.Elapsed.TotalSeconds);
             var places = new int[ways.Length];
             for (var way = 0; way < ways.Length; way++)
             {
@@ -40,7 +45,7 @@ internal static class ExamSheets
                 if (places[way] is 1 or 2) second[way]++;
             }
             for (var index = 0; index < close.Count; index++) (good.Contains(close[index].Sheet.Title) ? right : wrong).Add(scores[index]);
-            rows.Add(new { one.Message, one.Fiche, places, vues = close.Select((item, index) => new { titre = item.Sheet.Title, proche = item.Closeness, score = scores[index] }) });
+            rows.Add(new { one.Message, one.Fiche, places, phrases = said, mots = spent[^1], vues = close.Select((item, index) => new { titre = item.Sheet.Title, proche = item.Closeness, score = scores[index] }) });
             say(string.Join('/', places) + " · " + one.Message + " → " + one.Fiche + " · vu d’abord : " + (close.Count == 0 ? "aucune" : close[0].Sheet.Title));
         }
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -50,6 +55,7 @@ internal static class ExamSheets
         static string Spread(List<float> values) => values.Count == 0 ? "aucune" : string.Join(" ", new[] { 0, .1, .25, .5, .75, .9, 1 }.Select(part => values.Order().ElementAt((int)Math.Round(part * (values.Count - 1))).ToString("0.0", CultureInfo.InvariantCulture)));
         say("notes des bonnes fiches (du plus bas au plus haut) : " + Spread(right));
         say("notes des autres : " + Spread(wrong));
+        say(string.Create(CultureInfo.InvariantCulture, $"temps du reclasseur pour {phrases.Length} phrases : médiane {spent.Order().ElementAt(spent.Count / 2):0.00} s, au pire {spent.Max():0.0} s"));
         say(string.Create(CultureInfo.InvariantCulture, $"temps du reclasseur pour {Deepest} fiches : médiane {times.Order().ElementAt(times.Count / 2):0.0} s, au pire {times.Max():0.0} s"));
     }
 }
