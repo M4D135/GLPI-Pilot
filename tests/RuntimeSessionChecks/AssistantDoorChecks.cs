@@ -82,6 +82,27 @@ internal static class AssistantDoorChecks
             Require(last.GetProperty("message").GetString()! is var end && end.Contains("vous l’avez déjà essayé", StringComparison.Ordinal) && !end.Contains("Réencodez", StringComparison.Ordinal) && !end.Contains("Orion", StringComparison.Ordinal) && last.GetProperty("view").GetProperty("state").GetString() == "tried"
                 && last.GetProperty("thread").GetProperty("problem").GetProperty("told").GetString()!.StartsWith("Le badge du gardien est refusé", StringComparison.Ordinal), last.GetRawText());
         }),
+        ("Assistant: what cannot wait is shown before anything is prepared, and a text to write raises no alert", async () =>
+        {
+            var browser = new RelaisResponseBrowser();
+            await using var f = new SessionFixture(browser.Service);
+            await f.App.SeedRelaisComposedFixtureAsync("101", "Badge du gardien refusé au portillon", "Réencodage du badge du gardien depuis le poste d’accueil.");
+            f.App.UseAssistantFixture((_, _) => "Bonjour,\n\nVotre poste est contrôlé.");
+            foreach (var (request, question, mode, warning) in new[]
+            {
+                ("alerte-1", "J'ai cliqué sur un lien reçu par mail et j'ai tapé mon mot de passe dessus", "", "Isolez le poste"),
+                ("alerte-2", "J'ai cliqué sur un lien reçu par mail et j'ai tapé mon mot de passe dessus", "requester", "N’utilisez plus ce poste"),
+                ("alerte-3", "Rédige un mail pour dire à Paul que j'ai cliqué sur un lien piégé et donné mon mot de passe", "", ""), ("alerte-4", "Le badge du gardien est refusé au portillon", "", "")
+            })
+            {
+                await f.Call("assistant.ask", new { question, requestId = request, memory = false, history = false, mode });
+                var (first, data) = f.Events.Where(item => item.Name is "assistant.view" or "assistant.step" or "relais.components" or "relais.agent.progress").Select(item => (item.Name, Data: Seen(item)))
+                    .First(item => item.Data.TryGetProperty("requestId", out var id) && id.GetString() == request);
+                var warned = Sent(f, "assistant.view", request).Select(item => item.GetProperty("view").GetProperty("warning").GetString()!).ToList();
+                Require(warning.Length == 0 ? warned.All(text => text.Length == 0) : first == "assistant.view" && data.GetProperty("view").GetProperty("draft").GetBoolean() && warned.Count > 0 && warned.All(text => text.Contains(warning, StringComparison.Ordinal)),
+                    request + " · " + first + " · " + string.Join(" ‖ ", warned));
+            }
+        }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
         ("Assistant: the text of a message is told from what is asked of it", () => { AssistantGivenTable.Check(); return Task.CompletedTask; }),
         ("Assistant: a name that nothing general explains is told from a notion of the trade", () => { AssistantNotionTable.Check(); return Task.CompletedTask; }),
