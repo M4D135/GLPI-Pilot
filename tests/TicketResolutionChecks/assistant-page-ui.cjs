@@ -782,6 +782,17 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         assert.equal(await page.getByRole('dialog').getByRole('button', { name: /#91010/ }).count(), 0);
         await page.keyboard.press('Escape');
       },
+      'the model comes back while the next question is being written': async () => {
+        await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+        const box = page.locator('.as-write textarea'), opened = (await calls('relais.warm')).length;
+        await ask('Le badge est refusé'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+        await box.fill('Et'); assert.equal((await calls('relais.warm')).length, opened, 'it has just answered');
+        await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 300000; });
+        await box.fill('Et au'); await box.fill('Et au bureau 4 ?');
+        const warmed = await calls('relais.warm');
+        assert.equal(warmed.length, opened + 1, 'asked back once, at the first word'); assert.deepEqual(warmed.at(-1), warmed[0]);
+        assert.equal(await box.inputValue(), 'Et au bureau 4 ?');
+      },
       'the keys do nothing on a page that is not shown, and an order waits for its return': async () => {
         await ask('Le badge est refusé'); await turn(t => t.resolve()); await act('A réglé').waitFor();
         await act('Autres outils de l’assistant').click(); await page.getByRole('menuitem', { name: 'Savoir', exact: true }).click(); await page.getByText('Écran savoir').waitFor();

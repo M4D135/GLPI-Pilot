@@ -650,18 +650,22 @@ internal static class RelaisLlamaChecks
                 "A new resident engine must answer after a killed one, which is not an unexpected stop: " + after);
 
             // Five idle minutes stop the engine, here a few hundred milliseconds. The limit runs out during a longer generation, which
-            // ends on the same engine; the stop comes once the engine has been idle for the limit.
+            // ends on the same engine; the stop comes once the engine has been idle for the limit, unless the computer has memory to spare.
             RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
             try
             {
                 int idle = RelaisLocalModel.IdleUnloads;
+                RelaisLocalModel.Roomy = 0;
                 Require(await local.GenerateAsync("{}", default) == after && await local.GenerateAsync("{\"question\":\"lent\"}", default) == resident.Replace("40", "39")
                     && starts == 3 && RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle, "A generation longer than the idle limit must end on the same engine.");
+                await Task.Delay(1000);
+                Require(starts == 3 && RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle, "With memory to spare, the engine must be kept for the next question.");
+                RelaisLocalModel.Roomy = long.MaxValue;
                 for (int wait = 0; wait < 100 && RelaisLocalModel.ResidentRunning; wait++) await Task.Delay(50);
                 Require(!RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle + 1, "The resident engine must stop once idle for the limit.");
                 Require(await local.GenerateAsync("{}", default) == after && starts == 4, "After an idle stop a new resident engine must answer.");
             }
-            finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
+            finally { (RelaisLocalModel.IdleLimit, RelaisLocalModel.Roomy) = (TimeSpan.FromMinutes(5), RelaisLocalModel.RoomyMemory); }
 
             // A write into the pack stops the engine first and keeps it stopped, the short process answering meanwhile; the next
             // request starts a new engine.
@@ -765,7 +769,7 @@ internal static class RelaisLlamaChecks
                 && background[0][1] == Math.Max(1, RelaisEngineTuning.DefaultThreads / 2) && RelaisLocalModel.ResidentAnswers == answers && starts == 1,
                 "Vectors come from the same engine, with fewer threads in the background, and are not generations.");
             // The vectors computed in the background do not keep the language model in memory.
-            RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
+            (RelaisLocalModel.IdleLimit, RelaisLocalModel.Roomy) = (TimeSpan.FromMilliseconds(300), long.MaxValue);
             try
             {
                 int idle = RelaisLocalModel.IdleUnloads;
@@ -777,7 +781,7 @@ internal static class RelaisLlamaChecks
                 }
                 Require(RelaisLocalModel.IdleUnloads > idle, "Work in the background must not push the idle stop back.");
             }
-            finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
+            finally { (RelaisLocalModel.IdleLimit, RelaisLocalModel.Roomy) = (TimeSpan.FromMinutes(5), RelaisLocalModel.RoomyMemory); }
             // Weights that give no vector: the search goes on without them and the language model keeps its engine.
             Use("words");
             Require(await RelaisLocalModel.VectorsAsync(pack, ["un"], default) is null && await RelaisLocalModel.VectorsAsync(pack, ["deux"], default) is null
@@ -969,7 +973,8 @@ internal static class RelaisLlamaChecks
         await RelaisLocalModel.UnloadAsync();
         Require(await Rank() is null && await Rank() is null && Attempts() == 5 && starts == 3,
             "Un déchargement autorise exactement un nouvel essai si le problème persiste.");
-        RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
+        // A reranking that waits for the memory is worth more than the next question: even with memory to spare, the engine rests.
+        (RelaisLocalModel.IdleLimit, RelaisLocalModel.Roomy) = (TimeSpan.FromMilliseconds(300), 0);
         try
         {
             int idle = RelaisLocalModel.IdleUnloads;
@@ -979,7 +984,7 @@ internal static class RelaisLlamaChecks
             Require(!RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle + 1, "L’inactivité décharge aussi un reclasseur en attente.");
             Require(await Rank() is [.75f] && Attempts() == 6 && starts == 4, "Le déchargement d’inactivité permet de reprendre le reclassement.");
         }
-        finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
+        finally { (RelaisLocalModel.IdleLimit, RelaisLocalModel.Roomy) = (TimeSpan.FromMinutes(5), RelaisLocalModel.RoomyMemory); }
         RelaisLocalModel.UseResident((_, ct) => Fake("rank-refuses", ct));
         File.Delete(weights + ".attempts");
         Require(await Rank() is null && Attempts() == 1, "Un modèle incompatible est refusé.");
