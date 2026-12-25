@@ -21,9 +21,12 @@ internal static class LibraryInquiry
     /// <summary>The note of the reranker from which this computer knows enough, and the number of remedies that is enough without it.</summary>
     internal const float Confident = 0f;
     private const int Several = 3, MostGuides = 2;
-    /// <summary>How many of the closest sheets the reranker reads, and the note under which a sheet speaks of something else.</summary>
+    // How many of the closest sheets the reranker reads, the note under which a sheet speaks of something else, and how near the first one the second must be to
+    // stay beside it. On 495 written messages, the right sheet comes as often as before, and one foreign sheet in eight is left.
     private const int SheetsRead = 4;
-    internal const float Fitting = -5f;
+    internal const float Fitting = -6f, Nearly = 2f;
+    /// <summary>The same distance between two sheets that no reranker has read, in closeness.</summary>
+    private const double NearlyAsClose = .02;
 
     internal static async Task<Findings> SearchAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
@@ -57,22 +60,22 @@ internal static class LibraryInquiry
         {
             var asked = Telling(searched);
             var close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Select(item => item.Sheet).ToList();
+                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
             guides.AddRange((await FittingAsync(close, searched, tools, ct).ConfigureAwait(false)).Take(MostGuides - guides.Count).Select(Guide.Of));
         }
         var (open, shared) = await ongoing.ConfigureAwait(false);
         return found with { Guides = guides, Unreachable = unreachable, Ongoing = open, Shared = shared };
     }
 
-    /// <summary>The closest sheets once the reranker has read them: the one that speaks of this problem first, without those that speak of another. Words
-    /// alone lend a sheet on remote desktops to a shared folder. Without the reranker, the order of the search stays.</summary>
-    private static async Task<IReadOnlyList<RelaisSheet>> FittingAsync(List<RelaisSheet> sheets, string searched, AssistantTools tools, CancellationToken ct)
+    /// <summary>The closest sheets once the reranker has read them: the one that speaks of this problem first, and another only when it suits nearly as well.
+    /// Words alone lend a sheet on remote desktops to a shared folder. Without the reranker, the order of the search stays.</summary>
+    private static async Task<IReadOnlyList<RelaisSheet>> FittingAsync(List<(RelaisSheet Sheet, double? Closeness)> close, string searched, AssistantTools tools, CancellationToken ct)
     {
-        var read = sheets.Take(SheetsRead).ToList();
-        if (await ScoresAsync(searched, read.Select(sheet => sheet.VectorText).ToList(), tools, ct).ConfigureAwait(false) is not { } scores) return sheets;
-        var ordered = read.Zip(scores).OrderByDescending(pair => pair.Second).ToList();
-        tools.Note?.Invoke("classement", () => new { ou = "fiches", fiches = ordered.Select(pair => new { cle = pair.First.Key, titre = pair.First.Title, score = Math.Round(pair.Second, 2) }) });
-        return ordered.Where(pair => pair.Second >= Fitting).Select(pair => pair.First).ToList();
+        if (await ScoresAsync(searched, close.Select(item => item.Sheet.VectorText).ToList(), tools, ct).ConfigureAwait(false) is not { } scores)
+            return close.Where(item => !(close[0].Closeness - item.Closeness > NearlyAsClose)).Select(item => item.Sheet).ToList();
+        var ordered = close.Zip(scores, (item, score) => (item.Sheet, Score: score)).OrderByDescending(item => item.Score).ToList();
+        tools.Note?.Invoke("classement", () => new { ou = "fiches", fiches = ordered.Select(item => new { cle = item.Sheet.Key, titre = item.Sheet.Title, score = Math.Round(item.Score, 2) }) });
+        return ordered.Where(item => item.Score >= Fitting && ordered[0].Score - item.Score <= Nearly).Select(item => item.Sheet).ToList();
     }
 
     /// <summary>The notes that the reranker gives these texts against the message. Null when it cannot tell.</summary>

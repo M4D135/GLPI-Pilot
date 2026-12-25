@@ -632,6 +632,17 @@ async Task AnswersAsync()
         }, "balanced", CancellationToken.None);
         Check("un cas résolu sûr passe avant la fiche générale, " + (written ? "rédigé après elle" : "oublié par le modèle"), settled.View is { State: AnswerView.Settled, Gestures: [{ Sure: true }, { Sources: [{ Kind: ViewSource.Sheet }] }] } && Numbered(settled.Answer), settled.View.State + " · " + settled.Answer.Message);
     }
+    // Of the general sheets, the one that suits this problem, and another only when it suits nearly as well.
+    RelaisSheet[] alike = [new(1, "Réseau", [asked], "Notez le nom de la prise murale."), new(2, "Réseau", [asked + " encore"], "Essayez une autre prise."), new(3, "Réseau", [asked + " toujours"], "Changez de câble.")];
+    foreach (var (notes, kept) in new (float[], string)[] { ([1f, 2.5f, -1f], "2, 1"), ([3f, .5f, -2f], "1"), ([-9f, -7f, -6.5f], "") })
+    {
+        var fitting = await LibraryInquiry.SearchAsync(three, new(here, asked, Access.Technician), new()
+        {
+            Sheets = alike, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => Array.FindIndex(alike, sheet => sheet.VectorText == passage) is >= 0 and var place ? notes[place] : 0f).ToArray())
+        }, CancellationToken.None);
+        var shown = string.Join(", ", fitting.Guides.Select(guide => Array.FindIndex(alike, sheet => sheet.Key == guide.Key) + 1));
+        Check("des fiches notées " + string.Join(" ; ", notes) + ", seules restent : " + kept, shown == kept, shown);
+    }
     // What did not help is told last, whatever the reranker says of it: it sends no general sheet behind a case that nothing makes sure.
     var useless = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Failed = [.. order.Where(key => key.EndsWith("10001", StringComparison.Ordinal))] }, new()
     {
