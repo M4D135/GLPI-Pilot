@@ -1,0 +1,2972 @@
+[
+{
+"message": "Le logiciel de paie refuse ma connexion ce matin, j'ai pourtant le bon mot de passe.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le serveur de fichiers de production est injoignable depuis dix minutes, erreur de connexion réseau.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La caisse du magasin affiche un écran d'erreur dès que je lance la journée de vente.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La sauvegarde nocturne de la base comptabilité est en échec depuis trois nuits, journal à vérifier.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Ma badgeuse ne reconnaît plus ma carte et j'ai dû entrer par la porte de service.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le terminal de paiement de la réception retourne un code d'erreur sur chaque transaction.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "L'étiqueteuse des entrepôts ne colle plus les étiquettes, le rouleau défile tout seul.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Je dois déménager de bureau vendredi, qui s'occupe de déplacer mon téléphone et mon câble réseau ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La balance de réception ne remonte plus ses poids dans le logiciel de stock.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de planning ne m'autorise plus à modifier l'horaire de samedi.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'onduleur de la salle informatique signale une batterie faible et des cycles anormaux.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Dans le dossier patient, l'onglet traitements reste vide même après actualisation.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La requête comptable principale dépasse le temps imparti depuis la migration de base.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je n'arrive plus à imprimer les réservations de la bibliothèque, le logiciel bloque.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La caméra de surveillance de l'entrée ne transmet plus d'image depuis hier soir.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Mon téléphone professionnel est lent, plein et refuse la mise à jour demandée par le service.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le tableau interactif de la salle de réunion reste bloqué sur l'écran d'accueil.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de stock ne retrouve plus les articles livrés cette semaine.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La douchette de l'entrepôt perd sa liaison et ne scanne plus les codes barres.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "L'interphone de l'entrée ne sonne plus chez les personnes de l'étage.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "J'ai perdu mon badge d'accès, puis-je obtenir un remplacement et un prêt provisoire ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le serveur de courriel interne répond avec des délais excessifs sur la file de sortie.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La borne d'accueil affiche un message d'entretien et ne valide plus les visites.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Une tâche planifiée de génération de rapports échoue avec une erreur de droits d'accès.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de paie bloque la validation des bulletins, un champ semble incomplet.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le cluster de base de données bascule sans cesse entre ses deux nœuds.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je cherche à savoir qui gère le contrat du logiciel de comptabilité et ses renouvellements.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La réplication de la base de stock entre les deux sites est en retard de plusieurs heures.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La balance du laboratoire affiche un poids instable dès que je pose un échantillon.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le poste de développement ne compile plus le projet après la mise à jour du SDK.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La douchette ne lit plus les étiquettes internes, seulement les codes fournisseurs.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'API métier retourne des erreurs intermittentes sur l'envoi des factures électroniques.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je dois demander un prêt d'ordinateur portable pour trois jours, comment procéder ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La sauvegarde à bande de la semaine dernière n'a pas pu être restaurée en test.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de planning affiche mes congés en double et je ne sais pas lequel est valide.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le serveur d'impression de l'entrepôt rejette les travaux dès la file d'étiquettes.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le terminal de paiement demande un code de maintenance que je ne connais pas.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le système de badgeage perd les pointages des employés du soir.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La caméra de la cour ne s'allume plus, le voyant reste éteint.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Une migration de schéma de base de données a échoué en environnement de préproduction.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je voudrais connaître le montant et l'état de la facture du contrat téléphonique.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'authentification centralisée refuse les comptes du service paie depuis ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "L'étiqueteuse coupe les étiquettes au mauvais endroit et gaspille le rouleau.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le serveur web métier répond en erreur cinq cent sur la page de connexion.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Mon dossier patient ne s'ouvre plus et le message parle de droits insuffisants.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La borne de pesée du quai ne communique plus avec le logiciel de transport.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de caisse ne reconnaît plus la carte bancaire de la cliente.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le tableau de bord de production ne se rafraîchit plus depuis la dernière déconnexion.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La bibliothèque ne peut plus générer les codes de prêt des nouveaux lecteurs.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le service de sauvegarde cloud signale un quota dépassé pour l'archive comptable.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "L'interphone ne répond pas quand je décroche, le son est coupé dans les deux sens.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La passerelle de paiement bloque les remboursements avec une erreur de session.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de stock m'indique un stock négatif alors que les cartons sont présents.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Un conteneur applicatif métier redémarre en boucle après le déploiement de ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je dois faire venir un fournisseur pour réparer la balance, faut-il un badge visiteur ?",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La base de données du planning présente des enregistrements dupliqués après synchronisation.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La caisse affiche le mauvais total après avoir ajouté une remise fournisseur.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le serveur de dossiers patients est saturé en mémoire pendant les heures de pointe.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Ma badgeuse m'a comptée absente alors que je suis entrée normalement ce matin.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "L'étiqueteuse réseau n'est plus visible par le poste de l'entrepôt après le changement d'adresse.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de paie ne me laisse plus consulter les bulletins du mois dernier.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La sauvegarde différentielle de la base de production a expiré sans alerte visible.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le téléphone fixe de la salle de réunion sonne mais personne ne décroche de l'autre côté.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le terminal de point de vente ne synchronise plus les prix avec le serveur central.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "La borne d'enregistrement des visiteurs reste bloquée sur la photo de profil.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La caméra de surveillance enregistre des images saccadées sur tous les flux.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Je veux demander l'installation d'un logiciel métier approuvé pour mon poste de comptable.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Le service d'annuaire ne réplique plus les modifications vers le second site.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Le logiciel de dossier patient refuse l'édition d'un dossier déjà verrouillé par un collègue.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La balance de caisse dérive après chaque changement de pile et fausse les ventes.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "L'onduleur de la réception bippe sans arrêt et l'écran affiche une alarme batterie.",
+"fiche": "",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "La douchette perd les scans en fin de journée, le logiciel ne les reçoit plus.",
+"fiche": "",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je pars et je veux pas que mes collègues voient mon écran si je m'absente un moment",
+"fiche": "Verrouiller la session",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice sur poste Windows 11 demande comment masquer la session en quittant, applications doivent rester ouvertes",
+"fiche": "Verrouiller la session",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai une fenêtre importante devant moi et je voudrais la garder en image pour la joindre à un mail",
+"fiche": "Faire une capture d'écran",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Opérateur Windows 11 veut sélectionner une zone précise à capturer et la coller dans Word sans imprimer tout l'écran",
+"fiche": "Faire une capture d'écran",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon ordinateur est lent et j'aimerais savoir quel truc tourne en ce moment pour voir",
+"fiche": "Ouvrir le Gestionnaire des tâches",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien sur Windows 11 ouvre l'outil de supervision pour identifier processeur, mémoire et processus actifs",
+"fiche": "Ouvrir le Gestionnaire des tâches",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon logiciel ne bouge plus du tout et je sais pas comment le quitter sans tout éteindre",
+"fiche": "Fermer une application qui ne répond plus",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur Windows 10, application figée depuis deux minutes, demande procédure pour la terminer proprement",
+"fiche": "Fermer une application qui ne répond plus",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "faut que je donne l'adresse réseau de mon pc au support mais je sais pas où la trouver",
+"fiche": "Connaître l'adresse IP du poste",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 11 connecté en Ethernet, appelant doit communiquer son adresse IPv4 de la carte active",
+"fiche": "Connaître l'adresse IP du poste",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "pour le ticket il faut le nom exact de ma machine et je le retrouve nulle part sur mon écran",
+"fiche": "Connaître le nom du poste",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien demande le nom d'appareil d'un poste Windows 11 pour l'inventaire, sans ouvrir de ligne de commande compliquée",
+"fiche": "Connaître le nom du poste",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "on me demande la version exacte de windows installée chez moi pour un logiciel, je sais juste que c'est récent",
+"fiche": "Connaître la version de Windows",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Client Windows 11 veut relever édition, version et numéro de build pour compatibilité application",
+"fiche": "Connaître la version de Windows",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je viens de copier autre chose et j'ai perdu ce que j'avais copié avant, est ce que c'est récupérable",
+"fiche": "Retrouver ce qui a été copié",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice Windows 11 a copié plusieurs éléments successivement et veut retrouver un ancien contenu du presse-papiers",
+"fiche": "Retrouver ce qui a été copié",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai branché un deuxième écran mais tout est affiché pareil sur les deux, je veux un truc différent dessus",
+"fiche": "Utiliser deux écrans",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien configure un Dell P2422H en second écran Windows 11 pour bureau étendu côte à côte",
+"fiche": "Utiliser deux écrans",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "depuis ce matin tout est minuscule sur mon écran et je fatigue les yeux en lisant les menus",
+"fiche": "Texte ou icônes trop petits",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 10, utilisateur demande augmenter la taille des textes et icônes à 150 pour lisibilité",
+"fiche": "Texte ou icônes trop petits",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon clavier a changé tout seul, quand j'écris les lettres ça sort dans un ordre bizarre",
+"fiche": "Clavier passé en anglais (QWERTY)",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, disposition passée en QWERTY, appelant tape une à la place de q et inversement",
+"fiche": "Clavier passé en anglais (QWERTY)",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "on m'a dit de relancer vraiment le pc pas juste l'éteindre pour que la mise à jour parte bien",
+"fiche": "Redémarrer vraiment le poste",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien guide un poste Windows 10 pour un redémarrage complet afin de finaliser une mise à jour",
+"fiche": "Redémarrer vraiment le poste",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma barre en bas a disparu et je peux plus ouvrir le menu en bas à gauche, tout a bugué",
+"fiche": "Relancer l'Explorateur Windows",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, barre des tâches et Bureau absents après plantage, processus Explorateur à relancer",
+"fiche": "Relancer l'Explorateur Windows",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais voir la fin des noms de fichiers pour savoir si c'est un pdf ou un document word",
+"fiche": "Afficher les extensions de fichiers",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur Windows 11 veut afficher les suffixes .xlsx, .docx dans l'Explorateur pour identifier les types",
+"fiche": "Afficher les extensions de fichiers",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon disque est presque plein et windows refuse d'enregistrer mes nouveaux fichiers",
+"fiche": "Libérer de l'espace disque",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 11, espace libre sous 5 pour cent, appelant doit libérer de la place sans supprimer ses dossiers de travail",
+"fiche": "Libérer de l'espace disque",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je viens de jeter un dossier important par erreur et je panique, il est où maintenant",
+"fiche": "Retrouver un fichier supprimé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisatrice Windows 11 a vidé un document Word vers la Corbeille par mégarde, demande restauration",
+"fiche": "Retrouver un fichier supprimé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai modifié mon fichier ce matin et je veux remettre la version d'hier soir sans tout refaire",
+"fiche": "Retrouver une ancienne version d'un fichier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Document OneDrive version écrasée aujourd'hui, technicien recherche version précédente à restaurer",
+"fiche": "Retrouver une ancienne version d'un fichier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "à chaque allumage plein de logiciels se lancent et ça traîne, comment en enlever certains",
+"fiche": "Programmes lancés au démarrage",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, plusieurs applications démarrent automatiquement, appelant veut désactiver celles inutiles",
+"fiche": "Programmes lancés au démarrage",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon pc est allumé, je l'entends tourner, mais l'écran reste noir depuis le matin",
+"fiche": "Écran noir, poste allumé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Portable Windows 11 allumé, rétroéclairage écran éteint, aucun affichage après démarrage",
+"fiche": "Écran noir, poste allumé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "tout d'un coup l'écran est devenu bleu avec un code bizarre et le pc a redémarré tout seul",
+"fiche": "Écran bleu",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 10 écran bleu code MEMORY_MANAGEMENT, technicien relève le fichier cité avant redémarrage",
+"fiche": "Écran bleu",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon pc est devenu super lent ces derniers jours, tout ouvre après une éternité",
+"fiche": "Poste lent",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 globalement lent, technicien vérifie saturation processeur, mémoire et disque via supervision",
+"fiche": "Poste lent",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'appuie sur le bouton de mon portable et rien ne se passe du tout, aucun voyant",
+"fiche": "Poste qui ne s'allume pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Dell Latitude ne s'allume plus, bloc secteur branché sans voyant, technicien fait vérifications d'alimentation",
+"fiche": "Poste qui ne s'allume pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon pc recommence sans arrêt la réparation au démarrage et ça repart jamais",
+"fiche": "Windows ne démarre plus (réparation en boucle)",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 en boucle de récupération automatique après échecs de démarrage, clés USB débranchées",
+"fiche": "Windows ne démarre plus (réparation en boucle)",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "la mise à jour de windows reste bloquée et ça finit toujours en erreur",
+"fiche": "Mise à jour Windows en échec",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows Update Windows 11 échoue en boucle, poste branché secteur, appelant veut réessayer proprement",
+"fiche": "Mise à jour Windows en échec",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ce matin je me suis connecté et tout mon bureau était vide, mes fichiers ont disparu",
+"fiche": "Profil temporaire",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 10 affiche message session ouverte avec un profil temporaire à la connexion",
+"fiche": "Profil temporaire",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon heure affichée en bas est fausse de plusieurs heures et les certificats refusent",
+"fiche": "Heure ou date fausse",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 horloge décalée et fuseau incorrect, technicien active réglage automatique et synchronisation",
+"fiche": "Heure ou date fausse",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon portable chauffe énormément et le bruit du ventilateur ne s'arrête plus jamais",
+"fiche": "Poste qui chauffe ou ventile fort",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Dell Latitude sur bureau, ventilateur à fond et boîtier brûlant, technicien cherche processus gourmand",
+"fiche": "Poste qui chauffe ou ventile fort",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je me connecte le mot bienvenue reste affiché super longtemps avant mon bureau",
+"fiche": "Ouverture de session très lente",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 ouverture de session dix minutes en Ethernet, technicien compare autre compte",
+"fiche": "Ouverture de session très lente",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je ferme le couvercle et quand je rouvre plus rien ne se rallume, écran noir",
+"fiche": "Le portable ne sort pas de veille",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Portable Windows 11 ne sort plus de veille après fermeture capot, appui bouton sans réponse",
+"fiche": "Le portable ne sort pas de veille",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon chargeur est branché mais la batterie ne monte plus, elle reste bloquée",
+"fiche": "Batterie qui ne charge pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Lenovo ThinkPad Windows 11, chargeur branché voyant fixe mais charge n'avance pas sur USB-C",
+"fiche": "Batterie qui ne charge pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je double clique sur un dossier partagé et windows me dit que j'ai pas le droit",
+"fiche": "Accès refusé à un dossier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur Windows 11 connecté avec bon compte, accès refusé sur dossier réseau malgré chemin correct",
+"fiche": "Accès refusé à un dossier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "windows me dit que mon mot de passe de session est expiré et je sais pas le changer",
+"fiche": "Mot de passe Windows expiré",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 10 sur site, mot de passe de session expiré, appelant doit le modifier via Ctrl Alt Suppr",
+"fiche": "Mot de passe Windows expiré",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon compte se bloque sans arrêt même quand je tape le bon mot de passe après",
+"fiche": "Compte verrouillé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 compte verrouillé après essais répétés, se reverrouille malgré déverrouillage demandé",
+"fiche": "Compte verrouillé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je me souviens plus du mot de passe de mon compte windows, comment je peux en refaire un",
+"fiche": "Mot de passe oublié",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur Windows 11 sans accès, doit utiliser portail de réinitialisation entreprise avec double authentification",
+"fiche": "Mot de passe oublié",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je tape mon mot de passe comme d'habitude et il est refusé, je comprends pas pourquoi",
+"fiche": "Identifiant ou mot de passe incorrect",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Écran de connexion Windows 11, mot de passe refusé, technicien vérifie Verr Maj, langue FR et identifiant",
+"fiche": "Identifiant ou mot de passe incorrect",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "pour me connecter il me demande un code mais je reçois rien sur mon téléphone",
+"fiche": "Code de double authentification non reçu",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, demande Microsoft Authenticator ne s'affiche pas, téléphone en réseau mais notification absente",
+"fiche": "Code de double authentification non reçu",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je viens d'avoir un nouveau téléphone et je sais pas remettre la double authentification dessus",
+"fiche": "Nouveau téléphone et double authentification",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appelant remplace son téléphone, ancien disponible, doit transférer Microsoft Authenticator vers nouveau appareil",
+"fiche": "Nouveau téléphone et double authentification",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon code pin de windows ne passe plus et l'empreinte est refusée aussi",
+"fiche": "Code PIN ou Windows Hello refusé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 Windows Hello indisponible, PIN et reconnaissance faciale refusés à la connexion",
+"fiche": "Code PIN ou Windows Hello refusé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "à la connexion windows me dit que la confiance avec le domaine a planté, je peux plus rien faire",
+"fiche": "Relation d'approbation échouée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 10 affiche la relation d'approbation entre cette station de travail et le domaine a échoué",
+"fiche": "Relation d'approbation échouée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "windows me dit qu'il y a aucun serveur pour me connecter, je suis en wifi d'entreprise",
+"fiche": "Aucun serveur d'accès disponible",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 écran de connexion, aucun serveur d'accès disponible malgré câble et VPN proposé",
+"fiche": "Aucun serveur d'accès disponible",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai laissé ma session bureau à distance ouverte et je veux la fermer proprement ce soir",
+"fiche": "Fermer une session à distance",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien demande comment déconnecter une session RDP distante pour fermer les programmes ouverts",
+"fiche": "Fermer une session à distance",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je peux plus aller sur aucun site, internet est mort sur mon poste ce matin",
+"fiche": "Pas d'Internet",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 aucun site ne répond, câble branché, technicien teste autre appareil et mode Avion",
+"fiche": "Pas d'Internet",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon wifi a disparu de la liste ce matin et je peux plus me connecter sans fil",
+"fiche": "Wi-Fi absent de la liste",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 10 icône Wi-Fi absente de la liste des réseaux, technicien vérifie mode Avion et touche matérielle",
+"fiche": "Wi-Fi absent de la liste",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon wifi coupe tout le temps pendant les réunions et la page met des plombes à charger",
+"fiche": "Wi-Fi lent ou instable",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 connexion Wi-Fi instable en réunion, technicien compare proximité borne et connexion filaire",
+"fiche": "Wi-Fi lent ou instable",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le câble réseau est branché mais windows dit que je suis pas connecté au tout",
+"fiche": "Réseau filaire absent",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 11 sur station d'accueil, prise Ethernet sans voyants, câble testé sur autre port",
+"fiche": "Réseau filaire absent",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon adresse réseau commence par 169 et windows dit que le réseau est non identifié",
+"fiche": "Adresse en 169.254",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 adresse 169.254.12.8 attribuée, DHCP non joignable, technicien vérifie câble et Wi-Fi",
+"fiche": "Adresse en 169.254",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "un site s'ouvre partout sauf sur mon poste, il dit que le nom est introuvable",
+"fiche": "Vider le cache DNS",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, seul poste concerné par erreur nom introuvable, technicien propose vidage cache DNS",
+"fiche": "Vider le cache DNS",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "on m'a dit de tester si le serveur répond avec un petit outil, je sais pas comment lancer ça",
+"fiche": "Tester la connexion avec ping",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien Windows 11 veut exécuter ping vers un serveur pour vérifier réponses et délais",
+"fiche": "Tester la connexion avec ping",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon vpn refuse de se connecter depuis ce matin, ça finit toujours en erreur",
+"fiche": "VPN qui ne se connecte pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Client VPN Windows 11 échoue connexion, page web avant VPN inaccessible, technicien relance client",
+"fiche": "VPN qui ne se connecte pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le vpn se coupe tout seul en télétravail et je dois le relancer sans arrêt",
+"fiche": "VPN qui se coupe",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 VPN instable en Wi-Fi domestique, technicien compare câble, partage de connexion et veille",
+"fiche": "VPN qui se coupe",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quelqu'un peut m'expliquer à quoi sert le vpn et pourquoi on doit l'utiliser en dehors du bureau",
+"fiche": "À quoi sert un VPN",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Nouvel arrivant Windows 11 demande définition tunnel chiffré et accès aux serveurs internes",
+"fiche": "À quoi sert un VPN",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon navigateur dit qu'il peut pas joindre le serveur proxy et plus aucun site ne passe",
+"fiche": "Erreur de serveur proxy",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Edge Windows 11 erreur serveur proxy sur plusieurs sites, technicien relève message exact du navigateur",
+"fiche": "Erreur de serveur proxy",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le lecteur réseau z a disparu de mon explorateur et je retrouve plus mes dossiers partagés",
+"fiche": "Lecteur réseau absent ou en croix rouge",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 lecteur réseau en croix rouge hors VPN, technicien tente reconnexion par double-clic",
+"fiche": "Lecteur réseau absent ou en croix rouge",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "à l'hôtel le wifi se connecte mais la page pour entrer le code ne s'ouvre jamais",
+"fiche": "Wi-Fi d'hôtel ou de train",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 portail captif hôtel, VPN coupé, navigateur ouvre seulement en https, page d'accueil absente",
+"fiche": "Wi-Fi d'hôtel ou de train",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je peux pas utiliser le wifi chez moi, je veux partager la 4g de mon téléphone sur mon pc",
+"fiche": "Partager la connexion du téléphone",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien active point d'accès mobile Android pour connecter un poste Windows 11 en 4G",
+"fiche": "Partager la connexion du téléphone",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je mélange toujours dns, ip et dhcp, quelqu'un peut me dire ce que fait chaque truc",
+"fiche": "Adresse IP, DNS, DHCP : définitions",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Formation Windows 11, technicien explique adresse IP, attribution DHCP et traduction DNS",
+"fiche": "Adresse IP, DNS, DHCP : définitions",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon imprimante est grise dans windows et rien ne sort, elle fait semblant d'être éteinte",
+"fiche": "Imprimante hors ligne",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "HP LaserJet Windows 11 affichée hors ligne, technicien vérifie alimentation, câble et file d'attente",
+"fiche": "Imprimante hors ligne",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai un document coincé en attente dans l'imprimante et je peux pas l'annuler",
+"fiche": "File d'impression bloquée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 file d'impression bloquée sur document en attente, appelant veut annuler l'envoi",
+"fiche": "File d'impression bloquée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le service qui gère l'impression est arrêté, comment je le relance sous windows",
+"fiche": "Redémarrer le spouleur d'impression",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 spouleur d'impression arrêté, technicien administrateur redémarre le service via services.msc",
+"fiche": "Redémarrer le spouleur d'impression",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "il y a une feuille coincée dans l'imprimante et je sais pas par où la tirer sans la casser",
+"fiche": "Bourrage papier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Canon imageRUNNER bourrage papier indiqué au panneau, technicien extrait feuille à deux mains",
+"fiche": "Bourrage papier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mes impressions sortent avec des traits noirs et des taches partout sur la feuille",
+"fiche": "Traits, taches ou impression pâle",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 impression pâle avec lignes verticales, technicien imprime page de test pour diagnostic",
+"fiche": "Traits, taches ou impression pâle",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux imprimer un rapport sur les deux faces de la feuille pour faire des économies",
+"fiche": "Imprimer recto verso",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Word Windows 11, appelant veut recto verso reliure bord long pour document portrait A4",
+"fiche": "Imprimer recto verso",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux imprimer en noir et blanc même si l'imprimante est couleur, pour économiser",
+"fiche": "Imprimer en noir et blanc",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11, technicien force niveaux de gris dans propriétés imprimante couleur",
+"fiche": "Imprimer en noir et blanc",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "windows change tout le temps d'imprimante principale et envoie mes docs au mauvais endroit",
+"fiche": "Choisir l'imprimante par défaut",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 gestion imprimante par défaut active, appelant veut fixer imprimante principale",
+"fiche": "Choisir l'imprimante par défaut",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je suis à un nouvel étage et je trouve pas l'imprimante de l'étage pour l'ajouter",
+"fiche": "Ajouter une imprimante réseau",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11, imprimante réseau de l'étage absente de la liste, technicien ajoute manuellement par adresse",
+"fiche": "Ajouter une imprimante réseau",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "c'est quoi cette file d'impression dont tout le monde parle quand ça bloque",
+"fiche": "C'est quoi une file d'impression",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien explique à un nouvel utilisateur rôle du spouleur et liste des documents en attente",
+"fiche": "C'est quoi une file d'impression",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je numérise vers mon mail ça arrive plus, et vers un dossier ça plante aussi",
+"fiche": "Numérisation vers mail ou dossier en échec",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 scan vers messagerie échoue limite taille, technicien réduit pages et résolution",
+"fiche": "Numérisation vers mail ou dossier en échec",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon pdf s'imprime avec des lettres bizarres et des pages blanches alors qu'à l'écran ça va",
+"fiche": "Un PDF s'imprime mal",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "PDF Windows 11 imprimé depuis navigateur illisible, technicien ouvre hors navigateur et imprime comme image",
+"fiche": "Un PDF s'imprime mal",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux juste vérifier si mon imprimante marche en imprimant une petite page de test",
+"fiche": "Imprimer une page de test",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 10, technicien lance impression page de test depuis paramètres imprimante",
+"fiche": "Imprimer une page de test",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "l'imprimante me demande du papier lettre alors que j'ai mis du A4, elle s'obstine",
+"fiche": "Mauvais format ou mauvais bac",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 document A4 mais imprimante en format Lettre, bac manuel réclamé, technicien harmonise formats",
+"fiche": "Mauvais format ou mauvais bac",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mes impressions restent dans la machine tant que je passe pas mon badge, comment je les libère",
+"fiche": "Impression sécurisée par code ou badge",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Copieur Windows 11 impression sécurisée, documents en attente, appelant libère avec badge",
+"fiche": "Impression sécurisée par code ou badge",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "outlook reste bloqué sur son logo au démarrage et je peux plus ouvrir mes mails",
+"fiche": "Outlook ne s'ouvre pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 Outlook reste sur écran de chargement, technicien termine processus puis relance en mode sans échec",
+"fiche": "Outlook ne s'ouvre pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je cherche un ancien mail outlook ne trouve rien, même des trucs récents",
+"fiche": "Recherche Outlook vide ou incomplète",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook Windows 11 recherche incomplète, technicien choisit Toutes les boîtes aux lettres",
+"fiche": "Recherche Outlook vide ou incomplète",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je peux plus envoyer de mail, outlook me dit que ma boîte est pleine",
+"fiche": "Boîte aux lettres pleine",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 quota boîte aux lettres dépassé, technicien trie Éléments envoyés par taille",
+"fiche": "Boîte aux lettres pleine",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "un mail est resté bloqué dans ma boîte d'envoi depuis hier soir et il part jamais",
+"fiche": "Message coincé dans la boîte d'envoi",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook message coincé en envoi, technicien vérifie mode hors connexion et réduit pièce jointe",
+"fiche": "Message coincé dans la boîte d'envoi",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quelle est la différence entre cc et cci quand on envoie un mail à plusieurs personnes",
+"fiche": "Différence entre Cc et Cci",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur Windows 11 demande visibilité adresses en Cc versus copie cachée Cci",
+"fiche": "Différence entre Cc et Cci",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je pars en vacances et je veux que outlook réponde tout seul que je suis absent",
+"fiche": "Réponse automatique d'absence",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook classique Windows 11, appelant configure réponses automatiques internes et externes avec dates",
+"fiche": "Réponse automatique d'absence",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma signature automatique a disparu de mes mails et je sais pas la remettre",
+"fiche": "Signature Outlook",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook Windows 11 signature absente, technicien crée signature pour nouveaux messages et réponses",
+"fiche": "Signature Outlook",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais que certains mails aillent tout seuls dans un dossier sans que je trie à la main",
+"fiche": "Règles de messagerie",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook classique, technicien crée règle pour déplacer messages selon expéditeur",
+"fiche": "Règles de messagerie",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "la boîte commune du service a disparu de mon outlook et je la vois plus",
+"fiche": "Boîte partagée absente",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 boîte partagée autorisée absente, technicien vérifie apparition après redémarrage Outlook",
+"fiche": "Boîte partagée absente",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux donner accès à mon agenda à mon assistante pour qu'elle voie mes rendez-vous",
+"fiche": "Partager son calendrier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook Windows 11, partage calendrier avec niveau de visibilité à définir",
+"fiche": "Partager son calendrier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux joindre un gros fichier à mon mail mais outlook refuse de l'envoyer",
+"fiche": "Pièce jointe trop lourde ou bloquée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 pièce jointe 28 Mo refusée, technicien envoie lien OneDrive au lieu du fichier",
+"fiche": "Pièce jointe trop lourde ou bloquée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je viens d'envoyer un mail à la mauvaise personne et je veux le rappeler vite",
+"fiche": "Rappeler un message envoyé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook classique message envoyé, technicien ouvre Éléments envoyés pour rappeler ce message",
+"fiche": "Rappeler un message envoyé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon outlook plante même en mode sans échec, on m'a parlé de refaire un profil neuf",
+"fiche": "Créer un nouveau profil Outlook",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 profil Outlook corrompu, technicien crée nouveau profil avec adresse professionnelle",
+"fiche": "Créer un nouveau profil Outlook",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "outlook me redemande mon mot de passe en boucle dès que je l'ouvre",
+"fiche": "Outlook redemande sans cesse le mot de passe",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 fenêtre connexion Outlook revient sans cesse, technicien vérifie expiration mot de passe sur web",
+"fiche": "Outlook redemande sans cesse le mot de passe",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "outlook est déconnecté en bas et je reçois plus aucun nouveau mail depuis ce matin",
+"fiche": "Outlook hors connexion ou non mis à jour",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 Outlook état Travail hors connexion, technicien vérifie Envoyer Recevoir",
+"fiche": "Outlook hors connexion ou non mis à jour",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "un mail important que j'attendais n'est jamais arrivé, je l'ai cherché partout",
+"fiche": "Un message attendu n'arrive pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 message attendu absent, technicien vérifie indésirables, Autre et dossiers de règles",
+"fiche": "Un message attendu n'arrive pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais savoir si le destinataire a bien ouvert mon mail, comment faire",
+"fiche": "Accusé de lecture",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook nouveau message, appelant demande accusé de lecture et comprend refus possible",
+"fiche": "Accusé de lecture",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je tape un nom outlook me propose toujours l'ancienne adresse de la personne",
+"fiche": "Ancienne adresse proposée à la saisie",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 suggestion d'adresse obsolète à la saisie, technicien supprime entrée proposée",
+"fiche": "Ancienne adresse proposée à la saisie",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "outlook a changé d'apparence tout seul et je veux retrouver l'ancien outlook",
+"fiche": "Nouvel Outlook ou Outlook classique",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 bascule Nouveau Outlook, appelant désactive pour revenir à Outlook classique",
+"fiche": "Nouvel Outlook ou Outlook classique",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux retrouver une valeur dans un gros tableau excel avec une formule, comment on fait",
+"fiche": "RECHERCHEV et RECHERCHEX",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11, technicien utilise RECHERCHEX ou RECHERCHEV sur Feuil2 pour colonne 3",
+"fiche": "RECHERCHEV et RECHERCHEX",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux que les titres de mon tableau restent visibles quand je descends dans excel",
+"fiche": "Figer les volets dans Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11, appelant fige ligne supérieure et colonnes de titres",
+"fiche": "Figer les volets dans Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux trier et filtrer ma liste excel mais certaines lignes manquent dans le filtre",
+"fiche": "Filtrer ou trier un tableau Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 filtre incomplet à cause de lignes vides, technicien convertit en tableau",
+"fiche": "Filtrer ou trier un tableau Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mes formules excel ont arrêté de se calculer et le total reste figé sur l'ancien montant",
+"fiche": "Formules Excel qui ne se calculent plus",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 calcul manuel, technicien passe Options de calcul en Automatique",
+"fiche": "Formules Excel qui ne se calculent plus",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "excel transforme mes numéros de téléphone et efface le zéro du début, c'est embêtant",
+"fiche": "Zéro ou numéro transformé par Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 codes postaux et numéros 0612 perdent zéro, technicien formate colonne en Texte",
+"fiche": "Zéro ou numéro transformé par Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma liste excel a plein de lignes en double et je veux enlever les répétitions",
+"fiche": "Supprimer les doublons dans Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11, technicien repère valeurs en double par mise en forme conditionnelle puis supprime",
+"fiche": "Supprimer les doublons dans Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux empêcher les autres de modifier ma feuille excel sauf les cases de saisie",
+"fiche": "Protéger une feuille ou un classeur Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 protection feuille, technicien déverrouille cellules saisies puis protège",
+"fiche": "Protéger une feuille ou un classeur Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon classeur excel est énorme et met une éternité à s'ouvrir, il rame sans arrêt",
+"fiche": "Excel lent ou fichier très lourd",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 fichier lourd, technicien ouvre en safe, supprime lignes et colonnes vides",
+"fiche": "Excel lent ou fichier très lourd",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je peux plus modifier mon document word, il est ouvert par quelqu'un d'autre paraît-il",
+"fiche": "Fichier Office en lecture seule ou verrouillé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 fichier Office verrouillé, bandeau jaune et message Ouvert par, technicien active modification",
+"fiche": "Fichier Office en lecture seule ou verrouillé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "word a planté et j'ai perdu mon document non enregistré, est ce que je peux le récupérer",
+"fiche": "Document Office non enregistré",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel fermé sans sauvegarde Windows 11, technicien cherche version dans volet de récupération",
+"fiche": "Document Office non enregistré",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "les macros de mon fichier xlsm sont bloquées et rien ne se lance",
+"fiche": "Macros bloquées",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Excel Windows 11 macros bloquées fichier venu d'Internet, technicien débloque propriétés si source sûre",
+"fiche": "Macros bloquées",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon document s'ouvre avec un bandeau jaune et je peux que le lire, je veux modifier",
+"fiche": "Mode protégé d'Office",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Word Windows 11 mode protégé pièce jointe, technicien clique Activer la modification seulement si expéditeur connu",
+"fiche": "Mode protégé d'Office",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je dois envoyer mon document word en pdf, comment je le transforme facilement",
+"fiche": "Enregistrer un document en PDF",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Word Windows 11, technicien enregistre sous type PDF pour envoi",
+"fiche": "Enregistrer un document en PDF",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai plusieurs pdf séparés et je veux les assembler en un seul, ou en extraire une page",
+"fiche": "Fusionner ou séparer des PDF",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 Edge, technicien extrait pages via Microsoft Print to PDF et fusionne avec outil autorisé",
+"fiche": "Fusionner ou séparer des PDF",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "office me dit que le produit n'est pas activé et je peux plus travailler dessus",
+"fiche": "Office demande une activation",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Microsoft 365 Windows 11 sans licence, technicien reconnecte compte professionnel dans Fichier Compte",
+"fiche": "Office demande une activation",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "word et excel plantent tout le temps, on m'a dit de réparer office",
+"fiche": "Réparer Office",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 Microsoft 365 instable, technicien lance Réparation rapide puis complète si besoin",
+"fiche": "Réparer Office",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux voir les corrections que les autres ont faites dans mon word et les accepter",
+"fiche": "Suivi des modifications dans Word",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Word Windows 11 suivi des modifications Toutes les marques, technicien accepte ou refuse marques",
+"fiche": "Suivi des modifications dans Word",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux que le chapitre suivant commence tout seul sur une page blanche sans laisser de vide",
+"fiche": "Sommaire et saut de page dans Word",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Word 365, utilisateur a appliqué Titre 1 aux chapitres puis Références, la table des matières n'affiche que les paragraphes normaux, il demande comment insérer un saut avant le chapitre 3",
+"fiche": "Sommaire et saut de page dans Word",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "en visio je parle mais personne ne m'entend et moi je n'entends pas la voix de l'autre",
+"fiche": "Pas de son ou de micro dans Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appel Teams version 2.1, appelant Windows 11 casque Jabra Evolve2 65, message aucun son entrant ni sortant, vérifier sélection micro et haut-parleur dans la réunion",
+"fiche": "Pas de son ou de micro dans Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je clique sur video mon image reste noire et je crois que personne ne voit mon visage",
+"fiche": "Caméra absente dans Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Teams sur poste Dell, caméra intégrée absente de la liste des périphériques vidéo, appelant signale voyant éteint et aucun autre logiciel image ouvert",
+"fiche": "Caméra absente dans Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais montrer mon classeur a tout le monde pendant la reunion mais je ne sais pas quel bouton cliquer",
+"fiche": "Partager son écran dans Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Réunion Teams 40 participants, présentateur doit partager une seule fenêtre Excel sans le reste du bureau et diffuser le son d'une vidéo YouTube intégrée",
+"fiche": "Partager son écran dans Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "teams reste bloque sur le chargement et rien ne s'affiche depuis ce matin je suis perdu",
+"fiche": "Vider le cache de Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Client Windows 11, Microsoft Teams nouvelle version reste sur écran de chargement, technicien demande procédure de vidage du cache local après fermeture complète de l'application",
+"fiche": "Vider le cache de Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "tout le monde me voit en rouge comme si j'étais occupé alors que je suis devant mon pc",
+"fiche": "Statut Teams absent ou occupé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur signale statut affiché Occupé alors qu'aucune réunion en cours sur Windows 11, poste verrouillé puis déverrouillé sans retour à Disponible, Teams version récente",
+"fiche": "Statut Teams absent ou occupé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je clique sur le lien de la reunion ca tourne et ca ne s'ouvre jamais vraiment",
+"fiche": "Réunion Teams qui ne s'ouvre pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Invitation Teams avec ID et code, navigateur Edge refuse l'ouverture, l'utilisateur est bloqué avant la salle, technicien demande bascule vers le navigateur web",
+"fiche": "Réunion Teams qui ne s'ouvre pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon salon apparait derriere moi en visio et ca me gene je voudrais juste le rendre flou",
+"fiche": "Arrière-plan flou dans Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Pendant réunion Teams, appelant souhaite activer flou d'arrière-plan sans image de remplacement, poste Lenovo, menu Effets vidéo non repéré par l'utilisateur",
+"fiche": "Arrière-plan flou dans Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le petit nuage a cote de l'horloge est barré et mes dossiers ne se mettent plus a jour",
+"fiche": "OneDrive ne synchronise plus",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "OneDrive Windows 11 icône nuage barré, message En pause affiché au clic, technicien vérifie reprise synchronisation et éventuelle demande de reconnexion du compte",
+"fiche": "OneDrive ne synchronise plus",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai modifié le meme fichier chez moi et au bureau et maintenant il y en a deux avec un nom bizarre",
+"fiche": "Conflit de fichier OneDrive",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur retrouve deux versions du même document Excel, une suffixée par le nom du poste, modifications effectuées dans OneDrive et en local le même jour",
+"fiche": "Conflit de fichier OneDrive",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je renomme un dossier et onedrive refuse avec un message sur le nom trop long ou des signes interdits",
+"fiche": "Nom ou chemin de fichier refusé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Chemin complet supérieur à 260 caractères Windows, fichier avec caractères * : < > dans le nom, synchronisation OneDrive refusée, technicien demande raccourcissement des dossiers",
+"fiche": "Nom ou chemin de fichier refusé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "certains fichiers ont juste un nuage bleu et d'autres une coche verte je ne comprends pas ce que ca veut dire",
+"fiche": "Fichiers à la demande OneDrive",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur OneDrive Windows 11 voit icônes nuage bleu, coche verte sur blanc et coche blanche sur fond vert, demande signification et libération d'espace local",
+"fiche": "Fichiers à la demande OneDrive",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je dois envoyer un fichier a une personne de chez un autre fournisseur et je ne sais pas si elle pourra le modifier",
+"fiche": "Partager un document",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Partage depuis OneDrive d'un document Word à une adresse externe, choix entre Peut afficher et Peut modifier, technicien demande envoi du lien avec les bonnes permissions",
+"fiche": "Partager un document",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais retrouver les documents de mon equipe directement dans l'explorateur de mon pc",
+"fiche": "Synchroniser une bibliothèque SharePoint",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Bibliothèque SharePoint d'un service, utilisateur souhaite ajouter un raccourci à Mes fichiers ou synchroniser le dossier d'équipe depuis l'onglet Fichiers de Teams",
+"fiche": "Synchroniser une bibliothèque SharePoint",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je sais plus ou mettre ce nouveau fichier perso ou celui de tout le service je suis embrouillé",
+"fiche": "OneDrive, SharePoint ou Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien explique différence OneDrive personnel, SharePoint service persistant et Teams discussion, utilisateur hésite pour ranger un fichier d'équipe partagé durablement",
+"fiche": "OneDrive, SharePoint ou Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma petite souris sans fil ne bouge plus du tout et mon clavier aussi il ne repond plus",
+"fiche": "Clavier ou souris sans fil inactif",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 11, souris Logitech et clavier sans fil inactifs, piles remplacées, récepteur USB débranché puis rebranché, curseur figé malgré témoin allumé",
+"fiche": "Clavier ou souris sans fil inactif",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je branche mon portable sur la station rien ne se passe plus d'ecran plus de clavier",
+"fiche": "Station d'accueil qui ne marche pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Station d'accueil Dell WD19, portable branché en USB-C, aucun écran ni clavier ni réseau détecté, technicien demande coupure alimentation 30 secondes et vérification câble",
+"fiche": "Station d'accueil qui ne marche pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai branché mon deuxieme ecran avec le cable mais windows ne le voit meme pas",
+"fiche": "Écran externe non détecté",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Écran externe Samsung via HDMI sur Windows 11, message aucun signal, source vérifiée, technicien demande Windows+P Étendre et Paramètres d'affichage Détecter",
+"fiche": "Écran externe non détecté",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon ecran externe est tout flou et les lettres paraissent etirees depuis hier",
+"fiche": "Affichage flou ou mauvaise résolution",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Affichage secondaire 27 pouces en 1366x768 au lieu de résolution recommandée, mise à l'échelle incohérente, utilisateur Windows 11 signale texte étiré sur le bureau",
+"fiche": "Affichage flou ou mauvaise résolution",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "la camera de mon portable ne s'allume plus du tout meme quand j'ouvre l'appli photo",
+"fiche": "Webcam non détectée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Caméra intégrée HP Pavilion absente de Paramètres > Confidentialité et sécurité, Gestionnaire de périphériques sans périphérique image, touche fonction suspectée désactivée",
+"fiche": "Webcam non détectée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon casque bluetooth se coupe tout le temps et le son fait des petits grésillements",
+"fiche": "Casque Bluetooth",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Casque Sony WH-1000XM5 Windows 11, déconnexions répétées et grésillements, technicien demande retrait puis ajout d'appareil après mise en mode appairage",
+"fiche": "Casque Bluetooth",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je branche ma clé usb et rien ne se passe elle ne sort pas dans l'explorateur",
+"fiche": "Clé USB non reconnue",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB 64 Go non reconnue sur plusieurs ports, diskmgmt.msc l'affiche sans lettre de lecteur, technicien demande attribution d'une lettre avec droits d'administrateur",
+"fiche": "Clé USB non reconnue",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je mets la musique aucun son ne sort de mon pc c'est tout silencieux",
+"fiche": "Pas de son sur le poste",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste Windows 11 muet, icône haut-parleur près de l'horloge, mauvaise sortie sélectionnée, casque branché mais son attendu sur haut-parleurs internes",
+"fiche": "Pas de son sur le poste",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je parle dans mon micro mais la barre ne bouge pas et personne ne m'entend",
+"fiche": "Micro qui ne marche pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Paramètres > Système > Son > Entrée Windows 11, aucun mouvement de la barre lors de la parole, micro casque Logitech sélectionné mais muet matériel activé",
+"fiche": "Micro qui ne marche pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le pavé du portable ne répond plus depuis que j'ai appuyé sur une touche bizarre",
+"fiche": "Pavé tactile inactif",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Touchpad Lenovo désactivé après combinaison Fn, touche de fonction avec dessin de pavé entre F5 et F9 suspectée, Windows 11 ne détecte plus le périphérique tactile",
+"fiche": "Pavé tactile inactif",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma carte de fonction ne passe plus dans le petit lecteur elle est reconnue nulle part",
+"fiche": "Carte à puce ou lecteur de badge non reconnu",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Lecteur de carte à puce USB branché sur Windows 11, carte essuyée et réinsérée, services Windows à vérifier, certificat introuvable après reconnexion sur autre port",
+"fiche": "Carte à puce ou lecteur de badge non reconnu",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "dans le gestionnaire il y a un point jaune sur ma carte et le pilote refuse de se mettre a jour",
+"fiche": "Mettre à jour ou réinstaller un pilote",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Gestionnaire de périphériques administrateur, imprimante réseau code 43, technicien demande mise à jour du pilote ou désinstallation puis réinstallation du périphérique",
+"fiche": "Mettre à jour ou réinstaller un pilote",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "en salle le projecteur reste noir et on ne voit rien alors que mon pc marche",
+"fiche": "Vidéoprojecteur ou écran de salle sans image",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Salle de réunion vidéoprojecteur HDMI 2 sans image, télécommande source à contrôler, poste Windows doit passer en Dupliquer via Windows+P, câble vérifié aux deux extrémités",
+"fiche": "Vidéoprojecteur ou écran de salle sans image",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon clavier tape des chiffres au lieu des lettres et parfois ca passe en majuscules tout seul",
+"fiche": "Le clavier tape de mauvais caractères",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Portable Windows 11, Verr.Num et Verr.Maj incohérents, pavé numérique actif, bascule clavier français via Windows+E demandée par le technicien",
+"fiche": "Le clavier tape de mauvais caractères",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le site affiche toujours la vieille version de la page alors que je l'ai actualisée",
+"fiche": "Vider le cache du navigateur",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Chrome version récente, Ctrl+Maj+Suppr, période la plus longue, images et fichiers en cache à cocher, page interne toujours ancienne après actualisation simple",
+"fiche": "Vider le cache du navigateur",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux essayer le site sans que rien soit enregistré pour voir si ca marche mieux",
+"fiche": "Navigation privée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien demande test en navigation privée, Chrome Ctrl+Maj+N, Edge InPrivate, Firefox Ctrl+Maj+P, pour isoler cache, cookie ou extension fautive",
+"fiche": "Navigation privée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le navigateur me dit que le site n'est pas securise et il veut pas que j'avance",
+"fiche": "Connexion non privée ou certificat",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Edge affiche Votre connexion n'est pas privée sur site interne, heure du poste à contrôler, certificat signalé expiré, comparaison sur un autre poste demandée",
+"fiche": "Connexion non privée ou certificat",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand je clique pour ouvrir la petite fenetre elle reste bloquée et ne s'affiche pas",
+"fiche": "Fenêtre contextuelle bloquée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Edge icône de fenêtre barrée dans la barre d'adresse, popup bloquée sur un site autorisé, technicien demande autorisation permanente puis rechargement",
+"fiche": "Fenêtre contextuelle bloquée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je clique sur telecharger et le navigateur refuse en disant que c'est dangereux",
+"fiche": "Téléchargement bloqué",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Chrome Ctrl+J liste des téléchargements, fichier attendu signalé dangereux, technicien vérifie adresse du site et type de fichier avant autorisation exceptionnelle",
+"fiche": "Téléchargement bloqué",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "la page reste blanche et rien ne charge meme en rafraichissant plusieurs fois",
+"fiche": "Page qui ne s'affiche pas",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Page blanche dans Edge et Chrome, Ctrl+F5 puis navigation privée testés, autre site accessible, site interne suspecté nécessitant réseau entreprise ou VPN",
+"fiche": "Page qui ne s'affiche pas",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai une page avec un gros 404 ou un 403 et je ne sais pas ce que ca veut dire",
+"fiche": "Erreurs 403, 404, 500 et 503",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur reçoit erreur 403 puis 404 sur intranet, technicien explique accès refusé, droits manquants et page disparue, reconnexion et demande d'accès à prévoir",
+"fiche": "Erreurs 403, 404, 500 et 503",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "tous mes favoris ont disparu depuis que je suis passé sur un autre pc",
+"fiche": "Favoris du navigateur",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Edge et Chrome, Ctrl+Maj+O pour ouvrir les favoris, utilisateur veut synchroniser les signets entre postes via connexion compte professionnel",
+"fiche": "Favoris du navigateur",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le vieux site de l'entreprise me demande internet explorer et edge refuse de l'ouvrir",
+"fiche": "Mode Internet Explorer dans Edge",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Site legacy incompatible, Edge à mettre à jour avec Navigateur par défaut et rechargement en mode Internet Explorer autorisé, puis icône Recharger en mode IE sur la page",
+"fiche": "Mode Internet Explorer dans Edge",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "les liens des mails s'ouvrent dans un navigateur que j'aime pas je veux changer",
+"fiche": "Changer le navigateur par défaut",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Paramètres > Applications > Applications par défaut Windows 11, technicien demande définition de Chrome comme navigateur par défaut pour tous les liens web",
+"fiche": "Changer le navigateur par défaut",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "chrome devient super lent et il consomme tout quand j'ai beaucoup d'onglets ouverts",
+"fiche": "Navigateur lent",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Chrome et Edge lents, Maj+Échap montre consommation mémoire, technicien demande fermeture onglets inutiles, désactivation extensions et vidage du cache",
+"fiche": "Navigateur lent",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai recu un mail qui me demande de cliquer vite fait et ca sent le piège",
+"fiche": "Mail suspect",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Message suspect avec pièce jointe et lien urgent, technicien conseille ne pas cliquer, vérifier adresse réelle de l'expéditeur et passer la souris sur le lien",
+"fiche": "Mail suspect",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je crois que je viens de cliquer sur un lien bete et de taper mon mot de passe",
+"fiche": "J'ai cliqué sur un lien douteux",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Appelant signale ouverture d'une pièce jointe douteuse, technicien demande changement immédiat du mot de passe depuis un autre appareil et notification avec heure exacte",
+"fiche": "J'ai cliqué sur un lien douteux",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "une fenetre pop up dit que mon pc est infecte et il faut que j'appelle un numero tout de suite",
+"fiche": "Fausse alerte ou faux support",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fenêtre navigateur affichant faux antivirus et numéro de support Microsoft, technicien conseille Ctrl+Maj+Échap, terminer le navigateur, ne rien installer ni payer",
+"fiche": "Fausse alerte ou faux support",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "au demarrage on me demande une clé de recuperation bitlocker et je ne sais pas ou la trouver",
+"fiche": "BitLocker et clé de récupération",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Écran de récupération BitLocker après changement de matériel, utilisateur Windows 11 demande localisation de la clé enregistrée avant déchiffrement du disque",
+"fiche": "BitLocker et clé de récupération",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "defender dit qu'il y a une menace sur mon pc et je ne sais pas quoi faire de la suite",
+"fiche": "Alerte de l'antivirus",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows Defender alerte quarantaine, nom de menace et fichier à noter, clé USB suspecte à débrancher, technicien demande laisser la mise en quarantaine sans autorisation",
+"fiche": "Alerte de l'antivirus",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je dois créer un nouveau mot de passe mais le systeme le refuse parce qu'il est trop simple",
+"fiche": "Bon mot de passe",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Politique entreprise exige 12 à 14 caractères, phrase avec mots chiffres et signes différente par service, technicien explique règles sans nom ni date personnelle",
+"fiche": "Bon mot de passe",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai trouvé une clé usb dans le parking est ce que je peux la brancher pour voir ce qu'il y a dedans",
+"fiche": "Clé USB trouvée",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clé USB inconnue trouvée, technicien interdit tout branchement suspecté d'attaque, demande remise au support ou à la sécurité, signalement si déjà connectée",
+"fiche": "Clé USB trouvée",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon portable a disparu cette nuit je crois qu'il a été pris dans le train",
+"fiche": "Appareil perdu ou volé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Vol de poste portable signalé, technicien demande blocage du compte, effacement à distance et changement du mot de passe depuis un autre appareil, puis dépôt de plainte",
+"fiche": "Appareil perdu ou volé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "tous mes fichiers ont une extension bizarre et un message me demande de payer pour les récupérer",
+"fiche": "Rançongiciel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Rançongiciel détecté, fichiers chiffrés et note de rançon affichée, technicien ordonne couper câble et Wi-Fi, ne pas éteindre, ne rien payer, prévenir par téléphone",
+"fiche": "Rançongiciel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je reçois des mails qui viennent de mon adresse a moi et je ne les ai pas envoyés",
+"fiche": "Expéditeur usurpé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Expéditeur usurpé, nom affiché identique au directeur, demande de virement inhabituelle, technicien demande comparaison de l'adresse complète et appel de confirmation",
+"fiche": "Expéditeur usurpé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "peux tu m'expliquer simplement ce que sont le phishing le mfa et le sso",
+"fiche": "Définitions de sécurité",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Demande de définitions sécurité, technicien doit expliquer hameçonnage, double authentification MFA, SSO unique et pare-feu antivirus en termes simples",
+"fiche": "Définitions de sécurité",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon telephone professionnel ne capte plus du tout il dit service d'urgence uniquement",
+"fiche": "Téléphone professionnel sans réseau",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Smartphone entreprise sans réseau mobile, mode Avion testé 10 secondes, redémarrage effectué, technicien vérifie activation de la ligne et bonne insertion de la SIM",
+"fiche": "Téléphone professionnel sans réseau",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mes mails pro n'arrivent plus sur mon telephone depuis que j'ai changé mon mot de passe",
+"fiche": "Messagerie sur le téléphone",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook mobile iPhone après changement de mot de passe, technicien demande rouvrir l'application et se reconnecter, vérifier réseau, mise à jour et heure automatique",
+"fiche": "Messagerie sur le téléphone",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai oublié le code de mon telephone et après trois essais ca me bloque tout",
+"fiche": "Code du téléphone oublié",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Code PIN SIM saisi trois fois de trop, technicien avertit qu'il faut le code PUK de l'opérateur, ne pas dépasser dix erreurs sous peine de blocage définitif",
+"fiche": "Code du téléphone oublié",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon telephone de bureau ne s'allume plus et il n'y a pas de son du tout",
+"fiche": "Téléphone fixe IP muet ou éteint",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Téléphone IP éteint, câble réseau au dos en prise LAN ou SW à débrancher 30 secondes car alimentation par ce câble, volume et état de la ligne à contrôler",
+"fiche": "Téléphone fixe IP muet ou éteint",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais que mes appels passent sur mon portable quand je suis pas devant mon fixe",
+"fiche": "Renvoi d'appel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Renvoi d'appel poste fixe avec touche Fwd, saisie du numéro puis validation, technicien rappelle que la même touche annule, Teams propose transfert via Paramètres Appels",
+"fiche": "Renvoi d'appel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux signaler un probleme mais je ne sais pas quoi ecrire dans le titre ni les details a donner",
+"fiche": "Écrire un bon ticket",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur doit créer un ticket GLPI précis, appareil et symptôme au titre, depuis quand, nombre de personnes, message exact, capture, essais déjà faits, nom du poste et lieu",
+"fiche": "Écrire un bon ticket",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon ecran est cassé faut il que je mette incident ou demande je ne sais pas quoi choisir",
+"fiche": "Incident ou demande",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Technicien distingue incident pour panne d'un service fonctionnel et demande pour nouvel accès, matériel ou logiciel, utilisateur hésite avant de classer son ticket",
+"fiche": "Incident ou demande",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon ticket est passe en attente et je ne comprends pas ce que ca veut dire maintenant",
+"fiche": "Statuts d'un ticket GLPI",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "GLPI affiche Nouveau, En cours attribué, En cours planifié, résolu ou clos, utilisateur demande signification des statuts et qui s'occupe de sa demande",
+"fiche": "Statuts d'un ticket GLPI",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux repondre au technicien et lui envoyer la capture d'ecran que j'ai prise",
+"fiche": "Répondre à un ticket et joindre une capture",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Utilisateur GLPI doit ouvrir le ticket, cliquer Répondre ajouter un suivi, écrire, glisser la capture ou coller avec Ctrl+V puis cliquer Ajouter",
+"fiche": "Répondre à un ticket et joindre une capture",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le technicien dit que c'est resolu mais chez moi ca fait toujours le meme probleme",
+"fiche": "Approuver ou refuser une solution",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Ticket GLPI marqué résolu alors que le symptôme persiste, technicien demande refus avec explication détaillée pour retour au traitement, ou approbation si réglé",
+"fiche": "Approuver ou refuser une solution",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "GLPI liste des tickets filtrée non résolu, technicien conseille retirer le filtre, ajouter critère titre date statut ou numéro puis Rechercher, numéro direct dans la recherche",
+"fiche": "Retrouver un ancien ticket",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai mis urgent mais mon ticket est toujours en bas de liste pourquoi il est pas prioritaire",
+"fiche": "Priorité, urgence et impact",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "GLPI distingue urgence ressentie par l'utilisateur et impact sur plusieurs personnes ou activités, priorité calculée automatiquement, technicien demande recadrage du champ",
+"fiche": "Priorité, urgence et impact",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai cassé une touche de mon clavier et ma souris double clique toute seule",
+"fiche": "Matériel cassé ou usé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Matériel cassé ou usé, technicien demande test sur un autre poste, puis ticket avec modèle, numéro de série de l'étiquette et description de la panne constatée",
+"fiche": "Matériel cassé ou usé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai besoin d'un nouvel ecran et d'un logiciel que je n'ai pas je dois demander comment",
+"fiche": "Demander du matériel, un logiciel ou un accès",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Demande de matériel ou d'accès, technicien conseille ticket GLPI de type Demande avec besoin, modèle ou application précise, personne concernée et justification",
+"fiche": "Demander du matériel, un logiciel ou un accès",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand j'essaie d'installer un programme windows me demande un mot de passe d'admin que je n'ai pas",
+"fiche": "Installer un logiciel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Installation logicielle bloquée par droits administrateur, technicien conseille portail ou centre logiciel d'entreprise sans droits, sinon ticket de demande avec nom du programme",
+"fiche": "Installer un logiciel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le support me demande de lui donner la main mais je ne sais pas si c'est vraiment lui",
+"fiche": "Prise en main à distance",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows Assistance rapide avec Windows+Ctrl+Q, technicien demande n'accepter que le contacteur initial, saisir le code fourni et surveiller la prise en main",
+"fiche": "Prise en main à distance",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon pc redémarre tout seul la nuit et je perds mon travail en train de finir",
+"fiche": "Poste qui redémarre tout seul",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Redémarrages nocturnes Windows Update, technicien demande Paramètres > Windows Update > Options avancées > Heures d'activité enregistrées avant de partir",
+"fiche": "Poste qui redémarre tout seul",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "des pubs s'ouvrent toutes seules et ma page de demarrage a changé je crois que j'ai un virus",
+"fiche": "Poste infecté ou publicités",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Poste infecté suspecté, publicités intempestives et page de démarrage modifiée, technicien demande couper le réseau si fichiers changent, puis analyse Sécurité Windows",
+"fiche": "Poste infecté ou publicités",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai un message avec un code bizarre 0x80070005 et je ne sais pas ce que ca signifie",
+"fiche": "Que faire d'un code d'erreur",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Code d'erreur Windows noté avec heure, application et action en cours, technicien explique 0x80070005 accès refusé, 0x80070002 ou 3 fichier ou chemin introuvable",
+"fiche": "Que faire d'un code d'erreur",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "un programme ne veut plus s'ouvrir et il dit qu'une dll est introuvable",
+"fiche": "DLL manquante ou programme qui refuse de démarrer",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Application refuse de démarrer erreur 0xc000007b, VCRUNTIME140.dll introuvable, technicien interdit téléchargement de DLL isolée, demande redémarrage et réparation de l'application",
+"fiche": "DLL manquante ou programme qui refuse de démarrer",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "windows affiche un filigrane en bas et dit qu'il n'est pas activé depuis des jours",
+"fiche": "Windows n'est pas activé",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Paramètres > Système > Activation Windows 11, poste relié au réseau entreprise ou VPN, technicien demande redémarrage et attente après changement de configuration",
+"fiche": "Windows n'est pas activé",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je ne retrouve plus un document que j'avais enregistré je ne sais plus dans quel dossier",
+"fiche": "Rechercher un fichier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Recherche fichier Windows+E, choix Ce PC ou dossier, saisie d'une partie du nom, filtre *.xlsx et tri par date de modification demandés par le technicien",
+"fiche": "Rechercher un fichier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux supprimer un fichier mais windows dit qu'il est utilise ailleurs et ca bloque",
+"fiche": "Fichier impossible à supprimer ou à renommer",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fichier impossible à supprimer ou renommer, document fermé, aperçu Explorateur et synchronisation OneDrive à attendre, technicien conseille redémarrage puis nouvelle tentative",
+"fiche": "Fichier impossible à supprimer ou à renommer",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je dois donner le chemin complet d'un dossier a un collegue mais je ne sais pas comment le copier",
+"fiche": "Copier le chemin d'un fichier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Explorateur Windows, clic droit fichier avec Maj sous Windows 10, Copier en tant que chemin d'accès puis collage, technicien précise cas lecteur réseau",
+"fiche": "Copier le chemin d'un fichier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux mettre plusieurs fichiers dans un seul zip pour les envoyer et je sais pas comment ouvrir un zip recu",
+"fiche": "Compresser ou ouvrir un fichier ZIP",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Compression par sélection clic droit Compresser vers un fichier ZIP, extraction par clic droit Extraire, technicien Windows 10 mentionne Envoyer vers Dossier compressé",
+"fiche": "Compresser ou ouvrir un fichier ZIP",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mes pdf s'ouvrent dans edge alors que je veux les ouvrir avec un autre logiciel tout le temps",
+"fiche": "Choisir le logiciel qui ouvre un type de fichier",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clic droit fichier Ouvrir avec Choisir une autre application puis Toujours, technicien précise Paramètres > Applications > Applications par défaut pour les types de fichiers",
+"fiche": "Choisir le logiciel qui ouvre un type de fichier",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais changer le fond d'ecran et aussi l'image qui apparait quand l'ecran est verrouillé",
+"fiche": "Fond d'écran et écran de verrouillage",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Clic droit sur le Bureau Personnaliser, choix Arrière-plan ou Écran de verrouillage Windows 11, technicien signale réglage grisé géré par l'organisation",
+"fiche": "Fond d'écran et écran de verrouillage",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "l'ecran de mon portable est trop lumineux et je voudrais passer en mode sombre le soir",
+"fiche": "Luminosité, mode sombre, éclairage nocturne",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows+A curseur de luminosité et Éclairage nocturne, mode sombre via Paramètres > Personnalisation > Couleurs, technicien précise boutons physiques pour écran externe",
+"fiche": "Luminosité, mode sombre, éclairage nocturne",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon ecran s'est tourné a l'envers depuis que j'ai touche quelque chose et je ne sais pas le remettre",
+"fiche": "Écran à l'envers ou tourné",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Orientation d'affichage inversée, Paramètres d'affichage Orientation Paysage, technicien mentionne Ctrl+Alt+Flèche haut sur certains postes et cas tablette",
+"fiche": "Écran à l'envers ou tourné",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je touche l'ecran de mon portable et rien ne se passe le tactile ne repond plus",
+"fiche": "Écran tactile inactif",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Écran tactile inactif Windows 11, nettoyage et retrait du film conseillés, Gestionnaire de périphériques > Périphériques d'interface utilisateur, redémarrage demandé",
+"fiche": "Écran tactile inactif",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le bluetooth a disparu de mon pc je ne trouve plus le bouton pour l'allumer",
+"fiche": "Bluetooth absent",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows+A mode Avion coupé et Bluetooth activé, éteindre complètement en maintenant Maj puis rallumer, technicien vérifie Gestionnaire de périphériques en cas d'absence",
+"fiche": "Bluetooth absent",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je ne sais pas taper un E majuscule accentue ni un symbole euro sur mon clavier",
+"fiche": "Majuscules accentuées et caractères spéciaux",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows+. panneau symboles et émojis, Alt+144 pour É, Alt+0192 pour À, Alt+0199 pour Ç, Alt+0156 pour œ au pavé numérique, Euro AltGr+E",
+"fiche": "Majuscules accentuées et caractères spéciaux",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je suis derange par plein de notifications toute la journee je veux les couper un moment",
+"fiche": "Notifications trop nombreuses",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows 11 clic sur l'heure Ne pas déranger, Paramètres > Système > Notifications, technicien mentionne Windows 10 Assistant de concentration et statut Teams",
+"fiche": "Notifications trop nombreuses",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je dois donner l'adresse mac de mon pc mais je ne sais pas comment la trouver",
+"fiche": "Adresse MAC",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows+R cmd Entrée puis ipconfig /all, ligne Adresse physique de la carte Ethernet ou Wi-Fi, technicien propose aussi getmac /v pour identifier la bonne carte",
+"fiche": "Adresse MAC",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "windows me dit qu'il y a un conflit d'adresse ip et le reseau ne marche plus",
+"fiche": "Conflit d'adresse IP",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Conflit d'adresse IP détecté, technicien demande débrancher rebrancher le réseau, ipconfig /release puis /renew, carte en adresse automatique sauf consigne contraire",
+"fiche": "Conflit d'adresse IP",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux me connecter a mon poste depuis la maison mais le bureau a distance refuse",
+"fiche": "Se connecter au Bureau à distance",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "RDP via mstsc, nom du poste ou serveur et DOMAINE\\identifiant, réseau entreprise ou VPN actif requis, technicien signale message Ne peut pas se connecter",
+"fiche": "Se connecter au Bureau à distance",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux envoyer le meme mail a tout un groupe de collegues sans taper tous les noms",
+"fiche": "Groupe ou contact dans Outlook",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Outlook création de groupe personnel via Contacts > Nouveau groupe, technicien précise ajout d'un contact par clic droit sur adresse dans un message",
+"fiche": "Groupe ou contact dans Outlook",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "ma photo de profil n'apparait toujours pas dans teams alors que je l'ai changee hier",
+"fiche": "Photo de profil",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Teams clic sur photo Modifier l'image de profil ou page compte Microsoft 365, technicien signale propagation pouvant prendre jusqu'à un jour",
+"fiche": "Photo de profil",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je ne vois plus les messages de teams et ca sonne plus chez moi depuis hier",
+"fiche": "Notifications ou sonnerie Teams absentes",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Notifications Teams absentes, statut Ne pas déranger suspecté, technicien demande vérifier Teams > Paramètres > Notifications et activité puis Paramètres Windows Notifications",
+"fiche": "Notifications ou sonnerie Teams absentes",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je voudrais enregistrer la reunion et garder le texte de ce qui a ete dit apres coup",
+"fiche": "Enregistrer ou transcrire une réunion Teams",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Réunion Teams, Autres > Enregistrer et transcrire > Démarrer, prévenir participants, technicien précise fichier dans le OneDrive de celui qui a lancé l'enregistrement",
+"fiche": "Enregistrer ou transcrire une réunion Teams",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Modification réunion dans calendrier de l'organisateur, changer heure ou participants puis Envoyer la mise à jour, ou Annuler la réunion si report impossible",
+"fiche": "Modifier ou annuler une réunion",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "j'ai un gros tableau excel et je veux un petit resume avec des totaux par categorie",
+"fiche": "Tableau croisé dynamique",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Insertion > Tableau croisé dynamique, données avec titres sur une ligne sans ligne vide, technicien demande glisser champs dans Lignes, Colonnes et Valeurs puis actualiser",
+"fiche": "Tableau croisé dynamique",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "le texte depasse d'une cellule dans excel et je veux aller a la ligne dedans",
+"fiche": "Cellules fusionnées et retour à la ligne",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fusionner et centrer Accueil, technicien déconseille pour tris et filtres, conseille Format de cellule Alignement Centré sur plusieurs colonnes et retour à la ligne Alt+Entrée",
+"fiche": "Cellules fusionnées et retour à la ligne",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "quand j'imprime mon tableau excel il se coupe sur plusieurs pages et c'est degoutant",
+"fiche": "Imprimer un tableau Excel sur une page",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Mise en page Zone d'impression Définir, Fichier > Imprimer orientation Paysage et Ajuster toutes les colonnes à une page, technicien demande répéter titres de lignes",
+"fiche": "Imprimer un tableau Excel sur une page",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je refais toujours les memes gestes dans excel je voudrais enregistrer une macro pour automatiser",
+"fiche": "Enregistrer une macro Excel",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Fichier > Options > Personnaliser le ruban cocher Développeur, Enregistrer une macro, effectuer gestes puis Arrêter, technicien demande enregistrer le fichier en macro activée",
+"fiche": "Enregistrer une macro Excel",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux des numeros de pages dans word mais pas sur la premiere page du document",
+"fiche": "Numéros de page et en-tête Word",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Insertion > Numéro de page, double-clic dans l'en-tête puis Première page différente, technicien explique repartir à 1 plus loin avec section suivante",
+"fiche": "Numéros de page et en-tête Word",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je presente avec powerpoint et je veux voir mes notes sur mon portable pas sur le grand ecran",
+"fiche": "Présentation PowerPoint sur un second écran",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Windows+P Étendre, Diaporama choisir moniteur et Utiliser le mode Présentateur, F5 lance et Alt+F5 ouvre le mode présentateur sur un seul écran",
+"fiche": "Présentation PowerPoint sur un second écran",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "Word Excel PowerPoint Fichier > Informations > Protéger > Chiffrer avec mot de passe, PDF depuis Word Enregistrer sous PDF Options Chiffrer avec mot de passe",
+"fiche": "Protéger un PDF ou un document par mot de passe",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je veux scanner un papier avec mon pc mais je ne trouve pas l'appli qui va bien",
+"fiche": "Numériser depuis Windows",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Application Scanner Microsoft Store ou Windows+R wfs Télécopie et numérisation, technicien demande vérifier câble et alimentation puis Paramètres > Imprimantes et scanners",
+"fiche": "Numériser depuis Windows",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "l'imprimante dit qu'il faut changer la cartouche je ne sais pas laquelle ni ou commander",
+"fiche": "Toner, encre ou consommable",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Toner ou encre, technicien demande noter nom et emplacement de l'imprimante, couleur demandée et cartouche d'avance, certains copieurs commandent seuls",
+"fiche": "Toner, encre ou consommable",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je branche ma clé usb et elle me demande un mot de passe je ne sais plus comment l'ouvrir",
+"fiche": "Clé USB ou disque chiffré",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "BitLocker To Go, clic droit clé Activer BitLocker mot de passe et clé de récupération gardée à part, technicien signale récupération impossible si mot de passe oublié sans clé",
+"fiche": "Clé USB ou disque chiffré",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "mon telephone est lent et il dit que le stockage est plein je ne sais plus quoi effacer",
+"fiche": "Téléphone lent, plein ou à mettre à jour",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Smartphone lent, redémarrage, Réglages > Stockage supprimer vidéos et applications inutiles, vider corbeille photo, mettre à jour le système sur Wi-Fi en le branchant",
+"fiche": "Téléphone lent, plein ou à mettre à jour",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "c'est quoi glpi en fait et a quoi ca sert pour nous les utilisateurs",
+"fiche": "C'est quoi GLPI",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "GLPI outil de gestion du support, déclaration d'incidents et demandes en tickets, suivi des réponses, équipes tiennent l'inventaire du parc matériel et logiciel",
+"fiche": "C'est quoi GLPI",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "c'est quoi cet assistant glpi-aipilot et d'ou viennent ses reponses quand il aide",
+"fiche": "C'est quoi GLPI-AIPilot et son assistant",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "GLPI-AIPilot travaille avec GLPI, assistant cherche dans tickets déjà résolus et base de connaissances pour proposer une réponse au technicien avant validation humaine",
+"fiche": "C'est quoi GLPI-AIPilot et son assistant",
+"aussi": [],
+"qui": "T"
+},
+{
+"message": "je cherche une procedure deja écrite dans glpi mais je ne trouve pas ou regarder",
+"fiche": "Base de connaissances GLPI",
+"aussi": [],
+"qui": "D"
+},
+{
+"message": "Menu Base de connaissances Outils ou FAQ interface simplifiée, taper quelques mots et filtrer par catégorie, technicien peut insérer article depuis un ticket",
+"fiche": "Base de connaissances GLPI",
+"aussi": [],
+"qui": "T"
+}
+]
