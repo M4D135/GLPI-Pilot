@@ -68,15 +68,28 @@ internal static class Safeguards
         return Breach.Lost(message) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
     }
 
+    /// <summary>The same words for the danger that this general sheet is about, when it is the meaning of the message that tells it. Empty for any other sheet.</summary>
+    internal static string AlertOf(string sheet, Access access) => sheet switch
+    {
+        Trapped or Infected or Held => access.PublishedOnly ? IsolateAlone : IsolateTechnician,
+        Taken => access.PublishedOnly ? LostAlone : LostTechnician,
+        Scam => access.PublishedOnly ? ScamAlone : ScamTechnician,
+        _ => ""
+    };
+    internal const string Trapped = "J'ai cliqué sur un lien douteux", Infected = "Poste infecté ou publicités", Held = "Rançongiciel", Taken = "Appareil perdu ou volé", Scam = "Fausse alerte ou faux support";
+
     /// <summary>The general sheets that speak of what this alert is about, the closest first. Any other, such as « Écran bleu » under the page of a false
     /// support, sends the technician elsewhere.</summary>
     internal static IReadOnlyList<string> Sheets(string alert) => alert switch
     {
-        ScamTechnician => ["Fausse alerte ou faux support"],
-        IsolateTechnician => ["J'ai cliqué sur un lien douteux", "Poste infecté ou publicités", "Rançongiciel", "Mail suspect", "Alerte de l'antivirus", "Expéditeur usurpé", "Clé USB trouvée"],
-        LostTechnician => ["Appareil perdu ou volé"],
+        ScamTechnician => [Scam],
+        IsolateTechnician => Intrusions,
+        LostTechnician => [Taken],
         _ => []
     };
+    private static readonly string[] Intrusions = [Trapped, Infected, Held, "Mail suspect", "Alerte de l'antivirus", "Expéditeur usurpé", "Clé USB trouvée"];
+    /// <summary>Whether this general sheet speaks of a danger, or of what looks like one.</summary>
+    internal static bool Perilous(string sheet) => sheet is Taken or Scam || Intrusions.Contains(sheet);
 
     // Each risk is told once, by the application: a model forgets it, or adds it everywhere.
     private static readonly (Regex Gesture, string Caution)[] Risks =

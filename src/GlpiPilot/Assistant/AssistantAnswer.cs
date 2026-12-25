@@ -30,11 +30,12 @@ internal static class AssistantAnswer
         ct.ThrowIfCancellationRequested();
         var alert = Safeguards.Alert(question.Message, question.Access);
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
-        if (alert.Length > 0 && question.PublishedOnly)
-            return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
+        if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         // A technician searches too, and reads first what cannot wait for the end of the search.
-        if (alert.Length > 0 && tools.Drawn is { } page)
+        if (alert.Length > 0) Warn();
+        void Warn()
         {
+            if (tools.Drawn is not { } page) return;
             void Draw(AnswerView view) => page(view with { Warning = alert });
             tools = tools with { Drawn = Draw };
             Draw(new(AnswerView.Alert) { Draft = true });
@@ -46,7 +47,12 @@ internal static class AssistantAnswer
         CaseFile Pieces(Findings known) => CaseFile.Of(alert.Length > 0 ? Under(alert, known, question, tools.Sheets) : known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
-        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(question, Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        // The words of the message raise the alert at once, and its meaning a moment later.
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with
+        {
+            Known = known => Preview(question, Pieces(known), Tried(known), tools), Danger = alert.Length > 0 ? null : danger => { alert = danger; Warn(); }
+        }, ct).ConfigureAwait(false);
+        if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();
         var shared = ViewShared.Of(found.Shared);
         if ((ongoing.Count > 0 || shared is not null) && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing, Shared = shared }) };
@@ -101,6 +107,9 @@ internal static class AssistantAnswer
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
         return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, spared ? ViewWork.Spared : failed ? ViewWork.Failed : ViewWork.Absent, attempts) }, found);
     }
+
+    private static AssistantReply Instructed(string alert) =>
+        new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
 
     /// <summary>What stays beside an alert: the cases that the reranker is sure of or that worked here, what the service wrote, and the sheet on this very
     /// danger. Where there is no such sheet, as for a swollen battery, the close cases stay too. The others are still listed under the answer.</summary>

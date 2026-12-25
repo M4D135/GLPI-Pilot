@@ -404,6 +404,16 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     // Stopped here, the search leaves the alert on the screen.
     await act('Arrêter').click();
     await page.getByRole('alert').filter({ hasText: 'Isolez le poste' }).waitFor();
+    // A danger told in other words is understood a moment later: the alert takes its place above the leads that came first.
+    await act('Nouvelle question').click(); await ask('Un visiteur est reparti avec la tablette');
+    await turn(t => { H.said = []; t.show(H.view({ state: 'close', draft: true, advice: [], question: '', others: [] })); });
+    await page.getByText('Premières pistes', { exact: true }).waitFor();
+    assert.equal(await page.locator('.as-notice.is-danger').count(), 0);
+    await turn(t => t.show(H.alarm({ state: 'close', draft: true, gestures: H.gestures() })));
+    await page.locator('.as-notice.is-danger').filter({ hasText: 'Isolez le poste' }).waitFor();
+    assert.ok(await above(), 'an alert that comes later stands above the steps too');
+    assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('Isolez le poste')).length), 1, 'a screen reader says this alert once');
+    await act('Arrêter').click();
     await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
     await turn(t => t.resolve(H.alarm()));
     await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();

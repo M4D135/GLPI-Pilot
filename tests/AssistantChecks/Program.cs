@@ -785,6 +785,27 @@ async Task AnswersAsync()
             && early.Any(view => view.Gestures.Count > 0) == keepsClose, string.Join(" ‖ ", early.Select(view => view.State + " " + view.Gestures.Count + " " + view.Warning)));
     }
 
+    // No rule on words tells that a visitor left with a tablet, and the meaning does: the message comes close to what people say of a theft. What was told before
+    // had its alert then.
+    const string strayed = "Un visiteur est reparti avec la tablette de la salle de réunion";
+    RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
+    foreach (var (message, earlier, suits, who, raised) in new[]
+    {
+        (strayed, "", 9f, Access.Technician, true), (strayed, "", -8f, Access.Technician, false), (strayed, "La salle de réunion est fermée", 9f, Access.Technician, true),
+        ("Et maintenant, que faire ?", strayed, 9f, Access.Technician, false), (strayed, "", 9f, Access.Requester, true)
+    })
+    {
+        var (pages, modelled) = (new List<AnswerView>(), false);
+        var sensed = await AssistantAnswer.AskAsync(store, new(installation, message, who) { Before = earlier }, new()
+        {
+            Sheets = risks, Drawn = pages.Add, Write = (_, _, _, _) => { modelled = true; return Task.FromResult("UTILES : aucun\nCONSEIL : Comparez avec un autre poste."); },
+            Rank = (read, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => read.Contains("visiteur", StringComparison.Ordinal) && passage.StartsWith("On m'a volé", StringComparison.Ordinal) ? suits : -9f).ToArray())
+        }, "balanced", CancellationToken.None);
+        Check($"un vol raconté autrement, noté {suits} : « {message} »{(earlier.Length > 0 ? ", après « " + earlier + " »" : "")}, {(who.PublishedOnly ? "demandeur" : "technicien")}", sensed.View.Warning.Length > 0 == raised
+            && (!raised || !modelled && (who.PublishedOnly ? sensed.View.Gestures.Count == 0 && sensed.Found.Opened == 0
+                : sensed.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } leaf] }] && leaf.Title == risks[0].Title && pages[^1].Warning == sensed.View.Warning)), sensed.View.State + " · " + sensed.View.Warning + " · " + sensed.Answer.Message);
+    }
+
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
     thoughts.Clear();
     var requester = await Ask(First, requester: true);

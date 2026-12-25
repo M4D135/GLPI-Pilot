@@ -83,8 +83,12 @@ internal static class Breach
             || Told(done, Infected, but: Harmless) || Told(done, Held, but: Ciphered) || Told(done, Ransom, but: Taught);
     }
 
+    /// <summary>The message in the words of the person, without the sentences by which the foot of a mail warns everybody.</summary>
+    internal static string Own(string message) => string.Concat(Sentence.Matches(Ended(message)).Select(sentence => sentence.Value).Where(sentence => !Foot.IsMatch(WordRoots.Plain(sentence)))).Trim();
+
     /// <summary>A new paragraph ends a sentence, as a full stop does: many people write none before their signature.</summary>
-    private static string Spoken(string message) => WordRoots.Plain(Gap.Replace(message, " . "));
+    private static string Ended(string message) => Gap.Replace(message, " . ");
+    private static string Spoken(string message) => WordRoots.Plain(Ended(message));
 
     /// <summary>What was done, with what makes it a danger in the same breath, and nothing there that explains it. Further away, a long ticket speaks of something else.</summary>
     private static bool Told(string text, Regex act, Regex? mark = null, Regex? but = null) => act.Matches(text).Any(here =>
