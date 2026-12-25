@@ -36,18 +36,18 @@ La même question, posée après cinq minutes et demie de pause, demandait 82 se
 
 - **En mode Demandeur, une réponse d’une seule consigne ne s’affichait pas.** La page restait sur « Je cherche dans l’aide du service ». Ce défaut existait depuis la 6.0.0.
 - **En mode Demandeur, « Je préfère envoyer une demande » n’ouvrait rien** après « Bonjour », après une recherche arrêtée, après « Ça marche » et dans une conversation reprise.
-- **En mode Demandeur, une consigne de sécurité disparaissait** dès que la personne préparait une demande écrite. « Crée un ticket : ma batterie est gonflée » n’en affichait aucune. Elle reste maintenant au-dessus de la demande.
+- **En mode Demandeur, une consigne de sécurité disparaissait** dès que la personne préparait une demande écrite. « Crée un ticket : ma batterie est gonflée » n’affichait aucune consigne. Maintenant, la consigne reste au-dessus de la demande.
 - En mode Demandeur, la question posée après « Ça marche » restait cachée derrière « Très bien. Bonne journée. » Les mots de « Crée un ticket pour mon écran cassé », écrits après une première question, n’arrivaient pas dans la demande. Une demande ne pouvait pas partir si la page avait été quittée pendant la recherche.
 - **En mode Demandeur, la conversation d’une personne restait à l’écran** quand une autre se connectait à GLPI sur le même poste, sans fermer l’application. Elle est maintenant retirée.
-- **Arrêter une recherche effaçait la réponse précédente**, et sa consigne de sécurité avec elle. Les deux restent maintenant à l’écran. Pour le technicien, elles restent aussi quand la recherche échoue.
-- **Un suivi ou une solution déjà ajoutés dans GLPI pouvaient l’être une seconde fois** depuis la même conversation. L’Assistant répond maintenant que le ticket les contient déjà. Si vous fermez la fenêtre avant la fin de l’ajout, le résultat s’affiche quand même.
-- L’Assistant proposait d’écrire dans GLPI depuis un fichier ou un ancien relevé, où cela ne pouvait pas marcher.
+- **Arrêter une recherche effaçait la réponse précédente**, et sa consigne de sécurité avec elle. Les deux restent maintenant à l’écran. Pour le technicien, la réponse et la consigne restent aussi quand la recherche échoue.
+- **Un suivi ou une solution déjà ajoutés dans GLPI pouvaient l’être une seconde fois** depuis la même conversation. L’Assistant répond maintenant que le ticket les contient déjà. Si vous fermez la fenêtre avant la fin de l’ajout, le résultat de l’ajout s’affiche quand même.
+- L’Assistant proposait d’écrire dans GLPI depuis un fichier ou un ancien relevé, alors que l’ajout était ensuite refusé.
 - Une question envoyée pendant la lecture d’une capture partait sans le texte de l’image, qui arrivait dans la question suivante. L’envoi attend maintenant la fin de la lecture.
 - « Ne plus partir de ce ticket » le retirait de l’écran, mais pas de la conversation. Deux tickets de même numéro, sur deux GLPI différents, étaient pris pour le même.
 - « Réglé » restait affiché au-dessus d’une réponse suivante. « Plus court », arrêté en route, remplaçait le texte entier par ses premiers mots.
 - « Poser la question telle quelle », sous une phrase prise pour un souvenir, redonnait la même carte au lieu de chercher.
 - Dans le planning, après le choix entre deux versions d’une intervention, le panneau « Versions à examiner » pouvait se fermer sans revenir.
-- Une capture lue par un Windows qui ne connaît que l’anglais donnait « Ie » pour « le ». Une fausse alerte collée en image pouvait alors passer inaperçue.
+- Une capture lue par un Windows qui ne connaît que l’anglais donnait « Ie » pour « le ». Une fausse alerte collée en image pouvait passer inaperçue à cause de cette erreur.
 - Un numéro de mobile écrit « 00 33 6 » n’est plus pris pour celui d’un faux support.
 - Quand le portail d’assistance ne répond pas, un demandeur lit que GLPI ne répond pas, et non que la page n’existe pas.
 
