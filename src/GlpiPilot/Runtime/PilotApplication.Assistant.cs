@@ -40,8 +40,9 @@ public sealed partial class PilotApplication
         var question = Text(args, "question", LongestMessage).Trim();
         if (question.Length == 0) throw new InvalidDataException("Saisissez une demande.");
         if (!AssistantServes(args, question)) return new { route = "glpi" };
-        // What cannot wait is read before a model is loaded or a memory opened: the words of the message are enough.
-        if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0
+        // What cannot wait is read before a model is loaded or a memory opened: the words of the message are enough. The answer keeps this instruction (Alarm).
+        // A text to write, a ticket to tell and a word to the memory are no problem to solve: none of them is answered with an alert.
+        if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0 && RelaisMemoryCommand.Read(question) is null
             && Safeguards.Alert(question, Access.Of(OperatorView().Active, Text(args, "mode", 16))) is { Length: > 0 } alert)
             Publish("assistant.view", new { requestId, view = new AnswerView(AnswerView.Alert) { Warning = alert, Draft = true } });
         var asked = JsonSerializer.SerializeToNode(args)!.AsObject();
@@ -140,8 +141,9 @@ public sealed partial class PilotApplication
 
     private async Task<RelaisLocalAnswer> AnswerAssistantAsync(JsonElement args, TicketLibraryStore store, string installation, RelaisTalk talk, string reasoning, Action<string>? progress, CancellationToken ct)
     {
-        var message = Text(args, "question", LongestMessage);
+        var message = Text(args, "question", LongestMessage).Trim();
         var access = Access.Of(OperatorView().Active, Text(args, "mode", 16));
+        var alarm = Safeguards.Alert(message, access);
         var wanted = TextWanted(args, message);
         // What a sheet of the application explains is given as it was written.
         if (wanted is { Kind: TextRequest.Explain } && talk.Sheets.Any(sheet => TextRequest.Explained(sheet.Title, message).Same)) wanted = null;
@@ -150,8 +152,8 @@ public sealed partial class PilotApplication
         // A ticket that this conversation did not speak of yet begins another problem.
         var thread = talk.Thread is { IsOpen: false } ongoing && (number.Length == 0 || ongoing.Problem?.Ticket == number) && MayContinue(ongoing, access) ? ongoing : null;
         var turn = Continuation.Read(message, thread);
-        // « Écris-lui que c'est réparé » asks for a message, and closes nothing.
-        if ((wanted is not null || summed.Length > 0 ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
+        // « Écris-lui que c'est réparé » asks for a message, and closes nothing. « C'est bon, mais j'ai perdu mon téléphone » closes nothing either.
+        if ((wanted is not null || summed.Length > 0 || alarm.Length > 0 ? null : turn.Solved ? "thanks" : SaidToAssistant(message, thread is null)) is { } courtesy)
             return new("chat", courtesy == "capabilities" && !access.PublishedOnly ? WhatItDoes : RelaisMessage.Fixed(courtesy, access.PublishedOnly ? "user" : talk.Where), []) { Talk = RelaisMessage.Greeting };
         var before = turn.Continues ? thread : null;
         // What follows speaks of the same ticket, even when the page does not say it again. Another subject leaves it, unless its number is written.
@@ -226,7 +228,7 @@ public sealed partial class PilotApplication
             .Where(note => note.Kind == RelaisMemoryItem.Instruction || !tried.Contains(note.Guide.Key)).Select(note => note.Guide).ToList();
         var question = new LibraryQuestion(installation, hand is null || before is not null ? message : Joined(hand.Text, beside), access)
         {
-            Ticket = hand, Typed = typed,
+            Ticket = hand, Typed = typed, Alarm = alarm,
             Before = problem?.Told ?? "", Answered = before?.Answer ?? "", Asked = problem?.Asked ?? "",
             Adds = problem is null ? hand is null ? null : Joined(hand.Searched, beside) : turn.Failed && RelaisMessage.Distinctive(message).Length == 0 ? "" : turn.Brief && problem.Asked.Length > 0 ? problem.Asked + " " + message : null,
             // One word names a thing: what is wrong with it is asked, unless it is a code, which says it all.

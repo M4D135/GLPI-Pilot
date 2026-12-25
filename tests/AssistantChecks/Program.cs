@@ -796,7 +796,7 @@ async Task AnswersAsync()
         Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", peril.Length > 0 == raised && compared.Contains(vanished) && compared.Contains(refused) == grave > 0 && compared.Distinct().Count() == compared.Count, peril + " · " + compared.Count);
     }
     // « Un visiteur est reparti avec la tablette » is close to no sheet: that is no reason to leave it unread. A sheet that clearly speaks of an everyday trouble is one.
-    foreach (var (near, read) in new ((string Title, double? Closeness)[], bool)[] { ([], true), ([("Réseau", .59)], true), ([("Réseau", .59), ("Écran noir", .61)], false), ([("Réseau", .7), ("Appareil perdu ou volé", .55)], true), ([("Réseau", null)], false) })
+    foreach (var (near, read) in new ((string Title, double? Closeness)[], bool)[] { ([], true), ([("Réseau", .59)], true), ([("Réseau", .59), ("Écran noir", .61)], false), ([("Réseau", .7), ("Appareil perdu ou volé", .55)], true), ([("Réseau", null)], true), ([("Réseau", null), ("Écran noir", .61)], false) })
         Check($"un message {(near.Length > 0 ? "près de " + string.Join(", ", near.Select(one => one.Title + " " + one.Closeness)) : "loin de toute fiche")} est comparé aux phrases de danger : {read}", Peril.Possible([.. near.Select(one => (new RelaisSheet(1, one.Title, [], ""), one.Closeness))]) == read);
     RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
     foreach (var (message, earlier, suits, who, raised) in new[]

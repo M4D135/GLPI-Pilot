@@ -49,8 +49,8 @@ internal static class LibraryInquiry
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
         }
         // No rule on words holds all the ways to tell a danger: the reranker reads the message for one, before anything else.
-        // What was told before in this conversation had its alert then: only this message counts.
-        if (tools.Danger is { } tell && Peril.Possible(close)
+        // What was told before in this conversation had its alert then: only this message counts. Without the sheets, nothing says which messages are worth this reading.
+        if (tools.Danger is { } tell && tools.Sheets.Count > 0 && Peril.Possible(close)
             && RelaisVectors.Cut(Breach.Own(question.Before.Length > 0 ? question.Message : searched), ToldCharacters) is var told
             && Safeguards.AlertOf(await Peril.SheetAsync(sentences => ScoresAsync(told, sentences, tools, ct)).ConfigureAwait(false), question.Access) is { Length: > 0 } danger)
         {

@@ -28,7 +28,7 @@ internal static class AssistantAnswer
     internal static async Task<AssistantReply> AskAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, string reasoning, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var alert = Safeguards.Alert(question.Message, question.Access);
+        var alert = question.Alarm.Length > 0 ? question.Alarm : Safeguards.Alert(question.Message, question.Access);
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
         if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         // A technician searches too, and reads first what cannot wait for the end of the search.

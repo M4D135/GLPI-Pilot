@@ -994,8 +994,9 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       'a requester reads an alert before the search is over': async () => {
         await asUser(); await ask('J’ai cliqué sur un lien suspect');
         await turn(t => { H.said = []; t.show(H.view({ state: 'alert', draft: true, warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })); });
-        await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).waitFor();
-        assert.equal(await page.getByText('Je cherche dans l’aide du service.').count(), 0, 'nothing says that the person should wait');
+        const alarm = page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }); await alarm.waitFor();
+        await turn(t => t.step('search', 'Je cherche dans l’aide publiée')); await page.waitForTimeout(100);
+        assert.deepEqual([await alarm.count(), await page.getByText('Je cherche dans l’aide du service.').count(), await page.getByRole('alert').filter({ hasText: 'N’utilisez plus' }).count()], [1, 0, 0], 'nothing says that the person should wait, and nothing repeats the alert');
         await readable('alert, requester'); await shot('dem-alerte-tout-de-suite');
         await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
         await act('Préparer aussi une demande écrite').waitFor();

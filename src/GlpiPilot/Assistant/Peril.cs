@@ -38,10 +38,10 @@ internal static class Peril
     /// <summary>The closeness from which a sheet on an everyday subject clearly speaks of what is told.</summary>
     private const double Familiar = .60;
 
-    /// <summary>Whether a message is worth these notes: a sheet about a danger is close to it, or none of the others clearly speaks of it. « Un visiteur est reparti
+    /// <summary>Whether a message is worth these notes: a sheet about a danger is close to it, or no other is known to speak of it clearly. « Un visiteur est reparti
     /// avec la tablette » is close to no sheet at all.</summary>
     internal static bool Possible(IReadOnlyList<(RelaisSheet Sheet, double? Closeness)> close) =>
-        close.All(item => item.Closeness < Familiar) || close.Any(item => Safeguards.Perilous(item.Sheet.Title));
+        close.All(item => item.Closeness is null or < Familiar) || close.Any(item => Safeguards.Perilous(item.Sheet.Title));
 
     /// <summary>The general sheet on the danger that a message tells, from the notes that it gives to these sentences. Empty when it tells none, or when nobody can say.
     /// Four ordinary messages in five suit no danger: the other sentences are not read for them.</summary>
