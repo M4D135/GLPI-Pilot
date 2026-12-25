@@ -678,7 +678,8 @@ try {
                 @{ Script = 'tests/TicketResolutionChecks/relais-conversations-ui.cjs'; Pattern = '(?m)^PASS conversation history UI' },
                 @{ Script = 'tests/TicketResolutionChecks/assistant-kbza-clear-ui.cjs'; Pattern = '(?m)^PASS KBZA space-clear UI' },
                 @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^44/44 ticket work checks passed\.\r?$' },
-                @{ Script = 'tests/ErgonomicsChecks/operation-status.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') }
+                @{ Script = 'tests/ErgonomicsChecks/operation-status.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') },
+                @{ Script = 'tests/ErgonomicsChecks/imports.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') }
             )
             $failedPages = [Collections.Generic.List[string]]::new()
             foreach ($page in $pages) {

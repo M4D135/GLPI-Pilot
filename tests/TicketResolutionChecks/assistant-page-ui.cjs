@@ -982,8 +982,28 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await paste([[420, 130]]); await page.locator('.as-hint.is-note').getByText('Relisez-le').waitFor();
         assert.equal(await page.locator('.as-write textarea').inputValue(), 'Votre session a expiré');
         await readable('capture, demandeur'); await noOverflow('capture, demandeur'); await shot('demandeur-capture');
+      },
+      'a requester reads an answer that holds in one line': async () => {
+        await asUser(); await ask('Je n’ai plus de réseau');
+        await turn(t => t.resolve(H.view({ state: 'help', advice: [], question: '', others: [], gestures: [{ ...H.gestures()[0], steps: ['1. Rebranchez le câble. 2. Redémarrez le poste.'] }] })));
+        await act('Ça marche').waitFor();
+        assert.equal(await page.locator('.as-card .as-said').textContent(), '1. Rebranchez le câble.\n2. Redémarrez le poste.');
+        await shot('dem-une-ligne');
+      },
+      // Nobody waits for the models to be told not to touch this computer any more.
+      'a requester reads an alert before the search is over': async () => {
+        await asUser(); await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => { H.said = []; t.show(H.view({ state: 'alert', draft: true, warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })); });
+        await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).waitFor();
+        assert.equal(await page.getByText('Je cherche dans l’aide du service.').count(), 0, 'nothing says that the person should wait');
+        await readable('alert, requester'); await shot('dem-alerte-tout-de-suite');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+        await act('Préparer aussi une demande écrite').waitFor();
+        assert.equal(await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).count(), 1);
+        assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('N’utilisez plus ce poste')).length), 1, 'a screen reader says this alert once');
       }
     };
+    const asUser = () => page.evaluate(() => { H.unmount(); H.state.session = { ...H.state.session, profile: { active: 'user', assigned: 'user', choices: [] } }; return H.mount(); });
     // A capture as the clipboard gives it: a file, and the text that may come with it. No size, no picture: the file is damaged.
     const paste = (pictures, text = '', where = '.as-write textarea') => page.evaluate(async ([list, words, target]) => {
       const data = new DataTransfer();

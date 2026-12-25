@@ -40,6 +40,10 @@ public sealed partial class PilotApplication
         var question = Text(args, "question", LongestMessage).Trim();
         if (question.Length == 0) throw new InvalidDataException("Saisissez une demande.");
         if (!AssistantServes(args, question)) return new { route = "glpi" };
+        // What cannot wait is read before a model is loaded or a memory opened: the words of the message are enough.
+        if (Text(args, "requestId", 80) is { Length: > 0 } requestId && TextWanted(args, question) is null && TicketToTell(args, question).Length == 0
+            && Safeguards.Alert(question, Access.Of(OperatorView().Active, Text(args, "mode", 16))) is { Length: > 0 } alert)
+            Publish("assistant.view", new { requestId, view = new AnswerView(AnswerView.Alert) { Warning = alert, Draft = true } });
         var asked = JsonSerializer.SerializeToNode(args)!.AsObject();
         if (Text(args, "installation", 3000).Length == 0) asked["installation"] = await AssistantInstallationAsync(ct).ConfigureAwait(false);
         asked["useModel"] = Flag(args, "useModel", true);

@@ -1,6 +1,6 @@
 import { el, button, icon } from '../../ui.js';
 import { ticketDraftEditor } from '../relais-ticket-draft.js';
-import { plain, words, spaced } from './mots.js';
+import { plain, words, spaced, stepped } from './mots.js';
 import { talk, activeKey, citedSources } from './question.js';
 import { notice, stoppedText } from './reponse.js';
 import { withoutTickets } from './carnet.js';
@@ -56,9 +56,12 @@ export function guide(ctx) {
   if (talk.state === 'empty' && !talk.request) return [talk.notice ? notice(talk.notice) : null, title(plain.hello), el('p', { class: 'as-who', text: plain.who }),
     ctx.connectNotice()];
   if (talk.state === 'resumed') return [title(talk.title), ...ctx.pastMessages()];
+  const alarm = () => [title(talk.title), notice(view.warning, { tone: 'is-danger', symbol: 'shield', role: 'alert' }), el('p', { class: 'as-muted', text: plain.alert })];
+  // An alert is read as soon as it is known: nobody waits for the end of the search.
+  if (talk.state === 'working' && view?.warning) return alarm();
   if (talk.state === 'working') return [title(talk.title), ctx.toldLine(), el('section', { class: 'as-card' }, el('p', { class: 'as-now' }, icon('search'), el('strong', { text: plain.looking })), el('p', { class: 'as-elapsed', text: plain.keep }),
     button(words.stop, ctx.stop, { icon: 'close', attributes: { 'data-focus': 'stop' } }))];
-  if (view?.warning && !talk.request) return [title(talk.title), notice(view.warning, { tone: 'is-danger', symbol: 'shield', role: 'alert' }), el('p', { class: 'as-muted', text: plain.alert }),
+  if (view?.warning && !talk.request) return [...alarm(),
     el('div', { class: 'as-row' }, button(plain.alertAsk, () => { talk.request = true; ctx.paint(); ctx.focus('title'); }, { attributes: { 'data-focus': 'request' } }))];
   if (solved) return [title(plain.good), el('p', { text: plain.goodNote }), el('div', { class: 'as-row' }, button(plain.another, ctx.fresh, { primary: true, attributes: { 'data-focus': 'fresh' } }),
     button(words.undo, () => ctx.undo(talk.notes.find(note => note.verdict === 'worked').key), { attributes: { 'data-focus': 'undo' } }))];

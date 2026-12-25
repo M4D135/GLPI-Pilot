@@ -159,7 +159,7 @@ export async function renderAssistant(ctx) {
   let frame = 0;
   function progress() {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => { if (!signal.aborted && talk.state === 'working' && !requester()) paint(); });
+    frame = requestAnimationFrame(() => { if (!signal.aborted && talk.state === 'working' && (!requester() || talk.view?.warning)) paint(); });
   }
   /** A text grows word by word, in its place. */
   function writing() {
