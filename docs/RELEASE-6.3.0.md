@@ -27,7 +27,7 @@ La même question, posée après cinq minutes et demie de pause, demandait 82 se
 ## Des alertes de sécurité plus justes, et plus rapides
 
 - **Moins de fausses alertes.** « Quand j’entre mon mot de passe, un message d’erreur s’affiche » pouvait afficher « Isolez le poste du réseau ». « J’ai perdu le son sur mon PC » affichait la consigne d’un appareil volé. L’alerte attend maintenant que le message dise ce qui a été fait, et à quoi : un lien suspect ouvert, un mot de passe donné, un appareil perdu.
-- **Un danger raconté autrement est mieux reconnu.** « Un visiteur est reparti avec la tablette » ne parle ni de vol ni de perte : l’alerte vient quand même, quelques secondes après l’envoi. Sur 60 dangers écrits pour l’essai, dont beaucoup ne disent pas leur nom, et jamais vus pendant le réglage, l’Assistant en reconnaît 16. La 6.2.0 en reconnaissait un. Sur 100 messages sans danger, il ne donne aucune fausse alerte, contre trois.
+- **Un danger raconté autrement est mieux reconnu.** « Un visiteur est reparti avec la tablette » ne parle ni de vol ni de perte : l’alerte vient quand même, pendant la recherche. Sur 59 dangers écrits pour l’essai, dont beaucoup ne disent pas leur nom, et jamais vus pendant le réglage, l’Assistant en reconnaît 24. La 6.2.0 en reconnaissait 5. Sur 100 messages sans danger, il donne une fausse alerte, comme la 6.2.0.
 - **L’absence d’alerte ne prouve pas qu’il n’y a rien.** Beaucoup de dangers racontés à demi-mot lui échappent encore.
 - **Plus tôt.** Quand les mots suffisent, la consigne s’affiche dès l’envoi de la question, sans attendre les modèles. Le technicien la lit au-dessus de la recherche, le demandeur à sa place. Elle n’arrivait qu’avec la réponse complète.
 - **Sans conseil étranger au danger.** Pour un lien douteux, une fausse alerte ou un appareil volé, la consigne vient avec la fiche sur ce danger et les cas dont l’Assistant est sûr. Les autres cas proches sont seulement cités, plus bas.
@@ -35,6 +35,10 @@ La même question, posée après cinq minutes et demie de pause, demandait 82 se
 ## Corrigé
 
 - **En mode Demandeur, une réponse d’une seule consigne ne s’affichait pas.** La page restait sur « Je cherche dans l’aide du service ». Ce défaut existait depuis la 6.0.0.
+- **En mode Demandeur, « Je préfère envoyer une demande » n’ouvrait rien** après « Bonjour », après une recherche arrêtée, après « Ça marche » et dans une conversation reprise.
+- **En mode Demandeur, une consigne de sécurité disparaissait** dès que la personne préparait une demande écrite. « Crée un ticket : ma batterie est gonflée » n’en affichait aucune. Elle reste maintenant au-dessus de la demande.
+- En mode Demandeur, la question posée après « Ça marche » restait cachée derrière « Très bien. Bonne journée. » Les mots de « Crée un ticket pour mon écran cassé », écrits après une première question, n’arrivaient pas dans la demande. Une demande ne pouvait pas partir si la page avait été quittée pendant la recherche. Une demande commencée restait à l’écran après un changement de compte GLPI.
+- « Poser la question telle quelle », sous une phrase prise pour un souvenir, redonnait la même carte au lieu de chercher.
 - Dans le planning, après le choix entre deux versions d’une intervention, le panneau « Versions à examiner » pouvait se fermer sans revenir.
 - Une capture lue par un Windows qui ne connaît que l’anglais donnait « Ie » pour « le ». Une fausse alerte collée en image pouvait alors passer inaperçue.
 - Un numéro de mobile écrit « 00 33 6 » n’est plus pris pour celui d’un faux support.
