@@ -43,7 +43,9 @@ var database = new LibraryPreferences().DatabasePath;
 Directory.CreateDirectory(Path.GetDirectoryName(database)!);
 var store = new TicketLibraryStore(database);
 await RelaisQualityChecks.FillAsync(store, new([.. shipped.Tickets, .. later.Tickets], []));
-await OpenTicketAsync("30001", "File d’attente bloquée sur le serveur d’impression", "Plus aucun document ne sort : la file d’attente du serveur d’impression est bloquée.");
+// GLPI numbers its tickets in order: those of this morning follow all the others.
+var next = shipped.Tickets.Concat(later.Tickets).Max(ticket => long.Parse(ticket.Id, CultureInfo.InvariantCulture)) + 1;
+if (!args.Contains("--commune")) await OpenTicketAsync("30001", "File d’attente bloquée sur le serveur d’impression", "Plus aucun document ne sort : la file d’attente du serveur d’impression est bloquée.");
 if (args.Contains("--commune"))
 {
     var morning = DateTime.Now.AddHours(-3);
@@ -58,7 +60,7 @@ if (args.Contains("--commune"))
         ("Nouvel arrivant lundi", "Merci de préparer un poste pour une personne qui arrive lundi."),
         ("Écran noir", "Mon deuxième écran ne s’allume plus.")
     ];
-    foreach (var (index, ticket) in today.Index()) await OpenTicketAsync((40001 + index).ToString(CultureInfo.InvariantCulture), ticket.Title, ticket.Told, morning.AddMinutes(11 * index));
+    foreach (var (index, ticket) in today.Index()) await OpenTicketAsync((next + index).ToString(CultureInfo.InvariantCulture), ticket.Title, ticket.Told, morning.AddMinutes(11 * index));
 }
 File.WriteAllText(Path.Combine(state, "settings.json"), JsonSerializer.Serialize(new
 {
@@ -259,6 +261,10 @@ async Task CommonAsync()
         await box.PressAsync("Enter");
         return await EndAsync(name, asking);
     }
+    var installation = ObjectIdentity.Installation(Site + "/front/ticket.php");
+    var (highest, open) = await store.RelaisLatestOpenAsync(installation, RelaisVectors.Model, 1500, CancellationToken.None);
+    var (known, same) = open.Count == 0 ? (0, 0) : await store.RelaisUsualAsync(installation, RelaisVectors.Model, next, 2000, open.MinBy(item => item.Number)!.Vector, .70, CancellationToken.None);
+    Say($"   tickets ouverts comparables : {open.Count} sur 8, dernier numéro {highest} ; avant eux, {known} tickets connus dont {same} proches du premier");
     var outage = await SayAsync("commune", "Un utilisateur m’appelle : Outlook ne se connecte plus au serveur depuis ce matin.", fresh: false);
     Say("   panne commune : " + (Shared(outage) is { } found ? Flat(found.GetRawText()) : "aucune"));
     Check(Answered(outage), "La question reçoit une réponse.");
@@ -273,7 +279,7 @@ async Task CommonAsync()
     await SayAsync("commune-demandeur", "Outlook ne se connecte plus au serveur depuis ce matin.", fresh: false);
     var seen = Flat(await page.Locator(".as-page .as-thread").InnerTextAsync());
     Say("vu par un demandeur : " + seen);
-    Check(!seen.Contains("ressemblent à ce problème", StringComparison.Ordinal) && !Regex.IsMatch(seen, @"#?\b400\d{2}\b"), "Un demandeur ne voit rien des autres tickets.");
+    Check(!seen.Contains("ressemblent à ce problème", StringComparison.Ordinal) && !Enumerable.Range(0, 8).Any(index => seen.Contains((next + index).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), "Un demandeur ne voit rien des autres tickets.");
 }
 
 // What the page holds is read as the page itself reads it. A person has no limit; this program stops a question after fifteen minutes.
