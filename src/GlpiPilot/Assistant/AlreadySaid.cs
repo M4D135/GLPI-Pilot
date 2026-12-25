@@ -49,7 +49,7 @@ internal sealed class AlreadySaid
     {
         "allumer éteindre", "brancher débrancher rebrancher secteur", "connecter déconnecter reconnecter", "ouvrir fermer", "activer désactiver actif inactif", "plein vide saturé rempli", "ancien vieux vieil vieille âgé", "bloquer verrouiller",
         "débloquer déverrouiller", "lent lenteur ralenti rame", "câble filaire ethernet", "rouleau galet", "expiré périmé", "mail courriel messagerie", "télétravail domicile maison", "installer désinstaller", "marcher fonctionner", "portable laptop",
-        "grisé gris", "fixe permanent", "clignoter clignotant"
+        "grisé gris", "fixe permanent", "clignoter clignotant", "sortir sors", "partir pars"
     }.Select(group => Roots(group).ToList()).SelectMany(roots => roots.Select(root => (root, roots[0]))).DistinctBy(pair => pair.root).ToDictionary(pair => pair.root, pair => pair.Item2, StringComparer.Ordinal);
     private static readonly Regex Word = new(@"[\p{L}\p{N}]+", Options);
 
