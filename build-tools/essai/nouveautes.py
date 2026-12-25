@@ -1,6 +1,6 @@
 """Les nouveautés de la 6.2 dans le vrai pack : une image posée dans le presse-papiers de Windows et collée par Ctrl + V, une fausse alerte lue dans une image,
 une réponse arrêtée en cours, et un GLPI qui tombe pendant l'usage puis revient. Aucune donnée réelle : les textes sont inventés."""
-import base64, json, os, pathlib, subprocess, sys, time, urllib.request
+import base64, json, os, pathlib, re, subprocess, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 import faux_glpi
 
@@ -84,7 +84,7 @@ def atelier(page):
     global server
     page.locator("nav [data-page=relais], [data-page=relais]:not(.page-content)").first.click(timeout=15000)
     root = page.locator(".page-content[data-page=relais]"); root.wait_for(timeout=30000); time.sleep(20)
-    box, head = root.locator("textarea").first, root.locator(".assistant-state"); again = root.get_by_role("button", name="Réessayer", exact=True); stop = root.get_by_role("button", name="Arrêter", exact=True)
+    box, head = root.locator("textarea").first, root.locator(".assistant-state"); again = head.get_by_role("button", name="Réessayer", exact=True); stop = root.get_by_role("button", name="Arrêter", exact=True)
     info("atelier, au départ :", flat(head.inner_text())); check("Session GLPI ouverte" in head.inner_text(), "atelier : la session est ouverte")
     check(copied(SHARE, "atelier-partage"), "atelier : l'image est dans le presse-papiers"); page.bring_to_front(); box.click(); page.keyboard.press("Control+v")
     until(lambda: "0x80070035" in box.input_value(), 60, .3); info("atelier, texte collé :", repr(flat(box.input_value()))); check("0x80070035" in box.input_value(), "atelier : la case accepte la capture"); box.fill("")
@@ -94,7 +94,7 @@ def atelier(page):
     while time.time() - t < 300:
         now = flat(said(".assistant-early"))
         if now and now not in told: told.append(now); info(f"atelier, premiers éléments après {time.time() - t:.0f} s :", now[:400]); page.screenshot(path=str(out / "atelier-premiers.png"))
-        if "fiche relue" in said(".assistant-bubble") or not stop.count() and time.time() - t > 5: break
+        if re.search(r"[1-9]\d* fiches? relues?", said(".assistant-bubble")) or not stop.count() and time.time() - t > 5: break
         time.sleep(.3)
     check(bool(told), "atelier : les premiers éléments s'affichent pendant la recherche"); running = stop.count() and stop.first.is_visible(); info("atelier, avant l'arrêt :", flat(said(".assistant-bubble"))[:600]); check(running, "atelier : un ticket est lu avant la fin de la réponse")
     if running:
@@ -131,7 +131,7 @@ try:
             status = page.evaluate(CALL, ["relais.agent.status", {}])
             if any(m.get("installed") for m in status.get("models", [])): break
             time.sleep(1)
-        for part in (assistant, atelier):
+        for part in [part for part in (assistant, atelier) if os.environ.get("SEULEMENT", part.__name__) == part.__name__]:
             try: part(page)
             except Exception as e:
                 check(False, f"{part.__name__} interrompu : {e!r}"[:900])
