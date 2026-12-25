@@ -128,6 +128,14 @@ jobs:
             }
           }
           Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{ n = 'Libre (Gio)'; e = { [math]::Round($_.Free / 1GB, 1) } } | Out-Host
+      - name: Ajouter la lecture du français, comme sur un Windows français
+        # Ces machines n’ont que le lecteur anglais, qui lit « Ie » pour « le ».
+        if: matrix.partie == 'nouveautes'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
+          Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
       - name: Ouvrir l’application et s’en servir
         run: |
           if ($env:PARTIE -eq 'demarrage') {

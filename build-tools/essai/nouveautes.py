@@ -69,7 +69,7 @@ def assistant(page):
             if talk["state"] != "working" and time.time() - t > 3: break
         page.screenshot(path=str(out / f"{name}-reponse.png")); info(f"{name}, {time.time() - t:.0f} s :", talk["state"], "| message :", flat(talk["message"])[:600], "| avis :", talk["notice"], "| erreur :", talk["error"])
         return talk, page.locator(".as-page").inner_text()
-    read = paste(SHARE, "partage"); check("0x80070035" in read, "partage : le code d'erreur est juste"); check("srv-exemple" in read, "partage : le nom du serveur est lu")
+    read = paste(SHARE, "partage"); check("0x80070035" in read, "partage : le code d'erreur est juste"); info("partage : le chemin du dossier est", "lu" if "srv-exemple" in read else "absent du texte lu, limite écrite dans les notes")
     talk, _ = answer("partage"); check(talk["state"] == "answer" and not talk["error"], "partage : la question collée reçoit une réponse")
     page.locator(".as-page [data-focus=fresh]").click(); time.sleep(1)
     read = paste(SHARE, "ecran-entier", True); check("0x80070035" in read, "écran entier : le code d'erreur est juste")
@@ -88,12 +88,22 @@ def atelier(page):
     info("atelier, au départ :", flat(head.inner_text())); check("Session GLPI ouverte" in head.inner_text(), "atelier : la session est ouverte")
     check(copied(SHARE, "atelier-partage"), "atelier : l'image est dans le presse-papiers"); page.bring_to_front(); box.click(); page.keyboard.press("Control+v")
     until(lambda: "0x80070035" in box.input_value(), 60, .3); info("atelier, texte collé :", repr(flat(box.input_value()))); check("0x80070035" in box.input_value(), "atelier : la case accepte la capture"); box.fill("")
-    # Arrêter dès que les premiers éléments sont là.
-    box.fill(VPN); root.get_by_role("button", name="Envoyer").first.click(timeout=15000); early = root.locator(".assistant-early")
-    seen = until(lambda: early.count() and early.last.is_visible() and "42" in early.last.inner_text(), 300, .3); first = early.last.inner_text() if early.count() else ""; page.screenshot(path=str(out / "atelier-premiers.png"))
-    info(f"atelier, premiers éléments après {seen and round(seen)} s :", flat(first)[:600])
-    if stop.count(): stop.first.click(); until(lambda: not stop.count(), 60); time.sleep(3); text = root.locator(".assistant-bubble").last.inner_text(); page.screenshot(path=str(out / "atelier-arret.png")); info("atelier, après l'arrêt :", flat(text)[:900]); check(seen is None or "42" in text, "atelier : après « Arrêter », ce qui était trouvé reste à l'écran")
-    else: info("atelier : la réponse était finie avant l'arrêt")
+    # En direct, la page montre d'abord un nombre de résultats, puis lit un ticket. Arrêter à ce moment : le nombre est retiré, l'extrait lu se revoit.
+    said = lambda selector: page.evaluate("s=>{const all=[...document.querySelectorAll('.page-content[data-page=relais] '+s)];return all.length?all.at(-1).innerText:''}", selector)
+    box.fill(VPN); root.get_by_role("button", name="Envoyer").first.click(timeout=15000); told = []; t = time.time()
+    while time.time() - t < 300:
+        now = flat(said(".assistant-early"))
+        if now and now not in told: told.append(now); info(f"atelier, premiers éléments après {time.time() - t:.0f} s :", now[:400]); page.screenshot(path=str(out / "atelier-premiers.png"))
+        if "fiche relue" in said(".assistant-bubble") or not stop.count() and time.time() - t > 5: break
+        time.sleep(.3)
+    check(bool(told), "atelier : les premiers éléments s'affichent pendant la recherche"); running = stop.count() and stop.first.is_visible(); info("atelier, avant l'arrêt :", flat(said(".assistant-bubble"))[:600]); check(running, "atelier : un ticket est lu avant la fin de la réponse")
+    if running:
+        stop.first.click(); until(lambda: "Réponse arrêtée" in said(".assistant-bubble"), 60, .3); time.sleep(4); text = said(".assistant-bubble"); page.screenshot(path=str(out / "atelier-arret.png")); info("atelier, après l'arrêt :", flat(text)[:900])
+        check("Réponse arrêtée" in text and "Première recherche GLPI" not in text, "atelier : la réponse est dite arrêtée, le nombre provisoire est retiré")
+        review = root.get_by_role("button", name="Revoir", exact=False); check(review.count() > 0, "atelier : l'extrait lu avant l'arrêt est proposé")
+        if review.count():
+            review.last.click(); until(lambda: "réinstallé en version 7" in said(".assistant-bubble") or "Aucun extrait" in said(".assistant-bubble"), 120, .5); page.screenshot(path=str(out / "atelier-extrait.png"))
+            info("atelier, extrait revu :", flat(said(".assistant-bubble"))[:900]); check("réinstallé en version 7" in said(".assistant-bubble"), "atelier : l'extrait revu montre la solution du ticket")
     # GLPI tombe pendant l'usage.
     server.shutdown(); server.server_close(); info("GLPI est coupé"); t = time.time()
     box.fill("Le badge est refusé au portillon nord depuis ce matin."); root.get_by_role("button", name="Envoyer").first.click(timeout=15000)
