@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partie: [questions, epreuve, mise-a-jour, demarrage, general, atelier, poste, commune, nouveautes, attente, alertes-1, alertes-2, alertes-3]
+        partie: [questions, epreuve, mise-a-jour, demarrage, general, atelier, poste, commune, nouveautes, attente, alertes-1, alertes-2, alertes-3, alertes-4]
     env:
       PARTIE: ${{ matrix.partie }}
     defaults:

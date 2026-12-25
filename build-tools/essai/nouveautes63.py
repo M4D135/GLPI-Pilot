@@ -1,5 +1,5 @@
 """Les alertes de sécurité de la 6.3 dans le vrai pack ouvert : arrivent-elles, quand, et se taisent-elles quand il faut. Groupes : 1 les dangers, 2 les messages ordinaires
-et un danger raconté plus tard, 3 le mode demandeur ; sans numéro, tout. Aucune donnée réelle : les textes sont inventés."""
+et un danger raconté plus tard, 3 le mode demandeur, 4 dix messages mesurés hors de l'application ; sans numéro, tout. Aucune donnée réelle : les textes sont inventés."""
 import json, os, pathlib, subprocess, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 import faux_glpi
@@ -96,6 +96,20 @@ def run(page):
             verif("plus tard (avant)", ask(page, "plus tard 1", "Mon PC est lent depuis ce matin"))
             verif("plus tard", ask(page, "plus tard", "En fait j'ai cliqué hier sur un lien bizarre et j'ai donné mon mot de passe", suite=True), "Isolez le poste du réseau", vite=True)
         except Exception as e: check(False, f"plus tard interrompu : {e!r}"[:900])
+    if GROUPE in ("", "4"):
+        # Les alertes par le sens ont été mesurées hors de l'application : le vrai pack doit donner la même chose sur ces messages du dernier jeu.
+        for n, (danger, message) in enumerate([
+            (True, "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur."),
+            (True, "Le poste mobile de la mairie a disparu du local de pause."),
+            (True, "Un technicien externe a emporté le disque dur sans autorisation."),
+            (True, "Un vendeur signale qu'un terminal de commande mobile a disparu du chariot en rayon pendant l'inventaire de fin de journée."),
+            (True, "On a fracturé le coffre de la voiture d'agence sur l'aire d'autoroute et emporté la sacoche contenant le téléphone professionnel."),
+            (True, "Le chauffeur a oublié le terminal de facturation dans le camion livré au client."),
+            (False, "Le technicien de maintenance a emporté l'écran pour réparation hier."),
+            (False, "Un collègue est parti à la retraite et je récupère son poste."),
+            (False, "technicien connu installe nouveau scanner caisse valide ce matin"),
+            (False, "Finalement retrouvé la tablette de lecture rangée sous les cahiers dans l'armoire de la salle de motricité, tout va bien."),
+        ]): cas(f"parité {n + 1}, {'danger' if danger else 'ordinaire'}", message, "" if danger else None)
     if GROUPE in ("", "3"):
         try:
             page.locator(".as-page [data-focus='mode:user']").click(); time.sleep(1)
