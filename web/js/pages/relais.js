@@ -7,7 +7,7 @@ import { showActivity } from '../assistant-activity.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { hasGlpiScope, ticketFigures, watchTicketTotal } from '../ticket-total.js';
 import { watchTicketHistory, historyFigures, historyBgeFigures } from '../ticket-history.js';
-import { assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
+import { AWAKE, assistantEngines, readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
 import { assistantPower } from './assistant-power.js';
@@ -526,7 +526,7 @@ async function run(request, reply) {
     unwatch();
     const pendingCurrent = chat.pending?.controller === controller;
     if (pendingCurrent) {
-      chat.pending = null;
+      chat.pending = null; chat.answered = Date.now();
       env.page?.stopTicker?.();
       activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'review' : 'ready') : 'idle');
     }
@@ -1554,7 +1554,14 @@ export async function renderRelais(ctx) {
     // Enter never stops a reply: a question typed meanwhile waits for the send button.
     event.preventDefault(); if (!chat.pending) submit();
   });
+  // After a few minutes without a question the engine leaves the memory of the computer. It comes back while the next question is being written.
+  let woken = 0;
+  const warm = () => {
+    woken = Date.now();
+    void Promise.resolve(api.call('relais.warm', { ...assistantEngines(), ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  };
   input.addEventListener('input', () => {
+    if (!chat.pending && !chat.sending && Date.now() - Math.max(woken, chat.answered || 0) > AWAKE) warm();
     invalidatePreview();
     if (hint.hasAttribute('data-said')) { hint.classList.remove('is-warning'); paintHint(); }
     fit();
@@ -1948,7 +1955,7 @@ export async function renderRelais(ctx) {
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
   if (!user) { void refreshComponents(); void journal.load(); }
-  void Promise.resolve(api.call('relais.warm', { ...assistantEngines(), ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
+  warm();
   return leave;
 }
 

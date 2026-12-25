@@ -5,6 +5,8 @@
 export function assistantEngines(recall = readPreference('memory') === 'on') {
   return { useModel: recall, memory: recall, rerank: true };
 }
+// Without a question, a model leaves the memory of the computer after five minutes. It is asked back before, as soon as somebody writes.
+export const AWAKE = 240000;
 const keys = {
   reasoning: 'glpi-pilot:relais:reasoning', decision: 'glpi-pilot:relais:decision-mode',
   source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation',

@@ -1,6 +1,6 @@
 import { el, button, icon, replaceChildren, showError } from '../../ui.js';
 import { openLibraryTicket } from '../../library-ticket.js';
-import { readPreference, readGenerationPreference } from '../../assistant-preferences.js';
+import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
 import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
@@ -12,8 +12,6 @@ import { guide, under, current } from './demandeur.js';
 import { readPastedPictures } from './image.js';
 import { relaisMemory } from '../relais-memory.js';
 
-// The model is asked back before the five minutes after which it leaves the memory.
-const AWAKE = 240000;
 const OPENS = /^(?:(?:peux[- ]tu|merci de|tu peux) )?(?:ouvre|ouvrir|affiche|afficher|montre|montrer)(?:[- ]moi)? (?:ce|cette|le|la) (?:ticket|fiche|demande)(?:\s*(?:n[°º]\s*|#\s*)?(\d+))?\s*[.!?]*$/i;
 const OPEN_QUESTION = /^\s*(?:(?:à|de|depuis|sur|dans|pour|par|avec|en|vers|chez|et)\s+)?(?:qu[’']|(?:quel(?:le)?s?|où|qui|quoi|que|combien|comment|pourquoi|les?quel(?:le)?s?|laquelle|quand(?![^?]*,))(?=[\s?]))|\sou\s(?!non[\s?])/i;
 const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche|liste|montre|voir|quelles sont)\b.{0,20}\bmes (?:tickets|demandes)\b|^mes (?:tickets|demandes)\b/i;
