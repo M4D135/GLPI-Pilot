@@ -21,7 +21,6 @@ internal static class RelaisDocumentOcr
             [void][Windows.Data.Pdf.PdfPageRenderOptions, Windows.Data.Pdf, ContentType=WindowsRuntime]
             [void][Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
             [void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
-            [void][Windows.Graphics.Imaging.BitmapTransform, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
             [void][Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
             [void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
             [void][Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
@@ -71,35 +70,49 @@ internal static class RelaisDocumentOcr
             exit 0
         } catch { exit 2 }
         """;
-    // Windows reads best where a word is about forty pixels high, and a capture of the screen shows them three times smaller:
-    // a first reading measures the words, a second one reads the picture enlarged to that size.
+    // The capture of a screen shows its words three times smaller than Windows reads them best. How it is enlarged matters more than how much, and no size
+    // reads everything: a path is lost at one and found at another. A first reading measures the words, and the reading that holds the most is kept.
     private const string PictureScript = Opening + """
-            $decoder = Wait-PilotWinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($inputStream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-            $width = [double]$decoder.PixelWidth
-            $height = [double]$decoder.PixelHeight
-            if ($width -lt 1 -or $height -lt 1 -or $width * $height -gt 80000000) { exit 4 }
+            $image = [Drawing.Bitmap]::new($raw)
+            $width = [double]$image.Width
+            $height = [double]$image.Height
+            if ($width * $height -gt 80000000) { exit 4 }
             $most = [Math]::Min([double][Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($width, $height), [Math]::Sqrt(24000000 / ($width * $height)))
+            $gray = [Drawing.Imaging.ImageAttributes]::new()
+            $gray.SetColorMatrix([Drawing.Imaging.ColorMatrix]::new([single[][]]@(
+                [single[]]@(0.299, 0.299, 0.299, 0, 0), [single[]]@(0.587, 0.587, 0.587, 0, 0), [single[]]@(0.114, 0.114, 0.114, 0, 0),
+                [single[]]@(0, 0, 0, 1, 0), [single[]]@(0, 0, 0, 0, 1))))
+            $gray.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
             function Read-PilotPicture([double] $factor) {
-                $factor = [Math]::Min($factor, $most)
-                $size = [Windows.Graphics.Imaging.BitmapTransform]::new()
-                $size.ScaledWidth = [uint32][Math]::Max(1, [Math]::Floor($width * $factor))
-                $size.ScaledHeight = [uint32][Math]::Max(1, [Math]::Floor($height * $factor))
-                $size.InterpolationMode = [Windows.Graphics.Imaging.BitmapInterpolationMode]::Fant
+                $wide = [int][Math]::Max(1, [Math]::Floor($width * $factor))
+                $high = [int][Math]::Max(1, [Math]::Floor($height * $factor))
+                $drawn = [Drawing.Bitmap]::new($wide, $high, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+                $paint = [Drawing.Graphics]::FromImage($drawn)
+                $paint.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $paint.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                $paint.DrawImage($image, [Drawing.Rectangle]::new(0, 0, $wide, $high), 0, 0, $image.Width, $image.Height, [Drawing.GraphicsUnit]::Pixel, $gray)
+                $paint.Dispose()
+                $flow = [IO.MemoryStream]::new()
+                $drawn.Save($flow, [Drawing.Imaging.ImageFormat]::Bmp)
+                $drawn.Dispose()
+                $flow.Position = 0
+                $decoder = Wait-PilotWinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync([IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($flow))) ([Windows.Graphics.Imaging.BitmapDecoder])
                 $bitmap = Wait-PilotWinRT ($decoder.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8,
-                    [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied, $size, [Windows.Graphics.Imaging.ExifOrientationMode]::IgnoreExifOrientation,
-                    [Windows.Graphics.Imaging.ColorManagementMode]::DoNotColorManage)) ([Windows.Graphics.Imaging.SoftwareBitmap])
+                    [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied)) ([Windows.Graphics.Imaging.SoftwareBitmap])
                 return Wait-PilotWinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
             }
-            $result = Read-PilotPicture 1
-            $words = @($result.Lines | ForEach-Object { $_.Words } | ForEach-Object { [double]$_.BoundingRect.Height } | Sort-Object)
-            $usual = 14
+            function Read-PilotText($read) { return ($read.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine }
+            function Measure-PilotText([string] $text) { return ($text -replace '[^\p{L}\p{Nd}]', '').Length }
+            $first = Read-PilotPicture ([Math]::Min(1, $most))
+            $body = Read-PilotText $first
+            $words = @($first.Lines | ForEach-Object { $_.Words } | ForEach-Object { [double]$_.BoundingRect.Height } | Sort-Object)
+            $usual = 10
             if ($words.Count) { $usual = [Math]::Max(1, $words[[int][Math]::Floor($words.Count / 2)]) }
-            $factor = [Math]::Min(4, 40 / $usual)
-            if ($factor -gt 1.2) {
-                $closer = Read-PilotPicture $factor
-                if (@($closer.Lines).Count) { $result = $closer }
+            $factors = @(14, 23, 36 | ForEach-Object { [Math]::Min([Math]::Min(4, $_ / $usual), $most) } | Where-Object { $_ -gt 1.1 } | Select-Object -Unique)
+            foreach ($factor in $factors) {
+                $text = Read-PilotText (Read-PilotPicture $factor)
+                if ((Measure-PilotText $text) -gt (Measure-PilotText $body)) { $body = $text }
             }
-            $body = ($result.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
             if ($body.Length -gt 60000) { exit 4 }
             [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$body)))
             exit 0
