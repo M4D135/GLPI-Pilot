@@ -76,12 +76,15 @@ internal sealed class CaseFile
             if (!Add(known, null, shown, cases < 2)) break;
             cases++;
         }
-        // Two cases that the reranker is sure of say more than a general sheet, and the person waits for what the model reads.
-        var most = cases == 0 ? 2 : pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure) > 1 ? 0 : 1;
-        if (article is not null) { room += Told(article).Length; Add(null, article, Told(article), true); most--; }
-        foreach (var guide in guides.Where(guide => guide != article).Take(Math.Max(0, most))) if (!Add(null, guide, Told(guide), pieces.Count < 2)) break;
+        var most = Beside(cases, pieces.Count(piece => piece.Remedy?.Score >= AssistantAnswer.Sure), article is not null);
+        if (article is not null) { room += Told(article).Length; Add(null, article, Told(article), true); }
+        foreach (var guide in guides.Where(guide => guide != article).Take(most)) if (!Add(null, guide, Told(guide), pieces.Count < 2)) break;
         return new(pieces) { Ordered = ordered };
     }
+
+    /// <summary>How many sheets stay beside these cases and this article of the service. Two cases that the reranker is sure of say more than a general sheet,
+    /// and the person waits for what the model reads.</summary>
+    internal static int Beside(int cases, int sure, bool article) => Math.Max(0, (cases == 0 ? 2 : sure > 1 ? 0 : 1) - (article ? 1 : 0));
 
     /// <summary>The file, then the message, which is read last.</summary>
     internal string Text(LibraryQuestion question)

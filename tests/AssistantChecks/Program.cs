@@ -643,13 +643,21 @@ async Task AnswersAsync()
         var shown = string.Join(", ", fitting.Guides.Select(guide => Array.FindIndex(alike, sheet => sheet.Key == guide.Key) + 1));
         Check("des fiches notées " + string.Join(" ; ", notes) + ", seules restent : " + kept, shown == kept, shown);
     }
-    // Beside two sure cases no sheet is read: the person does not wait for their notes.
-    var sheeted = false;
-    var surely = await LibraryInquiry.SearchAsync(three, new(here, asked, Access.Technician), new()
+    // The person waits for each sheet that the reranker reads: none beside two sure cases, two beside one, and all the close ones when there is no case.
+    foreach (var (certainCases, sheetsNeeded) in new[] { (0, 3), (1, 2), (9, 0) })
     {
-        Sheets = alike, Rank = (_, passages, _) => { sheeted |= passages.Any(passage => alike.Any(sheet => sheet.VectorText == passage)); return Task.FromResult<float[]?>(passages.Select(_ => 2f).ToArray()); }
-    }, CancellationToken.None);
-    Check("à côté de deux cas sûrs, le reclasseur ne lit aucune fiche", surely.Near.Count > 1 && !sheeted, surely.Near.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var (sheetsRated, certainLeft) = (0, certainCases);
+        await LibraryInquiry.SearchAsync(three, new(here, asked, Access.Technician), new()
+        {
+            Sheets = alike, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage =>
+            {
+                if (!alike.Any(sheet => sheet.VectorText == passage)) return certainLeft-- > 0 ? 2f : -9f;
+                sheetsRated++;
+                return 2f;
+            }).ToArray())
+        }, CancellationToken.None);
+        Check($"cas sûrs : {certainCases}, fiches lues par le reclasseur : {sheetsNeeded}", sheetsRated == sheetsNeeded, sheetsRated.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
     // What did not help is told last, whatever the reranker says of it: it sends no general sheet behind a case that nothing makes sure.
     var useless = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Failed = [.. order.Where(key => key.EndsWith("10001", StringComparison.Ordinal))] }, new()
     {

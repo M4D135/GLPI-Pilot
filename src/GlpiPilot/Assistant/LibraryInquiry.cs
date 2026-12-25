@@ -61,9 +61,10 @@ internal static class LibraryInquiry
             var asked = Telling(searched);
             var close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
-            // Beside two cases that are sure, no sheet is read nor shown: none is worth the seconds of the reranker.
-            var settled = found.Near.Count(remedy => remedy.Score >= AssistantAnswer.Sure) > 1;
-            guides.AddRange((await FittingAsync(close, searched, settled ? tools with { Rank = null } : tools, ct).ConfigureAwait(false)).Take(MostGuides - guides.Count).Select(Guide.Of));
+            // The person waits for each sheet that the reranker reads. It reads none when none will stay beside the cases, and two are enough to choose one.
+            var most = CaseFile.Beside(found.Near.Count, found.Near.Count(remedy => remedy.Score >= AssistantAnswer.Sure), guides.Any(guide => guide.Url.Length > 0));
+            guides.AddRange((await FittingAsync(most == 1 ? close.Take(2).ToList() : close, searched, most == 0 ? tools with { Rank = null } : tools, ct).ConfigureAwait(false))
+                .Take(MostGuides - guides.Count).Select(Guide.Of));
         }
         var (open, shared) = await ongoing.ConfigureAwait(false);
         return found with { Guides = guides, Unreachable = unreachable, Ongoing = open, Shared = shared };
