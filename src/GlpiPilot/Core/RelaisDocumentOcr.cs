@@ -77,7 +77,7 @@ internal static class RelaisDocumentOcr
             $width = [double]$image.Width
             $height = [double]$image.Height
             if ($width * $height -gt 80000000) { exit 4 }
-            $most = [Math]::Min([double][Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($width, $height), [Math]::Sqrt(24000000 / ($width * $height)))
+            $most = [Math]::Min([double][Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($width, $height), [Math]::Sqrt(12000000 / ($width * $height)))
             $gray = [Drawing.Imaging.ImageAttributes]::new()
             $gray.SetColorMatrix([Drawing.Imaging.ColorMatrix]::new([single[][]]@(
                 [single[]]@(0.299, 0.299, 0.299, 0, 0), [single[]]@(0.587, 0.587, 0.587, 0, 0), [single[]]@(0.114, 0.114, 0.114, 0, 0),
