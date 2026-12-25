@@ -64,6 +64,8 @@ internal sealed record TicketInHand(TicketLibraryDocument Document, string Title
     internal static IReadOnlyList<string[]> Rows(TicketLibraryDocument document) =>
         (document.Detail?.Sections.Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows) ?? []).Where(row => row.Length > 3).ToList();
     internal static DateTime At(string[] row) => TicketReadingService.TryDate(row[1], out var date) ? date : DateTime.MinValue;
+    /// <summary>When the ticket was opened: GLPI writes it beside its description. The lowest date when these events do not say it.</summary>
+    internal static DateTime Opened(IEnumerable<string[]> rows) => rows.Where(row => row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase)).Select(At).FirstOrDefault(date => date > DateTime.MinValue);
 
     /// <summary>What the description tells, without the header of a mail, the telephone and the courtesies around it. They are kept rather than nothing.</summary>
     internal static string Description(string written)

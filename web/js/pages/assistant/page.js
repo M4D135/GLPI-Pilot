@@ -228,7 +228,7 @@ export async function renderAssistant(ctx) {
   function cited(number) {
     const sources = [...citedSources(), ...(talk.view?.others || [])], open = gestures().find(gesture => gesture.key === activeKey())?.sources.find(source => source.ticket);
     if (!number) return open || sources.find(source => source.ticket) || talk.ticket;
-    return sources.find(source => source.ticket === number) || sources.flatMap(source => source.also || []).concat(talk.view?.ongoing || [], talk.view?.work?.aside || []).find(item => item.ticket === number) || (talk.ticket?.id === number ? talk.ticket : null);
+    return sources.find(source => source.ticket === number) || sources.flatMap(source => source.also || []).concat(talk.view?.shared?.tickets || [], talk.view?.ongoing || [], talk.view?.work?.aside || []).find(item => item.ticket === number) || (talk.ticket?.id === number ? talk.ticket : null);
   }
   async function openTicket(source) {
     if (source.ticket && source.key) { await openLibraryTicket({ api, signal, state }, source.key); return; }
