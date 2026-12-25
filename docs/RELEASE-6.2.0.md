@@ -34,7 +34,7 @@ C’est un indice, pas une preuve. L’Assistant ne connaît que les tickets cop
 
 ## Ce qui est essayé, et ce qui ne l’est pas
 
-- **Capture d’écran** : MESURE_CAPTURE
+- **Capture d’écran** : mesurée avec le lecteur français de Windows, sur 60 images dessinées à partir de 12 messages d’erreur inventés. 54 codes d’erreur sur 55 sont justes, et 4 lettres sur 100 sont fausses. Les chemins et les adresses passent moins bien : 28 sur 50 sont exacts, 14 manquent. C’est pourquoi l’Assistant demande de les relire. Une fenêtre se lit en une seconde environ sur la machine d’essai, un écran entier en trois.
 - **Panne commune** : la règle est mesurée sur deux journées de tickets inventés. Elle voit 18 pannes sur 20. Elle en signale 5 de trop pour 31 questions, dont 3 sur des demandes qui reviennent chaque jour ; c’est ce que doit corriger la comparaison aux jours précédents. Celle-ci n’est pas mesurée sur de vrais tickets.
 - **Fausse alerte** : la règle reconnaît 43 arnaques sur 45 et ne se trompe sur aucun des 55 messages ordinaires qui lui ressemblent, tous inventés.
 - Rien de cette version n’a encore tourné sur un poste de travail, ni sur votre GLPI. Les limites données dans les [notes de la 6.0.0](RELEASE-6.0.0.md) restent valables.
