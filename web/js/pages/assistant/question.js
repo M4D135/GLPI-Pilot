@@ -28,8 +28,14 @@ export function clearAssistantContext() { newTalk(); talk.scope = ''; shown.page
  * A new collection of the table is none of these, so its revision does not count. */
 export function sessionScope(session) {
   const profile = session?.profile;
-  return JSON.stringify([session?.sourceId, session?.accountScope, session?.entityScope, profile?.active, profile?.assigned, !!profile?.canConfigure,
+  return JSON.stringify([session?.installation || '', session?.account || '', profile?.active, profile?.assigned, !!profile?.canConfigure,
     [...(profile?.choices || [])].sort(), !!session?.testMode]);
+}
+/** Whether what was read for one may be shown to the other. A GLPI or an account that nobody knew yet is not another one. */
+export function sameScope(one, other) {
+  if (!one || !other || one === other) return true;
+  const known = JSON.parse(other);
+  return JSON.parse(one).every((value, index) => index < 2 && (!value || !known[index]) || JSON.stringify(value) === JSON.stringify(known[index]));
 }
 
 const durations = () => { try { return JSON.parse(localStorage.getItem(USUAL) || '[]').filter(Number.isFinite); } catch { return []; } };
@@ -103,7 +109,7 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
   if (!talk.title) talk.title = text; else if (told) talk.told.push(told);
   const controller = new AbortController(), pending = { controller, message: text, thread, requestId: crypto.randomUUID(), started: performance.now(), before };
   const { api } = env, scope = sessionScope(env.state.session);
-  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead, letter: null });
+  Object.assign(talk, { state: 'working', pending, scope, asked: { message: text, thread, lead, search, explain, plain, said: lead ? '' : interrupted ? text : told || text }, view: null, message: '', memory: null, notice: '', error: '', facts: [], thought: '', stage: '', components: null, chosen: '', handed: '', messages: [], request: false, decided: false, dropped: false, lead, letter: null });
   const current = () => talk.pending === pending && !controller.signal.aborted;
   /** A text to copy is no answer to the problem in hand: what was on the screen stays under it. One that changes the former text keeps its title. */
   function letter(written) {
@@ -155,9 +161,11 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
     if (talk.pending !== pending || pending.replaced) return;
     // The host may drop a question by itself, on a lock or a new model: it is stopped, not broken.
     const stopped = controller.signal.aborted || error?.name === 'AbortError' || error?.code === 'CANCELLED', begun = talk.letter?.draft ? talk.letter.text : '';
-    // What was already written may be enough.
-    if (begun && stopped) { letter({ text: begun, note: words.letter.cut, asked: text, fresh: !before.letter }); return; }
+    // What was already written may be enough, but not in the place of a whole text that was only being changed.
+    if (begun && stopped && !before.letter) { letter({ text: begun, note: words.letter.cut, asked: text, fresh: true }); return; }
     talk.letter = before.letter;
+    // Nothing new came: the answer in hand stays on the screen, with its alert. A requester whose question broke reads that, and the way out.
+    if (!talk.view && !before.notes && (stopped || talk.mode === 'tech')) talk.view = before.view;
     Object.assign(talk, { state: stopped ? 'stopped' : 'failed', dropped: stopped && !pending.stopped, error: stopped ? '' : error?.message || '', took: performance.now() - pending.started });
   } finally {
     watch();
@@ -192,7 +200,7 @@ function watching(api, pending, scope, current) {
     api.on('assistant.thought', mine(event => { talk.thought = event.text || ''; shown.page?.thinking(); })),
     api.on('relais.components', mine(event => { talk.components = event.components; })),
     api.on('relais.scope.changed', mine(() => retire())),
-    api.on('session.changed', session => { if (current() && sessionScope(session) !== scope) retire(); })
+    api.on('session.changed', session => { if (current() && !sameScope(scope, sessionScope(session))) retire(); })
   ];
   const onClose = () => pending.controller.abort();
   window.addEventListener('pagehide', onClose);
@@ -208,9 +216,9 @@ export function stop() { if (talk.pending) { talk.pending.stopped = true; talk.p
 /** The same question again: after a stop, a failure, or while GLPI did not answer. */
 export function again(env) {
   if (!talk.asked) return;
-  const { message, thread, lead } = talk.asked;
+  const { message, thread, lead, search, explain, plain } = talk.asked;
   talk.thread = thread;
-  return ask(env, message, { lead, again: true });
+  return ask(env, message, { lead, again: true, search, explain, plain });
 }
 
 export const gestures = () => talk.view?.gestures || [];

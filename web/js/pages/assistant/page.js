@@ -3,7 +3,7 @@ import { openLibraryTicket } from '../../library-ticket.js';
 import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
-import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
+import { shown, talk, newTalk, clearAssistantContext, sessionScope, sameScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
 import { inquiry, elapsedLine } from './enquete.js';
 import { answer, answerText, notice, naming } from './reponse.js';
 import { notebook, remember, takeBack } from './carnet.js';
@@ -21,7 +21,7 @@ const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:(?:me|nous)\
 /** The page draws what question.js holds. It can be left and found again while the answer is being prepared. */
 export async function renderAssistant(ctx) {
   const { root, api, state, signal } = ctx;
-  if (talk.scope && talk.scope !== sessionScope(state.session)) clearAssistantContext();
+  if (!sameScope(talk.scope, sessionScope(state.session))) clearAssistantContext();
   const env = { api, state, signal, user: state.session?.profile?.active === 'user', installation: '', agent: null, navigate: ctx.navigate };
   if (env.user) talk.mode = 'user';
   const given = ctx.params?.ticket;
@@ -272,6 +272,8 @@ export async function renderAssistant(ctx) {
     try {
       const result = await api.call('relais.agent.connect', {}, { signal });
       if (result.session) state.session = result.session;
+      // Someone else opened their session: nothing of the former conversation is theirs.
+      if (!sameScope(talk.scope, sessionScope(state.session))) retire();
       talk.scope = talk.state === 'empty' && !talk.request ? '' : sessionScope(state.session);
       await readAgent();
     } finally { connecting = false; }
@@ -293,7 +295,7 @@ export async function renderAssistant(ctx) {
     if (done) event.preventDefault();
   };
   document.addEventListener('keydown', keys);
-  const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
+  const offSession = api.on('session.changed', session => { if (!connecting && !talk.pending && !sameScope(talk.scope, sessionScope(session))) retire(); });
   const own = { paint, progress, thinking, writing, announce, focus, renewed: forget, settled: () => { woken = Date.now(); if (!env.agent && !signal.aborted) void known(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;

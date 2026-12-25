@@ -411,9 +411,13 @@ public sealed partial class PilotApplication : IAsyncDisposable
         var safe = AppPaths.SafeLog(message); _logs.Enqueue(safe); while (_logs.Count > 500) _logs.TryDequeue(out _);
         AppPaths.AppendLog(safe); Publish("operation.log", new { at = DateTimeOffset.Now, message = safe });
     }
-    private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, administration = false, status = "Assistance informatique" } : _simulation is { } simulation ? simulation.SessionState() : new
+    /// <summary>Which GLPI is open, and whose account the portal was proven for: two fingerprints that the page compares, to show nothing of the one to the other.</summary>
+    private string SessionInstallation() { try { return ObjectIdentity.InstallationKey(Settings.PortalUrl); } catch (InvalidDataException) { return ""; } }
+    private string SessionAccount() { try { return RelaisMemoryOwner(); } catch (InvalidOperationException) { return ""; } }
+    private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, administration = false, status = "Assistance informatique", installation = SessionInstallation(), account = SessionAccount() }
+        : _simulation is { } simulation ? simulation.SessionState() : new
     {
-        profile = OperatorView(), revision = Revision, loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
+        profile = OperatorView(), revision = Revision, installation = SessionInstallation(), loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
         rows = Result?.Rows.Count ?? 0, columns = Result?.Headers.Count ?? 0, complete = Result?.Complete ?? false,
         date = Result?.ExtractedAt, historical = IsHistorical, demo = Result?.Provenance.SourceKind == "demo", demoSimulation = IsSimulationInstance && _simulationLiveData?.Provenance.SourceKind == "demo",
         testMode = IsTestMode, testFileName = _localFileTest?.FileName ?? "", testCanRestore = _localFileTest?.Previous is not null,

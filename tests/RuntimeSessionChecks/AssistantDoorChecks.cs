@@ -135,6 +135,10 @@ internal static class AssistantDoorChecks
             }
             var vague = await f.Call("assistant.ask", new { question = "J'ai un problème", requestId = "premier-5", memory = false, history = false });
             Require(vague.GetProperty("mode").GetString() == "describe" && vague.GetProperty("message").GetString()! is var said && said.Contains("l’aide du service", StringComparison.Ordinal) && !said.Contains("ticket", StringComparison.Ordinal), vague.GetRawText());
+            // The page compares whose session it is, to show nothing of one account to the next: two accounts differ, and neither is named.
+            var owned = await f.Call("session.get", new { }); f.App.UseRelaisIdentityFixture("compte-deux"); var other = await f.Call("session.get", new { });
+            Require(owned.GetProperty("account").GetString()!.Length > 0 && other.GetProperty("account").GetString()!.Length > 0 && owned.GetProperty("account").GetString() != other.GetProperty("account").GetString()
+                && !owned.GetRawText().Contains("compte-", StringComparison.Ordinal) && owned.GetProperty("installation").GetString() == other.GetProperty("installation").GetString(), owned.GetRawText());
         }),
         ("Assistant: a text to write is told from a trouble and from what is asked of GLPI", () => { AssistantTextTable.Check(); return Task.CompletedTask; }),
         ("Assistant: the text of a message is told from what is asked of it", () => { AssistantGivenTable.Check(); return Task.CompletedTask; }),

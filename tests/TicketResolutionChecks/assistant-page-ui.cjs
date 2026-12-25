@@ -74,7 +74,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
             return Promise.resolve({});
           }
         };
-        H.state = { session: { revision: 1, sourceId: 'essai', accountScope: 'a', profile: { active: 'tech', assigned: 'tech', choices: [] } } };
+        H.state = { session: { revision: 1, installation: 'essai', account: 'a', profile: { active: 'tech', assigned: 'tech', choices: [] } } };
         H.mount = async (params = {}) => {
           H.unmount?.();
           const { renderAssistant } = await import('/js/pages/assistant/page.js');
@@ -587,7 +587,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await page.getByRole('menuitem').first().waitFor();
     assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Questions précédentes', 'Conversation et suivi de mes demandes', 'Libérer la mémoire du poste']);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, accountScope: 'b' } }); });
+    await page.evaluate(() => { H.agent = { ...H.agent, available: true }; H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, account: 'b' } }); });
     await act('Me connecter à GLPI').click();
     await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(node => node.textContent === 'Me connecter à GLPI'));
     await act('Où en est ma demande ?').click();
@@ -629,7 +629,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await ask('Une dernière question'); await turn(t => t.resolve()); await act('A réglé').waitFor();
     await page.evaluate(() => H.emit('session.changed', { ...H.state.session, revision: 2 }));
     assert.equal(await page.locator('.as-gesture').count(), 2, 'a new collection keeps the answer');
-    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, accountScope: 'autre' }));
+    await page.evaluate(() => H.emit('session.changed', { ...H.state.session, account: 'autre' }));
     assert.equal(await page.locator('.as-gesture').count(), 0);
     assert.ok(await page.getByText('La session a changé').isVisible());
 
@@ -735,6 +735,47 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await page.getByText('ce texte est incomplet').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera');
         await ask('Une phrase de plus'); await turn(t => t.step('text', 'J’écris le texte')); await act('Arrêter').click();
         await act('Copier le texte').waitFor(); assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera', 'the former text comes back');
+      },
+      'a stop or a failure leaves the answer in hand on the screen, with its alert': async () => {
+        await ask('Le badge est refusé au portillon'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+        await ask('Au bureau 4'); await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'what was found stays after a stop');
+        await act('Préparer un suivi').waitFor();
+        await act('Reprendre').click(); await page.waitForFunction(() => H.asked.at(-1).args.question === 'Au bureau 4');
+        await turn(t => t.fail(new Error('Panne inventée'))); await act('Réessayer').waitFor();
+        assert.equal(await page.locator('.as-gesture').count(), 2, 'what was found stays after a failure');
+        await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+        await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Isolez le poste du réseau.', gestures: [], advice: [], question: '', others: [] })));
+        const alert = page.locator('.as-notice.is-danger'); await alert.waitFor();
+        await ask('Le poste est au bureau 4'); await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.ok(await alert.isVisible(), 'the instruction of safety is not lost with a stop');
+      },
+      'a text being changed is not replaced by its first words, and a resumed question keeps what it asked': async () => {
+        const letter = message => turn((t, told) => t.raw({ mode: 'chat', talk: 'text', searchable: true, view: null, thread: null, notice: '', mark: 'Relisez avant d’envoyer.', message: told }), message);
+        await ask('Écris une annonce pour la coupure de lundi'); await letter('Lundi, le réseau sera coupé de 8 h à 10 h.'); await act('Copier le texte').waitFor();
+        await ask('Plus court'); await turn(t => t.write('Lundi')); await page.locator('.as-letter-text').filter({ hasText: /^Lundi$/ }).waitFor();
+        await act('Arrêter').click(); await act('Reprendre').waitFor();
+        assert.equal(await page.locator('.as-letter-text').textContent(), 'Lundi, le réseau sera coupé de 8 h à 10 h.');
+        await act('Nouvelle question').click(); await ask('Écris une consigne pour la salle'); await letter('Éteignez l’écran en partant.');
+        await act('Chercher dans les tickets résolus').click(); await page.waitForFunction(() => H.asked.at(-1).args.search === true);
+        await act('Arrêter').click(); await act('Reprendre').click();
+        await page.waitForFunction(count => H.asked.length === count, await page.evaluate(() => H.asked.length));
+        assert.equal((await last()).question, 'Écris une consigne pour la salle'); assert.equal((await last()).search, true, 'the search in the tickets is resumed, not the text');
+      },
+      'a conversation goes on when its account is known, and stops for another one': async () => {
+        await asUser();
+        const before = await page.evaluate(() => ({ agent: H.agent, session: H.state.session, connect: H.replies['relais.agent.connect'] }));
+        const connect = account => page.evaluate(name => { H.replies['relais.agent.connect'] = () => ({ session: { ...H.state.session, account: name } }); H.agent = { ...H.agent, canConnect: true, available: false }; H.unmount(); return H.mount(); }, account);
+        try {
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: '' }; });
+          await connect('premier'); await ask('Mon dossier personnel est vide');
+          await turn(t => t.resolve(H.view({ state: 'nothing', gestures: [], advice: [], question: '', others: [] })));
+          const description = page.getByLabel('Description du ticket'); await description.waitFor();
+          await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'premier');
+          assert.match(await description.inputValue(), /Mon dossier personnel est vide/, 'nobody loses their words by connecting');
+          await connect('second'); await act('Me connecter à GLPI').first().click(); await page.waitForFunction(() => H.state.session.account === 'second');
+          await page.waitForFunction(() => !document.body.innerText.includes('Mon dossier personnel') && ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
+        } finally { await page.evaluate(kept => { H.agent = kept.agent; H.state.session = kept.session; delete H.replies['relais.agent.connect']; }, before); }
       },
       'what was stopped is still known when the search goes on': async () => {
         await ask('Le badge est refusé au portillon'); await lead(); await act('Arrêter').click();
@@ -1142,16 +1183,16 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       },
       'the request typed by one account is never shown to the next one': async () => {
         await asUser();
-        const description = page.getByLabel('Description du ticket'), account = await page.evaluate(() => H.state.session.accountScope);
+        const description = page.getByLabel('Description du ticket'), account = await page.evaluate(() => H.state.session.account);
         try {
           await act('Je préfère envoyer une demande').click();
           await description.fill('Mon dossier personnel');
-          await page.evaluate(() => { H.state.session = { ...H.state.session, accountScope: 'autre' }; H.emit('session.changed', H.state.session); });
+          await page.evaluate(() => { H.state.session = { ...H.state.session, account: 'autre' }; H.emit('session.changed', H.state.session); });
           await page.waitForFunction(() => ![...document.querySelectorAll('input, textarea')].some(node => node.value.includes('Mon dossier personnel')));
           await act('Je préfère envoyer une demande').click();
           await description.waitFor();
           assert.equal(await description.inputValue(), '');
-        } finally { await page.evaluate(value => { H.state.session = { ...H.state.session, accountScope: value }; }, account); }
+        } finally { await page.evaluate(value => { H.state.session = { ...H.state.session, account: value }; }, account); }
       },
       'a word to the memory is no title, and can be asked as it is': async () => {
         await asUser();
