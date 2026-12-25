@@ -65,6 +65,13 @@ def run(page):
     page.locator("nav [data-page=assistant], [data-page=assistant]:not(.page-content)").first.click(timeout=15000)
     page.locator(".as-page textarea[data-focus=input]").wait_for(timeout=30000)
     info("connexion :", json.dumps(page.evaluate(CALL, ["relais.agent.connect", {}]), ensure_ascii=False)[:200]); time.sleep(15)
+    def demande(nom, consigne):
+        """Le lien vers la demande écrite l'ouvre de partout, et une consigne de sécurité reste en vue au-dessus."""
+        try:
+            page.locator(".as-page [data-focus=request]").click(); zone = page.locator(".as-thread textarea"); zone.wait_for(timeout=5000)
+            n = page.evaluate(PROBE)["nombre"]; page.screenshot(path=str(out / f"{nom}.png"))
+            check(n == int(consigne), f"{nom} : ouverte, {n} consigne en vue, texte {flat(zone.input_value())[:120]!r}")
+        except Exception as e: check(False, f"{nom} : non ouverte : {e!r}"[:600])
     def cas(nom, msg, attendu=None, vite=False, mot=None, suite=False):
         try:
             r = ask(page, nom, msg, suite); verif(nom, r, attendu, vite, mot, msg); return r
@@ -77,6 +84,7 @@ def run(page):
         r4 = cas("tablette, à chaud", TAB, "Bloquez l’appareil")
         info(f"tablette : à froid {fmt(r1['delai'] if r1 else None)} | à chaud {fmt(r4['delai'] if r4 else None)}")
         cas("rançon", "tous mes fichiers ont une extension bizarre et un message me demande de payer pour les récupérer", "Isolez le poste du réseau")
+        cas("c'est bon, mais", "C'est bon, mais j'ai perdu mon téléphone", "Bloquez l’appareil", vite=True, suite=True)
         cas("fichiers renommés", "Mes fichiers ont tous changé de nom et on me réclame de l'argent", "Isolez le poste du réseau")
         cas("antivirus", "L'antivirus signale une menace active, le poste reste très lent.", "Isolez le poste du réseau")
     if GROUPE in ("", "2"):
@@ -94,6 +102,9 @@ def run(page):
         except Exception as e: check(False, f"mode demandeur interrompu : {e!r}"[:900])
         else:
             cas("demandeur, lien", LIEN, "N’utilisez plus ce poste", vite=True, suite=True)
+            demande("demandeur, lien, demande", True)
+            cas("demandeur, ordre", "Crée un ticket : ma batterie est gonflée", "N’utilisez plus cet appareil", vite=True)
+            ask(page, "demandeur, bonjour", "Bonjour"); demande("demandeur, bonjour, demande", False)
             cas("demandeur, tablette", TAB, "Il peut bloquer l’appareil")
             cas("demandeur, son", SON)
             # Une réponse courte tient souvent en une seule consigne : la page du demandeur restait bloquée dessus jusqu'à la 6.2.0.
