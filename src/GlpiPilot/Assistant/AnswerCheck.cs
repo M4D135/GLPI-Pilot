@@ -10,7 +10,7 @@ internal sealed record CheckedLine(LineKind Kind, string Text, IReadOnlyList<cha
 
 /// <summary>Reads what the model wrote, line by line as it comes, and keeps what its pieces prove. A line that does not hold loses the
 /// sentence at fault, or goes away: it is never moved elsewhere as a general advice, and it never takes the rest of the answer with it.</summary>
-internal sealed class AnswerCheck(CaseFile file, string message, Access access, Attempts attempts, string? typed = null)
+internal sealed class AnswerCheck(CaseFile file, string message, Access access, Attempts attempts, string? typed = null, string asked = "")
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private static readonly Regex Marker = new(@"^\s*(?:[-•*–—]|\d{1,2}\s?[.)])\s+", Options);
@@ -55,6 +55,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
 
     private readonly Evidence _message = new(message), _typed = new(typed ?? message);
+    private readonly AlreadySaid _said = new(message, attempts, asked);
     private readonly List<char> _useful = [];
     private readonly List<CheckedLine> _lines = [];
     private readonly List<(string Text, string Reason)> _refused = [];
@@ -279,6 +280,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         var everything = file.Everything;
         if (ExactTerms.In(line).FirstOrDefault(term => !Told(term) && !everything.Any(piece => piece.Holds(term))) is { } term) { _refused.Add((line, "absent des cas : " + term)); return; }
         if (Copied(line)) { _refused.Add((line, "recopié de l'exemple")); return; }
+        if (_said.Answers(line)) { _refused.Add((line, "le message y répond déjà")); return; }
         _lines.Add(new(LineKind.Question, Letters.Replace(line, "").Trim(), []));
     }
 }

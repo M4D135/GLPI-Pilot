@@ -177,8 +177,8 @@ internal static class AssistantAnswer
         var cut = false;
         var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought, Cut = () => cut = true };
         // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
-        var said = question.Searched + "\n" + question.Message;
-        var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
+        var said = Described(question);
+        var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed, question.Asked);
         void Show(string text)
         {
             if (!coming.Read(text)) return;
@@ -190,7 +190,7 @@ internal static class AssistantAnswer
         // A model that hands back nothing did not judge that nothing fits: it failed, and the tickets speak for themselves.
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Le modèle n’a rien écrit.");
         // What is kept is judged on the whole text, whatever came piece by piece.
-        var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
+        var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed, question.Asked);
         read.Read(text, over: true, cut);
         tools.Note?.Invoke("controle", () => new
         {
@@ -224,9 +224,12 @@ internal static class AssistantAnswer
         return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near switch { 0 => "", 1 => " Le plus proche est listé dessous.", _ => " Les plus proches sont listés dessous." }), [])
         {
             Advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [],
-            Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : "Quel est le message exact affiché, et depuis quand ?"
+            Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : new AlreadySaid(Described(question), attempts, question.Asked).Missing()
         };
     }
+
+    /// <summary>All that the person said of this problem.</summary>
+    private static string Described(LibraryQuestion question) => question.Searched + "\n" + question.Message;
 
     private const string Noted = "Ce que le service a noté :";
 

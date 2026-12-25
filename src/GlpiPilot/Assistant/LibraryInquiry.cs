@@ -21,6 +21,9 @@ internal static class LibraryInquiry
     /// <summary>The note of the reranker from which this computer knows enough, and the number of remedies that is enough without it.</summary>
     internal const float Confident = 0f;
     private const int Several = 3, MostGuides = 2;
+    /// <summary>How many of the closest sheets the reranker reads, and the note under which a sheet speaks of something else.</summary>
+    private const int SheetsRead = 4;
+    internal const float Fitting = -5f;
 
     internal static async Task<Findings> SearchAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
@@ -53,12 +56,33 @@ internal static class LibraryInquiry
         if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
         {
             var asked = Telling(searched);
-            guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
-                .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
+            var close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
+                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Select(item => item.Sheet).ToList();
+            guides.AddRange((await FittingAsync(close, searched, tools, ct).ConfigureAwait(false)).Take(MostGuides - guides.Count).Select(Guide.Of));
         }
         var (open, shared) = await ongoing.ConfigureAwait(false);
         return found with { Guides = guides, Unreachable = unreachable, Ongoing = open, Shared = shared };
+    }
+
+    /// <summary>The closest sheets once the reranker has read them: the one that speaks of this problem first, without those that speak of another. Words
+    /// alone lend a sheet on remote desktops to a shared folder. Without the reranker, the order of the search stays.</summary>
+    private static async Task<IReadOnlyList<RelaisSheet>> FittingAsync(List<RelaisSheet> sheets, string searched, AssistantTools tools, CancellationToken ct)
+    {
+        var read = sheets.Take(SheetsRead).ToList();
+        if (await ScoresAsync(searched, read.Select(sheet => sheet.VectorText).ToList(), tools, ct).ConfigureAwait(false) is not { } scores) return sheets;
+        var ordered = read.Zip(scores).OrderByDescending(pair => pair.Second).ToList();
+        tools.Note?.Invoke("classement", () => new { ou = "fiches", fiches = ordered.Select(pair => new { cle = pair.First.Key, titre = pair.First.Title, score = Math.Round(pair.Second, 2) }) });
+        return ordered.Where(pair => pair.Second >= Fitting).Select(pair => pair.First).ToList();
+    }
+
+    /// <summary>The notes that the reranker gives these texts against the message. Null when it cannot tell.</summary>
+    private static async Task<float[]?> ScoresAsync(string message, List<string> passages, AssistantTools tools, CancellationToken ct)
+    {
+        if (tools.Rank is null || passages.Count == 0) return null;
+        float[]? scores;
+        try { scores = await tools.Rank(message, passages, ct).ConfigureAwait(false); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+        return scores is not null && scores.Length == passages.Count && scores.All(float.IsFinite) ? scores : null;
     }
 
     /// <summary>The open tickets that tell the same problem, and whether many people have had it since yesterday. Without them the answer stays the same: a
@@ -343,10 +367,7 @@ internal static class LibraryInquiry
         if (remedies.Count == 0) return true;
         tools.Progress?.Invoke(new(InquiryStep.Compare, "Je compare " + remedies.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + (further ? remedies.Count == 1 ? " autre remède" : " autres remèdes" : remedies.Count == 1 ? " remède" : " remèdes") + " avec le message") { Count = remedies.Count });
-        float[]? scores;
-        try { scores = await tools.Rank!(RelaisVectors.Cut(question.Asking, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), ct).ConfigureAwait(false); }
-        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
-        if (scores is null || scores.Length != remedies.Count || scores.Any(score => !float.IsFinite(score))) return false;
+        if (await ScoresAsync(RelaisVectors.Cut(question.Asking, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), tools, ct).ConfigureAwait(false) is not { } scores) return false;
         foreach (var (remedy, score) in remedies.Zip(scores)) notes[remedy.Case.Key] = score;
         return true;
     }

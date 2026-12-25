@@ -13,7 +13,7 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
+Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); }
@@ -213,6 +213,30 @@ void Tries()
     }) Check($"« {gesture} » après « {message} », cité d'un ticket qui dit « {source} »", new Attempts(message).Repeats(WordRoots.In(gesture), WordRoots.In(source).Contains) == repeated);
     const string badge = "Réencodage du badge du gardien depuis le poste d’accueil.", reader = "Remplacement du lecteur de badge du portillon par le fournisseur Orion.";
     Check("le geste dont la personne parle est reconnu, pas son voisin", new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(badge) && !new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(reader));
+}
+
+// What the message says is not asked again. A question that it does not settle stays, even with the same words.
+void Questions()
+{
+    foreach (var (message, question, answered) in new[]
+    {
+        ("Mon micro ne marche plus dans Teams depuis la mise à jour. Le voyant du micro est éteint.", "Le micro intégré est-il bien allumé physiquement ?", true),
+        ("Le partage « Marketing » est inaccessible pour toute l'équipe, erreur d'authentification.", "L'erreur est-elle spécifique à ce poste ou généralisée à toute l'équipe ?", true),
+        ("L'imprimante fait des bourrages à répétition, les galets d'entraînement semblent usés.", "Les rouleaux d'entraînement sont-ils bien usés ?", true),
+        ("Le wifi coupe toutes les 5 minutes dans la salle de réunion.", "La coupure est-elle régulière (toutes les 5 minutes) ou aléatoire ?", true),
+        ("Mon écran reste noir quand je sors de la mise en veille.", "L'écran reste-t-il noir dès que vous sortez de la veille, ou seulement après un certain temps ?", true),
+        ("Impossible d'ouvrir le partage, code 0x80070035.", "Quel est le code d'erreur exact affiché ?", true), ("J'ai déjà redémarré l'imprimante, rien ne change.", "Avez-vous redémarré l'imprimante ?", true),
+        ("Plus de réseau depuis ce matin au bureau 12.", "Depuis quand le réseau est-il coupé ?", true),
+        ("Erreur 407 sur le poste 12, le navigateur tourne en rond.", "L'erreur 407 apparaît-elle sur plusieurs sites ?", false), ("Mon VPN se coupe toutes les 5 minutes.", "Le VPN se coupe-t-il aussi sur un autre poste ou en Wi-Fi ?", false),
+        ("Des lignes noires sur mes impressions, le rouleau est propre.", "Les lignes sont-elles présentes uniquement sur les impressions ou aussi sur les scans ?", false),
+        ("Mon client VPN affiche une erreur de certificat expiré.", "Le certificat a-t-il déjà été renouvelé ?", false), ("Le badge est refusé au portillon.", "Quel est le numéro du badge ?", false)
+    }) Check($"« {question} » après « {message} »", new AlreadySaid(message, new(message)).Answers(question) == answered);
+    Check("la question à laquelle la personne vient de répondre n'est pas reposée", new AlreadySaid("Le badge est refusé\nnon", new(""), "Un autre badge passe-t-il ?").Answers("Un autre badge passe-t-il ?"));
+    foreach (var (message, missing) in new[]
+    {
+        ("Le badge est refusé au portillon.", "Quel est le message exact affiché, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel est le message exact affiché, et d’autres personnes sont-elles touchées ?"),
+        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Comment créer une règle dans Outlook ?", "")
+    }) Check("ce qui manque : " + message, new AlreadySaid(message, new(message)).Missing() == missing, new AlreadySaid(message, new(message)).Missing());
 }
 
 // What a message does with the answer before it: C goes on, F says that it did not help, E that nothing did, S that it is settled, N is another problem.
