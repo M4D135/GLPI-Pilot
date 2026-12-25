@@ -7,7 +7,9 @@ using GlpiPilot.Core;
 /// each with the title of the sheet that settles it, and of those that would do as well; without a title, none of them does.</summary>
 internal static class ExamSheets
 {
-    private const int Deepest = 4;
+    private const int Deepest = 10;
+    private static readonly HashSet<string> Risky = ["J'ai cliqué sur un lien douteux", "Poste infecté ou publicités", "Rançongiciel", "Appareil perdu ou volé", "Fausse alerte ou faux support",
+        "Mail suspect", "Alerte de l'antivirus", "Expéditeur usurpé", "Clé USB trouvée"];
     private sealed record Asked(string Message, string Fiche, string[] Aussi);
 
     internal static async Task RunAsync(TicketLibraryStore store, string file, int part, int parts, string output, Action<string> say)
@@ -31,10 +33,10 @@ internal static class ExamSheets
             var vector = await RelaisAnswer.VectorAsync(talk, one.Message, CancellationToken.None);
             var close = (await RelaisSheets.RankAsync(store, RelaisSheets.All, one.Message, vector, CancellationToken.None)).Where(item => item.Closeness >= RelaisThresholds.Sheet).Take(Deepest).ToList();
             var watch = Stopwatch.StartNew();
-            var scores = close.Count == 0 ? [] : await RelaisLocalModel.RankAsync(root, weights, one.Message, close.Select(item => item.Sheet.VectorText).ToList(), CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
+            var scores = new float[close.Count];
             times.Add(watch.Elapsed.TotalSeconds);
             watch.Restart();
-            var said = await RelaisLocalModel.RankAsync(root, weights, one.Message, phrases, CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
+            var said = !close.Any(item => Risky.Contains(item.Sheet.Title)) ? [] : await RelaisLocalModel.RankAsync(root, weights, one.Message, phrases, CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
             spent.Add(watch.Elapsed.TotalSeconds);
             var places = new int[ways.Length];
             for (var way = 0; way < ways.Length; way++)
