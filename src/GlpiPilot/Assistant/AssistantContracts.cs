@@ -81,6 +81,11 @@ internal sealed record KnownRemedy(SolvedCase Case, IReadOnlyList<SolvedCase> Al
     internal float? Score { get; init; }
     /// <summary>How close its tickets are to the question in meaning, when the search could compare them.</summary>
     internal double? Meaning { get; init; }
+    /// <summary>Its tickets give the code of an error, and the question gives another one. Two codes look alike to an engine that compares meanings, and
+    /// they are two troubles.</summary>
+    internal bool OtherCode { get; init; }
+    /// <summary>Close to the question for the reranker. Another code of error is another trouble, unless it is sure all the same.</summary>
+    internal bool Near => Score >= AssistantAnswer.Sure || Score >= AssistantAnswer.Close && !OtherCode;
     internal int Times => 1 + Also.Count;
     /// <summary>One of these tickets tells this remedy.</summary>
     internal bool ToldBy(IReadOnlyCollection<string> keys) => keys.Count > 0 && Also.Prepend(Case).Any(item => keys.Contains(item.Key));
@@ -139,10 +144,10 @@ internal sealed record Findings(IReadOnlyList<KnownRemedy> Remedies, IReadOnlyLi
     internal bool Judged => Remedies.Any(remedy => remedy.Score is not null);
     /// <summary>The remedies close to the question. Once the reranker has read the first ones, those it calls foreign are not, nor those too far down for it to
     /// read. It notes low a problem told in quite other words: when it calls them all foreign, the tickets that mean nearly the same stay near.</summary>
-    internal IReadOnlyList<KnownRemedy> Near => !Judged ? Remedies : Remedies.Where(remedy => remedy.Score >= AssistantAnswer.Close).ToList() is { Count: > 0 } near ? near
-        : Remedies.Where(remedy => remedy.Score is not null && remedy.Meaning >= AssistantAnswer.Same).Take(AssistantAnswer.Composed).ToList();
+    internal IReadOnlyList<KnownRemedy> Near => !Judged ? Remedies : Remedies.Where(remedy => remedy.Near).ToList() is { Count: > 0 } near ? near
+        : Remedies.Where(remedy => remedy.Score is not null && !remedy.OtherCode && remedy.Meaning >= AssistantAnswer.Same).Take(AssistantAnswer.Composed).ToList();
     /// <summary>When nothing is near, the remedy that comes closest in meaning. It is listed for the technician to compare: nothing is drawn from it.</summary>
-    internal KnownRemedy? Closest => Near.Count > 0 ? null : Remedies.Where(remedy => remedy.Score is not null && remedy.Meaning >= AssistantAnswer.Akin).MaxBy(remedy => remedy.Meaning);
+    internal KnownRemedy? Closest => Near.Count > 0 ? null : Remedies.Where(remedy => remedy.Score is not null && !remedy.OtherCode && remedy.Meaning >= AssistantAnswer.Akin).MaxBy(remedy => remedy.Meaning);
     internal static readonly Findings None = new([], [], [], 0);
 }
 
@@ -156,6 +161,8 @@ internal sealed record AssistantTools
     internal RelaisWriter? Write { get; init; }
     /// <summary>What this computer found, before GLPI is read.</summary>
     internal Action<Findings>? Known { get; init; }
+    /// <summary>What to do at once, as soon as the meaning of the message tells a danger. Null when nobody has to look for one.</summary>
+    internal Action<string>? Danger { get; init; }
     /// <summary>The remedies found, before a word is written.</summary>
     internal Action<string>? Early { get; init; }
     /// <summary>The checked text so far, each time a line is complete.</summary>

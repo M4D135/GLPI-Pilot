@@ -216,6 +216,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await noStarterQuestions();
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
     assert.deepEqual(await last('relais.warm'), { useModel: true, memory: true, rerank: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
+    // The engine may have left the memory since: it is asked back once, at the first word of the next question.
+    const warmed = (await ops('relais.warm')).length;
+    await input.fill('L'); assert.equal((await ops('relais.warm')).length, warmed);
+    await page.evaluate(() => { H.now = Date.now; const now = Date.now.bind(Date); Date.now = () => now() + 300000; });
+    await input.fill('Le'); await input.fill('Le badge'); assert.equal((await ops('relais.warm')).length, warmed + 1);
+    await page.evaluate(() => { Date.now = H.now; }); await input.fill('');
     // Conversation and memory remain available locally without tickets or a GLPI session.
     assert.equal(await page.locator('.assistant-state').innerText(), 'Conversation et mémoire de ce poste');
     assert.equal(await input.isEnabled(), true);

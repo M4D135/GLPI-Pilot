@@ -13,8 +13,9 @@ void Check(string name, bool holds, string seen = "")
     else { failed.Add(name); Console.WriteLine("ÉCHEC · " + name + (seen.Length > 0 ? "\n    vu : " + seen.ReplaceLineEndings(" ⏎ ") : "")); }
 }
 
-Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
+Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
+Breaches.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
@@ -81,6 +82,12 @@ void Terms()
         ("Videz %LOCALAPPDATA%\\Temp.", "%LOCALAPPDATA%\\Temp"), ("Passez à la version 8.6 du pilote.", "8.6"), ("Lancez services.msc.", "services.msc"), ("Choisissez « Réparer en ligne ».", "Réparer en ligne"), ("Allez dans Fichier > Options.", "Options")
     }) Check("terme exact relevé : " + term, ExactTerms.In(text).Contains(term), In(text));
     Check("un trait d'union de phrase n'est pas une commande", ExactTerms.In("Débranchez-le, puis rebranchez-le vous-même.").Count == 0, In("Débranchez-le, puis rebranchez-le vous-même."));
+    // Two codes of the same kind are two troubles. A number and a name can tell the same one.
+    foreach (var (one, other, differ) in new[]
+    {
+        ("Mon téléphone affiche 0x80072F0D", "Erreur code 0x80070005 Office", true), ("Erreur 0x80070005 au scan", "Accès refusé (0x80070005) sur le partage", false), ("Message d'erreur 407", "Page du proxy en boucle, ERR_PROXY_AUTH_REQUESTED", false),
+        ("Erreur 407 sur Chrome", "Erreur 552 quota", true), ("Plus de son depuis ce matin, bureau 12", "Erreur 552 quota", false), ("ERR_CERT_DATE_INVALID", "NET::ERR_CERT_AUTHORITY_INVALID sur l'intranet", true), ("code d'erreur : E04", "Le copieur affiche le code E11", true)
+    }) Check($"codes d'erreur différents : « {one} » et « {other} »", ExactTerms.Differ(ExactTerms.Codes(one), ExactTerms.Codes(other)) == differ, string.Join('|', ExactTerms.Codes(one)) + " / " + string.Join('|', ExactTerms.Codes(other)));
     Check("les noms propres sont relevés, pas le premier mot", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")) == "Outlook|VPN", string.Join('|', ExactTerms.Names("Redémarrez Outlook, puis le VPN de l'agence. Ensuite testez.")));
 }
 
@@ -194,7 +201,10 @@ void Tries()
     {
         ("J'ai déjà redémarré l'imprimante, rien ne change.", "Redémarrez l'imprimante.", true), ("Pilote réinstallé sans effet.", "Réinstallez le pilote.", true), ("On a vidé le cache Outlook hier.", "Videz le cache d'Outlook.", true),
         ("J'ai redémarré le PC.", "Redémarrez le service spouleur.", false), ("Depuis hier, l'imprimante est déjà arrivée en panne deux fois.", "Redémarrez l'imprimante.", false), ("L'imprimante ne marche plus.", "Redémarrez l'imprimante.", false),
-        ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false)
+        ("J'ai changé de bureau et le téléphone ne sonne plus.", "Changez le téléphone.", false), ("J'ai déjà essayé de réinstaller le pilote.", "Désinstallez le pilote.", false),
+        // What was not done is still worth proposing. Off, then on again, is a restart.
+        ("Je n'ai pas essayé de redémarrer l'imprimante.", "Redémarrez l'imprimante.", false), ("Je n'ai jamais changé le câble.", "Changez le câble.", false), ("J'ai redémarré sans succès, pas testé un autre câble.", "Testez un autre câble.", false),
+        ("J'ai redémarré le poste mais ça n'a pas changé le problème.", "Redémarrez le poste.", true), ("J'ai éteint et rallumé l'imprimante, pareil.", "Redémarrez l'imprimante.", true)
     }) Check($"« {gesture} » après « {message} »", new Attempts(message).Covers(gesture) == covered);
     // The same gesture told again, on a thing that the cited ticket never names. An object alone repeats nothing, nor does an action on something else.
     foreach (var (message, gesture, source, repeated) in new[]
@@ -207,6 +217,43 @@ void Tries()
     }) Check($"« {gesture} » après « {message} », cité d'un ticket qui dit « {source} »", new Attempts(message).Repeats(WordRoots.In(gesture), WordRoots.In(source).Contains) == repeated);
     const string badge = "Réencodage du badge du gardien depuis le poste d’accueil.", reader = "Remplacement du lecteur de badge du portillon par le fournisseur Orion.";
     Check("le geste dont la personne parle est reconnu, pas son voisin", new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(badge) && !new Attempts("Ça ne marche toujours pas, le badge a déjà été réencodé").Names(reader));
+}
+
+// What the message says is not asked again. A question that it does not settle stays, even with the same words.
+void Questions()
+{
+    foreach (var (message, question, answered) in new[]
+    {
+        ("Mon micro ne marche plus dans Teams depuis la mise à jour. Le voyant du micro est éteint.", "Le micro intégré est-il bien allumé physiquement ?", true),
+        ("Le partage « Marketing » est inaccessible pour toute l'équipe, erreur d'authentification.", "L'erreur est-elle spécifique à ce poste ou généralisée à toute l'équipe ?", true),
+        ("L'imprimante fait des bourrages à répétition, les galets d'entraînement semblent usés.", "Les rouleaux d'entraînement sont-ils bien usés ?", true),
+        ("Le wifi coupe toutes les 5 minutes dans la salle de réunion.", "La coupure est-elle régulière (toutes les 5 minutes) ou aléatoire ?", true),
+        ("Mon écran reste noir quand je sors de la mise en veille.", "L'écran reste-t-il noir dès que vous sortez de la veille, ou seulement après un certain temps ?", true),
+        ("Impossible d'ouvrir le partage, code 0x80070035.", "Quel est le code d'erreur exact affiché ?", true), ("J'ai déjà redémarré l'imprimante, rien ne change.", "Avez-vous redémarré l'imprimante ?", true),
+        ("Plus de réseau depuis ce matin au bureau 12.", "Depuis quand le réseau est-il coupé ?", true),
+        ("Erreur 407 sur le poste 12, le navigateur tourne en rond.", "L'erreur 407 apparaît-elle sur plusieurs sites ?", false), ("Mon VPN se coupe toutes les 5 minutes.", "Le VPN se coupe-t-il aussi sur un autre poste ou en Wi-Fi ?", false),
+        ("Des lignes noires sur mes impressions, le rouleau est propre.", "Les lignes sont-elles présentes uniquement sur les impressions ou aussi sur les scans ?", false),
+        ("Mon client VPN affiche une erreur de certificat expiré.", "Le certificat a-t-il déjà été renouvelé ?", false), ("Le badge est refusé au portillon.", "Quel est le numéro du badge ?", false),
+        // What the person puts aside is an answer. What they do not know is none.
+        ("La souris ne répond plus, ce n'est pas le clavier.", "Le problème concerne-t-il la souris ou le clavier ?", true), ("Le clavier ne répond plus, je ne sais pas s'il est débranché.", "Le clavier est-il débranché ?", false),
+        ("Je n'arrive plus à imprimer.", "Le problème vient-il de l'imprimante ou du pilote ?", false), ("Mon écran est noir.", "Le problème vient-il de l'écran ou du câble ?", false),
+        ("Ça fait trois jours que le poste redémarre tout seul.", "Depuis quand cela arrive-t-il ?", true), ("Le poste redémarre tout seul au démarrage de Teams.", "Depuis quand cela arrive-t-il ?", false),
+        ("Depuis hier, mon compte est bloqué.", "Quand avez-vous changé votre mot de passe pour la dernière fois ?", false), ("Depuis que mon PC a été changé, l'imprimante a disparu.", "D'autres personnes sont-elles touchées ?", false),
+        ("L'imprimante affiche un message d'erreur.", "Quel est le message exact affiché ?", false), ("L'imprimante affiche « Bourrage bac 2 ».", "Quel est le message exact affiché ?", true)
+    }) Check($"« {question} » après « {message} »", new AlreadySaid(message, new(message)).Answers(question) == answered);
+    Check("la question à laquelle la personne vient de répondre n'est pas reposée", new AlreadySaid("Le badge est refusé\nnon", new(""), "Un autre badge passe-t-il ?").Answers("Un autre badge passe-t-il ?"));
+    foreach (var (said, asked, missing) in new[]
+    {
+        ("Depuis ce matin", "Quel message s’affiche, s’il y en a un, et depuis quand ?", "D’autres personnes sont-elles touchées ?"), ("Je ne sais pas", "Quel message s’affiche, s’il y en a un, et depuis quand ?", "D’autres personnes sont-elles touchées ?"),
+        ("Depuis ce matin", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?", ""), ("Il clignote rouge", "Un autre badge passe-t-il ?", "Quel message s’affiche, s’il y en a un, et depuis quand ?")
+    }) Check($"« {said} » après « {asked} » : {missing}", new AlreadySaid("Le badge est refusé\n" + said, new(""), asked).Missing() == missing, new AlreadySaid("Le badge est refusé\n" + said, new(""), asked).Missing());
+    Check("une information demandée avec une autre n'est pas redemandée seule", new AlreadySaid("Le badge est refusé\nDepuis ce matin", new(""), "Quel message s’affiche, s’il y en a un, et depuis quand ?").Answers("Quel est le message exact affiché ?"));
+    foreach (var (message, missing) in new[]
+    {
+        ("Le badge est refusé au portillon.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le partage « Marketing » est inaccessible.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Le badge est refusé au portillon depuis ce matin.", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?"),
+        ("Le partage est inaccessible, erreur d'authentification.", "Quel est le message exact affiché, et depuis quand ?"), ("J'ai supprimé un dossier par erreur hier.", "Quel message s’affiche, s’il y en a un, et d’autres personnes sont-elles touchées ?"),
+        ("Erreur 407 sur mon poste.", "Depuis quand, et d’autres personnes sont-elles touchées ?"), ("Depuis hier, toute l'équipe a une erreur 407.", ""), ("Comment créer un raccourci ?", "Dans quel logiciel, ou sur quel appareil ?"), ("Je voudrais retrouver les documents de mon équipe.", ""), ("Je voudrais comprendre pourquoi Teams s'éteint tout seul.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Je voudrais imprimer mais rien ne sort.", "Quel message s’affiche, s’il y en a un, et depuis quand ?"), ("Comment créer une règle dans Outlook ?", "")
+    }) Check("ce qui manque : " + message, new AlreadySaid(message, new(message)).Missing() == missing, new AlreadySaid(message, new(message)).Missing());
 }
 
 // What a message does with the answer before it: C goes on, F says that it did not help, E that nothing did, S that it is settled, N is another problem.
@@ -593,6 +640,32 @@ async Task AnswersAsync()
         }, "balanced", CancellationToken.None);
         Check("un cas résolu sûr passe avant la fiche générale, " + (written ? "rédigé après elle" : "oublié par le modèle"), settled.View is { State: AnswerView.Settled, Gestures: [{ Sure: true }, { Sources: [{ Kind: ViewSource.Sheet }] }] } && Numbered(settled.Answer), settled.View.State + " · " + settled.Answer.Message);
     }
+    // Of the general sheets, the one that suits this problem, and another only when it suits nearly as well.
+    RelaisSheet[] alike = [new(1, "Réseau", [asked], "Notez le nom de la prise murale."), new(2, "Réseau", [asked + " encore"], "Essayez une autre prise."), new(3, "Réseau", [asked + " toujours"], "Changez de câble.")];
+    foreach (var (notes, kept) in new (float[], string)[] { ([1f, 2.5f, -1f], "2, 1"), ([3f, .5f, -2f], "1"), ([-9f, -7f, -6.5f], "") })
+    {
+        var fitting = await LibraryInquiry.SearchAsync(three, new(here, asked, Access.Technician), new()
+        {
+            Sheets = alike, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => Array.FindIndex(alike, sheet => sheet.VectorText == passage) is >= 0 and var place ? notes[place] : -9f).ToArray())
+        }, CancellationToken.None);
+        var shown = string.Join(", ", fitting.Guides.Select(guide => Array.FindIndex(alike, sheet => sheet.Key == guide.Key) + 1));
+        Check("des fiches notées " + string.Join(" ; ", notes) + ", seules restent : " + kept, shown == kept, shown);
+    }
+    // The person waits for each sheet that the reranker reads: none beside two sure cases, two beside one, and all the close ones when there is no case.
+    foreach (var (certainCases, sheetsNeeded) in new[] { (0, 3), (1, 2), (9, 0) })
+    {
+        var (sheetsRated, certainLeft) = (0, certainCases);
+        await LibraryInquiry.SearchAsync(three, new(here, asked, Access.Technician), new()
+        {
+            Sheets = alike, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(passage =>
+            {
+                if (!alike.Any(sheet => sheet.VectorText == passage)) return certainLeft-- > 0 ? 2f : -9f;
+                sheetsRated++;
+                return 2f;
+            }).ToArray())
+        }, CancellationToken.None);
+        Check($"cas sûrs : {certainCases}, fiches lues par le reclasseur : {sheetsNeeded}", sheetsRated == sheetsNeeded, sheetsRated.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
     // What did not help is told last, whatever the reranker says of it: it sends no general sheet behind a case that nothing makes sure.
     var useless = await AssistantAnswer.AskAsync(three, new(here, asked, Access.Technician) { Failed = [.. order.Where(key => key.EndsWith("10001", StringComparison.Ordinal))] }, new()
     {
@@ -685,6 +758,60 @@ async Task AnswersAsync()
     Check("un demandeur en danger reçoit une consigne fixe, tout de suite", victim.Answer is { Mode: "advice", Mark.Length: > 0 } && victim.Found.Opened == 0 && victim.Answer.Message.Contains("service informatique", StringComparison.Ordinal), victim.Answer.Message);
     var warned = await Ask(First, "Une personne a cliqué sur un lien suspect : " + asked);
     Check("un technicien reçoit l'alerte et la recherche", warned.Answer.Notice.StartsWith("Alerte de sécurité", StringComparison.Ordinal) && warned.Found.Opened > 0, warned.Answer.Notice);
+    // Beside an alert, nothing that speaks of something else: the sheet on this danger, or none. Nobody waits for a model to say it.
+    foreach (var (message, title) in new[]
+    {
+        ("Une personne a cliqué sur un lien suspect : " + asked, "J'ai cliqué sur un lien douteux"), ("Écran bleu Windows : votre ordinateur est bloqué par un virus, appelez le support au 01 99 00 12 34", "Fausse alerte ou faux support"),
+        ("Un technicien s'est fait voler son portable dans le train", "Appareil perdu ou volé"), ("La batterie du portable est gonflée et le clavier se soulève", "")
+    })
+    {
+        var written = false;
+        var held = await Ask(text => { written = true; return First(text); }, message);
+        Check($"sous une alerte, rien d'étranger ni d'attente : « {message} »", !written && held.View is { Warning.Length: > 0, Question.Length: 0, Advice.Count: 0, Work.Model: ViewWork.Spared }
+            && (title.Length == 0 ? held.View is { State: AnswerView.Alert, Gestures.Count: 0 } && !held.Answer.Message.Contains("Aucun ticket", StringComparison.Ordinal) : held.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } source] }] && source.Title == title), held.Answer.Message);
+    }
+    // No sheet tells which battery to order: the close case does. Under a link that somebody followed, a case that is only close is listed with the others.
+    foreach (var (message, keepsClose) in new[] { ("La batterie du portable est gonflée : " + asked, true), ("Une personne a cliqué sur un lien suspect : " + asked, false) })
+    {
+        var early = new List<AnswerView>();
+        var guarded = await AssistantAnswer.AskAsync(store, new(installation, message, Access.Technician), new()
+        {
+            Sheets = RelaisSheets.All, Drawn = early.Add, Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, index) => index == 0 ? -1f : -9f).ToArray()),
+            Write = (_, text, _, _) => Task.FromResult(First(text) + "\nCONSEIL : Comparez avec un autre poste.\nQUESTION : Depuis quand ?")
+        }, "balanced", CancellationToken.None);
+        Check($"sous une alerte, un cas seulement proche est {(keepsClose ? "repris" : "listé à part")}", guarded.View.Gestures.Any(gesture => gesture.Sources.Any(source => source.Kind != ViewSource.Sheet)) == keepsClose
+            && guarded.View is { Warning.Length: > 0, Advice.Count: 0, Question.Length: 0 } && (keepsClose || guarded.View.Others.Count > 0), guarded.Answer.Message);
+        Check($"l'alerte est à l'écran avant la recherche, et reste au-dessus des pistes : « {message[..24]}… »", early is [{ State: AnswerView.Alert, Draft: true, Gestures.Count: 0 }, ..] && early.All(view => view.Warning == guarded.View.Warning)
+            && early.Any(view => view.Gestures.Count > 0) == keepsClose, string.Join(" ‖ ", early.Select(view => view.State + " " + view.Gestures.Count + " " + view.Warning)));
+    }
+
+    // No rule on words tells that a visitor left with a tablet, and the meaning does: the message comes close to what people say of a theft. What was told before
+    // had its alert then.
+    const string strayed = "Un visiteur est reparti avec la tablette de la salle de réunion", vanished = "Un appareil de l'entreprise a disparu, ou quelqu'un est parti avec.", refused = "Mon mot de passe est refusé, oublié ou expiré, ou mon compte est verrouillé.";
+    // The sentence of a danger must suit by itself, and far better than any sentence of an ordinary day. Those are not read when no danger suits: the person waits for each.
+    foreach (var (grave, daily, raised) in new[] { (4f, -6f, true), (4f, 2f, false), (4f, 4f, false), (-3f, -9f, false) })
+    {
+        List<string> compared = [];
+        var peril = await Peril.SheetAsync(sentences => { compared.AddRange(sentences); return Task.FromResult<float[]?>([.. sentences.Select(told => told == vanished ? grave : told == refused ? daily : -9f)]); });
+        Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", peril.Length > 0 == raised && compared.Contains(vanished) && compared.Contains(refused) == grave > 0 && compared.Distinct().Count() == compared.Count, peril + " · " + compared.Count);
+    }
+    RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
+    foreach (var (message, earlier, suits, who, raised) in new[]
+    {
+        (strayed, "", 9f, Access.Technician, true), (strayed, "", -8f, Access.Technician, false), (strayed, "La salle de réunion est fermée", 9f, Access.Technician, true),
+        ("Et maintenant, que faire ?", strayed, 9f, Access.Technician, false), (strayed, "", 9f, Access.Requester, true)
+    })
+    {
+        var (pages, modelled) = (new List<AnswerView>(), false);
+        var sensed = await AssistantAnswer.AskAsync(store, new(installation, message, who) { Before = earlier }, new()
+        {
+            Sheets = risks, Drawn = pages.Add, Write = (_, _, _, _) => { modelled = true; return Task.FromResult("UTILES : aucun\nCONSEIL : Comparez avec un autre poste."); },
+            Rank = (read, passages, _) => Task.FromResult<float[]?>(passages.Select(passage => read.Contains("visiteur", StringComparison.Ordinal) && passage == vanished ? suits : -9f).ToArray())
+        }, "balanced", CancellationToken.None);
+        Check($"un vol raconté autrement, noté {suits} : « {message} »{(earlier.Length > 0 ? ", après « " + earlier + " »" : "")}, {(who.PublishedOnly ? "demandeur" : "technicien")}", sensed.View.Warning.Length > 0 == raised
+            && (!raised || !modelled && (who.PublishedOnly ? sensed.View.Gestures.Count == 0 && sensed.Found.Opened == 0
+                : sensed.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } leaf] }] && leaf.Title == risks[0].Title && pages[^1].Warning == sensed.View.Warning)), sensed.View.State + " · " + sensed.View.Warning + " · " + sensed.Answer.Message);
+    }
 
     // Nothing of these tickets was published: a requester gets no title, no number, no text of them.
     thoughts.Clear();

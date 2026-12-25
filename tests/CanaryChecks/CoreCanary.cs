@@ -38,7 +38,7 @@ internal static class CoreCanary
                         ears.Hear("réponse", reply.Answer); ears.Hear("vue", reply.View);
                         var told = (access.PublishedOnly ? "demandeur" : "technicien") + ", " + name + ", note " + (score?.ToString("0") ?? "absente") + (live ? ", lu dans GLPI" : "");
                         Program.Silent(ears, Nest.Secret, told);
-                        if (access.PublishedOnly) { Program.Silent(ears, Nest.Ticket, told); Program.Silent(ears, nest.Id, told); Program.Require(ears.Heard("réponse", Nest.Published), "La fiche publiée n’arrive plus : " + told); }
+                        if (access.PublishedOnly) { Program.Silent(ears, Nest.Ticket, told); Program.Silent(ears, nest.Id, told); if (score != -9) Program.Require(ears.Heard("réponse", Nest.Published), "La fiche publiée n’arrive plus : " + told); }
                         // A canary that hears nothing at all proves nothing.
                         else if (nest.Speaks && score != -9) Program.Require(ears.Heard("réponse", Nest.Ticket) && ears.Heard("vue", Nest.Ticket) && (model is null || ears.Heard("modèle", Nest.Ticket)), "Ce que le ticket dit à un technicien n’arrive plus : " + told);
                     }

@@ -178,7 +178,10 @@ internal sealed class RelaisLocalModel
     internal static int ResidentStops => residentStops;
     /// <summary>The resident engine stops after this long without a generation, releasing the memory of its model.</summary>
     internal static TimeSpan IdleLimit { get; set; } = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ChipIdleLimit = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan RoomyIdleLimit = TimeSpan.FromMinutes(30);
+    /// <summary>On the processor, what the computer must still have available beside the loaded engine for it to be kept longer than <see cref="IdleLimit"/>.</summary>
+    internal const long RoomyMemory = 6L << 30;
+    internal static long Roomy { get; set; } = RoomyMemory;
     private static bool residentOnChip;
     private static string? residentWeights, otherWeights;
     /// <summary>The model that writes, while an engine keeps it in the memory of the computer: this one, or that of the harness.</summary>
@@ -326,8 +329,10 @@ internal sealed class RelaisLocalModel
             if (resident is null) return;
             var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - lastUse);
             if (idle < IdleLimit) { Idle.Change(IdleLimit - idle, Timeout.InfiniteTimeSpan); return; }
-            // Loading on a graphics chip takes a quarter of a minute: kept longer, as long as the computer does not need the memory.
-            if (residentOnChip && idle < ChipIdleLimit && RelaisDecisionHardware.Memory().Available >= RelaisGraphicsRuntime.HostMargin) { Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan); return; }
+            // The next question would pay for the loading and for the instructions, read again: a quarter of a minute on a graphics chip, up to a minute on a
+            // processor. Kept longer, as long as the computer does not need the memory and no reranking waits for it.
+            if (idle < RoomyIdleLimit && (residentOnChip || ResidentRankDeclined.Count == 0)
+                && RelaisDecisionHardware.Memory().Available >= (residentOnChip ? RelaisGraphicsRuntime.HostMargin : Roomy)) { Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan); return; }
             IdleUnloads++;
             StopResident();
         }

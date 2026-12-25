@@ -50,7 +50,7 @@ export const words = {
   retry: 'Réessayer', resume: 'Reprendre', recheck: 'Vérifier de nouveau', configure: 'Régler l’assistant', openWorkshop: 'Ouvrir l’atelier',
   openOrder: id => `Ouvre le ticket #${id}`,
   asideReason: { silent: 'ne dit pas comment il a été réglé', far: 'parle d’autre chose', tried: 'déjà essayé ici' },
-  work: { aside: 'Tickets écartés', removed: 'Phrases retirées, faute de preuve', cut: 'Le texte du modèle dépassait la longueur prévue : seules ses phrases entières ont été gardées.', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
+  work: { aside: 'Tickets écartés', removed: 'Phrases retirées après contrôle', cut: 'Le texte du modèle dépassait la longueur prévue : seules ses phrases entières ont été gardées.', engines: 'Moteurs et durées', took: 'Durée totale', none: 'Aucun ticket écarté, aucune phrase retirée.' },
   engines: { opencode: 'OpenCode', kbza: 'KBZA', meaning: 'BGE', rerank: 'Reclasseur' },
   letter: { label: 'Texte à relire', copy: 'Copier le texte', search: 'Chercher dans les tickets résolus', close: 'Fermer ce texte', explain: 'Expliquer quand même', cut: 'Arrêté à votre demande : ce texte est incomplet.' },
   notebook: 'Carnet d’essais', notebookHelp: 'Vos résultats remplissent le suivi.', onlyHere: 'Gardé dans cette conversation seulement.', notebookFold: count => 'Carnet : ' + plural(count, 'essai noté', 'essais notés'),

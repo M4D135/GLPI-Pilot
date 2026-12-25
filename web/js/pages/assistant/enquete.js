@@ -1,7 +1,7 @@
 import { el, button, icon } from '../../ui.js';
 import { words, seconds, spaced } from './mots.js';
 import { talk, stop, usual } from './question.js';
-import { gestureList, ongoing, shared } from './reponse.js';
+import { gestureList, notice, ongoing, shared } from './reponse.js';
 
 /** The four steps. One that the application did not take never lights up. */
 function stages() {
@@ -18,13 +18,13 @@ export function elapsedLine() {
   return `${seconds(spent)}${known ? `, en général ${seconds(known)} sur ce poste` : ''}. ${words.wait}`;
 }
 
-/** The search in progress: facts told by the application, then the first leads, before a word is written. */
+/** The search in progress: what cannot wait, facts told by the application, then the first leads, before a word is written. */
 export function inquiry(ctx) {
   const list = talk.view?.gestures || [];
   const latest = talk.facts.slice(-6);
   const wait = el('div', { class: 'as-wait' }, el('span', { class: 'as-elapsed', text: elapsedLine() }), button(words.stop, stop, { icon: 'close', attributes: { 'data-focus': 'stop', 'aria-keyshortcuts': 'Alt+S' } }));
   if (talk.letter) return [wait, el('section', { class: 'as-card as-letter', 'aria-label': words.letter.label }, el('p', { class: 'as-muted', text: spaced((talk.facts.at(-1)?.label || '') + '…') }), el('p', { class: 'as-said as-letter-text', text: talk.letter.text })), reflection()];
-  return [stages(), wait, shared(ctx),
+  return [talk.view?.warning ? notice(talk.view.warning, { tone: 'is-danger', symbol: 'shield' }) : null, stages(), wait, shared(ctx),
     el('div', { class: 'as-columns' },
       list.length ? el('section', { class: 'as-zone is-glpi', 'aria-label': words.drafts },
         el('header', {}, el('h3', {}, icon('ticket'), el('span', { text: words.drafts })), el('p', { text: talk.stage === 3 ? words.writing : words.draftNote })), gestureList(ctx, { drafts: true }), ongoing(ctx)) : null,

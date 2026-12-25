@@ -460,10 +460,10 @@
   "titre": "Erreur de serveur proxy",
   "questions": [
    "impossible de se connecter au serveur proxy",
-   "proxy",
-   "le navigateur ne passe plus"
+   "erreur 407 authentification proxy requise",
+   "le navigateur redemande sans cesse l'identifiant pour aller sur internet"
   ],
-  "reponse": "1. Relever le message exact du navigateur et vérifier si plusieurs sites sont concernés. 2. Consulter les paramètres de proxy sans modifier la configuration du poste. 3. Si l’erreur persiste, transmettre le message, l’heure et le nom du navigateur au support."
+  "reponse": "1. Relever le message exact du navigateur et vérifier si plusieurs sites sont concernés. 2. Erreur 407 : le proxy refuse l’identification. Fermer puis rouvrir la session avec le mot de passe actuel, surtout s’il vient de changer. 3. Consulter les paramètres de proxy sans modifier la configuration du poste. 4. Si l’erreur persiste, transmettre le message, l’heure et le nom du navigateur au support."
  },
  {
   "titre": "Lecteur réseau absent ou en croix rouge",

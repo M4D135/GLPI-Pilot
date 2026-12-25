@@ -41,6 +41,20 @@ internal static class ExactTerms
     /// <summary>Whoever follows this term goes somewhere, runs something or calls somebody.</summary>
     internal static bool Leads(string term) => Leading.IsMatch(term);
 
+    // The code of an error: in hexadecimal, a name that starts with ERR, or the number said right after « erreur » or « code ». Read on a plain text.
+    private static readonly Regex Error = new(@"\b(0x[0-9a-f]{4,16}|err_[a-z_]{3,}|aadsts\d{4,})\b|\b(?:erreurs?|error|codes?)(?: d'erreur| d'arret| erreur| http| numero| n°| no)?[ :#]{1,3}((?:[a-z]{1,3}-?)?\d{2,6})\b", RegexOptions.CultureInvariant);
+
+    /// <summary>The codes of error that a text gives.</summary>
+    internal static HashSet<string> Codes(string text) =>
+        Error.Matches(WordRoots.Plain(text)).Select(match => match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Both give a code of the same kind, and none in common. « 407 » and « ERR_PROXY_AUTH_REQUESTED » can tell the same trouble.</summary>
+    internal static bool Differ(HashSet<string> one, HashSet<string> other)
+    {
+        static string Kind(string code) => code.StartsWith("0x", StringComparison.Ordinal) ? "0x" : code.StartsWith("err_", StringComparison.Ordinal) ? "err_" : code.StartsWith("aadsts", StringComparison.Ordinal) ? "aadsts" : "";
+        return !one.Overlaps(other) && one.Select(Kind).Intersect(other.Select(Kind)).Any();
+    }
+
     /// <summary>The names of a text: words with a capital that no sentence starts with, and words written in capitals.</summary>
     internal static List<string> Names(string text)
     {

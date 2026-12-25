@@ -15,12 +15,18 @@ internal static class LibraryInquiry
     private const double WordsWeight = .7, MeaningWeight = 1, ProblemWeight = .8, ExactWeight = 1.5;
     // Two remedies that share this part of their words are the same one.
     internal const double Same = .8;
-    private const int SearchedCharacters = 2000, RankedProblem = 600, RankedRemedy = 500;
+    private const int SearchedCharacters = 2000, ToldCharacters = 500, RankedProblem = 600, RankedRemedy = 500;
     /// <summary>Up to this length, a message with misspelled words is read twice: as typed, and as meant. A longer one says enough without them.</summary>
     private const int ShortMessage = 300;
     /// <summary>The note of the reranker from which this computer knows enough, and the number of remedies that is enough without it.</summary>
     internal const float Confident = 0f;
     private const int Several = 3, MostGuides = 2;
+    // How many of the closest sheets the reranker reads, the note under which a sheet speaks of something else, and how near the first one the second must be to
+    // stay beside it. On 495 written messages, the right sheet comes as often as before, and one foreign sheet in eight is left.
+    private const int SheetsRead = 4;
+    internal const float Fitting = -6f, Nearly = 2f;
+    /// <summary>The same distance between two sheets that no reranker has read, in closeness.</summary>
+    private const double NearlyAsClose = .02;
 
     internal static async Task<Findings> SearchAsync(TicketLibraryStore store, LibraryQuestion question, AssistantTools tools, CancellationToken ct)
     {
@@ -34,6 +40,24 @@ internal static class LibraryInquiry
         }
         var searched = RelaisVectors.Cut(question.Asking, SearchedCharacters);
         var vector = tools.Vector is null ? null : await tools.Vector(searched, ct).ConfigureAwait(false);
+        bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
+        List<(RelaisSheet Sheet, double? Closeness)> close = [];
+        if (tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+        {
+            var asked = Telling(searched);
+            close = (await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
+                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0).Take(SheetsRead).ToList();
+        }
+        // No rule on words holds all the ways to tell a danger. Where a sheet about one is close, the reranker reads the message for it, before anything else.
+        // What was told before in this conversation had its alert then: only this message counts.
+        if (tools.Danger is { } tell && close.Any(item => Safeguards.Perilous(item.Sheet.Title))
+            && RelaisVectors.Cut(Breach.Own(question.Before.Length > 0 ? question.Message : searched), ToldCharacters) is var told
+            && Safeguards.AlertOf(await Peril.SheetAsync(sentences => ScoresAsync(told, sentences, tools, ct)).ConfigureAwait(false), question.Access) is { Length: > 0 } danger)
+        {
+            tell(danger);
+            // A requester gets this instruction, and nothing else.
+            if (question.PublishedOnly) return Findings.None;
+        }
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
@@ -48,17 +72,37 @@ internal static class LibraryInquiry
         var (articles, missed) = await reading.ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var unreachable = found.Unreachable || missed;
-        bool Untried(string key) => !question.Tried.Contains(key) && question.Offered.FirstOrDefault() != key;
         var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
-        if (guides.Count < MostGuides && tools.Sheets.Where(sheet => Untried(sheet.Key)).ToList() is { Count: > 0 } sheets)
+        if (guides.Count < MostGuides && close.Count > 0)
         {
-            var asked = Telling(searched);
-            guides.AddRange((await RelaisSheets.RankAsync(store, sheets, searched, vector, ct, null, tools.Meaning).ConfigureAwait(false))
-                .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
-                .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
+            // The person waits for each sheet that the reranker reads. It reads none when none will stay beside the cases, and two are enough to choose one.
+            var most = CaseFile.Beside(found.Near.Count, found.Near.Count(remedy => remedy.Score >= AssistantAnswer.Sure), guides.Any(guide => guide.Url.Length > 0));
+            guides.AddRange((await FittingAsync(most == 1 ? close.Take(2).ToList() : close, searched, most == 0 ? tools with { Rank = null } : tools, ct).ConfigureAwait(false))
+                .Take(MostGuides - guides.Count).Select(Guide.Of));
         }
         var (open, shared) = await ongoing.ConfigureAwait(false);
         return found with { Guides = guides, Unreachable = unreachable, Ongoing = open, Shared = shared };
+    }
+
+    /// <summary>The closest sheets once the reranker has read them: the one that speaks of this problem first, and another only when it suits nearly as well.
+    /// Words alone lend a sheet on remote desktops to a shared folder. Without the reranker, the order of the search stays.</summary>
+    private static async Task<IReadOnlyList<RelaisSheet>> FittingAsync(List<(RelaisSheet Sheet, double? Closeness)> close, string searched, AssistantTools tools, CancellationToken ct)
+    {
+        if (await ScoresAsync(searched, close.Select(item => item.Sheet.VectorText).ToList(), tools, ct).ConfigureAwait(false) is not { } scores)
+            return close.Where(item => !(close[0].Closeness - item.Closeness > NearlyAsClose)).Select(item => item.Sheet).ToList();
+        var ordered = close.Zip(scores, (item, score) => (item.Sheet, Score: score)).OrderByDescending(item => item.Score).ToList();
+        tools.Note?.Invoke("classement", () => new { ou = "fiches", fiches = ordered.Select(item => new { cle = item.Sheet.Key, titre = item.Sheet.Title, score = Math.Round(item.Score, 2) }) });
+        return ordered.Where(item => item.Score >= Fitting && ordered[0].Score - item.Score <= Nearly).Select(item => item.Sheet).ToList();
+    }
+
+    /// <summary>The notes that the reranker gives these texts against the message. Null when it cannot tell.</summary>
+    private static async Task<float[]?> ScoresAsync(string message, List<string> passages, AssistantTools tools, CancellationToken ct)
+    {
+        if (tools.Rank is null || passages.Count == 0) return null;
+        float[]? scores;
+        try { scores = await tools.Rank(message, passages, ct).ConfigureAwait(false); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+        return scores is not null && scores.Length == passages.Count && scores.All(float.IsFinite) ? scores : null;
     }
 
     /// <summary>The open tickets that tell the same problem, and whether many people have had it since yesterday. Without them the answer stays the same: a
@@ -184,8 +228,12 @@ internal static class LibraryInquiry
         tools.Progress?.Invoke(new(InquiryStep.Read, opened == 0 ? "Aucun ticket proche sur ce poste" : opened == 1 ? "J’ai lu 1 ticket résolu" : "J’ai lu " + opened.ToString(System.Globalization.CultureInfo.InvariantCulture) + " tickets résolus") { Count = opened, Total = closures.Tickets });
         // A remedy is judged once for a question, even when GLPI brings others beside it.
         var notes = new Dictionary<string, float>(StringComparer.Ordinal);
+        var codes = ExactTerms.Codes(searched);
+        // What a person noted as the remedy of such a question keeps its place, whatever code its ticket gives.
+        bool Another(KnownRemedy remedy) => codes.Count > 0 && !remedy.ToldBy(question.Worked)
+            && remedy.Also.Prepend(remedy.Case).All(item => ExactTerms.Differ(codes, ExactTerms.Codes(item.Title + "\n" + item.Problem)));
         List<KnownRemedy> Weighed(IEnumerable<SolvedCase> known) =>
-            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null) }).ToList();
+            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null), OtherCode = Another(remedy) }).ToList();
         var (remedies, dropped) = await OrderAsync(Weighed(cases), question, notes, tools, ct).ConfigureAwait(false);
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
@@ -339,10 +387,7 @@ internal static class LibraryInquiry
         if (remedies.Count == 0) return true;
         tools.Progress?.Invoke(new(InquiryStep.Compare, "Je compare " + remedies.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + (further ? remedies.Count == 1 ? " autre remède" : " autres remèdes" : remedies.Count == 1 ? " remède" : " remèdes") + " avec le message") { Count = remedies.Count });
-        float[]? scores;
-        try { scores = await tools.Rank!(RelaisVectors.Cut(question.Asking, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), ct).ConfigureAwait(false); }
-        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
-        if (scores is null || scores.Length != remedies.Count || scores.Any(score => !float.IsFinite(score))) return false;
+        if (await ScoresAsync(RelaisVectors.Cut(question.Asking, SearchedCharacters), remedies.Select(remedy => Passage(remedy.Case)).ToList(), tools, ct).ConfigureAwait(false) is not { } scores) return false;
         foreach (var (remedy, score) in remedies.Zip(scores)) notes[remedy.Case.Key] = score;
         return true;
     }

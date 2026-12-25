@@ -1,6 +1,6 @@
 import { el, button, icon, replaceChildren, showError } from '../../ui.js';
 import { openLibraryTicket } from '../../library-ticket.js';
-import { readPreference, readGenerationPreference } from '../../assistant-preferences.js';
+import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
 import { words, plain, spaced } from './mots.js';
 import { shown, talk, newTalk, clearAssistantContext, sessionScope, ask, retire, stop, again, gestures, activeKey, mark, exhausted, setAside, citedSources, ticketHere, LONGEST } from './question.js';
@@ -37,7 +37,11 @@ export async function renderAssistant(ctx) {
   const send = button(words.send, () => submit(), { icon: 'arrow', primary: true, attributes: { 'data-focus': 'send' } });
   const composer = el('form', { class: 'as-composer', onSubmit: event => { event.preventDefault(); void submit(); } }, decide, el('div', { class: 'as-write' }, box, send), hint, note);
   const page = el('div', { class: 'as-page' }, top, el('div', { class: 'as-body' }, scroll, side), el('div', { class: 'as-dock' }, tools, composer, below), live);
-  box.addEventListener('input', () => { talk.typed = box.value; hint.hidden = true; });
+  // Left alone for a few minutes, the model leaves the memory of the computer. It comes back while the next question is being written, not once it is sent.
+  let woken = 0;
+  const warm = () => { woken = Date.now(); return api.call('relais.warm', { assistant: true, memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); };
+  const wake = () => { if (!talk.pending && !self.sending && Date.now() - woken > AWAKE) void warm().catch(() => {}); };
+  box.addEventListener('input', () => { talk.typed = box.value; hint.hidden = true; wake(); });
   readPastedPictures(box, { api, signal, limit: () => LONGEST, tell(text, wrong) {
     hint.hidden = !wrong; note.hidden = !!wrong;
     if (wrong) hint.textContent = text; else { note.textContent = text; announce(text); }
@@ -137,7 +141,7 @@ export async function renderAssistant(ctx) {
     const names = words.actions;
     tools.hidden = !tech || !over || !(view || talk.message);
     replaceChildren(tools, ...(tools.hidden ? [] : [act('layers', [names.copy, names.copy], async () => { await copy(self, answerText()); announce(names.copied); }, 'copy', 'Alt+C'),
-      ...(view && !['alert', 'choice'].includes(view.state) ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
+      ...(view && view.state !== 'choice' ? [act('log', names.followUp, () => openSheet(self, 'followUp'), 'followUp'), act('users', names.message, () => openSheet(self, 'message'), 'message')] : []),
       ...(view?.gestures.length ? [act('refresh', names.another, another, 'another')] : [])]));
     tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', names.group);
     const asked = tech && over && talk.state === 'answer' && !talk.decided ? view?.question : '';
@@ -281,7 +285,7 @@ export async function renderAssistant(ctx) {
   };
   document.addEventListener('keydown', keys);
   const offSession = api.on('session.changed', session => { if (!connecting && talk.scope && !talk.pending && sessionScope(session) !== talk.scope) retire(); });
-  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
+  const own = { paint, progress, thinking, writing, announce, focus, renewed: () => { self.request = null; }, settled: () => { woken = Date.now(); if (talk.handed && !signal.aborted && !page.hidden) handOver(); } };
   signal.addEventListener('abort', () => { clearInterval(clock); cancelAnimationFrame(frame); document.removeEventListener('keydown', keys); offSession(); self.request?.editor?.pause(); if (shown.page === own) shown.page = null; }, { once: true });
   shown.page = own;
 
@@ -299,7 +303,7 @@ export async function renderAssistant(ctx) {
   showActivity(talk.pending ? 'working' : 'idle');
   // The host answers in turn: a status asked during a question would only wait behind it.
   const connected = talk.pending ? Promise.resolve() : readAgent().then(() => { if (!signal.aborted && requester() && !talk.pending) paint(); }).catch(() => {});
-  if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return api.call('relais.warm', { assistant: true, memory: readPreference('memory') === 'on', rerank: true, ...readGenerationPreference() }, { signal }); }).catch(() => {});
+  if (!talk.pending) void connected.then(() => { if (!signal.aborted && !talk.pending) return warm(); }).catch(() => {});
   focus('inquire') || box.focus({ preventScroll: true });
 }
 

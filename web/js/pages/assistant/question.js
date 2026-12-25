@@ -175,9 +175,10 @@ function watching(api, pending, scope, current) {
       shown.page?.progress();
     })),
     api.on('assistant.view', mine(event => {
-      const first = !talk.view; talk.view = withKeys(event.view);
+      const before = talk.view; talk.view = withKeys(event.view);
       shown.page?.progress();
-      if (first && talk.view?.gestures.length) shown.page?.announce(words.announce.found(talk.view.gestures.length));
+      if (!before?.warning && talk.view?.warning) shown.page?.announce(talk.view.warning);
+      else if (!before?.gestures.length && talk.view?.gestures.length) shown.page?.announce(words.announce.found(talk.view.gestures.length));
     })),
     api.on('assistant.text', mine(event => { talk.letter = { text: event.text || '', draft: true }; shown.page?.writing(); })),
     api.on('assistant.thought', mine(event => { talk.thought = event.text || ''; shown.page?.thinking(); })),

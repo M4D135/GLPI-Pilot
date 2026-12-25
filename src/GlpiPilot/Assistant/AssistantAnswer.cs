@@ -30,16 +30,29 @@ internal static class AssistantAnswer
         ct.ThrowIfCancellationRequested();
         var alert = Safeguards.Alert(question.Message, question.Access);
         // A person who may have given a password away needs one instruction at once, in words that somebody chose, not in those of a model.
-        if (alert.Length > 0 && question.PublishedOnly)
-            return new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
+        if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
+        // A technician searches too, and reads first what cannot wait for the end of the search.
+        if (alert.Length > 0) Warn();
+        void Warn()
+        {
+            if (tools.Drawn is not { } page) return;
+            void Draw(AnswerView view) => page(view with { Warning = alert });
+            tools = tools with { Drawn = Draw };
+            Draw(new(AnswerView.Alert) { Draft = true });
+        }
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
         // What the service noted about this thing is shown with the rest, the usual way.
         if (question.Bare && alert.Length == 0 && question.Notes.Count == 0 && await ChoiceAsync(store, question, tools, ct).ConfigureAwait(false) is { } choice) return choice;
-        CaseFile Pieces(Findings known) => CaseFile.Of(known, question.Notes, CaseFile.Room(reasoning));
+        CaseFile Pieces(Findings known) => CaseFile.Of(alert.Length > 0 ? Under(alert, known, question, tools.Sheets) : known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
-        var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(question, Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
+        // The words of the message raise the alert at once, and its meaning a moment later.
+        var found = await LibraryInquiry.SearchAsync(store, question, tools with
+        {
+            Known = known => Preview(question, Pieces(known), Tried(known), tools), Danger = alert.Length > 0 ? null : danger => { alert = danger; Warn(); }
+        }, ct).ConfigureAwait(false);
+        if (alert.Length > 0 && question.PublishedOnly) return Instructed(alert);
         var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();
         var shared = ViewShared.Of(found.Shared);
         if ((ongoing.Count > 0 || shared is not null) && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing, Shared = shared }) };
@@ -50,7 +63,9 @@ internal static class AssistantAnswer
 
         AnswerCheck? read = null;
         var failed = false;
-        if (tools.Write is not null)
+        // The words of the alert are fixed, and those of a sheet are told as they are: a model would only make the person wait, or add a gesture of its own.
+        var spared = alert.Length > 0 && file.Pieces.All(piece => piece.Guide is { Sheet: true });
+        if (tools.Write is not null && !spared)
         {
             var cases = file.Pieces.Count(piece => piece.Remedy is not null);
             tools.Progress?.Invoke(new(InquiryStep.Write, cases == 0 ? "Je rédige" : "Je rédige à partir de " + Count(cases, "cas proche", "cas proches")) { Count = cases });
@@ -67,6 +82,9 @@ internal static class AssistantAnswer
         var near = found.Near.Where(remedy => !attempts.Covers(remedy.Case.Remedy)).ToList();
         if (found.Closest is { } akin && !attempts.Covers(akin.Case.Remedy)) near = [akin];
         var parts = Warned(question, Learned(question, Compose(question, found, file, read, near.Count, attempts, tried)));
+        // What to do is said: the message displayed can wait, and a model adds no advice of its own. To say that no ticket tells this problem would be no help.
+        if (alert.Length > 0) parts = parts.Gestures.Count > 0 ? parts with { Question = "", Advice = [] }
+            : new(AnswerView.Alert, near.Count switch { 0 => "Suivez d’abord cette consigne.", 1 => "Le cas le plus proche est listé dessous.", _ => "Les cas les plus proches sont listés dessous." }, []);
         var cited = parts.Cited;
         // The other remedies, each with what it says: a technician sees at a glance whether one of them fits better.
         var others = near.Where(remedy => cited.All(piece => piece.Key != remedy.Case.Key)).Take(Listed).ToList();
@@ -87,7 +105,24 @@ internal static class AssistantAnswer
             StopReason = points.Count > 0 ? "Réponse appuyée sur " + Count(points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
-        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, failed, attempts) }, found);
+        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, spared ? ViewWork.Spared : failed ? ViewWork.Failed : ViewWork.Absent, attempts) }, found);
+    }
+
+    private static AssistantReply Instructed(string alert) =>
+        new(new("advice", alert, []) { Mark = "Consigne de sécurité du service informatique.", StopReason = "Alerte de sécurité." }, new(AnswerView.Alert) { Warning = alert }, Findings.None);
+
+    /// <summary>What stays beside an alert: the cases that the reranker is sure of or that worked here, what the service wrote, and the sheet on this very
+    /// danger. Where there is no such sheet, as for a swollen battery, the close cases stay too. The others are still listed under the answer.</summary>
+    private static Findings Under(string alert, Findings found, LibraryQuestion question, IReadOnlyList<RelaisSheet> sheets)
+    {
+        var titles = Safeguards.Sheets(alert);
+        var sheet = found.Guides.FirstOrDefault(guide => guide.Sheet && titles.Contains(guide.Title))
+            ?? sheets.Where(known => titles.Count > 0 && known.Title == titles[0] && !question.Tried.Contains(known.Key)).Select(Guide.Of).FirstOrDefault();
+        return found with
+        {
+            Remedies = found.Remedies.Where(remedy => remedy.Score >= Sure || titles.Count == 0 && remedy.Near || remedy.ToldBy(question.Worked)).ToList(),
+            Guides = [.. found.Guides.Where(guide => !guide.Sheet), .. sheet is null ? Array.Empty<Guide>() : [sheet]]
+        };
     }
 
     /// <summary>One word names a thing, and no trouble with it. What was settled about it is listed, the most frequent first, for the person to choose or to
@@ -160,8 +195,8 @@ internal static class AssistantAnswer
         var cut = false;
         var instructions = AssistantPrompts.Of(question.Access, tools.Service, file.Pieces.Count) with { Thought = question.PublishedOnly ? null : tools.Thought, Cut = () => cut = true };
         // What the person said proves a line. What was answered to them does not: a sentence would then stand on itself, under any case.
-        var said = question.Searched + "\n" + question.Message;
-        var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
+        var said = Described(question);
+        var coming = new AnswerCheck(file, said, question.Access, attempts, question.Typed, question.Asked);
         void Show(string text)
         {
             if (!coming.Read(text)) return;
@@ -173,7 +208,7 @@ internal static class AssistantAnswer
         // A model that hands back nothing did not judge that nothing fits: it failed, and the tickets speak for themselves.
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Le modèle n’a rien écrit.");
         // What is kept is judged on the whole text, whatever came piece by piece.
-        var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed);
+        var read = new AnswerCheck(file, said, question.Access, attempts, question.Typed, question.Asked);
         read.Read(text, over: true, cut);
         tools.Note?.Invoke("controle", () => new
         {
@@ -207,9 +242,12 @@ internal static class AssistantAnswer
         return new(tried ? AnswerView.Tried : AnswerView.Nothing, Missing(question, tried) + (near switch { 0 => "", 1 => " Le plus proche est listé dessous.", _ => " Les plus proches sont listés dessous." }), [])
         {
             Advice = read?.Lines.Where(line => line.Kind == LineKind.Advice).Select(line => line.Text).ToList() ?? [],
-            Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : "Quel est le message exact affiché, et depuis quand ?"
+            Question = read is not null && Asked(read) is { Length: > 0 } asked ? asked : new AlreadySaid(Described(question), attempts, question.Asked).Missing()
         };
     }
+
+    /// <summary>All that the person said of this problem.</summary>
+    private static string Described(LibraryQuestion question) => question.Searched + "\n" + question.Message;
 
     private const string Noted = "Ce que le service a noté :";
 
@@ -334,13 +372,13 @@ internal static class AssistantAnswer
         { Passages = [new(item.Section == "Solution" ? "Rubrique Solution" : item.Section, RelaisVectors.Cut(item.Remedy, Quoted))] };
 
     /// <summary>What was done to answer: what was read, what was set aside and why, what was taken out of the text of the model.</summary>
-    private static ViewWork Work(Findings found, CaseFile file, AnswerCheck? read, bool failed, Attempts attempts)
+    private static ViewWork Work(Findings found, CaseFile file, AnswerCheck? read, string unwritten, Attempts attempts)
     {
         static IEnumerable<ViewAside> Aside(IEnumerable<KnownRemedy> remedies, string reason) => remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => new ViewAside(item.Id, item.Title, item.Document.Seed.Ticket.Url, reason));
         var near = found.Near;
         return new(found.Opened, found.Live, found.Remedies.Count)
         {
-            Model = read is not null ? ViewWork.Wrote : failed ? ViewWork.Failed : ViewWork.Absent, Unreachable = found.Unreachable, Ordered = file.Ordered,
+            Model = read is not null ? ViewWork.Wrote : unwritten, Unreachable = found.Unreachable, Ordered = file.Ordered,
             Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy) && remedy != found.Closest), ViewAside.Far),
                 .. found.Silent.Select(item => new ViewAside(item.Ticket.Id, item.Title, item.Ticket.Url, ViewAside.Silent))],
             Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? [], Cut = read is { Cut: true }

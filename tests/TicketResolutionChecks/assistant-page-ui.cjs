@@ -389,9 +389,47 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await act('Nouvelle question').click();
     assert.equal(await page.locator('.as-chip').isVisible(), false, 'a new question leaves the ticket of the former one');
     await ask('J’ai cliqué sur un lien suspect');
-    await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', gestures: [], advice: [], question: '', others: [] })));
+    // What cannot wait is read during the search, above everything else, and stays there when the first leads come.
+    await page.evaluate(() => { H.alarm = (extra = {}) => H.view({ state: 'alert', warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', gestures: [], advice: [], question: '', others: [], ...extra }); H.said = []; });
+    await turn(t => t.show(H.alarm({ draft: true })));
+    const above = () => page.evaluate(() => { const [alarm, steps] = ['.as-notice.is-danger', '.as-stages'].map(name => document.querySelector(name)?.getBoundingClientRect()); return !!alarm && !!steps && alarm.height > 0 && alarm.bottom <= steps.top; });
+    await page.locator('.as-notice.is-danger').filter({ hasText: 'Isolez le poste' }).waitFor();
+    assert.ok(await above(), 'the alert is above the steps of the search');
+    assert.ok(await inside('.as-notice.is-danger', '.as-dock'), 'the alert is in sight during the search');
+    await shot('tech-securite-attente');
+    await turn(t => t.show(H.alarm({ state: 'close', draft: true, gestures: H.gestures() })));
+    await page.getByText('Premières pistes', { exact: true }).waitFor();
+    assert.ok(await above(), 'the first leads do not take the place of the alert');
+    assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('Isolez le poste')).length), 1, 'a screen reader says the alert once during the search');
+    // Stopped here, the search leaves the alert on the screen.
+    await act('Arrêter').click();
+    await page.getByRole('alert').filter({ hasText: 'Isolez le poste' }).waitFor();
+    // A danger told in other words is understood a moment later: the alert takes its place above the leads that came first.
+    await act('Nouvelle question').click(); await ask('Un visiteur est reparti avec la tablette');
+    await turn(t => { H.said = []; t.show(H.view({ state: 'close', draft: true, advice: [], question: '', others: [] })); });
+    await page.getByText('Premières pistes', { exact: true }).waitFor();
+    assert.equal(await page.locator('.as-notice.is-danger').count(), 0);
+    await turn(t => t.show(H.alarm({ state: 'close', draft: true, gestures: H.gestures() })));
+    await page.locator('.as-notice.is-danger').filter({ hasText: 'Isolez le poste' }).waitFor();
+    assert.ok(await above(), 'an alert that comes later stands above the steps too');
+    assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('Isolez le poste')).length), 1, 'a screen reader says this alert once');
+    await act('Arrêter').click();
+    await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+    await turn(t => t.resolve(H.alarm()));
     await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
     await readable('security'); await shot('tech-securite');
+    // No sheet for this danger: the closest case is under the alert, and nothing says that no ticket helps, nor that one more detail would.
+    await act('Nouvelle question').click(); await ask('La batterie du portable est gonflée');
+    await turn(t => t.resolve(H.alarm({ warning: 'Danger possible. N’utilisez plus cet appareil.', others: [H.sources.c] })));
+    await page.getByRole('alert').filter({ hasText: 'Danger possible' }).waitFor();
+    assert.deepEqual([await act('Préparer un suivi').isVisible(), await act('Message au demandeur').isVisible()], [true, true], 'an alert is followed up and told as any other trouble');
+    await shot('tech-danger-possible');
+    assert.deepEqual([await page.getByText('Le cas le plus proche, à comparer avec le vôtre').isVisible(), await page.getByText('Aucun ticket résolu').count(), await page.getByText('Une précision peut suffire').count()], [true, 0, 0]);
+    // Beside the sheet on this danger, nothing was left for a model to write: the page does not say that one is missing.
+    await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+    await turn(t => t.resolve(H.view({ warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', advice: [], question: '', others: [], work: { ...H.view().work, model: 'spared' } })));
+    await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
+    assert.deepEqual([await page.locator('.as-gesture, .as-step').count() > 0, await page.getByText('Ce poste ne peut pas rédiger').count(), await page.getByText('Aucun ticket résolu').count()], [true, 0, 0]);
 
     // ----- Long texts, as tickets and sheets have them: nothing is pushed out of the page, and each numbered step has its line -----
     await page.evaluate(() => { H.long = 'Arrêt du service Spouleur d’impression sur le serveur d’impression, suppression des fichiers .shd et .spl dans C:\\Windows\\System32\\spool\\PRINTERS, puis redémarrage du service et nouvel essai avec la personne'; H.told = '1. Se rapprocher de la borne et comparer avec un câble. 2. Couper puis réactiver le Wi-Fi. 3. Noter le lieu et l’heure.';
@@ -781,6 +819,17 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await turn(t => t.resolve()); await act('Préparer un suivi').click();
         assert.equal(await page.getByRole('dialog').getByRole('button', { name: /#91010/ }).count(), 0);
         await page.keyboard.press('Escape');
+      },
+      'the model comes back while the next question is being written': async () => {
+        await page.waitForFunction(() => H.calls('relais.warm').length > 0);
+        const box = page.locator('.as-write textarea'), opened = (await calls('relais.warm')).length;
+        await ask('Le badge est refusé'); await turn(t => t.resolve()); await act('A réglé').waitFor();
+        await box.fill('Et'); assert.equal((await calls('relais.warm')).length, opened, 'it has just answered');
+        await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 300000; });
+        await box.fill('Et au'); await box.fill('Et au bureau 4 ?');
+        const warmed = await calls('relais.warm');
+        assert.equal(warmed.length, opened + 1, 'asked back once, at the first word'); assert.deepEqual(warmed.at(-1), warmed[0]);
+        assert.equal(await box.inputValue(), 'Et au bureau 4 ?');
       },
       'the keys do nothing on a page that is not shown, and an order waits for its return': async () => {
         await ask('Le badge est refusé'); await turn(t => t.resolve()); await act('A réglé').waitFor();

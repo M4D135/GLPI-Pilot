@@ -14,7 +14,9 @@ internal sealed class Attempts
         + @"|\b(?:j'ai|on a|nous avons|ils ont|il a|elle a) (?:\w+ ){0,2}(?:re(?:demarr|install|lanc|branch|connect|mis|creer|cree|configur|initialis|par)|desinstall|vid|purg|chang|remplac|debranch|nettoy|coup|eteint|ferm|desactiv|activ|mis a jour|supprim|modifi|verifi)\w*",
         Options);
     // What is still to be done, or was not done, is no attempt: « il faudra remplacer la carte », « le câble n'a pas été changé ».
-    private static readonly Regex Ahead = new(@"\b(?:faudra|faudrait|prevu|prevoit|pas encore|voir (?:avec|pour|si)|n'a pas ete|n'ont pas ete|reste a)\b", Options);
+    private static readonly Regex Ahead = new(@"\b(?:faudra|faudrait|prevu|prevoit|pas encore|voir (?:avec|pour|si)|n'a pas ete|n'ont pas ete|reste a)\b"
+        // « Je n'ai pas essayé de redémarrer » neither. « Cela n'a pas changé le problème » is one.
+        + @"|\b(?:pas|jamais) (?:pu |ose |su |voulu |pense a )?(?:(?:essaye|teste|tente|verifi|control|redemarr|reinstall|desinstall|install|relanc|reconnect|remplac|nettoy|vid|purg|supprim|branch|debranch|rebranch|touch|mis a jour)\w*|fait (?:la|le|les) |change (?:de |d'|(?:le|la|les|mon|ma|mes) (?!probleme|souci|situation|resultat)))", Options);
     // In what somebody else wrote in the ticket, also what is asked, proposed or only supposed.
     private static readonly Regex Supposed = new(@"\b(?:a (?:remplacer|changer|faire|prevoir|tester|reinstaller|verifier)|propose|passerons|allons|irons|pourra|sera|seront|si (?:le|la|les|cela|ca|rien)|pas ete)\b", Options);
     // « J'ai changé le tambour, impression correcte » tells a remedy that holds: it is worth proposing.
@@ -29,6 +31,7 @@ internal sealed class Attempts
     private static readonly HashSet<string> Actions = new((
         "nettoyer redémarrer réinstaller installer désinstaller relancer arrêter vider purger remplacer brancher débrancher rebrancher connecter déconnecter reconnecter activer désactiver réactiver"
         + " réinitialiser recréer reconfigurer configurer réparer supprimer modifier mettre remettre couper éteindre débloquer déverrouiller réencoder recalibrer").Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
+    private static readonly string On = WordRoots.Of("rallumer"), Off = WordRoots.Of("éteindre"), Restart = WordRoots.Of("redémarrer");
     // How an attempt ended, not what it was: « n'a rien donné ».
     private static readonly HashSet<string> Outcome = new("rien donner résultat amélioration".Split(' ').Select(WordRoots.Of), StringComparer.Ordinal);
 
@@ -47,6 +50,8 @@ internal sealed class Attempts
                 {
                     roots.ExceptWith(Common);
                     if (roots.Count > 0) _tried.Add(roots);
+                    // « Éteint puis rallumé » is a restart.
+                    if (roots.Contains(On)) _tried.Add([.. roots.Where(root => root != On && root != Off), Restart]);
                 }
         }
         Read(message);
