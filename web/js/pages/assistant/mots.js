@@ -13,7 +13,7 @@ export const words = {
   input: 'Votre message', send: 'Envoyer',
   hints: { empty: 'Décrivez le problème, collez le message d’erreur ou une capture d’écran', working: 'Ajoutez une précision, elle sera prise en compte', answer: 'Donnez une précision', letter: 'Demandez un changement (plus court, en anglais), ou décrivez un problème', requester: 'Ce que vous vouliez faire, ce qui s’est passé, ou une capture d’écran du message', requesterMore: 'Vous pouvez aussi m’écrire ici' },
   tooLong: 'Votre message dépasse 4 000 caractères. Gardez l’essentiel.',
-  picture: { reading: 'Je lis le texte de l’image sur ce poste…', read: 'Texte lu dans l’image, sur ce poste. Relisez-le, surtout les chiffres et les codes.', none: 'Aucun texte lisible dans cette image. Recadrez-la sur le message, ou recopiez-le.',
+  picture: { reading: 'Je lis le texte de l’image sur ce poste…', read: 'Texte lu dans l’image, sur ce poste. Relisez-le, surtout les codes et les chemins.', none: 'Aucun texte lisible dans cette image. Recadrez-la sur le message, ou recopiez-le.',
     unread: 'Cette image n’a pas pu être lue.', long: count => `Cette image contient trop de texte (${count.toLocaleString('fr-FR')} caractères).`, crop: 'Recadrez-la sur le message d’erreur : Windows + Maj + S.', copy: 'Recopiez le message affiché.' },
   stages: ['Je cherche', 'Je lis', 'Je compare', 'J’écris'], stageList: 'Étapes de la recherche',
   starting: 'La question part…', wait: 'Vous pouvez continuer à travailler.', stop: 'Arrêter',

@@ -10,7 +10,7 @@ Pour une première installation, utilisez [le pack complet et son assembleur](ht
 
 ## Coller une capture d’écran
 
-Faites une capture du message d’erreur avec **Windows + Maj + S**, puis collez-la dans la question avec **Ctrl + V**. Windows lit le texte de l’image sur ce poste, et l’Assistant l’écrit dans votre question. Relisez-le, surtout les chiffres et les codes, puis envoyez. Un demandeur peut le faire aussi, et la case de l’Atelier accepte les captures de la même façon.
+Faites une capture du message d’erreur avec **Windows + Maj + S**, puis collez-la dans la question avec **Ctrl + V**. Windows lit le texte de l’image sur ce poste, et l’Assistant l’écrit dans votre question. Relisez-le, surtout les codes et les chemins, puis envoyez. Un demandeur peut le faire aussi, et la case de l’Atelier accepte les captures de la même façon.
 
 L’image n’est ni gardée, ni envoyée, ni montrée au modèle de langue. Seul le texte que vous envoyez sert à la question.
 

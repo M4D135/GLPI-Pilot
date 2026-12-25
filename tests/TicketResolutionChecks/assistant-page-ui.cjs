@@ -884,7 +884,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         assert.equal(await paste([[420, 130]]), true); await reading(1);
         assert.match((await sent())[0], /^iVBORw0KGgo/, 'a PNG, without the header of a data address');
         await page.evaluate(() => H.read('Impossible d’accéder au partage\nCode d’erreur : 0x80070035'));
-        await note.getByText('Relisez-le, surtout les chiffres et les codes.').waitFor();
+        await note.getByText('Relisez-le, surtout les codes et les chemins.').waitFor();
         assert.equal(await box.inputValue(), 'Depuis ce matin\nImpossible d’accéder au partage\nCode d’erreur : 0x80070035');
         assert.ok((await page.evaluate(() => H.said)).some(line => /Relisez-le/.test(line)), 'told to a screen reader');
         assert.equal(await page.evaluate(() => H.asked.length), 0, 'nothing leaves before the person sends it');
