@@ -1,0 +1,122 @@
+# Les essais des vrais fichiers d'un brouillon : onze faits pour la 6.1.0 (tous verts le 24/12/2026), trois ajoutés pour la 6.2.0.
+# La partie « commune » demande un PackAssistantChecks qui connaît --commune : partir de la branche agent/claude-62-essai-commune si main ne l'a pas.
+# Pour une autre version : changer GLPI_VERSION et SUIVANTE, écrire le nom de la branche à la place de agent/claude-62-suite-essai-99,
+# puis pousser ce fichier seul dans .github/workflows d'une branche jetable partie de main.
+# PowerShell prend une apostrophe typographique pour une fin de texte entre apostrophes simples : guillemets doubles.
+name: Essai jetable · brouillon
+
+on:
+  push:
+    branches: [agent/claude-62-suite-essai-99]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GLPI_VERSION: 6.2.0
+
+jobs:
+  ouvert:
+    name: Brouillon · ${{ matrix.partie }}
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [nouveautes]
+    env:
+      PARTIE: ${{ matrix.partie }}
+      SEULEMENT: atelier
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Compiler l’essai
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          if ($env:PARTIE -eq 'demarrage') {
+            dotnet publish tests/WindowsStartupChecks/WindowsStartupChecks.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PlaywrightPlatform=win -o D:\essai
+          } elseif ($env:PARTIE -in 'general', 'atelier', 'poste', 'nouveautes') {
+            python -m pip install -q playwright==1.56.0
+          } else {
+            dotnet build tests/PackAssistantChecks/PackAssistantChecks.csproj -c Release -p:PlaywrightPlatform=win -o D:\essai
+          }
+          if ($LASTEXITCODE) { throw "Échec de compilation de l’essai." }
+      - name: Télécharger les vrais fichiers du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\assets
+          if ($LASTEXITCODE) { throw "Le brouillon n’a pas été téléchargé." }
+          if ($env:PARTIE -eq 'poste') {
+            gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir D:\pack\ancien
+            if ($LASTEXITCODE) { throw "La 5.9.22 n’a pas été téléchargée." }
+          }
+          Get-ChildItem D:\pack\assets | Select-Object Name, Length | Out-Host
+      - name: Reconstituer et extraire comme une personne
+        run: |
+          if ($env:PARTIE -eq 'mise-a-jour') {
+            # Le dossier de la 5.9.11, puis le correctif par-dessus.
+            python -c "import sys; sys.path.insert(0, 'build-tools'); import refresh_windows_pack as p; from pathlib import Path; print(p.download_base(Path(r'D:\pack')))"
+            if ($LASTEXITCODE) { throw "La base publique n’a pas été téléchargée." }
+            7z x D:\pack\base.zip -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction de la base.' }
+            7z x "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du correctif.' }
+          } else {
+            $lieu, $version = if ($env:PARTIE -eq 'poste') { 'D:\pack\ancien', '5.9.22' } else { 'D:\pack\assets', $env:GLPI_VERSION }
+            Push-Location $lieu
+            cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+            Pop-Location
+            if ($env:PARTIE -ne 'demarrage') {
+              7z x "$lieu\GLPI-Pilot_$($version)_Windows-x64.zip" -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+              Remove-Item "$lieu\GLPI-Pilot_$($version)_Windows-x64.zip*"
+            }
+          }
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{ n = 'Libre (Gio)'; e = { [math]::Round($_.Free / 1GB, 1) } } | Out-Host
+      - name: Ajouter la lecture du français, comme sur un Windows français
+        # Ces machines n’ont que le lecteur anglais, qui lit « Ie » pour « le ».
+        if: env.SEULEMENT != 'atelier'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
+          Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
+      - name: Ouvrir l’application et s’en servir
+        run: |
+          if ($env:PARTIE -eq 'demarrage') {
+            & D:\essai\WindowsStartupChecks.exe --pack "D:\pack\assets\GLPI-Pilot_$($env:GLPI_VERSION)_Windows-x64.zip" --out D:\pack\preuves
+          } elseif ($env:PARTIE -eq 'poste') {
+            python -X utf8 essai-page/build-tools/essai/poste.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
+          } elseif ($env:PARTIE -in 'general', 'atelier') {
+            python -X utf8 essai-page/build-tools/essai/general.py D:\pack\ouvert D:\pack\preuves $env:PARTIE
+          } elseif ($env:PARTIE -eq 'nouveautes') {
+            python -X utf8 essai-page/build-tools/essai/nouveautes.py D:\pack\ouvert D:\pack\preuves
+          } else {
+            $choix = @('--dossier', 'D:\pack\ouvert', '--sortie', 'D:\pack\preuves')
+            $choix += if ($env:PARTIE -eq 'commune') { '--commune' } else { '--memoire' }
+            if ($env:PARTIE -eq 'epreuve') { $choix += '--epreuve' }
+            & D:\essai\PackAssistantChecks.exe @choix
+          }
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: brouillon-${{ matrix.partie }}
+          path: D:\pack\preuves
+          if-no-files-found: ignore
+          retention-days: 3
+
