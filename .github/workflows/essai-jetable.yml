@@ -1,0 +1,47 @@
+name: Essai jetable · phrases de danger
+on:
+  push:
+    branches: [agent/claude-63-phrases-essai-115]
+permissions:
+  contents: read
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mesure:
+    name: Fiches générales ${{ matrix.partie }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { partie: [1, 2, 3, 4, 5, 6, 7, 8] }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Compiler
+        run: |
+          "EXAMEN_DOSSIER=$(Join-Path $env:RUNNER_TEMP 'examen')" >> $env:GITHUB_ENV
+          dotnet build tests/RelaisExamRun/RelaisExamRun.csproj -c Release -p:PlaywrightPlatform=win -o (Join-Path $env:RUNNER_TEMP 'examen')
+          if ($LASTEXITCODE) { throw "Échec de compilation." }
+      - name: Prendre les moteurs et les poids du pack publié
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tests/RelaisExamRun/moteurs.py v6.0.0 $env:EXAMEN_DOSSIER
+          if ($LASTEXITCODE) { throw "Le pack publié n’a pas été lu en entier." }
+      - name: Mesurer
+        run: |
+          & (Join-Path $env:EXAMEN_DOSSIER 'RelaisExamRun.exe') --coeur --partie ${{ matrix.partie }}/8 --fiches essai-page/build-tools/essai/alertes-tout.json --sortie resultats/fiches-${{ matrix.partie }}.json
+          if ($LASTEXITCODE) { throw "La mesure s’est arrêtée (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: 'fiches-${{ matrix.partie }}', path: resultats, if-no-files-found: ignore, retention-days: 7 }
