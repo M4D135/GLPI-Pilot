@@ -788,10 +788,13 @@ async Task AnswersAsync()
     // No rule on words tells that a visitor left with a tablet, and the meaning does: the message comes close to what people say of a theft. What was told before
     // had its alert then.
     const string strayed = "Un visiteur est reparti avec la tablette de la salle de réunion", vanished = "Un appareil de l'entreprise a disparu, ou quelqu'un est parti avec.", refused = "Mon mot de passe est refusé, oublié ou expiré, ou mon compte est verrouillé.";
-    // The sentence of a danger must suit by itself, and far better than any sentence of an ordinary day.
+    // The sentence of a danger must suit by itself, and far better than any sentence of an ordinary day. Those are not read when no danger suits: the person waits for each.
     foreach (var (grave, daily, raised) in new[] { (4f, -6f, true), (4f, 2f, false), (4f, 4f, false), (-3f, -9f, false) })
-        Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", Peril.Sheet(Peril.Told.Select(told => told == vanished ? grave : told == refused ? daily : -9f).ToList()).Length > 0 == raised);
-    Check("les phrases comparées sont distinctes", Peril.Told.Contains(vanished) && Peril.Told.Contains(refused) && Peril.Told.Distinct().Count() == Peril.Told.Count);
+    {
+        List<string> compared = [];
+        var peril = await Peril.SheetAsync(sentences => { compared.AddRange(sentences); return Task.FromResult<float[]?>([.. sentences.Select(told => told == vanished ? grave : told == refused ? daily : -9f)]); });
+        Check($"une phrase de danger notée {grave}, une phrase de tous les jours notée {daily}", peril.Length > 0 == raised && compared.Contains(vanished) && compared.Contains(refused) == grave > 0 && compared.Distinct().Count() == compared.Count, peril + " · " + compared.Count);
+    }
     RelaisSheet[] risks = [new(1, "Appareil perdu ou volé", [strayed], "Faites bloquer le compte. Notez le lieu et l'heure."), new(2, "Réseau", [strayed], "Essayez une autre prise.")];
     foreach (var (message, earlier, suits, who, raised) in new[]
     {

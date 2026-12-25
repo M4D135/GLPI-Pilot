@@ -15,7 +15,7 @@ internal static class LibraryInquiry
     private const double WordsWeight = .7, MeaningWeight = 1, ProblemWeight = .8, ExactWeight = 1.5;
     // Two remedies that share this part of their words are the same one.
     internal const double Same = .8;
-    private const int SearchedCharacters = 2000, RankedProblem = 600, RankedRemedy = 500;
+    private const int SearchedCharacters = 2000, ToldCharacters = 500, RankedProblem = 600, RankedRemedy = 500;
     /// <summary>Up to this length, a message with misspelled words is read twice: as typed, and as meant. A longer one says enough without them.</summary>
     private const int ShortMessage = 300;
     /// <summary>The note of the reranker from which this computer knows enough, and the number of remedies that is enough without it.</summary>
@@ -51,8 +51,8 @@ internal static class LibraryInquiry
         // No rule on words holds all the ways to tell a danger. Where a sheet about one is close, the reranker reads the message for it, before anything else.
         // What was told before in this conversation had its alert then: only this message counts.
         if (tools.Danger is { } tell && close.Any(item => Safeguards.Perilous(item.Sheet.Title))
-            && await ScoresAsync(Breach.Own(question.Before.Length > 0 ? question.Message : searched), Peril.Told, tools, ct).ConfigureAwait(false) is { } told
-            && Safeguards.AlertOf(Peril.Sheet(told), question.Access) is { Length: > 0 } danger)
+            && RelaisVectors.Cut(Breach.Own(question.Before.Length > 0 ? question.Message : searched), ToldCharacters) is var told
+            && Safeguards.AlertOf(await Peril.SheetAsync(sentences => ScoresAsync(told, sentences, tools, ct)).ConfigureAwait(false), question.Access) is { Length: > 0 } danger)
         {
             tell(danger);
             // A requester gets this instruction, and nothing else.

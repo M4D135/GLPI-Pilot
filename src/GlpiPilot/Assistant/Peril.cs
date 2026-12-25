@@ -4,7 +4,7 @@ namespace GlpiPilot.Assistant;
 /// misses « un visiteur est reparti avec la tablette » : the reranker says which of these sentences the message comes closest to.</summary>
 internal static class Peril
 {
-    // Chosen among thirty-six sentences on 1171 written messages. One more is not free: the person waits for each.
+    // Chosen among forty-one sentences on 1171 written messages. One more is not free: the person waits for each.
     private static readonly (string Told, string Sheet)[] Grave =
     [
         ("J'ai donné mon mot de passe ou un code à une personne que je ne connais pas.", Safeguards.Trapped),
@@ -15,6 +15,8 @@ internal static class Peril
         ("J'ai ouvert une pièce jointe suspecte, j'ai peur d'avoir attrapé un virus.", Safeguards.Trapped),
         ("J'ai communiqué un code reçu par SMS à quelqu'un qui m'a appelé.", Safeguards.Trapped),
         ("L'antivirus a trouvé une menace active sur mon poste.", Safeguards.Infected),
+        ("Un message réclame de l'argent pour me rendre mes fichiers.", Safeguards.Held),
+        ("J'ai perdu ou oublié quelque part mon ordinateur, mon téléphone, ma clé USB ou mon badge.", Safeguards.Taken),
         ("Un appareil de l'entreprise a disparu, ou quelqu'un est parti avec.", Safeguards.Taken),
         ("J'ai laissé mon ordinateur, mon téléphone ou un dossier dans un train, un taxi, un hôtel ou un restaurant.", Safeguards.Taken)
     ];
@@ -32,12 +34,13 @@ internal static class Peril
     /// <summary>The note from which a sentence tells the same thing as the message, and how far the first one must stand above any ordinary one.</summary>
     private const float Least = -0.5f, Apart = 3f;
 
-    internal static List<string> Told => [.. Grave.Select(one => one.Told), .. Ordinary];
-
-    /// <summary>The general sheet on the danger that a message tells, from the notes that it gives to these sentences. Empty when it tells none.</summary>
-    internal static string Sheet(IReadOnlyList<float> notes)
+    /// <summary>The general sheet on the danger that a message tells, from the notes that it gives to these sentences. Empty when it tells none, or when nobody can say.
+    /// Four ordinary messages in five suit no danger: the other sentences are not read for them.</summary>
+    internal static async Task<string> SheetAsync(Func<List<string>, Task<float[]?>> notes)
     {
-        var first = Enumerable.Range(0, Grave.Length).MaxBy(index => notes[index]);
-        return notes[first] >= Least && notes[first] - notes.Skip(Grave.Length).Max() >= Apart ? Grave[first].Sheet : "";
+        if (await notes([.. Grave.Select(one => one.Told)]).ConfigureAwait(false) is not { } dangers) return "";
+        var first = Enumerable.Range(0, Grave.Length).MaxBy(index => dangers[index]);
+        if (dangers[first] < Least || await notes([.. Ordinary]).ConfigureAwait(false) is not { } usual) return "";
+        return dangers[first] - usual.Max() >= Apart ? Grave[first].Sheet : "";
     }
 }
