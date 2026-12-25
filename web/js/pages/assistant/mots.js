@@ -38,6 +38,8 @@ export const words = {
   closest: count => count > 1 ? 'Les cas les plus proches, à comparer avec le vôtre' : 'Le cas le plus proche, à comparer avec le vôtre',
   ongoing: count => count > 1 ? `${count} tickets encore ouverts parlent de ce problème` : 'Un ticket encore ouvert parle de ce problème',
   ongoingNote: count => count > 1 ? 'Aucun ne dit encore comment le régler.' : 'Il ne dit pas encore comment le régler.',
+  shared: (count, since) => `${count} tickets ouverts depuis ${since} ressemblent à ce problème`, sharedMore: count => count > 1 ? `Et ${count} autres tickets.` : 'Et un autre ticket.',
+  sharedNote: 'Peut-être une panne commune : vérifiez le service concerné avant d’intervenir poste par poste.',
   kinds: { solution: 'solution du ticket', followup: 'suivi du ticket', article: 'aide publiée', sheet: 'fiche générale', note: 'note du service' }, sheetNamed: title => `Fiche « ${title} »`,
   notices: {
     failed: 'Je n’ai pas pu rédiger cette fois. Voici ce que disent vos tickets.', failedAlone: 'Je n’ai pas pu répondre cette fois.',
@@ -85,6 +87,11 @@ export const seconds = ms => plural(Math.max(1, Math.round(ms / 1000)), 'seconde
 export function shortDate(value) {
   const date = value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }).format(date) : '';
+}
+/** « 08:32 », « hier 16:05 »: a ticket of the last day, at the hour that GLPI wrote. */
+export function hourLine(value) {
+  const date = new Date(value), now = new Date(), day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return (date < day ? 'hier ' : '') + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 /** « En attente, vu le 4 nov. 2026 »: the state of an open ticket changes, and GLPI showed it on that day. */
 export const stateLine = item => [item.status, shortDate(item.seen) && 'vu le ' + shortDate(item.seen)].filter(Boolean).join(', ');

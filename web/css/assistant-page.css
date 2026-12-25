@@ -137,6 +137,10 @@ ol.as-advice li::before { content: counter(as-step) '.'; color: var(--muted); }
 .as-ongoing li + li { margin-top: 5px; }
 .as-ongoing strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .as-ongoing :is(small, p) { color: var(--muted); font-size: 12.5px; }
+.as-ongoing.is-shared { border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: var(--warning-soft); }
+.as-ongoing.is-shared h3 .icon { color: var(--warning); }
+.as-ongoing.is-shared :is(.as-said, small) { color: inherit; }
+.as-ongoing.is-shared .as-said { font-size: 13px; }
 .as-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 13.5px; }
 .as-notice > span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .as-notice > .icon { width: 17px; height: 17px; flex: none; color: var(--accent); }

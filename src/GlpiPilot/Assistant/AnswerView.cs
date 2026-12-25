@@ -39,6 +39,8 @@ internal sealed record AnswerView(string State)
     public IReadOnlyList<ViewSource> Others { get; init; } = [];
     /// <summary>The tickets not settled yet that tell the same problem. They prove nothing: the page shows them apart.</summary>
     public IReadOnlyList<ViewOpen> Ongoing { get; init; } = [];
+    /// <summary>Many people have had this problem since yesterday: it is perhaps common to all of them. The page says it before anything else.</summary>
+    public ViewShared? Shared { get; init; }
     /// <summary>What the tickets already say, shown while the model reads and writes.</summary>
     public bool Draft { get; init; }
     /// <summary>The ticket whose problem is asked about, when there is one.</summary>
@@ -97,7 +99,16 @@ internal sealed record ViewOpen(string Key, string Ticket, string Title, string 
 {
     public DateTimeOffset? Seen { get; init; }
     public bool Listed { get; init; }
-    internal static ViewOpen Of(OpenCase item) => new(item.Key, item.Ticket.Id, item.Title, item.Ticket.Url, item.Status) { Seen = item.Seen, Listed = item.Listed };
+    /// <summary>When it was opened, at the hour that GLPI writes.</summary>
+    public DateTime? Opened { get; init; }
+    internal static ViewOpen Of(OpenCase item) => new(item.Key, item.Ticket.Id, item.Title, item.Ticket.Url, item.Status) { Seen = item.Seen, Listed = item.Listed, Opened = item.Opened };
+}
+
+/// <summary>How many tickets opened since yesterday tell this problem, when the first one was, and the first of them.</summary>
+internal sealed record ViewShared(int Count, DateTime Since, IReadOnlyList<ViewOpen> Tickets)
+{
+    private const int Shown = 6;
+    internal static ViewShared? Of(SharedTrouble? shared) => shared is null ? null : new(shared.Cases.Count, shared.Since, shared.Cases.Take(Shown).Select(ViewOpen.Of).ToList());
 }
 
 /// <summary>The work behind an answer: what was read, what was set aside and why, and what was taken out of the text of the model.</summary>

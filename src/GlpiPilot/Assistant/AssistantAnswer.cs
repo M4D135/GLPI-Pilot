@@ -41,7 +41,8 @@ internal static class AssistantAnswer
         // GLPI takes seconds to read: what this computer knows is shown meanwhile.
         var found = await LibraryInquiry.SearchAsync(store, question, tools with { Known = known => Preview(question, Pieces(known), Tried(known), tools) }, ct).ConfigureAwait(false);
         var ongoing = found.Ongoing.Select(ViewOpen.Of).ToList();
-        if (ongoing.Count > 0 && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing }) };
+        var shared = ViewShared.Of(found.Shared);
+        if ((ongoing.Count > 0 || shared is not null) && tools.Drawn is { } draw) tools = tools with { Drawn = view => draw(view with { Ongoing = ongoing, Shared = shared }) };
         var attempts = Tried(found);
         var tried = question.PublishedOnly ? question.Tried.Count + question.Offered.Count > 0 : found.Dropped.Count > 0 || found.Near.Any(remedy => attempts.Covers(remedy.Case.Remedy));
         var file = Pieces(found);
@@ -86,7 +87,7 @@ internal static class AssistantAnswer
             StopReason = points.Count > 0 ? "Réponse appuyée sur " + Count(points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
-        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Work = Work(found, file, read, failed, attempts) }, found);
+        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, failed, attempts) }, found);
     }
 
     /// <summary>One word names a thing, and no trouble with it. What was settled about it is listed, the most frequent first, for the person to choose or to
@@ -105,7 +106,7 @@ internal static class AssistantAnswer
             Steps = [new($"Recherche : {Count(found.Opened, "ticket résolu lu", "tickets résolus lus")}, {Count(known.Count, "problème listé", "problèmes listés")}.")]
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = AnswerView.Choice, remedes = Shown(answer) });
-        return new(answer, new(AnswerView.Choice) { Others = known.Select(ViewSource.Of).ToList(), Ongoing = found.Ongoing.Select(ViewOpen.Of).ToList(), Work = new(found.Opened, 0, found.Remedies.Count) }, found);
+        return new(answer, new(AnswerView.Choice) { Others = known.Select(ViewSource.Of).ToList(), Ongoing = found.Ongoing.Select(ViewOpen.Of).ToList(), Shared = ViewShared.Of(found.Shared), Work = new(found.Opened, 0, found.Remedies.Count) }, found);
     }
 
     /// <summary>What is written here of a name that nothing general explains: a note, an article, then the tickets that say it, each to be read. When there is

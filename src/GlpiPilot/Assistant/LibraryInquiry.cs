@@ -37,7 +37,7 @@ internal static class LibraryInquiry
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
-        var ongoing = question.PublishedOnly ? Task.FromResult<IReadOnlyList<OpenCase>>([]) : Task.Run(() => OngoingAsync(store, question, searched, vector, tools, ct), CancellationToken.None);
+        var ongoing = question.PublishedOnly ? Task.FromResult<(IReadOnlyList<OpenCase>, SharedTrouble?)>(([], null)) : Task.Run(() => OngoingAsync(store, question, searched, vector, tools, ct), CancellationToken.None);
         Findings found;
         // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
         try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, TicketLibraryStore.RelaisSpelled(searched, meant), searched, vector, tools, ct).ConfigureAwait(false); }
@@ -57,18 +57,27 @@ internal static class LibraryInquiry
                 .Where(item => item.Closeness is { } closeness ? closeness >= RelaisThresholds.Sheet : Shared(asked, item.Sheet.IsAbout) > 0)
                 .Take(MostGuides - guides.Count).Select(item => Guide.Of(item.Sheet)));
         }
-        return found with { Guides = guides, Unreachable = unreachable, Ongoing = await ongoing.ConfigureAwait(false) };
+        var (open, shared) = await ongoing.ConfigureAwait(false);
+        return found with { Guides = guides, Unreachable = unreachable, Ongoing = open, Shared = shared };
     }
 
-    /// <summary>The open tickets that tell the same problem. Without them the answer stays the same: a failure is only noted.</summary>
-    private static async Task<IReadOnlyList<OpenCase>> OngoingAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    /// <summary>The open tickets that tell the same problem, and whether many people have had it since yesterday. Without them the answer stays the same: a
+    /// failure is only noted.</summary>
+    private static async Task<(IReadOnlyList<OpenCase> Open, SharedTrouble? Shared)> OngoingAsync(TicketLibraryStore store, LibraryQuestion question, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
     {
         var why = "";
         IReadOnlyList<OpenCase> open = [];
-        try { open = await OpenCase.FindAsync(store, question, searched, vector, tools.Listed?.Invoke() ?? [], ct).ConfigureAwait(false); }
+        SharedTrouble? shared = null;
+        try
+        {
+            var listed = tools.Listed?.Invoke() ?? [];
+            open = await OpenCase.FindAsync(store, question, searched, vector, listed, ct).ConfigureAwait(false);
+            shared = await SharedTrouble.FindAsync(store, question, searched, vector, listed, tools.Now, ct).ConfigureAwait(false);
+            if (shared is not null) open = open.Where(item => shared.Cases.All(one => one.Key != item.Key)).ToList();
+        }
         catch (Exception error) when (!ct.IsCancellationRequested) { why = Said(error); }
-        tools.Note?.Invoke("recherche", () => new { ou = "tickets ouverts", trouves = open.Select(item => item.Ticket.Id), erreur = why });
-        return open;
+        tools.Note?.Invoke("recherche", () => new { ou = "tickets ouverts", trouves = open.Select(item => item.Ticket.Id), panneCommune = shared?.Cases.Select(item => item.Ticket.Id) ?? [], erreur = why });
+        return (open, shared);
     }
 
     /// <summary>The articles of GLPI, and whether they could not be read.</summary>
