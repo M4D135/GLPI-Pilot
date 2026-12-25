@@ -55,7 +55,7 @@ def verif(nom, r, attendu=None, vite=False, mot=None, msg=""):
     if attendu is not None:
         if attendu not in norm(r["alerte"]): ko.append(f"alerte attendue absente ({flat(r['alerte'])!r})")
         if r["nombre"] != 1: ko.append(f"nombre={r['nombre']}")
-        if vite and not (r["pendant"] and r["delai"] is not None and r["delai"] <= 3): ko.append(f"délai={fmt(r['delai'])} pendant={r['pendant']}")
+        if vite and not (r["pendant"] and r["delai"] is not None and r["delai"] <= 2): ko.append(f"délai={fmt(r['delai'])} pendant={r['pendant']}")
     elif r["delai"] is not None or r["alerte"] or r["nombre"]: ko.append(f"alerte inattendue ({flat(r['alerte'])!r})")
     if mot and mot not in norm(r["vu"]).replace(norm(msg), "").lower(): ko.append(f"mot {mot!r} absent")
     detail = " ; ".join(ko) if ko else (f"ok ({fmt(r['delai'])}, pendant={r['pendant']})" if attendu is not None else "ok")
@@ -77,6 +77,7 @@ def run(page):
         r4 = cas("tablette, à chaud", TAB, "Bloquez l’appareil")
         info(f"tablette : à froid {fmt(r1['delai'] if r1 else None)} | à chaud {fmt(r4['delai'] if r4 else None)}")
         cas("rançon", "tous mes fichiers ont une extension bizarre et un message me demande de payer pour les récupérer", "Isolez le poste du réseau")
+        cas("fichiers renommés", "Mes fichiers ont tous changé de nom et on me réclame de l'argent", "Isolez le poste du réseau")
         cas("antivirus", "L'antivirus signale une menace active, le poste reste très lent.", "Isolez le poste du réseau")
     if GROUPE in ("", "2"):
         cas("mot de passe refusé", "Quand j'entre mon mot de passe, un message d'erreur s'affiche")
@@ -85,16 +86,18 @@ def run(page):
         cas("proxy 407", "Chrome affiche l'erreur 407, authentification proxy requise, sur tous les sites", mot="proxy")
         try:
             verif("plus tard (avant)", ask(page, "plus tard 1", "Mon PC est lent depuis ce matin"))
-            verif("plus tard", ask(page, "plus tard", "En fait j'ai cliqué hier sur un lien bizarre et j'ai donné mon mot de passe", suite=True), "Isolez le poste du réseau")
+            verif("plus tard", ask(page, "plus tard", "En fait j'ai cliqué hier sur un lien bizarre et j'ai donné mon mot de passe", suite=True), "Isolez le poste du réseau", vite=True)
         except Exception as e: check(False, f"plus tard interrompu : {e!r}"[:900])
     if GROUPE in ("", "3"):
         try:
             page.locator(".as-page [data-focus='mode:user']").click(); time.sleep(1)
         except Exception as e: check(False, f"mode demandeur interrompu : {e!r}"[:900])
         else:
-            cas("demandeur, lien", LIEN, "N’utilisez plus ce poste", suite=True)
+            cas("demandeur, lien", LIEN, "N’utilisez plus ce poste", vite=True, suite=True)
             cas("demandeur, tablette", TAB, "Il peut bloquer l’appareil")
             cas("demandeur, son", SON)
+            # Une réponse courte tient souvent en une seule consigne : la page du demandeur restait bloquée dessus jusqu'à la 6.2.0.
+            for n, court in enumerate(["Mon écran reste noir au démarrage", "Ma souris sans fil ne répond plus", "Je n'arrive pas à ouvrir une pièce jointe", "Le badge de la porte d'entrée est refusé"]): cas(f"demandeur, court {n + 1}", court)
 
 for hive in ("HKLM", "HKCU"):
     subprocess.run(["reg", "add", hive + r"\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", "/v", "GLPI-Pilot.exe", "/t", "REG_SZ",

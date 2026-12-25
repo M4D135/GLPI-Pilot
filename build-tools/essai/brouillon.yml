@@ -131,7 +131,7 @@ jobs:
         # Ces machines n’ont que le lecteur anglais, qui lit « Ie » pour « le ».
         if: matrix.partie == 'nouveautes'
         shell: powershell
-        timeout-minutes: 15
+        timeout-minutes: 40
         run: |
           Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
           Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
