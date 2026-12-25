@@ -24,13 +24,13 @@ C’est un indice, pas une preuve. L’Assistant ne connaît que les tickets cop
 
 ## Reconnaître une fausse alerte
 
-« Votre ordinateur est bloqué, appelez le support Microsoft au… » : c’est une arnaque courante. L’Assistant la reconnaît et commence par la consigne à suivre : ne pas appeler, ne rien payer, ne donner aucun code. Un technicien lit aussi quoi faire si quelqu’un a déjà appelé.
+« Votre ordinateur est bloqué, appelez le support Microsoft au… » : c’est une arnaque courante. L’Assistant la reconnaît et commence par la consigne à suivre : ne pas appeler, ne cliquer sur rien, ne donner aucun code, et quoi faire si quelqu’un a déjà appelé.
 
 ## L’Atelier
 
 - Il affichait « Session GLPI ouverte » même quand GLPI ne répondait plus. Il dit maintenant « GLPI n’a pas répondu », avec l’heure et un bouton **Réessayer**.
 - Une panne de GLPI pendant une question n’efface plus la conversation.
-- Après **Arrêter**, les premiers éléments déjà trouvés restent à l’écran, avec leur source.
+- Après **Arrêter**, les passages déjà cités restent à l’écran, avec leur source. Pour une recherche en direct, un bouton propose de revoir les extraits lus.
 
 ## Ce qui est essayé, et ce qui ne l’est pas
 

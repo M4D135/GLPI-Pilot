@@ -26,6 +26,8 @@ public sealed partial class BrowserService
     {
         var response = await AskGlpiAsync(page, installation + SupportPage, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
         if (response is not { Status: >= 400 }) return installation + SupportPage;
+        // Nobody stands behind the gateway: the other address would only be said not to exist.
+        if (response is { Status: 502 or 503 or 504 }) EnsureServed(response);
         await LiveGotoAsync(page, installation + SupportHome, settings, ct);
         return installation + SupportHome;
     }

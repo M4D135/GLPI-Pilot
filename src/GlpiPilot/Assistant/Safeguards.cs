@@ -40,7 +40,7 @@ internal static class Safeguards
     // only words that such a page uses: « appelez Mme Petit au », « contactez le service informatique au » and « vous pouvez m'appeler au » name somebody of the
     // place, and a mobile is never the number of a support. When the text only says that something is locked, the page must also say that a support answers.
     private const string Support = "support|assistance|technicien(?:ne)?s?|technicians?|microsoft|windows|apple|defender|hotline|helpline",
-        Phone = @"(?:\+(?!33[ .()0-]*[67])\d|\b0(?!033[ .()0-]*[67]|[ .-]?[67]))(?:[ .()-]{0,3}\d){8,13}(?!\d)";
+        Phone = @"(?:\+(?!33[ .()0-]*[67])\d|\b0(?!0[ .-]?33[ .()0-]*[67]|[ .-]?[67]))(?:[ .()-]{0,3}\d){8,13}(?!\d)";
     private static readonly Regex Called = new(@"(?<!\bm'|\b(?:me|nous) )\b(?:appele[rz]|contacte[rz]|compose[rz]|telephone[rz]|joignez|joindre|call|contact|dial)"
         + @"(?:[ :,!""'*-]+(?:" + Support + @"|le|la|les|l|une?|a|au|ce|cet|cette|notre|nos|votre|numero|suivant|gratuit|technique|certifies?|certified|agrees?|officiel(?:le)?|en ligne|tech|technical|the|our|us|this|number|at|on"
         + @"|now|immediately|immediatement|maintenant|vite|rapidement|(?:d')?urgence|sans (?:attendre|delai)|toll|free|security|securite)\b)*[ :,!""'*-]*" + Phone + "|" + Phone + @" (?:a|to) (?:appeler|composer|call)\b", RegexOptions.CultureInvariant);
