@@ -1,0 +1,100 @@
+name: Essai jetable · panne commune, fausse alerte et lecture d'une image
+
+on:
+  push:
+    branches: [agent/claude-62-mesure-essai86]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lecture:
+    name: Lecture · langue ${{ matrix.langue }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        langue: [en, fr]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Ajouter la lecture du français
+        if: matrix.langue == 'fr'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          Get-WindowsCapability -Online -Name 'Language.OCR*fr-FR*' | Format-Table Name, State
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
+          Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
+      - name: Lire des captures dessinées
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          'LISSAGE {0} {1}' -f [Windows.Forms.SystemInformation]::IsFontSmoothingEnabled, [Windows.Forms.SystemInformation]::FontSmoothingType
+          $source = [IO.File]::ReadAllText((Join-Path $PWD 'src/GlpiPilot/Core/RelaisDocumentOcr.cs')).Replace("`r", '')
+          function Part([string] $name) {
+            $found = [regex]::Match($source, 'const string ' + $name + ' = (?:Opening \+ )?"""\n(.*?)\n {8}""";', 'Singleline')
+            if (!$found.Success) { throw $name }
+            return ($found.Groups[1].Value -split "`n" | ForEach-Object { if ($_.Length -ge 8) { $_.Substring(8) } else { '' } }) -join "`n"
+          }
+          $script = (Part 'Opening') + "`n" + (Part 'PictureScript')
+          $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          $start.UseShellExecute = $false; $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+          $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false); [void]$start.EnvironmentVariables.Remove('PSModulePath')
+          foreach ($option in '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', $script) { $start.ArgumentList.Add($option) }
+          function Draw([int] $width, [int] $height, [string] $font, [double] $size, [bool] $dark, [string] $hint, [string[]] $lines, [int] $step) {
+            $picture = New-Object Drawing.Bitmap $width, $height, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+            $paint = [Drawing.Graphics]::FromImage($picture); $paint.TextRenderingHint = $hint
+            $letters = New-Object Drawing.Font $font, $size, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel)
+            $back = if ($dark) { [Drawing.Color]::FromArgb(32, 32, 32) } else { [Drawing.Color]::White }; $ink = if ($dark) { [Drawing.Brushes]::White } else { [Drawing.Brushes]::Black }
+            $paint.Clear($back); $y = [int]($step * 0.7)
+            foreach ($line in $lines) { $paint.DrawString($line, $letters, $ink, [single]($step), [single]$y, [Drawing.StringFormat]::GenericTypographic); $y += $step }
+            $file = New-Object IO.MemoryStream; $picture.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+            return , $file.ToArray()
+          }
+          $texts = [ordered]@{
+            partage = @("Windows ne peut pas accéder à \\srv-exemple\commun", "Vérifiez l’orthographe du nom. Sinon, il existe peut-être un problème avec", "votre réseau. Code d’erreur : 0x80070035", "Le chemin réseau n’a pas été trouvé.")
+            courriel = @("Nous ne pouvons pas nous connecter pour le moment. [2604]", "Erreur (0x8004010F) : Impossible d’accéder au fichier de données Outlook.", "Contactez l’administrateur de jean.exemple@exemple.test")
+            console = @("C:\Users\exemple> net use Z: \\srv-exemple\commun", "L’erreur système 1219 s’est produite.", "Plusieurs connexions à un serveur ou à une ressource partagée ne sont pas autorisées.")
+            programme = @("Windows ne trouve pas C:\Program Files\Paie\paie.exe. Vérifiez que vous", "avez entré le nom correctement, puis réessayez.")
+            imprimante = @("Impossible de se connecter à l’imprimante \\srv-impr\HP-2e-etage.", "L’opération a échoué avec l’erreur 0x0000011b.")
+            classeur = @("Désolé, nous ne trouvons pas H:\Compta\2026\budget-exemple.xlsx.", "Peut-être a-t-il été déplacé, renommé ou supprimé ?")
+            correctif = @("Échec de l’installation : 2026-11 Mise à jour cumulative pour Windows 11", "Version 25H2 pour les systèmes x64 (KB5099999) (0x800f081f)")
+            vpn = @("Échec de la connexion à vpn.exemple.test (erreur 691).", "Le nom d’utilisateur ou le mot de passe n’est pas valide.")
+            service = @("Le service Spouleur d’impression s’est arrêté de manière inattendue.", "Événement 7031, Service Control Manager")
+            reunion = @("Nous sommes désolés, un problème est survenu. Code : CAA50021", "Réessayez ou contactez votre support.")
+            disque = @("Espace disque insuffisant sur C:\ : 312 Mo libres sur 237 Go.", "Supprimez les fichiers de C:\Windows\Temp et recommencez.")
+            certificat = @("Votre connexion n’est pas privée", "Des individus malveillants tentent peut-être de subtiliser vos informations sur", "intranet.exemple.test. NET::ERR_CERT_DATE_INVALID")
+          }
+          foreach ($screen in @(@(1920, 1080), @(3840, 2160), @(5120, 2880))) {
+            $picture = New-Object Drawing.Bitmap $screen[0], $screen[1], ([Drawing.Imaging.PixelFormat]::Format24bppRgb); $paint = [Drawing.Graphics]::FromImage($picture); $paint.Clear([Drawing.Color]::SteelBlue)
+            $paint.TextRenderingHint = 'ClearTypeGridFit'; $size = [int](12 * $screen[0] / 1920); $letters = New-Object Drawing.Font 'Segoe UI', $size, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel)
+            $paint.FillRectangle([Drawing.Brushes]::White, 600, 400, 60 * $size, 10 * $size); $y = 400 + $size
+            foreach ($line in $texts.partage) { $paint.DrawString($line, $letters, [Drawing.Brushes]::Black, [single](600 + 2 * $size), [single]$y, [Drawing.StringFormat]::GenericTypographic); $y += 1.67 * $size }
+            $file = New-Object IO.MemoryStream; $picture.Save($file, [Drawing.Imaging.ImageFormat]::Png); [byte[]] $bytes = $file.ToArray()
+            $clock = [Diagnostics.Stopwatch]::StartNew(); $process = [Diagnostics.Process]::Start($start); $fault = $process.StandardError.ReadToEndAsync()
+            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $process.StandardInput.Close()
+            $output = $process.StandardOutput.ReadToEnd(); $process.WaitForExit()
+            'ECRAN {0} x {1} : {2:0.0} s, sortie {3} {4}' -f $screen[0], $screen[1], $clock.Elapsed.TotalSeconds, $process.ExitCode, $fault.Result
+            'I|partage|ecran-{0}|{1}' -f $screen[0], [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($texts.partage -join "`n")); 'L|produit|100|0|0|0|' + ($output -split "`n")[0].Trim(); 'T|' + $clock.ElapsedMilliseconds
+          }
+          foreach ($name in $texts.Keys) {
+            $lines = $texts[$name]; $font = if ($name -eq 'console') { 'Consolas' } else { 'Segoe UI' }
+            foreach ($look in @(@('100-clair', 12, $false, 'ClearTypeGridFit'), @('100-sombre', 12, $true, 'ClearTypeGridFit'), @('100-gris', 12, $false, 'AntiAliasGridFit'), @('100-sombre-gris', 12, $true, 'AntiAliasGridFit'), @('125-clair', 15, $false, 'ClearTypeGridFit'))) {
+              $step = [int]($look[1] * 1.67)
+              [byte[]] $bytes = Draw ([int]($look[1] * 54)) ([int]($step * ($lines.Count + 1.4))) $font $look[1] $look[2] $look[3] $lines $step
+              'I|{0}|{1}|{2}' -f $name, $look[0], [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($lines -join "`n"))
+              $clock = [Diagnostics.Stopwatch]::StartNew(); $process = [Diagnostics.Process]::Start($start); $fault = $process.StandardError.ReadToEndAsync()
+              $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $process.StandardInput.Close()
+              $output = $process.StandardOutput.ReadToEnd(); $process.WaitForExit()
+              if ($process.ExitCode) { 'SORTIE {0} {1}' -f $process.ExitCode, $fault.Result }
+              'L|produit|100|0|0|0|' + ($output -split "`n")[0].Trim(); 'T|' + $clock.ElapsedMilliseconds
+            }
+          }
