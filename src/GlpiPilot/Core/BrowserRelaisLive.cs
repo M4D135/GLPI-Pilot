@@ -136,9 +136,7 @@ public sealed partial class BrowserService
     private async Task LiveGotoAsync(IPage page, string address, AppSettings settings, CancellationToken ct)
     {
         var response = await AskGlpiAsync(page, address, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
-        // A gateway that finds nobody behind it, or a GLPI closed for maintenance. Any other error may be that of one page.
-        if (response is { Status: 502 or 503 or 504 }) throw new GlpiSilentException($"GLPI ne répond pas (erreur {response.Status} de son serveur). Réessayez dans un moment.");
-        if (response is { Status: >= 500 }) throw new InvalidOperationException($"GLPI n’a pas pu afficher cette page (erreur {response.Status} de son serveur).");
+        EnsureServed(response);
         if (response is { Status: >= 400 }) throw new InvalidOperationException("GLPI a refusé la lecture ou la ressource est absente.");
     }
 

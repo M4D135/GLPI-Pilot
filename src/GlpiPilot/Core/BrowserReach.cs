@@ -50,16 +50,31 @@ public sealed partial class BrowserService
         }
     }
 
+    /// <summary>A gateway that finds nobody behind it, or a GLPI closed for maintenance, is no answer of GLPI. Any other error may be that of one page.</summary>
+    private static void EnsureServed(IResponse? response)
+    {
+        if (response is { Status: 502 or 503 or 504 }) throw new GlpiSilentException($"GLPI ne répond pas (erreur {response.Status} de son serveur). Réessayez dans un moment.");
+        if (response is { Status: >= 500 }) throw new InvalidOperationException($"GLPI n’a pas pu afficher cette page (erreur {response.Status} de son serveur).");
+    }
+
     /// <summary>The name that Chromium or Firefox gives to a page that never came. Empty for a page that closes, or that another one replaces.</summary>
     internal static string NetworkFailure(string message) =>
         Regex.Match(message, "(?:net::|NS_)ERR(?:OR)?_[A-Z0-9_]+", RegexOptions.CultureInvariant) is { Success: true } named && named.Value != "net::ERR_ABORTED" ? named.Value : "";
 
     /// <summary>The session of this page is over: it asks for a password, or the sign-in of the organisation took its place.</summary>
-    private static Task<bool> AsksWhoAsync(IPage page, Uri source, CancellationToken ct) => page.EvaluateAsync<bool>("""
-        origin => {
-          const visible = e => e.getClientRects().length && !e.closest('[hidden],[aria-hidden=true]') && getComputedStyle(e).visibility !== 'hidden';
-          return /^https?:$/.test(location.protocol) && location.origin !== origin
-            || [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible);
+    private static async Task<bool> AsksWhoAsync(IPage page, Uri source, CancellationToken ct)
+    {
+        try
+        {
+            return await page.EvaluateAsync<bool>("""
+                origin => {
+                  const visible = e => e.getClientRects().length && !e.closest('[hidden],[aria-hidden=true]') && getComputedStyle(e).visibility !== 'hidden';
+                  return /^https?:$/.test(location.protocol) && location.origin !== origin
+                    || [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible);
+                }
+                """, source.GetLeftPart(UriPartial.Authority)).WaitAsync(ct);
         }
-        """, source.GetLeftPart(UriPartial.Authority)).WaitAsync(ct);
+        // A page that closes, or that another one replaces, tells nothing of it.
+        catch (PlaywrightException) { return false; }
+    }
 }

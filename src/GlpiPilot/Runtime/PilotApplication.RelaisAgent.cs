@@ -993,8 +993,9 @@ public sealed partial class PilotApplication
         try
         {
             if (FindRelaisConversation(chat.Id) is null) return false;
-            // Before any successful read there is no scope to verify, and a lost session looks like any refusal: fail closed.
-            if (chat.Scope.Length == 0) return GlpiSilentSince(default) ? throw new GlpiSilentException() : false;
+            // Before any successful read there is no scope to verify, and a lost session looks like any refusal: fail closed, unless the reading that has just
+            // failed found nobody.
+            if (chat.Scope.Length == 0) return GlpiSilentSince(asked.AddMinutes(-1)) ? throw new GlpiSilentException() : false;
             await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             return FindRelaisConversation(chat.Id) is not null;
         }
