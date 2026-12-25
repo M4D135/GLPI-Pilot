@@ -1,0 +1,112 @@
+name: Essai jetable · panne commune, fausse alerte et lecture d'une image
+
+on:
+  push:
+    branches: [agent/claude-62-ensemble-essai78]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controles:
+    name: Contrôles · ${{ matrix.nom }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: 'réponses', projet: AssistantChecks, option: '' }
+          - { nom: 'porte', projet: RuntimeSessionChecks, option: '--assistant-only' }
+          - { nom: 'voies', projet: RuntimeSessionChecks, option: '--lanes-only' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Lancer
+        shell: pwsh
+        run: dotnet run --project tests/${{ matrix.projet }} -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false -- ${{ matrix.option }}
+  lecture:
+    name: Lecture · langue ${{ matrix.langue }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        langue: [en, fr]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Ajouter la lecture du français
+        if: matrix.langue == 'fr'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          Get-WindowsCapability -Online -Name 'Language.OCR*fr-FR*' | Format-Table Name, State
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
+          Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
+      - name: Lire des captures dessinées
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type -TypeDefinition 'public static class Ecart { public static int De(string a, string b) { var d = new int[a.Length + 1, b.Length + 1]; for (int i = 0; i <= a.Length; i++) d[i, 0] = i; for (int j = 0; j <= b.Length; j++) d[0, j] = j; for (int i = 1; i <= a.Length; i++) for (int j = 1; j <= b.Length; j++) d[i, j] = System.Math.Min(System.Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)); return d[a.Length, b.Length]; } }'
+          $langues = "[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]; 'Langues : ' + (([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { `$_.LanguageTag }) -join ', ') + ' · choisie : ' + [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages().RecognizerLanguage.LanguageTag"
+          powershell.exe -NoLogo -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($langues)))
+          $source = [IO.File]::ReadAllText((Join-Path $PWD 'src/GlpiPilot/Core/RelaisDocumentOcr.cs')).Replace("`r", '')
+          function Part([string] $name) {
+            $found = [regex]::Match($source, 'const string ' + $name + ' = (?:Opening \+ )?"""\n(.*?)\n {8}""";', 'Singleline')
+            if (!$found.Success) { throw $name }
+            return ($found.Groups[1].Value -split "`n" | ForEach-Object { if ($_.Length -ge 8) { $_.Substring(8) } else { '' } }) -join "`n"
+          }
+          $script = (Part 'Opening') + "`n" + (Part 'PictureScript')
+          $rule = '$factor = [Math]::Min(4, 40 / $usual)'
+          if (!$script.Contains($rule)) { throw 'La règle a changé.' }
+          $script = $script.Replace($rule, $rule + '; if ($env:ESSAI) { $factor = [double]$env:ESSAI }; [Console]::Error.WriteLine(("{0:0.0} px, facteur {1:0.00}, au plus {2:0.00}" -f $usual, $factor, $most))').Replace('catch { exit 2 }', 'catch { [Console]::Error.WriteLine(($_ | Out-String)); exit 2 }')
+          function Read-Picture([byte[]] $bytes, [string] $factor) {
+            $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+            $start.UseShellExecute = $false; $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true; $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false); [void]$start.EnvironmentVariables.Remove('PSModulePath')
+            $start.EnvironmentVariables['ESSAI'] = $factor
+            $start.Arguments = '-NoLogo -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $process = [Diagnostics.Process]::Start($start)
+            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $process.StandardInput.Close()
+            $output = $process.StandardOutput.ReadToEnd(); $errors = $process.StandardError.ReadToEnd(); $process.WaitForExit()
+            $text = if ($process.ExitCode) { 'SORTIE ' + $process.ExitCode + ' ' + $errors } else { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($output -split "`n")[0].Trim())) }
+            return @{ Text = $text; Seconds = $clock.Elapsed.TotalSeconds; Said = ($errors -replace '\s+', ' ') }
+          }
+          function Draw([string] $name, [int] $width, [int] $height, [string] $font, [double] $size, [bool] $dark, [int] $x, [int] $y, [string[]] $lines, [int] $step) {
+            $picture = New-Object Drawing.Bitmap $width, $height, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+            $paint = [Drawing.Graphics]::FromImage($picture)
+            $letters = New-Object Drawing.Font $font, $size, ([Drawing.FontStyle]::Regular), ([Drawing.GraphicsUnit]::Pixel)
+            $back = if ($dark) { [Drawing.Color]::FromArgb(32, 32, 32) } else { [Drawing.Color]::White }; $ink = if ($dark) { [Drawing.Color]::White } else { [Drawing.Color]::Black }
+            if ($width -ge 1900) { $paint.Clear([Drawing.Color]::SteelBlue); $brush = New-Object Drawing.SolidBrush $back; $paint.FillRectangle($brush, ($x - 30), ($y - 20), 640, ($step * $lines.Count + 40)) } else { $paint.Clear($back) }
+            foreach ($line in $lines) { [Windows.Forms.TextRenderer]::DrawText($paint, $line, $letters, (New-Object Drawing.Point $x, $y), $ink, $back, [Windows.Forms.TextFormatFlags]'NoPadding, NoPrefix'); $y += $step }
+            $file = New-Object IO.MemoryStream; $picture.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+            return @{ Name = $name; Bytes = $file.ToArray(); Truth = ($lines -join ' ') }
+          }
+          $share = @('Windows ne peut pas accéder à \\srv-exemple\commun', 'Vérifiez l’orthographe du nom. Sinon, il existe peut-être un problème avec', 'votre réseau. Code d’erreur : 0x80070035', 'Le chemin réseau n’a pas été trouvé.')
+          $mail = @('Nous ne pouvons pas nous connecter pour le moment. [2604]', 'Erreur (0x8004010F) : Impossible d’accéder au fichier de données Outlook.', 'Contactez l’administrateur de jean.exemple@exemple.test')
+          $console = @('C:\Users\exemple> net use Z: \\srv-exemple\commun', 'L’erreur système 1219 s’est produite.', 'Plusieurs connexions à un serveur ou à une ressource partagée ne sont pas autorisées.')
+          $pictures = @(
+            (Draw 'boite 100 %' 520 130 'Segoe UI' 12 $false 20 16 $share 20), (Draw 'boite 125 %' 650 160 'Segoe UI' 15 $false 25 20 $share 25), (Draw 'boite 150 %' 780 195 'Segoe UI' 18 $false 30 24 $share 30),
+            (Draw 'boite 200 %' 1040 260 'Segoe UI' 24 $false 40 32 $share 40), (Draw 'boite sombre 100 %' 520 130 'Segoe UI' 12 $true 20 16 $share 20), (Draw 'messagerie 100 %' 560 110 'Segoe UI' 13 $false 20 16 $mail 22),
+            (Draw 'console 100 %' 760 100 'Consolas' 14 $true 8 8 $console 18), (Draw 'ecran entier' 1920 1080 'Segoe UI' 12 $false 700 480 $share 20))
+          function Plain([string] $text) { return ($text.ToLowerInvariant().Replace([string][char]0x2019, "'") -replace '\s+', ' ').Trim() }
+          foreach ($picture in $pictures) {
+            "`n== " + $picture.Name
+            foreach ($factor in '1', '1.5', '2', '3', '4', '') {
+              $read = Read-Picture $picture.Bytes $factor
+              $truth = Plain $picture.Truth; $found = Plain $read.Text
+              '{0,-5} {1,5:0.0} % de lettres fausses · {2:0.0} s · {3} · {4}' -f $(if ($factor) { $factor } else { 'auto' }), (100 * [Ecart]::De($truth, $found) / $truth.Length), $read.Seconds, $read.Said, $(if ($factor -in '', '1', '3') { $read.Text -replace '\s*\r?\n\s*', ' / ' } else { '' })
+            }
+          }
