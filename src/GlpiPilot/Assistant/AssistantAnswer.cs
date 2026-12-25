@@ -51,7 +51,8 @@ internal static class AssistantAnswer
         AnswerCheck? read = null;
         var failed = false;
         // The words of the alert are fixed, and those of a sheet are told as they are: a model would only make the person wait, or add a gesture of its own.
-        if (tools.Write is not null && (alert.Length == 0 || file.Pieces.Any(piece => piece.Guide is not { Sheet: true })))
+        var spared = alert.Length > 0 && file.Pieces.All(piece => piece.Guide is { Sheet: true });
+        if (tools.Write is not null && !spared)
         {
             var cases = file.Pieces.Count(piece => piece.Remedy is not null);
             tools.Progress?.Invoke(new(InquiryStep.Write, cases == 0 ? "Je rédige" : "Je rédige à partir de " + Count(cases, "cas proche", "cas proches")) { Count = cases });
@@ -90,7 +91,7 @@ internal static class AssistantAnswer
             StopReason = points.Count > 0 ? "Réponse appuyée sur " + Count(points.Count, "source.", "sources.") : "Aucun cas résolu retenu."
         };
         tools.Note?.Invoke("ecran", () => new { mode = answer.Mode, etat = parts.State, remedes = Shown(answer) });
-        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, failed, attempts) }, found);
+        return new(answer, AnswerView.Of(parts) with { Warning = alert, Others = others.Select(ViewSource.Of).ToList(), Ongoing = ongoing, Shared = shared, Work = Work(found, file, read, spared ? ViewWork.Spared : failed ? ViewWork.Failed : ViewWork.Absent, attempts) }, found);
     }
 
     /// <summary>What stays beside an alert: the cases that the reranker is sure of or that worked here, what the service wrote, and the sheet on this very
@@ -354,13 +355,13 @@ internal static class AssistantAnswer
         { Passages = [new(item.Section == "Solution" ? "Rubrique Solution" : item.Section, RelaisVectors.Cut(item.Remedy, Quoted))] };
 
     /// <summary>What was done to answer: what was read, what was set aside and why, what was taken out of the text of the model.</summary>
-    private static ViewWork Work(Findings found, CaseFile file, AnswerCheck? read, bool failed, Attempts attempts)
+    private static ViewWork Work(Findings found, CaseFile file, AnswerCheck? read, string unwritten, Attempts attempts)
     {
         static IEnumerable<ViewAside> Aside(IEnumerable<KnownRemedy> remedies, string reason) => remedies.SelectMany(remedy => remedy.Also.Prepend(remedy.Case)).Select(item => new ViewAside(item.Id, item.Title, item.Document.Seed.Ticket.Url, reason));
         var near = found.Near;
         return new(found.Opened, found.Live, found.Remedies.Count)
         {
-            Model = read is not null ? ViewWork.Wrote : failed ? ViewWork.Failed : ViewWork.Absent, Unreachable = found.Unreachable, Ordered = file.Ordered,
+            Model = read is not null ? ViewWork.Wrote : unwritten, Unreachable = found.Unreachable, Ordered = file.Ordered,
             Aside = [.. Aside(found.Dropped.Concat(near.Where(remedy => attempts.Covers(remedy.Case.Remedy))), ViewAside.Tried), .. Aside(found.Remedies.Where(remedy => !near.Contains(remedy) && remedy != found.Closest), ViewAside.Far),
                 .. found.Silent.Select(item => new ViewAside(item.Ticket.Id, item.Title, item.Ticket.Url, ViewAside.Silent))],
             Removed = read?.Refused.Select(item => new ViewRemoved(item.Text, item.Reason)).ToList() ?? [], Cut = read is { Cut: true }

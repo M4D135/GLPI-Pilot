@@ -33,6 +33,8 @@ internal sealed class AlreadySaid
     // « Quel câble ? » wants a word that no rule can look for.
     private static readonly Regex Open = new(@"\b(?:quel(?:le)?s?|quand|combien|comment|pourquoi|ou se|qui|lequel|laquelle|qu'|que (?:dit|disent|se passe|voyez|faites))\b", Options);
     private static readonly Regex HowTo = new(@"^(?:(?:bonjour|bonsoir|salut|hello)[ ,.!:]*)?(?:comment (?!se fait)|peut-on |est-il possible |est-ce possible |ou (?:trouver|puis-je|est-ce que je)|(?:quelle est )?la procedure )", Options);
+    private static readonly Regex Thing = new(@"\b(?:ecran|imprimante|copieur|scanner|clavier|souris|telephone|mobile|portable|tablette|casque|micro|camera|badge|cle|disque|wifi|reseau|vpn|mail|messagerie|agenda|calendrier|dossier"
+        + @"|fichier|tableau|document|session|compte|mot de passe|navigateur|site|page)s?\b", Options);
     private static readonly Regex Asking = new(@"\best-ce qu(?:e |')", Options), Or = new(@",? ou (?:bien |plutot |alors |est-ce )?", Options);
     // « Le câble est-il branché » : what is spoken of, the verb, and what is asked of it.
     private static readonly Regex Turned = new(@"^(.*?)\b(\w+?)(?:-t)?-(?:il|elle|ils|elles|on|vous|ce)\b(.*)$", Options);
@@ -91,7 +93,7 @@ internal sealed class AlreadySaid
     /// trouble, once the thing is named.</summary>
     internal string Missing()
     {
-        if (HowTo.IsMatch(_message)) return TellsModel.IsMatch(_message) || ExactTerms.Names(_written).Count > 0 ? "" : "Dans quel logiciel, ou sur quel appareil ?";
+        if (HowTo.IsMatch(_message)) return Thing.IsMatch(_message) || ExactTerms.Names(_written).Count > 0 ? "" : "Dans quel logiciel, ou sur quel appareil ?";
         var asked = new List<string>();
         if (!TellsShown.IsMatch(_message)) asked.Add("quel est le message exact affiché");
         if (!TellsWhen.IsMatch(_message)) asked.Add("depuis quand");

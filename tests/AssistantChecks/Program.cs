@@ -724,7 +724,7 @@ async Task AnswersAsync()
     {
         var written = false;
         var held = await Ask(text => { written = true; return First(text); }, message);
-        Check($"sous une alerte, rien d'étranger ni d'attente : « {message} »", !written && held.View is { Warning.Length: > 0, Question.Length: 0, Advice.Count: 0 }
+        Check($"sous une alerte, rien d'étranger ni d'attente : « {message} »", !written && held.View is { Warning.Length: > 0, Question.Length: 0, Advice.Count: 0, Work.Model: ViewWork.Spared }
             && (title.Length == 0 ? held.View.Gestures.Count == 0 : held.View.Gestures is [{ Sources: [{ Kind: ViewSource.Sheet } source] }] && source.Title == title), held.Answer.Message);
     }
 

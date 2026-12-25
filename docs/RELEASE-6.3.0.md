@@ -1,0 +1,36 @@
+# GLPI-Pilot 6.3.0 pour Windows x64
+
+## Mettre à jour
+
+**Vous avez la 6.1.0 ou la 6.2.0.** L’application installe elle-même cette version. Téléchargez le [correctif cumulatif](https://github.com/M4D135/GLPI-Pilot/releases/download/v6.3.0/GLPI-Pilot_5.9.11-vers-6.3.0_Windows-x64.zip) sans l’extraire. Avec le profil Technicien ou Administrateur, ouvrez **Réglages › Mises à jour et journal › Mettre à jour**. Choisissez ce ZIP, collez son empreinte SHA-256, qui se trouve dans le fichier `SHA256SUMS.txt` de la même publication, puis lisez le bilan et confirmez. Prévoyez 9 Gio libres. L’application se ferme quelques minutes, puis la nouvelle version s’ouvre toute seule. [Tout le détail](RELEASE-6.1.0.md#installer-les-prochaines-versions-depuis-lapplication).
+
+**Vous avez une version 5.9.11 à 6.0.0.** Fermez GLPI-Pilot. Extrayez le même correctif sur une copie de votre dossier actuel, au même niveau que GLPI-Pilot.exe, et acceptez le remplacement des fichiers. Les modèles déjà installés, les réglages et l’historique restent en place. Conservez votre ancien dossier jusqu’à la vérification sur le poste.
+
+Pour une première installation, utilisez [le pack complet et son assembleur](https://github.com/M4D135/GLPI-Pilot/releases/tag/v6.3.0).
+
+## Moins d’attente après une pause
+
+Après cinq minutes sans question, le modèle quitte la mémoire de l’ordinateur. La question suivante payait son retour : <<AVANT>> au lieu de <<OUVERT>> sur la machine d’essai.
+
+- Le modèle revient maintenant dès le premier mot que vous tapez. Il se charge pendant que vous écrivez, dans l’Assistant comme dans l’Atelier.
+- Quand l’ordinateur garde au moins 6 Gio de mémoire libre, l’Assistant garde son modèle une demi-heure au lieu de cinq minutes. Si la mémoire vient à manquer, il le range au contrôle suivant, comme avant.
+
+Sur la même machine, la question posée après une pause prend maintenant <<APRES>>.
+
+## Des réponses qui lisent mieux votre message
+
+- **Plus de question dont vous avez déjà donné la réponse.** Vous écrivez « le voyant du micro est éteint » : l’Assistant ne demande plus si le micro est allumé. S’il ne trouve rien, il ne demande que ce qui manque : le message affiché, la date, ou si d’autres personnes sont touchées.
+- **Un autre code d’erreur est une autre panne.** Un ticket réglé pour le code 0x80070005 n’est plus présenté comme proche d’une question sur le code 0x80072F0D.
+- **Des fiches d’aide mieux choisies.** <<FICHES>>
+- **Sous une alerte de sécurité, rien d’étranger.** Un lien douteux, une fausse alerte, un appareil volé ou une batterie gonflée : la consigne vient seule, avec la fiche sur ce danger quand il y en a une. Un technicien voit toujours les cas proches dessous.
+
+## Corrigé
+
+- Une capture lue par un Windows qui ne connaît que l’anglais donnait « Ie » pour « le ». Une fausse alerte collée en image pouvait alors passer inaperçue.
+- Un numéro de mobile écrit « 00 33 6 » n’est plus pris pour celui d’un faux support.
+- Quand le portail d’assistance ne répond pas, un demandeur lit que GLPI ne répond pas, et non que la page n’existe pas.
+
+## Ce qui est essayé, et ce qui ne l’est pas
+
+- <<ESSAIS>>
+- Rien de cette version n’a encore tourné sur un poste de travail, ni sur votre GLPI. Les limites données dans les [notes de la 6.0.0](RELEASE-6.0.0.md) restent valables.

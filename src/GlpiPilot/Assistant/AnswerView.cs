@@ -114,8 +114,8 @@ internal sealed record ViewShared(int Count, DateTime Since, IReadOnlyList<ViewO
 /// <summary>The work behind an answer: what was read, what was set aside and why, and what was taken out of the text of the model.</summary>
 internal sealed record ViewWork(int Read, int Live, int Remedies)
 {
-    /// <summary>The model wrote it; it failed; there is none.</summary>
-    internal const string Wrote = "wrote", Failed = "failed", Absent = "absent";
+    /// <summary>The model wrote it; it failed; there is none; there was nothing to write.</summary>
+    internal const string Wrote = "wrote", Failed = "failed", Absent = "absent", Spared = "spared";
 
     public string Model { get; init; } = Absent;
     public IReadOnlyList<ViewAside> Aside { get; init; } = [];

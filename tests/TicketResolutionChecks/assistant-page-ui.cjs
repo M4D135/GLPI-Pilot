@@ -392,6 +392,11 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     await turn(t => t.resolve(H.view({ state: 'alert', warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', gestures: [], advice: [], question: '', others: [] })));
     await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
     await readable('security'); await shot('tech-securite');
+    // Beside the sheet on this danger, nothing was left for a model to write: the page does not say that one is missing.
+    await act('Nouvelle question').click(); await ask('J’ai cliqué sur un lien suspect');
+    await turn(t => t.resolve(H.view({ warning: 'Alerte de sécurité. Isolez le poste du réseau sans l’éteindre.', advice: [], question: '', others: [], work: { ...H.view().work, model: 'spared' } })));
+    await page.getByRole('alert').filter({ hasText: 'Alerte de sécurité' }).waitFor();
+    assert.deepEqual([await page.locator('.as-gesture, .as-step').count() > 0, await page.getByText('Ce poste ne peut pas rédiger').count()], [true, 0]);
 
     // ----- Long texts, as tickets and sheets have them: nothing is pushed out of the page, and each numbered step has its line -----
     await page.evaluate(() => { H.long = 'Arrêt du service Spouleur d’impression sur le serveur d’impression, suppression des fichiers .shd et .spl dans C:\\Windows\\System32\\spool\\PRINTERS, puis redémarrage du service et nouvel essai avec la personne'; H.told = '1. Se rapprocher de la borne et comparer avec un câble. 2. Couper puis réactiver le Wi-Fi. 3. Noter le lieu et l’heure.';
