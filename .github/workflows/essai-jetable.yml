@@ -1,0 +1,17 @@
+name: Essai jetable · compiler l'essai du pack
+on:
+  push:
+    branches: [agent/claude-62-essai-commune-essai-92]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    name: Compiler l'essai du pack
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - run: dotnet build tests/PackAssistantChecks/PackAssistantChecks.csproj -c Release -p:PlaywrightPlatform=win -o D:\essai
