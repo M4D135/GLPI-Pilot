@@ -2,6 +2,7 @@
 //! original code on shipped examples only. This executable is never part of a Windows pack.
 #![forbid(unsafe_code)]
 use chrono::NaiveDate;
+use glpi_pilot::models::engine;
 use glpi_pilot::{calendar, models, sheets, ticket};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -59,6 +60,30 @@ struct Generation {
     expected: models::generation::Turn,
 }
 #[derive(Deserialize)]
+struct Threads {
+    processors: u32,
+    shared: bool,
+    expected: u32,
+}
+#[derive(Deserialize)]
+struct Arguments {
+    model: String,
+    mode: String,
+    temperature: Option<f64>,
+    processors: u32,
+    shared: bool,
+    variant: String,
+    draft: bool,
+    expected: Vec<String>,
+}
+#[derive(Deserialize)]
+struct Measure {
+    sample: String,
+    total: f64,
+    #[serde(flatten)]
+    expected: engine::Measurement,
+}
+#[derive(Deserialize)]
 struct Desktop {
     request: serde_json::Value,
     allowed: bool,
@@ -78,11 +103,59 @@ struct Reference {
     history: Vec<History>,
     choices: Vec<Choice>,
     generation: Vec<Generation>,
+    engine: Vec<Arguments>,
+    threads: Vec<Threads>,
+    measures: Vec<Measure>,
     sheets: Vec<Sheet>,
     searches: Vec<Search>,
     days: Vec<Day>,
     tickets: Vec<Question>,
     ids: Vec<Number>,
+}
+
+fn compare_engine(data: &Reference) -> Result<(), Box<dyn Error>> {
+    assert!(data.threads.len() >= 256 && data.engine.len() >= 1710 && data.measures.len() >= 38);
+    for q in &data.threads {
+        assert_eq!(engine::threads_for(q.processors, q.shared), q.expected);
+    }
+    for (index, q) in data.engine.iter().enumerate() {
+        let tuning = match q.variant.as_str() {
+            "trial" => Some(engine::Overrides {
+                threads: Some(4),
+                batch_threads: Some(2),
+                batch: Some(64),
+                micro_batch: None,
+            }),
+            "cpu" | "graphics" => None,
+            _ => return Err("Variante de moteur inconnue".into()),
+        };
+        let plan = engine::Plan {
+            model: q.model.clone(),
+            mode: q.mode.clone(),
+            depth: "deep".into(),
+            temperature: q.temperature,
+            processors: q.processors,
+            shared: q.shared,
+            graphics: q.variant == "graphics",
+            draft: q.draft,
+            tiles: q.variant == "trial",
+            tokens: 384,
+            tuning,
+        };
+        let args = plan.arguments("modèle local.gguf", "Consigne de test", "entrée.txt")?;
+        assert_eq!(args, q.expected, "Arguments du moteur {index}");
+    }
+    for (index, q) in data.measures.iter().enumerate() {
+        let result = engine::measure(q.sample.as_bytes(), q.total)?;
+        assert_eq!(result, q.expected, "Mesure du moteur {index}");
+    }
+    println!(
+        "Moteur · {} configurations de processeur, {} jeux d’arguments et {} mesures identiques.",
+        data.threads.len(),
+        data.engine.len(),
+        data.measures.len()
+    );
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -154,6 +227,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Réglages de génération identiques pour {} scénarios.",
         data.generation.len()
     );
+    compare_engine(&data)?;
     let corpus = sheets::all();
     assert_eq!(data.sheets.len(), corpus.len());
     assert!(data.sheets.len() >= 213 && data.searches.len() >= 507);

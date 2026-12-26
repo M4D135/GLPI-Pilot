@@ -104,6 +104,9 @@ pub fn resolve(
     temperature: Option<f64>,
     reasoning: &str,
 ) -> Result<Turn, &'static str> {
+    if !matches!(reasoning, "fast" | "balanced" | "deep") {
+        return Err("Choisissez fast, balanced ou deep.");
+    }
     let (_, preset) = super::model(id).ok_or("Modèle absent du catalogue Relais.")?;
     let normalized = thinking.trim().to_ascii_lowercase();
     let mode = match normalized.as_str() {

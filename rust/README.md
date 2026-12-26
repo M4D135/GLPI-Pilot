@@ -46,6 +46,24 @@ rust/target/debug/glpi-pilot profile qwen4-35b-a3b auto deep 0.65
 
 Avec ce profil, Qwen4 rédige directement et réserve le réexamen aux tickets incertains. La température indiquée concerne la rédaction. Les décisions utilisent une température nulle.
 
+## Préparer le moteur et lire ses mesures
+
+`engine-plan` lit sur l’entrée standard un objet JSON de 4 096 octets au maximum. Il renvoie le tableau d’arguments de base de `llama-completion`, y compris le gabarit de conversation quand le modèle en demande un. Les noms de fichiers et la consigne sont fictifs. L’outil n’exécute rien et n’accepte aucun texte de ticket.
+
+```sh
+echo '{"model":"qwen4-35b-a3b","mode":"auto","depth":"deep","processors":8,"shared":false,"tokens":384}' | rust/target/debug/glpi-pilot engine-plan
+```
+
+`processors` indique le nombre de processeurs logiques et `shared` signale si plusieurs fils d’exécution partagent un cœur. Le mode CPU est actif par défaut. Les paramètres facultatifs `graphics`, `tiles` et `draft` activent respectivement les réglages graphiques, l’option `--no-repack` et le format du brouillon. Pour un essai, `"tuning":{"threads":4,"batchThreads":2,"batch":64}` remplace les réglages automatiques. Le sous-lot `microBatch` vaut alors 64. Les tailles de lot sont comprises entre 32 et 4 096 et le sous-lot ne peut pas dépasser le lot.
+
+`engine-measure` prend la durée totale en millisecondes et lit les diagnostics UTF-8 du moteur sur l’entrée standard. Les seules sorties sont les durées et les nombres de jetons. Une ligne dépassant 240 caractères est ignorée en entier. La durée de chargement annoncée par le moteur peut chevaucher la lecture de la demande. Pour un processus court, `overheadMs` soustrait donc du temps total la lecture puis la génération.
+
+```sh
+echo 'common_perf_print: eval time = 277.18 ms / 6 runs (46.20 ms per token, 21.65 tokens per second)' | rust/target/debug/glpi-pilot engine-measure 500
+```
+
+Le contrôle de parité compare 256 configurations de processeur, 1 710 jeux d’arguments sur les 19 modèles et 38 cas de mesure avec le C#. Le choix du périphérique réel, la grammaire de sortie, les flux privés de l’application et le lancement du moteur restent à raccorder.
+
 ## Assistance et recherche dans GLPI
 
 Dans l’application Windows de référence, un technicien dispose de deux entrées supplémentaires dans **Autres outils de l’assistant**. Elles apparaissent selon les droits et les composants disponibles.

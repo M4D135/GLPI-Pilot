@@ -54,6 +54,24 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "engine-plan" => {
+            let mut input = Vec::new();
+            io::stdin().take(4097).read_to_end(&mut input)?;
+            if input.len() > 4096 {
+                return Err("Configuration du moteur trop longue.".into());
+            }
+            let plan: models::engine::Plan = serde_json::from_slice(&input)
+                .map_err(|_| "Configuration du moteur invalide.")?;
+            let argv = plan.arguments("modèle local.gguf", "Consigne de test", "entrée.txt")?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &argv)?;
+            println!();
+        }
+        [cmd, total] if cmd == "engine-measure" => {
+            let total = total.to_str().ok_or("Durée illisible")?.parse::<f64>()?;
+            let numbers = models::engine::measure(io::stdin().lock(), total)?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &numbers)?;
+            println!();
+        }
         [cmd, rest @ ..] if cmd == "models" => model_report(rest)?,
         [cmd, id, mode, depth, temperature @ ..] if cmd == "profile" => {
             let temperature = match temperature {
@@ -62,9 +80,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 _ => return Err("Une seule température est attendue.".into()),
             };
             let depth = depth.to_str().ok_or("Profondeur illisible")?;
-            if !matches!(depth, "fast" | "balanced" | "deep") {
-                return Err("Choisissez fast, balanced ou deep.".into());
-            }
             let settings = models::generation::resolve(
                 id.to_str().ok_or("Modèle illisible")?,
                 mode.to_str().ok_or("Mode illisible")?, temperature, depth,
@@ -102,7 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }

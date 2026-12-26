@@ -127,6 +127,9 @@ JsonSerializer.Serialize(output, new
     }),
     searches,
     generation = GenerationReference.Cases(),
+    engine = EngineReference.Arguments(),
+    threads = EngineReference.Threads(),
+    measures = await EngineReference.Measures(),
     days = Enumerable.Range(0, count).Select(i => first.AddDays(i))
         .Select(d => new { holiday = WorkingDays.Holiday(d), weekend = WorkingDays.IsWeekend(d) }),
     tickets = tickets.Select(q => new { q.held, q.text, id = TicketAsked.Of(q.text, q.held) }),

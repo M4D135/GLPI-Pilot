@@ -1,6 +1,8 @@
 //! Offline workstation sizing and model picker. No downloads or changes to the selected model.
 use serde::{Deserialize, Serialize};
+pub mod engine;
 pub mod generation;
+mod measure;
 use generation::Preset::{self, *};
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
