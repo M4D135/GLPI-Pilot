@@ -54,6 +54,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private const string Unnamed = "aucun cas cité", Retold = "déjà essayé, absent du cas";
     private const int MostRemedies = 6, MostAdvice = 3, LongestQuestion = 240, LongestAdvice = 320, Suspect = 1100;
 
+    private readonly RemedyContext _context = new(typed ?? message, access);
     private readonly Evidence _message = new(message), _typed = new(typed ?? message);
     private readonly AlreadySaid _said = new(message, attempts, asked);
     private readonly List<char> _useful = [];
@@ -123,10 +124,18 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (Label.Match(line) is { Success: true } label) line = line[label.Length..].Trim();
         if (line.Length < 3) return;
         var advice = Prefixed(ref line, "CONSEIL");
-        if (Prefixed(ref line, "QUESTION")) { Ask(Begun(line)); return; }
+        var question = Prefixed(ref line, "QUESTION");
 
         var cited = Letters.Matches(line).SelectMany(match => match.Groups[1].Value.Where(char.IsAsciiLetterUpper))
             .Concat(Named.Matches(line).Select(match => match.Groups[2].Value[0])).Distinct().Where(letter => file[letter] is not null).ToList();
+        // Reject even a partial draft, but keep a safe original sheet eligible for display.
+        if (!_context.Fits(line))
+        {
+            _refused.Add((line, "hors du contexte de la demande"));
+            _rejected.UnionWith(cited);
+            return;
+        }
+        if (question) { Ask(Begun(line)); return; }
         line = Begun(Loose.Replace(Named.Replace(Letters.Replace(line, ""), "ce $1as").Replace("ce Cas", "Ce cas", StringComparison.Ordinal), "").Trim());
         // Where the model kept no case, what it writes without a letter is its own knowledge.
         if (cited.Count == 0 && (advice || _chosen && _useful.Count == 0)) Advise(line);

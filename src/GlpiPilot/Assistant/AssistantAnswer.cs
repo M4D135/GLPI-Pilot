@@ -42,7 +42,7 @@ internal static class AssistantAnswer
         }
 
         tools.Progress?.Invoke(new(InquiryStep.Search, question.PublishedOnly ? "Je cherche dans l’aide publiée" : "Je cherche dans les tickets résolus"));
-        // What the service noted about this thing is shown with the rest, the usual way.
+        if (question.Notes.Count > 0) question = question with { Notes = question.Notes.Where(RemedyContext.For(question).Fits).ToList() };
         if (question.Bare && alert.Length == 0 && question.Notes.Count == 0 && await ChoiceAsync(store, question, tools, ct).ConfigureAwait(false) is { } choice) return choice;
         CaseFile Pieces(Findings known) => CaseFile.Of(alert.Length > 0 ? Under(alert, known, question, tools.Sheets) : known, question.Notes, CaseFile.Room(reasoning));
         Attempts Tried(Findings known) => question.AllTried(known.Dropped.Select(remedy => remedy.Case.Remedy));
@@ -151,10 +151,11 @@ internal static class AssistantAnswer
         tools.Progress?.Invoke(new(InquiryStep.Search, $"Je cherche ce qui est écrit ici sur « {question.Message} »"));
         var found = await LibraryInquiry.SearchAsync(store, question, tools, ct).ConfigureAwait(false);
         var meant = TicketLibraryStore.RelaisCorrected(question.Message, await store.RelaisMeantAsync(question.Message, ct).ConfigureAwait(false));
+        var context = RemedyContext.For(question);
         var (name, guides, cases) = (question.Message, new List<Guide>(), new List<KnownRemedy>());
         foreach (var said in new[] { question.Message, meant }.Distinct(StringComparer.Ordinal))
         {
-            guides = question.Notes.Concat(found.Guides).Where(guide => Notions.Named(guide.Title + "\n" + guide.Answer, said)).DistinctBy(guide => guide.Key).Take(Composed).ToList();
+            guides = question.Notes.Where(context.Fits).Concat(found.Guides).Where(guide => Notions.Named(guide.Title + "\n" + guide.Answer, said)).DistinctBy(guide => guide.Key).Take(Composed).ToList();
             cases = found.Remedies.Where(remedy => Notions.Named(remedy.Case.Title + "\n" + remedy.Case.Problem + "\n" + remedy.Case.Remedy, said)).DistinctBy(remedy => WordRoots.Plain(remedy.Case.Title)).Take(Listed).ToList();
             if (guides.Count + cases.Count == 0) continue;
             name = said;

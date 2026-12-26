@@ -20,6 +20,15 @@ internal static class ContextChecks
         await Pair("operation", "La mise à jour Windows échoue avec le code 0x80070005.", "Relancez la recherche de mises à jour dans Windows Update.",
             "La signature Outlook ne peut pas être enregistrée, erreur 0x80070005.", "Corrigez les droits du dossier des signatures Outlook.", "signatures Outlook");
 
+        const string change = "Supprimez le profil utilisateur corrompu.";
+        foreach (var missing in new[] { "aucune sauvegarde vérifiée", "pas de copie validée", "sauvegarde vérifiée ?" })
+            check("une sauvegarde incertaine ne suffit pas · " + missing,
+                !new RemedyContext("Profil local corrompu, " + missing, Access.Technician).Fits(change), "");
+        check("le mode demandeur ne reçoit pas une suppression de profil",
+            !new RemedyContext(Profile, Access.Requester).Fits(change), "");
+        check("un port de service conserve son numéro",
+            new RemedyContext("Le portail refuse la connexion.", Access.Technician).Fits("Vérifiez le port 443."), "");
+
         async Task Pair(string name, string general, string useful, string specific, string local, string marker)
         {
             // Both tickets share the symptom. Only one includes a diagnosis or location for the old machine.

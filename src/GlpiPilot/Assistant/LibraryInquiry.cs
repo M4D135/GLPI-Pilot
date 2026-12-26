@@ -3,8 +3,8 @@ using GlpiPilot.Core;
 namespace GlpiPilot.Assistant;
 
 /// <summary>Finds how a problem was settled before. Words, meaning and exact codes each propose tickets; their ranks are merged; the
-/// tickets are opened, and those settled the same way become one remedy. Nothing is thrown away because it is unlike the question: it is
-/// placed further down. Only the rights of the person hide a ticket.</summary>
+/// tickets are opened, and those settled the same way become one remedy. Explicitly incompatible remedies are set aside before grouping.
+/// A low similarity score alone only changes the order.</summary>
 internal static class LibraryInquiry
 {
     /// <summary>How far each list is read, how many settled tickets are opened, and how many remedies the reranker reads at once. It reads as many
@@ -59,13 +59,16 @@ internal static class LibraryInquiry
             // A requester gets this instruction, and nothing else.
             if (question.PublishedOnly) return Findings.None;
         }
+        // Keep the original ranking for danger detection. A discarded sheet is not a failed attempt.
+        var context = RemedyContext.For(question);
+        close.RemoveAll(item => !context.Fits(item.Sheet.Answer, item.Sheet.Title));
         // GLPI answers while the engines of this computer work: the person does not wait twice.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ArticlesAsync(question, searched, vector, tools, patience.Token);
         var ongoing = question.PublishedOnly ? Task.FromResult<(IReadOnlyList<OpenCase>, SharedTrouble?)>(([], null)) : Task.Run(() => OngoingAsync(store, question, searched, vector, tools, ct), CancellationToken.None);
         Findings found;
         // A ticket belongs to the people it is about. A requester is answered from what was written for everybody: no ticket is opened for them.
-        try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, TicketLibraryStore.RelaisSpelled(searched, meant), searched, vector, tools, ct).ConfigureAwait(false); }
+        try { found = question.PublishedOnly ? Findings.None : await TicketsAsync(store, question, context, TicketLibraryStore.RelaisSpelled(searched, meant), searched, vector, tools, ct).ConfigureAwait(false); }
         catch { patience.Cancel(); throw; }
 
         // A requester has nothing but the articles. For a technician they come beside the cases, and a slow GLPI does not hold the answer.
@@ -73,7 +76,7 @@ internal static class LibraryInquiry
         var (articles, missed) = await reading.ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var unreachable = found.Unreachable || missed;
-        var guides = articles.Where(guide => Untried(guide.Key)).Take(MostGuides).ToList();
+        var guides = articles.Where(guide => Untried(guide.Key) && context.Fits(guide)).Take(MostGuides).ToList();
         if (guides.Count < MostGuides && close.Count > 0)
         {
             // The person waits for each sheet that the reranker reads. It reads none when none will stay beside the cases, and two are enough to choose one.
@@ -173,7 +176,7 @@ internal static class LibraryInquiry
         return close.OrderByDescending(item => item.Closeness).Select(item => item.Guide).ToList();
     }
 
-    private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, string words, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
+    private static async Task<Findings> TicketsAsync(TicketLibraryStore store, LibraryQuestion question, RemedyContext context, string words, string searched, byte[]? vector, AssistantTools tools, CancellationToken ct)
     {
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -241,7 +244,7 @@ internal static class LibraryInquiry
         bool Another(KnownRemedy remedy) => codes.Count > 0 && !remedy.ToldBy(question.Worked)
             && remedy.Also.Prepend(remedy.Case).All(item => ExactTerms.Differ(codes, ExactTerms.Codes(item.Title + "\n" + item.Problem)));
         List<KnownRemedy> Weighed(IEnumerable<SolvedCase> known) =>
-            Group(known).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null), OtherCode = Another(remedy) }).ToList();
+            Group(known.Where(item => context.Fits(item.Remedy, item.Title))).Select(remedy => remedy with { Meaning = remedy.Also.Prepend(remedy.Case).Max(item => meaning.TryGetValue(item.Key, out var closeness) ? closeness : (double?)null), OtherCode = Another(remedy) }).ToList();
         var (remedies, dropped) = await OrderAsync(Weighed(cases), question, notes, tools, ct).ConfigureAwait(false);
         tools.Note?.Invoke("recherche", () => new { ou = "tickets", parMots = byWords.Take(10), parSens = byMeaning.Take(10), parProbleme = byProblem.Take(10), exacts = exact, ouverts = opened, remedes = remedies.Count, sansRemede = silent.Count });
 
