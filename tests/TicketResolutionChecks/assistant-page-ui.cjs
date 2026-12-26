@@ -71,6 +71,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
             if (op === 'app.copy') { H.copied = args.text; return Promise.resolve({ copied: true }); }
             if (op === 'relais.memory.feedback') return Promise.resolve({ saved: true, known: false, item: { id: 'souvenir-essai' } });
             if (op === 'relais.memory.forget.preview') return Promise.resolve({ token: 'jeton-essai' });
+            if (op === 'relais.memory.forget') return Promise.resolve({ forgotten: 1 });
             return Promise.resolve({});
           }
         };
@@ -638,7 +639,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const last = async () => (await calls('assistant.ask')).at(-1);
     const told = () => page.locator('.as-told').allInnerTexts();
     // Let the test settle the two operations separately, even on an unusually fast computer.
-    async function undoStudy() {
+    async function undoStudy(repeat = false) {
       await page.evaluate(() => {
         H.replies['study.feedback'] = args => args.undo
           ? new Promise((resolve, reject) => { H.finishUndo = resolve; H.failUndo = reject; })
@@ -654,6 +655,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       await act('Sans effet').click();
       await act('Annuler', page.locator('.as-gesture').first()).click();
       assert.equal(await page.locator('.as-notebook').count(), 0, 'the local undo is immediate');
+      if (repeat) await act('Sans effet').click();
       const failed = { key, works: false, conversationId };
       assert.deepEqual(await calls('study.feedback'), [failed]);
       await page.evaluate(() => { H.finishFeedback({ saved: true, receipt: 'avis-test' }); });
@@ -661,6 +663,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       assert.deepEqual(await calls('study.feedback'), [failed, { key, conversationId, undo: 'avis-test' }]);
       assert.equal((await calls('relais.memory.forget.preview')).length, 0);
       assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+      return failed;
     }
     const cases = {
       'thanks keeps the answer, and enters neither the title nor the follow-up': async () => {
@@ -873,11 +876,45 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await page.waitForFunction(() => H.said.includes('Annulé.'));
         assert.deepEqual(await page.evaluate(() => H.toasts), []);
       },
+      'a second failure waits until the first receipt has been withdrawn': async () => {
+        const failed = await undoStudy(true);
+        await page.evaluate(() => { H.finishUndo({ saved: true }); });
+        await page.waitForFunction(() => H.calls('study.feedback').length === 3);
+        assert.deepEqual((await calls('study.feedback'))[2], failed);
+        assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+        await page.evaluate(() => { H.finishFeedback({ saved: true, receipt: 'second-avis' }); });
+        await act('Annuler', page.locator('.as-gesture').first()).click();
+        await page.waitForFunction(() => H.calls('study.feedback').length === 4);
+        assert.deepEqual((await calls('study.feedback'))[3], { key: failed.key, conversationId: failed.conversationId, undo: 'second-avis' });
+        await page.evaluate(() => { H.finishUndo({ saved: true }); });
+        await page.waitForFunction(() => H.said.includes('Annulé.'));
+        assert.equal(await page.locator('.as-notebook').count(), 0);
+      },
+      'a second ticket verdict waits for the previous memory to be forgotten': async () => {
+        await page.evaluate(() => {
+          H.replies['relais.memory.feedback'] = () => new Promise(resolve => { H.finishFeedback = resolve; });
+          H.replies['relais.memory.forget'] = () => new Promise(resolve => { H.finishForget = resolve; });
+        });
+        await ask('Le badge est refusé'); await turn(t => t.resolve());
+        await act('Sans effet').click();
+        await act('Annuler', page.locator('.as-gesture').first()).click();
+        await act('A réglé').click();
+        assert.equal((await calls('relais.memory.feedback')).length, 1);
+        await page.evaluate(() => H.finishFeedback({ saved: true, item: { id: 'premier-avis' } }));
+        await page.waitForFunction(() => !!H.finishForget);
+        assert.deepEqual(await calls('relais.memory.forget.preview'), [{ ids: ['premier-avis'] }]);
+        assert.equal((await calls('relais.memory.feedback')).length, 1);
+        await page.evaluate(() => H.finishForget({ forgotten: 1 }));
+        await page.waitForFunction(() => H.calls('relais.memory.feedback').length === 2);
+        assert.deepEqual((await calls('relais.memory.feedback')).map(item => item.works), [false, true]);
+        await page.evaluate(() => H.finishFeedback({ saved: true, item: { id: 'second-avis' } }));
+        assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+      },
       'a learned note can refuse an undo after the notebook has been restored': async () => {
         await undoStudy();
         await page.evaluate(() => { H.finishUndo({ saved: false }); });
         await page.waitForFunction(() => H.toasts.length === 1);
-        assert.deepEqual(await page.evaluate(() => H.toasts[0]), ['Avis retiré du carnet. Son retrait de la fiche du service n’a pas été confirmé.', 'warning']);
+        assert.deepEqual(await page.evaluate(() => H.toasts[0]), ['Avis retiré du carnet. L’enregistrement de cette annulation n’a pas été confirmé.', 'warning']);
         assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
         assert.equal(await page.locator('.as-notebook').count(), 0);
       },

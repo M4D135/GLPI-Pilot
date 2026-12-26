@@ -46,6 +46,34 @@ module.exports = async ({ check, steps, assert }) => {
    assert.equal(await stored(page, 'notes'), 'Écriture en attente');
   }
  });
+ await check('A slow close cannot accept typing in a retired editor while another ticket is saved', async page => {
+  await reader(page);
+  await page.evaluate(() => { host.failSave = true; });
+  await steps.notes(page).fill('À reprendre sur le premier ticket');
+  await page.getByRole('button', { name: 'Ticket suivant', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.work-ticket-heading h2').textContent.startsWith('#48306'));
+  const notes = steps.notes(page);
+  await notes.focus();
+  const before = await page.evaluate(() => {
+   const count = host.ops('workplace.personal.save').length;
+   host.holdNext('workplace.personal.save');
+   host.emit('app.beforeClose', { token: 'lent' });
+   return count;
+  });
+  await page.waitForFunction(count => host.ops('workplace.personal.save').length > count, before);
+  await page.evaluate(() => host.emit('app.closeDelayed', { token: 'lent' }));
+  await notes.evaluate(node => node.focus());
+  await page.keyboard.insertText('Frappe tardive');
+  assert.equal(await notes.inputValue(), '', 'a retired editor must not accept words it will lose');
+  const retired = await notes.elementHandle();
+  await page.evaluate(() => host.release());
+  await page.waitForFunction(() => host.ops('app.closeReady').length > 0);
+  assert.deepEqual(await page.evaluate(() => host.ops('app.closeReady').map(call => call.args)), [{ token: 'lent', allow: false }]);
+  await page.waitForFunction(node => !node.isConnected, retired);
+  await page.evaluate(() => { host.failSave = false; });
+  await notes.fill('Après le refus');
+  await page.waitForFunction(() => host.dossiers.get('ticket-48306').notes === 'Après le refus');
+ });
  await check('A refused save keeps the note on its ticket, says it, and never blocks the next ticket', async page => {
   await reader(page); await page.evaluate(() => { host.failSave = true; }); await steps.notes(page).fill('Note à garder');
   await page.waitForFunction(() => document.querySelector('#notifications').textContent.includes('Notes du ticket 48305 non enregistrées'));

@@ -683,7 +683,7 @@ try {
                 @{ Script = 'tests/StudyChecks/savoir-ui.cjs'; Pattern = '(?m)^La page « Savoir » : tous les contrôles sont réussis\.\r?$' },
                 @{ Script = 'tests/TicketResolutionChecks/relais-conversations-ui.cjs'; Pattern = '(?m)^PASS conversation history UI' },
                 @{ Script = 'tests/TicketResolutionChecks/assistant-kbza-clear-ui.cjs'; Pattern = '(?m)^PASS KBZA space-clear UI' },
-                @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^47/47 ticket work checks passed\.\r?$' },
+                @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^48/48 ticket work checks passed\.\r?$' },
                 @{ Script = 'tests/ErgonomicsChecks/operation-status.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') },
                 @{ Script = 'tests/ErgonomicsChecks/imports.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') }
             )

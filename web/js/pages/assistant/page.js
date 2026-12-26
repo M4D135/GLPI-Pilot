@@ -246,7 +246,7 @@ export async function renderAssistant(ctx) {
     const confirmed = await kept;
     if (signal.aborted || talk.id !== id || talk.asked !== asked || talk.results.has(key)) return;
     if (confirmed === false) {
-      const message = 'Avis retiré du carnet. Son retrait de la fiche du service n’a pas été confirmé.';
+      const message = 'Avis retiré du carnet. L’enregistrement de cette annulation n’a pas été confirmé.';
       if (env.notify) env.notify(message, 'warning'); else announce(message);
     } else announce(words.announce.undone);
   }

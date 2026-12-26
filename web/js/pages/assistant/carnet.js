@@ -1,7 +1,7 @@
 import { el, button, icon } from '../../ui.js';
 import { readPreference } from '../../assistant-preferences.js';
 import { words } from './mots.js';
-import { talk, undo, citedSources } from './question.js';
+import { talk, undo, citedSources, sameScope } from './question.js';
 
 /** The notebook: what was tried on this problem, in the order it was tried. Only this page keeps it. */
 export function notebook(ctx) {
@@ -12,34 +12,53 @@ export function notebook(ctx) {
     el('p', { class: 'as-muted', text: words.notebookHelp }));
 }
 
+// Register an undo at the click, before the first save returns its receipt. A second verdict
+// on this source must wait for both. Other sources and conversations stay independent.
+const pending = new Map();
+function inOrder(key, run) {
+  const previous = pending.get(key);
+  const scope = talk.scope;
+  const result = previous ? previous.then(() => {
+    if (scope && (!talk.scope || !sameScope(scope, talk.scope))) return false;
+    return run();
+  }) : run();
+  const clear = () => { if (pending.get(key) === done) pending.delete(key); };
+  const done = result.then(clear, clear);
+  pending.set(key, done);
+  return result;
+}
+
 /** « A réglé » and « Sans effet » are kept for the other questions, through the operation the former page already uses: what failed once is proposed
  * after the rest. A sheet of the service keeps count of its own failures. */
 export function remember(env, note, gesture) {
-  const source = gesture.sources[0], works = note.verdict === 'worked';
-  if (source?.key.startsWith('savoir:')) {
-    const key = source.key, conversationId = talk.id;
-    note.saving = works ? null : env.api.call('study.feedback', { key, works, conversationId })
-      .then(saved => { if (saved?.receipt) note.study = { key, conversationId, undo: saved.receipt }; });
-  }
-  else if (source && readPreference('memory') === 'on') note.saving = env.api.call('relais.memory.feedback', { source: 'cache', installation: env.installation, conversationId: talk.id, cited: gesture.sources.map(item => item.key),
-    key: source.key, works, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true })
-    // What was already kept before this click is not this click's to forget.
-    .then(saved => { if (!saved?.known) note.memory = saved?.item?.id || ''; });
-  // An article or a general sheet has no ticket to remember. Whatever could not be kept is told.
-  note.saving = note.saving?.catch(() => { note.here = true; });
-  return note.saving;
+  const key = gesture.sources[0]?.key, works = note.verdict === 'worked', conversationId = talk.id;
+  if (!key) return;
+  const study = key.startsWith('savoir:');
+  if (study ? works : readPreference('memory') !== 'on') return;
+  // Capture the question now. The person may move on before the host is ready.
+  const args = study ? { key, works, conversationId } : { source: 'cache', installation: env.installation, conversationId,
+    cited: gesture.sources.map(item => item.key), key, works, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true };
+  note.order = conversationId + '/' + key;
+  return inOrder(note.order, async () => {
+    if (!study && readPreference('memory') !== 'on') { note.here = true; return; }
+    const saved = await env.api.call(study ? 'study.feedback' : 'relais.memory.feedback', args);
+    if (study) {
+      if (saved?.receipt) note.study = { key, conversationId, undo: saved.receipt };
+    } else if (!saved?.known) note.memory = saved?.item?.id || '';
+  }).catch(() => { note.here = true; });
 }
 export async function takeBack(env, key) {
   const note = undo(key);
-  await note?.saving;
-  if (note?.study) {
-    // The notebook has already changed. Only the store can confirm that the card changed too.
-    try { return (await env.api.call('study.feedback', note.study))?.saved === true; }
-    catch { return false; }
-  }
-  if (!note?.memory) return;
-  const preview = await env.api.call('relais.memory.forget.preview', { ids: [note.memory] });
-  if (preview?.token) await env.api.call('relais.memory.forget', { token: preview.token, confirmed: true });
+  if (!note?.order) return;
+  return inOrder(note.order, async () => {
+    if (note.study) return (await env.api.call('study.feedback', note.study))?.saved === true;
+    // What was already kept before this click is not this click's to forget.
+    if (!note.memory) return;
+    const preview = await env.api.call('relais.memory.forget.preview', { ids: [note.memory] });
+    if (!preview?.token) return false;
+    const result = await env.api.call('relais.memory.forget', { token: preview.token, confirmed: true });
+    return result?.forgotten > 0;
+  }).catch(() => false);
 }
 
 const clean = text => String(text || '').replace(/\s+/g, ' ').trim();

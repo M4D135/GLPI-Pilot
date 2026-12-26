@@ -391,7 +391,19 @@ export async function renderTicketReader(ctx, { openingSignal, onTicketOpened, o
   }
   if (ctx.params?.rowIndex != null) await open({ ...ctx.params, rowIndex: Number(ctx.params.rowIndex), revision: Number(ctx.params.revision) }, openingSignal);
   else if (ctx.params?.ticketKey || ctx.params?.ticketId) await open({ ...ctx.params }, openingSignal);
-  const cleanup = async () => { readSuspended = true; cancelLocalLookup(); liveRead.dispose(); window.removeEventListener('pilot:editor', pauseForEditor); await closeTool(); await personal?.dispose(); personal = null; mapController?.dispose?.(); mapController = null; disposed = true; version++; };
+  const cleanup = async () => {
+    readSuspended = true; cancelLocalLookup(); liveRead.dispose(); window.removeEventListener('pilot:editor', pauseForEditor);
+    await closeTool();
+    // The editor can stay visible while another ticket's note is retried. Once
+    // its last save starts it must not accept text that nobody will read.
+    const editor = personal;
+    if (editor) {
+      editor.element.inert = true;
+      try { await editor.dispose(); }
+      catch (error) { editor.element.inert = false; throw error; }
+    }
+    personal = null; mapController?.dispose?.(); mapController = null; disposed = true; version++;
+  };
   cleanup.openTicket = open;
   cleanup.ticketKey = () => current?.personal.key;
   cleanup.followSource = async rowIndex => {
