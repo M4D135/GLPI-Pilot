@@ -6,5 +6,9 @@
   { "id": "granite-4.2-8b", "name": "Granite 4.2 8B · Q4_K_M", "source": "ibm-granite/granite-4.2-8b", "repository": "ibm-granite/granite-4.2-8b-GGUF",
     "revision": "40810e10af3567962da08f06a982d795f4238bd5", "remote": "granite-4.2-8b-Q4_K_M.gguf", "file": "granite-4.2-8b-q4_k_m.gguf", "bytes": 5347917952,
     "sha256": "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311", "generation": "Granite 4", "style": "Granite", "reads": true, "memoryGib": 6.4,
-    "temperature": 1, "topP": 0.95, "topK": 40 }
+    "temperature": 1, "topP": 0.95, "topK": 40 },
+  { "id": "granite-4.0-micro", "name": "Granite 4.0 Micro · Q4_K_M", "source": "ibm-granite/granite-4.0-micro", "repository": "ibm-granite/granite-4.0-micro-GGUF",
+    "revision": "a78efa9f873d675d25dc100e8d99ce14a78b7439", "remote": "granite-4.0-micro-Q4_K_M.gguf", "file": "granite-4.0-micro-q4_k_m.gguf", "bytes": 2099502528,
+    "sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb", "generation": "Granite 4", "style": "Gguf", "reads": false, "memoryGib": 4.0,
+    "temperature": 0, "topP": 1, "topK": 40 }
 ]

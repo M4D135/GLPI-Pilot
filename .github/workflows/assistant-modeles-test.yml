@@ -1,0 +1,50 @@
+name: Assistant · essai de plusieurs familles locales
+on:
+  workflow_dispatch:
+  push:
+    branches: [agent/codex-64-assistant]
+    paths: ['.github/workflows/assistant-modeles-test.yml']
+
+permissions:
+  contents: read
+
+# Short compatibility screen. Keep the 60-question examination separate.
+# The same six invented questions, pinned engines and decoding for every family.
+jobs:
+  essai:
+    name: ${{ matrix.modele }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        modele: [qwen3.8-4b-distill, granite-4.0-micro, granite-4.2-8b, gemma-4-e4b, gemma-4-12b, minicpm5-15b-a2.5b]
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      MODELE: ${{ matrix.modele }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+      - name: Compiler l’examen
+        run: dotnet build tests/RelaisExamRun/RelaisExamRun.csproj -c Release -p:PlaywrightPlatform=win -o (Join-Path $env:RUNNER_TEMP 'examen')
+      - name: Lire les moteurs publiés de la version de référence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tests/RelaisExamRun/moteurs.py v6.0.0 (Join-Path $env:RUNNER_TEMP 'examen')
+      - name: Exercer l’assistant sur les mêmes demandes fictives
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'examen/RelaisExamRun.exe'
+          & $exe --coeur --modele $env:MODELE --questions 6 --numero 1 --raisonnement balanced --reglage fidele --sortie resultats/essai.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $exe --bilan resultats | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
