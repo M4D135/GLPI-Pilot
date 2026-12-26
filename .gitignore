@@ -105,3 +105,7 @@ Desktop.ini
 
 # Internal knowledge exchange files must never enter the public repository.
 *.relais
+
+# Local Rust builds
+/rust/target/
+!/rust/src/bin/

@@ -1,1 +1,11 @@
-{"name":"glpi-pilot-interface","version":"5.9.0","private":true,"type":"module","description":"Interface locale WebView2 ; moteur C# avec cache local, calendrier et partage facultatif par dossier réseau ou PostgreSQL"}
+{
+  "name": "glpi-pilot-interface",
+  "version": "5.9.0",
+  "private": true,
+  "type": "module",
+  "description": "Interface locale WebView2 ; moteur C# avec cache local, calendrier et partage facultatif par dossier réseau ou PostgreSQL",
+  "scripts": {
+    "test:rust": "cargo test --manifest-path rust/Cargo.toml --locked --all-features",
+    "test:nanolize": "cargo run --manifest-path rust/Cargo.toml --locked --features nanolize --bin pilot-nanolize --"
+  }
+}
