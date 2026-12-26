@@ -1,0 +1,350 @@
+# Les essais des vrais fichiers d'un brouillon : onze faits pour la 6.1.0, trois ajoutés pour la 6.2.0, puis l'attente après une pause et les alertes de sécurité pour la 6.3.0, dès la première question pour la 6.3.1.
+# Pour une autre version : changer GLPI_VERSION et SUIVANTE, écrire le nom de la branche à la place de agent/claude-63-fiches-lues-essai-5,
+# puis pousser ce fichier seul dans .github/workflows d'une branche jetable partie de main.
+# PowerShell prend une apostrophe typographique pour une fin de texte entre apostrophes simples : guillemets doubles.
+name: Essai jetable · brouillon
+
+on:
+  push:
+    branches: [agent/claude-63-fiches-lues-essai-5]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GLPI_VERSION: 6.3.1
+  # Depuis la 6.3.1, les fiches sont livrées déjà lues : l’alerte est attendue dès la première question.
+  FICHES_LIVREES: '1'
+
+jobs:
+  fichiers:
+    name: Brouillon · fichiers
+    # Lire une publication en brouillon demande ce droit. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Télécharger les six fichiers du brouillon et les anciens correctifs publiés
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "v$GLPI_VERSION" --repo "$GITHUB_REPOSITORY" --dir brouillon
+          for v in 5.9.{12..22} 6.0.0 6.1.0 6.2.0 6.3.0; do
+            gh release download "v$v" --repo "$GITHUB_REPOSITORY" --dir "anciens/$v" --pattern "*5.9.11-vers-${v}_*.zip" 2>/dev/null || echo "$v : pas de correctif publié"
+          done
+          ls -l brouillon; find anciens -name '*.zip' | sort
+      - name: Vérifier les empreintes, le ZIP reconstitué et la mise à jour depuis chaque version
+        run: |
+          set -euo pipefail
+          cd brouillon; head -n 5 SHA256SUMS.txt | sha256sum --strict --check -
+          cat GLPI-Pilot_"$GLPI_VERSION"_Windows-x64.zip.00{1,2,3} > ../pack.zip; rm GLPI-Pilot_"$GLPI_VERSION"_Windows-x64.zip.00?
+          grep -Fx "$(sha256sum ../pack.zip | cut -d' ' -f1)  GLPI-Pilot_${GLPI_VERSION}_Windows-x64.zip" SHA256SUMS.txt
+          cd ..
+          python3 -I - <<'PY'
+          import glob, hashlib, json, os, sys, zipfile
+          version = os.environ["GLPI_VERSION"]; red = 0
+          def rows(z): return dict(reversed(l.split("  ", 1)) for l in z.read("wad/SHA256SUMS.txt").decode().splitlines())
+          full = zipfile.ZipFile("pack.zip"); final = rows(full); small = zipfile.ZipFile(glob.glob("brouillon/*vers*.zip")[0]); sent = set(small.namelist())
+          bad = [n for n, h in final.items() if hashlib.file_digest(full.open(n), "sha256").hexdigest() != h]
+          print("pack complet :", len(full.namelist()), "fichiers,", len(final), "à l'inventaire, écarts :", bad); red += bool(bad)
+          print("hors inventaire :", sorted(set(full.namelist()) - set(final)))
+          other = [n for n in sent if small.read(n) != full.read(n)]; print("correctif :", len(sent), "fichiers, différents du pack :", other); red += bool(other)
+          meta = json.loads(full.read("wad/version.json")); print({k: meta[k] for k in ("version", "source_commit", "date", "publication_scope", "release_channel", "windows_qualified")}); red += meta["version"] != version
+          for path in sorted(glob.glob("anciens/*/*.zip"), key=lambda p: [int(n) for n in p.split("/")[1].split(".")]):
+              before = rows(zipfile.ZipFile(path)); stale = [n for n, h in final.items() if n not in sent and before.get(n) != h]
+              print("depuis", path.split("/")[1], ":", "tout est remplacé ou identique" if not stale else stale[:10]); red += bool(stale)
+          print("lignes de licence, documents, pages :", *(f"{d} {sum(n.startswith(d) for n in final)}" for d in ("wad/licenses/", "wad/docs/", "wad/web/", "wad/components/", "wad/support/")))
+          sys.exit(1 if red else 0)
+          PY
+
+  ouvert:
+    name: Brouillon · ${{ matrix.partie }}
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [questions, epreuve, mise-a-jour, demarrage, general, atelier, poste, commune, nouveautes, attente, alertes-1, alertes-2, alertes-3, alertes-4]
+    env:
+      PARTIE: ${{ matrix.partie }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402' }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Compiler l’essai
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          if ($env:PARTIE -eq 'demarrage') {
+            dotnet publish tests/WindowsStartupChecks/WindowsStartupChecks.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PlaywrightPlatform=win -o D:\essai
+          } elseif ($env:PARTIE -in 'general', 'atelier', 'poste', 'nouveautes', 'attente' -or $env:PARTIE -like 'alertes-*') {
+            python -m pip install -q playwright==1.56.0
+          } else {
+            dotnet build tests/PackAssistantChecks/PackAssistantChecks.csproj -c Release -p:PlaywrightPlatform=win -o D:\essai
+          }
+          if ($LASTEXITCODE) { throw "Échec de compilation de l’essai." }
+      - name: Télécharger les vrais fichiers du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\assets
+          if ($LASTEXITCODE) { throw "Le brouillon n’a pas été téléchargé." }
+          if ($env:PARTIE -eq 'poste') {
+            gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir D:\pack\ancien
+            if ($LASTEXITCODE) { throw "La 5.9.22 n’a pas été téléchargée." }
+          }
+          Get-ChildItem D:\pack\assets | Select-Object Name, Length | Out-Host
+      - name: Reconstituer et extraire comme une personne
+        run: |
+          if ($env:PARTIE -eq 'mise-a-jour') {
+            # Le dossier de la 5.9.11, puis le correctif par-dessus.
+            python -c "import sys; sys.path.insert(0, 'build-tools'); import refresh_windows_pack as p; from pathlib import Path; print(p.download_base(Path(r'D:\pack')))"
+            if ($LASTEXITCODE) { throw "La base publique n’a pas été téléchargée." }
+            7z x D:\pack\base.zip -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction de la base.' }
+            7z x "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du correctif.' }
+          } else {
+            $lieu, $version = if ($env:PARTIE -eq 'poste') { 'D:\pack\ancien', '5.9.22' } else { 'D:\pack\assets', $env:GLPI_VERSION }
+            Push-Location $lieu
+            cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+            Pop-Location
+            if ($env:PARTIE -ne 'demarrage') {
+              7z x "$lieu\GLPI-Pilot_$($version)_Windows-x64.zip" -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+              Remove-Item "$lieu\GLPI-Pilot_$($version)_Windows-x64.zip*"
+            }
+          }
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{ n = 'Libre (Gio)'; e = { [math]::Round($_.Free / 1GB, 1) } } | Out-Host
+      - name: Ajouter la lecture du français, comme sur un Windows français
+        # Ces machines n’ont que le lecteur anglais, qui lit « Ie » pour « le ».
+        if: matrix.partie == 'nouveautes'
+        shell: powershell
+        timeout-minutes: 40
+        run: |
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~fr-FR~0.0.1.0' | Format-List
+          Set-WinUserLanguageList -LanguageList fr-FR, en-US -Force
+      - name: Ouvrir l’application et s’en servir
+        run: |
+          if ($env:PARTIE -eq 'demarrage') {
+            & D:\essai\WindowsStartupChecks.exe --pack "D:\pack\assets\GLPI-Pilot_$($env:GLPI_VERSION)_Windows-x64.zip" --out D:\pack\preuves
+          } elseif ($env:PARTIE -eq 'poste') {
+            python -X utf8 essai-page/build-tools/essai/poste.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
+          } elseif ($env:PARTIE -in 'general', 'atelier') {
+            python -X utf8 essai-page/build-tools/essai/general.py D:\pack\ouvert D:\pack\preuves $env:PARTIE
+          } elseif ($env:PARTIE -eq 'nouveautes') {
+            python -X utf8 essai-page/build-tools/essai/nouveautes.py D:\pack\ouvert D:\pack\preuves
+          } elseif ($env:PARTIE -eq 'attente') {
+            python -X utf8 essai-page/build-tools/essai/attente.py D:\pack\ouvert D:\pack\preuves
+          } elseif ($env:PARTIE -like 'alertes-*') {
+            python -X utf8 essai-page/build-tools/essai/nouveautes63.py D:\pack\ouvert D:\pack\preuves $env:PARTIE.Split('-')[1]
+          } else {
+            $choix = @('--dossier', 'D:\pack\ouvert', '--sortie', 'D:\pack\preuves')
+            $choix += if ($env:PARTIE -eq 'commune') { '--commune' } else { '--memoire' }
+            if ($env:PARTIE -eq 'epreuve') { $choix += '--epreuve' }
+            & D:\essai\PackAssistantChecks.exe @choix
+          }
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: brouillon-${{ matrix.partie }}
+          path: D:\pack\preuves
+          if-no-files-found: ignore
+          retention-days: 3
+
+  retour:
+    name: Brouillon · aller-retour entre la 5.9.22 et la version neuve
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    env:
+      # Le brouillon porte la correction : rien n’est réparé à la main.
+      CORRIGE: '1'
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: agent/claude-essai-pack-5922, path: essai-page }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Télécharger la 5.9.22 publiée et le correctif du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force D:\pack\preuves | Out-Null
+          gh release download v5.9.22 --repo $env:GITHUB_REPOSITORY --dir D:\pack\ancien
+          if ($LASTEXITCODE) { throw "La 5.9.22 n’a pas été téléchargée." }
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\assets --pattern '*vers*.zip'
+          if ($LASTEXITCODE) { throw "Le correctif du brouillon n’a pas été téléchargé." }
+          python -m pip install -q playwright==1.56.0
+          if ($LASTEXITCODE) { throw "Playwright n’est pas installé." }
+      - name: Reconstituer la 5.9.22 comme une personne
+        run: |
+          Push-Location D:\pack\ancien
+          cmd /c "Assembler.cmd < NUL"; if ($LASTEXITCODE) { throw 'Assembler.cmd a échoué.' }
+          Pop-Location
+          7z x D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip -oD:\pack\ouvert -y -bso0 -bsp0; if ($LASTEXITCODE) { throw 'Extraction du pack.' }
+          Remove-Item D:\pack\ancien\GLPI-Pilot_5.9.22_Windows-x64.zip*
+      - name: Aller et revenir
+        run: |
+          python -X utf8 essai-page/build-tools/essai/retour.py D:\pack\ouvert "D:\pack\assets\GLPI-Pilot_5.9.11-vers-$($env:GLPI_VERSION)_Windows-x64.zip" D:\pack\preuves
+          if ($LASTEXITCODE) { throw "Des contrôles sont rouges (code $LASTEXITCODE)." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: brouillon-retour
+          path: D:\pack\preuves
+          if-no-files-found: ignore
+          retention-days: 3
+
+  application:
+    name: Brouillon · mise à jour depuis l’application, posée sur la ${{ matrix.base }}
+    # Lire une publication en brouillon demande ce droit. Le jeton n’est donné qu’à l’étape qui la télécharge. Rien n’est écrit.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['5.9.11', '6.0.0']
+    env:
+      BASE: ${{ matrix.base }}
+      SUIVANTE: 6.3.2
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - name: Télécharger le pack public de départ et le correctif du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:BASE)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\complet --pattern "GLPI-Pilot_$($env:BASE)_Windows-x64.zip.*"
+          if ($LASTEXITCODE) { throw 'Pack de départ absent.' }
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\diffusion --pattern '*vers*.zip' --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Correctif du brouillon absent.' }
+          Push-Location D:\pack\diffusion
+          $zip = (Get-ChildItem *vers*.zip).Name; $line = '{0}  {1}' -f (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant(), $zip
+          if ((Get-Content SHA256SUMS.txt) -cnotcontains $line) { throw 'Le correctif ne correspond pas à SHA256SUMS.txt.' }
+          Pop-Location
+      - name: Poser le correctif à la main, comme une personne
+        run: |
+          $installed = 'D:\pack\installed'
+          7z x "D:\pack\complet\GLPI-Pilot_$($env:BASE)_Windows-x64.zip.001" "-o$installed" '-x!models' -bso0 -bsp0
+          if ($LASTEXITCODE) { throw 'Pack illisible.' }
+          Remove-Item D:\pack\complet -Recurse
+          7z x (Get-ChildItem D:\pack\diffusion\*vers*.zip).FullName "-o$installed" -aoa -bso0 -bsp0
+          if ($LASTEXITCODE) { throw 'Correctif illisible.' }
+          $metadata = Get-Content "$installed\wad\version.json" -Raw | ConvertFrom-Json; $metadata | Select-Object version, source_commit | Out-Host
+          if ($metadata.version -cne $env:GLPI_VERSION) { throw "Le dossier n’est pas dans la version du brouillon." }
+          $all = Get-ChildItem $installed -Recurse -File; '{0} fichiers, {1:N2} Gio' -f $all.Count, (($all | Measure-Object Length -Sum).Sum / 1GB)
+      - name: Inventer le correctif de la version suivante
+        run: |
+          dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true "-p:Version=$($env:SUIVANTE)" -o D:\pack\suivante
+          if ($LASTEXITCODE) { throw 'Compilation impossible.' }
+          @'
+          import hashlib, json, sys, zipfile
+          source, program, target, version = sys.argv[1:]
+          with open(program, 'rb') as file: changed = {'GLPI-Pilot.exe': file.read()}
+          digest = lambda name: hashlib.sha256(changed[name]).hexdigest()
+          with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'x', zipfile.ZIP_DEFLATED) as new:
+              metadata = json.loads(old.read('wad/version.json')); metadata.update(version=version, executable_sha256=digest('GLPI-Pilot.exe'))
+              changed['wad/version.json'] = json.dumps(metadata, indent=2).encode()
+              lines = [line.split('  ', 1) for line in old.read('wad/SHA256SUMS.txt').decode().splitlines()]
+              assert {'GLPI-Pilot.exe', 'wad/version.json'} <= {name for _, name in lines}
+              changed['wad/SHA256SUMS.txt'] = ''.join(f'{digest(name) if name in changed else value}  {name}\n' for value, name in lines).encode()
+              for item in old.infolist():
+                  if not item.is_dir(): new.writestr(item.filename, changed[item.filename] if item.filename in changed else old.read(item))
+              print(len(new.namelist()), 'fichiers dans le correctif inventé,', len(lines), 'dans la liste complète')
+          '@ | Set-Content D:\pack\refaire.py -Encoding utf8
+          python -I D:\pack\refaire.py (Get-ChildItem D:\pack\diffusion\*vers*.zip).FullName D:\pack\suivante\GLPI-Pilot.exe D:\pack\suivant.zip $env:SUIVANTE
+          if ($LASTEXITCODE) { throw 'Correctif non refait.' }
+      - name: Mettre à jour avec le programme du brouillon, revenir, puis échouer exprès
+        run: |
+          New-Item -ItemType Directory -Path D:\tmp, artifacts/essai -Force | Out-Null; $env:TEMP = 'D:\tmp'; $env:TMP = 'D:\tmp'
+          dotnet run --project tests/WindowsUpdateChecks -c Release -- D:\pack\suivant.zip artifacts/essai/windows --patch D:\pack\installed 2>&1 |
+            ForEach-Object { '{0:HH:mm:ss} {1}' -f (Get-Date), $_ } | Tee-Object artifacts/essai/essai.log
+          if (-not (Select-String -Path artifacts/essai/essai.log -Pattern '4/4 Windows patch checks passed\.$' -Quiet)) { throw 'Essai incomplet.' }
+      - uses: ./.github/actions/retain-evidence
+        if: always()
+        with:
+          name: brouillon-application-${{ matrix.base }}
+          path: artifacts/essai/
+  depuis-la-precedente:
+    name: Brouillon · la ${{ matrix.base }} publiée installe elle-même la version neuve
+    # Le programme publié de la version d’avant, le code de cette version, et le vrai correctif du brouillon.
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['6.3.0', '6.2.0', '6.1.0']
+    env:
+      BASE: ${{ matrix.base }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: 'refs/tags/v${{ matrix.base }}', path: precedente }
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - name: Télécharger le pack publié et le correctif du brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$($env:BASE)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\complet --pattern "GLPI-Pilot_$($env:BASE)_Windows-x64.zip.*"
+          if ($LASTEXITCODE) { throw 'Pack publié absent.' }
+          gh release download "v$($env:GLPI_VERSION)" --repo $env:GITHUB_REPOSITORY --dir D:\pack\diffusion --pattern '*vers*.zip' --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Correctif du brouillon absent.' }
+          Push-Location D:\pack\diffusion
+          $zip = (Get-ChildItem *vers*.zip).Name; $line = '{0}  {1}' -f (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant(), $zip
+          if ((Get-Content SHA256SUMS.txt) -cnotcontains $line) { throw 'Le correctif ne correspond pas à SHA256SUMS.txt.' }
+          Pop-Location
+      - name: Extraire le pack publié, sans rien d’autre
+        run: |
+          7z x "D:\pack\complet\GLPI-Pilot_$($env:BASE)_Windows-x64.zip.001" -oD:\pack\installed '-x!models' -bso0 -bsp0
+          if ($LASTEXITCODE) { throw 'Pack illisible.' }
+          Remove-Item D:\pack\complet -Recurse
+          $metadata = Get-Content D:\pack\installed\wad\version.json -Raw | ConvertFrom-Json; $metadata | Select-Object version, source_commit | Out-Host
+          if ($metadata.version -cne $env:BASE) { throw "Ce n’est pas la version publiée." }
+      - name: Mettre à jour avec le programme publié, revenir, puis échouer exprès
+        run: |
+          New-Item -ItemType Directory -Path D:\tmp, artifacts/essai -Force | Out-Null; $env:TEMP = 'D:\tmp'; $env:TMP = 'D:\tmp'
+          dotnet run --project precedente/tests/WindowsUpdateChecks -c Release -- (Get-ChildItem D:\pack\diffusion\*vers*.zip).FullName artifacts/essai/windows --patch D:\pack\installed 2>&1 |
+            ForEach-Object { '{0:HH:mm:ss} {1}' -f (Get-Date), $_ } | Tee-Object artifacts/essai/essai.log
+          if (-not (Select-String -Path artifacts/essai/essai.log -Pattern '4/4 Windows patch checks passed\.$' -Quiet)) { throw 'Essai incomplet.' }
+      - uses: ./.github/actions/retain-evidence
+        if: always()
+        with:
+          name: brouillon-depuis-${{ matrix.base }}
+          path: artifacts/essai/
