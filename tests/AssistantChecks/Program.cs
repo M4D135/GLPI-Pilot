@@ -16,6 +16,12 @@ void Check(string name, bool holds, string seen = "")
 Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns(); Alerts(); Orders(); Notes(); Settled(); InHand(); Digests(); Proofs(); Pictures();
 Phrases.Run(Check);
 Breaches.Run(Check);
+IncidentChecks.Run(Check);
+foreach (var (words, title) in new[] {
+    ("HTTP 407", "Erreur de serveur proxy"), ("0x80070070", "Libérer de l'espace disque"),
+    ("BSOD", "Écran bleu"), ("mon touchpad ne bouge plus", "Pavé tactile inactif"),
+    ("ERR_CERT_DATE_INVALID", "Connexion non privée ou certificat"), ("ma touche A écrit Q", "Clavier passé en anglais (QWERTY)") })
+    Check("recherche de fiche sans moteur : " + words, RelaisSheets.ByWords(RelaisSheets.All, words).FirstOrDefault()?.Title == title);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
 try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); await ShippedAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
@@ -722,6 +728,22 @@ async Task AnswersAsync()
     Check("l'étape déjà faite n'est pas redite", begun.View.Gestures is [{ Written: false } remaining] && remaining.Steps.SequenceEqual(whole.Where((_, index) => index != 1)), begun.Answer.Message);
     var helped = await Guided("Je veux changer de téléphone pour la double authentification", requester: true);
     Check("un demandeur la reçoit de la même façon", helped.View is { State: AnswerView.Help, Gestures: [{ Written: false } simple] } && simple.Steps.SequenceEqual(whole), helped.Answer.Message);
+    // A validated step on one sheet must not make another useful sheet disappear when its paraphrase fails.
+    var twoSheets = new RelaisSheet[] {
+        new(1, "Caméra Teams", ["caméra Teams"], "Ouvrez le volet de la caméra."),
+        new(2, "Caméra Teams et réglages", ["caméra Teams"], "Choisissez la caméra dans les réglages.")
+    };
+    foreach (var useful in new[] { "A, B", "A" })
+    {
+        var mixed = await AssistantAnswer.AskAsync(store, new(installation, "Caméra Teams", Access.Requester), new()
+        {
+            Sheets = twoSheets, Write = (_, _, _, _) => Task.FromResult($"UTILES : {useful}\nOuvrez le volet de la caméra. [A]\nRemplacez la carte graphique Orion. [B]")
+        }, "balanced", CancellationToken.None);
+        Check("une fiche utile reste lisible après le refus de sa reformulation, sélection " + useful,
+            mixed.View.Gestures.Count == (useful == "A" ? 1 : 2) && mixed.View.Gestures.All(g => !g.Written)
+            && mixed.Answer.Message.Contains("réglages", StringComparison.Ordinal) == (useful != "A")
+            && !mixed.Answer.Message.Contains("Orion", StringComparison.Ordinal) && mixed.View.Work!.Removed.Count > 0, mixed.Answer.Message);
+    }
     static string Bare(string text) => Regex.Replace(text, @"\s|\d{1,2}\.", "");
     var torn = RelaisSheets.All.Where(item => Bare(string.Concat(Guide.Of(item).Steps)) != Bare(item.Answer) || item.Answer.StartsWith("1. ", StringComparison.Ordinal) && Guide.Of(item).Steps.Count < 2 || Guide.Of(item).Steps.Any(step => step.Length < 8)).Select(item => item.Title).ToList();
     Check("chaque fiche se découpe en étapes sans perdre un mot", RelaisSheets.All.Count > 200 && torn.Count == 0, string.Join(", ", torn));

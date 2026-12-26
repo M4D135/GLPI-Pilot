@@ -135,6 +135,13 @@ internal static class AssistantDoorChecks
             }
             var vague = await f.Call("assistant.ask", new { question = "J'ai un problème", requestId = "premier-5", memory = false, history = false });
             Require(vague.GetProperty("mode").GetString() == "describe" && vague.GetProperty("message").GetString()! is var said && said.Contains("l’aide du service", StringComparison.Ordinal) && !said.Contains("ticket", StringComparison.Ordinal), vague.GetRawText());
+            foreach (var symptom in new[] { "Ça marche pas", "Bonjour, ça ne fonctionne plus !", "Rien ne marche depuis ce matin" })
+            {
+                var response = await f.Call("assistant.ask", new { question = symptom, requestId = "preciser-" + symptom.Length, memory = false, history = false });
+                Require(response.GetProperty("mode").GetString() == "describe" && response.GetProperty("message").GetString()! is var clarification
+                    && clarification.Contains("logiciel", StringComparison.Ordinal) && clarification.Contains("exemple", StringComparison.OrdinalIgnoreCase)
+                    && !clarification.Contains("ticket", StringComparison.OrdinalIgnoreCase), response.GetRawText());
+            }
             // The page compares whose session it is, to show nothing of one account to the next: two accounts differ, and neither is named.
             var owned = await f.Call("session.get", new { }); f.App.UseRelaisIdentityFixture("compte-deux"); var other = await f.Call("session.get", new { });
             Require(owned.GetProperty("account").GetString()!.Length > 0 && other.GetProperty("account").GetString()!.Length > 0 && owned.GetProperty("account").GetString() != other.GetProperty("account").GetString()
