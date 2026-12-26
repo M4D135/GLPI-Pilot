@@ -1,0 +1,8 @@
+<Project>
+  <!-- Compile the same Core sources, dependencies and embedded fixtures as the reference checks.
+       Only the local entry point changes. No reference executable is shipped. -->
+  <Import Project="../AssistantChecks/AssistantChecks.csproj" />
+  <ItemGroup>
+    <Compile Include="../RuntimeSessionChecks/TicketAskedTable.cs" Link="TicketAskedTable.cs" />
+  </ItemGroup>
+</Project>

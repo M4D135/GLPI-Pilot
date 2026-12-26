@@ -104,6 +104,10 @@ impl Sheet {
         }
     }
 
+    pub fn weights(&self) -> &HashMap<String, usize> {
+        &self.weights
+    }
+
     pub fn weight(&self, word: &str) -> usize {
         self.weights.get(word).copied().unwrap_or_default()
     }

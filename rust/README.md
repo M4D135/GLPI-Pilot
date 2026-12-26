@@ -24,11 +24,16 @@ Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit un
 | Pont WebView2 | Formats, limites, origine, double appel, annulation et fermeture différée. | Connecter la fenêtre et les gestionnaires réels. |
 | Droits | Visibilité des 29 opérations Demandeur et contrôle de session sur les données fournies par l’hôte. | Rejouer chaque opération sur une installation fictive avec les différents comptes et états de verrouillage. |
 | Notes et brouillons | Validation et transformation du document personnel, projection publique et refus d’écriture simulé. | Adaptateur du stockage réel, cache et reprise après interruption sur une copie de test. |
+| Tickets | Numéros, identifiants de cellules et détection des demandes de résumé sur les deux tables d’exemples. | Routage GLPI complet, origines des liens et chargement du ticket. |
+| Calendrier | Jours fériés, récurrences, horaires, synthèse et classement des créneaux admissibles. | Fuseaux Windows, exceptions, disponibilités et conflits. |
+| Collecte | Plages, temporisation adaptative, filtres, couverture, pagination native. | Adaptateurs du navigateur, horloge, bail, reprise et stockage. |
 | Assistant | Fiches, vecteurs, classement et refus des solutions hors contexte. | Recherche dans les tickets, articles, documents, mémoire, modèles, citations et autorisations de bout en bout. |
 
 Les commandes `glpi-pilot export-web DOSSIER_NEUF` et `pilot-compare AVANT APRES` permettent de comparer deux jeux de captures. Le premier outil écrit les fichiers embarqués et refuse un dossier existant. Le second compare récursivement les PNG décodés, y compris le canal alpha. Un fichier manquant, un changement de dimensions ou un seul pixel différent entraîne un échec. Deux dossiers vides ne valident rien.
 
 Le contrôle Windows fait exécuter deux fois le même scénario Playwright avec un hôte fictif. Il utilise d’abord le répertoire web de référence, puis les fichiers extraits du programme Rust. Cela vérifie le rendu de ces écrans dans le même navigateur. Une fenêtre Rust autonome devra ensuite réussir ces comparaisons avec ses propres appels natifs.
+
+Le projet de test `tests/RustReference` exécute les fonctions C# de référence sur le runner Windows. Il utilise uniquement les fiches livrées, les questions inventées et les dates du 1er janvier 2000 au 31 décembre 2100. L’exemple Rust `parity` compare l’identité et les vecteurs des fiches, les poids des termes, l’ordre complet des résultats, les décisions de résumé, les numéros, les jours fériés et les week-ends. La référence est produite à chaque exécution, indépendamment du portage.
 
 ## Nanolize pour le développement
 

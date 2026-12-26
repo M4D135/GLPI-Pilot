@@ -6,9 +6,17 @@ on:
     paths:
       - 'rust/**'
       - 'web/**'
+      - 'src/GlpiPilot/Core/**'
+      - 'src/GlpiPilot/Desktop/MainForm.cs'
       - 'src/GlpiPilot/Assistant/**'
       - 'src/GlpiPilot/Runtime/**'
       - 'src/GlpiPilot/Resources/**'
+      - 'tests/RustReference/**'
+      - 'tests/AssistantChecks/**'
+      - 'tests/RuntimeSessionChecks/TicketAskedTable.cs'
+      - 'tests/RuntimeSessionChecks/AssistantReadingTable.cs'
+      - 'tests/TicketResolutionChecks/fixtures/bibliotheque.json'
+      - 'tests/TicketResolutionChecks/RelaisInventedLibrary.cs'
       - 'tests/TicketResolutionChecks/assistant-page-ui.cjs'
       - '.github/workflows/rust-parite.yml'
 
@@ -58,9 +66,18 @@ jobs:
           ./rust/target/debug/glpi-pilot.exe inventory
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./rust/target/debug/glpi-pilot.exe export-web "$env:RUNNER_TEMP/web"
+      - name: Comparer les résultats Rust au programme de référence
+        shell: pwsh
+        run: |
+          $reference = Join-Path $env:RUNNER_TEMP 'resultats-csharp.json'
+          dotnet run --project tests/RustReference -c Release -p:PlaywrightPlatform=win -- $reference
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo run --locked --manifest-path rust/Cargo.toml --features checks --example parity -- $reference
       - name: Préparer le navigateur de test avec les données fictives
+        if: success() || failure()
         run: dotnet build tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win
       - name: Rejouer les mêmes scénarios et comparer chaque pixel
+        if: success() || failure()
         shell: pwsh
         run: |
           $env:GLPI_TEST_PARITY = '1'
