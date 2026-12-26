@@ -27,7 +27,9 @@ internal sealed class MainForm : Form, IPilotHost
     private bool _browserLaunchShield, _browserLaunchWasTopMost;
     private long _browserLaunchRevision;
     public int ExitCode { get; private set; }
-    private static readonly string[] HostOperations = { "app.ready", "app.closeReady", "host.screens", "host.screen", "host.editor" };
+    private bool _assisting;
+    private long _desktopSession;
+    private static readonly string[] HostOperations = { "app.ready", "app.closeReady", "host.screens", "host.screen", "host.editor", "host.assist" };
 
     public MainForm(string[] args, bool backupPrepared)
     {
@@ -129,7 +131,11 @@ internal sealed class MainForm : Form, IPilotHost
                 }
                 e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", "");
             };
-            core.NavigationStarting += (_, e) => { if (!IsLocal(e.Uri)) e.Cancel = true; };
+            core.NavigationStarting += (_, e) =>
+            {
+                if (!IsLocal(e.Uri)) e.Cancel = true;
+                else Interlocked.Increment(ref _desktopSession);
+            };
             core.FrameNavigationStarting += (_, e) => e.Cancel = true;
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.Handled = true; };
@@ -233,11 +239,28 @@ internal sealed class MainForm : Form, IPilotHost
                 var id = args.GetProperty("id").GetString();
                 return await UiAsync(() => { var screen = Screen.AllScreens.SingleOrDefault(s => s.DeviceName == id) ?? throw new InvalidDataException("Écran indisponible."); WindowState = FormWindowState.Normal; Bounds = Fit(Bounds, screen.WorkingArea); _placementChanged = true; return (object?)new { moved = true }; });
             case "host.editor": _application.EditorOpen = args.GetProperty("open").GetBoolean(); return new { updated = true };
+            case "host.assist":
+                return await UiAsync(() => AssistLocalDesktop(args, ct));
             default:
                 var result = await _application.ExecuteAsync(op, args, ct).ConfigureAwait(false);
                 if (op == "app.bootstrap") _bootstrapped = true;
                 return result;
         }
+    }
+    private LocalDesktopResult AssistLocalDesktop(JsonElement args, CancellationToken ct)
+    {
+        // A modal dialog runs a nested message loop. Do not let another request open a second dialog.
+        if (_assisting) return new(false, "Une confirmation Windows est déjà en cours.");
+        LocalDesktopAccess? Access()
+        {
+            if (!_ready || !_navigated || _displayFailed || _closing || _closed || _closeHandshake.Ready || _lifetime.IsCancellationRequested
+                || IsDisposed || !IsHandleCreated || !Visible || WindowState == FormWindowState.Minimized
+                || GetForegroundWindow() != Handle || _web.CoreWebView2 is not { } core || !IsLocal(core.Source)) return null;
+            return _application.ReadLocalDesktopAccess(Interlocked.Read(ref _desktopSession));
+        }
+        _assisting = true;
+        try { return LocalDesktopCommand.Run(args, ct, Access, command => LocalDesktop.Confirm(this, command), LocalDesktop.Execute); }
+        finally { _assisting = false; }
     }
     private void Publish(string name, object? data)
     {
@@ -444,7 +467,11 @@ internal sealed class MainForm : Form, IPilotHost
         var width = Math.Min(Math.Max(800, bounds.Width), area.Width); var height = Math.Min(Math.Max(560, bounds.Height), area.Height);
         return new Rectangle(Math.Clamp(bounds.X, area.Left, area.Right - width), Math.Clamp(bounds.Y, area.Top, area.Bottom - height), width, height);
     }
-    private void SessionChanged(object sender, SessionSwitchEventArgs e) => _application.SessionLocked = e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect;
+    private void SessionChanged(object sender, SessionSwitchEventArgs e)
+    {
+        Interlocked.Increment(ref _desktopSession);
+        _application.SessionLocked = e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect;
+    }
     // A collection in progress pauses when the computer goes to sleep, and is resumed once when it wakes.
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {

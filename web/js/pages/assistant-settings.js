@@ -29,6 +29,10 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   // ----- Local model -----
   const modelSummary = el('div', { class: 'assistant-model-summary' }, el('p', { class: 'help', text: 'Lecture de l’état des modèles…' }));
   const modelList = el('ul', { class: 'relais-models', 'aria-label': 'Modèles locaux' });
+  const shortlistNote = el('p', { class: 'help' });
+  const otherTitle = el('summary');
+  const otherList = el('ul', { class: 'relais-models', 'aria-label': 'Autres modèles' });
+  const otherModels = el('details', { class: 'assistant-trace' }, otherTitle, otherList);
   const legacyList = el('ul', { class: 'relais-models', 'aria-label': 'Anciens modèles sur ce poste', hidden: true });
   // The search by meaning is installed beside a model, in the same click unless it is refused, and never used as one.
   const meaningList = el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' });
@@ -44,6 +48,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const rankingNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
   function notice(text, modelId = '', retry = false) {
     noticeId = modelId; noticeText = text; retryId = retry ? modelId : ''; drawNotice();
+    if (text && rowNotices.get(modelId)?.other) otherModels.open = modelCatalogue.open = true;
   }
   function drawNotice() {
     modelNotice.textContent = ''; meaningNotice.textContent = ''; rankingNotice.textContent = '';
@@ -117,7 +122,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     { icon: 'folder', title: 'Pour Qwen4 GSQ, sélectionnez ensemble les deux fichiers GGUF.' });
   importPack.dataset.setting = 'assistant-pack';
   const components = assistantComponents({ navigate: setting => navigate('settings', { section: 'assistant', setting }) });
-  const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
+  const catalogueTitle = el('summary', { text: 'Choisir ou gérer les modèles' });
+  const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, catalogueTitle,
     engineNote, withMeaningField, modelList, legacyList);
   // Transfers stay visible even when the list is collapsed or the catalogue refreshes.
   const modelCard = mark(el('section', { class: 'card' },
@@ -213,18 +219,54 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const isComponent = id => isMeaning(id) || isRanking(id);
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
   function drawComponents() { components.update({ agent: status, history: historyStatus, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus, recall: readPreference('memory') === 'on' }); }
+  // The host chooses the candidates. Keep the saved choice and any work in progress
+  // visible without presenting them as recommendations, even on a later status read.
+  function drawCatalogue(models, used, shortlist) {
+    if (!shortlist) {
+      modelList.replaceChildren(...models.map(model => modelRow(model, used)));
+      if (Array.from(modelCatalogue.children).includes(shortlistNote))
+        modelCatalogue.replaceChildren(catalogueTitle, engineNote, withMeaningField, modelList, legacyList);
+      return models;
+    }
+    const remaining = new Map(models.map(model => [model.id, model]));
+    const candidates = [];
+    for (const id of shortlist) {
+      if (!remaining.has(id)) continue;
+      candidates.push(remaining.get(id));
+      remaining.delete(id);
+      if (candidates.length === 3) break;
+    }
+    const others = [...remaining.values()];
+    const active = install?.modelId || retryId;
+    const priority = model => model.id === active ? 0 : model.id === used?.id ? 1 : model.issue ? 2 : 3;
+    others.sort((a, b) => priority(a) - priority(b));
+    if (models.some(model => model.id === active)) modelCatalogue.open = true;
+    if (remaining.has(active) || !catalogueRead && others.some(model => model.id === used?.id || model.issue)) otherModels.open = true;
+    shortlistNote.replaceChildren(el('strong', { text: candidates.length ? 'À essayer sur ce poste. '
+      : models.length ? 'Aucun modèle conseillé pour le moment. ' : 'Aucun modèle dans le catalogue. ' }),
+      models.length ? 'La sélection tient compte de la mémoire du poste et du profil des modèles, sans classement de qualité. '
+      + 'Lancez l’essai manuellement pour comparer les réponses et le temps d’attente sur vos questions.' : '');
+    modelList.replaceChildren(...candidates.map(model => modelRow(model, used)));
+    otherTitle.textContent = 'Autres modèles (' + others.length + ')';
+    otherList.replaceChildren(...others.map(model => modelRow(model, used, true)));
+    modelCatalogue.replaceChildren(catalogueTitle, engineNote, withMeaningField, shortlistNote,
+      ...(candidates.length ? [modelList] : []), ...(others.length ? [otherModels] : []), legacyList);
+    return candidates;
+  }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
     drawHardware(); rowNotices.clear();
     const models = status?.models || [], meaning = status?.meaning;
     const used = selectedAssistantModel(status);
-    const advised = models.find(model => model.recommended);
-    if (status && !catalogueRead) { modelCatalogue.open = !used; catalogueRead = true; }
+    const shortlist = Array.isArray(status?.modelShortlist) ? status.modelShortlist : null;
+    if (status && !catalogueRead) modelCatalogue.open = !used;
     drawComponents();
     showInstall = null;
+    const advised = drawCatalogue(models, used, shortlist).find(model => model.recommended);
+    if (status) catalogueRead = true;
     // A preserved legacy selection has no catalogue card, so its name belongs in the summary.
     modelSummary.replaceChildren(...[status?.selectionNotice ? el('p', { class: 'notice warning', text: status.selectionNotice }) : null,
-      used ? models.some(model => model.id === used.id) ? null : el('p', {}, el('strong', { text: 'Modèle utilisé : ' + used.name + '.' }))
+      used ? !shortlist && models.some(model => model.id === used.id) ? null : el('p', {}, el('strong', { text: 'Modèle utilisé : ' + used.name + '.' }))
         : el('p', {}, el('strong', { text: 'Aucun modèle installé n’est sélectionné.' })),
       advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.name + ' est conseillé selon la mémoire de ce poste.'
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
@@ -241,7 +283,6 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     modelSummary.hidden = !modelSummary.childElementCount;
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
       : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
-    modelList.replaceChildren(...models.map(model => modelRow(model, used)));
     legacyList.hidden = !status?.legacyModels?.length;
     legacyList.replaceChildren(...(status?.legacyModels || []).map(model =>
       el('li', { class: 'relais-model' }, el('div', { class: 'row' },
@@ -265,7 +306,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       status?.vectors?.detail || (working && !done ? 'Préparation en cours.' : '')].filter(Boolean).join(' ');
     drawComponents();
   }
-  function modelRow(model, used) {
+  function modelRow(model, used, other = false) {
     const current = used?.id === model.id, downloading = install?.modelId === model.id, meaning = isMeaning(model.id), ranking = isRanking(model.id);
     const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
     // A need that was never measured says so.
@@ -276,7 +317,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       el('div', { class: 'row' }, el('strong', { text: model.name }),
         model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null, model.trial ? badge('À l’essai', 'warning') : null,
         current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
-        model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
+        !other && model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
       el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
       model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null,
@@ -309,7 +350,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       else if (!model.canAdopt && (status.engineInstalled || model.engineInstalled)) {
         const label = model.issue ? 'Réparer' : 'Télécharger';
         actions.push(button(model.fileCount === 2 && model.issue ? 'Vérifier les fichiers à réparer…' : label + ' (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
-          { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
+          { icon: 'download', primary: meaning ? !!used : !other && !!model.recommended, disabled: !!install,
             attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
       }
       if (!meaning && !ranking && model.removable) actions.push(removeChatButton(model));
@@ -338,7 +379,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       : 'Si le dépôt reste inaccessible depuis l’application, choisissez « Télécharger via le navigateur » sur cette ligne puis importez le fichier GGUF.' });
     const retry = button('Réessayer et reprendre les fichiers disponibles', () => downloadModel(model),
       { icon: 'refresh', attributes: { hidden: true, 'aria-label': 'Réessayer le téléchargement de ' + model.name } });
-    rowNotices.set(model.id, { message, retry, browserHelp });
+    rowNotices.set(model.id, { message, retry, browserHelp, other });
     row.append(message, browserHelp, retry);
     return row;
   }

@@ -3,6 +3,9 @@
 mod asked;
 mod grammar;
 mod references;
+mod route_patterns;
+mod routing;
+pub use routing::{assistant_reads, ticket_to_tell};
 
 pub use asked::asked;
 pub use references::referenced_ids;

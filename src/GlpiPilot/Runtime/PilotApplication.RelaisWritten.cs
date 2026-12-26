@@ -517,6 +517,7 @@ public sealed partial class PilotApplication
             var historical = new HashSet<string>(StringComparer.Ordinal);
             var native = new HashSet<string>(StringComparer.Ordinal);
             var describedIds = new HashSet<string>(StringComparer.Ordinal);
+            var widerLeads = new Dictionary<string, string>(StringComparer.Ordinal);
             var diagnosticIds = new HashSet<string>(StringComparer.Ordinal);
             (string Titles, string History)? checkedScopes = null;
             var contentIds = new List<string>();
@@ -623,6 +624,12 @@ public sealed partial class PilotApplication
             async Task<(bool More, bool Active, bool Historical)> ReadTitlePageAsync(RelaisLiveQuery query, string? cursor = null)
             {
                 if (preferRecent) query = query with { PreferRecent = true };
+                // Keep the title pass as a fallback. Reuse the description pass, and its budget, for
+                // the other native text fields only when every operator constraint is a status.
+                if (query.Description && intent.Incident && !turn.Listing && requested.Count == 0 &&
+                    query == new RelaisLiveQuery(query.Text, query.StatusCode, StatusGroup: query.StatusGroup,
+                        Description: true, PreferRecent: query.PreferRecent))
+                    query = query with { Description = false, Anywhere = true };
                 var more = false;
                 var hasActive = false;
                 var hasHistorical = false;
@@ -632,6 +639,8 @@ public sealed partial class PilotApplication
                     var page = await RelaisCandidatePageAsync(chat, settings, query, cursor, ct);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     chat.ResumeScope = page.Scope; chat.PagesRead++;
+                    if (page.SearchedHistory)
+                        turn.Trace("search", "Recherche étendue au texte des suivis ou des tâches proposés par GLPI. Les pistes seront vérifiées dans les tickets.");
                     more = page.NextCursor.Length > 0 || page.Total > page.Rows.Count;
                     if (cursor != null && chat.ResumePage?.Page.NextCursor == cursor) chat.ResumePage = null;
                     if (page.NextCursor.Length > 0)
@@ -649,6 +658,8 @@ public sealed partial class PilotApplication
                     foreach (var hit in page.Rows)
                     {
                         if (Known(RelaisTicketKey(hit.Id, hit.Url)) || reading.Failed && chat.CompletedReads.Contains(hit.Id)) continue;
+                        if (query.Anywhere && !native.Contains(hit.Id)) widerLeads.TryAdd(hit.Id, query.Text);
+                        else if (!query.Anywhere) widerLeads.Remove(hit.Id);
                         RegisterHit(hit, query);
                         hasActive |= active.Contains(hit.Id);
                         hasHistorical |= historical.Contains(hit.Id);
@@ -833,6 +844,16 @@ public sealed partial class PilotApplication
                         }
                         else if (contentIds.Contains(hit.Id)) return;
                         var titleText = RelaisConfirmedTitle(detail, native.Contains(hit.Id) ? hit.Title : "");
+                        // A broad match may come from a private event. Confirm the search term in
+                        // permitted text before using this lead, even for an unconfirmed observation.
+                        if (widerLeads.TryGetValue(hit.Id, out var term))
+                        {
+                            var word = DashboardService.Normalize(term);
+                            bool ContainsTerm(string text) => word.Length > 0 && DashboardService.Normalize(text).Contains(word, StringComparison.Ordinal);
+                            if (!ContainsTerm(titleText) && !ContainsTerm(detail.Problem) &&
+                                !detail.Evidence.Any(e => !e.AdministrativeClosure && (e.SessionHistory || e.VerifiedRemedy) &&
+                                    e.Visibility is not ("Privée" or "Ambiguë") && ContainsTerm(e.Body))) return;
+                        }
                         if (!requested.Contains(hit.Id) && intent.Unrelated(titleText, detail))
                         {
                             // An incoming title or semantic lead can hide the
@@ -958,6 +979,7 @@ public sealed partial class PilotApplication
                 historical.Contains(id) && intent.Symptom(hits[id].Title) == RelaisIncidentFocus.SameFailure && focus.Evaluate(hits[id].Title).Specific)
                 .DistinctBy(id => DashboardService.Normalize(hits[id].Title)).Take(2);
             var shortlist = matchingReports.Union(rankedTitles.Where(diagnosticIds.Contains).Take(1))
+                .Union(widerLeads.Keys.Where(historical.Contains).Union(widerLeads.Keys).Take(1))
                 .Union(contentLeads.Take(diagnostic.Length > 0 ? 1 : 0))
                 .Union(rankedTitles.Where(diagnosticIds.Contains).Take(3))
                 .Union(rankedTitles.Take(reading.Failed ? 0 : 1)).Union(historyLeads.Take(2))

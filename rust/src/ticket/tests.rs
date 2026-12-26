@@ -94,7 +94,7 @@ fn grouped_and_excluded_references() {
 }
 
 #[test]
-fn summary_requests_match_the_reference_table() {
+fn routing_matches_both_runtime_tables() {
     // Reuse every request, held ticket and intended result from the runtime tests.
     let table = include_str!("../../../tests/RuntimeSessionChecks/TicketAskedTable.cs");
     let reading = include_str!("../../../tests/RuntimeSessionChecks/AssistantReadingTable.cs");
@@ -107,15 +107,31 @@ fn summary_requests_match_the_reference_table() {
         .filter(|line| !line.starts_with('#') && line.matches(" | ").count() >= 2)
     {
         let mut parts = line.splitn(3, " | ");
-        let expected = parts.next().unwrap().strip_prefix('=');
+        let expected = parts.next().unwrap();
         let held = parts.next().unwrap();
         let question = parts
             .next()
             .unwrap()
             .replace('⏎', "\n")
             .replace('⸱', "\u{202f}");
-        let got = asked(&question, if held == "-" { "" } else { held });
-        if got.as_deref() != expected {
+        let held = if held == "-" { "" } else { held };
+        let told = ticket_to_tell(&question, held);
+        let (served, ticket) = assistant_reads(&question, held);
+        let got = if let Some(id) = &told {
+            format!("={id}")
+        } else if !served {
+            "glpi".to_owned()
+        } else if !ticket.is_empty() {
+            ticket
+        } else {
+            "aide".to_owned()
+        };
+        // A dash only rules out summarization, exactly as in AssistantReadingTable.Check.
+        let mismatch = match expected {
+            "-" => told.is_some(),
+            _ => got != expected,
+        };
+        if mismatch {
             failures.push(format!("{line} => {got:?}"));
         }
         total += 1;
@@ -146,4 +162,32 @@ fn query_keys_must_be_unique_after_decoding() {
     ] {
         assert!(parse_query(invalid).is_none());
     }
+}
+
+#[test]
+fn compound_orders_and_lists_stay_in_glpi() {
+    for question in [
+        "Résume le ticket 1876 puis ferme-le",
+        "Crée un incident pour le service comptabilité",
+        "Liste les tickets ouverts",
+        "Voir tous mes tickets planifiés",
+        "Planifiés cette semaine",
+        "Recherche uniquement dans les documents",
+        "Qu'avons-nous déjà dit dans notre conversation ?",
+    ] {
+        assert_eq!(ticket_to_tell(question, "93"), None, "{question}");
+        assert_eq!(
+            assistant_reads(question, "93"),
+            (false, String::new()),
+            "{question}"
+        );
+    }
+    assert_eq!(
+        assistant_reads("Comment résoudre le ticket GLPI 8376 ?", "93"),
+        (true, "8376".to_owned())
+    );
+    assert_eq!(
+        assistant_reads("Le scanner affiche une erreur #502", ""),
+        (true, String::new())
+    );
 }

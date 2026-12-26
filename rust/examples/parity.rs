@@ -38,7 +38,13 @@ struct Number {
     id: Option<String>,
 }
 #[derive(Deserialize)]
+struct Choice {
+    models: Vec<glpi_pilot::models::OptionRow>,
+    ids: Vec<String>,
+}
+#[derive(Deserialize)]
 struct Reference {
+    choices: Vec<Choice>,
     sheets: Vec<Sheet>,
     searches: Vec<Search>,
     days: Vec<Day>,
@@ -51,6 +57,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .ok_or("Fichier de référence absent")?;
     let data: Reference = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert_eq!(data.choices.len(), 7);
+    for q in &data.choices {
+        assert_eq!(glpi_pilot::models::shortlist(&q.models), q.ids);
+    }
+    println!("Sélection des modèles identique pour les sept configurations de mémoire.");
     let corpus = sheets::all();
     assert_eq!(data.sheets.len(), corpus.len());
     assert!(data.sheets.len() >= 213 && data.searches.len() >= 507);

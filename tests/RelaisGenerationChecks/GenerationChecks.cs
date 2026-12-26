@@ -24,12 +24,15 @@ internal static class GenerationChecks
             var model = RelaisModelCatalog.Language(id);
             var off = RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create("off"));
             var on = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("high"));
-            bool gemma = model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge, direct = gemma || id == RelaisModelCatalog.DistilledId;
-            Require(gemma ? off is { Thinking: "off", Temperature: 1, TopP: .95, TopK: 64, PresencePenalty: 0, ThoughtTokens: 0 }
+            bool micro = id == RelaisModelCatalog.GraniteMicroId, granite = id == RelaisModelCatalog.Granite8Id;
+            bool gemma = model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge, direct = micro || gemma || id == RelaisModelCatalog.DistilledId;
+            Require(micro ? off is { Thinking: "off", Temperature: 0, TopP: 1, TopK: 40, PresencePenalty: 0, ThoughtTokens: 0 }
+                : granite ? off is { Thinking: "off", Temperature: 1, TopP: .95, TopK: 40, PresencePenalty: 0, ThoughtTokens: 0 }
+                : gemma ? off is { Thinking: "off", Temperature: 1, TopP: .95, TopK: 64, PresencePenalty: 0, ThoughtTokens: 0 }
                 : off is { Thinking: "off", Temperature: .7, TopP: .8, TopK: 20, PresencePenalty: 1.5, ThoughtTokens: 0 }, "Published off profiles must stay those of the publisher: " + id);
             // An answer written at once is colder than the publisher advises, and nothing pushes it away from the names it repeats.
-            var written = off with { Temperature = .3, PresencePenalty = 0 };
-            Require(RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("off")) == written, "A direct answer must be written at .3 without a presence penalty: " + id);
+            var written = micro || granite ? off : off with { Temperature = .3, PresencePenalty = 0 };
+            Require(RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("off")) == written, "Direct writing must respect the family profile: " + id);
             using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high")))
             using (RelaisGenerationSettings.Direct())
                 Require(RelaisGenerationSettings.Capture(model) == written, "An answer whose reflection was cut must be written as a direct answer: " + id);
@@ -40,8 +43,8 @@ internal static class GenerationChecks
                 Require(on == written, "A model that does not think must keep thinking off even when a higher mode is requested: " + id);
             else
                 Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
-                    && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
-            Require(on.PresencePenalty == (direct || model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+                    && on.TopP == .95 && on.TopK == (granite ? 40 : 20) && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
+            Require(on.PresencePenalty == (direct || granite || model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
@@ -171,7 +174,7 @@ internal static class GenerationChecks
         Require(qwen4.Files.Count == 2 && qwen4.DownloadBytes == 37_298_401_760 && !qwen4.MetadataOnly
             && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("5ad37d0645bfce69cab202c1077fad1243e25bed", StringComparison.Ordinal)), "GSQ-RCO Qwen4 parts must stay pinned as a complete model with tensors in its first file.");
         Require(RelaisModelCatalog.ChatIds.SequenceEqual([RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id, .. RelaisModelCatalog.TrialIds])
-            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 11
+            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 13
             && new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId }.All(id => RelaisModelCatalog.SelectionNotice(id).Length > 0),
             "Five distinct current chat models, then those on trial; all legacy choices require an explicit migration notice.");
         foreach (var id in new[] { RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id })

@@ -213,7 +213,7 @@ public sealed partial class PilotApplication
                 .Select(key => new { id = key, name = RelaisModelCatalog.Language(key).Name }).ToArray();
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
             return new { profile = OperatorView(), sleeping = RelaisSleeping, available = RelaisOnline, reach, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
-                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = DecisionStatus(),
+                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelShortlist = RelaisModelCatalog.Shortlist(models), desktopAssistance = CanAssistLocalDesktop, legacyModels, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = DecisionStatus(),
                 meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), rankingIssue = RelaisRankingIssue(), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id), titleCoverage, titleActivity = RelaisOnline ? TicketSearchIndexActivity(TicketSearchIndexSourceKey()) : null,
                 version = AppPaths.ApplicationVersion };
         });

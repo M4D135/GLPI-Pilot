@@ -10,39 +10,61 @@ internal sealed class TicketLibraryHistory
     internal static TicketLibraryHistory Read(TicketLibraryDocument document)
     {
         var history = new TicketLibraryHistory();
-        if (!TicketLibraryResolutionService.Eligible(document) || document.Conflicts != 0 ||
-            document.Detail is not { } detail || detail.Tabs.Any(t => !t.Loaded)) return history;
+        if (!TicketLibraryResolutionService.Eligible(document)) return history;
+        foreach (var (section, index, proof) in CheckedEvents(document))
+            if (proof.HistoryResolution)
+                history._proofs[(section.Name, section.TabKey, index)] = (proof.Event, proof.Body);
+        return history;
+    }
+
+    // A ticket just read in GLPI is not yet a confirmed local archive. Apply the same
+    // timeline rules to both, without relaxing the archive check in Read.
+    private static IEnumerable<(TicketDetailSection Section, int Index, RelaisLiveEvidence Evidence)> CheckedEvents(TicketLibraryDocument document)
+    {
+        if (document.Seed.StatusCode is not (5 or 6) || !document.DetailComplete || document.Conflicts != 0 ||
+            document.Detail is not { } detail || detail.Tabs.Any(t => !t.Loaded)) yield break;
         // A referenced attachment is intentionally not fetched. This advisory
         // does not invalidate a completely read timeline.
-        if (detail.Warnings.Any(warning => warning != TicketLibraryAcquisition.AttachmentsReferenced)) return history;
+        if (detail.Warnings.Any(warning => warning != TicketLibraryAcquisition.AttachmentsReferenced)) yield break;
         var timeline = detail.Sections.Where(s => s.Kind == "timeline").ToList();
-        if (timeline.Any(s => !s.Data.Complete || s.Data.Warnings.Count != 0)) return history;
-        var candidates = new List<(TicketDetailSection Section, int Index, string[] Row)>();
+        if (timeline.Any(s => !s.Data.Complete || s.Data.Warnings.Count != 0)
+            || timeline.GroupBy(s => (s.Name, s.TabKey)).Any(group => group.Count() > 1)) yield break;
+        var events = new List<RelaisLiveEvidence>();
+        var positions = new List<(TicketDetailSection Section, int Index)>();
         foreach (var section in timeline)
         for (var index = 0; index < section.Data.Rows.Count; index++)
         {
             var row = section.Data.Rows[index];
-            if (row.Length <= 3) return history;
-            if (row[3].Length is > 0 and <= BrowserService.RelaisEvidenceCharacters
-                && TicketLibrarySearch.IsSharedHistory(section.Data.Headers, row)
-                && RelaisHistoryProof.Confirmed(row[3]) && !RelaisAdministrativeClosure.Only(row[3]))
-                candidates.Add((section, index, row));
+            if (row.Length <= 3) yield break;
+            var shared = row[3].Length is > 0 and <= BrowserService.RelaisEvidenceCharacters
+                && TicketLibrarySearch.IsSharedHistory(section.Data.Headers, row);
+            var info = row.Length > 4 ? row[4] : "";
+            var reserve = BrowserService.Dispute(row[0], row[3], info);
+            if (reserve.Length == 0 && info.Length > 0 && row[0] is "Suivi" or "Tâche" or "Validation")
+                reserve = BrowserService.Dispute("Solution", "", info);
+            // Even an unavailable event can interrupt a pair or dispute a result.
+            // Only the original shared action may become the quoted passage.
+            events.Add(new(row[0], "") {
+                Event = row[0], Date = row[1], Body = shared ? row[3] : "", SessionHistory = shared,
+                AdministrativeClosure = row[0] == "Solution" && RelaisAdministrativeClosure.Only(row[3]),
+                Reserve = reserve
+            });
+            positions.Add((section, index));
         }
-        if (candidates.Count == 0 || timeline.GroupBy(s => (s.Name, s.TabKey)).Any(group => group.Count() > 1)) return history;
-        DateTime? lastDispute = null;
-        foreach (var section in timeline)
-        foreach (var row in section.Data.Rows)
-        {
-            if (BrowserService.Dispute(row[0], row[3], row.Length > 4 ? row[4] : "").Length == 0) continue;
-            if (!TicketReadingService.TryDate(row[1], out var date)) return history;
-            if (lastDispute is null || date > lastDispute.Value) lastDispute = date;
-        }
-        foreach (var (section, index, row) in candidates)
-        {
-            if (lastDispute is { } disputed && (!TicketReadingService.TryDate(row[1], out var date) || date <= disputed)) continue;
-            history._proofs[(section.Name, section.TabKey, index)] = (row[0], row[3]);
-        }
-        return history;
+        BrowserService.IdentifyHistoryResolutions(events);
+        for (int i = 0; i < events.Count; i++) yield return (positions[i].Section, positions[i].Index, events[i]);
+    }
+
+    // Keep an unconfirmed completed intervention as a follow-up only, never
+    // as an indexed solution. A disputed history requires positive evidence.
+    internal static RelaisLiveEvidence? Intervention(TicketLibraryDocument document)
+    {
+        var events = CheckedEvents(document).Select(row => row.Evidence).ToList();
+        var disputed = events.Any(e => e.Reserve.Length > 0);
+        return events.Where(e => e.HistoryResolution || !disputed && e.SessionHistory
+                && RelaisHistoryProof.Completed(e.Body) && !RelaisAdministrativeClosure.Only(e.Body))
+            .OrderByDescending(e => e.HistoryResolution).ThenByDescending(RelaisPrecedentEvidence.EvidenceDate)
+            .FirstOrDefault();
     }
 
     // Keep the original fragment, key and FTS body on disk. Never quote labels, author or footer

@@ -379,12 +379,13 @@ internal static class RelaisModelChecks
         // The current catalogue is exactly the distilled 4B / distilled 9B / three Qwen4 variants. Old models remain selectable.
         // Those on trial come after them: nothing advises one, whatever the memory.
         string[] current = [RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id,
-            RelaisModelCatalog.Qwen4Iq3SId, RelaisModelCatalog.Qwen4Iq2SId, RelaisModelCatalog.Qwen4UdIq2MId, RelaisModelCatalog.Gemma26Id, RelaisModelCatalog.Gemma12Id, RelaisModelCatalog.Gemma4Id];
+            RelaisModelCatalog.Qwen4Iq3SId, RelaisModelCatalog.Qwen4Iq2SId, RelaisModelCatalog.Qwen4UdIq2MId, RelaisModelCatalog.Gemma26Id, RelaisModelCatalog.Gemma12Id, RelaisModelCatalog.Gemma4Id,
+            RelaisModelCatalog.Granite8Id, RelaisModelCatalog.GraniteMicroId];
         if (!RelaisModelCatalog.ChatIds.SequenceEqual(current) || RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() != current.Length
             || !RelaisModelCatalog.List(pack).Select(option => option.Id).SequenceEqual(current)
             || current.Any(id => !RelaisModelCatalog.IsCurrent(id) || RelaisModelCatalog.SelectionNotice(id).Length != 0)
             || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.FastId) || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.BalancedId))
-            throw new Exception("La liste proposée doit contenir les cinq modèles dans l’ordre des téléchargements croissants, puis les six à l’essai.");
+            throw new Exception("La liste proposée doit contenir les cinq modèles dans l’ordre des téléchargements croissants, puis les huit à l’essai.");
         foreach (var (total, available, mini, medium, qwen4, advised) in new[]
         {
             (8 * gib, 6 * gib, "tight", "too-large", "too-large", RelaisModelCatalog.DistilledId),
@@ -459,6 +460,10 @@ internal static class RelaisModelChecks
                 "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11", RelaisPromptStyle.Qwen4),
             (RelaisModelCatalog.Qwen4UdIq2MId, "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf", 15092736096L,
                 "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd", RelaisPromptStyle.Qwen4),
+            (RelaisModelCatalog.Granite8Id, "ibm-granite/granite-4.2-8b-GGUF/resolve/40810e10af3567962da08f06a982d795f4238bd5/granite-4.2-8b-Q4_K_M.gguf", 5347917952L,
+                "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311", RelaisPromptStyle.Granite),
+            (RelaisModelCatalog.GraniteMicroId, "ibm-granite/granite-4.0-micro-GGUF/resolve/a78efa9f873d675d25dc100e8d99ce14a78b7439/granite-4.0-micro-Q4_K_M.gguf", 2099502528L,
+                "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb", RelaisPromptStyle.Gguf),
             (RelaisModelCatalog.Gemma26Id, "google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf", 14439363584L,
                 "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d", RelaisPromptStyle.GemmaLarge),
             (RelaisModelCatalog.Gemma12Id, "google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf", 6975879296L,
@@ -514,9 +519,10 @@ internal static class RelaisModelChecks
             throw new Exception("Deux fichiers du catalogue ne doivent pas partager le même nom local.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
         {
-            bool slow = RelaisModelCatalog.Language(option.Id).Style is RelaisPromptStyle.Qwen4 or RelaisPromptStyle.GemmaLarge;
+            bool slow = RelaisModelCatalog.Language(option.Id).Style is RelaisPromptStyle.Qwen4 or RelaisPromptStyle.GemmaLarge or RelaisPromptStyle.Granite;
             var generation = option.Id switch
             {
+                RelaisModelCatalog.Granite8Id or RelaisModelCatalog.GraniteMicroId => "Granite 4",
                 RelaisModelCatalog.Gemma26Id or RelaisModelCatalog.Gemma12Id or RelaisModelCatalog.Gemma4Id => "Gemma 4",
                 _ when RelaisModelCatalog.Language(option.Id).Style == RelaisPromptStyle.Qwen4 => "Qwen 4",
                 RelaisModelCatalog.DistilledId or RelaisModelCatalog.MediumId => "Distillé de Qwen 3.8",

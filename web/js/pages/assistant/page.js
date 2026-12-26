@@ -1,4 +1,4 @@
-import { el, button, icon, replaceChildren, showError } from '../../ui.js';
+import { el, button, icon, replaceChildren, showError, dialog, isSimulation } from '../../ui.js';
 import { openLibraryTicket } from '../../library-ticket.js';
 import { AWAKE, readPreference, readGenerationPreference } from '../../assistant-preferences.js';
 import { showActivity } from '../../assistant-activity.js';
@@ -19,6 +19,17 @@ const OWN_REQUESTS = /\boù en (?:est|sont)\b|\b(?:affiche[rz]?|liste[rz]?|montr
 const ORDER_ALONE = /^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:(?:me|nous)\s+|m[’'])?(?:cré|cre|ouvr|prépar|prepar|déclar|declar)\p{L}*(?:[\s-]+(?:moi|nous))?\s+(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)[\s,]*(?:svp|stp|merci|s[’']il (?:te|vous) pla[iî]t)?[\s.!?]*$/iu;
 
 /** The page draws what question.js holds. It can be left and found again while the answer is being prepared. */
+const DESKTOP = [
+  ['diagnostic', 'Diagnostic du poste'], ['sound', 'Son'], ['display', 'Affichage'], ['printers', 'Imprimantes'],
+  ['network', 'Réseau'], ['bluetooth', 'Bluetooth'], ['storage', 'Stockage'], ['updates', 'Windows Update']
+];
+function desktopRequest(text) {
+  const request = text.toLocaleLowerCase('fr-FR').replace(/[.!?]$/, '').trim();
+  if (/^(?:lance (?:un |le )?)?diagnostic (?:du|de ce) poste$/.test(request)) return 'diagnostic';
+  const label = /^(?:ouvre|affiche) (?:les (?:paramètres|réglages) (?:du |de |d’|d'|des )?)?(.+)$/.exec(request)?.[1];
+  return DESKTOP.find(([, name]) => name.toLocaleLowerCase('fr-FR') === label)?.[0];
+}
+
 export async function renderAssistant(ctx) {
   const { root, api, state, signal } = ctx;
   if (!sameScope(talk.scope, sessionScope(state.session))) clearAssistantContext();
@@ -132,13 +143,60 @@ export async function renderAssistant(ctx) {
   function paintSide() { replaceChildren(side, !requester() && talk.notes.length ? notebook(self) : null); page.dataset.side = String(!requester() && talk.notes.length > 0); }
 
   const mode = (id, label) => el('button', { type: 'button', 'aria-pressed': String(talk.mode === id), 'data-focus': 'mode:' + id, text: label, onClick: () => { if (talk.mode !== id) { newTalk({ mode: id }); forget(); paint(); box.focus(); } } });
-  const menu = moreMenu(self, [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
-    ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]], env.user ? undefined : () => modules(self));
+  // The host checks the active desktop and asks for native confirmation on every call.
+  // Never run an instruction found in an answer, a document, a URL or a ticket.
+  const desktopAllowed = () => env.agent?.desktopAssistance === true && !requester() && !env.user
+    && ['tech', 'admin'].includes(state.session?.profile?.active) && !isSimulation(state.session);
+  function openDesktop(proposed = '') {
+    if (!desktopAllowed() || signal.aborted || self.closeSheet) return;
+    const controller = new AbortController();
+    const status = el('p', { class: 'help', role: 'status' });
+    const options = el('div', { class: 'row' });
+    const modal = dialog('Ce poste Windows', el('div', {},
+      el('p', { text: 'Choisissez une tâche. Windows vous demandera de confirmer avant de continuer.' }),
+      el('p', { class: 'help', text: 'Le diagnostic reste sur ce poste. Ouvrir un réglage ne le modifie pas.' }), options, status),
+      [{ label: 'Annuler', action: close => close() }]);
+    const leave = () => modal.close();
+    signal.addEventListener('abort', leave, { once: true });
+    self.closeSheet = leave;
+    modal.element.addEventListener('pilot:closed', () => {
+      controller.abort();
+      signal.removeEventListener('abort', leave);
+      if (self.closeSheet === leave) self.closeSheet = null;
+    }, { once: true });
+    let busy = false;
+    for (const [task, label] of DESKTOP) {
+      if (proposed && task !== proposed) continue;
+      options.append(button(label, async () => {
+        if (busy || controller.signal.aborted || !desktopAllowed()) return;
+        busy = true;
+        for (const choice of options.children) choice.disabled = true;
+        status.textContent = 'En attente de votre confirmation…';
+        try {
+          const result = await api.call('host.assist', { task }, { signal: controller.signal });
+          status.textContent = result.message || (result.executed ? 'Tâche terminée.' : 'Aucune action effectuée.');
+        } catch { status.textContent = 'Impossible d’effectuer cette tâche sur ce poste.'; }
+        finally { busy = false; for (const choice of options.children) choice.disabled = false; }
+      }));
+    }
+  }
+  function makeMenu(available) {
+    return moreMenu(self, [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
+      ...(available ? [['Ce poste Windows', () => openDesktop()]] : []),
+      ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]], env.user ? undefined : () => modules(self));
+  }
+  let hasDesktop = desktopAllowed(), menu = makeMenu(hasDesktop);
+  function refreshMenu() {
+    if (hasDesktop === desktopAllowed()) return;
+    hasDesktop = !hasDesktop;
+    const next = makeMenu(hasDesktop); menu.replaceWith(next); menu = next;
+  }
   const modes = env.user ? null : el('div', { class: 'as-mode', role: 'group', 'aria-label': words.modes });
   const chip = el('div', { class: 'as-chip' }), restart = button(words.fresh, fresh, { icon: 'plus', attributes: { 'data-focus': 'fresh', 'aria-label': words.fresh } });
   const banner = el('div', { class: 'as-banner' });
   top.append(...[modes, chip, el('span', { class: 'as-gap' }), restart, menu, banner].filter(Boolean));
   function paintTop() {
+    refreshMenu();
     modes?.replaceChildren(mode('tech', words.technician), mode('user', words.requester));
     chip.hidden = !talk.ticket || requester(); restart.hidden = talk.state === 'empty' && !talk.request;
     replaceChildren(chip, ...(talk.ticket ? [icon('ticket'), el('strong', { text: '#' + talk.ticket.id }), el('span', { text: talk.ticket.title }),
@@ -206,6 +264,10 @@ export async function renderAssistant(ctx) {
     if (!text) { box.focus(); return; }
     if (text.length > LONGEST) { hint.textContent = words.tooLong; hint.hidden = false; box.focus(); return; }
     const sent = () => { if (typed) { box.value = talk.typed = ''; note.hidden = true; } };
+    if (typed && desktopAllowed()) {
+      const proposed = desktopRequest(text);
+      if (proposed) { openDesktop(proposed); return; }
+    }
     const opened = OPENS.exec(text);
     if (opened && !requester()) {
       const found = cited(opened[1]);
@@ -325,6 +387,7 @@ export async function renderAssistant(ctx) {
   async function readAgent() {
     env.agent = await api.call('relais.agent.status', {}, { signal });
     env.installation = env.agent?.installation || '';
+    refreshMenu();
     if (!env.installation && !env.user) {
       const list = (await api.call('library.relais.status', {}, { signal }))?.installations || [];
       if (list.length === 1) env.installation = list[0];

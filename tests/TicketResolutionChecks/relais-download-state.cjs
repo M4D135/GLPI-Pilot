@@ -201,6 +201,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     });
     await checkPanel.load(); await settle();
     const local = checkPanel.cards.find(node => node.dataset.setting === 'assistant-model');
+    assert.equal(nodes(local).filter(node => node.tag === 'details').length, 1, 'Un ancien hôte conserve son catalogue à plat.');
     const rows = nodes(local).filter(node => node.tag === 'li' && node.class === 'relais-model');
     assert.equal(rows.length, 3, 'A selected legacy model must not add a fourth catalogue card.');
     assert.ok(rows.every(row => !row.textContent.includes(legacy.name)), 'The legacy selection belongs to the summary, outside the offered models.');
@@ -217,6 +218,89 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
       'The model recommendation must describe memory suitability without claiming measured response quality.');
     checkController.abort(); checkPanel.dispose();
   }
+
+  // Exercise actual rows, progress callbacks and status refreshes rather than a second implementation of the shortlist.
+  const groupedController = new AbortController();
+  const beforeCatalogue = calls.length;
+  state.models = [
+    { id: 'mini', name: 'Mini', recommended: true, memoryBytes: 3 * 2 ** 30, memoryEstimated: true },
+    { id: 'extra', name: 'Extra', trial: true, installed: true, removable: true },
+    { id: 'light', name: 'Léger' }, { id: 'compact', name: 'Compact' },
+    { id: 'usual', name: 'Habituel', installed: true },
+    { id: 'parts', name: 'Deux fichiers', issue: 'Fichier manquant.', fileCount: 2, downloadBytes: 1e9 }
+  ];
+  state.modelId = 'usual';
+  state.modelShortlist = ['inconnu', 'compact', 'mini', 'compact', 'light', 'extra'];
+  const grouped = module.namespace.createAssistantSettings({ api, signal: groupedController.signal, navigate() {}, state: { session: {} } });
+  await grouped.load(); await settle();
+  const local = grouped.cards.find(node => node.dataset.setting === 'assistant-model');
+  const catalogue = nodes(local).find(node => node.class === 'assistant-model-catalogue');
+  const others = () => catalogue.children.find(node => node.tag === 'details');
+  const rows = root => nodes(root).filter(node => node.tag === 'li' && node.class === 'relais-model');
+  const names = root => rows(root).map(row => nodes(row).find(node => node.tag === 'strong').textContent);
+  const control = label => nodes(local).find(node => node['aria-label'] === label);
+  const refresh = async () => { listeners.get('relais.power')({ sleeping: false }); await settle(); };
+  assert.deepEqual(names(catalogue), ['Compact', 'Mini', 'Léger', 'Habituel', 'Deux fichiers', 'Extra']);
+  assert.equal(others().children[0].textContent, 'Autres modèles (3)');
+  assert.equal(others().open, true, 'Le modèle utilisé apparaît en tête du détail.');
+  assert.equal(catalogue.open, false, 'La fiche au repos conserve son état replié.');
+  assert.match(local.textContent, /Modèle utilisé : Habituel/);
+  assert.match(catalogue.textContent, /mémoire du poste.*profil.*sans classement de qualité.*manuellement/);
+  assert.match(catalogue.textContent, /3 Gio de mémoire vive \(estimation\)/);
+  assert.ok(control('Utiliser Extra') && control('Supprimer Extra') && control('Vérifier ou réparer Habituel'));
+  assert.ok(control('Navigateur · 1/2 · poids · Deux fichiers') && control('Navigateur · 2/2 · table n-gram · Deux fichiers'));
+  assert.ok(!calls.slice(beforeCatalogue).some(call => /install|select|bench|browser/.test(call.op)), 'La lecture du catalogue ne lance aucune opération sur un modèle.');
+
+  others().open = false;
+  report('downloading', 'parts'); await settle();
+  assert.ok(catalogue.open && others().open);
+  assert.equal(names(others())[0], 'Deux fichiers');
+  const progress = control('Téléchargement de Deux fichiers');
+  await listeners.get('relais.agent.install.progress')({ ...state.install, received: 12345 });
+  assert.equal(progress.value, 12345);
+  assert.equal(control('Téléchargement de Deux fichiers'), progress);
+  assert.ok(control('Interrompre le téléchargement de Deux fichiers'));
+  catalogue.open = others().open = false;
+  report('failed', 'parts', 'Échec de la vérification des deux fichiers.'); await settle();
+  assert.ok(catalogue.open && others().open, 'Un échec doit rouvrir les deux niveaux du catalogue.');
+  assert.match(rows(others())[0].textContent, /Échec de la vérification/);
+  const retry = control('Réessayer le téléchargement de Deux fichiers');
+  assert.equal(retry.hidden, false);
+  await retry.action();
+  assert.equal(calls.at(-1).op, 'relais.agent.install');
+  assert.equal(calls.at(-1).args.modelId, 'parts');
+  assert.equal(calls.at(-1).args.withMeaning, true);
+  assert.ok(control('Téléchargement de Deux fichiers'));
+  report('installed', 'parts'); await settle();
+  assert.match(local.textContent, /Modèle utilisé : Deux fichiers/);
+  assert.equal(names(catalogue).length, state.models.length);
+  assert.equal(nodes(local).filter(node => node.textContent === 'Utilisé').length, 1);
+  assert.ok(!calls.slice(beforeCatalogue).some(call => call.op === 'relais.agent.select'));
+
+  catalogue.open = others().open = false;
+  state.install = null;
+  await refresh();
+  assert.ok(!catalogue.open && !others().open, 'Une ancienne notification ne doit pas rouvrir le catalogue.');
+  state.modelShortlist = [];
+  state.version = 'test';
+  await refresh();
+  assert.match(catalogue.textContent, /Aucun modèle conseillé/);
+  assert.doesNotMatch(local.textContent, /Conseillé pour ce poste|est conseillé selon/);
+  assert.equal(names(others()).length, state.models.length);
+  assert.equal(others().children[0].textContent, 'Autres modèles (6)');
+  assert.ok(nodes(local).some(node => node.textContent === 'Copier le diagnostic'));
+  state.models = state.models.slice(0, 2);
+  state.modelShortlist = ['extra', 'mini'];
+  await refresh();
+  assert.deepEqual(names(catalogue), ['Extra', 'Mini']);
+  assert.equal(others(), undefined, 'Le détail vide ne doit pas être proposé.');
+  state.models = []; state.modelShortlist = [];
+  await refresh();
+  assert.equal(names(catalogue).length, 0);
+  assert.equal(others(), undefined);
+  assert.match(catalogue.textContent, /Aucun modèle dans le catalogue/);
+  groupedController.abort(); grouped.dispose();
+  console.log('PASS Catalogue assistant : sélection, choix conservé, progression, échec, reprise et listes vides.');
   let cudaEvent, cudaStatus = { available: true, installed: false, enabled: false, last: 'Aucun moteur observé.' };
   const cudaCalls = [];
   const cudaPanel = cuda.relaisCudaCard({ signal: new AbortController().signal, api: {

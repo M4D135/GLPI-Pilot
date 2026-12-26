@@ -46,7 +46,12 @@ pub fn user_operation(name: &str) -> bool {
 fn host_operation(name: &str) -> bool {
     matches!(
         name,
-        "app.ready" | "app.closeReady" | "host.screens" | "host.screen" | "host.editor"
+        "app.ready"
+            | "app.closeReady"
+            | "host.screens"
+            | "host.screen"
+            | "host.editor"
+            | "host.assist"
     )
 }
 

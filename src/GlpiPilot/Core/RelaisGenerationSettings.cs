@@ -133,7 +133,8 @@ internal static class RelaisGenerationSettings
         var profile = Published(model, requested, reasoning);
         // Written at once, an answer keeps to the text it draws from. At the .7 that publishers advise, Qwen4 slips words of another language
         // into its French more often than at .3, and a presence penalty pushes any model away from the names it must repeat.
-        if (profile.Thinking == "off" && (measured || RelaisModelCatalog.IsCurrent(model.Id)))
+        if (profile.Thinking == "off" && model.Id is not (RelaisModelCatalog.GraniteMicroId or RelaisModelCatalog.Granite8Id)
+            && (measured || RelaisModelCatalog.IsCurrent(model.Id)))
             profile = profile with { Temperature = settings.Temperature ?? .3, TopP = measured ? .9 : profile.TopP, PresencePenalty = 0 };
         return WritingTrial?.Invoke(profile) ?? profile;
     }
@@ -151,6 +152,10 @@ internal static class RelaisGenerationSettings
         // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
         if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
             return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });
+        // Use the same IBM defaults as the standalone trial. Micro uses its native GGUF template.
+        if (model.Id == RelaisModelCatalog.GraniteMicroId) return new("off", settings.Temperature ?? 0, 1, 40, 0, 0, 1, 0);
+        if (model.Id == RelaisModelCatalog.Granite8Id) return new(thinking, settings.Temperature ?? 1, .95, 40, 0, 0, 1,
+            thinking switch { "low" => 128, "high" => 512, "xhigh" => 1024, _ => 0 });
         // Gemma 4 publishes one profile, for every use.
         if (model.Style is RelaisPromptStyle.Gemma or RelaisPromptStyle.GemmaLarge) return new(thinking, settings.Temperature ?? 1, .95, 64, 0, 0, 1, 0);
         // Published Qwen text profiles. These are provisional until the packaged Windows benchmark has measured them.

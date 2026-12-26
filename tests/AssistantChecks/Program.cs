@@ -17,6 +17,7 @@ Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns();
 Phrases.Run(Check);
 Breaches.Run(Check);
 IncidentChecks.Run(Check);
+HistoryChecks.Run(Check);
 foreach (var (words, title) in new[] {
     ("HTTP 407", "Erreur de serveur proxy"), ("0x80070070", "Libérer de l'espace disque"),
     ("BSOD", "Écran bleu"), ("mon touchpad ne bouge plus", "Pavé tactile inactif"),

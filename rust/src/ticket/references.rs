@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 macro_rules! patterns {
     ($($name:ident = $pattern:literal;)+) => {
-        $(static $name: LazyLock<Regex> =
+        $(pub(super) static $name: LazyLock<Regex> =
             LazyLock::new(|| Regex::new($pattern).expect(stringify!($name)));)+
     };
 }
@@ -17,7 +17,7 @@ patterns! {
     MENTION = r"(?:\b(?:tickets?|dossiers?|incidents?|demandes?|fiches?|interventions?)\s*(?:glpi\s*)?(?:n[o°º]?\s*|numero\s*)?\s*#?\s*|#\s*)([0-9]{1,3}(?:[ .][0-9]{3})+|[0-9]{1,20})\b";
     NEXT = r"^\s*(?:,|et|ou)\s*#?\s*([0-9]{1,3}(?:[ .][0-9]{3})+|[0-9]{1,20})\b";
     QUANTITY = r"^[0-9]{1,2}\s+[a-z]{4,}";
-    UNIT = r"^\s*(?:(?:mm|cm|go|mo|px|dpi|euros?)\b|[€%])";
+    UNIT = r"(?i)^\s*(?:(?:mm|cm|go|mo|px|dpi|euros?)\b|[€%])";
     EXCLUDED = r"\b(?:pas|ni|sauf|hormis|hors|excepte?|exclu(?:re|s|e|es|ant|ons|ez|ent)?)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$";
     KEEP = r"\b(?:(?:oubli|ignor|ecart|exclu|omet|ferm|clos|clotur|rouvr|supprim|modifi|chang|touch|comment|affect|assign|attribu|valid|annul|archiv|trait|trouv|retrouv|vois|voit|voyez|compren|connai)\w*\s+(?:surtout\s+)?pas|(?:pas|sans)\s+(?:oubli|ignor|ecart|exclu|omet)\w*|n'est-(?:ce|il|elle)\s+pas)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$";
     UNREAD = r"(?i)^\W*(?:\p{L}{2,10}\s*[:#]?\s*)?[0-9]{3,10}\s*[:–—-]\s|^\W*tickets?\s*(?::|id)\s*[0-9]{3,10}\b|\(\s*[0-9]{3,10}\s*\)\W*$";

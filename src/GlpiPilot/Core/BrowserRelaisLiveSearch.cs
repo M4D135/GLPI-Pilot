@@ -10,24 +10,67 @@ public sealed partial class BrowserService
     private sealed record LiveControl(string Field, string Operator, List<NativeChoice> Choices, bool Remote);
     private const string LiveFormSelector = "form[name=searchformticket i],form.search-form-container";
 
+    private sealed record NativeTextField(string Field, string History);
+
+    // Reuse the same interpretation of each native selector on discovery and on the returned page.
+    // Read option metadata only. No timeline text from the list is evidence for an answer.
+    private const string LiveTextFields = """
+        (form, criteria) => {
+          const clean = s => (s || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
+          const fields = select => {
+            if (!(select instanceof HTMLSelectElement) || select.multiple || select.matches(':disabled') || select.hidden) return [];
+            const options = [...select.options];
+            const valid = o => /^[1-9]\d{0,4}$/.test(o.value) && !o.hidden && !o.matches(':disabled') &&
+              !o.parentElement?.hidden && !o.parentElement?.disabled &&
+              !/\b(priv\w*|intern\w*|confidenti\w*)\b/.test(clean([o.label,o.textContent,o.title,o.parentElement?.label].join(' '))) &&
+              options.filter(p => Number(p.value) === Number(o.value)).length === 1;
+            const result = [];
+            for (const [id,label] of [['21',/^(description|contenu|content)$/],['24',/^solution$/]]) {
+              if (options.some(o => o.value === id && valid(o) && label.test(clean(o.label)))) result.push({Field:id,History:''});
+            }
+            const reserved = new Set(['1','2','3','5','7','8','12','15','19','21','24','80']);
+            for (const [kind,group] of [['followup',/^(suivis?(?: du ticket)?|(?:ticket )?follow[ -]?ups?)$/],
+                                        ['task',/^(taches?(?: du ticket)?|(?:ticket )?tasks?)$/]]) {
+              const matches = options.filter(o => o.parentElement instanceof HTMLOptGroupElement &&
+                group.test(clean(o.parentElement.label)) && /^(description|contenu|content|texte|text)$/.test(clean(o.label)));
+              if (matches.length !== 1) continue;
+              const option = matches[0];
+              if (valid(option) && !reserved.has(option.value)) result.push({Field:option.value,History:kind});
+            }
+            return result;
+          };
+          const controls = form ? [...form.elements] : [];
+          if (criteria) return criteria.filter(c => c.history).every(c => {
+            const field = controls.filter(e => e.name === c.name + '[field]' && !e.matches(':disabled'));
+            const input = controls.filter(e => [c.name + '[value]',c.name + '[value][]'].includes(e.name) && !e.matches(':disabled'));
+            return field.length === 1 && field[0].value === c.field && input.length === 1 &&
+              input[0] instanceof HTMLInputElement && ['text','search'].includes(input[0].type) &&
+              fields(field[0]).some(o => o.Field === c.field && o.History === c.history);
+          });
+          const lists = controls.filter(e => e instanceof HTMLSelectElement && !e.matches(':disabled') &&
+            /^criteria(?:\[\d+\]\[criteria\])*\[\d+\]\[field\]$/.test(e.name)).map(fields);
+          return (lists[0] || []).filter(o => lists.every(list => list.some(p => p.Field === o.Field && p.History === o.History)));
+        }
+        """;
+    private const string LiveTextChoices = "arg => {" + LiveFormHelpers + "return (" + LiveTextFields + ")(f); }";
+    private const string LiveHistoryResults = "arg => {" + LiveFormHelpers +
+        "if(f && !(" + LiveTextFields + ")(f,arg.criteria)) return {Error:'criteria',Total:0,Size:0,Rows:[]};" +
+        "return (" + LiveResultScript + ")(arg); }";
+
     private async Task<List<LiveCriterion>> ResolveLiveCriteriaAsync(RelaisLiveQuery q, IPage initial, IPage page, Uri source, AppSettings settings,
         string scope, Action changed, CancellationToken ct)
     {
         var criteria = new List<LiveCriterion>();
         if (q.Anywhere)
         {
-            // GLPI itself must name the description and the solution. Each word may stand in any of these fields.
-            var fields = await initial.EvaluateAsync<string[]>("""
-                selector => {
-                  const lists = [...document.querySelectorAll(selector)].flatMap(f => [...f.querySelectorAll('select')])
-                    .filter(e => /^criteria(?:\[\d+\]\[criteria\])*\[\d+\]\[field\]$/.test(e.name));
-                  const named = {'21': /^(description|contenu|content)$/i, '24': /^solution$/i};
-                  return lists.length ? Object.keys(named).filter(id => [...lists[0].options].some(o => o.value === id && !o.disabled && named[id].test(o.label.trim()))) : [];
-                }
-                """, LiveFormSelector).WaitAsync(ct);
+            var fields = await ReadJsonAsync<NativeTextField[]>(initial.MainFrame, LiveTextChoices, new { url = source.AbsoluteUri }, ct);
+            // A plain title search also works on portals that do not support nested criteria.
+            if (fields.Length == 0 && q.Text.Length > 0 && q.Also.Length == 0)
+                return [new LiveCriterion("1", "contains", q.Text), Status()];
             criteria.Add(Status());
             foreach (var (word, index) in new[] { q.Text, q.Also }.Where(word => word.Length > 0).Select((word, index) => (word, index)))
-                criteria.AddRange(fields.Prepend("1").Select((field, place) => new LiveCriterion(field, "contains", word, place == 0 ? "AND" : "OR", Group: index + 1)));
+                criteria.AddRange(fields.Prepend(new NativeTextField("1", "")).Select((field, place) =>
+                    new LiveCriterion(field.Field, "contains", word, place == 0 ? "AND" : "OR", Group: index + 1, History: field.History)));
             return criteria;
         }
         if (q.Text.Length != 0 && q.Description)
@@ -205,8 +248,9 @@ public sealed partial class BrowserService
         bool automatic = false)
     {
         if (!TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri)) throw new InvalidOperationException("La réponse GLPI ne provient pas de la liste des tickets.");
-        Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, LiveResultScript, new { url = source.AbsoluteUri, nativeStart, start,
-            take, cap = RelaisNativePageCap, criteria = criteria.Zip(LiveNames(criteria), (c, at) => new { name = at.Name, group = at.Group, field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label }).ToArray() }, ct);
+        var script = criteria.Any(c => c.History.Length > 0) ? LiveHistoryResults : LiveResultScript;
+        Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, script, new { url = source.AbsoluteUri, nativeStart, start,
+            take, cap = RelaisNativePageCap, criteria = criteria.Zip(LiveNames(criteria), (c, at) => new { name = at.Name, group = at.Group, field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label, history = c.History }).ToArray() }, ct);
         var response = await Read();
         if (response.Error is "criteria" or "pager" or "shift" && await LiveFormSettledAsync(page, ct)) response = await Read();
         if (automatic && response.Error == "shift")

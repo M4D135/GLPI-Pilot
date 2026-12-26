@@ -7,7 +7,12 @@ on:
       - 'rust/**'
       - 'web/**'
       - 'src/GlpiPilot/Core/**'
-      - 'src/GlpiPilot/Desktop/MainForm.cs'
+      - 'src/GlpiPilot/Desktop/**'
+      - 'tests/RuntimeSessionChecks/LocalDesktopChecks.cs'
+      - 'tests/RuntimeSessionChecks/Program.cs'
+      - 'tests/RelaisLiveChecks/live-text-fields.cjs'
+      - 'tests/RelaisGenerationChecks/**'
+      - 'tests/TicketResolutionChecks/relais-download-state.cjs'
       - 'src/GlpiPilot/Assistant/**'
       - 'src/GlpiPilot/Runtime/**'
       - 'src/GlpiPilot/Resources/**'
@@ -35,6 +40,10 @@ jobs:
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
         with:
           python-version: '3.12'
+      - name: Vérifier les champs GLPI et les choix de modèles
+        run: |
+          node tests/RelaisLiveChecks/live-text-fields.cjs
+          node --experimental-vm-modules tests/TicketResolutionChecks/relais-download-state.cjs
       - name: Tester tous les modules Rust
         run: |
           cargo fmt --manifest-path rust/Cargo.toml --all --check
@@ -44,6 +53,23 @@ jobs:
         run: |
           python -m pip install 'nanolize @ git+https://github.com/NVlabs/nanolize.git@1b8111569a59b7724fa32d254f68d874301b0a79'
           cargo run --locked --manifest-path rust/Cargo.toml --features nanolize --bin pilot-nanolize -- "$RUNNER_TEMP/nanolize"
+  policies:
+    name: Autorisations du poste et paramètres des modèles
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Vérifier les droits et la confirmation sans agir sur la machine
+        run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --desktop-only
+      - name: Vérifier les paramètres de génération
+        if: success() || failure()
+        run: dotnet run --project tests/RelaisGenerationChecks -c Release -p:PlaywrightPlatform=win
   views:
     name: Windows x64 et captures de l’Assistant
     runs-on: windows-2025

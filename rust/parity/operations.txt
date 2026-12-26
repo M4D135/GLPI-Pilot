@@ -135,6 +135,7 @@ history.list
 history.open
 history.protect
 history.ticket
+host.assist
 host.editor
 host.screen
 host.screens

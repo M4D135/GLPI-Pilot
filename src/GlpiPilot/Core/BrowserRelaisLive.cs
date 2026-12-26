@@ -10,7 +10,7 @@ public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, s
     string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false,
     string Location = "", string Equipment = "", bool PreferRecent = false)
 {
-    /// <summary>The words may stand in the title, in the description or in the solution of the ticket. Only a status goes with them.</summary>
+    /// <summary>The words may stand in the title or any available text field, including follow-ups and tasks. Only a status goes with them.</summary>
     [JsonIgnore] internal bool Anywhere { get; init; }
     /// <summary>A second word that the same ticket must hold, with <see cref="Anywhere"/>.</summary>
     [JsonIgnore] internal string Also { get; init; } = "";
@@ -35,6 +35,8 @@ public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLi
     [JsonIgnore] public string StableScope { get; init; } = "";
     /// <summary>A default filter of GLPI, that this account may not lift, hides tickets from this list.</summary>
     [JsonIgnore] internal bool Narrowed { get; init; }
+    /// <summary>A native follow-up or task text field was searched. This says nothing about which field matched.</summary>
+    [JsonIgnore] internal bool SearchedHistory { get; init; }
 }
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
 {
@@ -71,9 +73,9 @@ public sealed partial class BrowserService
 {
     internal const int RelaisPageRows = 25, RelaisNativePageCap = 1000, RelaisMaximumPages = 10, RelaisEvidenceCharacters = 800;
     // The criteria of one group stand together inside one criterion of the list: any of them is enough.
-    private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "", int Group = 0);
+    private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "", int Group = 0, string History = "");
     private sealed record LiveContinuation(RelaisLiveQuery Query, IBrowserContext Context, string Scope, int Total, int Start,
-        int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires);
+        int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires, string[] TextFields);
     private sealed record LiveRows(int Total, int Size, List<RelaisLiveHit> Rows, bool Narrowed);
     // Enough titles to choose from, and few enough texts: GLPI writes every description and every solution of the page whole.
     private const int AnywhereRows = 50;
@@ -328,6 +330,10 @@ public sealed partial class BrowserService
     {
         var page = visit.Page;
         var criteria = await ResolveLiveCriteriaAsync(q, visit.Initial, page, source, settings, visit.Scope, () => visit.Searched = true, ct);
+        // A continuation must not silently lose a field or switch from a follow-up to a task.
+        var textFields = criteria.Where(c => c.Group > 0).Select(c => c.Field + ":" + c.History).ToArray();
+        if (next is not null && !textFields.SequenceEqual(next.TextFields))
+            throw new InvalidOperationException("Les champs de recherche ont changé. Relancez la recherche.");
         var nativeStart = next?.NativeStart ?? 0; var start = next?.Start ?? 0;
         var view = visit.Previous.DefaultFilter ? "&nodefault=1" : "";
         string Address(int from) => source.AbsoluteUri + "?" + string.Join('&', LiveSearchPairs(criteria, from, q.PreferRecent)) + view;
@@ -372,14 +378,15 @@ public sealed partial class BrowserService
             seen.UnionWith(data.Rows.Select(r => r.Id));
             cursorExpires = next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10);
             _relaisContinuations[token] = new(q, visit.Context, visit.Scope, data.Total, following, following / data.Size * data.Size,
-                data.Size, pageNumber + 1, seen, cursorExpires.Value);
+                data.Size, pageNumber + 1, seen, cursorExpires.Value, textFields);
         }
         var stableScope = scoped ? await VerifiedObservedScopeAsync(page, source, visit.Scope, ct) : "";
         // Before the detailed lookup only an explicit UTC offset is unambiguous.
         for (var i = 0; i < fresh.Count; i++)
             fresh[i] = WithRelaisVersion(fresh[i], "", "");
         return new(data.Total, start, fresh, token, visit.Scope, url, DateTimeOffset.UtcNow)
-        { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires, Narrowed = data.Narrowed };
+        { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires,
+            Narrowed = data.Narrowed, SearchedHistory = criteria.Any(c => c.History.Length > 0) };
     }
 
     public Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct) =>

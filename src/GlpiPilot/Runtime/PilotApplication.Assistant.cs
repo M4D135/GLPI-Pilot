@@ -568,9 +568,11 @@ public sealed partial class PilotApplication
     private async Task<IReadOnlyList<TicketLibraryDocument>> ReadSolvedInGlpiAsync(LibraryQuestion question, IReadOnlySet<string> held, Action<InquiryStep> progress, bool keep, Action<string> limited, CancellationToken ct)
     {
         var settings = Settings.Copy();
+        if (question.PublishedOnly || ConversationOnly || !RelaisOnline || question.Installation != ObjectIdentity.Installation(settings.PortalUrl)) return [];
         var revision = Revision;
         var focus = new RelaisTitleFocus(question.Searched, []);
         var listed = new Dictionary<string, (RelaisLivePage Page, RelaisLiveHit Hit, int Weight)>(StringComparer.Ordinal);
+        var history = new Dictionary<string, (RelaisLivePage Page, RelaisLiveHit Hit)>(StringComparer.Ordinal);
         string scope = "", stable = "";
         var hidden = false;
         int Close(string text) => focus.Evaluate(text) is var match ? 4 * match.Codes + 3 * match.Products + 2 * match.Details + match.Devices + (match.Complete ? 3 : 0) : 0;
@@ -613,26 +615,50 @@ public sealed partial class PilotApplication
             hidden |= page.Narrowed;
             foreach (var hit in page.Rows)
             {
+                if (LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is not (5 or 6)) continue;
                 var key = TicketLibraryRules.Key(new TicketReference(hit.Id, hit.Url));
                 if (held.Contains(key)) continue;
                 // A title names the problem better than a description that quotes a whole mail. A solution that says something is worth opening first.
-                var weight = 2 * Close(hit.Title) + Close(string.Join('\n', hit.Title, hit.Told, hit.Settled));
+                var summary = string.Join('\n', hit.Title, hit.Told, hit.Settled);
+                // A native hit in the exchanges is only a candidate, never a quote.
+                // Keep it separate so a long list cannot displace the strongest titles.
+                if (page.SearchedHistory && !focus.Evaluate(summary).Specific)
+                {
+                    if (history.Count < LiveTickets) history.TryAdd(hit.Id, (page, hit));
+                    continue;
+                }
+                var weight = 2 * Close(hit.Title) + Close(summary);
                 // What a person noted as the remedy of such a problem is read before all the others.
                 if (weight > 0) listed.TryAdd(hit.Id, (page, hit, weight + (question.Worked.Contains(key) ? 1000 : hit.Settled is { Length: > 0 } settled && !RelaisAdministrativeClosure.Only(settled) ? 3 : 0)));
             }
         }
         if (hidden) limited("GLPI cache des tickets à ce compte par un filtre par défaut : des cas déjà réglés ont pu m’échapper.");
         // Two tickets that say the same of the problem: the one changed last tells the present state of things.
-        var chosen = listed.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => (item.Page, item.Hit)).ToList();
+        var chosen = listed.Values.OrderByDescending(item => item.Weight).ThenByDescending(item => item.Hit.LastModifiedAt).Take(LiveTickets).Select(item => (item.Page, item.Hit, History: false)).ToList();
+        // Spend at most one of the existing reads on an exchange absent from the summary.
+        foreach (var candidate in history.Values.Where(item => !listed.ContainsKey(item.Hit.Id)).OrderByDescending(item => item.Hit.LastModifiedAt).Take(1))
+        {
+            if (chosen.Count == LiveTickets) chosen.RemoveAt(chosen.Count - 1);
+            chosen.Add((candidate.Page, candidate.Hit, true));
+        }
         var read = new List<TicketLibraryDocument>();
         Exception? refused = null;
-        foreach (var ((list, hit), index) in chosen.Select((item, index) => (item, index)))
+        foreach (var ((list, hit, fromHistory), index) in chosen.Select((item, index) => (item, index)))
         {
-            progress(new(InquiryStep.Live, $"Je lis dans GLPI le ticket {hit.Id} ({index + 1} sur {chosen.Count})") { Count = index + 1, Total = chosen.Count, Ticket = hit.Id });
+            if (!fromHistory) progress(new(InquiryStep.Live, $"Je lis dans GLPI le ticket {hit.Id} ({index + 1} sur {chosen.Count})") { Count = index + 1, Total = chosen.Count, Ticket = hit.Id });
             try
             {
-                var detail = await Browser.ReadRelaisListedTicketAsync(settings, list, hit, ct, (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
+                var detail = await Browser.ReadRelaisListedTicketAsync(settings, list, hit, ct, fromHistory ? null : (row, seen, token) => RememberedAsync(question.Installation, row, seen, token), LibrarySettings.SourceTimeZone, LibrarySettings.SourceDateOrder).ConfigureAwait(false);
+                if (SessionLocked || revision != Revision || detail.Scope != scope || detail.Id != hit.Id || detail.Url != hit.Url)
+                    throw new RelaisScopeChangedException("La session ou la fiche GLPI a changé pendant la lecture.");
                 if (detail.Document is not { } document || TicketLibraryStore.ObservedTicket(question.Installation, detail.Hit ?? hit, document) is not { } ticket) continue;
+                if (fromHistory)
+                {
+                    var intent = new RelaisIncidentFocus(question.Searched, true);
+                    if (intent.Unrelated(hit.Title, detail) || !LibraryInquiry.MatchingHistory(ticket, detail, action =>
+                        focus.Evaluate(string.Join('\n', hit.Title, detail.Problem, action.Body, action.Confirmation?.Text)).Complete &&
+                        intent.Applicable(hit.Title, detail, action))) continue;
+                }
                 read.Add(ticket);
                 if (_relaisRead.Count >= 256) _relaisRead.Clear();
                 _relaisRead[ticket.Key] = (ticket.Installation, ticket.ContentHash);

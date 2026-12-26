@@ -41,6 +41,20 @@ mod tests {
     #[test]
     fn exact_resources_of_reference_build() {
         let reference = include_str!("../parity/web.sha256");
+        // Keep the original hashes for every file. Features requested after the baseline
+        // update the two affected modules only. Any further change must still fail.
+        let additions: std::collections::BTreeMap<_, _> = include_str!("../parity/features.sha256")
+            .lines()
+            .map(|line| line.split_once("  ").unwrap())
+            .map(|(hash, name)| (name, hash))
+            .collect();
+        assert_eq!(
+            additions.keys().copied().collect::<Vec<_>>(),
+            [
+                "js/pages/assistant-settings.js",
+                "js/pages/assistant/page.js"
+            ]
+        );
         let expected = reference
             .lines()
             .map(|line| line.split_once("  ").unwrap())
@@ -50,6 +64,7 @@ mod tests {
             expected.iter().map(|pair| pair.1).collect::<Vec<_>>()
         );
         for (hash, name) in expected {
+            let hash = additions.get(name).copied().unwrap_or(hash);
             let bytes = asset(name).unwrap();
             let raw = format!("{:x}", Sha256::digest(bytes));
             if raw != hash && !name.starts_with("vendor/") && !name.ends_with(".png") {

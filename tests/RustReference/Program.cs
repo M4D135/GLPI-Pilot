@@ -13,10 +13,21 @@ var tickets = TicketAskedTable.Lines.Split('\n').Select(line => line.Trim())
     .Where(line => line.Length != 0 && !line.StartsWith('#'))
     .Select(line => line.Split(" | ", 3))
     .Select(parts => new { held = parts[1] == "-" ? "" : parts[1], text = parts[2].Replace('⏎', '\n').Replace('⸱', '\u202f') });
-string[] ids = ["42", "#000125", "Ticket n° 4 800", "78\u202f321", "000", "no. 087", "12 34", "06 12 34 56 78", "123456789012345678", "1234567890123456789"];
+string[] ids = ["42", "#000125", "Ticket n° 4 800", "78\u202f321", "000", "no. 087", "12 34", "06 39 98 00 42", "123456789012345678", "1234567890123456789"];
+const long gib = 1L << 30;
+var machines = new (long Total, long Available)[] { (0, 0), (4*gib, 3*gib), (8*gib, 6*gib), (16*gib, 6*gib),
+    (16*gib, 12*gib), (32*gib, 20*gib), (32*gib, 4*gib) };
+var emptyRoot = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
 using var output = File.Open(file, FileMode.CreateNew, FileAccess.Write);
 JsonSerializer.Serialize(output, new
 {
+    choices = machines.Select(memory =>
+    {
+        var rows = RelaisModelCatalog.List(emptyRoot, memory);
+        var models = rows.Select(m => new { id = m.Id, fit = m.Fit, trial = m.Trial, recommended = m.Recommended,
+            memoryShort = m.MemoryShort, issue = m.Issue });
+        return new { models, ids = RelaisModelCatalog.Shortlist(rows) };
+    }),
     sheets = sheets.Select(s => new
     {
         key = s.Key, hash = s.ContentHash,

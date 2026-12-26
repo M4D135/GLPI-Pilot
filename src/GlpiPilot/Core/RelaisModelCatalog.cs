@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 
 namespace GlpiPilot.Core;
 
-// Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation. Generation names the Qwen release of the
+// Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation. Generation names the model family of the
 // weights. MemoryEstimated: that need was not measured yet. Trial: proposed for comparison, never advised.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
@@ -48,6 +48,7 @@ internal static partial class RelaisModelCatalog
     internal const string MediumId = "qwen3.8-9b-distill";
     internal const string ExpertId = "qwen3.8-27b";
     internal const string BonsaiId = "bonsai-2.5-27b";
+    internal const string Granite8Id = "granite-4.2-8b", GraniteMicroId = "granite-4.0-micro";
     internal const string MeaningId = "bge-m3";
     internal const string RankingId = "bge-reranker-v2-m3";
     internal const string Qwen4Iq2Id = "qwen4-35b-a3b-iq2-xxs";
@@ -56,7 +57,7 @@ internal static partial class RelaisModelCatalog
     internal const string Qwen4Iq3SId = "qwen4-35b-a3b-iq3-s", Qwen4Iq2SId = "qwen4-35b-a3b-iq2-s", Qwen4UdIq2MId = "qwen4-35b-a3b-ud-iq2-m";
     internal const string Gemma26Id = "gemma-4-26b-a4b", Gemma12Id = "gemma-4-12b", Gemma4Id = "gemma-4-e4b";
     /// <summary>Offered on trial, never by default: no workstation is advised one, and none is taken in place of the model chosen.</summary>
-    internal static readonly string[] TrialIds = [Qwen4Iq3SId, Qwen4Iq2SId, Qwen4UdIq2MId, Gemma26Id, Gemma12Id, Gemma4Id];
+    internal static readonly string[] TrialIds = [Qwen4Iq3SId, Qwen4Iq2SId, Qwen4UdIq2MId, Gemma26Id, Gemma12Id, Gemma4Id, Granite8Id, GraniteMicroId];
     internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Iq2Id, Qwen4Iq3Id, Qwen4Id, .. TrialIds];
     internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
     internal static string SelectionNotice(string modelId) => IsCurrent(modelId) ? "" :
@@ -144,6 +145,15 @@ internal static partial class RelaisModelCatalog
             "gemma-4-E4B_q4_0-it.gguf", "gemma-4-e4b-qat-q4_0.gguf", 5154941280, "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
             "Petit modèle de Google pour un poste de 16 Go sans carte graphique, à comparer au Qwen3.8-4B distillé.",
             "Gemma 4", RelaisPromptStyle.Gemma),
+        // These are comparison candidates only, with their own templates. Never auto-install or auto-select them.
+        new(Granite8Id, "Granite 4.2 8B · Q4_K_M", "ibm-granite/granite-4.2-8b", "ibm-granite/granite-4.2-8b-GGUF", "40810e10af3567962da08f06a982d795f4238bd5",
+            "granite-4.2-8b-Q4_K_M.gguf", "granite-4.2-8b-q4_k_m.gguf", 5347917952, "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
+            "À comparer sur les demandes techniques en français. Vérifiez que chaque geste proposé est bien cité dans le ticket d’origine.",
+            "Granite 4", RelaisPromptStyle.Granite, Slow: true) { Reads = true },
+        new(GraniteMicroId, "Granite 4.0 Micro · Q4_K_M", "ibm-granite/granite-4.0-micro", "ibm-granite/granite-4.0-micro-GGUF", "a78efa9f873d675d25dc100e8d99ce14a78b7439",
+            "granite-4.0-micro-Q4_K_M.gguf", "granite-4.0-micro-q4_k_m.gguf", 2099502528, "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+            "Version légère pour les résumés et la rédaction. La recherche sélectionne les tickets. Relisez les détails et les références avant envoi.",
+            "Granite 4", RelaisPromptStyle.Gguf),
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             "Qwen3.5-2B-Q4_K_M.gguf", "qwen3.5-2b-q4_k_m.gguf", 1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
             "Rapide, pour les petits postes. Il comprend la question et l’application cherche ; les étapes des tickets sont citées telles quelles, car il invente trop quand il rédige.", "Qwen 3.5", RelaisPromptStyle.Thinking, Quotes: true),
@@ -238,6 +248,7 @@ internal static partial class RelaisModelCatalog
         [Qwen4Iq2Id] = 111 * Gibibyte / 10, [Qwen4Iq3Id] = 15 * Gibibyte,
         [Qwen4Iq3SId] = 175 * Gibibyte / 10, [Qwen4Iq2SId] = 145 * Gibibyte / 10, [Qwen4UdIq2MId] = 161 * Gibibyte / 10,
         [Gemma26Id] = 152 * Gibibyte / 10, [Gemma12Id] = 82 * Gibibyte / 10, [Gemma4Id] = 58 * Gibibyte / 10,
+        [Granite8Id] = 64 * Gibibyte / 10, [GraniteMicroId] = 4 * Gibibyte,
         [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
@@ -312,6 +323,27 @@ internal static partial class RelaisModelCatalog
                 !MeasuredNeeds.Contains(model.Id), installed ? "" : WeightsIssue(packRoot, model, canAdopt),
                 Removable: CanRemoveChat(packRoot, model), FileCount: model.Files.Count, CanAdopt: canAdopt, Trial: TrialIds.Contains(model.Id));
         }).ToArray();
+    }
+
+    // A display choice, never the active model. Keep the hardware recommendation, one alternative
+    // per family and the complete list for manual use. Leave the 1 GiB margin even on high-RAM machines.
+    internal static string[] Shortlist(IReadOnlyList<RelaisModelOption> models)
+    {
+        bool Fits(RelaisModelOption m) => !m.MemoryShort && m.Issue.Length == 0 &&
+            (m.Fit is "ok" or "tight" || m.Fit == "unknown" && m.Recommended && !m.Trial);
+        var available = models.Where(Fits).ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var chosen = new List<string>(3);
+        void First(params string[] ids)
+        {
+            if (ids.FirstOrDefault(available.ContainsKey) is { } id) chosen.Add(id);
+        }
+        // Preserve the memory thresholds of RecommendedId. A transient shortage may still
+        // rule out that model, in which case prefer a lighter installed-machine profile.
+        if (models.SingleOrDefault(m => m.Recommended && !m.Trial) is { } advised)
+            First(Advised.SkipWhile(id => id != advised.Id).ToArray());
+        First(Granite8Id, GraniteMicroId);
+        First(Gemma12Id, Gemma4Id);
+        return chosen.ToArray();
     }
 
     /// <summary>The search by meaning, as the list shows the models.</summary>

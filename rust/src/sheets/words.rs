@@ -186,7 +186,7 @@ pub fn content_words(input: &str) -> Vec<String> {
 
 /// RelaisMessage.Distinctive without any installation-specific vocabulary.
 /// These exclusions apply when deciding whether to display a hit, not in BM25.
-pub(super) fn distinctive(text: &str) -> Vec<String> {
+pub(crate) fn distinctive(text: &str) -> Vec<String> {
     static QUESTION: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         "comment quel quelle quels quelles quoi pourquoi peux peut faire resoudre resolu regler trouve trouver solution precedent obtenir moi
          je ai me dois puis faut existe reparer parviens arrive manipulation fonctionne fonctionner fonctionnait

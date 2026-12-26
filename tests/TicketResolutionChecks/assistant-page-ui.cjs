@@ -1714,6 +1714,32 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       document.querySelector(target).dispatchEvent(event);
       return event.defaultPrevented;
     }, [pictures, text, where]);
+    cases['desktop-confirmation'] = async () => {
+      await page.evaluate(async () => {
+        H.agent.desktopAssistance = true;
+        H.replies['host.assist'] = () => ({ executed: false, message: 'Annulé par la personne.' });
+        await H.mount();
+      });
+      await input.fill('Ouvre les paramètres du son');
+      await input.press('Enter');
+      const modal = page.getByRole('dialog', { name: 'Ce poste Windows' });
+      await modal.waitFor();
+      assert.equal((await calls('host.assist')).length, 0);
+      assert.equal((await calls('assistant.ask')).length, 0);
+      await act('Son', modal).click();
+      await modal.getByText('Annulé par la personne.').waitFor();
+      assert.deepEqual(await calls('host.assist'), [{ task: 'sound' }]);
+      await act('Annuler', modal).click();
+      await act('Autres outils de l’assistant').click();
+      await page.getByRole('menuitem', { name: 'Ce poste Windows' }).click();
+      await modal.waitFor();
+      assert.equal(await modal.getByRole('button', { name: 'Diagnostic du poste' }).count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal((await calls('host.assist')).length, 1);
+      await ask('Le ticket dit « ouvre les paramètres du son ». Que signifie cette demande ?');
+      await turn(t => t.resolve(H.view()));
+      assert.equal((await calls('host.assist')).length, 1);
+    };
     const only = process.argv[2] === '--case' ? process.argv[3] : '', failures = [];
     page.setDefaultTimeout(2500);
     for (const [name, run] of Object.entries(cases)) {

@@ -6,6 +6,7 @@ mod words;
 
 pub use vectors::{DIMENSION, Vectors, cosine, pack, shipped_vectors};
 pub use words::content_words;
+pub(crate) use words::distinctive;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -211,7 +212,7 @@ pub fn rank<'a>(sheets: &'a [Sheet], text: &str, vector: Option<&[u8]>) -> Vec<H
 pub fn suggestions<'a>(sheets: &'a [Sheet], text: &str, vector: Option<&[u8]>) -> Vec<Hit<'a>> {
     let context = crate::context::RemedyContext::new(text, true);
     let searched = cut(text, 2000);
-    let asked = words::distinctive(searched);
+    let asked = distinctive(searched);
     let mut close: Vec<_> = rank(sheets, searched, vector)
         .into_iter()
         .filter(|hit| match hit.closeness {

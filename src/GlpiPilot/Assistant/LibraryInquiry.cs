@@ -274,6 +274,18 @@ internal static class LibraryInquiry
 
     private static List<TicketLibraryCitation> Solutions(TicketLibraryDocument document) => TicketLibrarySearch.Chunks(document).Where(part => part.IsSolution || part.IsAdministrativeClosure).ToList();
 
+    // A native search may have matched a private remark or an unrelated action.
+    // Check the actual intervention that Read would cite against the intact GLPI
+    // timeline, before private events are removed from the working copy.
+    internal static bool MatchingHistory(TicketLibraryDocument document, RelaisLiveDetail detail, Func<RelaisLiveEvidence, bool> matches)
+    {
+        if (detail.Reserve.Length > 0 || detail.Id != document.Seed.Ticket.Id || detail.Url != document.Seed.Ticket.Url ||
+            detail.Evidence.Any(e => e.Event == "Solution" && !e.AdministrativeClosure) ||
+            TicketLibraryHistory.Intervention(document) is not { HistoryResolution: true } action) return false;
+        return detail.Evidence.Any(e => e is { HistoryResolution: true, SessionHistory: true, Reserve.Length: 0, Visibility: "" or "Publique" } &&
+            e.Event == action.Event && e.Body == action.Body && e.Date == action.Date && e.Confirmation == action.Confirmation && matches(e));
+    }
+
     /// <summary>What failed, for the journal of this computer. An address stays out of it.</summary>
     internal static string Said(Exception error) => error.GetType().Name + (error.Message.ReplaceLineEndings("\n").Split('\n')[0] is var text && !text.Contains("://", StringComparison.Ordinal) ? " · " + RelaisVectors.Cut(text, 200) : "");
 
@@ -302,22 +314,8 @@ internal static class LibraryInquiry
         SolvedCase Case(string remedy, RemedyProof proof, string section) => new(document, problem, remedy, proof, section,
             TicketLibraryResolutionService.RelaisContentWords(remedy).Where(word => !closures.Lexicon.Contains(word)).ToHashSet(StringComparer.Ordinal)) { Ordered = ordered };
         if (written.Count > 0) return Case(written[^1].Text, RemedyProof.Solution, "Solution") with { Citation = written[^1].Row.Citation };
-        return Done(document) is { } done && Calm(done.Text) is { Length: > 0 } text ? Case(text, RemedyProof.FollowUp, done.Section) : null;
-    }
-
-    // Many technicians write « Résolu » as the solution, and what they did in the follow-up just before. An intention, a question or an
-    // attempt that failed is not what was done, and what GLPI keeps private is never repeated. An old copy has no column for that: nothing is known of it.
-    private static (string Text, string Section)? Done(TicketLibraryDocument document)
-    {
-        (string Text, string Section, DateTime? At)? last = null;
-        foreach (var section in document.Detail?.Sections.Where(section => section.Kind == "timeline") ?? [])
-            foreach (var row in section.Data.Rows)
-            {
-                if (row.Length <= 5 || row[0] is not ("Suivi" or "Tâche") || TicketLibrarySearch.IsWithheld(row) || !RelaisHistoryProof.Completed(row[3])) continue;
-                DateTime? at = TicketReadingService.TryDate(row[1], out var date) ? date : null;
-                if (last is null || at is null || last.Value.At is null || at >= last.Value.At) last = (row[3].Trim(), row[0], at);
-            }
-        return last is { } found ? (found.Text, found.Section) : null;
+        return TicketLibraryHistory.Intervention(document) is { } done && Calm(done.Body) is { Length: > 0 } text
+            ? Case(text, RemedyProof.FollowUp, done.Event) : null;
     }
 
     /// <summary>What GLPI says of a solution beside its text: its requester refused it.</summary>

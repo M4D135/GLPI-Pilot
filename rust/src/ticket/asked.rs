@@ -8,9 +8,13 @@ use unicode_normalization::UnicodeNormalization;
 
 fn plain(text: &str) -> String {
     static HASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*([0-9])").unwrap());
+    normalize(&HASH.replace_all(text, " ticket $1"))
+}
+
+pub(super) fn normalize(text: &str) -> String {
     static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Mn}").unwrap());
     static SIGNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{Nd}]+").unwrap());
-    let decomposed: String = HASH.replace_all(text, " ticket $1").nfd().collect();
+    let decomposed: String = text.nfd().collect();
     let words = MARKS.replace_all(&decomposed, "");
     SIGNS.replace_all(&words, " ").trim().to_lowercase()
 }
