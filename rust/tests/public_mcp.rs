@@ -1,5 +1,6 @@
 //! Exercise the real child process and the generated registry without launching
 //! an agent, connecting to GLPI or opening a desktop.
+mod common;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -12,8 +13,11 @@ fn isolated_registry_exposes_exactly_two_public_lookups() {
 }
 
 fn check_registry(client: &str) {
-    let exe = env!("CARGO_BIN_EXE_glpi-pilot");
-    let config = Command::new(exe).args(["config", client]).output().unwrap();
+    let exe = common::pilot();
+    let config = Command::new(&exe)
+        .args(["config", client])
+        .output()
+        .unwrap();
     assert!(config.status.success());
     let registry: Value = serde_json::from_slice(&config.stdout).unwrap();
     let service = match client {
@@ -31,10 +35,7 @@ fn check_registry(client: &str) {
         &command[0]
     };
     let command = std::path::Path::new(path.as_str().unwrap());
-    assert_eq!(
-        command.canonicalize().unwrap(),
-        std::path::Path::new(exe).canonicalize().unwrap()
-    );
+    assert_eq!(command.canonicalize().unwrap(), exe.canonicalize().unwrap());
     let mut child = Command::new(command)
         .arg("mcp")
         .stdin(Stdio::piped())

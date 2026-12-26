@@ -1,12 +1,10 @@
 //! No model files or running engine required.
+mod common;
 use serde_json::Value;
 use std::process::{Command, Output};
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_glpi-pilot"))
-        .args(args)
-        .output()
-        .unwrap()
+    Command::new(common::pilot()).args(args).output().unwrap()
 }
 
 #[test]

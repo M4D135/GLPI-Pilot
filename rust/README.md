@@ -15,6 +15,18 @@ echo "Mon clavier est en QWERTY" | rust/target/debug/glpi-pilot search
 
 Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit une question sur l’entrée standard et renvoie un tableau JSON. Elle n’ouvre ni session ni base de tickets. Les vecteurs livrés sont lisibles. Le calcul du vecteur d’une demande, le reclassement par modèle et la génération de texte demandent encore un moteur externe au module.
 
+## Exécuter les tests Rust sur un PC sans compilateur
+
+Sur la machine de compilation équipée de la cible et de son éditeur de liens, produire les tests Windows et relever les chemins `executable` des messages Cargo dont `profile.test` vaut `true`.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml --workspace --all-features --target x86_64-pc-windows-gnu --no-run --message-format=json
+```
+
+Copier ces exécutables et le `glpi-pilot.exe` de la même compilation dans un dossier de test sur le PC. Conserver les suffixes des noms pour distinguer les tests de la bibliothèque de ceux du programme. Sous ce dossier, reproduire les chemins `src/GlpiPilot/Runtime/PilotApplication*.cs` et `src/GlpiPilot/Desktop/MainForm.cs` de la même révision pour le contrôle des opérations. Lancer chaque exécutable de test et vérifier son code de sortie. Le contrôle des liens symboliques du comparateur est spécifique à Unix.
+
+Le test de texte WebAssembly requiert aussi le dossier `web` d’origine, `rust/ui/check.mjs` et `src/GlpiPilot/Resources/fiches-generales.json` aux mêmes emplacements relatifs que dans le dépôt.
+
 ## Vérifier les réglages sans lancer de modèle
 
 `models` prend la RAM totale et la RAM disponible en octets, puis, si nécessaire, l’identifiant du modèle déjà chargé. Les exemples ci-dessous simulent un poste de 16 Gio dont 3 Gio sont libres. La seconde commande estime la mémoire disponible si le modèle 9B était déchargé.

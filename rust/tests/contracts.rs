@@ -5,7 +5,16 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 #[test]
 fn reference_operation_names_are_intact() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/GlpiPilot");
+    let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/GlpiPilot");
+    let root = if original.is_dir() {
+        original
+    } else {
+        std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("src/GlpiPilot")
+    };
     let handlers = Regex::new(
         r#"(?m)^\s*(?:WorkRegister|TerrainRegister|Register|Memory|FileOperation)\("([^"]+)""#,
     )
