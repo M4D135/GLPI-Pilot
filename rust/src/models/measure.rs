@@ -29,6 +29,19 @@ static PROMPT: LazyLock<Regex> = LazyLock::new(|| timing(" prompt eval", "tokens
 static GENERATION: LazyLock<Regex> = LazyLock::new(|| timing(" +eval", "runs +"));
 
 impl Measurement {
+    /// The load timer overlaps the prompt. Only subtract the disjoint stages.
+    /// A live child supplies the elapsed time after the diagnostics pipe closes.
+    pub fn finish(&mut self, total_ms: f64) {
+        if self.prompt_ms + self.generation_ms > 0.0 {
+            let overhead = (total_ms - self.prompt_ms - self.generation_ms).max(0.0);
+            self.overhead_ms = if overhead < 1e16 {
+                (overhead * 10.0).round_ties_even() / 10.0
+            } else {
+                overhead
+            };
+        }
+    }
+
     fn accept(&mut self, line: &[u8]) {
         if let Some(c) = LOAD.captures(line) {
             self.load_ms = number(&c[1]);
@@ -92,15 +105,7 @@ pub fn measure(mut input: impl BufRead, total_ms: f64) -> io::Result<Measurement
         line.clear();
         first = false;
     }
-    if result.prompt_ms + result.generation_ms > 0.0 {
-        // The engine load timer overlaps the prompt. Subtract the two disjoint stages.
-        let overhead = (total_ms - result.prompt_ms - result.generation_ms).max(0.0);
-        result.overhead_ms = if overhead < 1e16 {
-            (overhead * 10.0).round_ties_even() / 10.0
-        } else {
-            overhead
-        };
-    }
+    result.finish(total_ms);
     Ok(result)
 }
 

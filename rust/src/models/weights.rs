@@ -78,7 +78,7 @@ fn linked(meta: &Metadata) -> bool {
     meta.is_symlink()
 }
 
-fn open_regular(path: &Path, meta: &Metadata) -> io::Result<Option<fs::File>> {
+pub(super) fn open_regular(path: &Path, meta: &Metadata) -> io::Result<Option<fs::File>> {
     if !meta.is_file() || linked(meta) {
         return Ok(None);
     }
@@ -113,9 +113,18 @@ fn inspect_file(dir: &Path, part: &Part, full: bool) -> io::Result<Status> {
     if meta.len() != part.bytes || part.bytes < 24 {
         return Ok(Status::Invalid);
     }
-    let Some(mut file) = open_regular(&path, &meta)? else {
+    let Some(file) = open_regular(&path, &meta)? else {
         return Ok(Status::Invalid);
     };
+    check_contents(file, part, full, &|| false)
+}
+
+fn check_contents(
+    mut file: fs::File,
+    part: &Part,
+    full: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<Status> {
     let mut header = [0; 24];
     file.read_exact(&mut header)?;
     if !plausible(&header, part.bytes, part.metadata_only) {
@@ -129,7 +138,7 @@ fn inspect_file(dir: &Path, part: &Part, full: bool) -> io::Result<Status> {
     let mut hash = Sha256::new();
     hash.update(header);
     let mut rest = file.by_ref().take(part.bytes - 24);
-    let copied = io::copy(&mut rest, &mut hash)?;
+    let copied = hash_stream(&mut rest, &mut hash, cancelled)?;
     Ok(
         if copied == part.bytes - 24
             && file.metadata()?.len() == part.bytes
@@ -140,6 +149,58 @@ fn inspect_file(dir: &Path, part: &Part, full: bool) -> io::Result<Status> {
             Status::Invalid
         },
     )
+}
+
+pub(super) fn hash_stream(
+    mut input: impl Read,
+    hash: &mut Sha256,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<u64> {
+    let mut buffer = vec![0; 256 * 1024];
+    let mut count = 0;
+    loop {
+        if cancelled() {
+            return Err(io::Error::other("Contrôle interrompu."));
+        }
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(count);
+        }
+        hash.update(&buffer[..n]);
+        count += n as u64;
+    }
+}
+
+/// Keep the verified parts open with read sharing only until the engine exits.
+pub(super) fn verified(
+    id: &str,
+    dir: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(PathBuf, Vec<fs::File>), &'static str> {
+    let dir = checked_directory(dir)?;
+    let model = MODELS
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or("Modèle absent du catalogue.")?;
+    let first = model.files.first().ok_or("Aucun fichier de poids.")?;
+    let error = "Poids absents, incomplets ou incorrects.";
+    let mut files = Vec::new();
+    for part in &model.files {
+        let path = dir.join(&part.name);
+        let meta = fs::symlink_metadata(&path).map_err(|_| error)?;
+        if meta.len() != part.bytes || part.bytes < 24 {
+            return Err(error);
+        }
+        let file = open_regular(&path, &meta)
+            .map_err(|_| error)?
+            .ok_or(error)?;
+        let reader = file.try_clone().map_err(|_| error)?;
+        if check_contents(reader, part, true, cancelled).map_err(|_| error)? != Status::Verified {
+            return Err(error);
+        }
+        files.push(file);
+    }
+    Ok((dir.join(&first.name), files))
 }
 
 fn report<'a>(model: &'a Model, dir: &Path, full: bool) -> Report<'a> {
@@ -172,7 +233,7 @@ pub fn inspect(id: &str, directory: &Path, full: bool) -> Result<Report<'static>
     Ok(report(model, &checked_directory(directory)?, full))
 }
 
-fn checked_directory(directory: &Path) -> Result<PathBuf, &'static str> {
+pub(super) fn checked_directory(directory: &Path) -> Result<PathBuf, &'static str> {
     if directory.as_os_str().is_empty() {
         return Err("Indiquez le dossier des poids.");
     }

@@ -93,7 +93,7 @@ impl Plan {
         &self,
         weights: &str,
         instructions: &str,
-        prompt: &str,
+        prompt_path: &str,
     ) -> Result<Vec<String>, &'static str> {
         if !(1..=4096).contains(&self.tokens) {
             return Err("Le budget de génération doit être compris entre 1 et 4096.");
@@ -139,7 +139,7 @@ impl Plan {
             pair("-tb", batch_threads.to_string());
         }
         pair("-sys", instructions.into());
-        pair("-f", prompt.into());
+        pair("-f", prompt_path.into());
         if self.tiles {
             args.push("--no-repack".into());
         }

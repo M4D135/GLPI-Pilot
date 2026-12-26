@@ -13,7 +13,44 @@ rust/target/debug/glpi-pilot inventory
 echo "Mon clavier est en QWERTY" | rust/target/debug/glpi-pilot search
 ```
 
-Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit une question sur l’entrée standard et renvoie un tableau JSON. Elle n’ouvre ni session ni base de tickets. Les vecteurs livrés sont lisibles. Le calcul du vecteur d’une demande, le reclassement par modèle et la génération de texte demandent encore un moteur externe au module.
+Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit une question sur l’entrée standard et renvoie un tableau JSON. Elle n’ouvre ni session ni base de tickets. Les vecteurs livrés sont lisibles. Le calcul du vecteur d’une demande et le reclassement par modèle restent à intégrer.
+
+## Assistant natif Windows x64
+
+`pilot-native.exe` ouvre une fenêtre Win32 distincte de l’application installée. Une question déclenche la recherche dans les fiches publiques intégrées. Relais propose une réponse en français à partir de la première fiche. Le bouton **Lire la fiche** affiche le texte d’origine. Vérifier ce texte avant d’appliquer un conseil de l’IA. **Entrée** envoie, **Échap** annule. Fermer la fenêtre interrompt aussi le calcul.
+
+### Lancer la fenêtre
+
+Depuis la racine du dépôt, sous Windows avec Rust et un pack Relais de test déjà extrait, utiliser PowerShell.
+
+```powershell
+cargo build --release --locked --manifest-path rust/Cargo.toml --features checks --bin pilot-native
+$exe = ".\rust\target\release\pilot-native.exe"
+$pack = "C:\Essai\wad\relais"
+& $exe $pack qwen3.5-2b
+```
+
+Le premier argument désigne le dossier local contenant `bin` et `models`. Sans argument, le programme cherche `wad\relais` à côté de son exécutable. Sans identifiant explicite, il utilise le choix et l’inventaire locaux du pack. Aucun parcours des profils Windows. Le programme ne télécharge rien.
+
+- Le dossier `bin` contient `llama-completion.exe` et ses bibliothèques CPU x64, version b13077. Les exécutables et DLL présents sont vérifiés avec `build-tools/relais/runtime.sha256`. Utiliser un pack de confiance dans un dossier protégé.
+- Le modèle testé se trouve dans `models\qwen3.5-2b-q4_k_m.gguf`. Les sources et empreintes des archives sont définies dans `build-tools/relais_pack.py`. Chaque fichier du modèle passe un contrôle complet SHA-256 avant lancement. Ce contrôle prend du temps sur les modèles volumineux.
+- Le moteur est lancé pour une seule question, en mode CPU hors ligne. La question et la fiche transitent dans un tube nommé local. Le programme vérifie le PID du lecteur et n’enregistre ni la question ni les diagnostics bruts. Aucun serveur, aucun port, aucun accès aux tickets. Les réponses affichées restent du texte.
+- Limites actuelles de 600 unités UTF-16 dans le champ, 8 Kio pour la question et la fiche encodées, 160 jetons générés et 180 secondes avec vérifications. Le portage du client complet, des profils personnels et de WebView2 reste indépendant.
+
+### Vérifier avec des données fictives
+
+Utiliser des noms de sortie neufs. Les deux modes intégrés utilisent la même question fixe sur le clavier, les contrôles Win32 et le vrai moteur. PowerShell doit attendre la fermeture de cette application graphique pour lire le résultat.
+
+```powershell
+$base = @(('"'+$pack+'"'), 'qwen3.5-2b')
+$p = Start-Process $exe -ArgumentList ($base + @('--self-test','reponse.json')) -PassThru -Wait
+if ($p.ExitCode -ne 0) { throw 'Réponse non validée' }
+$p = Start-Process $exe -ArgumentList ($base + @('--test-cancel','annulation.json')) -PassThru -Wait
+if ($p.ExitCode -ne 0) { throw 'Annulation non validée' }
+.\rust\tests\native-window.ps1 -Executable $exe -Relais $pack -OutputDirectory .\controle-fenetre
+```
+
+Le mode `--self-test` relit le texte affiché et vérifie la source, le raccourci et les mesures de génération. Avec la fonctionnalité Cargo `checks`, il enregistre aussi un PNG du contenu de cette seule fenêtre. Le script indépendant pilote les boutons avec deux questions fictives, vérifie le retour à la réponse après consultation de la fiche, puis ferme en pleine génération. Utiliser un pack dont la sélection automatique désigne Qwen 3.5 2B pour reproduire cet essai. Les réponses exactes peuvent varier.
 
 ## Exécuter les tests Rust sur un PC sans compilateur
 
@@ -88,7 +125,7 @@ echo '{"model":"qwen4-35b-a3b","mode":"auto","depth":"deep","processors":8,"shar
 echo 'common_perf_print: eval time = 277.18 ms / 6 runs (46.20 ms per token, 21.65 tokens per second)' | rust/target/debug/glpi-pilot engine-measure 500
 ```
 
-Le contrôle de parité compare 256 configurations de processeur, 1 710 jeux d’arguments sur les 19 modèles et 38 cas de mesure avec le C#. Le choix du périphérique réel, la grammaire de sortie, les flux privés de l’application et le lancement du moteur restent à raccorder.
+Le contrôle de parité compare 256 configurations de processeur, 1 710 jeux d’arguments sur les 19 modèles et 38 cas de mesure avec le C#. La fenêtre native lance le moteur CPU. Les accélérateurs, la grammaire de sortie et les flux privés de l’application restent à raccorder.
 
 ## Assistance et recherche dans GLPI
 
