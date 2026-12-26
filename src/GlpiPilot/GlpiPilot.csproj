@@ -27,13 +27,28 @@
   <PropertyGroup>
     <DefineConstants>$(DefineConstants);GLPI_AIPILOT_DESKTOP</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PilotRust)' == 'true'">
+    <DefineConstants>$(DefineConstants);GLPI_PILOT_RUST</DefineConstants>
+    <PilotRustLibrary Condition="'$(PilotRustLibrary)' == ''">$(MSBuildProjectDirectory)/../../rust/target/x86_64-pc-windows-gnu/release/pilot_desktop.dll</PilotRustLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PilotRust)' == 'true'">
+    <Content Include="$(PilotRustLibrary)" Link="pilot_desktop.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(PilotRust)' == 'true' and '$(PilotRustChecks)' == 'true'">
+    <StartupObject>GlpiPilot.Desktop.RustWindowChecks</StartupObject>
+    <AssemblyName>RustWindowChecks</AssemblyName>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PilotRust)' == 'true' and '$(PilotRustChecks)' == 'true'">
+    <Compile Include="../../tests/RustWindowChecks/Program.cs" Link="RustWindowChecks.cs" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Playwright" Version="1.63.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
-    <Content Include="../../web/**/*" LinkBase="wad/web" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Condition="'$(PilotRust)' != 'true'" Include="../../web/**/*" LinkBase="wad/web" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <EmbeddedResource Include="BrowserScripts/bridge.js" />
     <EmbeddedResource Include="BrowserScripts/native-export.js" />
     <EmbeddedResource Include="BrowserScripts/native-columns.js" />

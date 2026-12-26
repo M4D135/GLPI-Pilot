@@ -247,6 +247,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pilot-desktop"
+version = "6.4.0"
+dependencies = [
+ "glpi-pilot",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pilot-ui"
 version = "6.4.0"
 

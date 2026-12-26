@@ -21,7 +21,7 @@ public sealed partial class PilotApplication
         RegisterSourceCacheOperations();
         RegisterDeploymentConfigurationOperations();
         RegisterStartupCollectionOperations();
-        Register("app.bootstrap", async (_, ct) => { if (ConversationOnly) return new { version = AppPaths.ApplicationVersion, settings = new { theme = Settings.Theme, interfaceZoomPercent = Settings.InterfaceZoomPercent }, session = SessionState(), capabilities = Operations.Where(UserOperation).Order().ToArray() }; await RestoreStartupSourceAsync(ct).ConfigureAwait(false); return new { version = AppPaths.ApplicationVersion, settings = Settings, session = SessionState(), startupCollection = PrepareStartupCollection(), deployment = DeploymentState(), capabilities = Operations.Order().ToArray(), runtime = "C# · WebView2", operations = _journal.Entries.Take(30) }; });
+        Register("app.bootstrap", async (_, ct) => { if (ConversationOnly) return new { version = AppPaths.ApplicationVersion, settings = new { theme = Settings.Theme, interfaceZoomPercent = Settings.InterfaceZoomPercent }, session = SessionState(), capabilities = Operations.Where(UserOperation).Order().ToArray() }; await RestoreStartupSourceAsync(ct).ConfigureAwait(false); return new { version = AppPaths.ApplicationVersion, settings = Settings, session = SessionState(), startupCollection = PrepareStartupCollection(), deployment = DeploymentState(), capabilities = Operations.Order().ToArray(), runtime = DesktopRuntime, operations = _journal.Entries.Take(30) }; });
         Register("app.demo", (_, ct) => EnterDemoSimulationAsync(ct));
         Register("app.diagnostic", (_, _) => Task.FromResult<object?>(new { text = DiagnosticReport.Create(Settings, Result, string.Join(Environment.NewLine, _logs)), operations = _journal.Entries }));
         Register("app.copy", async (a, ct) => { await Host.SetClipboardAsync(Text(a, "text", 2_000_000)); return new { copied = true }; });
@@ -31,9 +31,9 @@ public sealed partial class PilotApplication
         Register("settings.save", (a, ct) => { CheckRevision(a); var next = Read<AppSettings>(a.GetProperty("settings")); ValidateSettingsInput(next); ForgetOtherSource(next); CommitSettings(next); return Task.FromResult<object?>(new { settings = Settings, revision = Revision, session = SessionState() }); });
         Register("settings.folder", async (_, _) => { var path = await Host.PickFolderAsync("Choisir le dossier des exports"); if (path is not null) { Settings.ExportFolder = path; SaveSettings(); } return new { path }; });
         Register("settings.backups", (_, _) => Task.FromResult<object?>(SettingsRecovery.List(AppPaths.SettingsFile)));
-        Register("sources.save", (a, ct) => { CheckRevision(a); var source = Read<SourceProfile>(a.GetProperty("source")); source.Normalize(); if (source.Name.Length == 0 || source.Url.Length == 0) throw new InvalidDataException("Renseignez le nom et l’adresse de la source."); TargetUrlPolicy.PersistedTarget(source.Url); var next = Settings.Copy(); var current = next.Sources.FindIndex(s => s.Id == source.Id); if (current >= 0) next.Sources[current] = source; else { if (next.Sources.Count >= 100) throw new InvalidDataException("Cent sources au maximum."); next.Sources.Add(source); } if (next.ActiveSourceId == source.Id) source.ApplyTo(next); CommitSettings(next); return Task.FromResult<object?>(source); });
+        Register("sources.save", (a, ct) => { CheckRevision(a); var source = Read<SourceProfile>(a.GetProperty("source")); source.Normalize(); if (source.Name.Length == 0 || source.Url.Length == 0) throw new InvalidDataException("Renseignez le nom et l’adresse de la source."); TargetUrlPolicy.PersistedTarget(source.Url); var next = Settings.Copy(); StoreSource(next, source); if (next.ActiveSourceId == source.Id) source.ApplyTo(next); CommitSettings(next); return Task.FromResult<object?>(source); });
         Register("sources.capture", (a, ct) => Task.FromResult<object?>(CaptureSource(a)));
-        Register("sources.select", (a, ct) => { CheckRevision(a); var next = Settings.Copy(); var source = next.Sources.SingleOrDefault(s => s.Id == Text(a, "id", 80)) ?? throw new InvalidDataException("Source introuvable."); source.ApplyTo(next); next.ActiveSourceId = source.Id; CommitSettings(next); return Task.FromResult<object?>(Settings); });
+        Register("sources.select", (a, ct) => { CheckRevision(a); var next = Settings.Copy(); var source = SelectSource(next, Text(a, "id", 80)); source.ApplyTo(next); next.ActiveSourceId = source.Id; CommitSettings(next); return Task.FromResult<object?>(Settings); });
         Register("sources.remove", (a, ct) => { CheckRevision(a); var id = Text(a, "id", 80); var next = Settings.Copy(); next.Sources.RemoveAll(s => s.Id == id); if (next.ActiveSourceId == id) next.ActiveSourceId = ""; CommitSettings(next); return Task.FromResult<object?>(Settings.Sources); });
         Register("records.schema", (a, ct) => { var data = RequireResult(); if (IsHistorical || IsLocalResult(data)) return Task.FromResult<object?>(new { available = false }); var key = SnapshotStore.SourceKey(data); if (key.Length == 0) return Task.FromResult<object?>(new { available = false }); if (Flag(a, "accept")) { CheckRevision(a); _schemas.Accept(key, data.Headers); } return Task.FromResult<object?>(new { available = true, change = _schemas.Inspect(key, data.Headers), revision = Revision }); });
         Register("records.import", (a, ct) => ImportFileRecordsAsync(a, ct, false));
@@ -80,12 +80,44 @@ public sealed partial class PilotApplication
         if (preferences) next.Interface = Read<InterfacePreferences>(chosen);
         ApplySavedSettings(StoreSettings(next)); return Settings;
     }
+#if GLPI_PILOT_RUST
+    private const string DesktopRuntime = "Rust · C# · WebView2";
+#else
+    private const string DesktopRuntime = "C# · WebView2";
+#endif
+
+    private static void StoreSource(AppSettings settings,SourceProfile source)
+    {
+#if GLPI_PILOT_RUST
+        int index=RustDesktop.SourceIndex(settings,source.Id,true);
+#else
+        int index=settings.Sources.FindIndex(s=>s.Id==source.Id);
+        if (index < 0)
+        {
+            if (settings.Sources.Count >= 100) throw new InvalidDataException("Cent sources au maximum.");
+            index=settings.Sources.Count;
+        }
+#endif
+        if (index==settings.Sources.Count) settings.Sources.Add(source);
+        else settings.Sources[index]=source;
+    }
+
+    private static SourceProfile SelectSource(AppSettings settings,string id)
+    {
+#if GLPI_PILOT_RUST
+        return settings.Sources[RustDesktop.SourceIndex(settings,id,false)];
+#else
+        return settings.Sources.SingleOrDefault(s=>s.Id==id)
+            ?? throw new InvalidDataException("Source introuvable ; aucun profil n’a été remplacé.");
+#endif
+    }
+
     private SourceProfile CaptureSource(JsonElement args)
     {
         CheckRevision(args); _ = TargetUrlPolicy.Validate(Settings.PortalUrl);
         var next = Settings.Copy(); var id = Text(args, "id", 80); SourceProfile source;
         if (id.Length > 0)
-            source = next.Sources.SingleOrDefault(value => value.Id == id) ?? throw new InvalidDataException("Source introuvable ; aucun profil n’a été remplacé.");
+            source = SelectSource(next, id);
         else
         {
             if (next.Sources.Count >= 100) throw new InvalidDataException("Cent sources au maximum.");

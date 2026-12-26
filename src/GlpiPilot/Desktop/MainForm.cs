@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace GlpiPilot.Desktop;
 
-internal sealed class MainForm : Form, IPilotHost
+internal sealed partial class MainForm : Form, IPilotHost
 {
     internal const string WebHost = "glpi-pilot.local";
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
@@ -70,8 +70,12 @@ internal sealed class MainForm : Form, IPilotHost
     {
         try
         {
+#if GLPI_PILOT_RUST
+            if (RustDesktop.ReadAsset("index.html") is null) throw new InvalidDataException("Interface Rust absente.");
+#else
             var root = Path.Combine(AppContext.BaseDirectory, "wad", "web");
             if (!File.Exists(Path.Combine(root, "index.html"))) throw new FileNotFoundException("Le dossier de l’interface wad\\web manque dans ce pack.");
+#endif
             // The complete pack carries its fixed runtime in wad\runtime\webview2. The light pack (PROD-LIGHT, see
             // UpdateService.EvergreenLoader) has none and uses the WebView2 Evergreen runtime installed on Windows,
             // unless the operator installed the fixed-runtime component on that workstation.
@@ -115,11 +119,19 @@ internal sealed class MainForm : Form, IPilotHost
             core.Settings.IsGeneralAutofillEnabled = false; core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsWebMessageEnabled = true; core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsReputationCheckingRequired = false;
+#if !GLPI_PILOT_RUST
             core.SetVirtualHostNameToFolderMapping(WebHost, root, CoreWebView2HostResourceAccessKind.Deny);
+#endif
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (_, e) =>
             {
-                if (IsLocal(e.Request.Uri)) return;
+                if (IsLocal(e.Request.Uri))
+                {
+#if GLPI_PILOT_RUST
+                    e.Response = RustContent.Response(environment, e.Request);
+#endif
+                    return;
+                }
                 if (e.ResourceContext == CoreWebView2WebResourceContext.Image && e.Request.Method == "GET"
                     && _application.AllowsMapTileRequest(e.Request.Uri))
                 {
@@ -140,7 +152,15 @@ internal sealed class MainForm : Form, IPilotHost
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.Handled = true; };
             core.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
-            core.WebMessageReceived += (_, e) => { if (!_closing && !_displayFailed && IsLocal(e.Source)) _bridge.Receive(e.WebMessageAsJson); };
+            core.WebMessageReceived += (_, e) =>
+            {
+                if (_closing || _displayFailed || !IsLocal(e.Source)) return;
+#if GLPI_PILOT_RUST
+                _bridge.ReceiveLocal(e.Source, e.WebMessageAsJson);
+#else
+                _bridge.Receive(e.WebMessageAsJson);
+#endif
+            };
             core.NavigationCompleted += (_, e) => { _navigated = e.IsSuccess; if (!e.IsSuccess) ReportError(new IOException("Chargement de l’interface interrompu : " + e.WebErrorStatus)); };
             core.ProcessFailed += (_, e) => ProcessFailed(e.ProcessFailedKind, e.Reason, e.ExitCode);
             _web.ZoomFactor = _application.Settings.InterfaceZoomPercent / 100d;

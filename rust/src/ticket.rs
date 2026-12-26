@@ -5,7 +5,9 @@ mod grammar;
 mod references;
 mod route_patterns;
 mod routing;
+mod search;
 pub use routing::{assistant_reads, ticket_to_tell};
+pub use search::Search;
 
 pub use asked::asked;
 pub use references::referenced_ids;

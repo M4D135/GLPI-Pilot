@@ -22,6 +22,23 @@ public sealed class WebBridge : IAsyncDisposable
     public WebBridge(IEnumerable<string> operations, Func<string, JsonElement, CancellationToken, Task<object?>> execute, Action<string> post)
     { _operations = new(operations, StringComparer.Ordinal); _execute = execute; _post = post; }
 
+#if GLPI_PILOT_RUST
+    // The origin comes exclusively from WebView2. Pass the original message to
+    // existing handlers to preserve exact integers, decimals and field names.
+    internal void ReceiveLocal(string source, string json)
+    {
+        if (_disposed) return;
+        if (json.Length > MaximumMessageCharacters)
+        {
+            Publish("bridge.rejected", new { code = "INVALID_REQUEST" });
+            return;
+        }
+        var gate = RustDesktop.Admit(source, json, _operations);
+        if (gate.Accepted) Receive(json);
+        else if (gate.Reply is { } reply) _post(reply);
+    }
+#endif
+
     public void Receive(string json)
     {
         if (_disposed) return;

@@ -5,6 +5,9 @@ using GlpiPilot.Runtime;
 var tests = WorkOperationChecks.Create();
 tests.AddRange(WorkTicketChecks.Create());
 tests.AddRange(WorkBridgeChecks.Create());
+#if GLPI_PILOT_RUST
+tests.AddRange(RustDesktopChecks.Create());
+#endif
 var browserPath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 if (!string.IsNullOrWhiteSpace(browserPath)) tests.AddRange(await WorkBrowserChecks.Create(browserPath));
 else Console.WriteLine("Browser/WebView checks omitted: set GLPI_TEST_CHROMIUM for the complete suite.");

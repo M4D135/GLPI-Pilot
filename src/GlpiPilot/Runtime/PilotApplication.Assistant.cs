@@ -110,7 +110,12 @@ public sealed partial class PilotApplication
         ? null : TextRequest.Read(question, Text(args, "draft", LongestMessage).Trim().Length > 0);
     /// <summary>« Résume le ticket 42 », « Où en est-on ? » : the ticket that a technician wants told in a few lines.</summary>
     private string TicketToTell(JsonElement args, string question) => ConversationOnly || Flag(args, "search") || Access.Of(OperatorView().Active, Text(args, "mode", 16)).PublishedOnly ? "" : TicketToTell(question, HeldTicket(args));
+#if GLPI_PILOT_RUST
+    internal static string TicketToTell(string question, string held) =>
+        RustDesktop.Call<string>(new { kind = "route", question, held, summary = true });
+#else
     internal static string TicketToTell(string question, string held) => NewTicketRequest.IsMatch(question) || SplitRelaisRequest(question).Action.Length > 0 ? "" : TicketAsked.Of(question, held);
+#endif
     // « Ferme-le », « Quel est son statut ? » : what is asked of the ticket that the page holds. With none, the way of GLPI asks which one.
     private static bool OrdersHeldTicket(string question, string held) => TicketInHand.OrdersInShort(question) || held.Length > 0 && RelaisAgentProtocol.NamesStatus(question);
 
@@ -131,11 +136,15 @@ public sealed partial class PilotApplication
     /// <summary>The number of the ticket whose problem is to be settled: the only one that the message names, else the one that the page holds.</summary>
     private static string TicketToSettle(string question, string held)
     {
+#if GLPI_PILOT_RUST
+        return RustDesktop.Call<string>(new { kind = "route", question, held, summary = false });
+#else
         var named = TicketInHand.Numbers(question);
         if (named.Count > 0) return named.Count == 1 && AssistantHelpsWith(question) ? named[0] : "";
         // A number that was not read names another ticket than the one of the page. What is asked of GLPI, or of this ticket in GLPI, is no problem to settle.
         if (TicketInHand.NamesAnother(question) || OrdersHeldTicket(question, held) || AskedOfGlpi.IsMatch(DashboardService.Normalize(question).Trim())) return "";
         return AssistantAnswers(question) || AssistantHelpsWith(question) ? held : "";
+#endif
     }
     private static string HeldTicket(JsonElement args) => Text(args, "ticket", 20) is { Length: > 0 } number && number.All(char.IsAsciiDigit) ? number : "";
 

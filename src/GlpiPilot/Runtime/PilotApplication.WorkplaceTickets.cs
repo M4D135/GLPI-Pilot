@@ -28,15 +28,25 @@ public sealed partial class PilotApplication
     private object WorkTicketList(JsonElement a)
     {
         var search = Text(a, "search", 300); var page = Number(a, "page", 0, 0, 100000); var size = Number(a, "pageSize", 50, 1, 100);
-        using var words = new SearchText(search);
+        IEnumerable<int> Matches(IEnumerable<string[]> rows)
+        {
+#if GLPI_PILOT_RUST
+            return RustDesktop.Matching(rows, search);
+#else
+            using var words = new SearchText(search);
+            return rows.Select((row, i) => words.Matches(row) ? i : -1).Where(i => i >= 0).ToArray();
+#endif
+        }
         if (Flag(a, "saved") || Result is null)
         {
-            var found = WorkDocument().Tickets.Where(t => search.Length == 0 || words.Matches([t.Id, t.Title, t.Notes])).OrderByDescending(t => t.Pinned).ThenByDescending(t => t.LastOpenedAt).ToArray();
+            var saved = WorkDocument().Tickets;
+            var matching = search.Length == 0 ? saved : Matches(saved.Select(t => new[]{t.Id, t.Title, t.Notes})).Select(i=>saved[i]);
+            var found = matching.OrderByDescending(t => t.Pinned).ThenByDescending(t => t.LastOpenedAt).ToArray();
             return new { revision = Revision, total = found.Length, page, pageSize = size, saved = true, rows = found.Skip(page * size).Take(size).Select(t => new { ticketKey = t.Key, id = t.Id, title = t.Title, status = "État à relire", t.Pinned, t.LastReadAt }).ToArray() };
         }
         CheckRevision(a); var data = RequireResult(); var columns = DashboardService.ResolveColumns(data.Headers, EffectiveSettings.Dashboard);
         string Cell(int index, string role) => columns.FirstOrDefault(c => c.Role == role)?.Index is int col ? data.Rows[index][col] : "";
-        var filtered = Enumerable.Range(0, data.Rows.Count).Where(i => search.Length == 0 || words.Matches(data.Rows[i])).ToArray();
+        var filtered = (search.Length == 0 ? Enumerable.Range(0, data.Rows.Count) : Matches(data.Rows)).ToArray();
         return new { revision = Revision, total = filtered.Length, page, pageSize = size, saved = false, rows = filtered.Skip(page * size).Take(size).Select(i => new { rowIndex = i, id = Cell(i, "id"), title = Cell(i, "title"), status = Cell(i, "status"), assignee = Cell(i, "assignee"), due = Cell(i, "due") }).ToArray() };
     }
     private TicketDetailResult? WorkOptionalDetail(PersonalTicket p)

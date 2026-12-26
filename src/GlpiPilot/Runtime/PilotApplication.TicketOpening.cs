@@ -13,7 +13,12 @@ public sealed partial class PilotApplication
     private async Task<object?> WorkTicketOpenAsync(JsonElement a, CancellationToken ct)
     {
         var doc = WorkDocument().Copy(); var number = "";
+#if GLPI_PILOT_RUST
+        var requested = Text(a, "ticketId", 40);
+        if (requested.Length > 0 && (number = RustDesktop.Call<string>(new { kind = "number", text = requested })).Length == 0)
+#else
         if (Text(a, "ticketId", 40) is { Length: > 0 } requested && !TicketNumber.TryParse(requested, out number))
+#endif
             throw new InvalidDataException("Ce numéro de ticket n’est pas valide.");
         PersonalTicket p; int? row = null;
         if (a.TryGetProperty("ticketKey", out _))
@@ -73,20 +78,29 @@ public sealed partial class PilotApplication
         var wanted = Read<string[]>(asked).ToHashSet(StringComparer.Ordinal); var column = WorkNumberColumn(data);
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         if (wanted.Count == 0 || column < 0) return found;
+#if GLPI_PILOT_RUST
+        return RustDesktop.NumberRows(data.Rows, column, wanted);
+#else
         for (var index = 0; index < data.Rows.Count; index++)
             if (column < data.Rows[index].Length && TicketNumber.TryParse(data.Rows[index][column], out var number) && wanted.Contains(number)) found.TryAdd(number, index);
         return found;
+#endif
     }
 
     private int? WorkRowOf(string number, int column, int hint)
     {
         var rows = RequireResult().Rows;
+#if GLPI_PILOT_RUST
+        return RustDesktop.Locate(rows, column, number, hint, index =>
+            _simulationReferences.TryGetValue(index, out var simulated) ? simulated.Id : null);
+#else
         // A simulated file can hold the same number twice; its rows then carry a reference of their own.
         bool Holds(int index) => index >= 0 && index < rows.Count && (column < rows[index].Length && TicketNumber.Same(rows[index][column], number)
             || _simulationReferences.TryGetValue(index, out var simulated) && simulated.Id == number);
         if (Holds(hint)) return hint;
         for (var index = 0; index < rows.Count; index++) if (Holds(index)) return index;
         return null;
+#endif
     }
 
     private PersonalTicket WorkRememberRow(WorkplaceDocument doc, int index)

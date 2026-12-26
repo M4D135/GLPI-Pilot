@@ -1,6 +1,36 @@
 # Portage de GLPI-Pilot en Rust
 
-Le portage avance en parallèle de l’application Windows. Le programme Rust sait actuellement interroger les fiches publiques hors ligne, les exposer à un client MCP et restituer les ressources de l’interface. Il ne doit pas remplacer l’exécutable installé. L’interface de référence utilise encore HTML, CSS et JavaScript dans WebView2.
+Le portage avance en parallèle de l’application Windows. Une variante du client utilise la bibliothèque Rust pour les tickets, les profils et le chargement de l’interface. Elle reste destinée aux essais dans un dossier séparé. L’interface utilise HTML, CSS et JavaScript dans WebView2.
+
+## Client Windows avec bibliothèque Rust
+
+L’option MSBuild `PilotRust=true` raccorde le client GLPI-Pilot à `pilot_desktop.dll`. Le démarrage ordinaire sans cette option garde le chemin C#. Le client hybride garde WinForms, WebView2, les gestionnaires existants, les formats de fichiers et les confirmations d’écriture. L’exécutable `pilot-native.exe` reste un essai autonome de l’assistant hors ligne.
+
+- Rust fournit les 188 ressources intégrées de l’interface via WebView2, sans serveur. Les messages du document local passent par le contrôle de l’origine, de l’enveloppe et du registre des opérations. Le client transmet ensuite le JSON d’origine au répartiteur C# pour préserver les nombres et les noms de propriétés.
+- Le rôle considéré par Rust vient de l’affectation du compte Windows, de son plafond et du choix local. Les changements de profil restent soumis aux contrôles de verrouillage et de simulation. Le client Windows garde la persistance, la relecture des règles Windows et l’invalidation des actions déjà préparées.
+- Rust choisit le profil de source par identifiant, retrouve la ligne d’un ticket par numéro, réconcilie les sélections après actualisation et filtre les listes de tickets et dossiers conservés. Le routage de l’assistant distingue une demande de résumé d’une demande d’aide. La session GLPI, la consultation distante et les mutations passent toujours par les connecteurs C#.
+- Les échanges restent en mémoire, dans le processus du client. L’adaptateur traite les lignes par lots et ne journalise pas les messages. La DLL est chargée par son chemin absolu dans le dossier du client. Garder l’exécutable et la DLL issus de la même construction.
+
+### Construire et vérifier
+
+Depuis la racine du dépôt, sur Windows avec le SDK .NET 10 du dépôt et Rust x64, les commandes suivantes utilisent la cible MSVC et des répertoires neufs. La compilation croisée GNU est également possible. Dans ce cas, adapter le chemin de la DLL.
+
+```powershell
+cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
+cargo build --locked --release --manifest-path rust/Cargo.toml -p pilot-desktop --target x86_64-pc-windows-msvc
+$dll = (Resolve-Path .\rust\target\x86_64-pc-windows-msvc\release\pilot_desktop.dll).Path
+$common = @('publish','src/GlpiPilot/GlpiPilot.csproj','-c','Release','-r','win-x64','--self-contained','true','-p:PilotRust=true',"-p:PilotRustLibrary=$dll",'-p:PublishSingleFile=false','-p:EnableCompressionInSingleFile=false')
+dotnet @common -o .\artifacts\bureau
+dotnet @common -p:PilotRustChecks=true -o .\artifacts\bureau-controle
+dotnet publish tests/WorkplaceBridgeChecks/WorkplaceBridgeChecks.csproj -c Release -r win-x64 --self-contained true -p:DefineConstants=GLPI_PILOT_RUST -p:PlaywrightPlatform=win -o .\artifacts\bureau-tickets
+Copy-Item $dll .\artifacts\bureau-tickets
+$env:GLPI_TEST_CHROMIUM = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'
+.\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe
+```
+
+Le test d’intégration lit le dossier `web` de la racine pour vérifier chaque ressource, puis pilote tout le document dans Chromium avec un adaptateur de fenêtre simulé. `PILOT_CHECK_SCREENSHOTS` peut désigner un dossier neuf pour les captures. Sous macOS, placer `libpilot_desktop.dylib` près de l’assembly de test et utiliser la variante Playwright de l’architecture locale.
+
+Lancer séparément `RustWindowChecks.exe` dans un dossier vide sur un PC Windows avec WebView2 Evergreen. Cette variante utilise un profil temporaire, deux tickets fictifs et une fenêtre WinForms réelle, sans port de débogage. Elle doit afficher les huit rubriques, retrouver le ticket demandé malgré une ligne périmée, refuser la lecture en profil Utilisateur et repasser en Technicien. Une session SSH peut ne pas disposer du bureau nécessaire à WebView2. Vérifier le code de sortie et les captures. Le script `tests/RustWindowChecks/Run.ps1` regroupe ces deux contrôles, les exécutables de test Rust et la comparaison de référence dans le paquet Windows de test.
 
 ## Essayer depuis la racine du dépôt
 

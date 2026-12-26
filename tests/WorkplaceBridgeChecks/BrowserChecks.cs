@@ -15,6 +15,9 @@ public static class WorkBrowserChecks
         _browser = await _playwright.Chromium.LaunchAsync(new() { ExecutablePath = executable, Headless = true, Args = new[] { "--no-sandbox", "--disable-dev-shm-usage" } });
         return new()
         {
+#if GLPI_PILOT_RUST
+            ("Rust full interface loads, navigates, opens tickets and reloads profiles", () => RustDesktopChecks.Shell(_browser!)),
+#endif
             ("Runtime action preview never mutates and durable receipt precedes one verified POST", () => ActionCircuit(false)),
             ("Runtime ambiguous receipt blocks another preview until manual review", () => ActionCircuit(true)),
             ("Runtime enrichment reads only its limit and preserves untouched candidate status", Enrichment),
@@ -107,14 +110,22 @@ public static class WorkBrowserChecks
         {
             if (cacheDetail) Fixture.App.ReadFixture(detail ?? WorkFixture.Detail());
             _context = await _browser!.NewContextAsync(new() { ViewportSize = new() { Width = 1480, Height = 1050 }, Locale = "fr-FR" }); Page = await _context.NewPageAsync(); Page.PageError += (_, error) => Errors.Add(error);
+#if !GLPI_PILOT_RUST
             var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
+#endif
             await Page.RouteAsync("**/*", async route =>
             {
                 var uri = new Uri(route.Request.Url); if (uri.Host != "workplace-ui.test") { ExternalRequests.Add(route.Request.Url); await route.AbortAsync(); return; }
                 if (uri.AbsolutePath == "/") { await route.FulfillAsync(new() { ContentType = "text/html", Body = "<!doctype html><html lang='fr' data-theme='light' data-motion='reduce'><meta charset='utf-8'><link rel='stylesheet' href='/css/app.css'><link rel='stylesheet' href='/css/workplace.css'><link rel='stylesheet' href='/css/tickets.css'><link rel='stylesheet' href='/css/domenia.css'><main id='content' style='height:100vh;overflow:auto'><div id='root' class='page-content'></div></main><div id='notices'></div></html>" }); return; }
-                var relative = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); var path = Path.GetFullPath(Path.Combine(web, relative));
+                var relative = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
+#if GLPI_PILOT_RUST
+                if (RustDesktop.ReadAsset(relative) is not { } bytes) { await route.FulfillAsync(new() { Status = 404, Body = "Not found" }); return; }
+                await route.FulfillAsync(new() { ContentType = relative.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript" : "text/css", BodyBytes = bytes });
+#else
+                var path = Path.GetFullPath(Path.Combine(web, relative));
                 if (!path.StartsWith(web + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path)) { await route.FulfillAsync(new() { Status = 404, Body = "Not found" }); return; }
                 await route.FulfillAsync(new() { ContentType = path.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript" : "text/css", Body = await File.ReadAllTextAsync(path) });
+#endif
             });
             var eventOffset = Fixture.Events.Count;
             await Page.ExposeFunctionAsync("workplaceRuntime", async (string operation, string json) =>
