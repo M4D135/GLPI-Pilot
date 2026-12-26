@@ -24,16 +24,17 @@ impl<'a> Vectors<'a> {
         let Some(data) = bytes.strip_prefix(HEADER) else {
             return Self::default();
         };
-        let rows = data.chunks_exact(DIGEST + DIMENSION);
-        if !rows.remainder().is_empty() {
+        let (rows, remainder) = data.as_chunks::<{ DIGEST + DIMENSION }>();
+        if !remainder.is_empty() {
             return Self::default();
         }
         Self(
-            rows.map(|row| {
-                let (digest, values) = row.split_at(DIGEST);
-                (digest.try_into().expect("fixed size digest"), values)
-            })
-            .collect(),
+            rows.iter()
+                .map(|row| {
+                    let (digest, values) = row.split_at(DIGEST);
+                    (digest.try_into().expect("fixed size digest"), values)
+                })
+                .collect(),
         )
     }
 

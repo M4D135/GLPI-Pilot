@@ -9,11 +9,13 @@ const web = path.resolve(__dirname, '../../web');
 const types = { '.js': 'text/javascript', '.css': 'text/css' };
 // With a folder in GLPI_TEST_SHOTS, the main screens are saved there to be looked at.
 const shots = process.env.GLPI_TEST_SHOTS;
+const compare = process.env.GLPI_TEST_PARITY === '1';
 // Words of the trade: they belong to the unfolded work, and nowhere else.
 const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|mod[eè]le|index|vecteurs?)\b/i;
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true,
+    args: compare ? ['--disable-partial-raster', '--run-all-compositor-stages-before-draw'] : [] });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(8000);
@@ -93,7 +95,25 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const calls = op => page.evaluate(name => H.calls(name), op);
     const act = (name, scope = page) => scope.getByRole('button', { name, exact: true });
     const turn = (fn, arg) => page.evaluate(`(${fn})(H.asked.at(-1), ${JSON.stringify(arg ?? null)})`);
-    const shot = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }); };
+    const shot = async name => {
+      if (!shots) return;
+      const file = path.join(shots, name + '.png');
+      if (!compare) return page.screenshot({ path: file });
+      // Same pointer, fonts and completed layout in both runs. Compare every pixel, including the borders.
+      await page.mouse.move(0, 0);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      const capture = () => page.screenshot({ animations: 'disabled', caret: 'hide' });
+      let previous = await capture();
+      for (let frame = 0; frame < 5; frame++) {
+        const current = await capture();
+        if (previous.equals(current)) return fs.writeFile(file, current);
+        previous = current;
+      }
+      throw new Error('Rendu instable pour ' + name);
+    };
     const visible = () => page.evaluate(() => document.querySelector('.as-page').innerText);
     const asks = async count => { await page.waitForFunction(n => H.asked.length === n, count); };
     async function ask(text) { const before = await page.evaluate(() => H.asked.length); await input.fill(text); await input.press('Enter'); await asks(before + 1); }

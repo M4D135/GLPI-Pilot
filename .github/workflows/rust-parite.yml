@@ -63,6 +63,7 @@ jobs:
       - name: Rejouer les mêmes scénarios et comparer chaque pixel
         shell: pwsh
         run: |
+          $env:GLPI_TEST_PARITY = '1'
           $env:GLPI_TEST_PLAYWRIGHT_MODULE = (Resolve-Path tests/WebViewChecks/bin/Release/net10.0/.playwright/package).Path
           $env:GLPI_TEST_CHROMIUM = (Resolve-Path "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe").Path
           $test = 'tests/TicketResolutionChecks/assistant-page-ui.cjs'
