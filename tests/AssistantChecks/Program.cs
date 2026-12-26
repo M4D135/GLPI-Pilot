@@ -23,7 +23,13 @@ foreach (var (words, title) in new[] {
     ("ERR_CERT_DATE_INVALID", "Connexion non privée ou certificat"), ("ma touche A écrit Q", "Clavier passé en anglais (QWERTY)") })
     Check("recherche de fiche sans moteur : " + words, RelaisSheets.ByWords(RelaisSheets.All, words).FirstOrDefault()?.Title == title);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
-try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); await ShippedAsync(); }
+try
+{
+    await SearchAsync(); await AnswersAsync();
+    await ContextGuideChecks.RunAsync(folder, Check);
+    await ContextChecks.RunAsync(folder, Check);
+    await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); await ShippedAsync();
+}
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
 Console.WriteLine($"{passed} contrôles réussis, {failed.Count} en échec.");
 if (failed.Count > 0) Environment.ExitCode = 1;
