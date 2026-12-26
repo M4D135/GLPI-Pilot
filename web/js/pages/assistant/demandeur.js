@@ -94,7 +94,7 @@ function step(ctx, gesture) {
 export function under(ctx) {
   const asked = talk.state !== 'empty', row = [];
   const link = (label, run, id) => button(label, run, { attributes: { class: 'button as-link', 'data-focus': id } });
-  if (!talk.request && !wantsRequest() && talk.state !== 'working') row.push(link(plain.ask, () => write(ctx), 'request'));
+  if (!wantsRequest() && talk.state !== 'working' && !talk.view?.warning) row.push(link(plain.ask, () => write(ctx), 'request'));
   if (!asked && ctx.env.user) row.push(link(plain.status, () => ctx.formerPage(plain.status), 'status'));
   return [el('p', { class: 'as-muted', text: asked && current() && !wantsRequest() ? plain.ready : plain.password }), row.length ? el('div', { class: 'as-row' }, ...row) : null];
 }

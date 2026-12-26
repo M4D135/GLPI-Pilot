@@ -268,14 +268,47 @@ async Task ReviewedAsync()
     var reply = await AssistantAnswer.AskAsync(store, question with { Notes = [served!] }, new(), "fast", default);
     Check("elle passe en tête des cas", reply.View.Gestures.FirstOrDefault()?.Key == served.Key && reply.View.Gestures.Count > 1, string.Join(" ", reply.View.Gestures.Select(gesture => gesture.Key)));
 
-    foreach (var _ in Enumerable.Range(0, 2)) await study.RefutedAsync(row.Id, "conversation-1", default);
-    Check("un échec dit deux fois dans la même conversation compte une fois", await StudyShelf.AboutAsync(study, question, null, default) is not null);
-    await study.RefutedAsync(row.Id, "conversation-2", default);
+    // A previous installation has one counted failure but no receipts.
+    {
+        using var c = new Microsoft.Data.Sqlite.SqliteConnection(store.ConnectionString);
+        c.Open();
+        TicketLibraryStore.Execute(c, null, "UPDATE study_cards SET refuted=1, refuted_by='ancienne' WHERE id=$id", ("$id", row.Id));
+    }
+    var afterUpgrade = await study.RefutedAsync(row.Id, "nouvelle", default);
+    Check("un ancien avis survit à la mise à jour", await study.UndoRefutationAsync(row.Id, "nouvelle", afterUpgrade, default)
+        && await study.RefutedAsync(row.Id, "ancienne", default) == "" && await StudyShelf.AboutAsync(study, question, null, default) is not null);
+    await study.ReviewAsync(row.Id, StudyCardRow.Kept, null, false, default);
+    var a = await study.RefutedAsync(row.Id, "conversation-1", default);
+    Check("un échec dit deux fois dans la même conversation compte une fois", a.Length > 0
+        && await study.RefutedAsync(row.Id, "conversation-1", default) == "" && await StudyShelf.AboutAsync(study, question, null, default) is not null);
+    var b = await study.RefutedAsync(row.Id, "conversation-2", default);
     Check("deux « sans effet » la retirent", await StudyShelf.AboutAsync(study, question, null, default) is null && (await study.CardAsync(row.Id, default)) is { Status: StudyCardRow.Withdrawn, Reason: "refuted" });
     await Refused("une fiche retirée ne se relit plus", () => study.ReviewAsync(row.Id, StudyCardRow.Kept, null, false, default));
+    Check("le reçu est lié à une conversation", !await study.UndoRefutationAsync(row.Id, "conversation-1", b, default));
+    using (var c = new Microsoft.Data.Sqlite.SqliteConnection(store.ConnectionString))
+    {
+        c.Open();
+        TicketLibraryStore.Execute(c, null, "UPDATE study_sources SET content_hash='conflit:'||content_hash WHERE card_id=$id", ("$id", row.Id));
+        Check("une source différente interdit l’annulation", !await study.UndoRefutationAsync(row.Id, "conversation-2", b, default));
+        TicketLibraryStore.Execute(c, null, "UPDATE study_sources SET content_hash=substr(content_hash,9) WHERE card_id=$id", ("$id", row.Id));
+    }
+    Check("annuler le second laisse le premier intact", await study.UndoRefutationAsync(row.Id, "conversation-2", b, default)
+        && await study.RefutedAsync(row.Id, "conversation-1", default) == "" && await StudyShelf.AboutAsync(study, question, null, default) is not null);
+    var later = await study.RefutedAsync(row.Id, "conversation-2", default);
+    Check("un ancien reçu ne retire pas le nouvel avis", later.Length > 0 && later != b && !await study.UndoRefutationAsync(row.Id, "conversation-2", b, default)
+        && await StudyShelf.AboutAsync(study, question, null, default) is null);
+    Check("annuler le premier laisse le second intact", await study.UndoRefutationAsync(row.Id, "conversation-1", a, default)
+        && await study.RefutedAsync(row.Id, "conversation-2", default) == "" && await StudyShelf.AboutAsync(study, question, null, default) is not null);
+    await study.ReviewAsync(row.Id, StudyCardRow.Kept, null, false, default);
+    Check("une relecture invalide les anciens reçus", !await study.UndoRefutationAsync(row.Id, "conversation-2", later, default));
+    var oldCard = row.Id;
+    var oldReceipt = await study.RefutedAsync(oldCard, "conversation-1", default);
+    await study.RefutedAsync(oldCard, "conversation-2", default);
 
     row = await Study();
     await study.ReviewAsync(row.Id, StudyCardRow.Kept, row.Card.Corrected([], [], ["Réencodage du badge, puis essai au portillon par la personne."], []), false, default);
+    Check("annuler ne ressuscite pas une fiche remplacée", !await study.UndoRefutationAsync(oldCard, "conversation-1", oldReceipt, default)
+        && await study.CardAsync(oldCard, default) is { Status: StudyCardRow.Withdrawn });
     Check("la fiche corrigée est servie telle que la personne l'a écrite", (await StudyShelf.AboutAsync(study, question with { Message = "badge refusé au portillon" }, null, default))?.Answer.Contains("puis essai au portillon par la personne", StringComparison.Ordinal) == true);
     // One of its tickets changes: what it said is no longer what the ticket says.
     await Books.SaveAsync(store, tickets[0] with { Remedy = "Remplacement de la serrure du portillon.", Later = 40 });

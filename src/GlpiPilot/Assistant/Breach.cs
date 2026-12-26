@@ -40,7 +40,8 @@ internal static class Breach
         Colleague = new(@"\b(?:a|au|aux) (?:(?:mon|ma|mes|un|une|son|sa|notre|nos) )?(?:collegues?|remplacante?s?|chef\w*|responsable|secretaire|equipe|assistante?|stagiaire|informaticien(?:ne)?|service informatique|dsi|technicien(?:ne)?(?! (?:de )?(?:microsoft|windows|apple|google)))\b", Options);
     private static readonly Regex Followed = new(@"\b(?:clique(?:e|s|es)?|vien\w+ (?:\w+ )?de cliquer) (?:\w+ ){0,2}sur (?:un|des) liens?\b.{0,80}\b(?:entre|saisi|mis|tape|rentre|renseigne|donne)\w{0,2} (?:\w+ ){0,2}?" + Secret + @"\b|\bclique\w*\b.{0,40}\b(?:donne|communique|fourni) (?:mon|mes) " + Secret + @"\b", Options);
     // Most are deceived without a doubt: a mail, its link, then a password. To choose a new one, or to join a meeting, is asked in the same way.
-    private static readonly Regex Typed = new(@"\b(?:entre|saisi|mis|tape|rentre|renseigne|donne)(?:e|s|es)? (?:\w+ ){0,2}?(?:mon|mes|son|ses|le|les|un) " + Secret + @"\b", Options),
+    private const string TypedText = @"(?:entre|saisi|mis|tape|rentre|renseigne|donne)(?:e|s|es)? (?:\w+ ){0,2}?(?:mon|mes|son|ses|le|les|un) " + Secret + @"\b";
+    private static readonly Regex Typed = new(@"\b" + TypedText, Options),
         Mailed = new(@"^(?=.*\b(?:liens?|clique(?:e|s|es)? (?:dessus )?(?:et|puis))\b)(?=.*\b(?:(?:e-?)?mails?|courriels?|sms|textos?|whatsapp|telegram|messenger|linkedin|facebook|instagram)\b)(?=.*\b(?:clique(?:e|s|es)?|ouvert (?:un|le|ce|son) lien)\b)(?!.*\b(?:reinitialis\w*|nouveau mot de passe|activ(?:er|ation)|inscription|invitation|visio\w*|reunion|teams|zoom|webex)\b)", Options);
     private static readonly Regex Caught = new(@"\b(?:appel|message|page|fenetre|pop-?up|site|mail)\b[^.!?]{0,50}\b(?:infecte|pirate|virus)\w*\b[^.!?]{0,60}\b(?:installe|telecharge|clique|appele|rappele|donne)(?:e|s|es)?\b|\b(?:entre|saisi|tape|rentre|donne)(?:e|s|es)? (?:mon|mes) " + Secret + @"\b[^.!?]{0,30}\bsans (?:reflechir|me mefier|verifier)\b|\bvictime (?:d'une? |de |d')(?:\w+ )?(?:phishing|hameconnage|arnaque|escroquerie|piratage|usurpation)\b|\bfait (?:avoir|pieger|arnaquer|hameconner|pirater|berner|escroquer|rouler)\b|\bon m'a (?:trompe|berne|arnaque|escroque|piege)\w*|\b(?:donne|envoye|communique|transmis)\w*\b.{0,40}\ba (?:un|une|des) inconnue?s?\b|\bfait (?:voler|prendre|soutirer) (?:mon|ma|mes|son|sa|ses) (?:comptes?|" + Secret
         + @")\b|\b" + Secret + @" (?:\w+ ){0,3}(?:vole|derobe|pirate)(?:e|s|es)?\b|\bperdu le controle de (?:mon|son|notre) (?:compte|poste|pc|ordinateur)\b", Options);
@@ -73,14 +74,96 @@ internal static class Breach
         + @"|\b" + Device + @"\b[^.!?]{0,60}\b(?:cherche(?:e|s)? partout|nulle part|(?:sais|sait) plus ou (?:je l'ai|il l'a|elle l'a|on l'a|il est|elle est))\b|\b" + Device + @"\b[^.!?]{0,20}\bn'est plus (?:dans|sur) (?:mon|ma|le|la|son) (?:bureau|sac|sacoche|tiroir|casier|voiture|placard|poche|table)\b"
         + @"|\b" + Device + @"\b(?: [\w']+){0,3}? (?:oubliee?|laissee?|restee?) (?:dans|sur|a|au|chez)\b.{0,30}\b" + Places + @"\b", Options);
 
-    internal static bool Lost(string message) => Away.IsMatch(Spoken(message));
+    // A drive missing from Explorer is not missing from a drawer. Require a physical clue, or an account of what was carried away.
+    private static readonly Regex Missing = new(
+        @"\b" + Device + @"\b[^.!?;]{0,55}\b(?:introuvable (?:dans|sur)|n'est plus dans) (?:mon|ma|son|sa|le|la|un|une) (?:sac|sacoche|tiroir|casier|voiture|poche|valise|armoire)\b"
+        + @"|\b" + Device + @"\b[^.!?;]{0,60}\b(?:s'est volatilisee?|(?:salle|bureau|agence|accueil) (?:de \w+ )?n'est plus la|plus la (?:a la pause|en revenant))\b"
+        + @"|\b(?:cle usb|disque (?:dur|externe)|badge|telephone|tablette|ordinateur) (?:contenant|avec) (?:\w+ ){1,5}a disparu\b"
+        + @"|\b(?:impossible de|n'arriv\w+ (?:pas|plus) a) (?:retrouver|remettre la main sur) " + Whose + @"(?:" + Device + @"|lecteur de (?:stocks?|codes?-barres))\b"
+        + @"|\b(?:pose|laisse|oublie)e? " + Whose + Device + @"\b[^.!?;]{0,60}\b(?:sur le toit|sur un banc|dans (?:un|le) lieu public)\b", Options);
+    private static readonly Regex OnScreen = new(@"\b(?:explorateur|gestionnaire (?:de peripheriques|des disques)|bluetooth|icone|raccourci|peripheriques? connectes|liste des appareils|(?:sur|dans) (?:le |mon )?reseau|dans la liste)\b", Options);
+    private static readonly Regex NotLost = new(@"\b(?:pas|jamais|ni) (?:ete )?(?:" + Gone + @"|oubliee?|laissee?|posee?)\b", Options);
 
-    internal static bool Deceived(string message)
+    private static bool Lost(string spoken)
     {
-        var told = Sentence.Matches(Spoken(message)).Select(sentence => (Said: sentence.Value, Done: Untouched.Replace(sentence.Value, " ")));
+        var plain = NotLost.Replace(spoken, " ");
+        return Away.IsMatch(plain) || Reported(plain, Missing, OnScreen);
+    }
+
+    // A user can describe an intrusion without naming it. Keep both signs in the same clause, over a bounded distance.
+    private const string Unasked = @"(?:a (?:mon|son|notre|leur) insu|sans (?:mon|son|notre|leur) (?:accord|autorisation|intervention)|sans (?:aucune )?action de (?:ma|sa|notre|leur) part|sans (?:que |qu')(?:je|nous|il|elle|on|ils|elles) (?:\w+ ){0,2}(?:demand\w+|fass\w+|touch\w+|ecriv\w+))";
+    private static readonly Regex Unrecognized = new(
+        @"\b(?:connexions?|sessions?|activites?|acces)\b[^.!?;]{0,36}\b(?:(?:que |qu')\w+ ne (?:reconnai\w+|connai\w+) pas|qu'(?:il|elle|on|ils|elles) (?:dit )?ne pas avoir (?:fait|ouvert|autorise)\w+)\b"
+        + @"|\b(?:connexions?|sessions?|connectee?s?)\b[^.!?;]{0,32}\bdepuis (?:un|une|des) (?:pays|ville|lieu|endroit|appareil)s? (?:inconnu\w*|(?:que |qu')\w+ ne connai\w+ pas|ou \w+ ne (?:suis|est|sommes|sont) pas)\b"
+        + @"|\b(?:alerte|signale|detecte)\b[^.!?;]{0,50}\b(?:connexion|connecte) depuis un pays etranger\b"
+        + @"|\b(?:alertes?|notifications?|demandes?|tentatives?) de connexion (?:inconnues?|non reconnues?|inhabituelles?|non sollicitees?)\b"
+        + @"|\b(?:utilisateurs?|comptes?) (?:inconnus?|que \w+ ne connai\w+ pas) (?:sont |est )?connectes?\b"
+        + @"|\b(?:mots? de passe (?:a ete |ont ete )?(?:change|modifie|reinitialise)s?|transferts? de fichiers|envois?|sessions? ouvertes?|(?:messages?|e-?mails?|courriels?) (?:envoyes?|partent|partis))\b[^.!?;]{0,65}\b" + Unasked + @"\b"
+        + @"|\b(?:messages?|mails?|courriels?)\b[^.!?;]{0,45}\b(?:de (?:ma|sa|notre) boite|a (?:mon|son|leur) nom)\b[^.!?;]{0,45}\b(?:(?:pendant|alors) que \w+ dormai\w+|sans (?:que |qu')\w+ \w*ecriv\w*)\b"
+        + @"|\b(?:photos?|captures?) (?:de \w+ ecran|d'ecran)\b[^.!?;]{0,30}\benvoyees? a une adresse inconnue\b"
+        + @"|\bsession ouverte alors (?:que |qu')\w+ n'\w+ (?:pas|jamais) (?:ouvert|allume) (?:le |son |l')(?:pc|poste|ordinateur)\b", Options);
+    private static readonly Regex Unattended = new(
+        @"\b(?:clavier (?:\w+ ){0,2}(?:tape|ecrit)|(?:souris|curseur) (?:clique|ouvre))\b[^.!?;]{0,35}\b(?:toute? seule?|sans (?:que |qu')\w+ (?:\w+ )?touche)\b"
+        + @"|\b(?:souris|curseur) (?:bouge|se deplace) toute? seule? et (?:ouvre|clique|lance)\b"
+        + @"|\b(?:poste|ordinateur|pc|telephone)\b[^.!?;]{0,35}\bouvre (?:des |plusieurs )?fenetres tout\w* seul\w*\b"
+        + @"|\b(?:pubs?|publicites?|fenetres de pub)\b[^.!?;]{0,55}\b(?:applis?|applications?|programmes?) (?:que |qu')\w+ n'\w+ (?:pas|jamais) install\w+\b"
+        + @"|\b(?:fichiers|documents|dossiers|photos)\b[^.!?;]{0,40}\b(?:renomme\w+ et illisibles|illisibles (?:avec|et) (?:une )?(?:nouvelle )?extension|change de nom et .{0,30}(?:argent|paiement))\b"
+        + @"|\b(?:paiement|argent) pour (?:debloquer|dechiffrer) (?:mes|ses|nos|les) (?:fichiers|photos|documents|dossiers|donnees)\b"
+        + @"|\b(?:alerte antivirus|antivirus signale)\b[^.!?;]{0,50}\bprogramme inconnu (?:qui )?(?:tourne|s'execute)\b", Options);
+
+    // A legitimate QR code, an MFA prompt or a password reset alone is no incident. Look for actual entry, disclosure or remote access.
+    private static readonly Regex Exposed = new(
+        @"\b(?:(?:scanne|flashe|suivi|clique sur) (?:un|le|ce) (?:qr[ -]?code|code qr|lien (?:recu|du sms))|lien externe)\b.{0,95}?\b" + TypedText
+        + @"|\b(?:sms|textos?)\b.{0,80}\b(?:suivi le lien|(?:compte|messagerie) (?:etait )?bloquee?)\b.{0,65}\b(?:" + TypedText + @"|(?:tape|saisi|entre) (?:mes|ses) informations sur (?:le|un) site\b)"
+        + @"|\b(?:fausse (?:alerte|livraison|page)|faux (?:concours|site)|(?:page|site) (?:bizarre|suspecte?|douteu\w+))\b.{0,75}\b(?:" + TypedText + @"|" + Secret + @" (?:saisi|tape|entre)\w*\b|confirme (?:mes|ses) acces\b|(?:saisi|rentre) (?:mon|le) nouveau mot de passe\b)"
+        + @"|\b(?:entre|saisi|tape|rentre|renseigne)\b[^.!?;]{0,40}\b(?:mon|mes|son|ses) " + Secret + @" sur (?:une? |la |le )(?:page|site) (?:bizarre|suspecte?|douteu\w+)\b"
+        + @"|\b(?:partage|communique|donne|dicte) (?:mon|son|le) code (?:d'acces|de (?:verification|double authentification))\b[^.!?;]{0,35}\b(?:a voix haute|message vocal|a un inconnu)\b"
+        + @"|\b(?:accepte|autorise) (?:une |l'|la |un )?(?:invitation|acces|connexion|prise en main) a distance\b[^.!?;]{0,45}\b(?:inconnu\w*|imit\w+|faux|fausse)\b"
+        + @"|\b(?:active les macros|installe une mise a jour)\b[^.!?;]{0,35}\b(?:faux|fausse|factice|frauduleu\w+)\b|\bmise a jour (?:de securite )?factice installee\b"
+        + @"|\btrouve (?:une |la )?cle usb\b.{0,70}\b(?:branchee?|connectee?) (?:sur|a|dans) (?:mon|le|un|son) (?:pc|poste|ordinateur)\b", Options);
+    private static readonly Regex Routine = new(@"\b(?:reinitialis\w+|invitation (?:teams|zoom)|visio\w*|reunion|webex|authenticator|inscription|activation|configur\w+ (?:la |ma )?(?:mfa|double authentification)|(?:site|connexion|page) (?:officiel|habituel)(?:le)?|intranet)\b", Options);
+    private static readonly Regex Explained = new(@"\b(?:assistance a distance|prise en main (?:autorisee|du technicien|en cours)|(?:touche|bouton) (?:est )?(?:coince|bloque)e?)\b", Options);
+    private static readonly Regex Dismissed = new(
+        @"\b(?:aucune? |(?:pas|jamais) (?:(?:fait|effectue|valide|eu) )?(?:de |d'|un |une |ete )?|sans avoir |ni )(?:connexion|session|activite|alerte|notification|transfert|envoi|change|modifie|accepte|autorise|active|suivi|flashe|branche|connecte|paye|virement|paiement|partage|dicte|donne|verse|document confidentiel|faux fournisseur)\w*\b"
+        + @"|\b(?:si (?:jamais|je|nous|un|une|on)|en cas de|que faire si|comment (?:signaler|eviter|prevenir)|faux positif|test de|exemple|evitant|rappel de securite)\b", Options);
+
+    // A disclaimer appended to a report should neither trigger nor cancel it. Only inspect the surrounding sentence(s) of the match.
+    private static bool Reported(string text, Regex incident, Regex? explanation = null) => incident.Matches(text).Any(match =>
+    {
+        var before = text.AsSpan(Math.Max(0, match.Index - Breath)..match.Index);
+        var after = text.AsSpan((match.Index + match.Length)..Math.Min(text.Length, match.Index + match.Length + Breath));
+        var start = match.Index - before.Length + before.LastIndexOfAny(".!?") + 1;
+        var end = match.Index + match.Length + (after.IndexOfAny(".!?") is >= 0 and var stop ? stop : after.Length);
+        var near = text.AsSpan(start..end);
+        return !Dismissed.IsMatch(near) && !Taught.IsMatch(near) && !Foot.IsMatch(near) && explanation?.IsMatch(near) != true;
+    });
+
+    // A bank transfer to an impostor calls for the accounts team, not just instructions to disconnect a PC.
+    private static readonly Regex Payment = new(@"\b(?:virements?|paiements?|paye|verse|coordonnees bancaires|rib|iban|(?:cartes?|codes?|bons?) cadeaux?|documents? confidentiels?)\b", Options),
+        Impostor = new(@"\b(?:(?:faux|pretendu|soi-disant) (?:fournisseur|directeur|dirigeant|president|patron|maire|chef|comptable|rib|iban)|se (?:fait|faisait|faisant) passer pour (?:mon|notre|le|un) (?:directeur|patron|president|fournisseur)|(?:rib|iban|coordonnees bancaires) (?:ont |a )?(?:ete )?(?:chang\w+|modifi\w+)\b[^.!?;]{0,45}\b" + Unasked + @")\b", Options),
+        Gift = new(@"\b(?:directeur|patron|president|chef|direction)\b[^.!?;]{0,65}\bdemand\w+\b[^.!?;]{0,60}\b(?:cartes?|codes?|bons?) cadeaux?\b[^.!?;]{0,25}\b(?:urgence|urgent\w*|immediatement)\b", Options);
+
+    private static bool Fraud(string plain) => Payment.IsMatch(plain) && Sentence.Matches(plain).Any(sentence =>
+        !Foot.IsMatch(sentence.Value) && !Dismissed.IsMatch(sentence.Value) && !Taught.IsMatch(sentence.Value)
+        && (Told(sentence.Value, Payment, Impostor) || Gift.IsMatch(sentence.Value)));
+
+    private static bool Deceived(string plain)
+    {
+        // « Une application que je n'ai pas installée » is evidence, while « je n'ai pas installé la pièce jointe » is not.
+        if (Reported(plain, Unrecognized) || Reported(plain, Unattended, Explained)) return true;
+        var told = Sentence.Matches(plain).Select(sentence => (Said: sentence.Value, Done: Untouched.Replace(sentence.Value, " ")));
         var done = string.Concat(told.Where(sentence => !Foot.IsMatch(sentence.Said) || Acted.IsMatch(sentence.Done)).Select(sentence => sentence.Done));
         return Told(done, Acted, Lure) || Touched.IsMatch(done) || Told(done, Disclosed, Stranger, Colleague) || Followed.IsMatch(done) || Told(done, Typed, Mailed) || Caught.IsMatch(done)
-            || Told(done, Infected, but: Harmless) || Told(done, Held, but: Ciphered) || Told(done, Ransom, but: Taught);
+            || Told(done, Infected, but: Harmless) || Told(done, Held, but: Ciphered) || Told(done, Ransom, but: Taught)
+            || Reported(done, Exposed, Routine);
+    }
+
+    // The usual single paragraph is already normalized for Safeguards. Only a mail with gaps needs a second reading.
+    internal static (bool Intrusion, bool Fraud, bool Missing) Read(string message, string plain)
+    {
+        var spoken = Gap.IsMatch(message) ? WordRoots.Plain(Ended(message)) : plain;
+        var intrusion = Deceived(spoken);
+        return (intrusion, Fraud(spoken), !intrusion && Lost(spoken));
     }
 
     /// <summary>The message in the words of the person, without the sentences by which the foot of a mail warns everybody.</summary>
@@ -88,7 +171,6 @@ internal static class Breach
 
     /// <summary>A new paragraph ends a sentence, as a full stop does: many people write none before their signature.</summary>
     private static string Ended(string message) => Gap.Replace(message, " . ");
-    private static string Spoken(string message) => WordRoots.Plain(Ended(message));
 
     /// <summary>What was done, with what makes it a danger in the same breath, and nothing there that explains it. Further away, a long ticket speaks of something else.</summary>
     private static bool Told(string text, Regex act, Regex? mark = null, Regex? but = null) => act.Matches(text).Any(here =>

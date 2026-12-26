@@ -637,6 +637,31 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
     const lead = () => turn(t => t.show(H.view({ draft: true, question: '' })));
     const last = async () => (await calls('assistant.ask')).at(-1);
     const told = () => page.locator('.as-told').allInnerTexts();
+    // Let the test settle the two operations separately, even on an unusually fast computer.
+    async function undoStudy() {
+      await page.evaluate(() => {
+        H.replies['study.feedback'] = args => args.undo
+          ? new Promise((resolve, reject) => { H.finishUndo = resolve; H.failUndo = reject; })
+          : new Promise(resolve => { H.finishFeedback = resolve; });
+      });
+      await ask('La messagerie redemande le mot de passe');
+      const { conversationId } = await last(), key = 'savoir:essai';
+      await turn((t, key) => {
+        const gestures = H.gestures();
+        gestures[0].sources = [{ key, kind: 'note', title: 'Fiche relue par le service', text: 'Supprimer le mot de passe enregistré.', ticket: '', url: '', also: [] }];
+        t.resolve(H.view({ gestures }));
+      }, key);
+      await act('Sans effet').click();
+      await act('Annuler', page.locator('.as-gesture').first()).click();
+      assert.equal(await page.locator('.as-notebook').count(), 0, 'the local undo is immediate');
+      const failed = { key, works: false, conversationId };
+      assert.deepEqual(await calls('study.feedback'), [failed]);
+      await page.evaluate(() => { H.finishFeedback({ saved: true, receipt: 'avis-test' }); });
+      await page.waitForFunction(() => !!H.finishUndo);
+      assert.deepEqual(await calls('study.feedback'), [failed, { key, conversationId, undo: 'avis-test' }]);
+      assert.equal((await calls('relais.memory.forget.preview')).length, 0);
+      assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+    }
     const cases = {
       'thanks keeps the answer, and enters neither the title nor the follow-up': async () => {
         await ask('Le badge est refusé'); await turn(t => t.resolve());
@@ -841,6 +866,34 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await act('Annuler', page.locator('.as-gesture').first()).click();
         await page.waitForFunction(count => H.calls('relais.memory.forget').length === count + 1, from);
         await page.evaluate(() => { delete H.replies['relais.memory.feedback']; });
+      },
+      'undoing « Sans effet » on a learned note waits for its own receipt': async () => {
+        await undoStudy();
+        await page.evaluate(() => { H.finishUndo({ saved: true }); });
+        await page.waitForFunction(() => H.said.includes('Annulé.'));
+        assert.deepEqual(await page.evaluate(() => H.toasts), []);
+      },
+      'a learned note can refuse an undo after the notebook has been restored': async () => {
+        await undoStudy();
+        await page.evaluate(() => { H.finishUndo({ saved: false }); });
+        await page.waitForFunction(() => H.toasts.length === 1);
+        assert.deepEqual(await page.evaluate(() => H.toasts[0]), ['Avis retiré du carnet. Son retrait de la fiche du service n’a pas été confirmé.', 'warning']);
+        assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+        assert.equal(await page.locator('.as-notebook').count(), 0);
+      },
+      'a failed undo on a learned note is not announced as saved': async () => {
+        await undoStudy();
+        await page.evaluate(() => { H.failUndo(new Error('Échec inventé')); });
+        await page.waitForFunction(() => H.toasts.length === 1);
+        assert.equal(await page.evaluate(() => H.toasts[0][1]), 'warning');
+        assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
+      },
+      'a late undo on a learned note says nothing in a new conversation': async () => {
+        await undoStudy();
+        await act('Nouvelle question').click();
+        await page.evaluate(() => { H.failUndo(new Error('Échec inventé')); });
+        assert.deepEqual(await page.evaluate(() => H.toasts), []);
+        assert.equal(await page.evaluate(() => H.said.includes('Annulé.')), false);
       },
       'another problem leaves the ticket of the former one': async () => {
         await page.evaluate(() => H.mount({ ticket: { id: '91010', title: 'Badge refusé', url: 'https://glpi.example/front/ticket.form.php?id=91010' } }));
@@ -1061,6 +1114,7 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         await readable('alert, requester'); await shot('dem-alerte-tout-de-suite');
         await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
         await act('Préparer aussi une demande écrite').waitFor();
+        assert.equal(await act('Je préfère envoyer une demande').count(), 0, 'only one way to write under an alert');
         assert.equal(await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).count(), 1);
         assert.equal(await page.evaluate(() => H.said.filter(text => text.includes('N’utilisez plus ce poste')).length), 1, 'a screen reader says this alert once');
       },
@@ -1112,13 +1166,22 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
         const description = page.getByLabel('Description du ticket');
         await ask('J’ai cliqué sur un lien suspect');
         await turn(t => t.resolve(H.view({ state: 'alert', warning: 'N’utilisez plus ce poste.', gestures: [], advice: [], question: '', others: [] })));
+        await ask('Que sais-tu de moi ?');
+        await turn(t => t.raw({ mode: 'memory', message: 'Aucun souvenir pour le moment.', memoryCard: { action: 'list', items: [], total: 0 } }));
+        await page.getByText('Aucun souvenir pour le moment.').waitFor();
+        assert.equal(await page.locator('[data-focus="request"]').count(), 1);
+        assert.ok(await page.getByRole('alert').filter({ hasText: 'N’utilisez plus ce poste.' }).isVisible());
         await act('Préparer aussi une demande écrite').click();
         await description.waitFor();
         assert.match(await description.inputValue(), /lien suspect/);
+        assert.doesNotMatch(await description.inputValue(), /Que sais-tu/);
+        assert.equal(await act('Poser la question telle quelle').count(), 0);
         assert.ok(await page.locator('.as-notice.is-danger').filter({ hasText: 'N’utilisez plus ce poste.' }).isVisible());
         assert.equal(await page.getByText('Je n’ai pas trouvé d’aide sur ce problème.').count(), 0);
         await readable('a request under an alert'); await noOverflow('a request under an alert'); await shot('dem-demande-alerte');
         await act('Revenir').click(); await act('Préparer aussi une demande écrite').waitFor();
+        assert.equal(await act('Je préfère envoyer une demande').count(), 0);
+        await act('Poser la question telle quelle').waitFor();
       },
       'what a requester writes after « Ça marche » is answered': async () => {
         await asUser();
@@ -1213,6 +1276,40 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
           await description.waitFor();
           assert.equal(await description.inputValue(), '');
         } finally { await page.evaluate(value => { H.state.session = { ...H.state.session, account: value }; }, account); }
+      },
+      'a word to the memory keeps the answer, the chosen gesture and the original question': async () => {
+        await ask('La messagerie redemande le mot de passe');
+        await turn(t => t.resolve(H.view({ work: { ...H.view().work, unreachable: true } })));
+        await page.locator('.as-gesture.is-folded button').click();
+        await ask('Retiens que je suis au bureau 4');
+        await turn(t => t.raw({ mode: 'memory', message: 'À confirmer avant d’être retenu.', memoryCard: { action: 'keep', text: 'Je suis au bureau 4', kind: 'consigne', token: 'essai' } }));
+        await act('Retenir').waitFor();
+        assert.equal(await page.locator('.as-gesture.is-open').getAttribute('data-gesture'), 'g2');
+        assert.deepEqual(await told(), []);
+        await act('Copier').click();
+        const copied = (await calls('app.copy')).at(-1).text;
+        assert.match(copied, /Recréer le profil/); assert.doesNotMatch(copied, /bureau 4/);
+        await act('Ne pas retenir').click(); await page.getByText('Non retenu.').waitFor();
+        await page.locator('.as-gesture.is-folded button').click();
+        assert.equal(await act('Retenir').count(), 0, 'a redraw keeps the receipt');
+        await act('Vérifier de nouveau').click(); await asks(3);
+        assert.equal((await last()).question, 'La messagerie redemande le mot de passe');
+        assert.deepEqual((await last()).thread, (await calls('assistant.ask'))[0].thread);
+      },
+      'a requester can address the memory without losing the advice or changing a request': async () => {
+        await asUser();
+        await ask('Mon écran est noir');
+        await turn(t => t.resolve(H.view({ state: 'help', gestures: [], advice: ['Vérifiez le câble.'], others: [], question: '' })));
+        await ask('Retiens que je suis au bureau 4');
+        await turn(t => t.raw({ mode: 'memory', message: 'À confirmer avant d’être retenu.', memoryCard: { action: 'keep', text: 'Je suis au bureau 4', kind: 'consigne', token: 'essai' } }));
+        await act('Poser la question telle quelle').waitFor();
+        assert.ok(await act('Ça marche').isVisible());
+        await act('Je préfère envoyer une demande').click();
+        const description = await page.getByLabel('Description du ticket').inputValue();
+        assert.match(description, /Mon écran est noir/); assert.doesNotMatch(description, /bureau 4/);
+        await act('Revenir').click(); await act('Poser la question telle quelle').click(); await asks(3);
+        assert.equal((await last()).question, 'Retiens que je suis au bureau 4');
+        assert.equal((await last()).plain, true);
       },
       'a word to the memory is no title, and can be asked as it is': async () => {
         await asUser();

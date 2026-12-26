@@ -657,6 +657,12 @@ try {
                 }
                 catch { $failedSuites.Add("$($suite.Project): $($_.Exception.Message)"); Write-Host "FAIL suite $($suite.Project): $($_.Exception.Message)" }
             }
+            # The assistant entry point and the feedback operation are exercised by the session suite.
+            try {
+                Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/RuntimeSessionChecks/RuntimeSessionChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '--', '--assistant-only') `
+                    -LogName 'assistant-session.log' -TimeoutSeconds 600 -ExpectedPattern '(?m)^([1-9]\d*)/\1 Runtime session isolation and shutdown checks passed\.\r?$'
+            }
+            catch { $failedSuites.Add("RuntimeSessionChecks: $($_.Exception.Message)"); Write-Host "FAIL assistant session: $($_.Exception.Message)" }
             if ($failedSuites.Count) { throw "$($failedSuites.Count) suites failed: $($failedSuites -join ' | ')" }
         }
         'AssistantPages' {
@@ -677,7 +683,7 @@ try {
                 @{ Script = 'tests/StudyChecks/savoir-ui.cjs'; Pattern = '(?m)^La page « Savoir » : tous les contrôles sont réussis\.\r?$' },
                 @{ Script = 'tests/TicketResolutionChecks/relais-conversations-ui.cjs'; Pattern = '(?m)^PASS conversation history UI' },
                 @{ Script = 'tests/TicketResolutionChecks/assistant-kbza-clear-ui.cjs'; Pattern = '(?m)^PASS KBZA space-clear UI' },
-                @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^44/44 ticket work checks passed\.\r?$' },
+                @{ Script = 'tests/TicketWorkChecks/run.cjs'; Pattern = '(?m)^47/47 ticket work checks passed\.\r?$' },
                 @{ Script = 'tests/ErgonomicsChecks/operation-status.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') },
                 @{ Script = 'tests/ErgonomicsChecks/imports.test.mjs'; Pattern = '(?m)^# fail 0\r?$'; Options = @('--test', '--test-reporter=tap') }
             )

@@ -65,7 +65,12 @@ export async function renderAssistant(ctx) {
     const key = inside ? active.closest('[data-focus]')?.dataset.focus : '', at = scroll.scrollTop;
     page.dataset.mode = requester() ? 'user' : 'tech'; page.dataset.state = talk.state;
     // A form in progress is worth more than a fresh drawing of it.
-    if (!self.sending) replaceChildren(thread, ...(requester() ? guide(self) : inquiryOrAnswer()));
+    if (!self.sending) {
+      const parts = requester() ? guide(self) : inquiryOrAnswer();
+      // Keep an alert and the way to report it first, even with a long list of memories.
+      if (talk.memory?.aside && !talk.request) parts.splice(talk.view?.warning ? parts.length : 1, 0, memoryBlock());
+      replaceChildren(thread, ...parts);
+    }
     paintTop(); paintSide(); paintDock();
     scroll.scrollTop = at;
     // A field of a form that was put back as it was keeps the cursor.
@@ -106,10 +111,14 @@ export async function renderAssistant(ctx) {
   }
   /** What the assistant says of itself, of its memory, or to have the problem described: words, without a source. */
   function saidBlock() {
-    if (!talk.memory) return el('section', { class: 'as-card' }, el('p', { class: 'as-said', text: spaced(talk.message) }), talk.notice ? el('p', { class: 'as-muted', text: talk.notice }) : null);
+    if (talk.memory && !talk.memory.aside) return memoryBlock();
+    return el('section', { class: 'as-card' }, el('p', { class: 'as-said', text: spaced(talk.message) }), talk.notice ? el('p', { class: 'as-muted', text: talk.notice }) : null);
+  }
+  function memoryBlock() {
+    const { result, text } = talk.memory;
     // The card keeps its fields and its receipts: it is built once for one answer.
     if (self.card?.for !== talk.memory) self.card = { for: talk.memory, node: el('section', { class: 'as-card' }, ...relaisMemory({ env, control: (label, run, options) => button(label, run, options) })
-      .reply(talk.memory, { source: 'cache', installation: env.installation, conversationId: talk.id }, () => ask(env, talk.asked.message, { plain: true }))) };
+      .reply(result, { source: 'cache', installation: env.installation, conversationId: talk.id }, () => ask(env, text, { plain: true }))) };
     return self.card.node;
   }
   function pastMessages() {
@@ -232,9 +241,14 @@ export async function renderAssistant(ctx) {
     announce(words.announce.noted); focus('worked:' + activeKey());
   }
   async function undone(key) {
-    const kept = takeBack(env, key);
-    paint(); announce(words.announce.undone); focus('worked:' + key) || focus('title');
-    await kept;
+    const { id, asked } = talk, kept = takeBack(env, key);
+    paint(); focus('worked:' + key) || focus('title');
+    const confirmed = await kept;
+    if (signal.aborted || talk.id !== id || talk.asked !== asked || talk.results.has(key)) return;
+    if (confirmed === false) {
+      const message = 'Avis retiré du carnet. Son retrait de la fiche du service n’a pas été confirmé.';
+      if (env.notify) env.notify(message, 'warning'); else announce(message);
+    } else announce(words.announce.undone);
   }
   /** The request on the screen goes, and what GLPI prepared for it with it. */
   function forget() { self.request?.editor?.retire(); self.request = null; self.closeSheet?.(); }

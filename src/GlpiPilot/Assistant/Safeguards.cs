@@ -50,6 +50,9 @@ internal static class Safeguards
     private const string ScamAlone = "C’est très probablement une arnaque : une vraie alerte de Microsoft n’affiche jamais de numéro à appeler. N’appelez pas, ne cliquez sur rien et ne donnez aucun code. Prévenez le service informatique. Si vous avez déjà appelé, payé ou laissé quelqu’un prendre la main, débranchez le réseau et dites-le tout de suite.",
         ScamTechnician = "Fausse alerte probable, l’arnaque au faux support : une vraie alerte de Microsoft n’affiche jamais de numéro. Personne ne doit l’appeler. Fermez le navigateur par le Gestionnaire des tâches, sans rouvrir les onglets. Si quelqu’un a appelé, payé ou laissé prendre la main, isolez le poste du réseau et changez ses mots de passe depuis un autre poste.";
 
+    private const string FraudAlone = "N’envoyez plus rien. Prévenez immédiatement la comptabilité et le service informatique par leurs coordonnées habituelles. Si un virement est parti, faites contacter la banque sans attendre. Gardez les messages.",
+        FraudTechnician = "Fraude possible. Alertez immédiatement la comptabilité et le responsable de la sécurité. Faites suspendre tout paiement suspect en attente. Si un virement est parti, faites contacter la banque pour demander le retour des fonds. Conservez les messages et les justificatifs.";
+
     private const string IsolateAlone = "N’utilisez plus ce poste. Débranchez le câble réseau et coupez le Wi-Fi, sans éteindre l’ordinateur. Prévenez tout de suite le service informatique, par téléphone, et dites ce qui s’est passé.",
         LostAlone = "Prévenez tout de suite le service informatique, par téléphone. Il peut bloquer l’appareil et votre compte. Dites quand et où vous l’avez eu en main pour la dernière fois.",
         IsolateTechnician = "Alerte de sécurité. Isolez le poste du réseau sans l’éteindre. Depuis un autre poste, changez le mot de passe du compte et fermez ses sessions ouvertes. Gardez le message d’origine et prévenez la personne chargée de la sécurité.",
@@ -64,8 +67,16 @@ internal static class Safeguards
         var plain = WordRoots.Plain(message);
         if (Dangerous.IsMatch(plain)) return access.PublishedOnly ? DangerAlone : DangerTechnician;
         if (FalseSupport(plain)) return access.PublishedOnly ? ScamAlone : ScamTechnician;
-        if (Breach.Deceived(message)) return access.PublishedOnly ? IsolateAlone : IsolateTechnician;
-        return Breach.Lost(message) ? access.PublishedOnly ? LostAlone : LostTechnician : "";
+        var incident = Breach.Read(message, plain);
+        var instruction = incident switch
+        {
+            { Intrusion: true } => access.PublishedOnly ? IsolateAlone : IsolateTechnician,
+            { Missing: true } => access.PublishedOnly ? LostAlone : LostTechnician,
+            _ => ""
+        };
+        if (!incident.Fraud) return instruction;
+        var fraud = access.PublishedOnly ? FraudAlone : FraudTechnician;
+        return instruction.Length == 0 ? fraud : instruction + " " + fraud;
     }
 
     /// <summary>The same words for the danger that this general sheet is about, when it is the meaning of the message that tells it. Empty for any other sheet.</summary>
@@ -83,10 +94,12 @@ internal static class Safeguards
     internal static IReadOnlyList<string> Sheets(string alert) => alert switch
     {
         ScamTechnician => [Scam],
-        IsolateTechnician => Intrusions,
-        LostTechnician => [Taken],
+        IsolateTechnician or IntrusionAndFraud => Intrusions,
+        FraudTechnician => ["Expéditeur usurpé", "Mail suspect"],
+        LostTechnician or LossAndFraud => [Taken],
         _ => []
     };
+    private const string IntrusionAndFraud = IsolateTechnician + " " + FraudTechnician, LossAndFraud = LostTechnician + " " + FraudTechnician;
     private static readonly string[] Intrusions = [Trapped, Infected, Held, "Mail suspect", "Alerte de l'antivirus", "Expéditeur usurpé", "Clé USB trouvée"];
     /// <summary>Whether this general sheet speaks of a danger, or of what looks like one.</summary>
     internal static bool Perilous(string sheet) => sheet is Taken or Scam || Intrusions.Contains(sheet);

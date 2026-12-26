@@ -103,7 +103,7 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
   // A request that GLPI already has, and that nobody searched for, is over: what follows is another one.
   if (talk.requested && !talk.thread) { talk.passing = true; another(); }
   // An order that GLPI must carry out answers nothing here: what was on the screen comes back.
-  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped', 'decided', 'letter'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
+  const before = interrupted?.before || Object.fromEntries(['state', 'title', 'told', 'view', 'message', 'memory', 'notice', 'asked', 'facts', 'thought', 'stage', 'components', 'took', 'messages', 'error', 'chosen', 'passing', 'dropped', 'decided', 'letter'].map(name => [name, name === 'told' ? [...talk.told] : talk[name]]));
   // « Ça marche » closed the problem of a requester: what comes next is answered on the screen, and not under « Bonne journée ».
   if (talk.mode === 'user' && talk.notes.some(note => note.verdict === 'worked')) {
     Object.assign(before, { notes: talk.notes, results: talk.results });
@@ -149,6 +149,14 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
     }
     // « Merci » is answered in a word: the answer stays, and the word enters neither the title nor what is written in GLPI.
     if (result.mode === 'chat' && before.view) { Object.assign(talk, before, { notice: result.message || '', decided: true }); return; }
+    // A word to the memory has its own card and its own question. It changes neither the problem nor the answer to retry.
+    if (result.mode === 'memory') {
+      const aside = !!before.title && (!before.passing || !!before.letter);
+      if (aside) Object.assign(talk, before);
+      else Object.assign(talk, { state: 'said', message: result.message || '', notice: added(result), passing: true, components: result.components || talk.components });
+      talk.memory = { result, text, aside };
+      return;
+    }
     if (root && result.thread?.root && result.thread.root !== root) {
       // Another problem: neither the results nor the ticket of the former one are its own.
       Object.assign(talk, { title: text, told: [], notes: [], results: new Map(), tried: new Set(), sheets: new Map(), ticket: null });
@@ -157,11 +165,8 @@ export async function ask(env, message, { told = '', lead = '', again = false, s
     if (result.view?.about) talk.ticket = { id: result.view.about.ticket, title: result.view.about.title, url: result.view.about.url };
     if (result.thread) talk.thread = result.thread;
     if (result.view) measured(talk.took);
-    // What is said to the memory is no part of a problem: it neither names it nor enters the request.
-    const aside = result.mode === 'memory' && !!before.title && !before.passing;
-    if (aside) talk.told = before.told;
-    Object.assign(talk, { state: result.view ? 'answer' : 'said', view: withKeys(result.view, result.points), message: result.message || '', memory: result.mode === 'memory' ? result : null,
-      notice: added(result), passing: result.mode === 'chat' || result.mode === 'memory' && !aside, components: result.components || talk.components });
+    Object.assign(talk, { state: result.view ? 'answer' : 'said', view: withKeys(result.view, result.points), message: result.message || '',
+      notice: added(result), passing: result.mode === 'chat', components: result.components || talk.components });
   } catch (error) {
     if (talk.pending !== pending || pending.replaced) return;
     // The host may drop a question by itself, on a lock or a new model: it is stopped, not broken.

@@ -223,7 +223,7 @@ internal static class AssistantAnswer
     {
         if (read is not null && read.Lines.Any(line => line.Kind == LineKind.Remedy)) return Written(question, read, file, LeftOut(question, read, file, attempts, over: true), attempts, tried);
         // The model named cases and nothing it wrote of them held, or there is no model: the tickets speak for themselves.
-        var open = file.Pieces.Where(piece => !attempts.Covers(piece.Answer)).ToList();
+        var open = file.Pieces.Where(piece => Remaining(piece, attempts)).ToList();
         // A note of the service takes the place of no case.
         var chosen = read is null ? open.Take(Composed + open.Count(piece => piece.Guide is { Note: true })).ToList()
             : open.Where(piece => Praised(question, piece) || read.Useful.Contains(piece.Letter)).OrderByDescending(piece => Praised(question, piece)).ThenBy(piece => read.Useful.ToList().IndexOf(piece.Letter)).ToList();
@@ -255,6 +255,10 @@ internal static class AssistantAnswer
     private static string Missing(LibraryQuestion question, bool tried) => question.PublishedOnly ? tried ? "Ce que l’aide propose pour ce problème, vous l’avez déjà essayé." : "Je n’ai pas trouvé d’aide publiée pour ce problème."
         : tried ? "Ce qui avait réglé les cas proches, vous l’avez déjà essayé." : "Aucun ticket résolu ne décrit ce problème.";
 
+    // A long step can cover most of a procedure's words and still leave a short final check.
+    private static bool Remaining(CasePiece piece, Attempts attempts) => piece.Guide is { Sheet: true } sheet
+        ? sheet.Steps.Any(step => !attempts.Covers(step)) : !attempts.Covers(piece.Answer);
+
     /// <summary>What a person noted here as the remedy of such a problem.</summary>
     private static bool Praised(LibraryQuestion question, CasePiece piece) => !question.PublishedOnly && piece.ToldBy(question.Worked);
 
@@ -263,8 +267,15 @@ internal static class AssistantAnswer
     private static List<CasePiece> LeftOut(LibraryQuestion question, AnswerCheck read, CaseFile file, Attempts attempts, bool over)
     {
         var told = read.Lines.SelectMany(line => line.Letters).ToHashSet();
-        return file.Pieces.Where(piece => (Praised(question, piece) || over && piece.Remedy?.Score >= Sure) && !told.Contains(piece.Letter) && !attempts.Covers(piece.Answer))
-            .OrderByDescending(piece => Praised(question, piece)).ThenByDescending(piece => piece.Remedy?.Score).Take(Forgotten).ToList();
+        var missing = file.Pieces.Where(piece => !told.Contains(piece.Letter) && Remaining(piece, attempts)).ToList();
+        var cases = missing.Where(piece => Praised(question, piece) || over && piece.Remedy?.Score >= Sure)
+            .OrderByDescending(piece => Praised(question, piece)).ThenByDescending(piece => piece.Remedy?.Score).Take(Forgotten);
+        // A checked line from another source must not hide a selected sheet whose paraphrase failed.
+        // Only the original procedure can be shown, once the model has finished and the attempts have been checked.
+        if (!over) return cases.ToList();
+        var sheets = missing.Where(piece => piece.Guide is { Sheet: true } && read.Useful.Contains(piece.Letter)
+            && read.Rejected(piece.Letter) && !piece.ToldBy(question.Failed));
+        return cases.Union(sheets).ToList();
     }
 
     /// <summary>What the model wrote. A case that it left out is told as its ticket tells it: at its rank when the model had named it useful, at the end

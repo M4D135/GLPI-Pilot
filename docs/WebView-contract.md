@@ -252,7 +252,9 @@ Les formulaires et mutations de données transmettent la révision reçue lors d
 
 `operations.cancel` est une opération enregistrée qui contourne le sémaphore métier pour annuler les travaux admis, y compris les collectes programmées. Les autres opérations sont sérialisées. `DisposeAsync` ferme l’admission, annule puis draine les tâches avant de libérer le navigateur et les ressources.
 
-La fermeture native émet `app.beforeClose` avec un nonce ; la page annule les travaux, attend son cleanup asynchrone, puis répond `app.closeReady`. Ce cleanup termine notamment les écritures déjà engagées, les positions de lecture et les écritures en attente du brouillon de suivi. Les notes personnelles s’enregistrent à chaque pause et au départ de la fiche (`ticket-drafts.js`) ; une écriture refusée est retentée ici et garde la fenêtre ouverte si elle échoue encore. Il ne s’agit pas d’une sauvegarde automatique générale des formulaires. Une erreur ou un délai de 15 secondes sans confirmation maintient la fenêtre ouverte. Le démarrage n’est acquitté qu’après navigation locale, bootstrap C# et première peinture confirmée par la page.
+La fermeture native émet `app.beforeClose` avec un jeton à usage unique. La page annule les travaux, attend la fin des écritures, puis répond `app.closeReady`. Elle enregistre notamment les positions de lecture et le brouillon de suivi. Les notes personnelles s’enregistrent à chaque pause et au départ de la fiche (`ticket-drafts.js`). Une écriture refusée est retentée ici et garde la fenêtre ouverte si elle échoue encore. Il ne s’agit pas d’une sauvegarde automatique générale des formulaires.
+
+Après 15 secondes sans réponse, `app.closeDelayed` signale l’attente. La fenêtre se ferme dès que la page confirme la sauvegarde, même tardivement. Une nouvelle demande après ce délai remplace le jeton et réutilise la sauvegarde en cours. Seule la réponse au dernier jeton est acceptée. Un refus laisse la fenêtre ouverte. Le démarrage n’est acquitté qu’après navigation locale, bootstrap C# et première peinture confirmée par la page.
 
 ## Import préparé et changement de contexte
 

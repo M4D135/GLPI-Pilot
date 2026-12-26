@@ -16,7 +16,11 @@ export function notebook(ctx) {
  * after the rest. A sheet of the service keeps count of its own failures. */
 export function remember(env, note, gesture) {
   const source = gesture.sources[0], works = note.verdict === 'worked';
-  if (source?.key.startsWith('savoir:')) note.saving = works ? null : env.api.call('study.feedback', { key: source.key, works, conversationId: talk.id });
+  if (source?.key.startsWith('savoir:')) {
+    const key = source.key, conversationId = talk.id;
+    note.saving = works ? null : env.api.call('study.feedback', { key, works, conversationId })
+      .then(saved => { if (saved?.receipt) note.study = { key, conversationId, undo: saved.receipt }; });
+  }
   else if (source && readPreference('memory') === 'on') note.saving = env.api.call('relais.memory.feedback', { source: 'cache', installation: env.installation, conversationId: talk.id, cited: gesture.sources.map(item => item.key),
     key: source.key, works, question: [talk.title, ...talk.told].join(' ').slice(0, 600), confirmed: true })
     // What was already kept before this click is not this click's to forget.
@@ -28,6 +32,11 @@ export function remember(env, note, gesture) {
 export async function takeBack(env, key) {
   const note = undo(key);
   await note?.saving;
+  if (note?.study) {
+    // The notebook has already changed. Only the store can confirm that the card changed too.
+    try { return (await env.api.call('study.feedback', note.study))?.saved === true; }
+    catch { return false; }
+  }
   if (!note?.memory) return;
   const preview = await env.api.call('relais.memory.forget.preview', { ids: [note.memory] });
   if (preview?.token) await env.api.call('relais.memory.forget', { token: preview.token, confirmed: true });

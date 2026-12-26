@@ -28,15 +28,17 @@ internal static class StudyOperationChecks
             var first = await f.Call("study.feedback", new { key = learned, conversationId = "test-a", works = false });
             var second = await f.Call("study.feedback", new { key = learned, conversationId = "test-b", works = false });
             Require(!(await Served()).Contains("savoir:", StringComparison.Ordinal), "La seconde conversation doit retirer la fiche.");
-            async Task Undo(string conversationId, JsonElement saved)
+            async Task Undo(string conversationId, JsonElement saved, bool expected)
             {
-                await f.Call("study.feedback", new { key = learned, conversationId, undo = saved.GetProperty("receipt").GetString() });
+                var result = await f.Call("study.feedback", new { key = learned, conversationId, undo = saved.GetProperty("receipt").GetString() });
+                Require(result.GetProperty("saved").GetBoolean() == expected, result.GetRawText());
             }
-            await Undo("test-b", first);
+            await Undo("test-b", first, false);
             Require(!(await Served()).Contains("savoir:", StringComparison.Ordinal), "Une autre conversation a pu annuler le premier avis.");
-            await Undo("test-a", first);
+            await Undo("test-a", first, true);
+            await Undo("test-a", first, false);
             Require((await Served()).Contains("savoir:", StringComparison.Ordinal), "L’annulation du premier avis doit rétablir la fiche.");
-            await Undo("test-b", second);
+            await Undo("test-b", second, true);
             // The message, then the button: one person, one failure. The card goes away with the second conversation.
             var key = "savoir:" + card.GetProperty("id").GetString();
             var answer = await f.Call("assistant.ask", new { question = "Le badge du gardien est refusé au portillon", requestId = "savoir-2", conversationId = "essai-a", history = false });

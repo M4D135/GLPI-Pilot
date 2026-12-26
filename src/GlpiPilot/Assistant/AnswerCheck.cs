@@ -58,6 +58,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     private readonly AlreadySaid _said = new(message, attempts, asked);
     private readonly List<char> _useful = [];
     private readonly List<CheckedLine> _lines = [];
+    private readonly HashSet<char> _rejected = [];
     private readonly List<(string Text, string Reason)> _refused = [];
     /// <summary>The steps that name no case, until the next one names its own.</summary>
     private readonly List<string> _waiting = [];
@@ -67,6 +68,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
     /// <summary>The letters that the model kept, the closest first.</summary>
     internal IReadOnlyList<char> Useful => _useful;
     internal IReadOnlyList<CheckedLine> Lines => _lines;
+    internal bool Rejected(char letter) => _rejected.Contains(letter);
     internal IReadOnlyList<(string Text, string Reason)> Refused => _refused;
     /// <summary>The limit of the model stopped this text: only its whole sentences were read.</summary>
     internal bool Cut { get; private set; }
@@ -101,6 +103,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             if (_lines[index] is not { Kind: LineKind.Remedy } line || !line.Text.EndsWith(':')) continue;
             if (index + 1 < _lines.Count && _lines[index + 1] is { Kind: LineKind.Remedy } next && next.Letters.Intersect(line.Letters).Any()) continue;
             _refused.Add((line.Text, "annonce sans suite"));
+            _rejected.UnionWith(line.Letters);
             _lines.RemoveAt(index);
         }
     }
@@ -160,7 +163,12 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
             if (Part(waiting, named) is { Text.Length: > 0 } known) Keep(known); else _refused.Add((waiting, Unnamed));
         _waiting.Clear();
         // Letters alone name the case of the steps before them, and say nothing more.
-        if (part.Text.Length > 0) Keep(part); else if (line.Length > 0) _refused.Add((line, part.Fault));
+        if (part.Text.Length > 0) Keep(part);
+        else if (line.Length > 0)
+        {
+            _refused.Add((line, part.Fault));
+            _rejected.UnionWith(cited);
+        }
     }
 
     /// <summary>What these pieces prove of a line: all of it, else the sentences that hold, as long as one of them says something of the remedy. What was
@@ -185,7 +193,7 @@ internal sealed class AnswerCheck(CaseFile file, string message, Access access, 
         if (part.Left.Length > 0) _refused.Add((part.Left, part.Fault));
         var letters = part.Letters;
         var text = Founded(part.Text, letters);
-        if (attempts.Covers(text)) { _refused.Add((text, "déjà essayé")); return; }
+        if (attempts.Covers(text)) { _refused.Add((text, "déjà essayé")); _rejected.UnionWith(letters); return; }
         var roots = WordRoots.In(text);
         if (Full || _lines.Any(kept => kept.Kind == LineKind.Remedy && Alike(WordRoots.In(kept.Text), roots))) return;
         _lines.Add(new(LineKind.Remedy, text, letters));

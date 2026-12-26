@@ -18,6 +18,34 @@ module.exports = async ({ check, steps, assert }) => {
   await page.waitForFunction(() => [...host.dossiers.values()].find(p => p.id === '48305').notes === 'Dernière frappe', null, { timeout: 3000 });
   await page.waitForTimeout(200); await page.evaluate(() => { host.unexpected.length = 0; });
  });
+ for (const [retry, refuse, name] of [
+  [false, false, 'saves the last note once without a second click'],
+  [true, false, 'saves the last note once despite a retry'],
+  [true, true, 'does not treat a retry before a save error as consent to discard a note']
+ ]) await check('A slow close ' + name, async page => {
+  await reader(page);
+  await page.evaluate(refuse => { host.failSave = refuse; host.holdNext('workplace.personal.save'); }, refuse);
+  await steps.notes(page).fill('Écriture en attente');
+  await page.evaluate(() => host.emit('app.beforeClose', { token: 'un' }));
+  await page.waitForFunction(() => host.ops('workplace.personal.save').length > 0);
+  await page.evaluate(retry => {
+   host.emit('app.closeDelayed', { token: 'un' });
+   if (retry) host.emit('app.beforeClose', { token: 'deux' });
+  }, retry);
+  assert.match(await steps.notices(page), /fermeture attend/i);
+  assert.equal(await page.evaluate(() => host.ops('app.closeReady').length), 0);
+  assert.equal(await page.evaluate(() => host.ops('operations.cancel').length), 1);
+  await page.evaluate(() => host.release());
+  await page.waitForFunction(() => host.ops('app.closeReady').length > 0);
+  assert.deepEqual(await page.evaluate(() => host.ops('app.closeReady').map(call => call.args)), [{ token: retry ? 'deux' : 'un', allow: !refuse }]);
+  if (refuse) {
+   assert.match(await steps.notices(page), /Le disque est plein.*Fermer de nouveau/s);
+   assert.equal(await steps.notes(page).inputValue(), 'Écriture en attente');
+  } else {
+   assert.equal(await page.evaluate(() => host.ops('workplace.personal.save').length), 1);
+   assert.equal(await stored(page, 'notes'), 'Écriture en attente');
+  }
+ });
  await check('A refused save keeps the note on its ticket, says it, and never blocks the next ticket', async page => {
   await reader(page); await page.evaluate(() => { host.failSave = true; }); await steps.notes(page).fill('Note à garder');
   await page.waitForFunction(() => document.querySelector('#notifications').textContent.includes('Notes du ticket 48305 non enregistrées'));

@@ -21,9 +21,9 @@ internal sealed class MainForm : Form, IPilotHost
     private readonly NotifyIcon _notification = new();
     private readonly bool _backupPrepared;
     private readonly string[] _args;
-    private bool _closing, _closed, _tick, _ready, _bootstrapped, _navigated, _placementChanged, _closeRequested, _closeReady, _displayFailed;
+    private bool _closing, _closed, _tick, _ready, _bootstrapped, _navigated, _placementChanged, _displayFailed;
     private Task? _shutdown;
-    private string _closeToken = "";
+    private readonly CloseHandshake _closeHandshake = new();
     private bool _browserLaunchShield, _browserLaunchWasTopMost;
     private long _browserLaunchRevision;
     public int ExitCode { get; private set; }
@@ -224,8 +224,8 @@ internal sealed class MainForm : Form, IPilotHost
                 var closingToken = args.GetProperty("token").GetString(); var allow = args.GetProperty("allow").GetBoolean();
                 return await UiAsync(() =>
                 {
-                    if (!_closeRequested || closingToken != _closeToken) throw new InvalidOperationException("Cette demande de fermeture a expiré.");
-                    if (allow) { _closeReady = true; BeginInvoke(Close); } else { _closeRequested = false; _closeToken = ""; }
+                    if (!_closeHandshake.TryReply(closingToken, allow)) throw new InvalidOperationException("Cette demande de fermeture a expiré.");
+                    if (allow) BeginInvoke(Close);
                     return (object?)new { closing = allow };
                 });
             case "host.screens": return await UiAsync(() => (object?)Screen.AllScreens.Select(s => new { id = s.DeviceName, primary = s.Primary, width = s.WorkingArea.Width, height = s.WorkingArea.Height }).ToArray());
@@ -359,7 +359,7 @@ internal sealed class MainForm : Form, IPilotHost
     {
         if (_closing || _closed || _displayFailed) return;
         _displayFailed = true; _navigated = false; _bootstrapped = false;
-        _closeRequested = false; _closeReady = false; _closeToken = "";
+        _closeHandshake.Reset();
         AppPaths.AppendLog("Affichage interrompu : " + AppPaths.SafeError(error));
         if (!_ready) { ExitCode = 1; Program.ReportStartupFailure(error); Close(); return; }
 
@@ -457,11 +457,10 @@ internal sealed class MainForm : Form, IPilotHost
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(15), _lifetime.Token);
-            if (_closeRequested && !_closeReady && _closeToken == token)
+            if (_closeHandshake.MarkDelayed(token))
             {
-                _closeRequested = false; _closeToken = "";
                 AppPaths.AppendLog("Fermeture différée : la sauvegarde des brouillons n’a pas confirmé sa fin.");
-                _bridge.Publish("app.error", new { message = "La sauvegarde des brouillons n’a pas terminé. La fenêtre reste ouverte ; vérifiez le journal puis réessayez de fermer." });
+                _bridge.Publish("app.closeDelayed", new { token });
             }
         }
         catch (OperationCanceledException) { }
@@ -469,12 +468,12 @@ internal sealed class MainForm : Form, IPilotHost
     private async void ClosingAsync(object? sender, FormClosingEventArgs e)
     {
         if (_closed) return; e.Cancel = true; if (_closing) return;
-        if (!_displayFailed && !_closeReady && _ready && _web.CoreWebView2 is not null)
+        if (!_displayFailed && !_closeHandshake.Ready && _ready && _web.CoreWebView2 is not null)
         {
-            if (_closeRequested) return;
-            _closeRequested = true; _closeToken = Guid.NewGuid().ToString("N");
-            _bridge.Publish("app.beforeClose", new { token = _closeToken });
-            _ = WatchCloseHandshakeAsync(_closeToken); return;
+            var token = _closeHandshake.Request();
+            if (token is null) return;
+            _bridge.Publish("app.beforeClose", new { token });
+            _ = WatchCloseHandshakeAsync(token); return;
         }
         _closing = true;
         try

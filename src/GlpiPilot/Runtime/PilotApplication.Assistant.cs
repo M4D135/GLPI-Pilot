@@ -179,7 +179,14 @@ public sealed partial class PilotApplication
         // A conversation resumed from the history, or begun by a former version, only knows what was asked and cited.
         var problem = before is null ? null : before.Problem ?? new(before.Root.Length > 0 && before.Root != before.Question ? before.Root + "\n" + before.Question : before.Question, "", before.Cited, []);
         RelaisLocalAnswer Describe(string text) => new("describe", text, []) { Talk = "describe", Thread = RelaisThread.After(null, RelaisPrompts.VagueSubject, message, text, []) };
-        if (wanted is null && summed.Length == 0 && before is null && number.Length == 0 && RelaisMessage.Distinctive(message).Length == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(access.PublishedOnly ? RelaisPrompts.VagueForRequester : RelaisPrompts.Vague);
+        // A symptom alone needs a subject. After an answer the very same words report a failed attempt.
+        if (alarm.Length == 0 && wanted is null && summed.Length == 0 && before is null && number.Length == 0
+            && RelaisMessage.Distinctive(message).Length == 0)
+        {
+            if (access.PublishedOnly)
+                return Describe(RelaisPrompts.VagueForRequester);
+            if (TicketLibraryResolutionService.RelaisContentWords(message).Length < 2) return Describe(RelaisPrompts.Vague);
+        }
         var requestId = Text(args, "requestId", 80);
         // The trial reads what the page shows, and when. It changes nothing.
         var watch = RelaisTurnWatch.Current;

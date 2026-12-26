@@ -134,8 +134,36 @@ internal static partial class Program
         await confirmation.GetByRole(AriaRole.Button, new() { Name = "Ouvrir la démonstration", Exact = true }).ClickAsync();
     }
 
+    private static void CheckCloseHandshake()
+    {
+        var close = new CloseHandshake();
+        string Request() => close.Request() ?? throw new InvalidOperationException("The window ignored a new close request.");
+        Require(!close.TryReply(null, true) && !close.TryReply("", true), "No page can approve an unsolicited close.");
+        var first = Request();
+        Require(close.Request() is null && !close.TryReply("wrong", true) && !close.Ready, "A pending close ignores extra clicks and unrelated replies.");
+        Require(close.MarkDelayed(first) && !close.MarkDelayed(first) && !close.Ready, "A slow save warns once without closing.");
+        Require(close.TryReply(first, true) && close.Ready, "A late confirmation closes without a second click.");
+        Require(!close.TryReply(first, false) && !close.TryReply(first, true) && close.Ready && close.Request() is null, "A confirmation is consumed once.");
+
+        close.Reset();
+        var refused = Request();
+        Require(close.MarkDelayed(refused) && close.TryReply(refused, false) && !close.Ready && !close.TryReply(refused, true), "A late refusal keeps the window open and invalidates the token.");
+        var slow = Request();
+        Require(close.MarkDelayed(slow), "A fresh request can follow a refusal.");
+        var retry = Request();
+        Require(retry != slow && !close.MarkDelayed(slow) && close.Request() is null, "A retry replaces the delayed request and ignores its timer.");
+        Require(!close.TryReply(slow, true) && !close.TryReply(slow, false) && !close.Ready, "Stale replies cannot approve or cancel a retry.");
+        Require(close.TryReply(retry, true) && close.Ready && !close.MarkDelayed(retry), "The current token closes before the next timer.");
+
+        close.Reset();
+        var interrupted = Request();
+        close.Reset();
+        Require(!close.TryReply(interrupted, true) && !close.MarkDelayed(interrupted) && !close.Ready, "A display failure invalidates the pending close.");
+    }
+
     private static async Task CheckNavigationInterfaceAsync(string[] args)
     {
+        CheckCloseHandshake();
         var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
         using var playwright = await Playwright.CreateAsync();
         var executable = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");

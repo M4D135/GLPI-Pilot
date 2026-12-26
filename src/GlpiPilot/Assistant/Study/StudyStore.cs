@@ -38,6 +38,9 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         CREATE TABLE IF NOT EXISTS study_notes(topic_id TEXT NOT NULL, ticket_key TEXT NOT NULL, place INTEGER NOT NULL, content_hash TEXT NOT NULL, note TEXT, PRIMARY KEY(topic_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_cards(id TEXT PRIMARY KEY, topic_id TEXT NOT NULL, installation TEXT NOT NULL, content TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
             refuted INTEGER NOT NULL DEFAULT 0, refuted_by TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, reviewed_at TEXT);
+        CREATE TABLE IF NOT EXISTS study_feedback(card_id TEXT NOT NULL, conversation TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(card_id,conversation));
+        CREATE TRIGGER IF NOT EXISTS study_feedback_erased AFTER DELETE ON study_cards BEGIN DELETE FROM study_feedback WHERE card_id=old.id; END;
+        CREATE TRIGGER IF NOT EXISTS study_feedback_reviewed AFTER UPDATE OF refuted ON study_cards WHEN new.refuted=0 BEGIN DELETE FROM study_feedback WHERE card_id=new.id; END;
         CREATE TABLE IF NOT EXISTS study_sources(card_id TEXT NOT NULL, ticket_key TEXT NOT NULL, content_hash TEXT NOT NULL, PRIMARY KEY(card_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_exams(topic_id TEXT NOT NULL, ticket_key TEXT NOT NULL, place INTEGER NOT NULL, alone TEXT, carded TEXT, at TEXT NOT NULL, PRIMARY KEY(topic_id,ticket_key));
         CREATE TABLE IF NOT EXISTS study_questions(id INTEGER PRIMARY KEY, installation TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
@@ -187,7 +190,7 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
         var topic = All(c, tx, row => row.GetString(0), "SELECT topic_id FROM study_cards WHERE id=$id AND status IN ('proposed','kept')", ("$id", id)).FirstOrDefault()
             ?? throw new InvalidOperationException("Cette fiche a changé ou n’est plus à relire. Actualisez la page.");
         // One subject, one card served: the new one takes the place of the former.
-        if (status == StudyCardRow.Kept) TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status='withdrawn', reason='replaced' WHERE topic_id=$topic AND status='kept' AND id<>$id", ("$topic", topic), ("$id", id));
+        if (status == StudyCardRow.Kept) TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status='withdrawn', reason='replaced' WHERE topic_id=$topic AND (status='kept' OR reason='refuted') AND id<>$id", ("$topic", topic), ("$id", id));
         TicketLibraryStore.Execute(c, tx, "UPDATE study_cards SET status=$status, reason='', refuted=0, refuted_by='', reviewed_at=$at, content=COALESCE($content,content) WHERE id=$id",
             ("$status", status), ("$at", Stamp), ("$content", corrected?.Written()), ("$id", id));
         if (never)
@@ -203,9 +206,43 @@ internal sealed class StudyStore(TicketLibraryStore library, Func<DateTimeOffset
 
     /// <summary>A technician followed the card and said that it did not help. The second time, it is no longer served. The button and the message of one
     /// conversation tell the same failure: they count once.</summary>
-    internal Task RefutedAsync(string id, string conversation, CancellationToken ct) => Do(
-        "UPDATE study_cards SET refuted=refuted+1, refuted_by=$by, status=CASE WHEN refuted+1>=$most THEN 'withdrawn' ELSE status END, reason=CASE WHEN refuted+1>=$most THEN 'refuted' ELSE reason END WHERE id=$id AND status='kept' AND refuted_by<>$by",
-        ct, ("$most", Contradictions), ("$id", id), ("$by", conversation.Length > 0 ? conversation : Stamp[..10]));
+    internal Task<string> RefutedAsync(string id, string conversation, CancellationToken ct) => Run((c, tx) =>
+    {
+        var by = conversation.Length > 0 ? conversation : Stamp[..10];
+        // An older installation can have one failure on a card still in use. Keep it, without inventing an undo button.
+        TicketLibraryStore.Execute(c, tx, """
+            INSERT OR IGNORE INTO study_feedback(card_id,conversation,receipt)
+            SELECT id,refuted_by,'' FROM study_cards WHERE id=$id AND status='kept' AND refuted=1
+            """, ("$id", id));
+        var receipt = Guid.NewGuid().ToString("N");
+        if (TicketLibraryStore.Execute(c, tx, """
+            INSERT OR IGNORE INTO study_feedback(card_id,conversation,receipt)
+            SELECT id,$by,$receipt FROM study_cards WHERE id=$id AND status='kept'
+            """, ("$id", id), ("$by", by), ("$receipt", receipt)) == 0) return "";
+        TicketLibraryStore.Execute(c, tx, """
+            UPDATE study_cards SET refuted=refuted+1, refuted_by=$by,
+                status=CASE WHEN refuted+1>=$most THEN 'withdrawn' ELSE status END,
+                reason=CASE WHEN refuted+1>=$most THEN 'refuted' ELSE reason END WHERE id=$id
+            """, ("$most", Contradictions), ("$id", id), ("$by", by));
+        return receipt;
+    }, ct);
+
+    // Only the click which counted can be undone. A later review, a changed source or a replacement wins.
+    internal Task<bool> UndoRefutationAsync(string id, string conversation, string receipt, CancellationToken ct) => Run((c, tx) =>
+    {
+        if (conversation.Length == 0 || receipt.Length == 0) return false;
+        if (TicketLibraryStore.Execute(c, tx, """
+            UPDATE study_cards SET refuted=refuted-1,
+                refuted_by=COALESCE((SELECT conversation FROM study_feedback WHERE card_id=$id AND conversation<>$by LIMIT 1),''),
+                status='kept', reason='' WHERE id=$id AND refuted>0 AND (status='kept' OR (status='withdrawn' AND reason='refuted'))
+                AND EXISTS(SELECT 1 FROM study_feedback WHERE card_id=$id AND conversation=$by AND receipt=$receipt)
+                AND EXISTS(SELECT 1 FROM study_topics WHERE id=study_cards.topic_id AND refused=0)
+                AND NOT
+            """ + " " + Stale, ("$id", id), ("$by", conversation), ("$receipt", receipt)) != 1) return false;
+        // A temporary source conflict must leave the receipt usable. At zero the review trigger already cleared it.
+        TicketLibraryStore.Execute(c, tx, "DELETE FROM study_feedback WHERE card_id=$id AND conversation=$by", ("$id", id), ("$by", conversation));
+        return true;
+    }, ct);
 
     // ── The examination ──────────────────────────────────────────────────────
 

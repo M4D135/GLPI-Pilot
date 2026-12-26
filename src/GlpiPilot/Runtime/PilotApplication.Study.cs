@@ -114,8 +114,12 @@ public sealed partial class PilotApplication
             RequireStudy();
             var key = Text(args, "key", 100);
             if (!key.StartsWith(StudyCard.Prefix, StringComparison.Ordinal)) throw new InvalidDataException("Cette source n’est pas une fiche du service.");
-            if (!Flag(args, "works", true)) await Study.Store.RefutedAsync(key[StudyCard.Prefix.Length..], Text(args, "conversationId", 100), ct).ConfigureAwait(false);
-            return new { saved = true };
+            var id = key[StudyCard.Prefix.Length..];
+            var conversation = Text(args, "conversationId", 100);
+            if (Text(args, "undo", 64) is { Length: > 0 } undo)
+                return new { saved = await Study.Store.UndoRefutationAsync(id, conversation, undo, ct).ConfigureAwait(false) };
+            var receipt = Flag(args, "works", true) ? "" : await Study.Store.RefutedAsync(id, conversation, ct).ConfigureAwait(false);
+            return new { saved = true, receipt };
         });
     }
 

@@ -733,16 +733,18 @@ async Task AnswersAsync()
         new(1, "Caméra Teams", ["caméra Teams"], "Ouvrez le volet de la caméra."),
         new(2, "Caméra Teams et réglages", ["caméra Teams"], "Choisissez la caméra dans les réglages.")
     };
-    foreach (var useful in new[] { "A, B", "A" })
+    foreach (var (useful, rejected, recover) in new[] { ("A, B", "B", true), ("A", "B", false), ("A, B", "A", false) })
     {
         var mixed = await AssistantAnswer.AskAsync(store, new(installation, "Caméra Teams", Access.Requester), new()
         {
-            Sheets = twoSheets, Write = (_, _, _, _) => Task.FromResult($"UTILES : {useful}\nOuvrez le volet de la caméra. [A]\nRemplacez la carte graphique Orion. [B]")
+            Sheets = twoSheets, Write = (_, _, _, _) => Task.FromResult($"UTILES : {useful}\nOuvrez le volet de la caméra. [A]\nRemplacez la carte graphique Orion. [{rejected}]")
         }, "balanced", CancellationToken.None);
-        Check("une fiche utile reste lisible après le refus de sa reformulation, sélection " + useful,
-            mixed.View.Gestures.Count == (useful == "A" ? 1 : 2) && mixed.View.Gestures.All(g => !g.Written)
-            && mixed.Answer.Message.Contains("réglages", StringComparison.Ordinal) == (useful != "A")
-            && !mixed.Answer.Message.Contains("Orion", StringComparison.Ordinal) && mixed.View.Work!.Removed.Count > 0, mixed.Answer.Message);
+        Check("une fiche utile reste lisible après le refus de sa reformulation, sélection " + useful + ", refus " + rejected,
+            mixed.View.Gestures.Count == (recover ? 2 : 1) && mixed.View.Gestures.All(g => !g.Written)
+            && mixed.Answer.Message.Contains("réglages", StringComparison.Ordinal) == recover
+            && mixed.Answer.Message.Contains("Ouvrez le volet de la caméra.", StringComparison.Ordinal)
+            && !mixed.Answer.Message.Contains("Orion", StringComparison.Ordinal)
+            && mixed.View.Work!.Removed is [var removedLine] && removedLine.Text.Contains("Orion", StringComparison.Ordinal), mixed.Answer.Message);
     }
     static string Bare(string text) => Regex.Replace(text, @"\s|\d{1,2}\.", "");
     var torn = RelaisSheets.All.Where(item => Bare(string.Concat(Guide.Of(item).Steps)) != Bare(item.Answer) || item.Answer.StartsWith("1. ", StringComparison.Ordinal) && Guide.Of(item).Steps.Count < 2 || Guide.Of(item).Steps.Any(step => step.Length < 8)).Select(item => item.Title).ToList();
