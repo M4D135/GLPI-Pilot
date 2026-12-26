@@ -10,6 +10,8 @@ licenses/PdfPig-Apache-2.0.txt -text whitespace=cr-at-eol,-blank-at-eof,-blank-a
 
 # The general sheets ship byte for byte as they were checked, including on Windows.
 src/GlpiPilot/Resources/fiches-generales.json -text
+# Their vectors, made by the workflow « Vecteurs livrés ».
+src/GlpiPilot/Resources/vecteurs-livres.bin binary
 
 # These allowlists carry byte-level identities; Windows checkout must not rewrite them.
 tools/kbza/upstream.json -text

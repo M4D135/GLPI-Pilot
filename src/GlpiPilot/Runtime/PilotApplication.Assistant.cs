@@ -58,11 +58,15 @@ public sealed partial class PilotApplication
         return await (recorded ? AskWithChatPolicyAsync(ready, live: false, Answer, ct) : AnswerWithChatPolicyAsync(ready, live: false, Answer, ct)).ConfigureAwait(false);
     }
 
-    // The sentences that tell a danger never change: their meaning is read once, with the first question that needs it.
+    // The sentences that tell a danger never change: their meaning ships with the application, or is read once, with the first question that needs it.
     private byte[][]? _perilMeanings;
     private async Task<double?> PerilLeaningAsync(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> read, byte[] message, CancellationToken ct)
     {
-        try { _perilMeanings ??= await read(Peril.Sentences, ct).ConfigureAwait(false) is { } made && made.Length == Peril.Sentences.Count ? made : null; }
+        try
+        {
+            _perilMeanings ??= RelaisShippedVectors.OfAll(Peril.Sentences, message.Length)
+                ?? (await read(Peril.Sentences, ct).ConfigureAwait(false) is { } made && made.Length == Peril.Sentences.Count ? made : null);
+        }
         catch (Exception) { ct.ThrowIfCancellationRequested(); }
         return Peril.Leaning(message, _perilMeanings);
     }

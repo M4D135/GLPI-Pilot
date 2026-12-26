@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>GLPI-Pilot</AssemblyName>
     <RootNamespace>GlpiPilot</RootNamespace>
-    <Version>6.3.0</Version>
+    <Version>6.3.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -39,6 +39,7 @@
     <EmbeddedResource Include="BrowserScripts/native-columns.js" />
     <EmbeddedResource Include="BrowserScripts/ticket-details.js" />
     <EmbeddedResource Include="Resources/fiches-generales.json" />
+    <EmbeddedResource Include="Resources/vecteurs-livres.bin" />
     <EmbeddedResource Include="Resources/notions.txt" />
   </ItemGroup>
   <!-- The SDK adds both desktop adapters; this application hosts only WinForms. -->

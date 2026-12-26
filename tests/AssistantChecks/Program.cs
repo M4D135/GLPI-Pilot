@@ -17,7 +17,7 @@ Words(); Sound(); Terms(); Sentences(); Rights(); Tries(); Questions(); Turns();
 Phrases.Run(Check);
 Breaches.Run(Check);
 var folder = Path.Combine(Path.GetTempPath(), "assistant-checks-" + Guid.NewGuid().ToString("N"));
-try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); }
+try { await SearchAsync(); await AnswersAsync(); await PrivacyAsync(); await ElsewhereAsync(); await OngoingAsync(); await SharedAsync(); await ShippedAsync(); }
 finally { try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(folder, true); } catch (IOException) { } }
 Console.WriteLine($"{passed} contrôles réussis, {failed.Count} en échec.");
 if (failed.Count > 0) Environment.ExitCode = 1;
@@ -842,6 +842,52 @@ static (RelaisLiveHit Hit, TicketDetailResult Detail) Shown(string id, string ti
     rows.Add(["Solution", "", "Technicien", solution, "", ""]);
     return (new(id, title, "Clos", url) { LastModifiedRaw = dated ? "2026-03-02 09:00:00" : "", LastModifiedAt = dated ? date : null }, new() { Ticket = new(id, url), Title = title, ReadAt = date, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
         Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }] });
+}
+
+// ── The first question of a new computer ───────────────────────────────────
+
+// BGE has read no sheet there yet: the vectors that ship with the application stand in.
+async Task ShippedAsync()
+{
+    List<(string Name, string Text)> texts = [.. RelaisSheets.All.Select(sheet => (sheet.Title, sheet.VectorText)), .. Peril.Sentences.Select(told => (told, told))];
+    var unread = texts.Where(one => RelaisShippedVectors.Of(one.Text)?.Any(value => value != 0) != true).Select(one => one.Name).ToList();
+    Check("chaque fiche et chaque phrase de danger est livrée avec son vecteur", unread.Count == 0,
+        $"{unread.Count} textes nouveaux ou changés : lancez le workflow « Vecteurs livrés », puis remplacez src/GlpiPilot/Resources/vecteurs-livres.bin par le fichier rendu. " + string.Join(" ; ", unread.Take(5)));
+    if (unread.Count > 0) return;
+    Check("un texte changé, ou le vecteur d'un autre moteur, n'a rien de livré", RelaisShippedVectors.Of(texts[0].Text + " ") is null && RelaisShippedVectors.Of(texts[0].Text, 96) is null
+        && RelaisShippedVectors.OfAll(Peril.Sentences, 1024)?.Length == Peril.Sentences.Count && RelaisShippedVectors.OfAll([.. Peril.Sentences, "Autre phrase."], 1024) is null);
+    byte[] ones = [.. Enumerable.Repeat((byte)1, 1024)], twos = [.. Enumerable.Repeat((byte)2, 1024)];
+    var file = RelaisShippedVectors.Write([("un", ones), ("deux", twos), ("un", ones)]);
+    Check("le fichier des vecteurs se relit, toujours dans le même ordre ; coupé ou d'un autre moteur, il ne rend rien", RelaisShippedVectors.Read(file).Count == 2 && file.SequenceEqual(RelaisShippedVectors.Write([("deux", twos), ("un", ones)]))
+        && RelaisShippedVectors.Read(file.AsSpan()[..^1]).Count == 0 && RelaisShippedVectors.Read([(byte)'x', .. file[1..]]).Count == 0 && RelaisShippedVectors.Read([]).Count == 0);
+
+    var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(folder, "neuf"), new([], []));
+    Task<List<(RelaisSheet Sheet, double? Closeness)>> Near(string told) => RelaisSheets.RankAsync(store, RelaisSheets.All, "", RelaisShippedVectors.Of(told), CancellationToken.None);
+    foreach (var (told, title) in new[] { ("J'ai perdu ou oublié quelque part mon ordinateur, mon téléphone, ma clé USB ou mon badge.", "Appareil perdu ou volé"),
+        ("L'antivirus a trouvé une menace active sur mon poste.", "Alerte de l'antivirus"), ("Mon mot de passe est refusé, oublié ou expiré, ou mon compte est verrouillé.", "Compte verrouillé") })
+    {
+        var near = await Near(told);
+        Check("sur un poste neuf, le sens mène déjà à la bonne fiche : " + told, near.Count > 0 && near.All(item => item.Closeness is not null) && near[0].Sheet.Title == title, near.Count + " fiches, d'abord " + near.Select(item => item.Sheet.Title).FirstOrDefault());
+    }
+    // « les identifiants du serveur de fichiers » brings sheets of an ordinary day by its words alone, and the danger had to be told more plainly than this to be seen.
+    const string lent = "J'ai envoyé les identifiants du serveur de fichiers à la personne qui se présentait comme l'hébergeur.";
+    var given = Peril.Sentences[0];
+    foreach (var who in new[] { Access.Technician, Access.Requester })
+    {
+        var first = await AssistantAnswer.AskAsync(store, new(installation, lent, who), new()
+        {
+            Sheets = RelaisSheets.All, Vector = (_, _) => Task.FromResult(RelaisShippedVectors.Of(given)),
+            Leaning = (sense, _) => Task.FromResult(Peril.Leaning(sense, RelaisShippedVectors.OfAll(Peril.Sentences, sense.Length))),
+            Write = (_, _, _, _) => Task.FromResult("UTILES : aucun\nCONSEIL : Comparez avec un autre poste."),
+            Rank = (_, passages, _) => Task.FromResult<float[]?>([.. passages.Select(passage => passage == given ? .98f : -9f)])
+        }, "balanced", CancellationToken.None);
+        Check("la première question d'un poste neuf donne l'alerte, " + (who.PublishedOnly ? "demandeur" : "technicien"), first.View.Warning.Length > 0, first.View.State + " · " + first.Answer.Message);
+    }
+    // What this computer has read itself comes first.
+    var own = RelaisSheets.All[0];
+    await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(own.Key, false, own.ContentHash, RelaisShippedVectors.Of(given)!)], CancellationToken.None);
+    var closest = (await Near(given))[0];
+    Check("une fiche lue sur le poste garde sa propre lecture", closest.Sheet.Key == own.Key && closest.Closeness > .999, closest.Sheet.Title + " · " + closest.Closeness);
 }
 
 // ── What GLPI knows and this computer does not ─────────────────────────────

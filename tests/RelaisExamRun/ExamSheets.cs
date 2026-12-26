@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 
 /// <summary>Which general sheet a person is given first: by the search alone, then once the reranker has read the closest ones. The messages are invented,
@@ -10,6 +11,25 @@ internal static class ExamSheets
     private const int Deepest = 10;
     private sealed record Asked(string Message, string Fiche, string[] Aussi);
 
+    /// <summary>Writes the vectors that ship with the application: every general sheet, every sentence that tells a danger or an ordinary day.</summary>
+    internal static async Task ShipAsync(string file, Action<string> say)
+    {
+        string[] texts = [.. RelaisSheets.All.Select(sheet => sheet.VectorText), .. Peril.Sentences];
+        var made = new List<(string Text, byte[] Vector)>();
+        foreach (var batch in texts.Chunk(RelaisVectorIndex.Batch))
+        {
+            var vectors = await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, batch, CancellationToken.None);
+            if (vectors?.Length != batch.Length) throw new InvalidOperationException("BGE n’a pas rendu un vecteur par texte.");
+            made.AddRange(batch.Zip(vectors));
+            say($"{made.Count}/{texts.Length} textes lus");
+        }
+        // What a new engine or a new text changes is told: the vectors of the texts that stay should not move.
+        var moved = made.Select(one => RelaisShippedVectors.Of(one.Text) is { } before ? RelaisVectors.Cosine(before, one.Vector) : (double?)null).ToList();
+        say(string.Create(CultureInfo.InvariantCulture, $"{moved.Count(one => one is null)} nouveaux textes ; plus petite ressemblance avec le fichier d’avant : {moved.Min()?.ToString("0.00000", CultureInfo.InvariantCulture) ?? "aucun texte commun"}"));
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        await File.WriteAllBytesAsync(file, RelaisShippedVectors.Write(made));
+    }
+
     internal static async Task RunAsync(TicketLibraryStore store, string file, int part, int parts, string output, Action<string> say)
     {
         var asked = JsonSerializer.Deserialize<Asked[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.Where((_, index) => index % parts == part - 1).ToArray();
@@ -17,7 +37,8 @@ internal static class ExamSheets
         if (asked.Length == 0 || unknown.Count > 0) throw new InvalidOperationException("Fiches inconnues : " + string.Join(" ; ", unknown));
         var root = RelaisModelCatalog.PackDirectory;
         var weights = RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Ranking) ?? throw new InvalidOperationException("Reclasseur absent.");
-        for (var waiting = Stopwatch.StartNew(); (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, CancellationToken.None)).Count < RelaisSheets.All.Count; await Task.Delay(1000))
+        var unread = RelaisSheets.All.Where(sheet => RelaisShippedVectors.Of(sheet.VectorText) is null).Select(sheet => sheet.Key).ToHashSet(StringComparer.Ordinal);
+        for (var waiting = Stopwatch.StartNew(); !unread.IsSubsetOf((await store.RelaisSheetVectorsAsync(RelaisVectors.Model, CancellationToken.None)).Keys); await Task.Delay(1000))
             if (waiting.Elapsed > TimeSpan.FromMinutes(10)) throw new TimeoutException("Les fiches n’ont pas toutes leur vecteur.");
         var talk = new RelaisTalk { Vectors = async (texts, ct) => await RelaisLocalModel.VectorsAsync(root, texts, ct) };
         var rows = new List<object>();
