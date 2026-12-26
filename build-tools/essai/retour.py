@@ -61,6 +61,12 @@ class Session:
         try: self.pw.stop()
         except Exception: pass
         subprocess.run(["taskkill", "/PID", str(self.p.pid)], capture_output=True)
+        # La 5.9.22 garde sa fenêtre ouverte quand la page confirme les brouillons après quinze secondes, et demande de réessayer : une personne ferme alors une seconde fois.
+        if self.version == "5.9.22":
+            try: self.p.wait(40)
+            except subprocess.TimeoutExpired:
+                print(f"INFO {self.name} : fenêtre restée ouverte après 40 s, seconde demande de fermeture", flush=True)
+                subprocess.run(["taskkill", "/PID", str(self.p.pid)], capture_output=True)
         try: code = self.p.wait(90)
         except subprocess.TimeoutExpired: subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.p.pid)], capture_output=True); code = "fermeture refusée"
         check(code == 0, f"{self.name} : fermeture normale (code {code})")
