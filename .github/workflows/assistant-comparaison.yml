@@ -1,0 +1,90 @@
+name: Assistant — alertes et fiches avec les moteurs du pack
+
+# Le même outil et les mêmes messages inventés pour les deux versions.
+# Pas de rédaction, d’accès à GLPI, de création de pack ou de publication.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - tests/RelaisExamRun/alertes.json
+      - tests/RelaisExamRun/ExamAlerts.cs
+      - .github/workflows/assistant-comparaison.yml
+
+permissions:
+  contents: read
+
+jobs:
+  mesurer:
+    name: ${{ matrix.version }} · ${{ matrix.jeu }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['6.3.1', branche]
+        jeu: [alertes, '1/3', '2/3', '3/3']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: branche
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.version == '6.3.1'
+        with:
+          persist-credentials: false
+          ref: b8b521dc998dc695e1e393f50fa58309617747ce
+          path: reference
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.jeu != 'alertes'
+        with:
+          persist-credentials: false
+          ref: 08c2b371ba5175bac9b7a639c728342f1cab2bea
+          sparse-checkout: build-tools/essai/fiches-jeu.json
+          sparse-checkout-cone-mode: false
+          path: jeux
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with: { dotnet-version: '10.0.402', architecture: x64 }
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with: { python-version: '3.12' }
+      - name: Compiler l’outil avec les sources à mesurer
+        run: |
+          $code = 'branche'
+          if (Test-Path reference) {
+            $code = 'reference'
+            foreach ($file in 'Program.cs','ExamAlerts.cs','ExamSheets.cs') {
+              Copy-Item "branche/tests/RelaisExamRun/$file" "reference/tests/RelaisExamRun/$file"
+            }
+          }
+          $outil = Join-Path $env:RUNNER_TEMP 'examen'
+          "OUTIL=$outil" >> $env:GITHUB_ENV
+          dotnet build "$code/tests/RelaisExamRun/RelaisExamRun.csproj" -c Release -p:PlaywrightPlatform=win -o $outil
+          if ($LASTEXITCODE) { throw 'Échec de compilation.' }
+      - name: Prendre les moteurs du pack publié
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python branche/tests/RelaisExamRun/moteurs.py v6.3.1 $env:OUTIL
+          if ($LASTEXITCODE) { throw 'Échec de lecture du pack.' }
+      - name: Mesurer les alertes sur 150 nouveaux messages
+        if: matrix.jeu == 'alertes'
+        run: |
+          & (Join-Path $env:OUTIL 'RelaisExamRun.exe') --alertes branche/tests/RelaisExamRun/alertes.json --sortie resultats/alertes.json
+          if ($LASTEXITCODE) { throw 'Échec de la mesure des alertes.' }
+          Get-Content resultats/alertes.json
+      - name: Mesurer la recherche sur les 495 messages de référence
+        if: matrix.jeu != 'alertes'
+        env:
+          PARTIE: ${{ matrix.jeu }}
+        run: |
+          & (Join-Path $env:OUTIL 'RelaisExamRun.exe') --fiches-livrees jeux/build-tools/essai/fiches-jeu.json --partie $env:PARTIE --sortie resultats/fiches.json > $env:RUNNER_TEMP/mesure.log
+          if ($LASTEXITCODE) { throw 'Échec de la mesure des fiches.' }
+          $resultat = Get-Content -Raw resultats/fiches.json | ConvertFrom-Json
+          $attendues = @($resultat.lignes | Where-Object { $_.Fiche })
+          if ($resultat.lignes.Count -ne 165 -or !$attendues.Count) { throw 'Mesure incomplète.' }
+          $dix = @($attendues | Where-Object { $_.places[0] -gt 0 }).Count
+          $premiere = @($attendues | Where-Object { $_.places[-1] -eq 1 }).Count
+          Write-Host "Fiches attendues=$($attendues.Count) top10=$dix premiereApresReclassement=$premiere"

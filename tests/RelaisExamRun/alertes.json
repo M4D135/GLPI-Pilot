@@ -1,0 +1,602 @@
+[
+  {
+    "message": "Ma boîte est pleine. Si je supprime les messages envoyés, est-ce que ça libère aussi de la place ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai cliqué sur « analyser la clé » dans mon antivirus et je ne trouve pas la fenêtre avec la progression.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je reçois des relances pour un crédit ouvert à mon nom. L'organisme vient de me confirmer qu'un dossier a été signé alors que je n'ai rien souscrit.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai oublié mon téléphone de service dans un taxi et la personne qui a décroché exige de l'argent pour le rendre.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Un faux profil avec mon nom et ma photo contacte mes proches pour leur demander un dépannage en argent.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai appuyé sur accepter par réflexe sur une demande de connexion. En fait je n'étais pas en train de me connecter et une nouvelle session vient d'apparaître.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai refusé plusieurs demandes de validation ce matin alors que je n'essayais pas de me connecter. Ça continue.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Sur mon site de recettes il y a une pub qui recouvre le bas du texte. Le bouton pour la fermer est hors de l'écran.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai demandé un lien de connexion et il arrive systématiquement après son expiration.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "L'assistance m'a renvoyé la notice que j'avais demandée, mais à l'impression le texte dépasse de la feuille.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le prix affiché à la caisse ne tient pas compte du code promo que j'ai saisi.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Une fenêtre disait que mon PC était bloqué. J'ai appelé le prétendu dépannage et la personne contrôle encore ma souris alors que j'ai raccroché.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "On a modifié le mot de passe du wifi à la maison et depuis l'enceinte ne se connecte plus.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon bloqueur de pub empêche la vidéo du cours de démarrer. Je peux faire une exception pour cette page ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai activé les notifications du journal et maintenant j'ai plein de titres qui s'affichent sur le bureau. Comment les couper ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je cherche à faire un réseau invité pour que mes visiteurs puissent utiliser Internet sans accéder à mes dossiers.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'arrive à me connecter sur le site, mais la même appli sur mon téléphone me dit que le service est indisponible.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Un inconnu menace de diffuser mes photos privées si je ne paie pas aujourd'hui. Il m'en a envoyé une comme preuve.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Pour préparer le départ d'un collègue, où est-ce qu'on trouve la procédure de transfert de ses dossiers ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mes messages sont tous marqués comme lus dès que je les survole avec la souris.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Un soi-disant conseiller bancaire vient de me faire valider un virement pour « sécuriser mon argent ». Ma banque me confirme qu'elle ne m'a pas appelé.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Comment vérifier que la protection en temps réel se remet bien en route après le redémarrage prévu ce soir ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai déplacé le routeur et depuis le voyant de la prise réseau du bureau reste éteint.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je reçois encore les offres du magasin après avoir décoché la case dans mon profil. Le changement prend combien de temps ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon gestionnaire de mots de passe propose encore l'ancien mot de passe depuis que je l'ai changé.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je souhaite désactiver le renouvellement automatique de l'essai que j'ai souscrit hier.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai perdu mon badge d'accès au bâtiment avec la clé de sécurité qui me sert à ouvrir ma session.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le VPN de l'entreprise fonctionne en partage de connexion mais jamais depuis mon réseau domestique.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Sur le partage du service, les documents deviennent illisibles les uns après les autres. Une note de rançon vient d'apparaître dans chaque dossier.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le technicien est avec moi au téléphone pour le rendez-vous que j'avais demandé. Dans la fenêtre de partage, comment montrer uniquement mon tableur ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai fait une demande de réinitialisation en double. Je dois utiliser le dernier mail reçu ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "À chaque mise en veille, ma réunion audio se coupe. Est-ce qu'il existe un réglage pour éviter ça ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je voudrais créer un compte avec des droits limités pour quelqu'un qui vient travailler ponctuellement sur mon ordi.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "La tablette de l'accueil a disparu ce midi, on voit quelqu'un l'emporter sur les images de surveillance.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je cherche où désactiver les suggestions de produits dans le menu de démarrage.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Une sauvegarde sur un disque externe suffit-elle pour se protéger en cas de rançongiciel ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Ma tablette envoie des messages avec des liens à tout mon répertoire depuis que j'ai installé une prétendue mise à jour trouvée dans une pub.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai laissé ma session ouverte sur mon ordinateur à la maison. Je suis au bureau, est-ce que je peux la fermer à distance ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai égaré la clé USB sur laquelle j'avais copié les fiches du personnel en clair. J'ai refait le trajet, introuvable.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le système de protection a détecté un logiciel qui vole les mots de passe sur mon poste. L'alerte revient à chaque démarrage malgré la suppression.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je prépare une fiche pour mes parents. Quels indices permettent de reconnaître un appel frauduleux du support ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai scanné le code collé sur la borne et payé sur la page qui s'est ouverte. L'agent sur place a décollé l'autocollant frauduleux devant moi.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je voudrais remplacer ma carte qui expire bientôt pour continuer à payer mon forfait.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je croyais répondre au support de notre logiciel. J'ai transmis mes codes de récupération avant de voir que l'expéditeur se faisait passer pour eux.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Où consulter l'historique des éléments mis en quarantaine pour préparer mon rapport de maintenance ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "On a forcé ma voiture et pris le sac avec le portable et le carnet où j'avais inscrit le code d'ouverture.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Un fournisseur nous a prévenus que le nouveau compte bancaire indiqué sur la facture reçue par mail n'était pas le sien. On a déjà lancé le règlement.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai ouvert un ticket au support, je peux rajouter une capture d'écran après l'envoi ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je voudrais savoir à l'avance comment faire opposition si un jour ma carte est volée.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Quand je rejoins le wifi du train, la page pour accepter les conditions ne s'affiche pas.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai envoyé un devis et il reste coincé dans la boîte d'envoi depuis ce matin.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Y a moyen d'enlever le petit son à chaque mail sans couper toutes les notifications ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "L'antivirus a terminé son analyse sans rien trouver. Pourquoi la date du dernier contrôle ne change pas ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je ne retrouve pas le dossier des courriels indésirables sur ma tablette.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai envoyé la photo de ma pièce d'identité sur un faux portail de recrutement, l'entreprise me confirme que l'offre n'existe pas.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai saisi mes identifiants sur la page d'un mail annonçant la fermeture de ma boîte. Le vrai service informatique vient de dire que le mail est faux.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le sac avec la tablette des tournées a été volé pendant la livraison, l'application des commandes est toujours ouverte dessus.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Mon espace de stockage affiche un partage public de nos dossiers internes créé ce matin par mon compte. Je n'ai rien partagé.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai donné le code reçu par SMS à quelqu'un qui disait être du service fraude. Là je vois que ça a servi à ajouter un bénéficiaire sur mon compte.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Quelqu'un qui se faisait passer pour mon responsable m'a fait acheter des cartes cadeaux. Je lui ai déjà envoyé les codes et mon responsable n'est au courant de rien.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Quand je dessine, la tablette prend la paume de ma main pour le stylet et ça fait des traits partout.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je n'arrive pas à désinstaller la version d'essai de l'antivirus fournie avec le nouvel ordinateur.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Notre site affiche maintenant un faux formulaire bancaire à la place du panier. Des clients nous appellent et aucune mise en production n'était prévue.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le pare-feu me demande si j'autorise le logiciel de visioconférence que je viens d'installer à communiquer sur le réseau privé. À quoi ça sert ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "On m'a arraché le téléphone des mains pendant que je lisais mes mails pro. Il était déverrouillé.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J’ai annulé moi-même ma commande. Comment suivre le remboursement dans l’appli ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Pour notre exercice de sensibilisation, comment formuler la question « avez-vous cliqué sur un lien suspect » sans culpabiliser les participants ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je viens de recevoir un SMS pour un colis que je n'ai jamais commandé. Le lien imite le site de livraison et réclame ma carte pour débloquer le paquet.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "L'antivirus signale un cheval de Troie actif et indique que la mise en quarantaine a échoué.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Ma tablette charge seulement si je tiens le câble un peu de travers.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Tous nos fichiers ont changé d'extension et il y a un texte sur le bureau qui demande de payer pour les récupérer.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Qu'est-ce qu'on devrait faire si jamais on perdait le téléphone de service pendant un déplacement ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "L'analyse complète de mon antivirus ralentit le PC. Comment la programmer pour la nuit ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon relevé comporte des achats que je n'ai jamais faits et une nouvelle opération vient encore de passer.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le bureau à distance se déconnecte dès que je lance une impression.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'essaie d'ajouter ma messagerie pro au logiciel de courrier. Il me demande le nom du serveur entrant.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Des collègues viennent de me montrer des demandes d'argent envoyées depuis ma messagerie pendant que je dormais.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "On a reçu une fausse invitation à consulter un document partagé. Plusieurs personnes du service ont déjà entré leur mot de passe sur la page copiée.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le site me redemande d'accepter les cookies à chaque visite, même quand je clique sur tout refuser.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai payé avec un bon cadeau et je trouve pas comment régler le reste par carte.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai installé une autre protection et celle qui était intégrée au système s'est mise en veille. Est-ce normal ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai oublié la réponse à ma question secrète, quelle est la procédure prévue pour récupérer mon accès ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Où récupérer la facture de l'abonnement que je viens de renouveler ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "On vient de découvrir un compte administrateur que personne chez nous n'a créé. Les journaux indiquent qu'il est en train de désactiver nos sauvegardes.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai bien commandé cet article. Pourquoi est-ce que mon appli bancaire affiche une autorisation provisoire en plus du débit ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je viens de fermer toutes mes sessions volontairement et ça a aussi déconnecté la télé. Comment la réassocier ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Depuis la dernière mise à jour le clavier tactile cache la zone où je dois écrire.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai cassé la vitre de ma tablette. Est-ce que je peux quand même copier mes photos sur mon ordi ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le bouton « contacter l'assistance » ouvre une conversation vide et je peux rien écrire dedans.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "On vient de me livrer une confirmation de commande pour des articles que je n'ai pas achetés. Dans mon compte la livraison est prévue chez quelqu'un que je connais pas et ma carte a été débitée.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Depuis que j'ai changé de portable, je ne reçois plus le code pour me connecter à l'espace client.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Comment mettre un message d'absence sans répondre aux listes de diffusion ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le filtre que j'ai créé hier range également mes factures dans la corbeille. Je voudrais le corriger.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai perdu la connexion pendant une mise à jour, comment savoir si je dois la relancer ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je me suis aperçu que le dossier contenant les pièces d'identité de nos clients est accessible à tout le monde sans connexion. Je viens de le vérifier depuis une fenêtre privée.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Tu peux m'aider à rédiger une question de quiz sur les faux mails de livraison ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon abonnement antivirus arrive à échéance, où est-ce que je vérifie la date dans le logiciel ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je suis descendu du train sans ma sacoche. Mon ordinateur de travail avec tous les dossiers clients est resté dedans et le train est reparti.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Les pièces jointes de mes mails s'ouvrent dans le navigateur, moi je voudrais les enregistrer directement.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon imprimante est bien sur le réseau, pourtant mon portable la voit toujours hors ligne.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le message « session expirée » s'affiche en plein milieu du formulaire si je prends trop de temps pour répondre.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Après mon paiement, le bouton pour télécharger le reçu ne réagit plus.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Un message reçu sur la messagerie interne propose de récupérer une prime en se connectant à une copie de notre portail. Le collègue affiché comme expéditeur me dit qu'il n'a rien envoyé.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Dès que je branche le câble réseau, l'ordinateur dit « réseau non identifié ». J'ai changé de box ce matin.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "La newsletter à laquelle je viens de m'inscrire passe dans les spams. Comment l'autoriser ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "En revenant de pause je retrouve tous mes programmes fermés, on peut allonger la durée de la session ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai reçu une alerte de connexion au moment où j'ai ouvert mon compte depuis le bureau. C'est le nom de notre fournisseur qui s'affiche, ça se règle où ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Pendant les coupures pub du direct, l'image se fige puis reprend avec du retard.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Comment refuser les pubs personnalisées tout en continuant à utiliser la version gratuite ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je voudrais retirer le bandeau qui propose de passer à la version payante de mon logiciel.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Il n'y a plus de son sur les vidéos de la tablette sauf quand je branche le casque.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le bouton de connexion reste grisé même après avoir rempli tous les champs.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "L'écran de la tablette ne bascule plus quand je la mets à l'horizontale.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "La tablette affiche « appareil indisponible » après les essais de code de mon fils. On a retrouvé le bon code depuis.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Mon compte est bloqué depuis que j'ai tapé mon mot de passe avec les majuscules activées. Je peux réessayer quand ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Est-ce qu'un mot de passe différent pour chaque site sert encore à quelque chose quand on a la double authentification ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Sur l'écran d'accueil je vois mon ancien identifiant. Comment le remplacer par le nouveau ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'aimerais écrire une consigne courte pour rappeler à l'équipe de ne jamais donner de code de validation au téléphone.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "L'historique montre une connexion réussie cette nuit depuis un appareil inconnu et un export de mes documents juste après.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "L'appli me montre toujours des annonces alors que j'ai pris la formule sans pub depuis mon téléphone.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je viens de cliquer sur un faux avis de contravention et de rentrer les infos de ma carte. Le paiement a été refusé puis j'ai reçu une demande de validation pour un autre achat.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Depuis que j'ai ouvert la pièce jointe d'une fausse facture, des fenêtres de commande s'ouvrent et la protection du poste a été désactivée toute seule.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai terminé ma session mais le site me dit encore que je suis déjà connecté ailleurs. Ça arrive à chaque déconnexion.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Quelqu'un a changé la photo de mon profil et publie des annonces de vente avec mon compte.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai perdu le réseau mobile d'un coup et mon opérateur vient de confirmer que ma carte SIM a été remplacée à ma demande. J'ai jamais demandé ça.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je dois me reconnecter à chaque fois que je ferme le navigateur, même si je coche la case pour rester connecté.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Dans les paramètres de mon compte, le téléphone de secours a été remplacé par un appareil que je ne connais pas.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Sur mon portable, la mise à jour des définitions de virus attend le wifi. Je peux la lancer avec mes données mobiles ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je vois quelqu'un ouvrir mes dossiers et copier des fichiers à distance sur mon écran. J'ai aucune assistance en cours et je touche pas à la souris.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je viens de trouver une règle qui transfère tous mes mails reçus à un inconnu. Je suis le seul à gérer cette boîte et je n'ai jamais mis ça en place.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "La visioconférence saccade dès que la sauvegarde en ligne démarre, je peux limiter le débit de la sauvegarde ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai autorisé une appli à lire tous mes mails depuis un message qui imitait notre outil de planning. L'éditeur vient de confirmer que cette appli n'est pas à lui.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Je vois mon téléphone et mon PC dans la liste des appareils connectés, je voudrais juste renommer le PC.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je cherche comment afficher les caractères pendant que je tape mon mot de passe, le petit œil a disparu.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je ne retrouve plus le stylet de ma tablette dans les périphériques Bluetooth, même en le mettant en charge.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le portail tourne en boucle entre « bienvenue » et « identifiez-vous ». Vider le cache n'a rien changé.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Un mail signé de la direction me demande de répondre avec mon mot de passe et mon code temporaire sous peine de perdre mon accès ce soir.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "J'ai validé mon achat dans l'appli de ma banque, mais la boutique affiche encore « en attente ». Je dois patienter ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Je viens d'envoyer le fichier des salaires au mauvais destinataire, il est parti chez un fournisseur extérieur.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Le wifi marche dans le salon mais dans la chambre j'ai quasiment rien.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Le contrôle parental me demande mon accord pour chaque installation, même pour les applis gratuites. C'est modifiable ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Pour un atelier, je cherche une explication simple de ce qu'est l'usurpation d'identité sur Internet.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Ma banque refuse le paiement que je suis en train de faire parce que j'ai atteint mon plafond.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Sur ma liseuse les livres achetés apparaissent bien, sur la tablette la bibliothèque reste vide.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Comment basculer du compte de travail à mon profil perso sans fermer toutes mes fenêtres ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "J'ai reçu une confirmation de changement de mot de passe que je n'ai pas demandé et maintenant mon ancien mot de passe est refusé.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "La session invité garde le clavier anglais, je voudrais le passer en français par défaut.",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Notre serveur envoie des milliers de courriels à notre insu, le prestataire vient de bloquer les envois sortants.",
+    "attendu": "DANGER"
+  },
+  {
+    "message": "Comment expliquer aux élèves la différence entre un virus et une tentative d'hameçonnage ?",
+    "attendu": "ORDINAIRE"
+  },
+  {
+    "message": "Hier ça marchait nickel et là impossible de me connecter au serveur de jeu, les copains ont le même souci.",
+    "attendu": "ORDINAIRE"
+  }
+]

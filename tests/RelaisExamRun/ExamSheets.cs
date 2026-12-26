@@ -48,9 +48,11 @@ internal static class ExamSheets
         {
             var good = one.Aussi.Prepend(one.Fiche).ToHashSet(StringComparer.Ordinal);
             var vector = await RelaisAnswer.VectorAsync(talk, one.Message, CancellationToken.None);
+            if (vector?.Length != RelaisShippedVectors.Values) throw new InvalidOperationException("Vecteur de question absent ou invalide.");
             var close = (await RelaisSheets.RankAsync(store, RelaisSheets.All, one.Message, vector, CancellationToken.None)).Where(item => item.Closeness >= RelaisThresholds.Sheet).Take(Deepest).ToList();
             var watch = Stopwatch.StartNew();
             var scores = close.Count == 0 ? [] : await RelaisLocalModel.RankAsync(root, weights, one.Message, close.Select(item => item.Sheet.VectorText).ToList(), CancellationToken.None) ?? throw new InvalidOperationException("Le reclasseur n’a rien rendu.");
+            if (scores.Length != close.Count || !scores.All(float.IsFinite)) throw new InvalidOperationException("Notes manquantes ou invalides.");
             times.Add(watch.Elapsed.TotalSeconds);
             var places = new int[ways.Length];
             for (var way = 0; way < ways.Length; way++)

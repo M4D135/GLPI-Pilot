@@ -17,7 +17,10 @@ using GlpiPilot.Runtime;
 //     --double [--reserve] : instead of the paper, 48 messages asked with their good tickets, then the same with them hidden. --reserve asks the
 //       other 48 messages on the same subjects, kept to confirm a result.
 //     --fiches messages.json : instead of the paper, which general sheet comes first for each message, with the reranker and without.
+//     --fiches-livrees messages.json : the same comparison on the shipped vectors alone, without warming a writing model.
 //     --textes demandes.txt : instead of the paper, what the model writes for each request, to be read by a person.
+//   RelaisExamRun --alertes tests/RelaisExamRun/alertes.json --sortie resultats/alertes.json
+//     the frozen questions of requesters, with BGE and the reranker, without tickets or a writing model.
 //   RelaisExamRun --vecteurs src/GlpiPilot/Resources/vecteurs-livres.bin
 //     the vectors that ship with the application, to make again when a general sheet or a sentence of Peril.cs changes.
 //   RelaisExamRun --bilan dossier [--temoin autre-dossier]
@@ -26,6 +29,10 @@ if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.Exi
 if (RelaisMcpRelay.TryRunBundled(args, out var relayCode)) { Environment.ExitCode = relayCode; return; }
 
 string Option(string name, string usual) => Array.IndexOf(args, "--" + name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : usual;
+// Local vectors take precedence over the shipped ones. Give each comparison a fresh, empty profile.
+using var isolated = args.Contains("--alertes") || args.Contains("--fiches-livrees")
+    ? AppPaths.EnterSimulation(Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Simulation-" + Guid.NewGuid().ToString("N"))) : null;
+if (args.Contains("--alertes")) { Environment.ExitCode = await ExamAlerts.RunAsync(Option("alertes", ""), Option("sortie", "resultats/alertes.json")); return; }
 if (args.Contains("--bilan")) { ExamSummary.Print(Option("bilan", "."), Option("temoin", "")); return; }
 
 var part = Option("partie", "1/1").Split('/').Select(int.Parse).ToArray();
@@ -55,6 +62,15 @@ await using var app = new PilotApplication(new ExamHost(), (name, data) =>
 }, new AppSettings { PortalUrl = "https://assistance.example/glpi/front/ticket.php" });
 app.Way = core ? AnswerWay.Assistant : direct ? AnswerWay.Engine : AnswerWay.OpenCode;
 if (Option("vecteurs", "") is { Length: > 0 } shipped) { await ExamSheets.ShipAsync(shipped, Say); return; }
+if (args.Contains("--fiches-livrees"))
+{
+    var file = Option("fiches-livrees", "");
+    if (file.Length == 0) throw new InvalidOperationException("Indiquez le fichier de messages après --fiches-livrees.");
+    if (RelaisSheets.All.Count == 0 || RelaisSheets.All.Any(sheet => RelaisShippedVectors.Of(sheet.VectorText)?.Any(value => value != 0) != true))
+        throw new InvalidOperationException("Les fiches générales n’ont pas toutes leur vecteur livré.");
+    await ExamSheets.RunAsync(app.ExamLibrary, file, part[0], part[1], output, Say);
+    return;
+}
 async Task<JsonElement> Call(string operation, object? arguments = null) =>
     JsonSerializer.SerializeToElement(await app.ExecuteAsync(operation, JsonSerializer.SerializeToElement(arguments ?? new { }, PilotApplication.Json)), PilotApplication.Json);
 
