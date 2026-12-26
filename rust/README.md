@@ -46,6 +46,19 @@ rust/target/debug/glpi-pilot profile qwen4-35b-a3b auto deep 0.65
 
 Avec ce profil, Qwen4 rédige directement et réserve le réexamen aux tickets incertains. La température indiquée concerne la rédaction. Les décisions utilisent une température nulle.
 
+## Vérifier les poids du modèle
+
+`weights` examine les fichiers d’un seul modèle dans le dossier indiqué. Il n’ouvre aucun autre dossier de modèles et ne télécharge rien. Pour un modèle en deux parties, les deux noms attendus doivent être présents côte à côte. Le rapport donne les noms du catalogue, les tailles attendues et l’état de chaque fichier, sans chemin local.
+
+```sh
+rust/target/debug/glpi-pilot weights qwen4-35b-a3b ./models
+rust/target/debug/glpi-pilot weights qwen4-35b-a3b ./models --sha256
+```
+
+Le contrôle rapide lit la taille et les 24 premiers octets. L’état `unverified` signifie que l’en-tête GGUF est plausible. Seule l’option `--sha256` parcourt chaque fichier entier et peut donner `verified`. Les fichiers manquants (`missing`), invalides (`invalid`) ou illisibles (`unreadable`) entraînent un code de sortie non nul. Les liens symboliques et les points de réanalyse Windows sont refusés.
+
+Le catalogue des 19 modèles et 23 fichiers provient de la référence C#. Pour le régénérer, exécuter `RustReference --weights CHEMIN_NEUF` puis comparer le résultat avec `rust/src/models/weights.json`. Le test de parité vérifie le catalogue et les décisions du C# sur 960 en-têtes synthétiques. Le contrôle ne charge pas les poids en mémoire pour lancer une inférence.
+
 ## Préparer le moteur et lire ses mesures
 
 `engine-plan` lit sur l’entrée standard un objet JSON de 4 096 octets au maximum. Il renvoie le tableau d’arguments de base de `llama-completion`, y compris le gabarit de conversation quand le modèle en demande un. Les noms de fichiers et la consigne sont fictifs. L’outil n’exécute rien et n’accepte aucun texte de ticket.

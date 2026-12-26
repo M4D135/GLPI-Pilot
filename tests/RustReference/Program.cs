@@ -5,6 +5,12 @@ using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
+if (args is ["--weights", var destination])
+{
+    using var catalogue = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
+    JsonSerializer.Serialize(catalogue, RelaisModelCatalog.WeightCatalogue(), new JsonSerializerOptions { WriteIndented = true });
+    return;
+}
 if (args is not [var file]) throw new ArgumentException("Indiquez un nouveau fichier de référence.");
 var sheets = RelaisSheets.All;
 var questions = RelaisQualityChecks.Shipped().Questions.Select(q => q.Texte).Concat(sheets.Select(s => s.Title));
@@ -130,6 +136,8 @@ JsonSerializer.Serialize(output, new
     engine = EngineReference.Arguments(),
     threads = EngineReference.Threads(),
     measures = await EngineReference.Measures(),
+    weights = RelaisModelCatalog.WeightCatalogue(),
+    headers = RelaisModelCatalog.WeightChecks(Path.GetDirectoryName(Path.GetFullPath(file))!),
     days = Enumerable.Range(0, count).Select(i => first.AddDays(i))
         .Select(d => new { holiday = WorkingDays.Holiday(d), weekend = WorkingDays.IsWeekend(d) }),
     tickets = tickets.Select(q => new { q.held, q.text, id = TicketAsked.Of(q.text, q.held) }),

@@ -98,7 +98,19 @@ struct History {
     confirmation: Option<String>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    version: u32,
+    tensors: u64,
+    metadata: u64,
+    bytes: u64,
+    metadata_only: bool,
+    expected: bool,
+}
+#[derive(Deserialize)]
 struct Reference {
+    weights: serde_json::Value,
+    headers: Vec<Header>,
     desktop: Vec<Desktop>,
     history: Vec<History>,
     choices: Vec<Choice>,
@@ -228,6 +240,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         data.generation.len()
     );
     compare_engine(&data)?;
+    let catalogue: serde_json::Value = serde_json::from_str(models::weights::CATALOGUE)?;
+    assert_eq!(catalogue, data.weights, "Catalogue des poids");
+    assert!(data.headers.len() >= 960 && data.headers.iter().any(|q| q.expected));
+    for (index, q) in data.headers.iter().enumerate() {
+        let mut header = [0; 24];
+        header[..4].copy_from_slice(b"GGUF");
+        header[4..8].copy_from_slice(&q.version.to_le_bytes());
+        header[8..16].copy_from_slice(&q.tensors.to_le_bytes());
+        header[16..].copy_from_slice(&q.metadata.to_le_bytes());
+        assert_eq!(
+            models::weights::plausible(&header, q.bytes, q.metadata_only),
+            q.expected,
+            "GGUF {index}"
+        );
+    }
+    println!(
+        "Poids · catalogue et {} contrôles d’en-tête GGUF identiques.",
+        data.headers.len()
+    );
     let corpus = sheets::all();
     assert_eq!(data.sheets.len(), corpus.len());
     assert!(data.sheets.len() >= 213 && data.searches.len() >= 507);

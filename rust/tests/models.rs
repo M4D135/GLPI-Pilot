@@ -8,6 +8,30 @@ fn run(args: &[&str]) -> Output {
     Command::new(common::pilot()).args(args).output().unwrap()
 }
 
+#[test]
+fn weights_reports_both_missing_parts_without_echoing_the_directory() {
+    let path = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("glpi-fixture-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let output = Command::new(common::pilot())
+        .args(["weights", "qwen4-35b-a3b"])
+        .arg(&path)
+        .arg("--sha256")
+        .output()
+        .unwrap();
+    std::fs::remove_dir(&path).unwrap();
+    assert!(!output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let files = value["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|p| p["status"] == "missing"));
+    assert_eq!(value["verified"], false);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("glpi-fixture"));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("glpi-fixture"));
+}
+
 fn with_input(args: &[&str], input: &str) -> Output {
     let mut child = Command::new(common::pilot())
         .args(args)

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub mod engine;
 pub mod generation;
 mod measure;
+pub mod weights;
 use generation::Preset::{self, *};
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]

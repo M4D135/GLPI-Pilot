@@ -1,0 +1,235 @@
+[
+  {
+    "id": "qwen3.8-4b-distill",
+    "files": [
+      {
+        "name": "qwen3.8-4b-distill-q4_k_m.gguf",
+        "bytes": 2783446304,
+        "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3.8-9b-distill",
+    "files": [
+      {
+        "name": "qwen3.8-9b-distill-q4_k_m.gguf",
+        "bytes": 5780090176,
+        "sha256": "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq2-xxs",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-iq2_xxs.gguf",
+        "bytes": 21205237280,
+        "sha256": "9871adc6c7e4ba73565687a7d2b5f1ee14315de34ba6884370459821c5a20c6b",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq3-xxs",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-iq3_xxs.gguf",
+        "bytes": 25363502368,
+        "sha256": "5cb53ffd955a3abcc7184ce0c0572aee7cd809678f20e67f34c143075c58f92d",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf",
+        "bytes": 15537914144,
+        "sha256": "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+        "metadataOnly": false
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq3-s",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_s-00001-of-00002.gguf",
+        "bytes": 16613949728,
+        "sha256": "4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6",
+        "metadataOnly": false
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_s-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq2-s",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq2_s-00001-of-00002.gguf",
+        "bytes": 13386391840,
+        "sha256": "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11",
+        "metadataOnly": false
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq2_s-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-ud-iq2-m",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-ud-iq2_m-00001-of-00002.gguf",
+        "bytes": 15092736096,
+        "sha256": "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd",
+        "metadataOnly": false
+      },
+      {
+        "name": "qwen4-35b-a3b-ud-iq2_m-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-26b-a4b",
+    "files": [
+      {
+        "name": "gemma-4-26b-a4b-qat-q4_0.gguf",
+        "bytes": 14439363584,
+        "sha256": "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-12b",
+    "files": [
+      {
+        "name": "gemma-4-12b-qat-q4_0.gguf",
+        "bytes": 6975879296,
+        "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-e4b",
+    "files": [
+      {
+        "name": "gemma-4-e4b-qat-q4_0.gguf",
+        "bytes": 5154941280,
+        "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "granite-4.2-8b",
+    "files": [
+      {
+        "name": "granite-4.2-8b-q4_k_m.gguf",
+        "bytes": 5347917952,
+        "sha256": "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "granite-4.0-micro",
+    "files": [
+      {
+        "name": "granite-4.0-micro-q4_k_m.gguf",
+        "bytes": 2099502528,
+        "sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-2b",
+    "files": [
+      {
+        "name": "qwen3.5-2b-q4_k_m.gguf",
+        "bytes": 1280835840,
+        "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3-4b-instruct-2507",
+    "files": [
+      {
+        "name": "qwen3-4b-instruct-2507-q4_k_m.gguf",
+        "bytes": 2497280736,
+        "sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-4b",
+    "files": [
+      {
+        "name": "qwen3.5-4b-q4_k_m.gguf",
+        "bytes": 2740937888,
+        "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-9b",
+    "files": [
+      {
+        "name": "qwen3.5-9b-q4_k_m.gguf",
+        "bytes": 5680522464,
+        "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "bonsai-2.5-27b",
+    "files": [
+      {
+        "name": "ternary-bonsai-2.5-27b-q2_0.gguf",
+        "bytes": 7673194848,
+        "sha256": "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",
+        "metadataOnly": false
+      }
+    ]
+  },
+  {
+    "id": "qwen3.8-27b",
+    "files": [
+      {
+        "name": "qwen3.8-27b-ud-iq3_xxs.gguf",
+        "bytes": 10934860704,
+        "sha256": "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
+        "metadataOnly": false
+      }
+    ]
+  }
+]

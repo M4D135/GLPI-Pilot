@@ -54,6 +54,19 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, model, dir, flags @ ..] if cmd == "weights" => {
+            let full = match flags {
+                [] => false,
+                [flag] if flag == "--sha256" => true,
+                _ => return Err("Option attendue : --sha256".into()),
+            };
+            let report = models::weights::inspect(model.to_str().ok_or("Modèle illisible")?, Path::new(dir), full)?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+            println!();
+            if !report.valid_structure {
+                return Err("Poids incomplets ou invalides.".into());
+            }
+        }
         [cmd] if cmd == "engine-plan" => {
             let mut input = Vec::new();
             io::stdin().take(4097).read_to_end(&mut input)?;
@@ -117,7 +130,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | weights MODÈLE DOSSIER [--sha256] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }
