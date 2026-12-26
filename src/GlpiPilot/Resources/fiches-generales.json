@@ -4,7 +4,8 @@
   "questions": [
    "raccourci pour verrouiller mon poste",
    "bloquer mon écran en partant",
-   "comment je verouille le pc"
+   "comment je verouille le pc",
+   "Je quitte mon bureau un instant, mes collègues peuvent voir mon écran"
   ],
   "reponse": "Appuyez sur Windows + L : l'écran se verrouille aussitôt, les applications restent ouvertes. Autre chemin : Ctrl + Alt + Suppr, puis « Verrouiller ». Pour revenir, saisissez votre mot de passe ou votre code PIN."
  },
@@ -31,7 +32,8 @@
   "questions": [
    "mon logiciel est figé",
    "fenetre bloquée ne repond pas",
-   "impossible de fermer un programme"
+   "impossible de fermer un programme",
+   "Mon logiciel est figé, comment le quitter sans éteindre la machine"
   ],
   "reponse": "1. Attendre une minute : un enregistrement peut être en cours. 2. Ctrl + Maj + Échap, sélectionner l'application, « Fin de tâche » : le travail non enregistré est perdu. 3. La rouvrir et vérifier la récupération automatique. Si cela revient, noter le nom, la version et l'heure dans un ticket."
  },
@@ -49,7 +51,8 @@
   "questions": [
    "nom de mon ordinateur",
    "comment s'appelle mon pc",
-   "numéro de poste"
+   "numéro de poste",
+   "On me demande le nom exact de ma machine, hostname ou nom d’hôte"
   ],
   "reponse": "Clic droit sur le bouton Démarrer > Système : lire « Nom de l'appareil ». Ou Windows + R, cmd, Entrée, puis hostname. Le nom figure souvent aussi sur une étiquette collée sur le boîtier."
  },
@@ -67,7 +70,8 @@
   "questions": [
    "historique du presse-papiers",
    "retrouver un ancien copier coller",
-   "copier plusieurs choses"
+   "copier plusieurs choses",
+   "J’ai copié autre chose, comment retrouver mon ancien copier-coller"
   ],
   "reponse": "Windows + V ouvre l'historique du presse-papiers ; la première fois, choisir « Activer ». Cliquer sur un élément le colle, l'épingle le garde. L'historique se vide au redémarrage, sauf les éléments épinglés."
  },
@@ -94,7 +98,8 @@
   "questions": [
    "mon clavier tape a à la place de q",
    "clavier en anglais",
-   "changer la langue du clavier"
+   "changer la langue du clavier",
+   "Mon clavier a changé, les lettres sont inversées, ma touche A écrit Q et le Z donne W"
   ],
   "reponse": "Windows + Espace (ou Alt + Maj) fait défiler les claviers installés : choisir Français. S'il manque : Paramètres > Heure et langue > Langue et région, ouvrir la langue, ajouter le clavier « Français (AZERTY) » et retirer les autres."
  },
@@ -130,7 +135,8 @@
   "questions": [
    "disque plein",
    "plus de place sur le pc",
-   "espace insuffisant sur c"
+   "espace insuffisant sur c",
+   "Windows affiche 0x80070070, il ne reste plus de place sur C"
   ],
   "reponse": "1. Vider la Corbeille. 2. Paramètres > Système > Stockage > Fichiers temporaires, cocher ce qui ne sert plus (attention à « Téléchargements »), Supprimer les fichiers. 3. Déplacer les gros fichiers sur le réseau, ou clic droit > Libérer de l'espace s'ils sont dans OneDrive. Ne jamais effacer à la main les dossiers Windows ou Program Files."
  },
@@ -139,7 +145,8 @@
   "questions": [
    "j'ai effacé un document par erreur",
    "récupérer un dossier supprimé",
-   "fichier disparu"
+   "fichier disparu",
+   "Je viens de jeter un dossier à la corbeille, comment annuler la suppression"
   ],
   "reponse": "1. Ouvrir la Corbeille du Bureau, clic droit > Restaurer. 2. Fichier sur OneDrive ou SharePoint : corbeille du site web (93 jours en général pour un compte professionnel). 3. Fichier sur un lecteur réseau : il ne passe pas par la Corbeille ; clic droit sur le dossier > Restaurer les versions précédentes, sinon demander vite une restauration avec le chemin et la date."
  },
@@ -157,7 +164,8 @@
   "questions": [
    "le pc met longtemps à démarrer",
    "désactiver un logiciel au démarrage",
-   "teams se lance tout seul"
+   "teams se lance tout seul",
+   "Des logiciels se lancent tout seuls à chaque allumage"
   ],
   "reponse": "Ctrl + Maj + Échap, onglet « Applications de démarrage » (« Démarrage » sous Windows 10) : sélectionner le programme inutile > Désactiver. Laisser l'antivirus, le VPN et les outils de l'entreprise. Redémarrer pour juger du résultat."
  },
@@ -175,7 +183,8 @@
   "questions": [
    "écran bleu de la mort",
    "pc qui plante avec un code",
-   "windows a rencontré un problème et doit redémarrer"
+   "windows a rencontré un problème et doit redémarrer",
+   "BSOD, écran de plantage Windows avec un stop code"
   ],
   "reponse": "1. Noter le code d'arrêt (par exemple MEMORY_MANAGEMENT) et le fichier cité. 2. Redémarrer, débrancher les périphériques récents. 3. Installer les mises à jour de Windows, des pilotes et du BIOS proposées. 4. S'il revient, créer un ticket avec le code, l'heure et ce qui venait de changer."
  },
@@ -184,7 +193,8 @@
   "questions": [
    "mon pc rame",
    "ordinateur très lent",
-   "tout met du temps à s'ouvrir"
+   "tout met du temps à s'ouvrir",
+   "Ça rame, ouvrir un programme prend une éternité"
   ],
   "reponse": "1. Redémarrer. 2. Ctrl + Maj + Échap : trier par Processeur, Mémoire puis Disque et fermer ce qui sature. 3. Vérifier l'espace libre (au moins 10 %) et les programmes au démarrage. 4. Portable : le brancher et choisir les performances. Si un seul processus revient toujours, noter son nom dans le ticket."
  },
@@ -202,7 +212,8 @@
   "questions": [
    "réparation automatique qui tourne",
    "windows ne se charge pas",
-   "boucle de démarrage"
+   "boucle de démarrage",
+   "Le PC reste coincé sur la réparation automatique au démarrage"
   ],
   "reponse": "1. Débrancher les clés et disques USB. 2. Éteindre complètement puis rallumer. 3. Après deux ou trois échecs, Windows propose la récupération : Dépannage > Options avancées > Outil de redémarrage système. Si BitLocker demande une clé ou si rien ne change, noter l'écran exact et créer un ticket : ne pas réinitialiser le poste soi-même."
  },
@@ -238,7 +249,8 @@
   "questions": [
    "le ventilateur tourne à fond",
    "pc brûlant",
-   "portable trop chaud"
+   "portable trop chaud",
+   "Le ventilateur tourne à fond et mon portable fait un bruit d’avion"
   ],
   "reponse": "1. Dégager les grilles et poser le portable sur une surface dure. 2. Ctrl + Maj + Échap : repérer ce qui occupe le processeur. 3. Redémarrer et laisser finir les mises à jour. Si le poste s'éteint seul ou chauffe au repos, créer un ticket matériel."
  },
@@ -256,7 +268,8 @@
   "questions": [
    "écran noir après la veille",
    "le pc ne se réveille pas",
-   "capot fermé puis plus rien"
+   "capot fermé puis plus rien",
+   "Quand je rouvre le capot le portable ne se réveille pas"
   ],
   "reponse": "1. Toucher une touche, puis appui bref sur le bouton de marche. 2. Débrancher la station d'accueil et réessayer. 3. Appui de 10 secondes pour éteindre, puis rallumer. 4. Installer les mises à jour de Windows et du constructeur. Si cela revient, noter avec ou sans station dans le ticket."
  },
@@ -265,7 +278,8 @@
   "questions": [
    "le portable ne charge plus",
    "chargeur branché mais pas en charge",
-   "batterie bloquée à 80 %"
+   "batterie bloquée à 80 %",
+   "Mon Lenovo ThinkPad ou Dell Latitude reste branché sans charger"
   ],
   "reponse": "1. Essayer une autre prise, un autre chargeur de même puissance et l'autre port USB-C. 2. Éteindre, tout débrancher, appuyer 30 secondes sur le bouton de marche, rebrancher. 3. Un arrêt vers 80 % est souvent une protection réglée par le constructeur. Batterie gonflée : ne plus utiliser le poste et prévenir le support."
  },
@@ -319,7 +333,8 @@
   "questions": [
    "je ne reçois pas le code",
    "notification authenticator absente",
-   "mfa ne marche pas"
+   "mfa ne marche pas",
+   "Je ne reçois pas le SMS ou la notification Microsoft Authenticator"
   ],
   "reponse": "1. Vérifier le réseau du téléphone, puis ouvrir Microsoft Authenticator : la demande s'y affiche souvent. 2. Autoriser les notifications et régler l'heure du téléphone en automatique. 3. Sur la page de connexion, choisir « Se connecter d'une autre façon » et utiliser le code à six chiffres. Sinon, ticket pour réinitialiser la méthode."
  },
@@ -328,7 +343,8 @@
   "questions": [
    "changer de téléphone authenticator",
    "j'ai un nouveau portable mfa",
-   "transférer microsoft authenticator"
+   "transférer microsoft authenticator",
+   "J’ai changé d’iPhone ou de Samsung, ma validation Authenticator est encore sur l’ancien"
   ],
   "reponse": "Garder l'ancien téléphone tant que le nouveau n'est pas prêt. 1. Installer Microsoft Authenticator sur le nouveau. 2. Ouvrir la page « Informations de sécurité » de son compte, Ajouter une méthode > Application d'authentification, scanner le code. 3. Tester, puis retirer l'ancien. Ancien téléphone perdu : le support doit réinitialiser les méthodes."
  },
@@ -345,7 +361,8 @@
   "titre": "Relation d'approbation échouée",
   "questions": [
    "la relation d'approbation entre cette station de travail et le domaine a échoué",
-   "trust relationship"
+   "trust relationship",
+   "Windows a perdu la relation de confiance avec le domaine"
   ],
   "reponse": "Le poste n'est plus reconnu par le domaine. 1. Le relier par câble au réseau de l'entreprise et redémarrer. 2. Pour dépanner, débrancher le réseau et ouvrir la session habituelle (identifiants en mémoire). 3. Créer un ticket avec le nom du poste : le support rétablit la relation (droits d'administrateur)."
  },
@@ -398,7 +415,8 @@
   "questions": [
    "le câble ethernet ne marche pas",
    "prise réseau morte",
-   "pas de connexion filaire"
+   "pas de connexion filaire",
+   "Prise Ethernet RJ45 branchée, aucune connexion par câble"
   ],
   "reponse": "1. Enfoncer le câble des deux côtés et regarder les voyants. 2. Essayer un autre câble, puis une autre prise murale. 3. Sur station d'accueil, brancher le câble directement au portable. 4. Windows + R, ncpa.cpl : la carte Ethernet doit être activée. Noter le numéro de la prise dans le ticket."
  },
@@ -407,7 +425,8 @@
   "questions": [
    "j'ai une ip 169.254",
    "pas d'adresse ip valide",
-   "réseau non identifié"
+   "réseau non identifié",
+   "Mon PC se donne une adresse APIPA en 169"
   ],
   "reponse": "Le poste n'a pas reçu d'adresse du réseau (DHCP). 1. Vérifier le câble, la prise et le Wi-Fi. 2. Invite de commandes : ipconfig /release puis ipconfig /renew. 3. Redémarrer. 4. Si d'autres postes sont touchés, c'est le commutateur ou le serveur DHCP : ticket avec le numéro de prise."
  },
@@ -461,7 +480,8 @@
   "questions": [
    "impossible de se connecter au serveur proxy",
    "erreur 407 authentification proxy requise",
-   "le navigateur redemande sans cesse l'identifiant pour aller sur internet"
+   "le navigateur redemande sans cesse l'identifiant pour aller sur internet",
+   "Erreur HTTP 407 Proxy Authentication Required sur le navigateur"
   ],
   "reponse": "1. Relever le message exact du navigateur et vérifier si plusieurs sites sont concernés. 2. Erreur 407 : le proxy refuse l’identification. Fermer puis rouvrir la session avec le mot de passe actuel, surtout s’il vient de changer. 3. Consulter les paramètres de proxy sans modifier la configuration du poste. 4. Si l’erreur persiste, transmettre le message, l’heure et le nom du navigateur au support."
  },
@@ -479,7 +499,8 @@
   "questions": [
    "la page de connexion du wifi ne s'ouvre pas",
    "portail captif",
-   "wifi public sans internet"
+   "wifi public sans internet",
+   "Le portail captif du train ou de l’hôtel ne s’ouvre pas"
   ],
   "reponse": "1. Couper le VPN. 2. Se connecter au Wi-Fi puis ouvrir dans le navigateur une adresse en http:// (sans s) pour faire apparaître la page d'accueil. 3. Accepter les conditions, puis relancer le VPN. En cas d'échec, utiliser le partage de connexion du téléphone."
  },
@@ -515,7 +536,8 @@
   "questions": [
    "document coincé en attente",
    "impossible d'annuler une impression",
-   "la file est pleine et rien ne sort"
+   "la file est pleine et rien ne sort",
+   "Mes impressions restent en attente et plus rien ne sort du copieur"
   ],
   "reponse": "1. Ouvrir la file : Paramètres > Bluetooth et appareils (Périphériques) > Imprimantes et scanners > l'imprimante > Ouvrir la file d'attente ; annuler tous les documents. 2. Redémarrer l'imprimante. 3. Arrêter le service Spouleur d'impression, vider C:\\Windows\\System32\\spool\\PRINTERS, relancer le service (droits d'administrateur)."
  },
@@ -596,7 +618,8 @@
   "questions": [
    "le scan n'arrive pas",
    "scanner vers messagerie ne marche plus",
-   "numériser vers un dossier erreur"
+   "numériser vers un dossier erreur",
+   "Le copieur Ricoh ou Canon ne m’envoie plus les scans par mail"
   ],
   "reponse": "1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket."
  },
@@ -623,7 +646,8 @@
   "questions": [
    "l'imprimante demande du papier lettre",
    "imprime en A5",
-   "réclame le bac manuel"
+   "réclame le bac manuel",
+   "Le copieur réclame du Letter alors que le bac contient du A4"
   ],
   "reponse": "Le document et l'imprimante ne sont pas au même format. 1. Dans l'application : Mise en page > Taille > A4. 2. Dans les propriétés d'impression : A4, source « Sélection automatique ». 3. Sur l'imprimante, vérifier le format déclaré pour le bac et les guides."
  },
@@ -659,7 +683,8 @@
   "questions": [
    "je ne peux plus envoyer, boîte pleine",
    "quota de messagerie dépassé",
-   "faire de la place dans outlook"
+   "faire de la place dans outlook",
+   "Quota de messagerie dépassé, mailbox full 5.2.2"
   ],
   "reponse": "1. Vider Éléments supprimés et Courrier indésirable. 2. Trier les Éléments envoyés par taille, enregistrer puis supprimer les grosses pièces jointes. 3. Outlook classique : Fichier > Outils > Nettoyage de boîte aux lettres. 4. Si l'entreprise la propose, utiliser l'archive en ligne. Sinon, demander au support."
  },
@@ -704,7 +729,8 @@
   "questions": [
    "trier mes mails automatiquement",
    "déplacer les mails dans un dossier",
-   "créer une règle outlook"
+   "créer une règle outlook",
+   "Je veux que certains mails aillent tout seuls dans un dossier"
   ],
   "reponse": "Outlook classique : clic droit sur un message > Règles > Créer une règle ; pour les revoir, Accueil > Règles > Gérer les règles et les alertes. Nouvel Outlook et web : roue dentée > Courrier > Règles. Vérifier qu'aucune règle n'est la cause d'un message « disparu »."
  },
@@ -757,7 +783,8 @@
   "titre": "Outlook redemande sans cesse le mot de passe",
   "questions": [
    "outlook demande mon mot de passe en boucle",
-   "fenêtre de connexion outlook qui revient"
+   "fenêtre de connexion outlook qui revient",
+   "Outlook me réclame mes identifiants en boucle"
   ],
   "reponse": "1. Vérifier que le mot de passe n'a pas expiré : se connecter à Outlook sur le web. 2. Panneau de configuration > Gestionnaire d'identification > Informations d'identification Windows : supprimer les entrées MicrosoftOffice et Outlook. 3. Redémarrer, se reconnecter et valider la double authentification."
  },
@@ -838,7 +865,8 @@
   "questions": [
    "excel n'actualise pas les formules",
    "le total ne change pas",
-   "la formule s'affiche au lieu du résultat"
+   "la formule s'affiche au lieu du résultat",
+   "Mes cellules affichent les formules au lieu des résultats"
   ],
   "reponse": "1. Formules > Options de calcul > Automatique (F9 recalcule). 2. Si la formule s'affiche : la cellule est au format Texte, la passer en Standard puis F2 et Entrée ; ou désactiver Formules > Afficher les formules. 3. Nombres en texte : triangle vert > Convertir en nombre."
  },
@@ -973,7 +1001,8 @@
   "questions": [
    "on ne m'entend pas en réunion",
    "je n'entends rien sur teams",
-   "micro teams"
+   "micro teams",
+   "En visio Teams mes collègues ne m’entendent pas"
   ],
   "reponse": "1. En réunion : flèche à côté du bouton Micro, choisir le bon micro et le bon haut-parleur. 2. Vérifier le bouton du casque et l'icône micro. 3. Paramètres Windows > Confidentialité et sécurité > Microphone : autoriser les applications de bureau. 4. Teams > Paramètres > Appareils > Passer un appel test. 5. Quitter et relancer Teams."
  },
@@ -982,7 +1011,8 @@
   "questions": [
    "ma webcam ne marche pas en visio",
    "écran noir caméra teams",
-   "caméra non détectée"
+   "caméra non détectée",
+   "En visio Teams mon image reste noire, personne ne voit mon visage"
   ],
   "reponse": "1. Ouvrir le cache de la caméra et chercher une touche caméra sur le clavier. 2. Fermer les autres logiciels qui l'utilisent. 3. Paramètres Windows > Confidentialité et sécurité > Caméra : autoriser les applications de bureau. 4. Teams > Paramètres > Appareils > Caméra. 5. Tester l'application Caméra de Windows."
  },
@@ -1036,7 +1066,8 @@
   "questions": [
    "onedrive bloqué",
    "nuage barré",
-   "fichiers pas à jour onedrive"
+   "fichiers pas à jour onedrive",
+   "Le nuage OneDrive de la barre des tâches affiche une croix rouge"
   ],
   "reponse": "Cliquer sur le nuage près de l'horloge et lire le message. 1. « En pause » : Reprendre la synchronisation. 2. Demande de connexion : se reconnecter. 3. Croix rouge : nom de fichier ou chemin à corriger, ou espace plein. 4. Quitter OneDrive puis le relancer. 5. Windows + R, onedrive.exe /reset, puis relancer OneDrive."
  },
@@ -1108,7 +1139,8 @@
   "questions": [
    "le dock ne reconnaît rien",
    "plus d'écran sur la station",
-   "base d'accueil sans clavier"
+   "base d'accueil sans clavier",
+   "Mon dock USB-C HP ou Dell ne reconnaît plus les périphériques"
   ],
   "reponse": "1. Débrancher le portable, couper l'alimentation de la station 30 secondes, rebrancher le secteur puis le portable. 2. Vérifier le câble USB-C/Thunderbolt et l'autre port du portable. 3. Windows + P > Étendre. 4. Mettre à jour les pilotes et le micrologiciel proposés par le constructeur (droits d'administrateur). Tester une autre station avant le ticket."
  },
@@ -1117,7 +1149,8 @@
   "questions": [
    "deuxième écran pas reconnu",
    "aucun signal",
-   "l'écran hdmi ne s'affiche pas"
+   "l'écran hdmi ne s'affiche pas",
+   "Mon deuxième écran affiche no signal quand je branche le HDMI"
   ],
   "reponse": "1. Vérifier l'alimentation, le câble et la source choisie sur l'écran. 2. Windows + P > Étendre. 3. Clic droit sur le Bureau > Paramètres d'affichage > Détecter (Affichage multiple). 4. Essayer un autre câble, port ou écran. 5. Windows + Ctrl + Maj + B, puis redémarrer."
  },
@@ -1135,7 +1168,8 @@
   "questions": [
    "la caméra intégrée ne marche plus",
    "webcam absente",
-   "aucune caméra trouvée"
+   "aucune caméra trouvée",
+   "Caméra introuvable sous Windows, code 0xA00F4244 NoCamerasAreAttached"
   ],
   "reponse": "1. Ouvrir le volet et chercher la touche caméra du clavier. 2. Paramètres > Confidentialité et sécurité > Caméra : autoriser l'accès. 3. Windows + X > Gestionnaire de périphériques > Appareils photo : activer, ou désinstaller l'appareil puis redémarrer (droits d'administrateur). 4. Webcam USB : autre port, sans multiprise."
  },
@@ -1162,7 +1196,8 @@
   "questions": [
    "aucun son",
    "le pc est muet",
-   "haut-parleurs ne marchent plus"
+   "haut-parleurs ne marchent plus",
+   "Je mets de la musique mais aucun son ne sort du PC"
   ],
   "reponse": "1. Cliquer sur le haut-parleur près de l'horloge : volume, puis choisir la bonne sortie (flèche). 2. Vérifier la prise et le bouton du casque. 3. Paramètres > Système > Son : tester la sortie ; mélangeur de volume pour une application muette. 4. Redémarrer, puis réinstaller le pilote audio (droits d'administrateur)."
  },
@@ -1180,7 +1215,8 @@
   "questions": [
    "le touchpad ne répond plus",
    "souris du portable bloquée",
-   "pavé tactile désactivé"
+   "pavé tactile désactivé",
+   "Le touchpad ne bouge plus, le curseur reste figé sur le portable"
   ],
   "reponse": "1. Chercher la touche de fonction avec un dessin de pavé (souvent F5 à F9, avec Fn). 2. Paramètres > Bluetooth et appareils (Périphériques sous Windows 10) > Pavé tactile : l'activer, y compris avec une souris branchée. 3. Redémarrer. 4. Réinstaller le pilote du constructeur (droits d'administrateur)."
  },
@@ -1225,7 +1261,8 @@
   "questions": [
    "effacer les cookies",
    "vider le cache de chrome",
-   "site qui affiche une ancienne page"
+   "site qui affiche une ancienne page",
+   "Je vois toujours la vieille version du site, comment actualiser la page dans Chrome"
   ],
   "reponse": "Ctrl + Maj + Suppr dans Chrome, Edge ou Firefox : choisir la période la plus longue, cocher images et fichiers en cache, et cookies si la connexion à un site bloque, puis effacer. Laisser décochés les mots de passe. Pour une seule page : Ctrl + F5."
  },
@@ -1234,7 +1271,8 @@
   "questions": [
    "ouvrir une fenêtre privée",
    "tester sans cache",
-   "inprivate"
+   "inprivate",
+   "Ouvrir le site en mode incognito ou InPrivate sans conserver l’historique"
   ],
   "reponse": "Ctrl + Maj + N dans Edge (InPrivate) et Chrome, Ctrl + Maj + P dans Firefox. Si un site y marche, le problème vient du cache, d'un cookie ou d'une extension. L'historique n'est pas gardé sur le poste, mais le réseau de l'entreprise voit toujours les connexions."
  },
@@ -1243,7 +1281,8 @@
   "questions": [
    "votre connexion n'est pas privée",
    "certificat expiré",
-   "site non sécurisé"
+   "site non sécurisé",
+   "Chrome affiche ERR_CERT_DATE_INVALID ou ERR_CERT_AUTHORITY_INVALID"
   ],
   "reponse": "1. Vérifier l'adresse et l'heure du poste. 2. Wi-Fi d'hôtel : passer sa page d'accueil. 3. Comparer avec un autre poste : partout, c'est le certificat du site ; un seul, c'est le poste. Ne pas continuer ni saisir de mot de passe sur un site externe. Site interne : ticket avec l'adresse et le code (NET::ERR_…)."
  },
@@ -1270,7 +1309,8 @@
   "questions": [
    "site inaccessible",
    "page blanche",
-   "cette page ne s'affiche pas"
+   "cette page ne s'affiche pas",
+   "Le site ne charge pas, ERR_CONNECTION_TIMED_OUT ou ERR_CONNECTION_REFUSED"
   ],
   "reponse": "1. Ctrl + F5, puis navigation privée. 2. Essayer un autre site et un autre navigateur. 3. Site interne : réseau de l'entreprise ou VPN nécessaire. 4. Vider le cache, puis ipconfig /flushdns. 5. Si plusieurs personnes sont touchées, le site est en panne : ticket avec l'adresse exacte et l'heure."
  },
@@ -1279,7 +1319,8 @@
   "questions": [
    "que veut dire erreur 404",
    "erreur 500",
-   "page 403 interdit"
+   "page 403 interdit",
+   "Le serveur affiche HTTP 403 Forbidden, 404 Not Found ou 503 Service Unavailable"
   ],
   "reponse": "401 ou 403 : pas connecté ou pas les droits, se reconnecter ou demander l'accès. 404 : la page n'existe plus, repartir de l'accueil. 500 et 502 : panne du serveur, réessayer puis signaler. 503 : service arrêté ou saturé. Noter l'adresse et l'heure."
  },
@@ -1351,7 +1392,8 @@
   "questions": [
    "écran bleu bitlocker",
    "à quoi sert bitlocker",
-   "on me demande une clé de récupération"
+   "on me demande une clé de récupération",
+   "Au démarrage Windows réclame une clé de 48 chiffres"
   ],
   "reponse": "BitLocker chiffre le disque : sans la clé, les données d'un poste volé sont illisibles. L'écran de récupération apparaît après un changement de matériel, de BIOS ou de démarrage. Donner au support l'identifiant de clé affiché : il fournit les 48 chiffres après vérification. Débrancher d'abord les clés USB et la station, puis redémarrer."
  },
@@ -1387,7 +1429,8 @@
   "questions": [
    "on m'a volé mon pc portable",
    "j'ai perdu mon téléphone",
-   "vol de matériel"
+   "vol de matériel",
+   "Mon portable a disparu dans le train, quelqu’un a dû le prendre"
   ],
   "reponse": "1. Prévenir tout de suite le support : blocage du compte, effacement à distance. 2. Changer le mot de passe depuis un autre appareil. 3. Vol : déposer plainte, avec le numéro de série. 4. Téléphone : faire suspendre la ligne et réinitialiser la double authentification. Noter le lieu, l'heure et ce que contenait l'appareil."
  },
@@ -1405,7 +1448,8 @@
   "questions": [
    "quelqu'un envoie des mails à mon nom",
    "faux mail de mon directeur",
-   "adresse usurpée"
+   "adresse usurpée",
+   "Des mails partent de ma propre adresse alors que je n’ai rien envoyé"
   ],
   "reponse": "Comparer l'adresse complète, pas seulement le nom affiché. Vérifier une demande inhabituelle (virement, changement de RIB, carte cadeau) par un appel à un numéro connu. Signaler le message. Si vos contacts reçoivent des mails de votre vraie boîte, changer le mot de passe et prévenir le support."
  },
@@ -1423,7 +1467,8 @@
   "questions": [
    "mon portable ne capte plus",
    "pas de réseau mobile",
-   "téléphone service d'urgence uniquement"
+   "téléphone service d'urgence uniquement",
+   "Mon Samsung Galaxy ou mon iPhone indique aucun service ou appels d’urgence uniquement"
   ],
   "reponse": "1. Mode Avion actif 10 secondes, puis coupé. 2. Redémarrer. 3. Vérifier que la ligne est active et la SIM bien en place ; essayer la SIM dans un autre téléphone. 4. Réinitialiser les réglages réseau (les Wi-Fi enregistrés sont perdus). Sinon, opérateur ou ticket avec le numéro de ligne et le lieu."
  },
@@ -1477,7 +1522,8 @@
   "questions": [
    "différence incident et demande",
    "quel type de ticket choisir",
-   "incident ou requête"
+   "incident ou requête",
+   "Pour déclarer un écran cassé, quel type choisir dans le formulaire"
   ],
   "reponse": "Incident : quelque chose qui marchait ne marche plus (panne, erreur). Demande : quelque chose de nouveau (accès, matériel, logiciel, renseignement). Le bon type évite un mauvais délai et un mauvais circuit d'accord."
  },
@@ -1522,7 +1568,8 @@
   "questions": [
    "comment est calculée la priorité",
    "c'est urgent",
-   "changer l'urgence d'un ticket"
+   "changer l'urgence d'un ticket",
+   "Mon ticket est en bas de la liste malgré l’urgence, pourquoi il n’est pas prioritaire"
   ],
   "reponse": "L'urgence dit à quel point c'est pressé pour la personne, l'impact combien de personnes ou d'activités sont touchées ; GLPI en déduit la priorité. Décrire les conséquences réelles (service arrêté, échéance) est plus utile que de tout mettre en urgent."
  },
@@ -1594,7 +1641,8 @@
   "questions": [
    "vcruntime140.dll est introuvable",
    "l'application n'a pas pu démarrer 0xc000007b",
-   "dll manquante"
+   "dll manquante",
+   "VCRUNTIME140.dll introuvable, MSVCP140.dll ou erreur 0xc000007b"
   ],
   "reponse": "Ne pas télécharger une DLL isolée sur Internet. 1. Redémarrer. 2. Réparer ou réinstaller l'application (Paramètres > Applications). 3. VCRUNTIME ou MSVCP manquant : le support installe le « Microsoft Visual C++ Redistributable » (droits d'administrateur). Noter le nom exact dans le ticket."
  },
@@ -1737,7 +1785,8 @@
   "questions": [
    "ouvrir un bureau à distance",
    "rdp impossible",
-   "mstsc connexion refusée"
+   "mstsc connexion refusée",
+   "Ouvrir une session RDP avec mstsc"
   ],
   "reponse": "Réseau de l'entreprise ou VPN actif. Windows + R, mstsc, saisir le nom du poste ou du serveur, puis DOMAINE\\identifiant. « Ne peut pas se connecter » : nom, réseau ou poste éteint. « Identifiants incorrects » : essayer avec le domaine. « Non autorisé » : demander l'accès par ticket."
  },
@@ -1854,7 +1903,8 @@
   "questions": [
    "scanner un document avec mon pc",
    "le scanner n'est pas détecté",
-   "numériser sans logiciel"
+   "numériser sans logiciel",
+   "Avec quelle appli scanner un papier depuis mon PC"
   ],
   "reponse": "Application « Scanner » (Microsoft Store) ou Windows + R, wfs (Télécopie et numérisation). Scanner absent : câble, alimentation, puis Paramètres > Imprimantes et scanners > Ajouter un appareil ; réinstaller le pilote du constructeur (droits d'administrateur). Copieur réseau : numériser depuis son écran."
  },
@@ -1863,7 +1913,8 @@
   "questions": [
    "commander un toner",
    "l'imprimante demande une cartouche",
-   "encre vide"
+   "encre vide",
+   "Le photocopieur me demande de changer la cartouche"
   ],
   "reponse": "Noter le nom et l'emplacement de l'imprimante, la couleur demandée, et voir s'il y a une cartouche d'avance. Beaucoup de copieurs commandent seuls ; sinon, ticket de demande. « Toner faible » : on peut encore imprimer, « vide » : remplacer. Remuer un toner pâle donne quelques pages."
  },
@@ -1881,7 +1932,8 @@
   "questions": [
    "mon portable est lent",
    "stockage plein téléphone",
-   "mise à jour du téléphone"
+   "mise à jour du téléphone",
+   "Mon Samsung Galaxy ou mon iPhone est saturé, le stockage est plein"
   ],
   "reponse": "1. Redémarrer. 2. Réglages > Stockage : supprimer vidéos, applications inutiles, vider la corbeille photo. 3. Mettre à jour le système sur Wi-Fi, branché. 4. Mettre à jour les applications. Avant toute réinitialisation, vérifier la sauvegarde et la double authentification."
  },
