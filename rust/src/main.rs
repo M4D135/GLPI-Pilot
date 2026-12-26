@@ -9,6 +9,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, dir] if cmd == "export-web" => web::export_assets(Path::new(dir), None)?,
+        [cmd, client] if cmd == "config" => {
+            let client = client.to_str().ok_or("Nom de client illisible")?;
+            let config = glpi_pilot::mcp::descriptor(client, &std::env::current_exe()?)
+                .ok_or("Choisissez opencode, opencode-v1 ou noca")?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &config)?;
+            println!();
+        }
         [cmd] if cmd == "mcp" => glpi_pilot::mcp::serve(io::stdin().lock(), io::stdout().lock())?,
         [cmd] if cmd == "search" => {
             let mut query = String::new();
@@ -31,7 +38,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | mcp | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }

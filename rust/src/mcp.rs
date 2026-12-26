@@ -1,6 +1,9 @@
 //! OpenCode's stdio transport for the offline, published part of Relais.
 //! Each child gets one connection. No GLPI session, path, URL, system tool
 //! or implicit network fallback can be supplied through this channel.
+mod config;
+pub use config::descriptor;
+
 use crate::{bridge, sheets};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};

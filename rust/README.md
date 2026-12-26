@@ -1,6 +1,6 @@
 # Portage de GLPI-Pilot en Rust
 
-Le portage avance en parallèle de l’application Windows. Le programme Rust sait actuellement rechercher dans les fiches publiques sans ouvrir GLPI et restituer les ressources de l’interface. Il ne doit pas remplacer l’exécutable installé. L’interface de référence utilise encore HTML, CSS et JavaScript dans WebView2.
+Le portage avance en parallèle de l’application Windows. Le programme Rust sait actuellement interroger les fiches publiques hors ligne, les exposer à un client MCP et restituer les ressources de l’interface. Il ne doit pas remplacer l’exécutable installé. L’interface de référence utilise encore HTML, CSS et JavaScript dans WebView2.
 
 ## Essayer depuis la racine du dépôt
 
@@ -15,19 +15,44 @@ echo "Mon clavier est en QWERTY" | rust/target/debug/glpi-pilot search
 
 Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit une question sur l’entrée standard et renvoie un tableau JSON. Elle n’ouvre ni session ni base de tickets. Les vecteurs livrés sont lisibles. Le calcul du vecteur d’une demande, le reclassement par modèle et la génération de texte demandent encore un moteur externe au module.
 
+## Assistance et recherche dans GLPI
+
+Dans l’application Windows de référence, un technicien dispose de deux entrées supplémentaires dans **Autres outils de l’assistant**. Elles apparaissent selon les droits et les composants disponibles.
+
+- **Enquête avec OpenCode** reprend le texte saisi. La personne peut le modifier ou annuler avant l’envoi à l’atelier. Celui-ci utilise sa source active, en direct ou hors connexion. Avec GLPI en direct, le navigateur conserve la session du technicien. Selon le formulaire, GLPI peut interroger le titre, la description et les champs textuels autorisés des suivis et tâches. Une piste doit être vérifiée dans le ticket. Un geste effectué reste distinct d’un résultat confirmé. En mode Demandeur, l’aide reste publique.
+- **Ce poste Windows** propose un diagnostic système et mémoire, ainsi que l’ouverture de sept pages des paramètres. On peut aussi écrire « Diagnostic du poste » ou « Ouvre les paramètres du son ». La personne choisit une tâche et Windows demande une confirmation. Le bouton d’annulation est sélectionné par défaut. Un changement de session annule l’autorisation. Le texte d’un ticket ne commande jamais le poste. Cette fonction ne donne aucun accès distant au clavier ou à la souris.
+
+Le module Rust `history` traite un historique complet déjà autorisé par l’hôte. Il refuse les données privées ou ambiguës et conserve le geste et la confirmation séparément. Il interprète les dates numériques françaises et ISO locales. Vérifier les autres formats acceptés par Windows avant la bascule.
+
+## OpenCode et NVIDIA NOCA en environnement de test
+
+La commande `glpi-pilot mcp` expose seulement les outils `chercher_aide` et `lire_aide` par entrée et sortie standard. Le premier renvoie au plus deux fiches publiques. Le second accepte un repère de la dernière recherche, par exemple `A1`. Une nouvelle recherche invalide les anciens repères. Ce processus ne reçoit aucun compte, ticket, navigateur ni commande système. L’atelier Windows conserve son propre serveur MCP pour les opérations authentifiées.
+
+Depuis le dossier du binaire, ces commandes **affichent** des fragments de configuration. Elles ne modifient aucun profil.
+
+```sh
+./glpi-pilot config opencode
+./glpi-pilot config opencode-v1
+./glpi-pilot config noca
+```
+
+Le premier fragment utilise [OpenCode v2](https://opencode.ai/docs/mcp-servers/), le deuxième correspond à la version 1. Pour [NVIDIA NOCA](https://github.com/NVIDIA/NOCA/blob/main/agent/docs/guides/mcp.md), générer le registre sur la machine isolée où démarre le serveur. La sortie JSON est compatible avec le format YAML de son registre. Réunir les entrées avec celles du registre existant sans l’écraser. Aucune machine virtuelle, autorisation de pilotage ou capture du bureau n’est configurée par cette commande. Évaluer le contrôleur NOCA séparément, sur un poste de test isolé et sans données de production.
+
 ## Ce que les contrôles vérifient
 
 | Domaine | Contrôle actuel | À vérifier avant remplacement |
 | --- | --- | --- |
-| Interface | `parity/web.sha256` décrit les 188 fichiers de la révision `0c172c4`. Le test compare les noms et empreintes. Seules les fins de ligne des textes hors bibliothèques tierces peuvent être normalisées sous Windows. | Fenêtre native, autres pages, DPI et écrans multiples. |
-| Opérations | `parity/operations.txt` contient les 536 noms déclarés par le code de référence, simulations comprises. Le test signale les ajouts et retraits. | Pour chaque opération, comparer les résultats, erreurs, événements et effets. Ne jamais utiliser cet inventaire pour accorder un droit. |
+| Interface | `parity/web.sha256` décrit les 188 fichiers de la révision `0c172c4`. Le test compare les noms et empreintes. `parity/features.sha256` couvre les deux modifications explicites des pages Assistant et Réglages. Seules les fins de ligne des textes hors bibliothèques tierces peuvent être normalisées sous Windows. | Fenêtre native, autres pages, DPI et écrans multiples. |
+| Opérations | `parity/operations.txt` contient les 537 noms déclarés par le code de référence, simulations comprises. Le test signale les ajouts et retraits. | Pour chaque opération, comparer les résultats, erreurs, événements et effets. Ne jamais utiliser cet inventaire pour accorder un droit. |
 | Pont WebView2 | Formats, limites, origine, double appel, annulation et fermeture différée. | Connecter la fenêtre et les gestionnaires réels. |
 | Droits | Visibilité des 29 opérations Demandeur et contrôle de session sur les données fournies par l’hôte. | Rejouer chaque opération sur une installation fictive avec les différents comptes et états de verrouillage. |
+| Poste local | Douze demandes comparées avec l’hôte de référence. Identité, premier plan, annulation et refus testés sans effet. | Vrai dialogue natif, verrouillage de session et ouverture des paramètres sur un poste de test. |
+| Modèles | Sept configurations de mémoire, trois familles au plus dans la sélection courte. | Temps, consommation et qualité sur le poste cible, puis essai long avant tout changement du modèle conseillé. |
 | Notes et brouillons | Validation et transformation du document personnel, projection publique et refus d’écriture simulé. | Adaptateur du stockage réel, cache et reprise après interruption sur une copie de test. |
 | Tickets | Numéros, identifiants de cellules et détection des demandes de résumé sur les deux tables d’exemples. | Routage GLPI complet, origines des liens et chargement du ticket. |
 | Calendrier | Jours fériés, récurrences, horaires, synthèse et classement des créneaux admissibles. | Fuseaux Windows, exceptions, disponibilités et conflits. |
 | Collecte | Plages, temporisation adaptative, filtres, couverture, pagination native. | Adaptateurs du navigateur, horloge, bail, reprise et stockage. |
-| Assistant | Fiches, vecteurs, classement et refus des solutions hors contexte. | Recherche dans les tickets, articles, documents, mémoire, modèles, citations et autorisations de bout en bout. |
+| Assistant | Fiches, vecteurs, classement, dix historiques de référence et refus des solutions hors contexte. | Recherche dans les tickets, articles, documents, mémoire, modèles, citations et autorisations de bout en bout. |
 
 Les commandes `glpi-pilot export-web DOSSIER_NEUF` et `pilot-compare AVANT APRES` permettent de comparer deux jeux de captures. Le premier outil écrit les fichiers embarqués et refuse un dossier existant. Le second compare récursivement les PNG décodés, y compris le canal alpha. Un fichier manquant, un changement de dimensions ou un seul pixel différent entraîne un échec. Deux dossiers vides ne valident rien.
 
@@ -46,7 +71,7 @@ node rust/ui/check.mjs ../apercu-assistant
 
 La page de test de l’Assistant charge les modules dans un document Playwright isolé. La politique de sécurité du document de production reste intacte et ne permet pas cette compilation WebAssembly. Le passage au véritable hôte doit préserver cette protection, par exemple en exécutant les fonctions côté natif. Ne pas installer la copie de test.
 
-Le projet de test `tests/RustReference` exécute les fonctions C# de référence sur le runner Windows. Il utilise uniquement les fiches livrées, les questions inventées et les dates du 1er janvier 2000 au 31 décembre 2100. L’exemple Rust `parity` compare l’identité et les vecteurs des fiches, les poids des termes, l’ordre complet des résultats, les décisions de résumé, les numéros, les jours fériés et les week-ends. La référence est produite à chaque exécution, indépendamment du portage.
+Le projet de test `tests/RustReference` exécute les fonctions C# de référence sur le runner Windows. Il utilise uniquement les fiches livrées, les questions et historiques inventés, les profils matériels simulés et les dates du 1er janvier 2000 au 31 décembre 2100. L’exemple Rust `parity` compare l’identité et les vecteurs des fiches, les poids des termes, l’ordre complet des résultats, les décisions de résumé, les numéros, les jours fériés et les week-ends. La référence est produite à chaque exécution, indépendamment du portage.
 
 ## Nanolize pour le développement
 
