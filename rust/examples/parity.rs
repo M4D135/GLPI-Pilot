@@ -2,7 +2,7 @@
 //! original code on shipped examples only. This executable is never part of a Windows pack.
 #![forbid(unsafe_code)]
 use chrono::NaiveDate;
-use glpi_pilot::{calendar, sheets, ticket};
+use glpi_pilot::{calendar, models, sheets, ticket};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -41,8 +41,22 @@ struct Number {
 }
 #[derive(Deserialize)]
 struct Choice {
-    models: Vec<glpi_pilot::models::OptionRow>,
+    total: u64,
+    available: u64,
+    loaded: Option<String>,
+    adjusted: u64,
+    needs: Vec<u64>,
+    models: Vec<models::OptionRow>,
     ids: Vec<String>,
+}
+#[derive(Deserialize)]
+struct Generation {
+    id: String,
+    thinking: String,
+    temperature: Option<f64>,
+    reasoning: String,
+    #[serde(flatten)]
+    expected: models::generation::Turn,
 }
 #[derive(Deserialize)]
 struct Desktop {
@@ -63,6 +77,7 @@ struct Reference {
     desktop: Vec<Desktop>,
     history: Vec<History>,
     choices: Vec<Choice>,
+    generation: Vec<Generation>,
     sheets: Vec<Sheet>,
     searches: Vec<Search>,
     days: Vec<Day>,
@@ -103,11 +118,42 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
     println!("Douze demandes Windows et dix historiques concordent.");
-    assert_eq!(data.choices.len(), 7);
-    for q in &data.choices {
-        assert_eq!(glpi_pilot::models::shortlist(&q.models), q.ids);
+    assert!(data.choices.len() >= 176);
+    for (index, q) in data.choices.iter().enumerate() {
+        let mut memory = models::Memory {
+            total: q.total,
+            available: q.available,
+        };
+        if let Some(id) = &q.loaded {
+            memory = memory.without(id).ok_or("Modèle de référence inconnu")?;
+        }
+        assert_eq!(memory.available, q.adjusted, "RAM corrigée {index}");
+        let rows = memory.catalogue();
+        let needs: Vec<_> = rows
+            .iter()
+            .map(|m| models::memory_need(&m.id).unwrap())
+            .collect();
+        assert_eq!(needs, q.needs, "Besoins mémoire {index}");
+        assert_eq!(rows, q.models, "Catalogue {index}");
+        assert_eq!(models::shortlist(&rows), q.ids, "Choix {index}");
     }
-    println!("Sélection des modèles identique pour les sept configurations de mémoire.");
+    println!(
+        "Besoins, catalogue et sélection identiques pour {} configurations de mémoire.",
+        data.choices.len()
+    );
+    assert!(data.generation.len() >= 19 * 5 * 3 * 4);
+    for q in &data.generation {
+        let turn = models::generation::resolve(&q.id, &q.thinking, q.temperature, &q.reasoning)?;
+        assert_eq!(
+            turn, q.expected,
+            "{} {} {} {:?}",
+            q.id, q.thinking, q.reasoning, q.temperature
+        );
+    }
+    println!(
+        "Réglages de génération identiques pour {} scénarios.",
+        data.generation.len()
+    );
     let corpus = sheets::all();
     assert_eq!(data.sheets.len(), corpus.len());
     assert!(data.sheets.len() >= 213 && data.searches.len() >= 507);

@@ -16,8 +16,29 @@ var tickets = TicketAskedTable.Lines.Split('\n').Select(line => line.Trim())
     .Select(parts => new { held = parts[1] == "-" ? "" : parts[1], text = parts[2].Replace('⏎', '\n').Replace('⸱', '\u202f') });
 string[] ids = ["42", "#000125", "Ticket n° 4 800", "78\u202f321", "000", "no. 087", "12 34", "06 39 98 00 42", "123456789012345678", "1234567890123456789"];
 const long gib = 1L << 30;
-var machines = new (long Total, long Available)[] { (0, 0), (4*gib, 3*gib), (8*gib, 6*gib), (16*gib, 6*gib),
-    (16*gib, 12*gib), (32*gib, 20*gib), (32*gib, 4*gib) };
+// Exercise the actual catalogue on both sides of each RAM and free-memory threshold.
+var machines = new HashSet<(long Total, long Available, string? Loaded)>
+{
+    (0, 0, null), (4*gib, 3*gib, null), (8*gib, 6*gib, null), (16*gib, 6*gib, null),
+    (16*gib, 12*gib, null), (32*gib, 20*gib, null), (32*gib, 4*gib, null),
+    (15*gib - 1, 10*gib, null), (15*gib, 10*gib, null),
+    (30*gib - 1, 20*gib, null), (30*gib, 20*gib, null),
+    (16*gib, 15*gib, RelaisModelCatalog.MediumId), (16*gib, 3*gib, RelaisModelCatalog.BalancedId)
+};
+foreach (var id in GenerationReference.AllIds)
+{
+    long need = RelaisModelCatalog.MemoryNeed(id);
+    machines.Add((32*gib, 2*gib, id));
+    foreach (var difference in new long[] { -1, 0, 1 })
+    {
+        machines.Add((32*gib, need + gib + difference, null));
+        foreach (var percent in new[] { 40, 70 })
+        {
+            long total = (need * 100 + percent - 1) / percent + difference;
+            machines.Add((total, total, null));
+        }
+    }
+}
 var emptyRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetRandomFileName());
 // Exercise the requester path with the shipped sheets only. No account, model or live articles.
 var store = new TicketLibraryStore(Path.Combine(emptyRoot, "unused.db"));
@@ -84,12 +105,19 @@ JsonSerializer.Serialize(output, new
         return new { document = JsonSerializer.SerializeToElement(document, JsonSerializerOptions.Web),
             action = evidence?.Body, confirmed = evidence?.HistoryResolution ?? false, confirmation = evidence?.Confirmation?.Text };
     }),
-    choices = machines.Select(memory =>
+    choices = machines.Select(machine =>
     {
+        var memory = (machine.Total, machine.Available);
+        if (machine.Loaded is { } id) memory = RelaisModelCatalog.Without(memory, id);
         var rows = RelaisModelCatalog.List(emptyRoot, memory);
         var models = rows.Select(m => new { id = m.Id, fit = m.Fit, trial = m.Trial, recommended = m.Recommended,
             memoryShort = m.MemoryShort, issue = m.Issue });
-        return new { models, ids = RelaisModelCatalog.Shortlist(rows) };
+        return new
+        {
+            total = machine.Total, available = machine.Available, loaded = machine.Loaded,
+            adjusted = memory.Available, needs = rows.Select(m => m.MemoryBytes),
+            models, ids = RelaisModelCatalog.Shortlist(rows)
+        };
     }),
     sheets = sheets.Select(s => new
     {
@@ -98,6 +126,7 @@ JsonSerializer.Serialize(output, new
         weights = s.Words.ToDictionary(word => word, s.Weight)
     }),
     searches,
+    generation = GenerationReference.Cases(),
     days = Enumerable.Range(0, count).Select(i => first.AddDays(i))
         .Select(d => new { holiday = WorkingDays.Holiday(d), weekend = WorkingDays.IsWeekend(d) }),
     tickets = tickets.Select(q => new { q.held, q.text, id = TicketAsked.Of(q.text, q.held) }),

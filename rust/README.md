@@ -15,6 +15,25 @@ echo "Mon clavier est en QWERTY" | rust/target/debug/glpi-pilot search
 
 Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit une question sur l’entrée standard et renvoie un tableau JSON. Elle n’ouvre ni session ni base de tickets. Les vecteurs livrés sont lisibles. Le calcul du vecteur d’une demande, le reclassement par modèle et la génération de texte demandent encore un moteur externe au module.
 
+## Vérifier les réglages sans lancer de modèle
+
+`models` prend la RAM totale et la RAM disponible en octets, puis, si nécessaire, l’identifiant du modèle déjà chargé. Les exemples ci-dessous simulent un poste de 16 Gio dont 3 Gio sont libres. La seconde commande estime la mémoire disponible si le modèle 9B était déchargé.
+
+```sh
+rust/target/debug/glpi-pilot models 17179869184 3221225472
+rust/target/debug/glpi-pilot models 17179869184 3221225472 qwen3.8-9b-distill
+```
+
+Le résultat distingue la recommandation matérielle (`recommended`) et la liste des candidats utilisables avec la mémoire libre du moment (`shortlist`). Cette liste conserve une marge de 1 Gio. Les modèles à l’essai restent des alternatives. La commande ne vérifie pas les fichiers installés et ne change aucun choix enregistré.
+
+`profile` affiche les réglages de rédaction, de planification, de copie, de décision et de réexamen des tickets. Choisir le mode de réflexion (`auto`, `off`, `low`, `high`, `xhigh`), la profondeur de recherche (`fast`, `balanced`, `deep`) et éventuellement une température entre 0 et 2.
+
+```sh
+rust/target/debug/glpi-pilot profile qwen4-35b-a3b auto deep 0.65
+```
+
+Avec ce profil, Qwen4 rédige directement et réserve le réexamen aux tickets incertains. La température indiquée concerne la rédaction. Les décisions utilisent une température nulle.
+
 ## Assistance et recherche dans GLPI
 
 Dans l’application Windows de référence, un technicien dispose de deux entrées supplémentaires dans **Autres outils de l’assistant**. Elles apparaissent selon les droits et les composants disponibles.
@@ -55,7 +74,7 @@ Le premier fragment utilise [OpenCode v2](https://opencode.ai/docs/mcp-servers/)
 | Pont WebView2 | Formats, limites, origine, double appel, annulation et fermeture différée. | Connecter la fenêtre et les gestionnaires réels. |
 | Droits | Visibilité des 29 opérations Demandeur et contrôle de session sur les données fournies par l’hôte. | Rejouer chaque opération sur une installation fictive avec les différents comptes et états de verrouillage. |
 | Poste local | Douze demandes comparées avec l’hôte de référence. Identité, premier plan, annulation et refus testés sans effet. | Vrai dialogue natif, verrouillage de session et ouverture des paramètres sur un poste de test. |
-| Modèles | Sept configurations de mémoire, trois familles au plus dans la sélection courte. | Temps, consommation et qualité sur le poste cible, puis essai long avant tout changement du modèle conseillé. |
+| Modèles | 176 configurations de mémoire et 1 140 scénarios de génération comparés au C# pour les 13 modèles proposés et 6 anciens modèles. | Temps, consommation et qualité sur le poste cible, puis essai long avant tout changement du modèle conseillé. |
 | Notes et brouillons | Validation et transformation du document personnel, projection publique et refus d’écriture simulé. | Adaptateur du stockage réel, cache et reprise après interruption sur une copie de test. |
 | Tickets | Numéros, identifiants de cellules et détection des demandes de résumé sur les deux tables d’exemples. | Routage GLPI complet, origines des liens et chargement du ticket. |
 | Calendrier | Jours fériés, récurrences, horaires, synthèse et classement des créneaux admissibles. | Fuseaux Windows, exceptions, disponibilités et conflits. |

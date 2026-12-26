@@ -1,13 +1,77 @@
 //! Offline tools for the migration. No login, live ticket or GLPI write is needed.
 #![forbid(unsafe_code)]
-use glpi_pilot::{sheets, web};
+use glpi_pilot::{models, sheets, web};
+use serde_json::json;
 use std::error::Error;
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::Path;
+
+fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    let [total, available, loaded @ ..] = args else {
+        return Err("Indiquez la mémoire totale et la mémoire libre en octets.".into());
+    };
+    let memory = models::Memory {
+        total: total.to_str().ok_or("Mémoire totale illisible")?.parse()?,
+        available: available
+            .to_str()
+            .ok_or("Mémoire libre illisible")?
+            .parse()?,
+    };
+    if memory.available > memory.total {
+        return Err("La mémoire libre dépasse la mémoire totale.".into());
+    }
+    let adjusted = match loaded {
+        [] => memory,
+        [id] => memory
+            .without(id.to_str().ok_or("Identifiant illisible")?)
+            .ok_or("Modèle chargé inconnu")?,
+        _ => return Err("Un seul modèle chargé est attendu.".into()),
+    };
+    let options = adjusted.catalogue();
+    let selection = models::shortlist(&options);
+    let rows: Vec<_> = options
+        .iter()
+        .map(|model| {
+            json!({
+                "id":model.id, "memoryBytes":models::memory_need(&model.id),
+                "fit":model.fit, "memoryShort":model.memory_short,
+                "recommended":model.recommended, "trial":model.trial
+            })
+        })
+        .collect();
+    serde_json::to_writer(
+        io::stdout().lock(),
+        &json!({
+            "totalBytes":memory.total, "availableBytes":memory.available,
+            "adjustedAvailableBytes":adjusted.available, "shortlist":selection, "models":rows
+        }),
+    )?;
+    println!();
+    Ok(())
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, rest @ ..] if cmd == "models" => model_report(rest)?,
+        [cmd, id, mode, depth, temperature @ ..] if cmd == "profile" => {
+            let temperature = match temperature {
+                [] => None,
+                [value] => Some(value.to_str().ok_or("Température illisible")?.parse()?),
+                _ => return Err("Une seule température est attendue.".into()),
+            };
+            let depth = depth.to_str().ok_or("Profondeur illisible")?;
+            if !matches!(depth, "fast" | "balanced" | "deep") {
+                return Err("Choisissez fast, balanced ou deep.".into());
+            }
+            let settings = models::generation::resolve(
+                id.to_str().ok_or("Modèle illisible")?,
+                mode.to_str().ok_or("Mode illisible")?, temperature, depth,
+            )?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &settings)?;
+            println!();
+        }
         [cmd, dir] if cmd == "export-web" => web::export_assets(Path::new(dir), None)?,
         [cmd, client] if cmd == "config" => {
             let client = client.to_str().ok_or("Nom de client illisible")?;
@@ -38,7 +102,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }
