@@ -342,7 +342,7 @@ internal static partial class RelaisModelCatalog
         if (models.SingleOrDefault(m => m.Recommended && !m.Trial) is { } advised)
             First(Advised.SkipWhile(id => id != advised.Id).ToArray());
         First(GraniteMicroId, Granite8Id);
-        First(Gemma12Id, Gemma4Id);
+        First(Gemma4Id, Gemma12Id);
         return chosen.ToArray();
     }
 

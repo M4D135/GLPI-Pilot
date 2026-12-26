@@ -376,6 +376,15 @@ internal static class RelaisModelChecks
         var pack = Path.Combine(root, "pack-advice");
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
+        // A larger memory budget does not force both alternative families to use their heaviest weights.
+        var roomy = RelaisModelCatalog.List(pack, (64 * gib, 48 * gib));
+        var compact = new[] { roomy.Single(m => m.Recommended).Id, RelaisModelCatalog.GraniteMicroId, RelaisModelCatalog.Gemma4Id };
+        if (!RelaisModelCatalog.Shortlist(roomy).SequenceEqual(compact)
+            || !RelaisModelCatalog.Shortlist(roomy.Reverse().ToArray()).SequenceEqual(compact))
+            throw new Exception("Les deux alternatives compactes doivent rester accessibles quel que soit l’ordre du catalogue.");
+        var limited = roomy.Select(m => m.Id == RelaisModelCatalog.Gemma4Id ? m with { Issue = "Indisponible" } : m).ToList();
+        if (RelaisModelCatalog.Shortlist(limited).LastOrDefault() != RelaisModelCatalog.Gemma12Id)
+            throw new Exception("La liste courte doit écarter un modèle indisponible.");
         // The current catalogue is exactly the distilled 4B / distilled 9B / three Qwen4 variants. Old models remain selectable.
         // Those on trial come after them: nothing advises one, whatever the memory.
         string[] current = [RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id,

@@ -21,7 +21,7 @@ const ADVISED: [&str; 5] = [
     "qwen3.8-4b-distill",
 ];
 const IBM: [&str; 2] = ["granite-4.0-micro", "granite-4.2-8b"];
-const GOOGLE: [&str; 2] = ["gemma-4-12b", "gemma-4-e4b"];
+const GOOGLE: [&str; 2] = ["gemma-4-e4b", "gemma-4-12b"];
 
 /// At most one candidate per family. No trial is treated as an automatic selection.
 pub fn shortlist(models: &[OptionRow]) -> Vec<&'static str> {
@@ -77,6 +77,21 @@ mod tests {
         rows[5].fit = "too-large".into();
         assert_eq!(shortlist(&rows), [ADVISED[4], IBM[1], GOOGLE[1]]);
     }
+    #[test]
+    fn a_large_workstation_keeps_two_compact_alternatives() {
+        let rows = [
+            row("gemma-4-12b", false),
+            row("granite-4.2-8b", false),
+            row("granite-4.0-micro", false),
+            row("gemma-4-e4b", false),
+            row(ADVISED[0], true),
+        ];
+        assert_eq!(
+            shortlist(&rows),
+            [ADVISED[0], "granite-4.0-micro", "gemma-4-e4b"]
+        );
+    }
+
     #[test]
     fn unknown_memory_never_recommends_a_trial() {
         let mut rows = vec![
