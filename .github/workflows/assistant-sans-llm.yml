@@ -1,0 +1,42 @@
+name: Assistant · recherche sans modèle de langage
+on:
+  workflow_dispatch:
+  push:
+    branches: [agent/codex-64-assistant]
+    paths:
+      - '.github/workflows/assistant-sans-llm.yml'
+      - 'src/GlpiPilot/Assistant/**'
+      - 'src/GlpiPilot/Core/TicketLibraryHistory.cs'
+      - 'src/GlpiPilot/Runtime/PilotApplication.Assistant.cs'
+      - 'tests/RelaisExamRun/Program.cs'
+permissions:
+  contents: read
+
+# No portal, pack, model, customer data or external judge.
+jobs:
+  public:
+    name: 60 questions fictives sans moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+      - name: Tester les six mêmes questions puis l’épreuve complète
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build tests/RelaisExamRun -c Release
+          for n in 6 60; do
+            folder="$RUNNER_TEMP/examen-$n"
+            dotnet run --no-build --project tests/RelaisExamRun -c Release -- --sans-moteur --coeur --questions "$n" --numero 1 --raisonnement balanced --sortie "$folder/essai.json"
+            jq -e --argjson count "$n" '
+              .coeur and .questions == $count and (.resultats | length) == $count
+              and ([.resultats[].ligne.id] | unique | length) == $count
+              and all(.resultats[]; (.ligne.examen.verdict | IN("retrouve","partiel","honnete","manque","autre")))
+            ' "$folder/essai.json"
+            dotnet run --no-build --project tests/RelaisExamRun -c Release -- --bilan "$folder" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
