@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::fmt;
 
-pub(super) fn parse(text: &str) -> Option<Value> {
+pub(crate) fn parse(text: &str) -> Option<Value> {
     let mut de = serde_json::Deserializer::from_str(text);
     let value = Node(MAX_DEPTH).deserialize(&mut de).ok()?;
     de.end().ok()?;

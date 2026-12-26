@@ -9,6 +9,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, dir] if cmd == "export-web" => web::export_assets(Path::new(dir), None)?,
+        [cmd] if cmd == "mcp" => glpi_pilot::mcp::serve(io::stdin().lock(), io::stdout().lock())?,
         [cmd] if cmd == "search" => {
             let mut query = String::new();
             io::stdin().take(16385).read_to_string(&mut query)?;
@@ -30,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | mcp | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }

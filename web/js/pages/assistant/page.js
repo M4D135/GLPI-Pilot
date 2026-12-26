@@ -180,16 +180,47 @@ export async function renderAssistant(ctx) {
       }));
     }
   }
-  function makeMenu(available) {
+  const canSendToOpenCode = () => env.agent?.openCodeReady === true && !requester() && !env.user
+    && ['tech', 'admin'].includes(state.session?.profile?.active) && !isSimulation(state.session);
+  function openInvestigation() {
+    if (!canSendToOpenCode() || signal.aborted || self.closeSheet || self.sending || talk.pending) return;
+    const scope = sessionScope(state.session);
+    // Only the editable draft is carried over. Never automatically forward the answer,
+    // a cited ticket, a tool result or content taken from a previous conversation.
+    const draft = el('textarea', { rows: 5, 'aria-label': 'Demande à OpenCode', value: box.value });
+    const warning = el('p', { class: 'help', role: 'status' });
+    const modal = dialog('Enquête avec OpenCode', el('div', {},
+      el('p', { text: 'L’atelier utilisera sa source active. Vérifiez le message avant de l’envoyer.' }), draft, warning),
+      [{ label: 'Annuler', action: close => close() }, { label: 'Envoyer à l’atelier', primary: true, action: close => {
+        if (signal.aborted || !canSendToOpenCode() || !sameScope(scope, sessionScope(state.session)) || talk.pending || self.sending) { close(); return; }
+        const question = draft.value.trim();
+        if (!question || question.length > LONGEST) {
+          warning.textContent = question ? words.tooLong : 'Écrivez votre demande.';
+          draft.focus(); return;
+        }
+        close(); formerPage(question);
+      } }]);
+    const leave = () => modal.close();
+    signal.addEventListener('abort', leave, { once: true });
+    self.closeSheet = leave;
+    modal.element.addEventListener('pilot:closed', () => {
+      signal.removeEventListener('abort', leave);
+      if (self.closeSheet === leave) self.closeSheet = null;
+    }, { once: true });
+    draft.focus();
+  }
+  function makeMenu(available, investigate) {
     return moreMenu(self, [[words.menu.history, () => previousQuestions(self)], [env.user ? words.menu.former : words.menu.workshop, () => formerPage()],
+      ...(investigate ? [['Enquête avec OpenCode', openInvestigation]] : []),
       ...(available ? [['Ce poste Windows', () => openDesktop()]] : []),
       ...(env.user ? [] : [[words.menu.settings, () => ctx.navigate('settings', { section: 'assistant' })]]), [words.menu.free, () => freeMemory(self)]], env.user ? undefined : () => modules(self));
   }
-  let hasDesktop = desktopAllowed(), menu = makeMenu(hasDesktop);
+  let hasDesktop = desktopAllowed(), hasOpenCode = canSendToOpenCode(), menu = makeMenu(hasDesktop, hasOpenCode);
   function refreshMenu() {
-    if (hasDesktop === desktopAllowed()) return;
-    hasDesktop = !hasDesktop;
-    const next = makeMenu(hasDesktop); menu.replaceWith(next); menu = next;
+    if (hasDesktop === desktopAllowed() && hasOpenCode === canSendToOpenCode()) return;
+    hasDesktop = desktopAllowed();
+    hasOpenCode = canSendToOpenCode();
+    const next = makeMenu(hasDesktop, hasOpenCode); menu.replaceWith(next); menu = next;
   }
   const modes = env.user ? null : el('div', { class: 'as-mode', role: 'group', 'aria-label': words.modes });
   const chip = el('div', { class: 'as-chip' }), restart = button(words.fresh, fresh, { icon: 'plus', attributes: { 'data-focus': 'fresh', 'aria-label': words.fresh } });

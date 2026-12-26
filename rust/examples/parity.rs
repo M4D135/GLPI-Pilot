@@ -43,7 +43,23 @@ struct Choice {
     ids: Vec<String>,
 }
 #[derive(Deserialize)]
+struct Desktop {
+    request: serde_json::Value,
+    allowed: bool,
+    label: Option<String>,
+    destination: Option<String>,
+}
+#[derive(Deserialize)]
+struct History {
+    document: glpi_pilot::history::Ticket,
+    action: Option<String>,
+    confirmed: bool,
+    confirmation: Option<String>,
+}
+#[derive(Deserialize)]
 struct Reference {
+    desktop: Vec<Desktop>,
+    history: Vec<History>,
     choices: Vec<Choice>,
     sheets: Vec<Sheet>,
     searches: Vec<Search>,
@@ -57,6 +73,34 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .ok_or("Fichier de référence absent")?;
     let data: Reference = serde_json::from_slice(&std::fs::read(path)?)?;
+    assert_eq!(data.desktop.len(), 12);
+    assert_eq!(data.history.len(), 10);
+    for d in &data.desktop {
+        let task = glpi_pilot::desktop::Command::from_args(&d.request);
+        assert_eq!(task.is_some(), d.allowed);
+        assert_eq!(task.map(|t| t.label()), d.label.as_deref());
+        assert_eq!(task.and_then(|t| t.destination()), d.destination.as_deref());
+    }
+    for (i, h) in data.history.iter().enumerate() {
+        let case =
+            glpi_pilot::history::intervention(&h.document, glpi_pilot::permissions::Role::Tech, "");
+        assert_eq!(
+            case.as_ref().map(|x| &x.action.text),
+            h.action.as_ref(),
+            "Intervention {i}"
+        );
+        assert_eq!(
+            case.as_ref().is_some_and(|x| x.confirmed),
+            h.confirmed,
+            "Résultat {i}"
+        );
+        assert_eq!(
+            case.and_then(|x| x.confirmation.map(|c| c.text)),
+            h.confirmation,
+            "Confirmation {i}"
+        );
+    }
+    println!("Douze demandes Windows et dix historiques concordent.");
     assert_eq!(data.choices.len(), 7);
     for q in &data.choices {
         assert_eq!(glpi_pilot::models::shortlist(&q.models), q.ids);

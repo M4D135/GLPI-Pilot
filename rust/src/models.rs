@@ -20,7 +20,7 @@ const ADVISED: [&str; 5] = [
     "qwen3.8-9b-distill",
     "qwen3.8-4b-distill",
 ];
-const IBM: [&str; 2] = ["granite-4.2-8b", "granite-4.0-micro"];
+const IBM: [&str; 2] = ["granite-4.0-micro", "granite-4.2-8b"];
 const GOOGLE: [&str; 2] = ["gemma-4-12b", "gemma-4-e4b"];
 
 /// At most one candidate per family. No trial is treated as an automatic selection.

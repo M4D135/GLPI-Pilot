@@ -4,5 +4,6 @@
   <Import Project="../AssistantChecks/AssistantChecks.csproj" />
   <ItemGroup>
     <Compile Include="../RuntimeSessionChecks/TicketAskedTable.cs" Link="TicketAskedTable.cs" />
+    <Compile Include="../../src/GlpiPilot/Runtime/LocalDesktopCommand.cs" Link="LocalDesktopCommand.cs" />
   </ItemGroup>
 </Project>

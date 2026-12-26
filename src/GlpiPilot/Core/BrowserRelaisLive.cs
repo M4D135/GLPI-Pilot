@@ -35,6 +35,8 @@ public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLi
     [JsonIgnore] public string StableScope { get; init; } = "";
     /// <summary>A default filter of GLPI, that this account may not lift, hides tickets from this list.</summary>
     [JsonIgnore] internal bool Narrowed { get; init; }
+    /// <summary>The native description criterion was confirmed, possibly as one branch of a disjunction.</summary>
+    [JsonIgnore] internal bool SearchedDescription { get; init; }
     /// <summary>A native follow-up or task text field was searched. This says nothing about which field matched.</summary>
     [JsonIgnore] internal bool SearchedHistory { get; init; }
 }
@@ -386,7 +388,8 @@ public sealed partial class BrowserService
             fresh[i] = WithRelaisVersion(fresh[i], "", "");
         return new(data.Total, start, fresh, token, visit.Scope, url, DateTimeOffset.UtcNow)
         { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count, StableScope = stableScope, CursorExpires = cursorExpires,
-            Narrowed = data.Narrowed, SearchedHistory = criteria.Any(c => c.History.Length > 0) };
+            Narrowed = data.Narrowed, SearchedDescription = criteria.Any(c => c.Field == "21"),
+            SearchedHistory = criteria.Any(c => c.History.Length > 0) };
     }
 
     public Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct) =>

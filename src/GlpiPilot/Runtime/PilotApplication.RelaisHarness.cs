@@ -325,6 +325,22 @@ public sealed partial class PilotApplication
 
     // ---- Over GLPI ---------------------------------------------------------------------------------------------------------------------
 
+    // A wide query can fall back to titles alone. Only a confirmed description search paired
+    // with an independent title search in the same scope and with the same filters counts.
+    internal static bool CheckedRelaisSymptom(string diagnostic, string scope, IReadOnlyDictionary<RelaisLiveQuery, RelaisLivePage> pages)
+    {
+        if (diagnostic.Length == 0 || scope.Length == 0) return false;
+        bool Returned(RelaisLivePage page) => page.Scope == scope && page.Start == 0 && !page.Narrowed;
+        foreach (var (query, page) in pages)
+        {
+            if (!query.Text.Equals(diagnostic, StringComparison.OrdinalIgnoreCase) || query.Also.Length != 0 ||
+                !(query.Description || query.Anywhere) || !page.SearchedDescription || !Returned(page)) continue;
+            var title = query with { Description = false, Anywhere = false };
+            if (pages.TryGetValue(title, out var titles) && Returned(titles)) return true;
+        }
+        return false;
+    }
+
     /// <summary>The answer of the component to a live question. Null leaves the question to the usual path.</summary>
     private async Task<object?> AnswerRelaisDeepAsync(RelaisTurn turn, string modelId, string reasoning, CancellationToken ct)
     {
@@ -364,10 +380,8 @@ public sealed partial class PilotApplication
                     (focus.Diagnostic.Length > 0 || focus.ExactIncident(p.Title + "\n" + p.Problem + "\n" + p.Source.Text)));
                 // Only shorten a negative turn after *both* native filters actually
                 // returned, and after the full readings. Leave open questions to the tools.
-                var checkedSymptom = focus.Diagnostic.Length > 0 && !searched.SearchIncomplete &&
-                    run.Observed.Checked.Count > 0 && run.Observed.FirstPages.Keys
-                        .Where(q => q.Text.Equals(focus.Diagnostic, StringComparison.OrdinalIgnoreCase))
-                        .Select(q => q.Description).Distinct().Count() == 2;
+                var checkedSymptom = !searched.SearchIncomplete && run.Observed.Checked.Count > 0 &&
+                    CheckedRelaisSymptom(focus.Diagnostic, chat.Scope, run.Observed.FirstPages);
                 // A product name without a symptom cannot identify which of
                 // several incidents applies. Ask for the distinction directly
                 // after looking up that product, without inventing a diagnosis.
@@ -381,7 +395,7 @@ public sealed partial class PilotApplication
                         ? "Application retrouvée. OpenCode va préciser le symptôme avec vous."
                         : matching
                         ? "Préparation de la synthèse à partir des résolutions et du symptôme signalé."
-                        : "Titre et description vérifiés. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
+                        : "GLPI a cherché dans les titres et les descriptions. Aucune résolution confirmée dans les fiches relues pour cette erreur.");
                     ReportRelaisComponent("opencode", "working", "Préparation de la synthèse à partir des lectures GLPI.", tools.Calls);
                     var evidence = await QuoteRelaisReadingsAsync(searched, readings, ct);
                     run.PreparedIncident = true;

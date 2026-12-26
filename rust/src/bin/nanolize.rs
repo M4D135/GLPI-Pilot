@@ -56,6 +56,9 @@ const REQUIRED: &[(&str, &str, &str)] = &[
     ("rust/src/lanes/policy.rs", "rust", "lane_of"),
     ("rust/src/ticket/routing.rs", "rust", "assistant_reads"),
     ("rust/src/models.rs", "rust", "shortlist"),
+    ("rust/src/desktop.rs", "rust", "authorize"),
+    ("rust/src/history.rs", "rust", "intervention"),
+    ("rust/src/mcp.rs", "rust", "serve"),
     (
         "web/js/pages/assistant-settings.js",
         "javascript",

@@ -5,6 +5,36 @@ using GlpiPilot.Runtime;
 internal static class RelaisFollowUpChecks
 {
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("OpenCode : distinguer une description interrogée d’une description qui contient le symptôme", () =>
+        {
+            const string symptom = "ERR-742", scope = "service-fictif";
+            var title = new RelaisLiveQuery(Text: symptom, StatusGroup: "closed", PreferRecent: true);
+            var direct = title with { Description = true };
+            var wide = title with { Anywhere = true };
+            var hit = new RelaisLiveHit("7", "Incident", "Clos", "https://glpi.invalid/front/ticket.form.php?id=7");
+            var page = new RelaisLivePage(1, 0, [hit], "", scope, "https://glpi.invalid/front/ticket.php", DateTimeOffset.UnixEpoch);
+            var description = page with { SearchedDescription = true };
+            var history = page with { SearchedHistory = true };
+            var both = history with { SearchedDescription = true };
+            bool Checked(RelaisLiveQuery query, RelaisLivePage result) => PilotApplication.CheckedRelaisSymptom(symptom, scope,
+                new Dictionary<RelaisLiveQuery, RelaisLivePage> { [title] = page, [query] = result });
+            Require(Checked(direct, description) && Checked(wide, both) && Checked(wide, description),
+                "Les deux recherches du même symptôme ont interrogé le titre puis la description.");
+            Require(!Checked(wide, page) && !Checked(wide, history) && !Checked(direct, page),
+                "Un repli sur le titre ou une recherche de suivis ne confirme pas le champ Description.");
+            Require(!Checked(wide with { Text = "ERR-743" }, both) && !Checked(wide with { StatusGroup = "active" }, both)
+                && !Checked(wide, both with { Scope = "autre" }) && !Checked(wide, both with { Narrowed = true })
+                && !PilotApplication.CheckedRelaisSymptom(symptom, scope, new Dictionary<RelaisLiveQuery, RelaisLivePage> { [wide] = both }),
+                "Ne pas associer deux périmètres, filtres ou symptômes distincts, ni compter deux fois une recherche élargie.");
+            var mentioned = hit with { Told = "Le client signale err-742 au démarrage." };
+            Require(PilotApplication.RelaisDescriptionLead(direct, description, hit) &&
+                PilotApplication.RelaisDescriptionLead(wide, both, mentioned), "La description est une piste pour le classement.");
+            Require(!PilotApplication.RelaisDescriptionLead(wide, both, hit with { Settled = symptom }) &&
+                !PilotApplication.RelaisDescriptionLead(wide, both, hit with { Told = "Autre erreur" }) &&
+                !PilotApplication.RelaisDescriptionLead(wide, history, mentioned),
+                "La solution seule, un suivi ou un champ absent ne doivent pas être attribués à la description.");
+            return Task.CompletedTask;
+        }),
         ("Relais actions: une connexion impossible et des coupures gardent des recherches et des précédents distincts", () =>
         {
             const string blocked = "problemes de vpn, connexion impossible";

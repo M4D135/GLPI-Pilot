@@ -341,7 +341,7 @@ internal static partial class RelaisModelCatalog
         // rule out that model, in which case prefer a lighter installed-machine profile.
         if (models.SingleOrDefault(m => m.Recommended && !m.Trial) is { } advised)
             First(Advised.SkipWhile(id => id != advised.Id).ToArray());
-        First(Granite8Id, GraniteMicroId);
+        First(GraniteMicroId, Granite8Id);
         First(Gemma12Id, Gemma4Id);
         return chosen.ToArray();
     }

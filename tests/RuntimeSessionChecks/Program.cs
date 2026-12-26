@@ -342,6 +342,8 @@ if (args.Contains("--site-patch-only", StringComparer.Ordinal)) tests = tests.Wh
 if (args.Contains("--source-cache-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Source cache:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--deployment-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Deployment:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--desktop-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Desktop:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--coverage-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("OpenCode : distinguer", StringComparison.Ordinal)).ToList();
+if (tests.Count == 0) throw new InvalidOperationException("Aucun contrôle sélectionné.");
 if (args.Contains("--relais-ranking-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais memory: ranking", StringComparison.Ordinal)
     || test.Name.StartsWith("Relais answer: the reranker", StringComparison.Ordinal)).ToList();
 // Replays only the real-browser capture cases, which need GLPI_TEST_CHROMIUM, to examine one of them without the whole suite.

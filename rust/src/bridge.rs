@@ -3,7 +3,7 @@
 
 mod close;
 mod session;
-mod strict;
+pub(crate) mod strict;
 
 pub use close::{CLOSE_DELAY, CloseHandshake};
 pub use session::{Admission, Cancellation, PendingCall, WebBridge};

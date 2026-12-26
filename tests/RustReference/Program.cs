@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using GlpiPilot.Assistant;
 using GlpiPilot.Core;
+using GlpiPilot.Runtime;
 
 if (args is not [var file]) throw new ArgumentException("Indiquez un nouveau fichier de référence.");
 var sheets = RelaisSheets.All;
@@ -18,9 +19,49 @@ const long gib = 1L << 30;
 var machines = new (long Total, long Available)[] { (0, 0), (4*gib, 3*gib), (8*gib, 6*gib), (16*gib, 6*gib),
     (16*gib, 12*gib), (32*gib, 20*gib), (32*gib, 4*gib) };
 var emptyRoot = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+// Only the approved command is captured. No action runs and Windows is never invoked.
+string[] tasks = ["diagnostic", "sound", "display", "printers", "network", "bluetooth", "storage", "updates", "shell", "Sound", ""];
+var taskArgs = tasks.Select(task => JsonSerializer.SerializeToElement(new { task }))
+    .Append(JsonSerializer.SerializeToElement(new { task = "display", url = "https://example.invalid" }));
+const string before = "14/02/2031 08:15", after = "14/02/2031 09:30";
+string[] action = ["Tâche", before, "", "Le pilote de l’imprimante a été réinstallé.", "", ""];
+string[] restored = ["Suivi", after, "", "L’impression fonctionne de nouveau.", "", "Publique"];
+string[][][] cases = [
+    [], [action], [restored], [action, restored], [restored, action],
+    [action, restored, ["Suivi", "14/02/2031 10:00", "", "Le problème est toujours présent.", "", ""]],
+    [action, ["Suivi", after, "", restored[3], "", "Privée"]],
+    [["Tâche", before, "", action[3], "", "Ambiguë"], restored],
+    [["Suivi", before, "", "Client réinstallé, connexion OK.", "", ""]],
+    [action, ["Suivi", after, "", "Le VPN fonctionne de nouveau.", "", "Publique"]]
+];
 using var output = File.Open(file, FileMode.CreateNew, FileAccess.Write);
 JsonSerializer.Serialize(output, new
 {
+    desktop = taskArgs.Select(request =>
+    {
+        LocalDesktopCommand? accepted = null;
+        var result = LocalDesktopCommand.Run(request, default, () => new LocalDesktopAccess("tech", 42, 0), _ => true,
+            command => { accepted = command; return new LocalDesktopResult(true, ""); });
+        return new { request, allowed = result.Executed, label = accepted?.Label, destination = accepted?.Destination };
+    }),
+    history = cases.Select(rows =>
+    {
+        var document = new TicketLibraryDocument
+        {
+            Seed = new() { StatusCode = 6, Ticket = new("713", "https://example.invalid/front/ticket.form.php?id=713") },
+            DetailComplete = true,
+            Detail = new()
+            {
+                Ticket = new("713", "https://example.invalid/front/ticket.form.php?id=713"),
+                Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new() {
+                    Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = [.. rows], Complete = true
+                } }]
+            }
+        };
+        var evidence = TicketLibraryHistory.Intervention(document);
+        return new { document = JsonSerializer.SerializeToElement(document, JsonSerializerOptions.Web),
+            action = evidence?.Body, confirmed = evidence?.HistoryResolution ?? false, confirmation = evidence?.Confirmation?.Text };
+    }),
     choices = machines.Select(memory =>
     {
         var rows = RelaisModelCatalog.List(emptyRoot, memory);

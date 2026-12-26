@@ -1714,6 +1714,27 @@ const engines = /\b(?:BGE|GGUF|OpenCode|KBZA|reclasseur|rerank|token|llama|qwen|
       document.querySelector(target).dispatchEvent(event);
       return event.defaultPrevented;
     }, [pictures, text, where]);
+    cases['opencode-draft'] = async () => {
+      await page.evaluate(async () => { H.agent.openCodeReady = true; await H.mount(); });
+      const open = async () => {
+        await act('Autres outils de l’assistant').click();
+        await page.getByRole('menuitem', { name: 'Enquête avec OpenCode' }).click();
+      };
+      const editor = page.getByRole('dialog', { name: 'Enquête avec OpenCode' });
+      await input.fill('Mon scanner est bloqué');
+      await open();
+      assert.equal(await editor.getByRole('textbox').inputValue(), 'Mon scanner est bloqué');
+      await act('Annuler', editor).click();
+      assert.equal(await page.evaluate(() => H.navigations.length), 0);
+      await open();
+      await editor.getByRole('textbox').fill('Rechercher les suivis du ticket #713');
+      await act('Envoyer à l’atelier', editor).click();
+      assert.deepEqual(await page.evaluate(() => H.navigations), [{ to: 'relais', params: { question: 'Rechercher les suivis du ticket #713' } }]);
+      assert.equal((await calls('host.assist')).length, 0);
+      await asUser();
+      await act('Autres outils de l’assistant').click();
+      assert.equal(await page.getByRole('menuitem', { name: 'Enquête avec OpenCode' }).count(), 0);
+    };
     cases['desktop-confirmation'] = async () => {
       await page.evaluate(async () => {
         H.agent.desktopAssistance = true;

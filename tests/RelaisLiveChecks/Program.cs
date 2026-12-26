@@ -90,7 +90,8 @@ await context.RouteAsync("**/*", async r =>
     var fields = new (string,string)[]{("1","Titre"),("2","ID"),("12","Statut"),("3","Priorité"),("15","Date d'ouverture"),("5","Technicien"),("8","Groupe de techniciens"),("7","Catégorie"),("80","Entité")};
     if (mode == "status-matrix") fields = [.. fields, ("21", "Description")];
     var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
-    var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
+    var grouped = query.ContainsKey("criteria[1][criteria][0][field]");
+    var count = grouped ? 1 : Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
     var controls = "";
     string idFilter = "", titleFilter = "", statusFilter = "notold", shown = "Clos";
     for(int i=0;i<count;i++)
@@ -115,6 +116,18 @@ await context.RouteAsync("**/*", async r =>
             _=>"<input name='"+prefix+"[value]' value='"+H(mode=="ignored"&&filtered?"":val)+"'>" };
         if(field=="2")idFilter=val;
         if(field=="1")titleFilter=val;
+    }
+    if (grouped)
+    {
+        controls += Select("criteria[1][link]", Q(1, "link"), ("AND","Et"));
+        for (var index = 0; index < 2; index++)
+        {
+            var prefix = $"criteria[1][criteria][{index}]";
+            controls += Select(prefix + "[field]", query[prefix + "[field]"], fields)
+                + Select(prefix + "[link]", query[prefix + "[link]"], ("AND","Et"), ("OR","Ou"))
+                + Select(prefix + "[searchtype]", query[prefix + "[searchtype]"], ("contains","contient"))
+                + "<input name='" + prefix + "[value]' value='" + H(query[prefix + "[value]"]) + "'>";
+        }
     }
     var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:30;
     if(mode=="search-error"&&filtered)total=0;
@@ -167,6 +180,7 @@ void VerifyStatus(RelaisLivePage response, string otherField, string expected, s
         && query.GetValueOrDefault("is_deleted") == "0" && query.GetValueOrDefault("as_map") == "0" && query.GetValueOrDefault("browse") == "0"
         && query.GetValueOrDefault(prefix + "[searchtype]") == "equals" && query.GetValueOrDefault(prefix + "[value]") == expected
         && fields.Length == 2 && fields.Any(p => p.Value == otherField)
+        && response.SearchedDescription == (otherField == "21") && !response.SearchedHistory
         && query.GetValueOrDefault("criteria[1][link]") == "AND"
         && response.Total == idsExpected.Length && response.Rows.Select(hit => hit.Id).SequenceEqual(idsExpected)
         && Uri.UnescapeDataString(calls.Last()).Contains("criteria[0][value]=notold", StringComparison.Ordinal),
@@ -184,11 +198,18 @@ await Reject(()=>Search(request,first.NextCursor),"Consumed cursor rejected");
 await Reject(()=>Search(new(Technician:"Introuvable")),"Unknown dropdown label rejected");
 try{await Search(new(Technician:"Introuvable"));throw new Exception("Unknown dropdown label accepted.");}
 catch(InvalidDataException refused){Require(refused.Message=="Le libellé « Introuvable » demandé pour le technicien est absent ou ambigu dans les choix GLPI autorisés.","The refusal names the filter and the label");}
+var wideText = new RelaisLiveQuery(Text: "Imprimante", StatusGroup: "closed") { Anywhere = true };
+var titlesOnly = await Search(wideText);
+Require(!titlesOnly.SearchedDescription && !titlesOnly.SearchedHistory && titlesOnly.Rows.Count > 0,
+    "An unavailable description must not be reported when GLPI only searched titles");
 mode="status-matrix";
 await page.ReloadAsync();
 Require(await page.Locator("table.search-results tbody tr").CountAsync() == 1, "The original native view shows only one active item");
 VerifyStatus(await Search(new(Text:"Imprimante")), "1", "all", ["11","25","36"]);
 VerifyStatus(await Search(new(Text:"Imprimante", Description:true)), "21", "all", ["11","25","36"]);
+var widePage = await Search(wideText);
+Require(widePage.SearchedDescription && !widePage.SearchedHistory && widePage.Rows.Select(row => row.Id).SequenceEqual(["25","36"])
+    && widePage.Rows.All(row => row.Told is null), "The description filter is confirmed even if the table shows only titles and statuses");
 VerifyStatus(await Search(new(TicketId:"36")), "2", "all", ["36"]);
 VerifyStatus(await Search(new(DateTo:"2025-12-31")), "15", "all", ["11","25","36"]);
 VerifyStatus(await Search(new(Text:"Imprimante", StatusGroup:"active")), "1", "notold", ["11"]);

@@ -143,6 +143,13 @@ public sealed partial class PilotApplication
         return new { conversationId = chat.Id, answer, ticketDraft = draft, steps = turn.Steps, sources = Array.Empty<RelaisAgentCitation>(), searchIncomplete = turn.SearchIncomplete, hasMore = false };
     }
 
+    // A native description-only filter supplies a ranking lead. In a wider search GLPI does
+    // not tell which field matched, so require the literal term in the returned description.
+    // Neither case supplies evidence until the ticket is read again with its permissions.
+    internal static bool RelaisDescriptionLead(RelaisLiveQuery query, RelaisLivePage page, RelaisLiveHit hit) =>
+        page.SearchedDescription && query.Text.Length > 0 && (query.Description ||
+            query.Anywhere && hit.Told?.Contains(query.Text, StringComparison.OrdinalIgnoreCase) == true);
+
     // Keep literal search terms for the portal (a hyphen or dot may be part of a code).
     // Only the operator's wording supplies evidence of a match. Expansions can find a
     // candidate, but cannot by themselves make its solution relevant.
@@ -559,7 +566,6 @@ public sealed partial class PilotApplication
             {
                 hits[hit.Id] = hit;
                 native.Add(hit.Id);
-                if (query.Description) describedIds.Add(hit.Id);
                 if (diagnostic.Length > 0 && query.Text == diagnostic) diagnosticIds.Add(hit.Id);
                 RememberIncidentStatus(hit, query, active, historical);
             }
@@ -635,10 +641,20 @@ public sealed partial class PilotApplication
                 var hasHistorical = false;
                 await Try(async () =>
                 {
-                    turn.Trace("search", (query.PreferRecent ? "Recherche GLPI · tri demandé : dernière modification décroissante · " : "Recherche GLPI · ") + DescribeRelaisQuery(query));
+                    var target = query.Anywhere ? "champs disponibles pour « " + query.Text + " », " + DescribeRelaisQuery(query with { Text = "" })
+                        : DescribeRelaisQuery(query);
+                    turn.Trace("search", (query.PreferRecent ? "Recherche GLPI · tri demandé : dernière modification décroissante · " : "Recherche GLPI · ") + target);
                     var page = await RelaisCandidatePageAsync(chat, settings, query, cursor, ct);
                     chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     chat.ResumeScope = page.Scope; chat.PagesRead++;
+                    if (query.Anywhere && !page.SearchedDescription)
+                    {
+                        // Some portals accept the same request with only a title filter.
+                        // Keep the hits, but never turn a missing description into a negative finding.
+                        turn.SearchIncomplete = true;
+                        if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
+                        turn.Trace("search", "GLPI n’a pas proposé le champ Description. La recherche reste partielle.");
+                    }
                     if (page.SearchedHistory)
                         turn.Trace("search", "Recherche étendue au texte des suivis ou des tâches proposés par GLPI. Les pistes seront vérifiées dans les tickets.");
                     more = page.NextCursor.Length > 0 || page.Total > page.Rows.Count;
@@ -658,6 +674,7 @@ public sealed partial class PilotApplication
                     foreach (var hit in page.Rows)
                     {
                         if (Known(RelaisTicketKey(hit.Id, hit.Url)) || reading.Failed && chat.CompletedReads.Contains(hit.Id)) continue;
+                        if (RelaisDescriptionLead(query, page, hit)) describedIds.Add(hit.Id);
                         if (query.Anywhere && !native.Contains(hit.Id)) widerLeads.TryAdd(hit.Id, query.Text);
                         else if (!query.Anywhere) widerLeads.Remove(hit.Id);
                         RegisterHit(hit, query);
@@ -693,7 +710,7 @@ public sealed partial class PilotApplication
                 }
             }
             if (diagnostic.Length > 0)
-                turn.Trace("stage", "Priorité à l’erreur « " + diagnostic + " » dans les titres et descriptions GLPI.");
+                turn.Trace("stage", "Priorité à l’erreur « " + diagnostic + " » dans les titres et les champs disponibles dans GLPI.");
             for (var i = 0; !onlyRequested && i < terms.Length; i++)
             {
                 if (RelaisTurnFacts.Exhausted || i >= 2 && !terms[i].Any(char.IsDigit) && hits.Values.Any(UsefulTitle)) break;

@@ -9,6 +9,8 @@ on:
       - 'src/GlpiPilot/Core/**'
       - 'src/GlpiPilot/Desktop/**'
       - 'tests/RuntimeSessionChecks/LocalDesktopChecks.cs'
+      - 'tests/RuntimeSessionChecks/RelaisFollowUpChecks.cs'
+      - 'tests/RelaisLiveChecks/Program.cs'
       - 'tests/RuntimeSessionChecks/Program.cs'
       - 'tests/RelaisLiveChecks/live-text-fields.cjs'
       - 'tests/RelaisGenerationChecks/**'
@@ -67,6 +69,14 @@ jobs:
           architecture: x64
       - name: Vérifier les droits et la confirmation sans agir sur la machine
         run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --desktop-only
+      - name: Vérifier les descriptions et les suivis dans GLPI simulé
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --coverage-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:GLPI_TEST_CHROMIUM = (Resolve-Path "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe").Path
+          dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-agent
       - name: Vérifier les paramètres de génération
         if: success() || failure()
         run: dotnet run --project tests/RelaisGenerationChecks -c Release -p:PlaywrightPlatform=win
