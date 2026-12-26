@@ -1,4 +1,10 @@
 //! The native host and verification tools read the very files served by WebView2.
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+
 static WEB: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/web.rs"));
 
 pub fn resources() -> impl ExactSizeIterator<Item = &'static str> {
@@ -10,6 +16,21 @@ pub fn asset(relative: &str) -> Option<&'static [u8]> {
     WEB.binary_search_by_key(&relative, |(name, _)| *name)
         .ok()
         .map(|index| WEB[index].1)
+}
+
+pub fn export_assets(destination: &Path, preview: Option<(&str, &[u8])>) -> io::Result<()> {
+    // Refuse to replace an installation, even when it contains only one old file.
+    fs::create_dir(destination)?;
+    for name in resources() {
+        let path = destination.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        let bytes = match preview {
+            Some((key, bytes)) if name == key => bytes,
+            _ => asset(name).unwrap(),
+        };
+        fs::File::create_new(path)?.write_all(bytes)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -52,6 +52,7 @@ const REQUIRED: &[(&str, &str, &str)] = &[
     ("rust/src/ticket/asked.rs", "rust", "asked"),
     ("rust/src/collection/pacing.rs", "rust", "before_navigation"),
     ("rust/src/calendar.rs", "rust", "holiday"),
+    ("rust/ui/src/words.rs", "rust", "stepped"),
 ];
 
 fn check_index(db: &Connection) -> Result<BTreeMap<String, u64>> {

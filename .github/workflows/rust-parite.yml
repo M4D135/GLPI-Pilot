@@ -37,9 +37,9 @@ jobs:
           python-version: '3.12'
       - name: Tester tous les modules Rust
         run: |
-          cargo fmt --manifest-path rust/Cargo.toml --check
+          cargo fmt --manifest-path rust/Cargo.toml --all --check
           cargo test --manifest-path rust/Cargo.toml --locked --all-features
-          cargo clippy --manifest-path rust/Cargo.toml --all-features --locked --all-targets -- -D warnings
+          cargo clippy --manifest-path rust/Cargo.toml --workspace --all-features --locked --all-targets -- -D warnings
       - name: Vérifier les sources, les points d’entrée et les tests indexés
         run: |
           python -m pip install 'nanolize @ git+https://github.com/NVlabs/nanolize.git@1b8111569a59b7724fa32d254f68d874301b0a79'
@@ -73,6 +73,20 @@ jobs:
           dotnet run --project tests/RustReference -c Release -p:PlaywrightPlatform=win -- $reference
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo run --locked --manifest-path rust/Cargo.toml --features checks --example parity -- $reference
+      - name: Compiler et vérifier les fonctions d’affichage en WebAssembly
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          rustup target add wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path rust/Cargo.toml --release -p pilot-ui --target wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $module = 'rust/target/wasm32-unknown-unknown/release/pilot_ui.wasm'
+          $web = Join-Path $env:RUNNER_TEMP 'apercu/web'
+          New-Item -ItemType Directory -Path (Split-Path $web) -Force | Out-Null
+          cargo run --locked --manifest-path rust/Cargo.toml --features checks --example preview -- $module $web
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node rust/ui/check.mjs $web
       - name: Préparer le navigateur de test avec les données fictives
         if: success() || failure()
         run: dotnet build tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win
@@ -84,13 +98,20 @@ jobs:
           $env:GLPI_TEST_PLAYWRIGHT_MODULE = (Resolve-Path tests/WebViewChecks/bin/Release/net10.0/.playwright/package).Path
           $env:GLPI_TEST_CHROMIUM = (Resolve-Path "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe").Path
           $test = 'tests/TicketResolutionChecks/assistant-page-ui.cjs'
-          $copy = Join-Path $env:RUNNER_TEMP $test
-          New-Item -ItemType Directory -Path (Split-Path $copy) -Force | Out-Null
-          Copy-Item $test $copy
-          $env:GLPI_TEST_SHOTS = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/reference").FullName
+          $reference = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/reference").FullName
+          $env:GLPI_TEST_SHOTS = $reference
           node $test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:GLPI_TEST_SHOTS = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/embarque").FullName
-          node $copy
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./rust/target/debug/pilot-compare.exe "$env:RUNNER_TEMP/reference" "$env:RUNNER_TEMP/embarque"
+          if ((Get-ChildItem $reference -Filter '*.png').Count -lt 47) { throw 'Référence incomplète.' }
+          foreach ($variant in @('embarque', 'wasm')) {
+            $root = if ($variant -eq 'wasm') { Join-Path $env:RUNNER_TEMP 'apercu' } else { $env:RUNNER_TEMP }
+            $copy = Join-Path $root $test
+            New-Item -ItemType Directory -Path (Split-Path $copy) -Force | Out-Null
+            Copy-Item $test $copy
+            $env:GLPI_TEST_SHOTS = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/$variant").FullName
+            Write-Host "Comparaison de la variante $variant"
+            node $copy
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            ./rust/target/debug/pilot-compare.exe $reference $env:GLPI_TEST_SHOTS
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

@@ -27,3 +27,8 @@ required-features = ["checks"]
 name = "pilot-nanolize"
 path = "src/bin/nanolize.rs"
 required-features = ["nanolize"]
+
+[workspace]
+members = ["ui"]
+default-members = [".", "ui"]
+resolver = "3"

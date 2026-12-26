@@ -31,7 +31,20 @@ Sous Windows, les exécutables portent l’extension `.exe`. La recherche lit un
 
 Les commandes `glpi-pilot export-web DOSSIER_NEUF` et `pilot-compare AVANT APRES` permettent de comparer deux jeux de captures. Le premier outil écrit les fichiers embarqués et refuse un dossier existant. Le second compare récursivement les PNG décodés, y compris le canal alpha. Un fichier manquant, un changement de dimensions ou un seul pixel différent entraîne un échec. Deux dossiers vides ne valident rien.
 
-Le contrôle Windows fait exécuter deux fois le même scénario Playwright avec un hôte fictif. Il utilise d’abord le répertoire web de référence, puis les fichiers extraits du programme Rust. Cela vérifie le rendu de ces écrans dans le même navigateur. Une fenêtre Rust autonome devra ensuite réussir ces comparaisons avec ses propres appels natifs.
+Le contrôle Windows fait exécuter le même scénario Playwright avec un hôte fictif sur les fichiers de référence, les fichiers extraits du programme Rust et une variante où quatre fonctions d’affichage utilisent Rust/WebAssembly. Le test attend deux captures stables avant de comparer les pixels. Une fenêtre Rust autonome devra ensuite réussir ces comparaisons avec ses propres appels natifs.
+
+## Tester l’affichage Rust/WebAssembly
+
+Le module `pilot-ui` calcule les espacements français, les étapes numérotées, les durées et le bilan de lecture. La copie de test conserve les séquences UTF-16 de JavaScript. Le test Node compare les résultats aux fonctions d’origine. Ces commandes nécessitent une cible WebAssembly installée et un nouveau dossier de sortie.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --locked --manifest-path rust/Cargo.toml -p pilot-ui --release --target wasm32-unknown-unknown
+cargo run --locked --manifest-path rust/Cargo.toml --example preview -- rust/target/wasm32-unknown-unknown/release/pilot_ui.wasm ../apercu-assistant
+node rust/ui/check.mjs ../apercu-assistant
+```
+
+La page de test de l’Assistant charge les modules dans un document Playwright isolé. La politique de sécurité du document de production reste intacte et ne permet pas cette compilation WebAssembly. Le passage au véritable hôte doit préserver cette protection, par exemple en exécutant les fonctions côté natif. Ne pas installer la copie de test.
 
 Le projet de test `tests/RustReference` exécute les fonctions C# de référence sur le runner Windows. Il utilise uniquement les fiches livrées, les questions inventées et les dates du 1er janvier 2000 au 31 décembre 2100. L’exemple Rust `parity` compare l’identité et les vecteurs des fiches, les poids des termes, l’ordre complet des résultats, les décisions de résumé, les numéros, les jours fériés et les week-ends. La référence est produite à chaque exécution, indépendamment du portage.
 
