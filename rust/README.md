@@ -26,7 +26,15 @@ Le module Rust `history` traite un historique complet déjà autorisé par l’h
 
 ## OpenCode et NVIDIA NOCA en environnement de test
 
-La commande `glpi-pilot mcp` expose seulement les outils `chercher_aide` et `lire_aide` par entrée et sortie standard. Le premier renvoie au plus deux fiches publiques. Le second accepte un repère de la dernière recherche, par exemple `A1`. Une nouvelle recherche invalide les anciens repères. Ce processus ne reçoit aucun compte, ticket, navigateur ni commande système. L’atelier Windows conserve son propre serveur MCP pour les opérations authentifiées.
+La commande `glpi-pilot mcp` expose seulement les outils `chercher_aide` et `lire_aide` par entrée et sortie standard. Le premier renvoie au plus deux fiches publiques. Le second accepte un repère de la dernière recherche, par exemple `A1`. Ce processus ne reçoit aucun compte, ticket, navigateur ni commande système. L’atelier Windows conserve son propre serveur MCP pour les opérations authentifiées.
+
+Si une personne indique qu’une fiche essayée n’a rien changé, le client peut demander une autre piste.
+
+1. Appeler `chercher_aide` avec `{"question":"Réparer Office"}`, puis `lire_aide` avec le repère obtenu, par exemple `{"source":"A1"}`.
+2. Après l’échec signalé, rappeler `chercher_aide` avec `{"question":"Réparer Office","sans_effet":"A1"}`. Le moteur recalcule le classement en écartant les fiches déjà essayées.
+3. Lire les nouveaux repères avant de citer une solution. Chaque recherche acceptée invalide les repères précédents, même si elle ne trouve plus de fiche.
+
+La relance exige la même question et un repère lu dans les derniers résultats de la même session. Une recherche sans `sans_effet` repart de zéro. Le suivi des essais reste en mémoire et s’efface au changement de session ou à la fermeture du processus.
 
 Depuis le dossier du binaire, ces commandes **affichent** des fragments de configuration. Elles ne modifient aucun profil.
 
@@ -52,7 +60,7 @@ Le premier fragment utilise [OpenCode v2](https://opencode.ai/docs/mcp-servers/)
 | Tickets | Numéros, identifiants de cellules et détection des demandes de résumé sur les deux tables d’exemples. | Routage GLPI complet, origines des liens et chargement du ticket. |
 | Calendrier | Jours fériés, récurrences, horaires, synthèse et classement des créneaux admissibles. | Fuseaux Windows, exceptions, disponibilités et conflits. |
 | Collecte | Plages, temporisation adaptative, filtres, couverture, pagination native. | Adaptateurs du navigateur, horloge, bail, reprise et stockage. |
-| Assistant | Fiches, vecteurs, classement, dix historiques de référence et refus des solutions hors contexte. | Recherche dans les tickets, articles, documents, mémoire, modèles, citations et autorisations de bout en bout. |
+| Assistant | Fiches, vecteurs, classement, suggestions publiques avant et après un premier échec, dix historiques de référence et refus des solutions hors contexte. | Recherche dans les tickets, articles, documents, mémoire, modèles, citations et autorisations de bout en bout. |
 
 Les commandes `glpi-pilot export-web DOSSIER_NEUF` et `pilot-compare AVANT APRES` permettent de comparer deux jeux de captures. Le premier outil écrit les fichiers embarqués et refuse un dossier existant. Le second compare récursivement les PNG décodés, y compris le canal alpha. Un fichier manquant, un changement de dimensions ou un seul pixel différent entraîne un échec. Deux dossiers vides ne valident rien.
 

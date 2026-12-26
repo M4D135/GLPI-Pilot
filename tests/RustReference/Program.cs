@@ -18,7 +18,29 @@ string[] ids = ["42", "#000125", "Ticket n° 4 800", "78\u202f321", "000", "no. 
 const long gib = 1L << 30;
 var machines = new (long Total, long Available)[] { (0, 0), (4*gib, 3*gib), (8*gib, 6*gib), (16*gib, 6*gib),
     (16*gib, 12*gib), (32*gib, 20*gib), (32*gib, 4*gib) };
-var emptyRoot = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+var emptyRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, Path.GetRandomFileName());
+// Exercise the requester path with the shipped sheets only. No account, model or live articles.
+var store = new TicketLibraryStore(Path.Combine(emptyRoot, "unused.db"));
+var tools = new AssistantTools { Sheets = sheets };
+var searches = new List<object>();
+foreach (var text in questions)
+{
+    var question = new LibraryQuestion("test", text, Access.Requester);
+    async Task<string[]> Offered(LibraryQuestion request)
+    {
+        var result = await LibraryInquiry.SearchAsync(store, request, tools, CancellationToken.None);
+        return result.Guides.Select(guide => guide.Key).ToArray();
+    }
+    var initial = await Offered(question);
+    var next = initial.Length == 0 ? null : await Offered(question with { Offered = initial });
+    searches.Add(new
+    {
+        text, words = TicketLibraryResolutionService.RelaisContentWords(text),
+        ranking = RelaisSheets.ByWords(sheets, text).Select(s => s.Key),
+        initial, next
+    });
+}
+if (Directory.Exists(emptyRoot)) throw new InvalidOperationException("La recherche publique a ouvert un stockage local.");
 // Only the approved command is captured. No action runs and Windows is never invoked.
 string[] tasks = ["diagnostic", "sound", "display", "printers", "network", "bluetooth", "storage", "updates", "shell", "Sound", ""];
 var taskArgs = tasks.Select(task => JsonSerializer.SerializeToElement(new { task }))
@@ -75,11 +97,7 @@ JsonSerializer.Serialize(output, new
         vector = Convert.ToHexStringLower(SHA256.HashData(RelaisShippedVectors.Of(s.VectorText) ?? throw new InvalidDataException(s.Key))),
         weights = s.Words.ToDictionary(word => word, s.Weight)
     }),
-    searches = questions.Select(text => new
-    {
-        text, words = TicketLibraryResolutionService.RelaisContentWords(text),
-        ranking = RelaisSheets.ByWords(sheets, text).Select(s => s.Key)
-    }),
+    searches,
     days = Enumerable.Range(0, count).Select(i => first.AddDays(i))
         .Select(d => new { holiday = WorkingDays.Holiday(d), weekend = WorkingDays.IsWeekend(d) }),
     tickets = tickets.Select(q => new { q.held, q.text, id = TicketAsked.Of(q.text, q.held) }),

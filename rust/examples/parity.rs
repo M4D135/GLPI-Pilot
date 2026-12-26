@@ -20,6 +20,8 @@ struct Search {
     text: String,
     words: Vec<String>,
     ranking: Vec<String>,
+    initial: Vec<String>,
+    next: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 struct Day {
@@ -132,6 +134,26 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     for (i, q) in data.searches.iter().enumerate() {
+        let proposed = sheets::suggestions(corpus, &q.text, None);
+        let keys: Vec<_> = proposed.iter().map(|hit| hit.sheet.key.as_str()).collect();
+        if keys != q.initial {
+            failures.push(format!(
+                "Fiches proposées {} · Rust {keys:?}, C# {:?}",
+                i + 1,
+                q.initial
+            ));
+        }
+        if let Some(expected) = &q.next {
+            let tried = q.initial.first().expect("Essai sans fiche initiale");
+            let second = sheets::suggestions_after(corpus, &q.text, None, &[tried]);
+            let next: Vec<_> = second.iter().map(|hit| hit.sheet.key.as_str()).collect();
+            if next != *expected {
+                failures.push(format!(
+                    "Après un essai sans effet {} · Rust {next:?}, C# {expected:?}",
+                    i + 1
+                ));
+            }
+        }
         let words = sheets::content_words(&q.text);
         if words != q.words {
             failures.push(format!(
@@ -160,6 +182,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             ));
         }
     }
+    let retries = data.searches.iter().filter(|q| q.next.is_some()).count();
+    assert!(retries > 0, "Aucune relance comparée");
+    println!(
+        "Aide publique · {} demandes initiales et {retries} relances comparées.",
+        data.searches.len()
+    );
     let mut date = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
     for d in &data.days {
         if calendar::holiday(date) != d.holiday.as_deref()

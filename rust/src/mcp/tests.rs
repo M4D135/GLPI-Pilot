@@ -79,6 +79,75 @@ fn only_the_latest_search_allows_a_citation_within_its_session() {
 }
 
 #[test]
+fn retry_replaces_only_a_read_sheet_and_remembers_earlier_attempts() {
+    let search = |id, source: Option<&str>| {
+        let mut args = json!({"question":"c'est quoi un VPN ?"});
+        if let Some(value) = source {
+            args["sans_effet"] = json!(value);
+        }
+        tool(id, "a", "chercher_aide", args)
+    };
+    let read = |id, source| tool(id, "a", "lire_aide", json!({"source":source}));
+    let out = invoke(&[
+        hello(),
+        ready(),
+        search(1, None),
+        search(2, Some("A1")), // unread
+        read(3, "A1"),
+        tool(
+            4,
+            "a",
+            "chercher_aide",
+            json!({"question":"Wi-Fi","sans_effet":"A1"}),
+        ),
+        search(5, Some("[A1]")),
+        read(6, "A1"), // stale
+        read(7, "A3"),
+        search(8, Some("A3")),
+        search(9, None),
+    ]);
+    let said = |i: usize| out[i]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(said(1).contains("[A1] À quoi sert un VPN"));
+    for i in [2, 4, 6] {
+        assert_eq!(out[i]["result"]["isError"], true, "{i}");
+    }
+    assert!(said(3).contains("À quoi sert un VPN"));
+    assert!(said(5).contains("[A3] VPN qui ne se connecte pas"));
+    assert!(said(5).contains("[A4] VPN qui se coupe"));
+    assert!(!said(8).contains("À quoi sert un VPN"));
+    assert!(!said(8).contains("VPN qui ne se connecte pas"));
+    assert!(said(8).contains("VPN qui se coupe"));
+    assert!(said(9).contains("À quoi sert un VPN"));
+}
+
+#[test]
+fn retry_cannot_use_another_session_or_an_invented_handle() {
+    let out = invoke(&[
+        hello(),
+        ready(),
+        tool(1, "a", "chercher_aide", json!({"question":"Écran bleu"})),
+        tool(2, "a", "lire_aide", json!({"source":"A1"})),
+        tool(
+            3,
+            "a",
+            "chercher_aide",
+            json!({"question":"Écran bleu","sans_effet":"fiche:20"}),
+        ),
+        tool(
+            4,
+            "b",
+            "chercher_aide",
+            json!({"question":"Écran bleu","sans_effet":"A1"}),
+        ),
+        tool(5, "a", "lire_aide", json!({"source":"A1"})),
+    ]);
+    assert_eq!(out[2]["result"]["isError"], false);
+    for row in &out[3..] {
+        assert_eq!(row["result"]["isError"], true);
+    }
+}
+
+#[test]
 fn no_access_to_the_machine_or_private_sources() {
     let mut rows = vec![hello(), ready()];
     for name in [

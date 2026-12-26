@@ -160,6 +160,10 @@ pub fn all() -> &'static [Sheet] {
 
 /// BM25 on the supplied subset. A stable sort preserves file order on ties.
 pub fn by_words<'a>(sheets: &'a [Sheet], text: &str) -> Vec<&'a Sheet> {
+    by_words_in(&sheets.iter().collect::<Vec<_>>(), text)
+}
+
+fn by_words_in<'a>(sheets: &[&'a Sheet], text: &str) -> Vec<&'a Sheet> {
     if sheets.is_empty() {
         return vec![];
     }
@@ -180,6 +184,7 @@ pub fn by_words<'a>(sheets: &'a [Sheet], text: &str) -> Vec<&'a Sheet> {
     }
     let mut scored: Vec<_> = sheets
         .iter()
+        .copied()
         .zip(scores)
         .filter(|(_, score)| *score > 0.0)
         .collect();
@@ -210,10 +215,25 @@ pub fn rank<'a>(sheets: &'a [Sheet], text: &str, vector: Option<&[u8]>) -> Vec<H
 /// LibraryInquiry's first question on a workstation without tickets, live
 /// articles, a reranker or any previous attempts. Only public help is offered.
 pub fn suggestions<'a>(sheets: &'a [Sheet], text: &str, vector: Option<&[u8]>) -> Vec<Hit<'a>> {
+    suggestions_after(sheets, text, vector, &[])
+}
+
+/// Keep the original question on a retry. Remove attempted keys (including
+/// the first offer when rejected) before computing BM25 statistics and ranks.
+pub fn suggestions_after<'a>(
+    sheets: &'a [Sheet],
+    text: &str,
+    vector: Option<&[u8]>,
+    tried: &[&str],
+) -> Vec<Hit<'a>> {
+    let remaining: Vec<_> = sheets
+        .iter()
+        .filter(|s| !tried.contains(&s.key.as_str()))
+        .collect();
     let context = crate::context::RemedyContext::new(text, true);
     let searched = cut(text, 2000);
     let asked = distinctive(searched);
-    let mut close: Vec<_> = rank(sheets, searched, vector)
+    let mut close: Vec<_> = rank_subset(&remaining, searched, vector, &SearchOptions::default())
         .into_iter()
         .filter(|hit| match hit.closeness {
             Some(score) => score >= SHEET_THRESHOLD,
@@ -237,6 +257,15 @@ pub fn suggestions<'a>(sheets: &'a [Sheet], text: &str, vector: Option<&[u8]>) -
 /// has no model. These are candidates, before any presentation thresholds.
 pub fn rank_with<'a>(
     sheets: &'a [Sheet],
+    text: &str,
+    vector: Option<&[u8]>,
+    options: &SearchOptions<'_>,
+) -> Vec<Hit<'a>> {
+    rank_subset(&sheets.iter().collect::<Vec<_>>(), text, vector, options)
+}
+
+fn rank_subset<'a>(
+    sheets: &[&'a Sheet],
     text: &str,
     vector: Option<&[u8]>,
     options: &SearchOptions<'_>,
@@ -276,7 +305,7 @@ pub fn rank_with<'a>(
     } else {
         Some(format!("{} {}", text, options.widened.join(" ")))
     };
-    let lexical = by_words(sheets, widened.as_deref().unwrap_or(text));
+    let lexical = by_words_in(sheets, widened.as_deref().unwrap_or(text));
     let mut scores = vec![0.0; sheets.len()];
     let mut order = Vec::new();
     let mut add = |ranking: Vec<usize>, weight: f64| {
@@ -302,7 +331,7 @@ pub fn rank_with<'a>(
         .into_iter()
         .filter(|&i| !options.failed.contains(&sheets[i].key.as_str()))
         .map(|i| Hit {
-            sheet: &sheets[i],
+            sheet: sheets[i],
             closeness: closeness[i],
         })
         .collect()
