@@ -108,7 +108,18 @@ struct Header {
     expected: bool,
 }
 #[derive(Deserialize)]
+struct Selection {
+    total: u64,
+    available: u64,
+    installed: Vec<String>,
+    damaged: Option<String>,
+    choice: Option<String>,
+    selected: String,
+    shortlist: Vec<String>,
+}
+#[derive(Deserialize)]
 struct Reference {
+    selections: Vec<Selection>,
     weights: serde_json::Value,
     headers: Vec<Header>,
     desktop: Vec<Desktop>,
@@ -240,6 +251,31 @@ fn main() -> Result<(), Box<dyn Error>> {
         data.generation.len()
     );
     compare_engine(&data)?;
+    assert!(data.selections.len() >= 76);
+    for (index, q) in data.selections.iter().enumerate() {
+        let state = models::weights::Installation::from_inventory(
+            q.installed.clone(),
+            q.damaged.iter().cloned().collect(),
+            q.choice.as_deref(),
+        );
+        assert_eq!(state.selected_id, q.selected, "Choix local {index}");
+        assert_eq!(state.selected_installed, q.installed.contains(&q.selected));
+        let mut rows = models::Memory {
+            total: q.total,
+            available: q.available,
+        }
+        .catalogue();
+        state.apply_issues(&mut rows);
+        assert_eq!(
+            models::shortlist(&rows),
+            q.shortlist,
+            "Suggestions locales {index}"
+        );
+    }
+    println!(
+        "Sélection locale · {} installations et choix enregistrés identiques.",
+        data.selections.len()
+    );
     let catalogue: serde_json::Value = serde_json::from_str(models::weights::CATALOGUE)?;
     assert_eq!(catalogue, data.weights, "Catalogue des poids");
     assert!(data.headers.len() >= 960 && data.headers.iter().any(|q| q.expected));

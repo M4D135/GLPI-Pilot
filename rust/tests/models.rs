@@ -9,6 +9,54 @@ fn run(args: &[&str]) -> Output {
 }
 
 #[test]
+fn local_report_distinguishes_absent_and_broken_models() {
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("glpi-selection-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let run_local = || {
+        Command::new(common::pilot())
+            .args(["models", "34359738368", "26843545600", "--relais"])
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let empty = run_local();
+    assert!(empty.status.success());
+    let value: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(value["local"]["selectedInstalled"], false);
+    assert_eq!(value["local"]["installed"], serde_json::json!([]));
+    assert!(!root.join("models").exists());
+    assert_eq!(value["shortlist"][0], "qwen4-35b-a3b");
+    let models = root.join("models");
+    std::fs::create_dir(&models).unwrap();
+    std::fs::write(
+        models.join("qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf"),
+        b"GGUF",
+    )
+    .unwrap();
+    std::fs::write(root.join("selected-model.txt"), "FICTIF_NE_PAS_AFFICHER").unwrap();
+    let broken = run_local();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(broken.status.success() && broken.stderr.is_empty());
+    assert!(!String::from_utf8_lossy(&broken.stdout).contains("FICTIF_NE_PAS_AFFICHER"));
+    let value: Value = serde_json::from_slice(&broken.stdout).unwrap();
+    assert_eq!(
+        value["local"]["incomplete"],
+        serde_json::json!(["qwen4-35b-a3b"])
+    );
+    assert_eq!(value["shortlist"][0], "qwen4-35b-a3b-iq3-xxs");
+    let unchanged = run(&["models", "34359738368", "26843545600"]);
+    assert!(
+        serde_json::from_slice::<Value>(&unchanged.stdout)
+            .unwrap()
+            .get("local")
+            .is_none()
+    );
+}
+
+#[test]
 fn weights_reports_both_missing_parts_without_echoing_the_directory() {
     let path = std::env::temp_dir()
         .canonicalize()

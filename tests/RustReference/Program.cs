@@ -138,6 +138,7 @@ JsonSerializer.Serialize(output, new
     measures = await EngineReference.Measures(),
     weights = RelaisModelCatalog.WeightCatalogue(),
     headers = RelaisModelCatalog.WeightChecks(Path.GetDirectoryName(Path.GetFullPath(file))!),
+    selections = RelaisModelCatalog.SelectionCases(),
     days = Enumerable.Range(0, count).Select(i => first.AddDays(i))
         .Select(d => new { holiday = WorkingDays.Holiday(d), weekend = WorkingDays.IsWeekend(d) }),
     tickets = tickets.Select(q => new { q.held, q.text, id = TicketAsked.Of(q.text, q.held) }),

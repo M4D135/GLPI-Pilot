@@ -46,6 +46,19 @@ rust/target/debug/glpi-pilot profile qwen4-35b-a3b auto deep 0.65
 
 Avec ce profil, Qwen4 rédige directement et réserve le réexamen aux tickets incertains. La température indiquée concerne la rédaction. Les décisions utilisent une température nulle.
 
+## Tenir compte de l’installation locale
+
+Avec `--relais`, la commande `models` lit uniquement le dossier Relais indiqué. Elle contrôle les fichiers de `models/` d’après leur taille et leur en-tête GGUF et lit la préférence dans `selected-model.txt` si le fichier ne dépasse pas 128 octets. Elle ne modifie aucun fichier. Sans cette option, le calcul reste indépendant des fichiers installés.
+
+```sh
+rust/target/debug/glpi-pilot models 34359738368 26843545600 --relais ./Relais
+rust/target/debug/glpi-pilot models 17179869184 3221225472 qwen3.8-9b-distill --relais ./Relais
+```
+
+Le résultat `local.selectedId` privilégie le choix enregistré si les fichiers sont présents, puis les modèles installés dans l’ordre prévu par l’application. Si rien ne convient, le modèle proposé par défaut peut être absent. Vérifier `local.selectedInstalled`. Le tableau `local.incomplete` signale les modèles dont un fichier existe mais dont l’ensemble est incomplet ou invalide. Ils sont écartés de `shortlist`. Un modèle entièrement absent peut toujours être proposé au téléchargement.
+
+Ce contrôle ne parcourt ni les autres profils ni les dossiers de la version portable. La présence d’un modèle ne garantit ni son intégrité complète ni son chargement en mémoire.
+
 ## Vérifier les poids du modèle
 
 `weights` examine les fichiers d’un seul modèle dans le dossier indiqué. Il n’ouvre aucun autre dossier de modèles et ne télécharge rien. Pour un modèle en deux parties, les deux noms attendus doivent être présents côte à côte. Le rapport donne les noms du catalogue, les tailles attendues et l’état de chaque fichier, sans chemin local.

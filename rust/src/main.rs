@@ -21,6 +21,13 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if memory.available > memory.total {
         return Err("La mémoire libre dépasse la mémoire totale.".into());
     }
+    let (loaded, local) = match loaded {
+        [rest @ .., flag, directory] if flag == "--relais" => (
+            rest,
+            Some(models::weights::installation(Path::new(directory))?),
+        ),
+        _ => (loaded, None),
+    };
     let adjusted = match loaded {
         [] => memory,
         [id] => memory
@@ -28,7 +35,10 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             .ok_or("Modèle chargé inconnu")?,
         _ => return Err("Un seul modèle chargé est attendu.".into()),
     };
-    let options = adjusted.catalogue();
+    let mut options = adjusted.catalogue();
+    if let Some(state) = &local {
+        state.apply_issues(&mut options);
+    }
     let selection = models::shortlist(&options);
     let rows: Vec<_> = options
         .iter()
@@ -40,13 +50,14 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             })
         })
         .collect();
-    serde_json::to_writer(
-        io::stdout().lock(),
-        &json!({
-            "totalBytes":memory.total, "availableBytes":memory.available,
-            "adjustedAvailableBytes":adjusted.available, "shortlist":selection, "models":rows
-        }),
-    )?;
+    let mut output = json!({
+        "totalBytes":memory.total, "availableBytes":memory.available,
+        "adjustedAvailableBytes":adjusted.available, "shortlist":selection, "models":rows
+    });
+    if let Some(state) = local {
+        output["local"] = serde_json::to_value(state)?;
+    }
+    serde_json::to_writer(io::stdout().lock(), &output)?;
     println!();
     Ok(())
 }
@@ -130,7 +141,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
-        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] | weights MODÈLE DOSSIER [--sha256] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
+        _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] [--relais DOSSIER] | weights MODÈLE DOSSIER [--sha256] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
     Ok(())
 }
