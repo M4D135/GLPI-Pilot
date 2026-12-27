@@ -14,7 +14,9 @@ public sealed partial class BrowserService : IAsyncDisposable
 {
     private IPlaywright? _playwright;
     private BrowserProfileLease? _profileLease;
-    private IBrowserContext? _context;
+    private volatile IBrowserContext? _context;
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+    private readonly object _bindingLock = new();
     private readonly string _bridge;
     private readonly PaginationCheckpointStore _checkpoints;
     private readonly Func<CancellationToken, Task<IBrowserContext>>? _contextFactoryForTesting;
@@ -32,6 +34,18 @@ public sealed partial class BrowserService : IAsyncDisposable
     private readonly ConcurrentDictionary<IPage, DateTimeOffset> _navigationTimes = new();
     private bool _authenticationNavigationObserved;
     private long _pagesRevision;
+    private long _sessionRevision;
+
+    private void InvalidateSession(IBrowserContext context)
+    {
+        lock (_bindingLock)
+        {
+            if (!ReferenceEquals(context, _context)) return;
+            Interlocked.Increment(ref _sessionRevision);
+            if (Volatile.Read(ref _supportSession) is { } proof)
+                Volatile.Write(ref proof.DocumentChanged, true);
+        }
+    }
     public event Action<string>? Log;
     public event Action? PagesChanged;
     public bool IsOpen => _context != null;
@@ -60,11 +74,13 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     public async Task OpenAsync(AppSettings settings, CancellationToken cancellationToken, bool background = true)
     {
-        var uri = await EnsureBrowserContextAsync(settings, cancellationToken, background);
-        var context = _context ?? throw new InvalidOperationException("Le navigateur piloté n’est pas disponible.");
+        var (uri, context) = await EnsureBrowserContextAsync(settings, cancellationToken, background);
+        if (!IsCurrentContext(context, settings)) throw new InvalidOperationException(ChangedSession);
         var page = _freshCollectionPageRequired ? await NewCollectionPageAsync(context, cancellationToken)
             : ActivePage ?? context.Pages.FirstOrDefault(p => CanUseCollectionPage(p) && TargetUrlPolicy.SamePage(p.Url, _targetUrl))
             ?? context.Pages.FirstOrDefault(CanUseCollectionPage) ?? await NewCollectionPageAsync(context, cancellationToken);
+        if (!ReferenceEquals(page.Context, context) || !IsCurrentContext(context, settings))
+            throw new InvalidOperationException(ChangedSession);
         _freshCollectionPageRequired = false;
         SetActivePage(page);
         if (BackgroundMode) await SetPageWindowAsync(page, false, cancellationToken);
@@ -76,25 +92,57 @@ public sealed partial class BrowserService : IAsyncDisposable
                 throw new InvalidOperationException(recovery.Message);
             cancellationToken.ThrowIfCancellationRequested();
         }
+        if (!IsCurrentContext(context, settings)) throw new InvalidOperationException(ChangedSession);
         await NavigateTargetAsync(page, uri.AbsoluteUri, cancellationToken);
     }
 
-    internal bool HasMatchingBrowserContext(AppSettings settings) => _context is not null
-        && _channel == settings.BrowserChannel && _profileInstallation == ObjectIdentity.InstallationKey(settings.PortalUrl);
+    private string ContextOperation(AppSettings settings)
+    {
+        var open = _context is not null;
+        var channel = _channel == settings.BrowserChannel;
+        var installation = _profileInstallation == ObjectIdentity.InstallationKey(settings.PortalUrl);
+#if GLPI_PILOT_RUST
+        return RustInterop.Call<string>(new { kind = "browserBinding", facts = new { open, channel, installation } });
+#else
+        return !open ? "open" : channel && installation ? "reuse" : "replace";
+#endif
+    }
+
+    internal bool HasMatchingBrowserContext(AppSettings settings)
+    {
+        lock (_bindingLock) return ContextOperation(settings) == "reuse";
+    }
+
+    private bool IsCurrentContext(IBrowserContext context, AppSettings settings)
+    {
+        lock (_bindingLock) return ReferenceEquals(context, _context) && ContextOperation(settings) == "reuse";
+    }
 
     // Establish only the dedicated session. Ticket reads use their own validated
     // URL and SSO flow, without loading a potentially heavy collection list or
     // changing preferences recorded in a pending column recovery journal.
-    private async Task<Uri> EnsureBrowserContextAsync(AppSettings settings, CancellationToken cancellationToken, bool background)
+    private async Task<(Uri, IBrowserContext)> EnsureBrowserContextAsync(AppSettings settings, CancellationToken cancellationToken, bool background)
+    {
+        await _sessionGate.WaitAsync(cancellationToken);
+        try
+        {
+            var uri = await EnsureContextCoreAsync(settings, cancellationToken, background);
+            return (uri, _context ?? throw new InvalidOperationException(ChangedSession));
+        }
+        finally { _sessionGate.Release(); }
+    }
+
+    private async Task<Uri> EnsureContextCoreAsync(AppSettings settings, CancellationToken cancellationToken, bool background)
     {
         if (AppPaths.SimulationRoot is not null)
             throw new InvalidOperationException("Un adaptateur de simulation doit traiter cette opération avant toute ouverture du navigateur réel.");
         var uri = TargetUrlPolicy.Validate(settings.PortalUrl);
-        var installation = ObjectIdentity.InstallationKey(settings.PortalUrl);
-        if (_context != null && !HasMatchingBrowserContext(settings))
+        var installation = ObjectIdentity.InstallationKey(uri.AbsoluteUri);
+        var channel = settings.BrowserChannel;
+        if (ContextOperation(settings) == "replace")
         {
             Log?.Invoke("SOURCE · changement d’installation : fermeture du contexte précédent et ouverture du profil isolé correspondant.");
-            await DisposeAsync();
+            await CloseContextAsync();
         }
         ResetAuthenticationPresentation();
         SetBackgroundMode(background);
@@ -109,26 +157,27 @@ public sealed partial class BrowserService : IAsyncDisposable
             if (Directory.Exists(Path.Combine(packagedDriver, ".local-browsers")))
                 Environment.SetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH", Path.Combine(packagedDriver, ".local-browsers"));
             // La recherche du pilote est posée avant : c'est elle qui permet de trouver le build Firefox embarqué.
-            if (!BrowserChannels.IsSupported(settings.BrowserChannel) || !BrowserChannels.IsAvailable(settings.BrowserChannel))
-                throw new InvalidOperationException(BrowserChannels.UnavailableMessage(settings.BrowserChannel));
-            var profile = AppPaths.Profile(settings.BrowserChannel, settings.PortalUrl);
+            if (!BrowserChannels.IsSupported(channel) || !BrowserChannels.IsAvailable(channel))
+                throw new InvalidOperationException(BrowserChannels.UnavailableMessage(channel));
+            var profile = AppPaths.Profile(channel, uri.AbsoluteUri);
             _profileLease = BrowserProfileLease.Acquire(profile);
             Log?.Invoke(background ? "Ouverture du navigateur en arrière-plan avec le profil réservé à GLPI Pilot." : "Ouverture du navigateur avec le profil réservé à GLPI Pilot.");
             if (background) BackgroundLaunchStateChanged?.Invoke(true);
+            IBrowserContext? opened = null;
             try
             {
                 if (_contextFactoryForTesting is not null)
                 {
                     if (AppPaths.TestDataRoot is null)
                         throw new InvalidOperationException("Le dossier isolé du navigateur de test n’est plus actif.");
-                    _context = await _contextFactoryForTesting(cancellationToken);
+                    opened = await _contextFactoryForTesting(cancellationToken);
                 }
-                else if (settings.BrowserChannel == BrowserChannels.Firefox)
+                else if (channel == BrowserChannels.Firefox)
                 {
                     _playwright ??= await Playwright.CreateAsync();
                     // Firefox ne connaît ni le canal Playwright, ni le sableau, ni les arguments de Chromium.
                     Log?.Invoke("Pilotage Firefox avec le build embarqué dans le pack, sans toucher au Firefox de l’utilisateur.");
-                    _context = await _playwright.Firefox.LaunchPersistentContextAsync(profile, new()
+                    opened = await _playwright.Firefox.LaunchPersistentContextAsync(profile, new()
                     {
                         Headless = false,
                         AcceptDownloads = true,
@@ -143,9 +192,9 @@ public sealed partial class BrowserService : IAsyncDisposable
                 else
                 {
                     _playwright ??= await Playwright.CreateAsync();
-                    _context = await _playwright.Chromium.LaunchPersistentContextAsync(profile, new()
+                    opened = await _playwright.Chromium.LaunchPersistentContextAsync(profile, new()
                     {
-                        Channel = settings.BrowserChannel == BrowserChannels.Chrome ? "chrome" : "msedge",
+                        Channel = channel == BrowserChannels.Chrome ? "chrome" : "msedge",
                         Headless = false,
                         ChromiumSandbox = true,
                         AcceptDownloads = true,
@@ -154,14 +203,18 @@ public sealed partial class BrowserService : IAsyncDisposable
                         Args = background ? new[] { "--start-minimized", "--window-size=1280,900" } : new[] { "--start-maximized" }
                     });
                 }
-                _channel = settings.BrowserChannel;
-                _profileInstallation = installation;
+                lock (_bindingLock)
+                {
+                    _channel = channel;
+                    _profileInstallation = installation;
+                    _context = opened;
+                }
                 _presentationWarningLogged = false;
                 _inactiveTargetWarningLogged = false;
-                ConfigureContext(_context);
+                ConfigureContext(opened);
                 // Minimize the dedicated window while the short launch guard is held.
                 // Other windows are handled after it has been released.
-                if (BackgroundMode && _context.Pages.FirstOrDefault(p => !p.IsClosed) is { } initialPage)
+                if (BackgroundMode && opened.Pages.FirstOrDefault(p => !p.IsClosed) is { } initialPage)
                     await SetPageWindowAsync(initialPage, false, cancellationToken);
             }
             catch (PlaywrightException error) when (error.Message.Contains("Singleton", StringComparison.OrdinalIgnoreCase)
@@ -187,9 +240,11 @@ public sealed partial class BrowserService : IAsyncDisposable
                 if (background) BackgroundLaunchStateChanged?.Invoke(false);
             }
             if (BackgroundMode)
-                foreach (var initialPage in _context.Pages.ToArray()) _ = KeepPageInBackgroundAsync(initialPage);
+                foreach (var initialPage in opened.Pages.ToArray()) _ = KeepPageInBackgroundAsync(initialPage);
         }
         cancellationToken.ThrowIfCancellationRequested();
+        if (!HasMatchingBrowserContext(settings))
+            throw new InvalidOperationException("La session du navigateur a changé pendant l’ouverture.");
         _portalOrigin = Origin(uri.AbsoluteUri);
         _openedAt = DateTimeOffset.UtcNow;
         _targetUrl = uri.AbsoluteUri;
@@ -201,8 +256,19 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         context.SetDefaultTimeout(10000);
         context.SetDefaultNavigationTimeout(30000);
-        context.Close += (_, _) => { ForgetCollectionContext(context); if (ReferenceEquals(_context, context)) { _context = null; _activePage = null; _profileLease?.Dispose(); _profileLease = null; } _downloadWaiter?.TrySetException(new InvalidOperationException("Le navigateur a été fermé.")); NotifyPagesChanged(); };
-        context.Page += (_, page) => HookPage(page);
+        context.Close += (_, _) =>
+        {
+            ForgetCollectionContext(context);
+            lock (_bindingLock)
+            {
+                if (!ReferenceEquals(_context, context)) return;
+                DetachContext();
+                _profileLease?.Dispose();
+                _profileLease = null;
+            }
+            NotifyPagesChanged();
+        };
+        context.Page += (_, page) => { if (ReferenceEquals(_context, context)) HookPage(page); };
         foreach (var page in context.Pages) HookPage(page, initial: true);
     }
 
@@ -214,7 +280,11 @@ public sealed partial class BrowserService : IAsyncDisposable
         if (!initial) _ = KeepPageInBackgroundAsync(page);
         page.FrameNavigated += (_, frame) =>
         {
-            if (frame != page.MainFrame) return;
+            if (frame != page.MainFrame || !ReferenceEquals(page.Context, _context)) return;
+            if (IsAuthenticationUrl(frame.Url) || (Uri.TryCreate(frame.Url, UriKind.Absolute, out var navigation)
+                && (navigation.AbsolutePath.EndsWith("/logout.php", StringComparison.OrdinalIgnoreCase)
+                    || Regex.IsMatch(navigation.Query, @"[?&](?:newprofile|active_entity)=", RegexOptions.IgnoreCase))))
+                InvalidateSession(page.Context);
             _navigationTimes[page] = DateTimeOffset.UtcNow;
             if (!IsTicketDetailPage(page))
             {
@@ -257,11 +327,15 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     internal void AttachForTesting(IBrowserContext context, string portalUrl, string channel = "msedge")
     {
-        _context = context;
-        _portalOrigin = Origin(portalUrl);
-        _targetUrl = portalUrl;
-        _channel = channel;
-        _profileInstallation = ObjectIdentity.InstallationKey(portalUrl);
+        lock (_bindingLock)
+        {
+            if (_context is not null) DetachContext();
+            _portalOrigin = Origin(portalUrl);
+            _targetUrl = portalUrl;
+            _channel = channel;
+            _profileInstallation = ObjectIdentity.InstallationKey(portalUrl);
+            _context = context;
+        }
         _openedAt = DateTimeOffset.UtcNow;
         ConfigureContext(context);
     }
@@ -309,33 +383,62 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     public async Task<SessionStatus> SessionAsync(IPage? selectedPage, AppSettings settings)
     {
-        if (_context == null) return new("Navigateur fermé", false, false);
-        if (selectedPage != null && !CanUseCollectionPage(selectedPage)) selectedPage = null;
-        var selectedProbe = selectedPage is { IsClosed: false } ? await ProbeAsync(selectedPage, settings, CancellationToken.None) : null;
-        var page = selectedProbe?.Readable == true ? selectedPage : await FindBestPageAsync(settings, selectedPage, CancellationToken.None);
-        if (page != null) SetActivePage(page);
-        if (page == null) return new("Aucun onglet disponible", false, false);
-        var origin = Origin(page.Url);
-        if (origin.Length == 0) return new("Ouverture du portail…", false, false);
-        if (origin != _portalOrigin && origin != settings.SelectorOrigin)
-            return new("Redirection SSO en cours…", false, false);
-        var probe = ReferenceEquals(page, selectedPage) ? selectedProbe : await ProbeAsync(page, settings, CancellationToken.None);
-        if (probe?.Challenge == true || probe?.Password == true) return new("Le navigateur attend une authentification.", false, false);
-        if (probe?.ExplicitReady == true) return new("Repère de connexion détecté", probe.Table || probe.Search, true);
-        if (probe?.Readable == true && (probe.Search || probe.Table)) return new("Page disponible · « Extraire tout » lance le parcours complet.", true, false);
-        if (!string.IsNullOrWhiteSpace(settings.ReadySelector) && settings.SelectorOrigin == origin)
+        var context = _context;
+        SessionStatus unavailable = new("Session navigateur fermée ou remplacée.", false, false);
+        if (context == null) return new("Navigateur fermé", false, false);
+        if (!IsCurrentContext(context, settings)) return unavailable;
+        if (selectedPage != null && (!ReferenceEquals(selectedPage.Context, context) || !CanUseCollectionPage(selectedPage)))
+            selectedPage = null;
+        try
         {
-            var ready = page.Locator(settings.ReadySelector);
-            if (await ready.CountAsync() == 1 && await ready.IsVisibleAsync()) return new("Repère de connexion détecté", false, true);
+            var selectedUrl = selectedPage?.Url;
+            var selectedProbe = selectedPage != null ? await ProbeAsync(selectedPage, settings, CancellationToken.None) : null;
+            if (!IsCurrentContext(context, settings) || selectedPage?.Url != selectedUrl) return unavailable;
+            var page = selectedProbe?.Readable == true ? selectedPage : await FindBestPageAsync(settings, selectedPage, CancellationToken.None);
+            if (page == null) return new("Aucun onglet disponible", false, false);
+            if (!ReferenceEquals(page.Context, context) || !IsCurrentContext(context, settings)) return unavailable;
+            var url = page.Url;
+            var origin = Origin(url);
+            var hasOrigin = origin.Length != 0;
+            var trusted = hasOrigin && (origin == _portalOrigin || origin == settings.SelectorOrigin);
+            var probe = !trusted ? null : ReferenceEquals(page, selectedPage) ? selectedProbe : await ProbeAsync(page, settings, CancellationToken.None);
+            var credentialForm = probe?.Challenge == true || probe?.Password == true;
+            var login = probe?.Login == true;
+            var marker = probe?.ExplicitReady == true;
+            var data = probe?.Search == true || probe?.Table == true;
+            if (trusted && !credentialForm && !login && !marker && !data)
+            {
+                credentialForm = await page.Locator("input[type=password]:visible").CountAsync() > 0;
+                if (!credentialForm && !string.IsNullOrWhiteSpace(settings.ReadySelector) && settings.SelectorOrigin == origin)
+                {
+                    var ready = page.Locator(settings.ReadySelector);
+                    marker = await ready.CountAsync() == 1 && await ready.IsVisibleAsync();
+                }
+                if (!credentialForm && !marker)
+                    data = await page.Locator("table:visible, [role=grid]:visible, [role=table]:visible").CountAsync() > 0;
+            }
+            if (!IsCurrentContext(context, settings) || page.IsClosed || page.Url != url) return unavailable;
+            SetActivePage(page);
+            var expired = (DateTimeOffset.UtcNow - _openedAt).TotalSeconds > settings.TimeoutSeconds;
+#if GLPI_PILOT_RUST
+            var state = RustInterop.Call<string>(new { kind = "browserStatus",
+                facts = new { hasOrigin, trusted, credentialForm, login, marker, data, expired } });
+#else
+            var state = !hasOrigin ? "opening" : !trusted ? "redirect" : credentialForm ? "human" :
+                !login && marker ? "marker" : !login && data ? "available" : expired ? "timeout" : "waiting";
+#endif
+            return state switch
+            {
+                "opening" => new("Ouverture du portail…", false, false),
+                "redirect" => new("Redirection SSO en cours…", false, false),
+                "human" => new("Le navigateur attend une authentification.", false, false),
+                "marker" => new("Repère de connexion détecté", data, true),
+                "available" => new("Page disponible · « Extraire tout » lance le parcours complet.", true, false),
+                "timeout" => new("Connexion non confirmée. Vérifie la page dans le navigateur.", false, false),
+                _ => new("Attente du SSO ou du tableau…", false, false)
+            };
         }
-        // This check only reads presence, never input values or authentication tokens.
-        var password = page.Locator("input[type=password]:visible");
-        if (await password.CountAsync() > 0) return new("Le navigateur attend une authentification.", false, false);
-        var table = page.Locator("table:visible, [role=grid]:visible, [role=table]:visible");
-        if (await table.CountAsync() > 0) return new("Page disponible · « Extraire tout » lance le parcours complet.", true, false);
-        if ((DateTimeOffset.UtcNow - _openedAt).TotalSeconds > settings.TimeoutSeconds)
-            return new("Connexion non confirmée. Vérifie la page dans le navigateur.", false, false);
-        return new("Attente du SSO ou du tableau…", false, false);
+        catch (PlaywrightException) when (!IsCurrentContext(context, settings)) { return unavailable; }
     }
 
     public async Task<List<TableChoice>> InspectAsync(IPage page, CancellationToken ct, bool quiet = false)
@@ -769,10 +872,34 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        ResetAuthenticationPresentation();
-        var context = _context;
+        await _sessionGate.WaitAsync();
+        try { await CloseContextAsync(); }
+        finally { _sessionGate.Release(); }
+    }
+
+    private void DetachContext()
+    {
+        Interlocked.Increment(ref _sessionRevision);
         _context = null;
-        if (context != null) { try { await context.CloseAsync(); } catch (PlaywrightException) { } }
+        _activePage = null;
+        Interlocked.Exchange(ref _supportSession, null);
+        _downloadWaiter?.TrySetException(new InvalidOperationException("Le navigateur a été fermé."));
+    }
+
+    private async Task CloseContextAsync()
+    {
+        ResetAuthenticationPresentation();
+        IBrowserContext? context;
+        lock (_bindingLock)
+        {
+            context = _context;
+            DetachContext();
+        }
+        if (context != null)
+        {
+            try { await context.CloseAsync(); } catch (PlaywrightException) { }
+            NotifyPagesChanged();
+        }
         _playwright?.Dispose();
         _playwright = null;
         _profileLease?.Dispose(); _profileLease = null;

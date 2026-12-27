@@ -1,8 +1,10 @@
-//! Local adapter for the Windows host. Nothing here opens a connection,
-//! persists operator state or executes a request from a web document.
+//! The JSON dispatcher is pure. Public search alone has a separate, one-shot
+//! Windows transport. Authenticated requests stay with the browser context.
 #![deny(unsafe_op_in_unsafe_fn)]
+#[cfg(any(test, windows))]
+mod public_http;
 use glpi_pilot::{
-    bridge,
+    bridge, browser,
     collection::pagination::{NativeTicketPageLimitEvidence, may_compare},
     connector::{self, Criterion, SearchMode},
     day,
@@ -81,6 +83,18 @@ enum Call<'a> {
         comparable: bool,
         now: i64,
         rows: Vec<day::BriefFacts>,
+    },
+    BrowserBinding {
+        facts: browser::Binding,
+    },
+    BrowserStatus {
+        facts: browser::Observation,
+    },
+    DocumentTransfer {
+        state: browser::Event,
+        seconds: i32,
+        remaining: u8,
+        current: bool,
     },
     GlpiSignIn {
         facts: session::SignIn,
@@ -252,6 +266,14 @@ fn dispatch(input: &[u8]) -> Option<Value> {
                     .collect::<Vec<_>>()
             )
         }
+        Call::BrowserBinding { facts } => json!(facts.operation()),
+        Call::BrowserStatus { facts } => json!(facts.status()),
+        Call::DocumentTransfer {
+            state,
+            seconds,
+            remaining,
+            current,
+        } => json!(state.advance(seconds, remaining, current)),
         Call::GlpiSignIn { facts } => json!(facts.next()),
         Call::GlpiPlan { request, seconds } => json!(request.plan(seconds)),
         Call::GlpiServer { status } => json!(session::server(status)),

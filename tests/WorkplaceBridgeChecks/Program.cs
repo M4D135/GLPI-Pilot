@@ -2,6 +2,15 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
+#if GLPI_PILOT_RUST
+// Explicit smoke test. Never part of the isolated, offline test run.
+if (args is ["--public-http"] && OperatingSystem.IsWindows())
+{
+    var hits = await RelaisPublicWeb.SearchAsync("Windows 11", CancellationToken.None);
+    Console.WriteLine($"Public HTTPS Learn={hits.Count(h => new Uri(h.Url).Host == "learn.microsoft.com")} Wiki={hits.Count(h => new Uri(h.Url).Host == "fr.wikipedia.org")}");
+    return hits.Length > 0 && hits.All(h => RelaisPublicWeb.Allowed(h.Url)) ? 0 : 1;
+}
+#endif
 if (args is ["--connectors"] or ["--creation"]) return await ConnectorChecks.RunAsync(args[0] == "--creation");
 
 var tests = WorkOperationChecks.Create();

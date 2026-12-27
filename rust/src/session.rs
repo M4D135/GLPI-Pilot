@@ -99,8 +99,8 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transport {
-    timeout_ms: i32,
-    max_redirects: u8,
+    pub(crate) timeout_ms: i32,
+    pub(crate) max_redirects: u8,
 }
 
 impl Request {

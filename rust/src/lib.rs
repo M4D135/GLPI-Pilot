@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bridge;
+pub mod browser;
 pub mod calendar;
 pub mod collection;
 pub mod connector;

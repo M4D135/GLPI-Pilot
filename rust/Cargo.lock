@@ -253,6 +253,7 @@ dependencies = [
  "glpi-pilot",
  "serde",
  "serde_json",
+ "windows-sys",
 ]
 
 [[package]]

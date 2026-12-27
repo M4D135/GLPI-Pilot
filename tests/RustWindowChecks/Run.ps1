@@ -1,5 +1,5 @@
 # Execute only the isolated checks, with synthetic fixtures and a test-only WebView host.
-param([switch]$InteractiveDesktop, [switch]$WindowOnly)
+param([switch]$InteractiveDesktop, [switch]$WindowOnly, [switch]$PublicHttp)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -71,6 +71,8 @@ try {
     Remove-Item Env:\GLPI_TEST_FILTER -ErrorAction SilentlyContinue
 }
 Invoke-PilotCheck 'documents' "$root\details\TicketDetailChecks.exe" @('--documents') $root
+# Opt in only. A fixed, public search exercises WinHTTP without browser state.
+if ($PublicHttp) { Invoke-PilotCheck 'public-http' "$root\workplace\WorkplaceBridgeChecks.exe" @('--public-http') $root }
 Invoke-PilotCheck 'creation' "$root\workplace\WorkplaceBridgeChecks.exe" @('--creation') $root
 Invoke-PilotCheck 'workplace' "$root\workplace\WorkplaceBridgeChecks.exe" @() $root
 Invoke-PilotCheck 'connectors' "$root\workplace\WorkplaceBridgeChecks.exe" @('--connectors') $root

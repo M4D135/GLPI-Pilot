@@ -4,6 +4,99 @@ namespace GlpiPilot.Core;
 
 public sealed partial class BrowserService
 {
+    private static async Task CheckBrowserBindingAsync(IBrowser browser)
+    {
+        const string root = "https://session.invalid/glpi";
+        const string list = root + "/front/ticket.php";
+        const string table = "<table><tr><td>42</td></tr></table>";
+        var settings = new AppSettings { PortalUrl = list };
+        await using var first = await browser.NewContextAsync();
+        await using var second = await browser.NewContextAsync();
+        foreach (var context in new[] { first, second })
+            await context.RouteAsync("**/*", route => route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = table }));
+        var service = new BrowserService();
+        int passed = 0;
+        void Require(bool ok, string description)
+        {
+            if (!ok) throw new InvalidDataException(description);
+            passed++;
+        }
+        Require(service.ContextOperation(settings) == "open", "Fresh profile");
+        service.AttachForTesting(first, list);
+        Require(service.ContextOperation(settings) == "reuse", "Same profile");
+        Require(service.ContextOperation(new AppSettings { PortalUrl = list.Replace("/glpi/", "/other/") }) == "replace", "Other installation");
+        Require(service.ContextOperation(new AppSettings { PortalUrl = list, BrowserChannel = "chrome" }) == "replace", "Other browser");
+        var page = await first.NewPageAsync();
+        await page.GotoAsync(list);
+        Require((await service.SessionAsync(page, settings)).TableAvailable, "Trusted table");
+        await page.SetContentAsync("<form id=login>SSO</form>" + table);
+        Require(!(await service.SessionAsync(page, settings)).TableAvailable, "Login over stale table");
+        await page.SetContentAsync("<input type=password>" + table);
+        Require(!(await service.SessionAsync(page, settings)).TableAvailable, "Password over stale table");
+        await page.GotoAsync("https://identity.invalid/login");
+        Require(!(await service.SessionAsync(page, settings)).TableAvailable, "External SSO");
+        await page.GotoAsync(root + SupportPage);
+        var other = await first.NewPageAsync();
+        foreach (var navigation in new[] { "/front/logout.php", "/front/central.php?newprofile=2", "/front/central.php?active_entity=2", "/login.php" })
+        {
+            service._supportSession = new(page, page, root, "synthetic");
+            Require(service.RequireRelaisSupportIdentity(settings) == "synthetic", "Live support proof");
+            await other.GotoAsync(root + navigation);
+            Require(!service.HasRelaisSupportSession(settings), "Cross-tab session invalidation");
+        }
+        service.AttachForTesting(second, list);
+        var waiter = service._downloadWaiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await first.CloseAsync();
+        Require(!waiter.Task.IsCompleted && service.HasMatchingBrowserContext(settings), "Old close affected new profile");
+        await second.CloseAsync();
+        Require(waiter.Task.IsFaulted && !service.IsOpen, "Current close must fail pending export");
+        _ = waiter.Task.Exception;
+        // The legacy endpoint can start SSO yet return 404 after sign-in.
+        await using var portal = await browser.NewContextAsync();
+        int visits = 0;
+        const string menu = "<div class='user-menu'><div class='dropdown-header'>Test</div><a href='/glpi/front/logout.php'>Quitter</a></div>";
+        await portal.RouteAsync("**/*", async r =>
+        {
+            if (r.Request.Method != "GET") { await r.AbortAsync(); return; }
+            if (r.Request.Url == root + SupportPage)
+            {
+                // A real 302 bypasses Playwright's handler on the second hop.
+                if (++visits == 1) await r.FulfillAsync(new() { ContentType = "text/html",
+                    Body = "<script>location.replace('/glpi/front/central.php')</script>" });
+                else await r.FulfillAsync(new() { Status = 404, ContentType = "text/html", Body = "Absent" });
+            }
+            else if (r.Request.Url == root + "/front/central.php" || r.Request.Url == root + SupportHome)
+                await r.FulfillAsync(new() { ContentType = "text/html", Body = menu });
+            else await r.AbortAsync();
+        });
+        await using var connected = new BrowserService(_ => Task.FromResult(portal));
+        settings.TimeoutSeconds = 6;
+        await connected.ConnectRelaisSupportAsync(settings, default);
+        Require(visits == 2 && connected.HasRelaisSupportSession(settings) && portal.Pages.Any(p => p.Url == root + SupportHome), "Helpdesk after SSO");
+        await connected.ForgetRelaisSupportSessionAsync();
+        Require(!connected.HasRelaisSupportSession(settings), "Forgotten support proof");
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await portal.RouteAsync(root + SupportPage, async r =>
+        {
+            arrived.TrySetResult();
+            await resume.Task;
+            await r.FulfillAsync(new() { ContentType = "text/html", Body = menu });
+        });
+        var attempt = connected.ConnectRelaisSupportAsync(settings, default);
+        try
+        {
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await connected.ForgetRelaisSupportSessionAsync();
+        }
+        finally { resume.TrySetResult(); }
+        bool stale = false;
+        try { await attempt; }
+        catch (InvalidOperationException error) when (error.Message == ChangedSession) { stale = true; }
+        Require(stale && !connected.HasRelaisSupportSession(settings), "Forgotten connection cannot publish a proof");
+        Console.WriteLine($"PASS browser session {passed} checks");
+    }
+
     // All requests are fulfilled or aborted by the test context, without a listener.
     internal static async Task CheckTransportAsync(IBrowser browser)
     {
@@ -48,6 +141,7 @@ public sealed partial class BrowserService
         Require(GlpiTransport.Download(200, 3, false, false, 52428800) == "body", "Exact size");
         Require(GlpiTransport.Download(200, 3, false, false, 52428801) == "oversize", "Oversize");
         Console.WriteLine($"PASS HTTP {passed} checks");
+        await CheckBrowserBindingAsync(browser);
         // A pre-existing success notice or the preview itself cannot be a receipt.
         const string front = root + "/front/";
         const string old = form + "?id=6";

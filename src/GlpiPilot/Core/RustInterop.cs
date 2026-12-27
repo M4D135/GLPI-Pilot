@@ -37,6 +37,33 @@ internal static class RustInterop
             ?? throw new InvalidDataException("Réponse du moteur Rust absente.");
     }
 
+    // Network operations cannot use Dispatch's size-probe/retry protocol.
+    private static class PublicSearch
+    {
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate nuint Get(uint provider, [In] byte[] query, nuint length, [Out] byte[] output, nuint capacity);
+        internal static readonly Get Request = Marshal.GetDelegateForFunctionPointer<Get>(NativeLibrary.GetExport(Library, "pilot_public_get_v1"));
+        internal static readonly SemaphoreSlim Slots = new(4);
+    }
+
+    internal static async Task<ReadOnlyMemory<byte>> PublicGetAsync(bool learn, string query, int limit, CancellationToken ct)
+    {
+        await PublicSearch.Slots.WaitAsync(ct).ConfigureAwait(false);
+        // Keep the slot until the native call returns even if the caller cancels.
+        return await Task.Run<ReadOnlyMemory<byte>>(() =>
+        {
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                var input = Encoding.UTF8.GetBytes(query);
+                var output = new byte[limit + 1];
+                var count = PublicSearch.Request(learn ? 1u : 2u, input, (nuint)input.Length, output, (nuint)output.Length);
+                return count > 0 && count <= (nuint)limit ? output.AsMemory(0, (int)count) : ReadOnlyMemory<byte>.Empty;
+            }
+            finally { PublicSearch.Slots.Release(); }
+        }, CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
+    }
+
     internal static byte[]? ReadAsset(string name)
     {
         var key = Encoding.UTF8.GetBytes(name);

@@ -167,10 +167,12 @@ public sealed partial class BrowserService
 
     public async Task<IPage?> FindBestPageAsync(AppSettings settings, IPage? preferred, CancellationToken ct)
     {
-        if (_context == null) return null;
+        var context = _context;
+        if (context == null || !IsCurrentContext(context, settings)) return null;
+        if (preferred is not null && !ReferenceEquals(preferred.Context, context)) preferred = null;
         IPage? best = null;
         var bestScore = int.MinValue;
-        foreach (var page in _context.Pages.ToArray())
+        foreach (var page in context.Pages.ToArray())
         {
             if (!CanUseCollectionPage(page)) continue;
             var probe = await ProbeAsync(page, settings, ct);
@@ -179,9 +181,10 @@ public sealed partial class BrowserService
             if (score > bestScore) { best = page; bestScore = score; }
         }
         if (best != null && !CanUseCollectionPage(best)) best = null;
-        best ??= preferred is not null && CanUseCollectionPage(preferred) ? preferred : ActivePage ?? _context.Pages.FirstOrDefault(CanUseCollectionPage);
+        best ??= preferred is not null && CanUseCollectionPage(preferred) ? preferred : ActivePage ?? context.Pages.FirstOrDefault(CanUseCollectionPage);
         if (best != null && Origin(best.Url) != Origin(settings.PortalUrl) && preferred is not null && CanUseCollectionPage(preferred))
             best = preferred; // Keep following the original SSO tab if its probe is temporarily unavailable.
+        if (!IsCurrentContext(context, settings) || best != null && !ReferenceEquals(best.Context, context)) return null;
         if (best != null) SetActivePage(best);
         return best;
     }

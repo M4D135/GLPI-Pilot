@@ -17,10 +17,25 @@ internal static class DocumentTransportChecks
         var file = Path.Combine(folder.FullName, "document.bin");
         int count = 0;
         async Task Case(string name, int status, int calls, string? location = null, bool html = false,
-            long? size = null, bool success = false, bool cancel = false)
+            long? size = null, bool success = false, bool cancel = false, string change = "")
         {
             using var cancellation = new CancellationTokenSource();
             int sent = 0, bodies = 0, disposed = 0;
+            var service = new BrowserService();
+            var pending = new TaskCompletionSource<IAPIResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            IAPIResponse? late = null;
+            IBrowserContext Context(IAPIRequestContext? requests) => DocumentDouble.For<IBrowserContext>((method, _) => method.Name switch
+            {
+                "get_APIRequest" when requests != null => requests,
+                "get_Pages" => Array.Empty<IPage>(),
+                "SetDefaultTimeout" or "SetDefaultNavigationTimeout" or "add_Close" or "add_Page" => null,
+                _ => throw new Exception("Unexpected context call " + method.Name)
+            });
+            void Replace(string point)
+            {
+                if (change == point) service.AttachForTesting(Context(null), settings.PortalUrl);
+            }
             var api = DocumentDouble.For<IAPIRequestContext>((method, args) =>
             {
                 if (method.Name != "GetAsync" || args[0] is not string url || !url.StartsWith(source, StringComparison.Ordinal)
@@ -28,20 +43,24 @@ internal static class DocumentTransportChecks
                     throw new Exception("Unexpected request " + name);
                 int code = success && sent > 1 ? 200 : status;
                 var headers = new Dictionary<string, string>();
-                if (location != null) headers["location"] = location;
-                if (html) headers["content-type"] = "Text/HTML;charset=utf-8";
+                if (location != null) headers["Location"] = location;
+                if (change == "badLength") headers["Content-Length"] = "-1";
+                if (html) headers["Content-Type"] = "Text/HTML;charset=utf-8";
                 if (size.HasValue) headers["content-length"] = size.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Task.FromResult(DocumentDouble.For<IAPIResponse>((op, _) =>
+                var result = DocumentDouble.For<IAPIResponse>((op, _) =>
                 {
                     if (op.Name == "DisposeAsync")
                     {
                         disposed++;
+                        Replace("dispose");
+                        released.TrySetResult();
                         if (op.ReturnType == typeof(ValueTask)) return ValueTask.CompletedTask;
                         return Task.CompletedTask;
                     }
                     if (op.Name == "BodyAsync")
                     {
                         bodies++;
+                        Replace("body");
                         if (cancel) cancellation.Cancel();
                         return Task.FromResult(new byte[] { 1, 2, 3 });
                     }
@@ -50,16 +69,15 @@ internal static class DocumentTransportChecks
                         "get_Status" => code, "get_Ok" => code == 200, "get_Headers" => headers,
                         _ => throw new Exception(op.Name)
                     };
-                }));
+                });
+                Replace("redirect");
+                if (change != "late") return Task.FromResult(result);
+                late = result;
+                cancellation.Cancel();
+                return pending.Task;
             });
-            var context = DocumentDouble.For<IBrowserContext>((method, _) => method.Name switch
-            {
-                "get_APIRequest" => api, "get_Pages" => Array.Empty<IPage>(),
-                "SetDefaultTimeout" or "SetDefaultNavigationTimeout" or "add_Close" or "add_Page" => null,
-                _ => throw new Exception(method.Name)
-            });
-            var service = new BrowserService();
-            service.AttachForTesting(context, settings.PortalUrl);
+            service.AttachForTesting(Context(api), change == "installation" ? settings.PortalUrl.Replace("/glpi/", "/other/") : settings.PortalUrl,
+                change == "channel" ? "chrome" : settings.BrowserChannel);
             File.WriteAllBytes(file, [9]);
             bool completed = false;
             try
@@ -69,7 +87,13 @@ internal static class DocumentTransportChecks
             }
             catch (Exception ex) when (!success && !cancel && ex is InvalidDataException or InvalidOperationException) { }
             catch (OperationCanceledException) when (cancel && cancellation.IsCancellationRequested) { }
-            if (completed != success || sent != calls || disposed != sent || bodies != (success || cancel ? 1 : 0)
+            if (change == "late")
+            {
+                pending.SetResult(late!);
+                await released.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            bool bodyRead = success || cancel && change != "late" || change is "body" or "dispose" or "short";
+            if (completed != success || sent != calls || disposed != sent || bodies != (bodyRead ? 1 : 0)
                 || !File.ReadAllBytes(file).SequenceEqual(success ? new byte[] { 1, 2, 3 } : new byte[] { 9 })
                 || folder.EnumerateFiles().Count() != 1) throw new Exception("Download contract " + name);
             count++;
@@ -88,7 +112,19 @@ internal static class DocumentTransportChecks
             await Case("denied", 403, 1);
             await Case("oversize", 200, 1, size: 52428801);
             await Case("cancel", 200, 1, cancel: true);
-            Console.WriteLine($"{count}/11 document transfers passed.");
+            await Case("other installation", 200, 0, change: "installation");
+            await Case("other channel", 200, 0, change: "channel");
+            await Case("replacement on redirect", 302, 1, source, change: "redirect");
+            await Case("replacement reading body", 200, 1, change: "body");
+            await Case("replacement before publish", 200, 1, change: "dispose");
+            await Case("late response released", 200, 1, cancel: true, change: "late");
+            await Case("truncated", 200, 1, size: 4, change: "short");
+            await Case("negative length", 200, 1, change: "badLength");
+            await Case("partial content", 206, 1);
+            await Case("login redirect", 302, 1, front + "login.php");
+            await Case("ticket binding removed", 302, 1, source.Split('&')[0]);
+            await Case("ambiguous location", 302, 1, source + "&docid=7");
+            Console.WriteLine($"{count}/23 document transfers passed.");
             return 0;
         }
         finally { folder.Delete(true); }

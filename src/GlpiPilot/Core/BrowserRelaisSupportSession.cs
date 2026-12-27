@@ -10,6 +10,7 @@ public sealed partial class BrowserService
         public bool DocumentChanged;
     }
     private SupportSession? _supportSession;
+    private long _supportAttempt;
 
     // Where GLPI receives a requester: a page of its own until version 10, an address that is no file from version 11 on.
     private const string SupportPage = "/front/helpdesk.public.php", SupportHome = "/Helpdesk", SupportHelp = "/front/helpdesk.faq.php";
@@ -21,29 +22,35 @@ public sealed partial class BrowserService
         return path == installation + SupportPage || path == installation + SupportHome || path == installation + SupportHelp;
     }
 
-    /// <summary>Opens the home of a requester, and gives back its address.</summary>
-    private async Task<string> OpenSupportHomeAsync(IPage page, string installation, AppSettings settings, CancellationToken ct)
+    private async Task OpenSupportHomeAsync(IPage page, string installation, AppSettings settings, CancellationToken ct)
     {
         var response = await AskGlpiAsync(page, installation + SupportPage, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
-        if (response is not { Status: >= 400 }) return installation + SupportPage;
+        if (response is not { Status: >= 400 }) return;
         // Nobody stands behind the gateway: the other address would only be said not to exist.
         if (response is { Status: 502 or 503 or 504 }) EnsureServed(response);
         await LiveGotoAsync(page, installation + SupportHome, settings, ct);
-        return installation + SupportHome;
     }
 
-    public bool HasRelaisSupportSession(AppSettings settings) =>
-        Volatile.Read(ref _supportSession) is { } proof && HasMatchingBrowserContext(settings) &&
-        !Volatile.Read(ref proof.DocumentChanged) && proof.Portal.Context == _context && !proof.Portal.IsClosed &&
-        proof.Installation == ObjectIdentity.Installation(settings.PortalUrl) && IsSupportPortal(proof.Portal.Url, proof.Installation);
+    public bool HasRelaisSupportSession(AppSettings settings) => CurrentSupportProof(settings) is not null;
+
+    private SupportSession? CurrentSupportProof(AppSettings settings) =>
+        Volatile.Read(ref _supportSession) is { } proof && IsCurrentContext(proof.Portal.Context, settings) &&
+        !Volatile.Read(ref proof.DocumentChanged) && !proof.Portal.IsClosed &&
+        proof.Installation == ObjectIdentity.Installation(settings.PortalUrl) && IsSupportPortal(proof.Portal.Url, proof.Installation) &&
+        ReferenceEquals(Volatile.Read(ref _supportSession), proof) ? proof : null;
 
     internal string RequireRelaisSupportIdentity(AppSettings settings) =>
-        HasRelaisSupportSession(settings) && Volatile.Read(ref _supportSession) is { } proof ? proof.Identity :
+        CurrentSupportProof(settings)?.Identity ??
             throw new InvalidOperationException("Reconnectez-vous au portail d’assistance GLPI.");
 
     public async Task ForgetRelaisSupportSessionAsync()
     {
-        var old = Interlocked.Exchange(ref _supportSession, null);
+        SupportSession? old;
+        lock (_bindingLock)
+        {
+            _supportAttempt++;
+            old = Interlocked.Exchange(ref _supportSession, null);
+        }
         if (old != null) await CloseTicketFamilyAsync(old.Root);
     }
 
@@ -81,28 +88,40 @@ public sealed partial class BrowserService
     public async Task ConnectRelaisSupportAsync(AppSettings settings, CancellationToken ct)
     {
         string installation = ObjectIdentity.Installation(settings.PortalUrl);
+        long attempt;
+        lock (_bindingLock) attempt = ++_supportAttempt;
         await _ticketReadGate.WaitAsync(ct);
         IPage? root = null;
         try
         {
-            await ForgetRelaisSupportSessionAsync();
+            SupportSession? previous;
+            lock (_bindingLock)
+            {
+                if (attempt != _supportAttempt) throw new InvalidOperationException(ChangedSession);
+                previous = Interlocked.Exchange(ref _supportSession, null);
+            }
+            if (previous != null) await CloseTicketFamilyAsync(previous.Root);
             if (!HasMatchingBrowserContext(settings)) await EnsureBrowserContextAsync(settings, ct, background:true);
             var context = _context ?? throw new InvalidOperationException("Ouvrez une session GLPI.");
             root = await LiveNewPageAsync(context,ct);
             OwnTicketPage(root);
-            var home = await OpenSupportHomeAsync(root,installation,settings,ct);
+            await OpenSupportHomeAsync(root,installation,settings,ct);
             var time = Stopwatch.StartNew();
             bool reappliedHome = false, alreadyVisible = !BackgroundMode;
             IPage? shownChallenge = null;
             while (time.Elapsed < TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds,5,1200)))
             {
                 ct.ThrowIfCancellationRequested();
+                if (attempt != Interlocked.Read(ref _supportAttempt) || !IsCurrentContext(context, settings))
+                    throw new InvalidOperationException(ChangedSession);
                 // Only this fresh navigation and its own SSO popups can prove the session.
                 var family = _ticketPageRoots.Where(x=>ReferenceEquals(x.Value,root) && !x.Key.IsClosed).Select(x=>x.Key).ToArray();
                 if (family.Length == 0) throw new InvalidOperationException("La fenêtre de connexion a été fermée.");
                 foreach (var page in family)
                 {
                     if (!IsSupportPortal(page.Url,installation)) continue;
+                    var revision = Interlocked.Read(ref _sessionRevision);
+                    _navigationTimes.TryGetValue(page, out var observed);
                     string identity;
                     try { identity = await RelaisSupportIdentityAsync(page,installation,ct); }
                     catch (PlaywrightException) { continue; } // The native login is still redirecting.
@@ -115,15 +134,28 @@ public sealed partial class BrowserService
                     await ResumeAfterAuthenticationAsync(ct);
                     ct.ThrowIfCancellationRequested();
                     if (Volatile.Read(ref proof.DocumentChanged) || page.IsClosed) continue;
-                    Volatile.Write(ref _supportSession,proof);
+                    lock (_bindingLock)
+                    {
+                        if (attempt != _supportAttempt || !IsCurrentContext(page.Context, settings))
+                            throw new InvalidOperationException("La session du navigateur a changé.");
+                        if (revision != _sessionRevision || Volatile.Read(ref proof.DocumentChanged) || page.IsClosed
+                            || !IsSupportPortal(page.Url, installation) || !_navigationTimes.TryGetValue(page, out var latest)
+                            || observed != latest) continue;
+                        Volatile.Write(ref _supportSession,proof);
+                    }
                     return;
                 }
                 var challenge = family.FirstOrDefault(p=>!ReferenceEquals(p,root)) ?? family[0];
-                if (!reappliedHome && challenge.Url.Split('?','#')[0] == installation + "/front/central.php"
-                    && (await RelaisSupportIdentityAsync(challenge,installation,ct)).Length > 0)
+                bool central = false;
+                if (!reappliedHome && challenge.Url.Split('?','#')[0] == installation + "/front/central.php")
+                {
+                    try { central = (await RelaisSupportIdentityAsync(challenge,installation,ct)).Length > 0; }
+                    catch (PlaywrightException) { /* Another SSO navigation is in progress. */ }
+                }
+                if (central)
                 {
                     reappliedHome = true;
-                    await LiveGotoAsync(challenge,home,settings,ct);
+                    await OpenSupportHomeAsync(challenge,installation,settings,ct);
                 }
                 else if (alreadyVisible && !ReferenceEquals(challenge,shownChallenge))
                 {

@@ -77,6 +77,25 @@ internal static class RelaisPublicWeb
         return results.SelectMany(part => part ?? []).DistinctBy(hit => hit.Url, StringComparer.Ordinal).ToArray();
     }
 
+    private static async Task<ReadOnlyMemory<byte>> GetJsonAsync(string query, bool learn, CancellationToken token)
+    {
+#if GLPI_PILOT_RUST
+        if (OperatingSystem.IsWindows())
+            return await RustInterop.PublicGetAsync(learn, query, MaxBytes, token).ConfigureAwait(false);
+#endif
+        using var request = new HttpRequestMessage(HttpMethod.Get, learn ? Learn + query + "&locale=fr-fr" : Wiki + query);
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.UserAgent.ParseAdd("GLPI-Pilot/1.0 (https://github.com/M4D135/GLPI-Pilot)");
+        using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxBytes ||
+            !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) return default;
+        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        var buffer = new byte[MaxBytes + 1];
+        var count = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken: token).ConfigureAwait(false);
+        if (count > MaxBytes) return default;
+        return buffer.AsMemory(0, count);
+    }
+
     // null means a failed provider, whereas [] means a successful, empty search.
     private static async Task<RelaisWebHit[]?> FetchAsync(string query, bool learn, CancellationToken ct)
     {
@@ -85,17 +104,9 @@ internal static class RelaisPublicWeb
         var token = limit.Token;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, learn ? Learn + query + "&locale=fr-fr" : Wiki + query);
-            request.Headers.Accept.ParseAdd("application/json");
-            request.Headers.UserAgent.ParseAdd("GLPI-Pilot/1.0 (https://github.com/M4D135/GLPI-Pilot)");
-            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxBytes ||
-                !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) return null;
-            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            var buffer = new byte[MaxBytes + 1];
-            var count = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken: token).ConfigureAwait(false);
-            if (count > MaxBytes) return null;
-            using var document = JsonDocument.Parse(buffer.AsMemory(0, count), new JsonDocumentOptions { MaxDepth = 24, AllowDuplicateProperties = false });
+            var payload = await GetJsonAsync(query, learn, token).ConfigureAwait(false);
+            if (payload.IsEmpty) return null;
+            using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 24, AllowDuplicateProperties = false });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
             if (!learn)
