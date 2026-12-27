@@ -1,0 +1,213 @@
+//! Manual, site-specific technical vocabulary. Never infer a memory from a
+//! conversation. The only consumer is the local public sheet search.
+use glpi_pilot::{context::plain, permissions::Role};
+use serde::{Deserialize, Serialize};
+type Result<T> = std::result::Result<T, &'static str>;
+pub const HELP: &str = "Vocabulaire de l’équipe technique sur ce poste et pour ce site. Saisissez un mot puis sa signification séparés par un point-virgule. Exemple • RPV;réseau privé virtuel. Pour oublier, saisissez uniquement le mot.";
+const OWNER: &str = "Session GLPI à rouvrir : ce profil ne retient que pour un compte reconnu.";
+const INVALID: &str = "Indiquez le mot et ce qu’il veut dire.";
+const SHORT: &str = "Utilisez une expression courte sans donnée personnelle ni secret.";
+fn fold(text: &str) -> String {
+    plain(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+fn bare(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches(['«', '»', '"', '“', '”', '.', ' '])
+        .to_string()
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Word {
+    term: String,
+    meaning: String,
+}
+impl Word {
+    fn checked(term: &str, meaning: &str) -> Result<Self> {
+        let term = bare(term);
+        let meaning = bare(meaning);
+        if fold(&term).is_empty() || fold(&meaning).is_empty() {
+            return Err(INVALID);
+        }
+        if term.encode_utf16().count() > 80 || meaning.encode_utf16().count() > 80 {
+            return Err("Un mot et son sens tiennent chacun en 80 caractères.");
+        }
+        if fold(&term) == fold(&meaning) {
+            return Err("Le mot et son sens sont identiques.");
+        }
+        for text in [&term, &meaning] {
+            if text.split_whitespace().count() >= 6
+                || text.split_whitespace().any(|w| w.len() > 30)
+                || !text
+                    .chars()
+                    .all(|c| c.is_alphabetic() || matches!(c, ' ' | '’' | '\'' | '-'))
+                || [
+                    "secret",
+                    "mot de passe",
+                    "identifiant",
+                    "password",
+                    "jeton",
+                    "token",
+                    "mdp",
+                    "api key",
+                    "cle privee",
+                    "code pin",
+                ]
+                .iter()
+                .any(|s| fold(text).contains(s))
+            {
+                return Err(SHORT);
+            }
+        }
+        Ok(Self { term, meaning })
+    }
+    pub fn display(&self) -> String {
+        format!("« {} » veut dire « {} »", self.term, self.meaning)
+    }
+    fn key(&self, site: &str) -> String {
+        format!(
+            "interne\n{site}\nmot\n{}\n{}",
+            fold(&self.term),
+            fold(&self.meaning)
+        )
+    }
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vocabulary {
+    site: String,
+    items: Vec<Word>,
+}
+impl Vocabulary {
+    pub fn new(site: &str) -> Self {
+        Self {
+            site: site.into(),
+            items: vec![],
+        }
+    }
+    pub fn check(&self, role: Role, site: &str) -> Result<()> {
+        if role == Role::User {
+            return Err(OWNER);
+        }
+        if site.is_empty() || self.site != site {
+            return Err("Choisissez une installation GLPI.");
+        }
+        if self.items.len() > 500 {
+            return Err("La mémoire est pleine.");
+        }
+        for word in &self.items {
+            if Word::checked(&word.term, &word.meaning)? != *word {
+                return Err(INVALID);
+            }
+        }
+        Ok(())
+    }
+    pub fn list(&self) -> String {
+        let mut lines = vec![format!("{HELP}\r\n\r\n{} mot(s)", self.items.len())];
+        lines.extend(self.items.iter().map(Word::display));
+        lines.join("\r\n")
+    }
+    pub fn edit(&mut self, line: &str, forget: bool) -> Result<String> {
+        if forget {
+            let key = fold(line);
+            let at = self
+                .items
+                .iter()
+                .position(|w| fold(&w.term) == key)
+                .ok_or("Ce souvenir n’existe plus.")?;
+            return Ok(format!(
+                "Oublier ce mot ?\n{}",
+                self.items.remove(at).display()
+            ));
+        }
+        let (term, meaning) = line.split_once(';').ok_or(INVALID)?;
+        let word = Word::checked(term, meaning)?;
+        if let Some(old) = self
+            .items
+            .iter()
+            .find(|w| fold(&w.term) == fold(&word.term))
+        {
+            if old.key(&self.site) == word.key(&self.site) {
+                return Err("Déjà retenu.");
+            }
+            return Err("Ce mot a déjà un sens. Confirmez d’abord son oubli.");
+        }
+        if self.items.len() >= 500 {
+            return Err("La mémoire est pleine.");
+        }
+        let preview = format!(
+            "Retenir cette définition pour les recherches locales de ce site ?\n{}",
+            word.display()
+        );
+        self.items.push(word);
+        Ok(preview)
+    }
+    pub fn expand(&self, text: &str) -> String {
+        let haystack = format!(" {} ", fold(text));
+        let mut out = text.to_owned();
+        for word in self
+            .items
+            .iter()
+            .filter(|w| haystack.contains(&format!(" {} ", fold(&w.term))))
+            .take(3)
+        {
+            out.push(' ');
+            out.push_str(&word.meaning)
+        }
+        out
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pinned_vocabulary() {
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/alerts.json")).unwrap();
+        let cases = data["vocabulary"].as_array().unwrap();
+        assert_eq!(cases.len(), 6);
+        for case in cases {
+            match Word::checked(
+                case["term"].as_str().unwrap(),
+                case["meaning"].as_str().unwrap(),
+            ) {
+                Ok(w) => {
+                    assert_eq!(w.display(), case["display"]);
+                    assert_eq!(w.key("site"), case["identity"]);
+                }
+                Err(msg) => assert_eq!(msg, case["error"]),
+            }
+        }
+        println!("C# / Rust • six définitions manuelles, identités et refus")
+    }
+    #[test]
+    fn manual_site_scoped_preview_before_commit() {
+        let mut store = Vocabulary::new("one");
+        store.check(Role::Tech, "one").unwrap();
+        assert!(store.check(Role::User, "one").is_err());
+        assert!(store.check(Role::Admin, "two").is_err());
+        let mut draft = Vocabulary::new("one");
+        draft.edit("RPV;réseau privé virtuel", false).unwrap();
+        assert_eq!(store.expand("RPV"), "RPV");
+        store = draft;
+        assert!(store.list().contains("réseau privé virtuel"));
+        assert_eq!(store.expand("rpv ?"), "rpv ? réseau privé virtuel");
+        assert_eq!(store.expand("ARPV"), "ARPV");
+        assert!(store.edit("Rpv;reseau prive virtuel", false).is_err());
+        assert!(store.edit("RPV;autre", false).is_err());
+        assert!(store.edit("Secret;ne pas stocker", false).is_err());
+        assert!(
+            store
+                .edit("utilisateur;nom@example.invalid", false)
+                .is_err()
+        );
+        assert!(store.edit("rpv", true).unwrap().contains("Oublier"));
+        assert_eq!(store.expand("RPV"), "RPV");
+    }
+}

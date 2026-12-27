@@ -9,6 +9,8 @@ impl App {
                 "Arrêter"
             } else if self.win.selected(OPTION) == 2 {
                 "Lire une capture…"
+            } else if self.win.selected(OPTION) == 3 {
+                "Préparer"
             } else {
                 "Demander"
             },
@@ -65,6 +67,12 @@ impl App {
                         "Fiches • autre piste à chaque clic",
                         "Génération locale • Relais",
                         "Reconnaître le texte d’une capture",
+                        crate::guidance::WRITTEN,
+                        "Vocabulaire • liste locale",
+                        "Vocabulaire • retenir un mot",
+                        "Vocabulaire • oublier un mot",
+                        "Fiches • utiliser le vocabulaire local",
+                        "OpenCode • état du composant",
                     ],
                 ),
                 PROFILE_VIEW => win.choices(
@@ -99,6 +107,80 @@ impl App {
         let option = win.selected(OPTION);
         let text = win.get(ENTRY);
         let role = policy::profile().active();
+        if mode == ASSIST && option >= 4 && cmd != SECOND {
+            if role == Role::User || self.assistant.busy() || self.ocr.is_some() {
+                win.set(OUTPUT, "");
+                win.status("Cette commande nécessite un profil technique disponible.");
+                return Ok(());
+            }
+            if cmd != PRIMARY {
+                win.set(ENTRY, "");
+                win.set(
+                    OUTPUT,
+                    if option == 8 {
+                        "Vérifier le reçu et la préférence d’activation sans lancer OpenCode."
+                    } else {
+                        crate::vocabulary::HELP
+                    },
+                );
+                win.set(
+                    PRIMARY,
+                    match option {
+                        4 => "Afficher",
+                        5 | 6 => "Aperçu…",
+                        7 => "Rechercher",
+                        _ => "Vérifier",
+                    },
+                );
+                return Ok(());
+            }
+            if option == 8 {
+                let report = crate::harness::inventory(role, self.check)?;
+                win.set(OUTPUT, &report);
+                win.status("Diagnostic en lecture seule.");
+                return Ok(());
+            }
+            let site = self
+                .site()
+                .ok_or("Indiquez le site GLPI pour le vocabulaire local.")?;
+            if self.check && site.home() != fixture::HOME {
+                return Err("Site hors simulation.".into());
+            }
+            let store =
+                crate::workspace::Store::open(&work::local(self.check)?, site.home(), role)?;
+            let mut words = store.vocabulary(role)?;
+            if option == 7 {
+                let answer = self.assistant.ask(&text, false, false, role, Some(&words));
+                if self.assistant.sensitive() {
+                    win.set(ENTRY, "");
+                }
+                self.advice();
+                win.status(
+                    answer
+                        .err()
+                        .unwrap_or("Recherche dans les fiches locales. Aucun envoi."),
+                );
+                return Ok(());
+            }
+            if matches!(option, 5 | 6) {
+                let preview = words.edit(&text, option == 6)?;
+                if !win.confirm(&format!("{}\n\n{preview}", site.home())) {
+                    win.status("Vocabulaire inchangé.");
+                    return Ok(());
+                }
+                if policy::blocked()
+                    || policy::profile().active() != role
+                    || self.site().as_ref().is_none_or(|s| s.home() != site.home())
+                {
+                    return Err("Session modifiée. Vocabulaire inchangé.".into());
+                }
+                store.keep_vocabulary(role, &words)?;
+                win.set(ENTRY, "");
+            }
+            win.set(OUTPUT, &words.list());
+            win.status("Vocabulaire local de ce site. Aucun partage.");
+            return Ok(());
+        }
         if mode == ASSIST {
             let mut status = "Question locale uniquement. L’assistant ne peut pas agir sur GLPI.";
             match cmd {
@@ -133,15 +215,19 @@ impl App {
                     status = "Lecture locale de la capture…";
                 }
                 PRIMARY => {
-                    status =
-                        self.assistant
-                            .ask(&text, option == 1)
-                            .err()
-                            .unwrap_or(if option == 1 {
-                                "Vérification du moteur et du modèle…"
-                            } else {
-                                "Fiche locale. Demandez à nouveau pour voir une autre piste."
-                            })
+                    let result = self
+                        .assistant
+                        .ask(&text, option == 1, option == 3, role, None);
+                    if self.assistant.sensitive() {
+                        win.set(ENTRY, "");
+                    }
+                    status = result.err().unwrap_or(if self.assistant.busy() {
+                        "Vérification du moteur et du modèle…"
+                    } else if option == 3 {
+                        "Brouillon local. Aucun envoi."
+                    } else {
+                        "Réponse locale. Aucune action sur GLPI."
+                    });
                 }
                 _ => (),
             }

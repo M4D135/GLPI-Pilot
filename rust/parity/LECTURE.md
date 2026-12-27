@@ -1,4 +1,4 @@
-# Vérifier le portage des lectures GLPI
+# Vérifier le portage du client GLPI
 
 La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operations.txt`. Ouvrir le fichier UTF-8 avec le séparateur tabulation. La deuxième colonne indique le fichier C# et la ligne de déclaration de chaque opération. Les chemins de la quatrième colonne partent de `rust/portal/src`.
 
@@ -7,13 +7,14 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
 | Portée | 2 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 95 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
-| Non portée | 440 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+| Partielle | 110 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Non portée | 425 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. Deux opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 532 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. Quatorze opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 520 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
+- [Alertes, assistant et réglages](ALERTES.md) documente les comparaisons sur la version publiée 6.3.1. Les lignes marquées `alerts.json` concernent des valeurs et des transitions précises. Une vérification du profil seule ne suffit pas pour compter une opération comme comparée.
 - `conversation_reference.rs` compare le texte et les coordonnées de six recherches C# puis les lignes, les dates illisibles et les totaux de huit filtres. Ces filtres portent sur les passages d’une fiche. Les statistiques sur plusieurs fiches relèvent des essais Rust.
 - `actions.json` concerne les libellés, les destinataires et les effets attendus des six écritures. La référence antérieure reste inchangée.
 - `roundtrip-ordered.log` et `folderinterop.log` se trouvent dans `GLPI-Pilot-1d937b9-Rapports.zip`. Les deux clients y échangent des données fictives. Ces rapports concernent la révision précédente du transport.
@@ -40,5 +41,5 @@ Sur Windows, construire et lancer le contrôle interactif du paquet selon `rust/
 ## Étapes à qualifier
 
 - Contrôler les grandes chronologies paginées, les onglets personnalisés et le changement de profil sur une installation de recette autorisée.
-- Valider les statistiques métier avancées, la mise à jour et le retour arrière dans un environnement jetable.
+- Qualifier les indicateurs de délais et d’affectation, la persistance du journal, la signature Authenticode, l’installation et le retour arrière dans un environnement jetable.
 - Comparer la fenêtre d’origine état par état, puis les parcours d’apprentissage manuel et OpenCode, avant de remplacer les traitements historiques.

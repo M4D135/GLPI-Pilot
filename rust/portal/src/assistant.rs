@@ -1,5 +1,7 @@
 //! Local advice has a text-only output. No browser, form handles or action
 //! callbacks are accessible to the model. Questions stay in process memory.
+use crate::guidance::{self, Dialogue};
+use glpi_pilot::permissions::Role;
 use glpi_pilot::{
     models::{local, weights},
     sheets,
@@ -10,7 +12,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread::{self, JoinHandle},
+    thread::JoinHandle,
 };
 
 fn pack() -> Result<PathBuf, &'static str> {
@@ -51,6 +53,8 @@ pub fn inventory() -> String {
 pub struct Assistant {
     turns: Vec<String>,
     question: String,
+    dialog: Dialogue,
+    audience: Role,
     tried: Vec<&'static str>,
     worker: Option<Worker>,
 }
@@ -95,51 +99,99 @@ impl Assistant {
         self.turns
             .push(text.replace("\r\n", "\n").replace('\n', "\r\n"));
     }
-    pub fn ask(&mut self, text: &str, generate: bool) -> Result<(), &'static str> {
+    pub fn sensitive(&self) -> bool {
+        self.dialog.private()
+    }
+    pub fn ask(
+        &mut self,
+        text: &str,
+        generate: bool,
+        written: bool,
+        role: Role,
+        words: Option<&crate::vocabulary::Vocabulary>,
+    ) -> Result<(), &'static str> {
         if self.busy() {
             return Err("Une question est déjà en cours.");
         }
         let text = text.trim();
-        if text.is_empty() || text.chars().count() > local::LIMIT || text.contains('\0') {
+        if (!written && text.is_empty())
+            || text.chars().count() > local::LIMIT
+            || text.contains('\0')
+        {
             return Err("Saisissez une question de 1 à 600 caractères.");
         }
-        if self.question != text {
+        if role != self.audience {
+            *self = Self::default();
+        }
+        self.audience = role;
+        if let Some(reply) = self.dialog.first(text, role, written) {
+            self.tried.clear();
+            self.question = if self.sensitive() {
+                guidance::HIDDEN.to_string()
+            } else {
+                guidance::WRITTEN.to_string()
+            };
+            self.add(reply);
+            return Ok(());
+        }
+        if self.question != text || words.is_some() {
             self.question = text.to_owned();
             self.tried.clear();
         }
         if generate {
-            let path = pack()?;
-            let stop = Arc::new(AtomicBool::new(false));
-            let ready = Arc::new(AtomicBool::new(false));
-            let cancel = Arc::clone(&stop);
-            let started = Arc::clone(&ready);
-            let q = text.to_owned();
-            let handle = thread::Builder::new()
-                .spawn(move || {
-                    let inv = weights::installation(&path)?;
-                    let id = if inv.selected_installed {
-                        &inv.selected_id
-                    } else if let [id] = inv.installed.as_slice() {
-                        id
-                    } else {
-                        return Err("Installez ou sélectionnez un modèle complet dans Relais.");
-                    };
-                    crate::process::ask(&path, Some(id), &q, &cancel, &started)
-                })
-                .map_err(|_| "Génération indisponible.")?;
-            self.worker = Some(Worker {
-                stop,
-                ready,
-                handle: Some(handle),
-            });
+            #[cfg(not(windows))]
+            return Err("Génération locale disponible sur Windows.");
+            #[cfg(windows)]
+            {
+                let path = pack()?;
+                let stop = Arc::new(AtomicBool::new(false));
+                let ready = Arc::new(AtomicBool::new(false));
+                let cancel = Arc::clone(&stop);
+                let started = Arc::clone(&ready);
+                let q = text.to_owned();
+                let handle = std::thread::Builder::new()
+                    .spawn(move || {
+                        let inv = weights::installation(&path)?;
+                        let id = if inv.selected_installed {
+                            &inv.selected_id
+                        } else if let [id] = inv.installed.as_slice() {
+                            id
+                        } else {
+                            return Err("Installez ou sélectionnez un modèle complet dans Relais.");
+                        };
+                        crate::process::ask(&path, Some(id), &q, &cancel, &started)
+                    })
+                    .map_err(|_| "Génération indisponible.")?;
+                self.worker = Some(Worker {
+                    stop,
+                    ready,
+                    handle: Some(handle),
+                });
+            }
         } else {
-            let hits = sheets::suggestions_after(sheets::all(), text, None, &self.tried);
+            let expanded = words.map(|v| v.expand(text));
+            let hits = sheets::suggestions_after(
+                sheets::all(),
+                expanded.as_deref().unwrap_or(text),
+                None,
+                &self.tried,
+            );
             let Some(hit) = hits.first() else {
                 self.tried.clear();
+                if role == Role::User {
+                    let draft = self.dialog.first(text, role, true).expect("explicit draft");
+                    self.question = guidance::HIDDEN.into();
+                    self.add(draft);
+                    return Ok(());
+                }
                 return Err("Pas d’autre fiche adaptée. Reformulez la question.");
             };
             self.tried.push(&hit.sheet.key);
-            self.add(format!("Fiche • {}\n{}", hit.sheet.title, hit.sheet.answer));
+            self.add(format!(
+                "Fiche • {}\n{}",
+                hit.sheet.title,
+                guidance::instruction(&hit.sheet.answer, role)
+            ));
         }
         Ok(())
     }
@@ -154,6 +206,15 @@ impl Assistant {
             .join()
             .unwrap_or(Err("Moteur interrompu."));
         Some(answer.map(|a| {
+            if self.audience == Role::User {
+                self.add(format!(
+                    "Proposition à vérifier • {}\n{}\n\nSource • {}",
+                    a.model,
+                    guidance::instruction(&a.text, self.audience),
+                    a.source
+                ));
+                return;
+            }
             self.add(format!(
                 "Proposition à vérifier • {}\n{}\n\nSource • {}\n{}",
                 a.model, a.text, a.source, a.original
@@ -167,12 +228,67 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn offline_answer_and_reset() {
+    fn first_warning_preempts_generation_and_survives_written_request() {
+        use glpi_pilot::permissions::Role;
         let mut a = super::Assistant::default();
-        assert!(a.ask(" ", false).is_err());
-        a.ask("Mon clavier est en QWERTY.", false).unwrap();
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/alerts.json")).unwrap();
+        let q = data["cold"]["question"].as_str().unwrap();
+        for (index, role) in [Role::Tech, Role::User].into_iter().enumerate() {
+            let alert = data["cold"]["warnings"][index].as_str().unwrap();
+            a.ask(q, true, false, role, None).unwrap();
+            assert!(a.sensitive() && !a.busy() && !a.started() && a.poll().is_none());
+            assert!(a.show().contains(alert) && !a.show().contains(q));
+            a.ask("", false, true, role, None).unwrap();
+            let text = a.show();
+            assert!(text.find(alert).unwrap() < text.find("brouillon local").unwrap());
+            assert!(!text.contains(q));
+            if role == Role::User {
+                assert!(!text.contains("Alerte de sécurité."))
+            }
+        }
+    }
+    #[test]
+    fn written_request_after_cancel_greeting_or_solved_and_first_published_step() {
+        use glpi_pilot::permissions::Role::User;
+        for q in ["", "Bonjour", "Ça marche", "Question reprise"] {
+            let mut a = super::Assistant::default();
+            a.cancel();
+            a.ask(q, false, true, User, None).unwrap();
+            assert!(a.show().contains("brouillon local") && !a.busy());
+        }
+        let mut a = super::Assistant::default();
+        a.ask("Mon clavier est en QWERTY.", false, false, User, None)
+            .unwrap();
         assert!(a.show().contains("Espace"));
         assert!(!a.busy());
-        assert!(a.ask(&"x".repeat(601), true).is_err());
+    }
+    #[test]
+    fn offline_answer_and_reset() {
+        let mut a = super::Assistant::default();
+        assert!(
+            a.ask(" ", false, false, glpi_pilot::permissions::Role::Tech, None)
+                .is_err()
+        );
+        a.ask(
+            "Mon clavier est en QWERTY.",
+            false,
+            false,
+            glpi_pilot::permissions::Role::Tech,
+            None,
+        )
+        .unwrap();
+        assert!(a.show().contains("Espace"));
+        assert!(!a.busy());
+        assert!(
+            a.ask(
+                &"x".repeat(601),
+                true,
+                false,
+                glpi_pilot::permissions::Role::Tech,
+                None
+            )
+            .is_err()
+        );
     }
 }

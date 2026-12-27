@@ -69,6 +69,14 @@ La collecte en mémoire ne modifie ni la bibliothèque ni les données GLPI. Ell
 
 La [matrice des 537 opérations](parity/operations.tsv) et le [protocole de comparaison](parity/LECTURE.md) distinguent les fonctions du client autonome, les contrôles croisés et les travaux restants.
 
+### Indicateurs, alertes et assistant
+
+Dans **Collecte et conversations**, terminer une collecte puis ouvrir **Indicateurs de la collecte**. Pour suivre le nombre de tickets en attente, choisir **Alertes • régler ou retirer une règle**, saisir `File;pending;gte;5;value;1;1`, appliquer, puis choisir **Alertes • évaluer ce relevé**. Les alertes portent sur toute la liste contrôlée. Les recherches par symptôme restent indépendantes.
+
+Dans **Assistant**, l’option **Je préfère envoyer une demande** prépare un texte local. Aucun envoi automatique. Les définitions apprises sont saisies et confirmées individuellement sur un site par un profil technique. Le diagnostic OpenCode lit les informations d’installation. Dans **Administration**, la règle locale de signature est indépendante de la mise à jour de la version historique.
+
+Le [guide du lot](parity/ALERTES.md) détaille les mesures, les limites, la référence 6.3.1 et les tests à rejouer sur Windows.
+
 ### PostgreSQL et bibliothèque de tickets
 
 Dans **Équipe • synchronisation**, choisir **PostgreSQL • associer l’équipe** ou initialiser le partage avec un compte administrateur. Dans **Tickets • PostgreSQL et dossier**, associer séparément la bibliothèque à une base ou au dossier d’équipe. Le choix reste lié à l’installation. Vérifier la destination avant de l’associer. Le client refuse un changement automatique d’identité ou un recul des révisions.

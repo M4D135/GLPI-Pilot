@@ -112,6 +112,26 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     app.win.set(ENTRY, "Mon clavier est en QWERTY.");
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("Espace"), "sheet")?;
+    app.win.set(
+        ENTRY,
+        "J’ai envoyé les identifiants du serveur à un faux support.",
+    );
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Alerte de sécurité") && app.win.get(ENTRY).is_empty(),
+        "first warning",
+    )?;
+    pick(app, OPTION, 3)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("brouillon local")
+            && app.win.get(OUTPUT).contains("Alerte de sécurité"),
+        "warning remains over written request",
+    )?;
+    writeln!(
+        file,
+        "safety warning and local written fallback without POST ok"
+    )?;
     pick(app, PANEL, ACTIONS)?;
     check(
         app.win.get(ENTRY).is_empty() && fixture::posts() == 0,
@@ -283,6 +303,26 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !app.win.get(OUTPUT).contains("En attente • 1") {
                 return Err("statistiques des suivis".into());
             }
+            for (option, input, expected) in [
+                (4, "", "Actifs • 1.00"),
+                (5, "File;pending;gte;1;value;1;1", "File • pending"),
+                (6, "", "À traiter"),
+                (10, "1", "ticket #42"),
+                (7, "1", "Prise en compte"),
+                (8, "1;30", "Reportée"),
+                (9, "1;Contrôle terminé", "Résolue localement"),
+            ] {
+                pick(app, OPTION, option)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(expected) || fixture::posts() != 0 {
+                    return Err(format!("alert UI {option}").into());
+                }
+            }
+            writeln!(
+                file,
+                "dashboard incident rows acknowledge snooze resolve without POST ok"
+            )?;
             app.command(SECOND)?;
             if app.collection.is_some() || app.win.get(OUTPUT).contains("Diagnostic initial") {
                 return Err("effacement de collecte".into());

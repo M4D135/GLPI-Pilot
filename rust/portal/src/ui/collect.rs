@@ -1,6 +1,7 @@
 //! Single-STA collection. Each navigation is followed by a fresh check of the
 //! requested address, the Windows role and the DOM's ticket identity.
 use super::*;
+use crate::signals;
 use crate::{
     conversations::Query,
     harvest::{Run, Step},
@@ -12,6 +13,14 @@ pub(super) const CHOICES: &[&str] = &[
     "Chercher un symptôme",
     "Chercher dans les suivis",
     "Statistiques par statut et date",
+    "Indicateurs de la collecte",
+    "Alertes • régler ou retirer une règle",
+    "Alertes • évaluer ce relevé",
+    "Alertes • prendre en compte",
+    "Alertes • reporter",
+    "Alertes • résoudre",
+    "Alertes • consulter les tickets",
+    "Alertes • règles et incidents",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -24,6 +33,10 @@ enum Action {
 }
 pub(super) struct Session {
     run: Run,
+    sequence: u64,
+    sample: Option<signals::Sample>,
+    board: signals::Board,
+    schema: Option<Vec<String>>,
     role: Role,
     phase: Action,
     due: Instant,
@@ -34,10 +47,31 @@ pub(super) struct Session {
     revision: Option<u64>,
 }
 impl Session {
+    fn confirmed(&self) -> bool {
+        let Some(scope) = self.scope.as_ref() else {
+            return false;
+        };
+        let has = |names: [&str; 2]| {
+            let mut values = scope
+                .iter()
+                .filter(|[name, _]| names.contains(&name.as_str()))
+                .map(|[_, s]| s);
+            values.next().is_some_and(|first| {
+                !first.is_empty()
+                    && first.bytes().all(|c| c.is_ascii_digit())
+                    && values.all(|next| next == first)
+            })
+        };
+        has(["active_entity", "entities_id"]) && has(["newprofile", "profiles_id"])
+    }
     fn new() -> Self {
         let now = Instant::now();
         Self {
             run: Run::default(),
+            sequence: 1,
+            sample: None,
+            board: signals::Board::default(),
+            schema: None,
             role: policy::profile().active(),
             phase: Action::Navigate,
             due: now,
@@ -94,6 +128,9 @@ impl Session {
                 match self.run.step() {
                     Step::Index(_) => {
                         let table = view.table.ok_or(INTERRUPT)?;
+                        if self.schema.as_ref().is_some_and(|s| *s != table.columns) {
+                            return Err("Les colonnes ont changé. Relancez une nouvelle série.");
+                        }
                         self.run.page(&table.columns, &table.rows, total, more)?;
                     }
                     Step::Ticket(id) => {
@@ -215,14 +252,22 @@ impl App {
                 .as_ref()
                 .map(|s| s.run.status())
                 .unwrap_or_default();
-            let hint = if op == 0 { INSTRUCTIONS } else { FILTER_HELP };
+            let hint = match op {
+                0 => INSTRUCTIONS,
+                1..=3 => FILTER_HELP,
+                5 => signals::RULE_HELP,
+                7..=10 => signals::ACTION_HELP,
+                _ => signals::HELP,
+            };
             self.win.set(OUTPUT, &format!("{hint}\r\n\r\n{summary}"));
             self.win.set(
                 PRIMARY,
-                if op == 0 {
-                    "Collecter…"
-                } else {
-                    "Rechercher"
+                match op {
+                    0 => "Collecter…",
+                    1..=3 => "Rechercher",
+                    4 | 10 | 11 => "Afficher",
+                    6 => "Évaluer",
+                    _ => "Appliquer",
                 },
             );
             return Ok(());
@@ -238,11 +283,22 @@ impl App {
             if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {
                 return Err("Attendez la fin de l’échange en cours.");
             }
-            if !self.check&&!self.win.confirm(&format!("{}\n\n{INSTRUCTIONS}\n\nRemplacer la collecte précédente et lancer la lecture ?",b.site.home())){return Err("Collecte annulée.")}
+            if !self.check&&!self.win.confirm(&format!("{}\n\n{INSTRUCTIONS}\n\nRelancer la lecture ? Les alertes restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
             let mut session = Session::new();
             session.revision = Some(b.current().ok_or(INTERRUPT)?);
             if session.role == Role::User {
                 return Err(PROFILE);
+            }
+            if let Some(old) = self.collection.take()
+                && old.role == session.role
+                && old.revision == session.revision
+                && old.run.step() == Step::Done
+                && old.confirmed()
+            {
+                session.board = old.board;
+                session.scope = old.scope;
+                session.schema = Some(old.run.schema());
+                session.sequence = old.sequence.checked_add(1).ok_or(INTERRUPT)?;
             }
             self.collection = Some(session);
             self.publication = None;
@@ -256,11 +312,30 @@ impl App {
         } else {
             let session = self
                 .collection
-                .as_ref()
+                .as_mut()
                 .ok_or("Lancez une collecte dans cette session.")?;
             if session.role != policy::profile().active() || session.revision != b.current() {
                 self.collection = None;
                 return Err(INTERRUPT);
+            }
+            if op >= 4 {
+                if session.sample.is_none() {
+                    session.sample =
+                        Some(session.run.sample(session.sequence, session.confirmed())?)
+                }
+                let sample = session.sample.as_ref().ok_or(INTERRUPT)?;
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|_| INTERRUPT)?
+                    .as_secs();
+                let output =
+                    session
+                        .board
+                        .command(session.role, sample, op, &self.win.get(ENTRY), now)?;
+                self.win.set(OUTPUT, &output);
+                self.win
+                    .status("Alertes locales de la collecte entière. Aucune écriture dans GLPI.");
+                return Ok(());
             }
             let output =
                 session

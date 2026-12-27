@@ -3,14 +3,14 @@ admin.local.preview	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:13	
 admin.local.reset	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:21	partielle	workspace.rs	Diagnostic et réinitialisation des données locales par volet	non	—
 admin.postgres.prepare	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:35	partielle	central.rs	Initialisation de la bibliothèque v1 et du registre partagé	interopérabilité	roundtrip-ordered.log • lecture via les deux clients
 admin.sites.export	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:87	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:36	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.evaluate	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.get	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.measures	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.resolve	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.rows	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.rules	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
-alerts.snooze	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:37	non portée	—	Aucun équivalent autonome identifié	non	—
+alerts.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:36	partielle	signals.rs	Prise en compte de l’incident actif de la session	partielle	alerts.json • état et historique de prise en compte
+alerts.evaluate	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:35	partielle	signals.rs	Évaluer la collecte contrôlée en valeur, variation ou pourcentage	partielle	alerts.json • 20 étapes du journal, seuils et suspensions
+alerts.get	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:30	partielle	signals.rs	Lire règles, incidents et dernière suspension de la session	partielle	alerts.json • projection des états et du journal
+alerts.measures	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:33	partielle	signals.rs	Neuf indicateurs du relevé complet avec effectifs et lignes	partielle	alerts.json • 27 résultats de DashboardService
+alerts.resolve	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:38	partielle	signals.rs	Résolution locale motivée et retour automatique	partielle	alerts.json • motif invalide et résolutions
+alerts.rows	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:39	partielle	signals.rs	Lignes du relevé courant et contributeurs avec affichage limité	partielle	alerts.json • indices, ajouts et identifiants dans le service
+alerts.rules	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:34	partielle	signals.rs	Règles nommées pour neuf mesures, conservées pendant la session	partielle	alerts.json • erreurs de validation, retrait et clôture
+alerts.snooze	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:37	partielle	signals.rs	Reporter un incident actif en minutes	partielle	alerts.json • état reporté et historique
 app.appearance	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
 app.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
 app.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:28	portée	ui.rs	Fermeture de la fenêtre native et de la session	non	—
@@ -19,7 +19,7 @@ app.copy	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:27	non portée	—
 app.demo	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
 app.diagnostic	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:26	partielle	ui/work.rs	Diagnostic local	non	—
 app.ready	src/GlpiPilot/Desktop/MainForm.cs:237	non portée	—	Aucun équivalent autonome identifié	non	—
-assistant.ask	src/GlpiPilot/Runtime/PilotApplication.Assistant.cs:27	partielle	assistant.rs	Assistance locale, question, annulation et brouillon	non	—
+assistant.ask	src/GlpiPilot/Runtime/PilotApplication.Assistant.cs:27	partielle	assistant.rs	Avertissement avant génération, consigne demandeur et brouillon écrit local	partielle	alerts.json • première alerte par profil sur référence 6.3.1
 assistant.config.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Assistant.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
 assistant.config.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Assistant.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
 assistant.draft	src/GlpiPilot/Runtime/PilotApplication.Analytics.Assistant.cs:19	partielle	assistant.rs	Assistance locale, question, annulation et brouillon	non	—
@@ -319,7 +319,7 @@ relais.harness.import	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:59
 relais.harness.install	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:42	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.harness.install.cancel	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:54	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.harness.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:79	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.harness.status	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.harness.status	src/GlpiPilot/Runtime/PilotApplication.RelaisHarness.cs:41	partielle	harness.rs	OpenCode local ou fourni, reçu, taille et préférence, sans exécution	partielle	alerts.json • 20 états de reçu et d’activation
 relais.install.plan	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:171	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.journal.delete	src/GlpiPilot/Runtime/PilotApplication.RelaisJournal.cs:148	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.journal.mark	src/GlpiPilot/Runtime/PilotApplication.RelaisJournal.cs:105	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -336,10 +336,10 @@ relais.memory.correct	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:59	
 relais.memory.dismiss	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.memory.export	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.memory.feedback	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.forget.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.list	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:55	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.save	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:56	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.memory.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:63	partielle	ui/panels.rs	Retrait local de la définition après confirmation, sans propagation	non	—
+relais.memory.forget.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:60	partielle	ui/panels.rs	Aperçu de la définition sélectionnée avant oubli	non	—
+relais.memory.list	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:55	partielle	vocabulary.rs	Vocabulaire technique du site dans le profil Windows, hors mémoire demandeur	non	—
+relais.memory.save	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:56	partielle	vocabulary.rs	Définition manuelle courte, aperçu et accord explicite, stockage local par site	partielle	alerts.json • six entrées, normalisation et refus
 relais.model.removal.plan	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:275	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.model.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:288	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.observed.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:158	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -442,7 +442,7 @@ trial.save	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:99	non portée	—	Au
 trial.start	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
 trial.state	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
 update.install	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-update.policy	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
+update.policy	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:20	partielle	update.rs	Politique de signature native par site, réservée à l’administration, sans installation	partielle	alerts.json • validation et 64 décisions de confiance
 update.prepareLocal	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
 update.prepareRollback	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
 update.selectArchive	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -453,7 +453,7 @@ update.shared.save	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:29	no
 update.sites.apply	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:54	non portée	—	Aucun équivalent autonome identifié	non	—
 update.sites.page	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
 update.sites.preview	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-update.state	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
+update.state	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:19	partielle	ui/work.rs	Consulter la règle de signature par site et son effet sur les paquets non signés	non	—
 workplace.actions.adapter.remove	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.actions.adapter.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.actions.confirm	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:48	partielle	actions.rs	Six opérations GLPI avec confirmation et relecture	non	—

@@ -57,6 +57,7 @@ pub(super) const ADMIN_TASKS: &[&str] = &[
     "Dossiers • restaurer",
     "Dossiers • réinitialiser",
     "Importer les repères (JSON)",
+    "Mise à jour • règle de signature",
 ];
 fn role() -> Role {
     policy::profile().active()
@@ -76,7 +77,7 @@ fn approved(win: &Window, check: bool, message: &str) -> team::Result<()> {
     }
     require(role(), false)
 }
-fn local(check: bool) -> team::Result<PathBuf> {
+pub(super) fn local(check: bool) -> team::Result<PathBuf> {
     if check {
         Ok(std::env::current_dir()
             .map_err(|_| team::IO)?
@@ -611,6 +612,28 @@ impl App {
                 cartography::update(win.item(CANVAS), rows, ordered);
                 lines.join("\r\n\r\n")
             }
+            ADMIN if i == 13 => {
+                let old = store.update_policy(role())?;
+                if run && !text.is_empty() {
+                    let new = crate::update::Policy::parse(text)?;
+                    if old != new {
+                        if !win.confirm(&format!("{}\n\nRègle actuelle\n{}\n\nRègle demandée\n{}\n\nEnregistrer pour ce site sur ce poste ?",site.home(),old.description(),new.description())){return Err("Modification annulée.")}
+                        if policy::blocked()
+                            || self.site().as_ref().is_none_or(|s| s.home() != site.home())
+                        {
+                            return Err("Session modifiée. Règle inchangée.");
+                        }
+                        store.set_update_policy(role(), &new)?;
+                        refresh = true;
+                        message = "Règle de signature enregistrée pour ce site.";
+                    }
+                }
+                format!(
+                    "{}\r\n\r\n{}",
+                    crate::update::HELP,
+                    store.update_policy(role())?.description()
+                )
+            }
             ADMIN if (8..=11).contains(&i) => {
                 use crate::desk::{Maintenance, maintain};
                 if self.check {
@@ -994,6 +1017,31 @@ impl App {
 mod tests {
     use super::*;
 
+    #[test]
+    fn local_settings_respect_windows_roles_and_site() {
+        let base = std::env::temp_dir().join(format!("glpi-local-{}", team::guid().unwrap()));
+        let site = "https://synthetic.invalid/";
+        let p = crate::update::Policy::parse(&format!("oui;{}", "a".repeat(64))).unwrap();
+        {
+            let store = Store::open(&base, site, Role::Admin).unwrap();
+            assert!(store.set_update_policy(Role::Tech, &p).is_err());
+            store.set_update_policy(Role::Admin, &p).unwrap();
+            let mut words = store.vocabulary(Role::Tech).unwrap();
+            words.edit("RPV;réseau privé virtuel", false).unwrap();
+            assert!(store.keep_vocabulary(Role::User, &words).is_err());
+            store.keep_vocabulary(Role::Tech, &words).unwrap();
+        }
+        {
+            let store = Store::open(&base, site, Role::Admin).unwrap();
+            assert_eq!(store.update_policy(Role::Admin).unwrap(), p);
+            let words = store.vocabulary(Role::Tech).unwrap();
+            assert!(words.expand("RPV").contains("virtuel"));
+            let other = Store::open(&base, "https://other.invalid/", Role::Tech).unwrap();
+            assert!(other.keep_vocabulary(Role::Tech, &words).is_err());
+            assert_eq!(other.vocabulary(Role::Tech).unwrap().expand("RPV"), "RPV");
+        }
+        std::fs::remove_dir_all(base).unwrap()
+    }
     #[test]
     fn worker_applies_with_windows_ceiling_without_touching_user_data() {
         let dir = std::env::temp_dir().join(format!("glpi-async-{}", team::guid().unwrap()));

@@ -107,19 +107,19 @@ fn response(uri: &str) -> (i32, &'static str) {
         path if path.starts_with("front/ticket.php?") => (
             200,
             r#"
-<!doctype html><meta charset="utf-8"><h1>Tickets</h1>
+<!doctype html><meta charset="utf-8"><h1>Tickets</h1><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
 <form><select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
 <select name="criteria[0][searchtype]"><option value="equals" selected>est</option></select>
 <select name="criteria[0][value]"><option value="all" selected>Tous</option></select></form>
-<table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th></tr></thead>
+<form data-search-itemtype="Ticket" data-count="2" data-start="0"><table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th></tr></thead>
 <tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>Paris</td></tr>
-<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td></tr></tbody></table>"#,
+<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td></tr></tbody></table></form>"#,
         ),
         "front/document.send.php?docid=8&tickets_id=42" => (200, "%PDF-1.6\nfixture\n%%EOF"),
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),
         "front/ticket.form.php?id=75" => (
             200,
-            r#"<form id="itil-form" name="form"><input type="hidden" name="id" value="75"><div class="form-field"><label>Titre</label><div class="field-container"><input name="name" value="Poste ouvert"></div></div></form>"#,
+            r#"<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2"><form id="itil-form" name="form"><input type="hidden" name="id" value="75"><div class="form-field"><label>Titre</label><div class="field-container"><input name="name" value="Poste ouvert"></div></div></form>"#,
         ),
         "front/document.send.php?docid=11&tickets_id=42" => (200, "x"),
         "front/document.send.php?docid=12&tickets_id=42" => (302, ""),
@@ -131,7 +131,7 @@ fn response(uri: &str) -> (i32, &'static str) {
         _ => (404, "<h1>Page inconnue</h1>"),
     }
 }
-const DETAIL: &str = r#"<!doctype html><meta charset="utf-8">
+const DETAIL: &str = r#"<!doctype html><meta charset="utf-8"><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
 <h1>Messagerie bloquée</h1>
 <form id="itil-form" name="form">
 <input type="hidden" name="id" value="42">

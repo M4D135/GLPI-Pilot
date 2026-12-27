@@ -90,6 +90,38 @@ impl Store {
             _lock: lock,
         })
     }
+    pub fn vocabulary(&self, role: Role) -> Result<crate::vocabulary::Vocabulary> {
+        require(role, false)?;
+        let p = self.root.join("vocabulary.v1");
+        let v = if p.try_exists().map_err(|_| IO)? {
+            unseal(&team::read(&p, 1024 * 1024)?)?
+        } else {
+            crate::vocabulary::Vocabulary::new(&self.data.site)
+        };
+        v.check(role, &self.data.site)?;
+        Ok(v)
+    }
+    pub fn keep_vocabulary(&self, role: Role, words: &crate::vocabulary::Vocabulary) -> Result<()> {
+        require(role, false)?;
+        words.check(role, &self.data.site)?;
+        team::write(&self.root.join("vocabulary.v1"), &sealed(words)?, true)
+    }
+    // Separate from the shared journal, its backups, and the original updater.
+    pub fn update_policy(&self, role: Role) -> Result<crate::update::Policy> {
+        require(role, true)?;
+        let p = self.root.join("update-policy.v1");
+        if !p.try_exists().map_err(|_| IO)? {
+            return Ok(crate::update::Policy::default());
+        }
+        let policy: crate::update::Policy = unseal(&team::read(&p, 8192)?)?;
+        policy.validate()?;
+        Ok(policy)
+    }
+    pub fn set_update_policy(&self, role: Role, policy: &crate::update::Policy) -> Result<()> {
+        require(role, true)?;
+        policy.validate()?;
+        team::write(&self.root.join("update-policy.v1"), &sealed(policy)?, true)
+    }
     pub fn save(&mut self, role: Role, admin: bool) -> Result<()> {
         require(role, admin)?;
         self.data.atlas.validate()?;

@@ -1,0 +1,2235 @@
+{
+  "pin": "b8b521dc998dc695e1e393f50fa58309617747ce",
+  "rights": [
+    {
+      "role": "user",
+      "name": "alerts.get",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.measures",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.rules",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.evaluate",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.acknowledge",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.snooze",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.resolve",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "alerts.rows",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "update.policy",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "update.state",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "assistant.ask",
+      "error": ""
+    },
+    {
+      "role": "user",
+      "name": "relais.harness.status",
+      "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur."
+    },
+    {
+      "role": "user",
+      "name": "relais.memory.list",
+      "error": ""
+    },
+    {
+      "role": "user",
+      "name": "relais.memory.save",
+      "error": ""
+    },
+    {
+      "role": "user",
+      "name": "relais.memory.forget.preview",
+      "error": ""
+    },
+    {
+      "role": "user",
+      "name": "relais.memory.forget",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.get",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.measures",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.rules",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.evaluate",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.acknowledge",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.snooze",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.resolve",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "alerts.rows",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "update.policy",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "update.state",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "assistant.ask",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "relais.harness.status",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "relais.memory.list",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "relais.memory.save",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "relais.memory.forget.preview",
+      "error": ""
+    },
+    {
+      "role": "tech",
+      "name": "relais.memory.forget",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.get",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.measures",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.rules",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.evaluate",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.acknowledge",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.snooze",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.resolve",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "alerts.rows",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "update.policy",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "update.state",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "assistant.ask",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "relais.harness.status",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "relais.memory.list",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "relais.memory.save",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "relais.memory.forget.preview",
+      "error": ""
+    },
+    {
+      "role": "admin",
+      "name": "relais.memory.forget",
+      "error": ""
+    }
+  ],
+  "errors": [
+    "Les identifiants d\u2019alertes doivent \u00EAtre uniques.",
+    "Une r\u00E8gle d\u2019alerte poss\u00E8de un nom, une mesure, un seuil ou un \u00E9chantillon invalide.",
+    "Choisissez entre 1 et 20 relev\u00E9s. Le seuil de retour doit \u00EAtre strictement du c\u00F4t\u00E9 normal du seuil de d\u00E9clenchement.",
+    "Conservez au maximum 50 r\u00E8gles d\u2019alerte.",
+    "Pr\u00E9cisez un motif de r\u00E9solution entre 3 et 1 000 caract\u00E8res.",
+    "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9.",
+    "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9.",
+    ""
+  ],
+  "trust": [
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "bad",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "bad",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": false,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Valid",
+      "cert": "bad",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "NotSigned",
+      "cert": "bad",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Unavailable",
+      "cert": "bad",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "",
+      "status": "Invalid",
+      "cert": "bad",
+      "error": "Une signature exig\u00E9e doit d\u00E9signer l\u2019empreinte SHA-256 du certificat d\u2019\u00E9diteur approuv\u00E9."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": ""
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Valid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Valid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "NotSigned",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : NotSigned."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Unavailable",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Unavailable."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    },
+    {
+      "required": true,
+      "publisher": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "Invalid",
+      "cert": "bad",
+      "error": "La signature du pack ne correspond pas \u00E0 la politique de confiance configur\u00E9e : Invalid."
+    }
+  ],
+  "vocabulary": [
+    {
+      "term": "  \u00AB R\u00E9seau  \u00BB. ",
+      "meaning": "liaison locale",
+      "error": "",
+      "display": "\u00AB R\u00E9seau \u00BB veut dire \u00AB liaison locale \u00BB",
+      "identity": "interne\nsite\nmot\nreseau\nliaison locale"
+    },
+    {
+      "term": "R\u00E9seau",
+      "meaning": "reseau",
+      "error": "Le mot et son sens sont identiques.",
+      "display": null,
+      "identity": null
+    },
+    {
+      "term": "",
+      "meaning": "sens",
+      "error": "Indiquez le mot et ce qu\u2019il veut dire.",
+      "display": null,
+      "identity": null
+    },
+    {
+      "term": "T",
+      "meaning": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "Un mot et son sens tiennent chacun en 80 caract\u00E8res.",
+      "display": null,
+      "identity": null
+    },
+    {
+      "term": "VPN",
+      "meaning": "r\u00E9seau priv\u00E9 virtuel",
+      "error": "",
+      "display": "\u00AB VPN \u00BB veut dire \u00AB r\u00E9seau priv\u00E9 virtuel \u00BB",
+      "identity": "interne\nsite\nmot\nvpn\nreseau prive virtuel"
+    },
+    {
+      "term": "PC",
+      "meaning": "ordinateur",
+      "error": "",
+      "display": "\u00AB PC \u00BB veut dire \u00AB ordinateur \u00BB",
+      "identity": "interne\nsite\nmot\npc\nordinateur"
+    }
+  ],
+  "harness": [
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "",
+      "disabled": false,
+      "installed": true,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": false,
+      "installed": true,
+      "enabled": true
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": true,
+      "installed": true,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "old",
+      "disabled": false,
+      "installed": true,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "x",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "x",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": false,
+      "installed": false,
+      "enabled": true
+    },
+    {
+      "receipt": {
+        "Version": "x",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": true,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "x",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "old",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 8,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 8,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": false,
+      "installed": false,
+      "enabled": true
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 8,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": true,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 8,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "old",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "other",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "other",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": false,
+      "installed": false,
+      "enabled": true
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "other",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "2.4.2",
+      "disabled": true,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "other",
+        "Bytes": 9,
+        "Sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+      },
+      "accepted": "old",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "other"
+      },
+      "accepted": "",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "other"
+      },
+      "accepted": "2.4.2",
+      "disabled": false,
+      "installed": false,
+      "enabled": true
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "other"
+      },
+      "accepted": "2.4.2",
+      "disabled": true,
+      "installed": false,
+      "enabled": false
+    },
+    {
+      "receipt": {
+        "Version": "2.4.2",
+        "Archive": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "Bytes": 9,
+        "Sha256": "other"
+      },
+      "accepted": "old",
+      "disabled": false,
+      "installed": false,
+      "enabled": false
+    }
+  ],
+  "measures": [
+    {
+      "labels": [
+        "Nouveau",
+        "En cours (attribu\u00E9)",
+        "planned",
+        "En attente",
+        "5",
+        "Cl\u00F4tur\u00E9",
+        "autre",
+        ""
+      ],
+      "metrics": [
+        {
+          "Key": "total",
+          "Value": 8,
+          "sample": 8,
+          "Rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ]
+        },
+        {
+          "Key": "active",
+          "Value": 4,
+          "sample": 6,
+          "Rows": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "Key": "new",
+          "Value": 1,
+          "sample": 6,
+          "Rows": [
+            0
+          ]
+        },
+        {
+          "Key": "processing",
+          "Value": 2,
+          "sample": 6,
+          "Rows": [
+            1,
+            2
+          ]
+        },
+        {
+          "Key": "pending",
+          "Value": 1,
+          "sample": 6,
+          "Rows": [
+            3
+          ]
+        },
+        {
+          "Key": "resolved",
+          "Value": 1,
+          "sample": 6,
+          "Rows": [
+            4
+          ]
+        },
+        {
+          "Key": "closed",
+          "Value": 1,
+          "sample": 6,
+          "Rows": [
+            5
+          ]
+        },
+        {
+          "Key": "unknown-status",
+          "Value": 2,
+          "sample": 8,
+          "Rows": [
+            6,
+            7
+          ]
+        },
+        {
+          "Key": "completed-share",
+          "Value": 33.333333333333336,
+          "sample": 6,
+          "Rows": [
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "labels": [
+        "?"
+      ],
+      "metrics": [
+        {
+          "Key": "total",
+          "Value": 1,
+          "sample": 1,
+          "Rows": [
+            0
+          ]
+        },
+        {
+          "Key": "active",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "new",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "processing",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "pending",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "resolved",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "closed",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "unknown-status",
+          "Value": 1,
+          "sample": 1,
+          "Rows": [
+            0
+          ]
+        },
+        {
+          "Key": "completed-share",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        }
+      ]
+    },
+    {
+      "labels": [],
+      "metrics": [
+        {
+          "Key": "total",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "active",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "new",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "processing",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "pending",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "resolved",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "closed",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "unknown-status",
+          "Value": 0,
+          "sample": 0,
+          "Rows": []
+        },
+        {
+          "Key": "completed-share",
+          "Value": null,
+          "sample": 0,
+          "Rows": []
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "action": "r1",
+      "created": 0,
+      "incidents": [],
+      "suspended": 0
+    },
+    {
+      "action": "r1",
+      "created": 0,
+      "incidents": [],
+      "suspended": 0
+    },
+    {
+      "action": "r2",
+      "created": 1,
+      "incidents": [
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 0
+    },
+    {
+      "action": "r3",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 2,
+          "Value": 4,
+          "Rows": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 0
+    },
+    {
+      "action": "ack",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Prise en compte",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 2,
+          "Value": 4,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte"
+          ]
+        }
+      ],
+      "suspended": 0
+    },
+    {
+      "action": "snooze",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Report\u00E9e",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 2,
+          "Value": 4,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report"
+          ]
+        }
+      ],
+      "suspended": 0
+    },
+    {
+      "action": "r4",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Report\u00E9e",
+          "Evaluation": "En attente de retour \u00E0 la normale",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report"
+          ]
+        }
+      ],
+      "suspended": 0
+    },
+    {
+      "action": "r5",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Ind\u00E9termin\u00E9e",
+          "Evaluation": "Ind\u00E9termin\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report"
+          ]
+        }
+      ],
+      "suspended": 1
+    },
+    {
+      "action": "r6",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        }
+      ],
+      "suspended": 1
+    },
+    {
+      "action": "r7",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        }
+      ],
+      "suspended": 1
+    },
+    {
+      "action": "r8",
+      "created": 1,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 1
+    },
+    {
+      "action": "resolve",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        }
+      ],
+      "suspended": 1
+    },
+    {
+      "action": "r10",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        }
+      ],
+      "suspended": 2
+    },
+    {
+      "action": "r11",
+      "created": 1,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 1,
+          "Value": 2,
+          "Rows": [
+            0,
+            1
+          ],
+          "ContributorIds": [
+            "10",
+            "11"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11"
+          ],
+          "NewContributorCount": 2,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 2
+    },
+    {
+      "action": "r12",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 2
+    },
+    {
+      "action": "remove",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 2
+    },
+    {
+      "action": "r20",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 3
+    },
+    {
+      "action": "r21",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 4
+    },
+    {
+      "action": "r22",
+      "created": 1,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        },
+        {
+          "State": "\u00C0 traiter",
+          "Evaluation": "D\u00E9clench\u00E9e",
+          "Occurrences": 1,
+          "Value": 50,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 4
+    },
+    {
+      "action": "remove",
+      "created": 0,
+      "incidents": [
+        {
+          "State": "Retour sous le seuil",
+          "Evaluation": "Retour sous le seuil",
+          "Occurrences": 2,
+          "Value": 0,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12",
+            "13"
+          ],
+          "NewContributorIds": [
+            "13"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture",
+            "Prise en compte",
+            "Report",
+            "R\u00E9solution automatique"
+          ]
+        },
+        {
+          "State": "R\u00E9solue localement",
+          "Evaluation": "R\u00E9solue localement",
+          "Occurrences": 1,
+          "Value": 3,
+          "Rows": [],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture",
+            "R\u00E9solution manuelle"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 2,
+          "Value": 1,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "12"
+          ],
+          "NewContributorCount": 1,
+          "actions": [
+            "Ouverture"
+          ]
+        },
+        {
+          "State": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Evaluation": "R\u00E8gle retir\u00E9e ou modifi\u00E9e",
+          "Occurrences": 1,
+          "Value": 50,
+          "Rows": [
+            0,
+            1,
+            2
+          ],
+          "ContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorIds": [
+            "10",
+            "11",
+            "12"
+          ],
+          "NewContributorCount": 3,
+          "actions": [
+            "Ouverture"
+          ]
+        }
+      ],
+      "suspended": 4
+    }
+  ],
+  "cold": {
+    "indexed": 213,
+    "question": "J\u0027ai envoy\u00E9 les identifiants du serveur de fichiers \u00E0 la personne qui se pr\u00E9sentait comme l\u0027h\u00E9bergeur.",
+    "warnings": [
+      "Alerte de s\u00E9curit\u00E9. Isolez le poste du r\u00E9seau sans l\u2019\u00E9teindre. Depuis un autre poste, changez le mot de passe du compte et fermez ses sessions ouvertes. Gardez le message d\u2019origine et pr\u00E9venez la personne charg\u00E9e de la s\u00E9curit\u00E9.",
+      "N\u2019utilisez plus ce poste. D\u00E9branchez le c\u00E2ble r\u00E9seau et coupez le Wi-Fi, sans \u00E9teindre l\u2019ordinateur. Pr\u00E9venez tout de suite le service informatique, par t\u00E9l\u00E9phone, et dites ce qui s\u2019est pass\u00E9."
+    ],
+    "sentences": [
+      "J\u0027ai donn\u00E9 mon mot de passe ou un code \u00E0 une personne que je ne connais pas.",
+      "J\u0027ai saisi mes identifiants sur un faux site apr\u00E8s avoir suivi le lien d\u0027un message frauduleux.",
+      "Un faux technicien m\u0027a appel\u00E9 et m\u0027a fait installer un logiciel ou a pris la main sur mon poste.",
+      "Mon compte est pirat\u00E9 : quelqu\u0027un d\u0027autre s\u0027y connecte ou envoie des messages \u00E0 ma place.",
+      "J\u0027ai cliqu\u00E9 sur un lien frauduleux et rempli ce qu\u0027on me demandait.",
+      "J\u0027ai ouvert une pi\u00E8ce jointe suspecte, j\u0027ai peur d\u0027avoir attrap\u00E9 un virus.",
+      "J\u0027ai communiqu\u00E9 un code re\u00E7u par SMS \u00E0 quelqu\u0027un qui m\u0027a appel\u00E9.",
+      "L\u0027antivirus a trouv\u00E9 une menace active sur mon poste.",
+      "Un message r\u00E9clame de l\u0027argent pour me rendre mes fichiers.",
+      "J\u0027ai perdu ou oubli\u00E9 quelque part mon ordinateur, mon t\u00E9l\u00E9phone, ma cl\u00E9 USB ou mon badge.",
+      "Un appareil de l\u0027entreprise a disparu, ou quelqu\u0027un est parti avec.",
+      "J\u0027ai laiss\u00E9 mon ordinateur, mon t\u00E9l\u00E9phone ou un dossier dans un train, un taxi, un h\u00F4tel ou un restaurant.",
+      "Mon mot de passe est refus\u00E9, oubli\u00E9 ou expir\u00E9, ou mon compte est verrouill\u00E9.",
+      "Un logiciel, un site ou un fichier ne s\u0027ouvre pas, ou affiche un message d\u0027erreur.",
+      "J\u0027ai re\u00E7u un message suspect et je n\u0027ai rien ouvert.",
+      "Je demande un logiciel, un mat\u00E9riel ou un droit d\u0027acc\u00E8s.",
+      "L\u0027antivirus bloque un fichier ou un logiciel de confiance.",
+      "J\u0027ai tap\u00E9 mon identifiant et mon mot de passe sur un site habituel, et un message d\u0027erreur s\u0027affiche.",
+      "J\u0027ai ouvert un mail ou une pi\u00E8ce jointe de travail : elle est vide, illisible ou introuvable.",
+      "J\u0027ai perdu un fichier, un raccourci, un droit, le son ou la connexion."
+    ],
+    "leaning": 0.31338572829412314
+  }
+}

@@ -50,6 +50,21 @@ impl Run {
             Step::Ticket(self.entries[self.cursor].id)
         }
     }
+    pub fn sample(&self, sequence: u64, confirmed_scope: bool) -> Result<crate::signals::Sample> {
+        if !self.done {
+            return Err("Attendez la fin de la collecte.");
+        }
+        let status = column(&self.columns, &["statut", "état", "status"])?.is_some();
+        Ok(crate::signals::Sample::new(
+            sequence,
+            confirmed_scope && self.total == Some(self.entries.len()),
+            status,
+            self.entries.iter().map(|e| (e.id, e.status.as_str())),
+        ))
+    }
+    pub fn schema(&self) -> Vec<String> {
+        self.columns.clone()
+    }
     pub fn status(&self) -> String {
         let count = self.entries.len();
         let total = self
@@ -203,6 +218,22 @@ mod tests {
             Some(total),
             more,
         )
+    }
+    #[test]
+    fn sample_requires_recheck_and_known_scope() {
+        let mut r = Run::default();
+        push(&mut r, "5", "PC", 1, false).unwrap();
+        assert!(r.sample(1, true).is_err());
+        r.detail(5, &[], false).unwrap();
+        push(&mut r, "5", "PC", 1, false).unwrap();
+        assert_eq!(r.schema().len(), 2);
+        let sample = r.sample(1, false).unwrap();
+        assert!(
+            crate::signals::Board::default()
+                .command(glpi_pilot::permissions::Role::Tech, &sample, 4, "", 0)
+                .unwrap()
+                .contains("non vérifié")
+        );
     }
     fn q() -> Query {
         Query::parse("impression;2026-03-20;2026-03-20", true, false).unwrap()

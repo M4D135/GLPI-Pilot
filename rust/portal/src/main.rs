@@ -1,6 +1,6 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod assistant;
 #[cfg(windows)]
 mod atlas;
@@ -38,6 +38,10 @@ mod conversations;
 #[cfg(windows)]
 mod fixture;
 #[cfg(any(windows, test))]
+mod guidance;
+#[cfg(any(windows, test))]
+mod harness;
+#[cfg(any(windows, test))]
 mod harvest;
 #[cfg(windows)]
 mod journal;
@@ -46,11 +50,17 @@ mod policy;
 #[cfg(any(windows, test))]
 mod read;
 #[cfg(any(windows, test))]
+mod signals;
+#[cfg(any(windows, test))]
 mod site;
 #[cfg(windows)]
 mod transfer;
 #[cfg(windows)]
 mod ui;
+#[cfg(any(windows, test))]
+mod update;
+#[cfg(any(windows, test))]
+mod vocabulary;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
