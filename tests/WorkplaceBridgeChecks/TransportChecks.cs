@@ -44,6 +44,9 @@ public sealed partial class BrowserService
             await other.GotoAsync(root + navigation);
             Require(!service.HasRelaisSupportSession(settings), "Cross-tab session invalidation");
         }
+        service._supportSession = new(page, page, root, "synthetic");
+        await page.ReloadAsync();
+        Require(!service.HasRelaisSupportSession(settings), "Reopening the same URL must require a fresh proof");
         service.AttachForTesting(second, list);
         var waiter = service._downloadWaiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await first.CloseAsync();

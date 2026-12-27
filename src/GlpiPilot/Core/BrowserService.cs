@@ -285,7 +285,12 @@ public sealed partial class BrowserService : IAsyncDisposable
                 && (navigation.AbsolutePath.EndsWith("/logout.php", StringComparison.OrdinalIgnoreCase)
                     || Regex.IsMatch(navigation.Query, @"[?&](?:newprofile|active_entity)=", RegexOptions.IgnoreCase))))
                 InvalidateSession(page.Context);
-            _navigationTimes[page] = DateTimeOffset.UtcNow;
+            lock (_bindingLock)
+            {
+                _navigationTimes[page] = DateTimeOffset.UtcNow;
+                if (_supportSession is { } proof && ReferenceEquals(page, proof.Portal))
+                    Volatile.Write(ref proof.DocumentChanged, true);
+            }
             if (!IsTicketDetailPage(page))
             {
                 if (IsAuthenticationUrl(frame.Url)) _authenticationNavigationObserved = true;

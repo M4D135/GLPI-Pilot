@@ -25,6 +25,7 @@ internal static class DocumentTransportChecks
             var pending = new TaskCompletionSource<IAPIResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
             var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             IAPIResponse? late = null;
+            bool delayed = change is "late" or "lateError";
             IBrowserContext Context(IAPIRequestContext? requests) => DocumentDouble.For<IBrowserContext>((method, _) => method.Name switch
             {
                 "get_APIRequest" when requests != null => requests,
@@ -41,7 +42,7 @@ internal static class DocumentTransportChecks
                 if (method.Name != "GetAsync" || args[0] is not string url || !url.StartsWith(source, StringComparison.Ordinal)
                     || args[1] is not APIRequestContextOptions { MaxRedirects: 0, Timeout: 10000 } || ++sent > calls)
                     throw new Exception("Unexpected request " + name);
-                int code = success && sent > 1 ? 200 : status;
+                int code = success && sent == calls ? 200 : status;
                 var headers = new Dictionary<string, string>();
                 if (location != null) headers["Location"] = location;
                 if (change == "badLength") headers["Content-Length"] = "-1";
@@ -71,7 +72,7 @@ internal static class DocumentTransportChecks
                     };
                 });
                 Replace("redirect");
-                if (change != "late") return Task.FromResult(result);
+                if (!delayed || sent != 1) return Task.FromResult(result);
                 late = result;
                 cancellation.Cancel();
                 return pending.Task;
@@ -87,13 +88,26 @@ internal static class DocumentTransportChecks
             }
             catch (Exception ex) when (!success && !cancel && ex is InvalidDataException or InvalidOperationException) { }
             catch (OperationCanceledException) when (cancel && cancellation.IsCancellationRequested) { }
-            if (change == "late")
+            if (delayed)
             {
-                pending.SetResult(late!);
+                if (completed || sent != 1 || !File.ReadAllBytes(file).SequenceEqual(new byte[] { 9 }))
+                    throw new Exception("Premature publication after cancellation");
+                using var waiting = new CancellationTokenSource();
+                var abandoned = service.DownloadTicketDocumentAsync(ticket, item, settings, file, waiting.Token);
+                if (sent != 1 || abandoned.IsCompleted) throw new Exception("Overlapping GET after cancellation");
+                waiting.Cancel();
+                try { await abandoned; throw new Exception("Waiting download ignored cancellation"); }
+                catch (OperationCanceledException) when (waiting.IsCancellationRequested) { }
+                var next = service.DownloadTicketDocumentAsync(ticket, item, settings, file, default);
+                if (sent != 1 || next.IsCompleted) throw new Exception("Overlapping GET before drain");
+                if (change == "lateError") pending.SetException(new IOException("Driver closed"));
+                else pending.SetResult(late!);
+                await next.WaitAsync(TimeSpan.FromSeconds(3));
                 await released.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                completed = success = true;
             }
-            bool bodyRead = success || cancel && change != "late" || change is "body" or "dispose" or "short";
-            if (completed != success || sent != calls || disposed != sent || bodies != (bodyRead ? 1 : 0)
+            bool bodyRead = success || cancel || change is "body" or "dispose" or "short";
+            if (completed != success || sent != calls || disposed != sent - (change == "lateError" ? 1 : 0) || bodies != (bodyRead ? 1 : 0)
                 || !File.ReadAllBytes(file).SequenceEqual(success ? new byte[] { 1, 2, 3 } : new byte[] { 9 })
                 || folder.EnumerateFiles().Count() != 1) throw new Exception("Download contract " + name);
             count++;
@@ -117,14 +131,16 @@ internal static class DocumentTransportChecks
             await Case("replacement on redirect", 302, 1, source, change: "redirect");
             await Case("replacement reading body", 200, 1, change: "body");
             await Case("replacement before publish", 200, 1, change: "dispose");
-            await Case("late response released", 200, 1, cancel: true, change: "late");
+            await Case("late response released", 200, 2, cancel: true, change: "late");
+            await Case("late error releases next request", 200, 2, cancel: true, change: "lateError");
+            await Case("three relative redirects", 302, 4, "document.send.php?docid=7&tickets_id=42", success: true);
             await Case("truncated", 200, 1, size: 4, change: "short");
             await Case("negative length", 200, 1, change: "badLength");
             await Case("partial content", 206, 1);
             await Case("login redirect", 302, 1, front + "login.php");
             await Case("ticket binding removed", 302, 1, source.Split('&')[0]);
             await Case("ambiguous location", 302, 1, source + "&docid=7");
-            Console.WriteLine($"{count}/23 document transfers passed.");
+            Console.WriteLine($"{count}/25 document transfers passed.");
             return 0;
         }
         finally { folder.Delete(true); }

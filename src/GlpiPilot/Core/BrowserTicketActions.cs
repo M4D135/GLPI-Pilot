@@ -18,10 +18,11 @@ public sealed partial class BrowserService
     }
 
     // WaitAsync only cancels the waiter. The driver can still deliver a response.
-    private static async Task DisposeLateResponseAsync(Task<IAPIResponse> pending)
+    private async Task ReleaseAfterResponseAsync(Task<IAPIResponse> pending)
     {
         try { await (await pending.ConfigureAwait(false)).DisposeAsync(); }
         catch (Exception) { /* Cancellation has already been reported to the caller. */ }
+        finally { _ticketReadGate.Release(); }
     }
 
     private static string? Header(IAPIResponse response, string name) =>
@@ -34,10 +35,13 @@ public sealed partial class BrowserService
         if (document.Kind != "document") throw new InvalidOperationException("Sélectionnez un document lu dans la fiche.");
         var destination = Path.GetFullPath(path);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+        var initial = _context;
+        Task<IAPIResponse>? draining = null;
         await _ticketReadGate.WaitAsync(ct);
         try
         {
             var context = await TicketContextAsync(ticket, settings, ct);
+            if (initial is not null && !ReferenceEquals(initial, context)) throw new InvalidOperationException(ChangedSession);
             var revision = Interlocked.Read(ref _sessionRevision);
             bool Current() => IsCurrentContext(context, settings) && revision == Interlocked.Read(ref _sessionRevision);
             var seconds = settings.DownloadTimeoutSeconds;
@@ -53,7 +57,7 @@ public sealed partial class BrowserService
                 var pending = context.APIRequest.GetAsync(address.AbsoluteUri, new() { MaxRedirects = 0, Timeout = step.TimeoutMs });
                 IAPIResponse response;
                 try { response = await pending.WaitAsync(token); }
-                catch (OperationCanceledException) { _ = DisposeLateResponseAsync(pending); throw; }
+                catch (OperationCanceledException) { draining = pending; throw; }
                 try
                 {
                     token.ThrowIfCancellationRequested();
@@ -120,7 +124,10 @@ public sealed partial class BrowserService
         finally
         {
             try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            _ticketReadGate.Release();
+            // The caller returns immediately. Only the unfinished driver request
+            // owns the gate now, including disposal or a late driver fault.
+            if (draining == null) _ticketReadGate.Release();
+            else _ = ReleaseAfterResponseAsync(draining);
         }
     }
 
@@ -128,16 +135,24 @@ public sealed partial class BrowserService
     {
         var target = TicketLinkPolicy.Validate(ticket, relation);
         if (relation.Kind != "relation") throw new InvalidOperationException("Sélectionnez une relation lue dans la fiche.");
-        var context = await TicketContextAsync(ticket, settings, ct);
-        var page = await NewWorkPageAsync(context, ct);
+        var initial = _context;
+        await _ticketReadGate.WaitAsync(ct);
         try
         {
-            if (!IsCurrentContext(context, settings)) throw new InvalidOperationException(ChangedSession);
-            OwnTicketPage(page);
-            await page.GotoAsync(target.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000 }).WaitAsync(ct);
-            if (!IsCurrentContext(context, settings)) throw new InvalidOperationException(ChangedSession);
-            await ShowBrowserAsync(page, ct);
+            var context = await TicketContextAsync(ticket, settings, ct);
+            if (initial is not null && !ReferenceEquals(initial, context)) throw new InvalidOperationException(ChangedSession);
+            var revision = Interlocked.Read(ref _sessionRevision);
+            var page = await NewWorkPageAsync(context, ct);
+            try
+            {
+                if (!IsCurrentContext(context, settings) || revision != Interlocked.Read(ref _sessionRevision)) throw new InvalidOperationException(ChangedSession);
+                OwnTicketPage(page);
+                await page.GotoAsync(target.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000 }).WaitAsync(ct);
+                if (!IsCurrentContext(context, settings) || revision != Interlocked.Read(ref _sessionRevision)) throw new InvalidOperationException(ChangedSession);
+                await ShowBrowserAsync(page, ct);
+            }
+            catch { if (!page.IsClosed) await page.CloseAsync(); throw; }
         }
-        catch { if (!page.IsClosed) await page.CloseAsync(); throw; }
+        finally { _ticketReadGate.Release(); }
     }
 }

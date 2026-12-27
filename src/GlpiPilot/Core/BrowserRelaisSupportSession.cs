@@ -128,17 +128,16 @@ public sealed partial class BrowserService
                     if (identity.Length == 0) continue;
                     ct.ThrowIfCancellationRequested();
                     var proof = new SupportSession(root,page,installation,identity);
-                    // Navigating away (including a logout followed by a return to the same URL)
-                    // requires a fresh proof, even if another authenticated tab remains open.
-                    page.FrameNavigated += (_, frame) => { if (frame == page.MainFrame) Volatile.Write(ref proof.DocumentChanged,true); };
+                    // HookPage tracks every navigation, including a return to this same URL.
+                    // Check its observation under the publication lock after the last await.
                     await ResumeAfterAuthenticationAsync(ct);
                     ct.ThrowIfCancellationRequested();
-                    if (Volatile.Read(ref proof.DocumentChanged) || page.IsClosed) continue;
+                    if (page.IsClosed) continue;
                     lock (_bindingLock)
                     {
                         if (attempt != _supportAttempt || !IsCurrentContext(page.Context, settings))
                             throw new InvalidOperationException("La session du navigateur a changé.");
-                        if (revision != _sessionRevision || Volatile.Read(ref proof.DocumentChanged) || page.IsClosed
+                        if (revision != _sessionRevision || page.IsClosed
                             || !IsSupportPortal(page.Url, installation) || !_navigationTimes.TryGetValue(page, out var latest)
                             || observed != latest) continue;
                         Volatile.Write(ref _supportSession,proof);
