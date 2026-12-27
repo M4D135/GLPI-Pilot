@@ -37,6 +37,6 @@ path = "src/bin/nanolize.rs"
 required-features = ["nanolize"]
 
 [workspace]
-members = ["ui", "desktop"]
+members = ["ui", "desktop", "portal"]
 default-members = [".", "ui", "desktop"]
 resolver = "3"

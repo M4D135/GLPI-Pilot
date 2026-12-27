@@ -1,0 +1,52 @@
+# Run against a standalone native client, without launching a .NET test host.
+param([Parameter(Mandatory=$true)][string]$Client,
+      [Parameter(Mandatory=$true)][string]$Reports,
+      [switch]$InteractiveDesktop)
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Client).Path
+$dir=Split-Path -Parent $exe
+if (Test-Path -LiteralPath $Reports) {throw 'Choose a new reports directory.'}
+$reportsDir=(New-Item -ItemType Directory -Path $Reports).FullName
+$log=Join-Path $reportsDir 'portal-check.txt'
+if (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin @('pilot-portal.exe','WebView2Loader.dll','NOTICE.txt') }) {
+    throw 'Test the isolated package only.'
+}
+if (Test-Path "$dir\WebView2Loader.dll") {
+    $sign=Get-AuthenticodeSignature "$dir\WebView2Loader.dll"
+    if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {throw 'Unexpected loader'}
+}
+if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
+    $me=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if ((Get-CimInstance Win32_ComputerSystem).UserName -ne $me) {throw 'No matching desktop'}
+    $task='GLPI-Pilot-Check-'+[Guid]::NewGuid().ToString('N')
+    $action=New-ScheduledTaskAction -Execute $exe -Argument '--check' -WorkingDirectory $reportsDir
+    $principal=New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+    $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+    $null=Register-ScheduledTask -TaskName $task -Principal $principal -Action $action -Settings $settings
+    try {
+        Start-ScheduledTask -TaskName $task
+        $limit=(Get-Date).AddSeconds(90)
+        $children=@()
+        do {
+            Start-Sleep -Milliseconds 400
+            $process=Get-Process -Name pilot-portal -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+            foreach ($one in $process) {
+                $children+=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$([int]$one.Id)" | Select-Object -ExpandProperty Name)
+            }
+            $running=(Get-ScheduledTask -TaskName $task).State -eq 'Running'
+            if ((Get-Date) -gt $limit) { Stop-ScheduledTask -TaskName $task;throw 'Desktop check timeout' }
+        }while ($running -or (!(Test-Path $log) -and (Get-ScheduledTaskInfo -TaskName $task).LastRunTime.Year -lt 2000))
+        $result=(Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+        $children|Sort-Object -Unique|Set-Content "$reportsDir\children.txt" -Encoding ASCII
+        if ($children -match '^(dotnet|node|playwright)\.exe$') {throw 'Unexpected child process'}
+    }finally{
+        Unregister-ScheduledTask -TaskName $task -Confirm:$false
+        if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {throw 'Temporary task still present'}
+        'Temporary check removed'|Set-Content "$reportsDir\desktop-cleanup.txt" -Encoding ASCII
+    }
+}else{
+    $result=(Start-Process -FilePath $exe -ArgumentList '--check' -WorkingDirectory $reportsDir -Wait -PassThru).ExitCode
+}
+if (!(Test-Path $log)) {throw "No result. Exit $result"}
+Get-Content $log -Encoding UTF8
+if ($result -ne 0 -or (Get-Content $log -Tail 1) -ne 'PASS'){throw "Check failed. Exit $result"}

@@ -102,6 +102,59 @@ impl Frame {
     }
 }
 
+/// Rebuild the final rows in the native host, with no intermediate IPC.
+/// Mismatched DOM tags must fail the whole section, never shift columns.
+pub fn field_row(row: &[String]) -> Option<Vec<String>> {
+    let (label, parts) = row.split_first()?;
+    if parts.is_empty() || !parts.len().is_multiple_of(2) {
+        return None;
+    }
+    let controls = parts
+        .chunks_exact(2)
+        .map(|pair| {
+            Control::deserialize(
+                serde::de::value::StrDeserializer::<serde::de::value::Error>::new(&pair[0]),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let values = field(&controls)?
+        .into_iter()
+        .zip(parts.chunks_exact(2))
+        .map(|(replacement, pair)| replacement.unwrap_or(&pair[1]))
+        .collect::<Vec<_>>();
+    Some(vec![label.clone(), values.join("\n")])
+}
+
+pub fn timeline_row(row: &[String], frame: &Frame) -> Option<Vec<String>> {
+    let [date, author, body, state, details] = row else {
+        return None;
+    };
+    let event = frame.decode();
+    let author = match author.split_at_checked(7) {
+        Some((prefix, rest)) if prefix.eq_ignore_ascii_case("Picture") => rest,
+        _ => author,
+    };
+    let info = [
+        state.as_str(),
+        event.refusal,
+        event.privacy,
+        details.as_str(),
+    ]
+    .into_iter()
+    .filter(|value| !value.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n");
+    Some(vec![
+        event.kind.into(),
+        date.clone(),
+        author.trim().into(),
+        body.clone(),
+        info,
+        event.audience.into(),
+    ])
+}
+
 /// The host has already matched the normalized description label. Old
 /// timelines can lack an audience column. Their private footer still applies.
 pub fn description(timeline: bool, width: usize, withheld: bool) -> &'static str {
@@ -116,6 +169,32 @@ pub fn description(timeline: bool, width: usize, withheld: bool) -> &'static str
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn native_field_rows_keep_control_order_and_reject_incomplete_pairs() {
+        let row = ["Action", "selected", "A", "unchecked", "", "text", "B"].map(String::from);
+        assert_eq!(field_row(&row).unwrap(), ["Action", "A\nNon\nB"]);
+        assert!(field_row(&row[..6]).is_none());
+        assert!(field_row(&["A", "password", ""].map(String::from)).is_none());
+    }
+
+    #[test]
+    fn native_timeline_rebuilds_all_six_columns() {
+        let row = ["Hier", "PICTURE  Zoé", "Résolu", "En attente", "Motif"].map(String::from);
+        let frame = frame("solution", "public", "0");
+        assert_eq!(
+            timeline_row(&row, &frame).unwrap(),
+            [
+                "Solution",
+                "Hier",
+                "Zoé",
+                "Résolu",
+                "En attente\nSolution refusée\nMotif",
+                "Publique"
+            ]
+        );
+        assert!(timeline_row(&row[..4], &frame).is_none());
+    }
 
     fn frame(marks: &str, visibility: &str, flag: &str) -> Frame {
         serde_json::from_value(json!({

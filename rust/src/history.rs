@@ -101,7 +101,7 @@ pub struct Intervention {
     pub confirmation: Option<Passage>,
 }
 
-fn parse_date(raw: &str) -> Option<NaiveDateTime> {
+pub(crate) fn parse_date(raw: &str) -> Option<NaiveDateTime> {
     let raw = raw.trim();
     for format in [
         "%Y-%m-%d %H:%M:%S%.f",

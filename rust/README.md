@@ -2,6 +2,37 @@
 
 Le portage avance en parallèle de l’application Windows. Une variante du client utilise la bibliothèque Rust pour les tickets, les profils et le chargement de l’interface. Elle reste destinée aux essais dans un dossier séparé. L’interface utilise HTML, CSS et JavaScript dans WebView2.
 
+## Client Windows autonome de consultation
+
+Le paquet **pilot-portal** lance une fenêtre Win32 écrite en Rust. Sur Windows x64, extraire le paquet dans un dossier neuf et lancer `pilot-portal.exe`. Le moteur Microsoft Edge WebView2 doit être installé. Avec la cible GNU, conserver le chargeur Microsoft signé `WebView2Loader.dll` à côté du programme.
+
+1. Saisir la racine HTTPS de GLPI, par exemple `https://glpi.exemple.fr/glpi/`, sans nom de fichier, paramètres ou identifiants. Cliquer sur **Connexion**, puis se connecter dans le portail privé. Le profil actif doit autoriser la consultation technique.
+2. Saisir un titre et choisir **Voir les tickets**, ou ouvrir un numéro. Afficher la colonne ID dans GLPI. La page doit présenter un seul tableau de tickets identifiable. Le client lit uniquement la page courante. Utiliser les commandes de pagination du portail et **Relire la page** après un chargement dynamique.
+3. Choisir la synthèse, le traitement complet, un type d’événement ou les documents et relations. La recherche dans le contenu d’une fiche conserve la section et le numéro de ligne. Seules les entrées datées peuvent servir de dernière intervention. Les dates non reconnues restent visibles dans l’historique.
+4. Choisir un lien observé en bas du volet. Le client vérifie à nouveau sa présence sur la fiche. Pour un document, choisir un nom neuf en conservant l’extension proposée. Le fichier est limité à 50 Mio. Un téléchargement refusé, annulé ou invalidé ne doit pas remplacer une copie précédente.
+5. **Déconnexion** ferme la session privée locale. Les documents enregistrés restent sur le poste. Les actions manuelles dans le portail GLPI restent réelles. Le client ne soumet aucun formulaire automatiquement.
+
+Le processus natif n’appelle ni .NET, ni Playwright, ni la DLL hybride. Le navigateur système exécute les deux adaptateurs DOM JavaScript du projet. Les opérations du volet passent par les commandes Win32. La page distante ne reçoit pas de pont de commandes. La navigation principale reste dans la racine choisie. Une authentification nécessitant une fenêtre secondaire ou une redirection vers une autre origine, les installations HTTP, les cadres secondaires, les redirections de documents et les fiches sans ID vérifiable restent hors du périmètre. Aucun serveur local ni port de débogage ne sont nécessaires.
+
+### Construction et contrôle
+
+Sur le HP, utiliser Rust x64 GNU avec LLVM-MinGW dans le PATH. Pour ce couple de versions, le lien GNU par défaut a produit une violation d’accès avant le démarrage. La compilation de référence emploie Clang, LLD et le runtime fourni par Rust. Le script de paquet applique ces réglages pour sa propre invocation. Pour lancer aussi les tests depuis la racine du dépôt complet, utiliser une console de développement PowerShell avec les commandes suivantes.
+
+```powershell
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = (Get-Command x86_64-w64-mingw32-clang.exe).Source
+$env:RUSTFLAGS = '-Clink-self-contained=yes'
+cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml
+cargo clippy --locked --workspace --all-features --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+.\rust\portal\Package.ps1 -Destination .\client-neuf
+.\rust\portal\Check.ps1 -Client .\client-neuf\pilot-portal.exe -Reports .\controle-neuf
+```
+
+Sous OpenSSH, ajouter `-InteractiveDesktop` pour vérifier la fenêtre sur le bureau interactif du même utilisateur. La tâche de contrôle temporaire est supprimée en fin de test. L’option `--check` du binaire doit être lancée dans un dossier de rapport neuf. L’essai utilise le domaine réservé `glpi.invalid` et intercepte les réponses dans WebView2. Il ne consulte pas de compte réel. Les tests de contrat de l’espace de travail complet utilisent des sources C# comme référence. Une archive de construction réduite peut être contrôlée avec `cargo test --locked --manifest-path rust/portal/Cargo.toml`.
+
+### Parité restant à établir
+
+Les 537 noms de `parity/operations.txt` inventorient les commandes du client de référence. Le nouveau client a ses propres commandes et ne reproduit pas tout ce contrat. Les tests de comparaison couvrent des fonctions précises. Il reste à raccorder entre autres les écritures confirmées, l’assistant complet, la conservation et le partage des dossiers, les fonctions hors ligne, l’administration, les tableaux de bord et les autres écrans. Conserver le client historique et ses tests pour contrôler les écarts.
+
 ## Client Windows avec bibliothèque Rust
 
 L’option MSBuild `PilotRust=true` raccorde le client GLPI-Pilot à `pilot_desktop.dll`. Le démarrage ordinaire sans cette option garde le chemin C#. Le client hybride garde WinForms, WebView2, les gestionnaires existants, les formats de fichiers et les confirmations d’écriture. L’exécutable `pilot-native.exe` reste un essai autonome de l’assistant hors ligne.
