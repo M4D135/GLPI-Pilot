@@ -102,6 +102,7 @@ enum Request {
     Exchange(bool),
 }
 pub(super) struct Job {
+    search: Option<(usize, String)>,
     stopped: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<team::Result<String>>>,
     site: String,
@@ -164,6 +165,7 @@ impl Job {
             .map_err(|_| team::IO)?;
         Ok(Self {
             stopped,
+            search: None,
             worker: Some(worker),
             site: site.to_owned(),
             panel,
@@ -196,6 +198,27 @@ impl App {
             return;
         }
         self.win.set(SECOND, "Actualiser");
+        if let Some((option, filter)) = job.search.take() {
+            if job.stopped.load(Ordering::Acquire)
+                || self.win.selected(OPTION) != option
+                || self.win.get(ENTRY) != filter
+            {
+                self.win.status("Recherche arrêtée ou filtre modifié.");
+                return;
+            }
+            match result {
+                Ok(report) => {
+                    self.win.set(OUTPUT, &report);
+                    self.win
+                        .status("Recherche dans les dernières révisions enregistrées sur ce poste.")
+                }
+                Err(e) => {
+                    self.win.set(OUTPUT, e);
+                    self.win.status(e)
+                }
+            }
+            return;
+        }
         let status = if job.stopped.load(Ordering::Acquire) {
             "Arrêt demandé. Vérifiez le registre et les contributions déjà reçues."
         } else {
@@ -742,6 +765,9 @@ pub(super) const TICKETS: &[&str] = &[
     "Historique et conflits",
     "Retirer de la file",
     "Associer le dossier d’équipe",
+    "Rechercher titres et conversations",
+    "Rechercher les suivis",
+    "Statistiques de la bibliothèque",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -792,6 +818,7 @@ impl App {
                 "Numéro de la proposition. Cliquez une première fois pour voir le contenu, puis une seconde fois pour confirmer."
             }
             5 | 7..=9 => "Numéro du ticket à consulter ou à retirer de la file.",
+            11..=13 => collect::FILTER_HELP,
             _ => {
                 "La bibliothèque centrale est réservée à l’équipe autorisée. Les dossiers privés restent séparés."
             }
@@ -807,6 +834,16 @@ impl App {
                 String::new()
             };
             match i {
+                11..=13 => {
+                    let query = crate::conversations::Query::parse(input, i == 12, i == 13)?;
+                    let mut job = Job::launch(site, LIBRARY, move |role| db.search(query, role))?;
+                    job.search = Some((i, text));
+                    self.sync_job = Some(job);
+                    win.set(OUTPUT, "Lecture des copies locales…");
+                    win.set(SECOND, "Arrêter");
+                    win.status("Recherche en cours.");
+                    return Ok(());
+                }
                 10 => {
                     let site_home = self.site().ok_or("Choisissez une installation.")?;
                     let mut store = Store::open(&local(self.check)?, site_home.home(), role())?;

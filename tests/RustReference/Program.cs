@@ -5,6 +5,41 @@ using GlpiPilot.Assistant;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
+// Stable, fictitious inputs for the native conversation reader. The original
+// C# implementations determine the expected coordinates, text and dates.
+if (args is ["--conversations", var target])
+{
+    var part = new TicketDetailSection { Name = "Traitement", Kind = "timeline" };
+    part.Data.Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"];
+    part.Data.Rows = [
+        ["Suivi", "22/03/2027 08:04", "Équipe", "Écran bleu au démarrage", "", "Publique"],
+        ["Suivi", "2027-03-23 23:59:59", "Équipe", "Écran bleu au retour de veille", "", "Publique"],
+        ["Suivi", "24/03/2027", "Camille", "Réseau vérifié", "", "Publique"],
+        ["Tâche", "23/03/2027", "Alex", "Vérifier le câble", "", "Publique"],
+        ["Suivi", "inconnue", "Camille", "Deuxième câble", "", "Publique"],
+        ["Solution", "2027-03-26", "Alex", "Pilote mis à jour", "", "Publique"]
+    ];
+    var detail = new TicketDetailResult { Sections = [part] };
+    string[] terms = ["ecran bleu", "réseau", "CABLE", "équipe", "Traitement", "introuvable"];
+    TicketTimelineFilter[] ranges = [
+        new(), new("Suivi"), new("Suivi", "equipe"),
+        new("Suivi", "", new(2027, 3, 22), new(2027, 3, 23)),
+        new("", "", null, new(2027, 3, 23)), new("", "", new(2027, 3, 24)),
+        new("Tâche", "", new(2027, 3, 23), new(2027, 3, 23)),
+        new("Suivi", "", new(2027, 3, 30))
+    ];
+    var conversationCases = new {
+        part.Data.Headers, part.Data.Rows, part.Name, part.Kind,
+        searches = terms.Select(term => new { term, hits = TicketReadingService.Search(detail, term) }),
+        filters = ranges.Select(filter => new { filter.Type, filter.Author,
+            from = filter.From?.ToString("yyyy-MM-dd"), to = filter.To?.ToString("yyyy-MM-dd"),
+            selected = TicketReadingService.Filter(part.Data.Rows, filter) })
+    };
+    using var outputFile = File.Open(target, FileMode.CreateNew, FileAccess.Write);
+    JsonSerializer.Serialize(outputFile, conversationCases, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+    return;
+}
+
 if (args is ["--weights", var destination])
 {
     using var catalogue = File.Open(destination, FileMode.CreateNew, FileAccess.Write);

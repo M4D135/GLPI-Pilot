@@ -20,6 +20,10 @@ const LOGIN: &str = "Terminez la connexion GLPI, puis relancez la lecture.";
 const MISMATCH: &str = "La fiche ne correspond pas au numéro demandé.";
 
 pub fn script(site: &Site, page: Page) -> Option<String> {
+    build(site, page, "")
+}
+
+pub fn build(site: &Site, page: Page, phase: &str) -> Option<String> {
     let (adapter, code, id) = match page {
         Page::Portal => return None,
         Page::List => (
@@ -29,10 +33,34 @@ const api=window.__glpiPilot, state=api.inspect();
 if (state.hasPasswordField) return 'login';
 const choices=state.tables.filter(t=>t.headers.filter(h=>/^(id|identifiant|n[°o])$/i.test(h.trim())).length===1);
 if(choices.length!==1) return 'table';
-const {headers,rows,keys,warnings}=api.readTable(choices[0].key);
+const {headers,rows,keys,warnings,expectedTotal,next}=api.readTable(choices[0].key);
+let total=expectedTotal, more=!!next&&!next.disabled;
+if(arg.phase){
+    if(next?.ambiguous)return 'pagination';
+    const controls=[...document.querySelectorAll('input[name],select[name],textarea[name]')];
+    const criteria=controls.filter(e=>/^(meta)?criteria\[/i.test(e.name)&&(!['checkbox','radio'].includes(e.type)||e.checked));
+    const expected=new Map([['criteria[0][field]','12'],['criteria[0][searchtype]','equals'],['criteria[0][value]','all']]);
+    if([...expected].some(([name,value])=>{
+        const matches=criteria.filter(e=>e.name===name);
+        return matches.length!==1||matches[0].matches(':disabled')||matches[0].value!==value;
+    })||criteria.some(e=>!expected.has(e.name)&&!(e.name==='criteria[0][link]'&&e.value==='AND'))
+       ||document.querySelector('input.default-filter:checked,input.default-filter:disabled')
+       ||controls.some(e=>/^(savedsearches_id|savedsearch_id|is_deleted)$/.test(e.name)&&!['','0'].includes(e.value)&&(!['checkbox','radio'].includes(e.type)||e.checked)))return 'scope';
+    const owners=document.querySelectorAll('form[data-search-itemtype="Ticket"][data-count][data-start]');
+    if(owners.length>1)return 'pagination';
+    if(owners.length===1){
+        const owner=owners[0], count=owner.dataset.count, offset=owner.dataset.start;
+        const tables=document.querySelectorAll(choices[0].selector);
+        if(tables.length!==1||!owner.contains(tables[0])||tables[0].classList.contains('deleted-results')||
+            !/^\d+$/.test(count)||!Number.isSafeInteger(Number(count))||!Number.isSafeInteger(Number(offset))||
+            offset!==new URL(location.href).searchParams.get('start')||total!=null&&total!==Number(count))return 'pagination';
+        total=Number(count);
+        more=Number(offset)+rows.length<total;
+    }
+}
 if(rows.length>1000) return 'limit';
 if(headers.some(h=>/password|mot de passe|token|secret|jeton|csrf|cookie|clé api/i.test(h)))return 'sensitive';
-return {sections:[{kind:'list',name:'Tickets',headers,rows,keys,warnings}]};
+return {total,more,sections:[{kind:'list',name:'Tickets',headers,rows,keys,warnings}]};
 "#,
             String::new(),
         ),
@@ -45,25 +73,47 @@ if(info.wrongId) return 'id';
 if(!info.ready || info.busy) return 'busy';
 if(!info.identityConfirmed) return 'unverified';
 if(info.sections.length>48)return 'limit';
+let treatment=false,limited=false;
+if(arg.phase){
+    const tabs=api.tabs(arg).filter(tab=>tab.category==='treatment');
+    const timeline=info.sections.some(s=>s.kind==='timeline');
+    if(tabs.length>1) limited=true;
+    if(tabs.length===1 && !timeline && !tabs[0].isActive){
+        if(arg.phase==='open'){
+            const proof=api.tab({...arg,selector:tabs[0].selector});
+            if(!proof.allowed || proof.matches!==1 || proof.key!==tabs[0].key ||
+               !['local-ticket-tab-panel','glpi-common-ticket-tab'].includes(proof.proof))return 'section';
+            const element=document.querySelector(proof.selector);
+            if(!element || element.matches('[onclick]'))return 'section';
+            element.click();
+            return 'opened';
+        }
+        if(arg.phase==='landing')treatment=true;
+    }
+    if(arg.phase==='wait'&&!timeline)return 'busy';
+    if(document.querySelector('.timeline_history .pagination,.timeline_history [data-load-more],.timeline-load-more'))limited=true;
+}
 const sections=[];
 let count=0;
 for(const {selector,kind,name} of info.sections) {
-    const a={...arg, selector,kind,decode:true,maxRows:1000};
+    if(arg.phase && (kind!=='fields'&&kind!=='timeline'||arg.phase==='wait'&&kind!=='timeline'))continue;
+    const a={...arg, selector,kind,decode:true,maxRows:arg.phase?4000:1000};
     const part=api.read(a);
     if(!part.found || part.matches!==1) return 'section';
-    const observations=api.observe(a).filter(o=>['document','relation','task','validation','waiting'].includes(o.kind))
+    if(arg.phase && (part.warnings.length || part.totalRows>part.rows.length))limited=true;
+    const observations=arg.phase?[]:api.observe(a).filter(o=>['document','relation','task','validation','waiting'].includes(o.kind))
         .map(({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd})=>
             ({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd}));
     count+=part.rows.length+observations.length;
     if(count>4000) return 'limit';
     sections.push({kind,name,headers:part.headers,rows:part.rows,frames:part.frames,warnings:part.warnings,observations});
 }
-return {title:info.title,sections};
+return {title:info.title,sections,limited,treatment};
 "#,
             n.to_string(),
         ),
     };
-    let arg = json!({"id":id,"origin":site.origin(),"ticketPath":format!("{}front/ticket.form.php", &site.home()[site.origin().len()..])});
+    let arg = json!({"phase":phase,"id":id,"origin":site.origin(),"ticketPath":format!("{}front/ticket.form.php", &site.home()[site.origin().len()..])});
     let path = if page == Page::List {
         "ticket.php"
     } else {
@@ -79,6 +129,11 @@ if([...document.querySelectorAll('input[type=password],input[autocomplete=one-ti
 if(document.querySelector('[aria-busy=true]'))return 'busy';
 {adapter}
 const data=(()=>{{{code}}})();
+if(arg.phase && data && typeof data==='object'){{
+    const context=[...document.querySelectorAll('select[name],input[name]')].filter(e=>/^(active_entity|entities_id|newprofile|profiles_id)$/.test(e.name)&&!e.closest('#itil-form,form[name="form"]')).map(e=>[e.name,e.value]).sort();
+    if(context.length>100||context.some(([,v])=>v.length>100))return 'scope';
+    data.scope=context;
+}}
 return JSON.stringify(data).length>{MAX_BYTES}?'limit':data;
 }})()"#
     ))
@@ -336,7 +391,57 @@ fn observation(site: &Site, id: u64, v: &serde_json::Value) -> Option<Vec<String
     })
 }
 
+pub enum Scan {
+    Busy,
+    Opened,
+    Page {
+        view: View,
+        total: Option<usize>,
+        more: bool,
+        limited: bool,
+        treatment: bool,
+        scope: Vec<[String; 2]>,
+    },
+}
+pub fn scan(site: &Site, page: Page, raw: &str) -> Read<Scan> {
+    if raw.len() > MAX_BYTES {
+        return Err(LIMIT);
+    }
+    match raw {
+        "\"busy\"" => return Ok(Scan::Busy),
+        "\"opened\"" => return Ok(Scan::Opened),
+        "\"scope\"" => {
+            return Err(
+                "La liste ne confirme pas le filtre Statut = Tous sans restriction supplémentaire.",
+            );
+        }
+        "\"pagination\"" => return Err("Plusieurs paginations possibles. Collecte interrompue."),
+        _ => (),
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Coverage {
+        total: Option<usize>,
+        more: bool,
+        limited: bool,
+        treatment: bool,
+        scope: Vec<[String; 2]>,
+    }
+    let view = parse(site, page, raw, true)?;
+    let c: Coverage = serde_json::from_str(raw).map_err(|_| INVALID)?;
+    Ok(Scan::Page {
+        view,
+        total: c.total,
+        more: c.more,
+        limited: c.limited,
+        treatment: c.treatment,
+        scope: c.scope,
+    })
+}
 pub fn decode(site: &Site, page: Page, raw: &str) -> Read<View> {
+    parse(site, page, raw, false)
+}
+fn parse(site: &Site, page: Page, raw: &str, scanning: bool) -> Read<View> {
     if raw.len() > MAX_BYTES {
         return Err(LIMIT);
     }
@@ -353,7 +458,9 @@ pub fn decode(site: &Site, page: Page, raw: &str) -> Read<View> {
         });
     }
     let mut data: Report = serde_json::from_str(raw).map_err(|_| INVALID)?;
-    if data.sections.is_empty() || data.sections.len() > 48 {
+    if (data.sections.is_empty() && (!scanning || !matches!(page, Page::Ticket(_))))
+        || data.sections.len() > 48
+    {
         return Err(INVALID);
     }
     let id = match page {
@@ -366,7 +473,9 @@ pub fn decode(site: &Site, page: Page, raw: &str) -> Read<View> {
     let mut links = vec![];
     let mut sections = vec![];
     for s in data.sections {
-        if s.rows.len() > 1000 || s.kind == "timeline" && s.frames.len() != s.rows.len() {
+        if s.rows.len() > (if scanning { 4000 } else { 1000 })
+            || s.kind == "timeline" && s.frames.len() != s.rows.len()
+        {
             return Err(INVALID);
         }
         rows.push(vec![s.name.clone()]);
@@ -442,6 +551,32 @@ mod tests {
     }
 
     #[test]
+    fn scope_and_wait_states_are_separate_from_regular_reads() {
+        let s = site();
+        let data = json!({"total":2,"more":true,"sections":[{"kind":"list","name":"Ticket","headers":["ID","Titre"],"rows":[["1","Poste"]],"keys":["Ticket:1"]}]});
+        assert!(matches!(
+            scan(&s, Page::List, &data.to_string()),
+            Ok(Scan::Page {
+                total: Some(2),
+                more: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            scan(&s, Page::Ticket(1), "\"busy\""),
+            Ok(Scan::Busy)
+        ));
+        assert!(scan(&s, Page::Ticket(1), "\"login\"").is_err());
+        assert!(decode(&s, Page::Ticket(1), r#"{"sections":[]}"#).is_err());
+        assert!(matches!(
+            scan(&s, Page::Ticket(1), r#"{"sections":[],"treatment":true}"#),
+            Ok(Scan::Page {
+                treatment: true,
+                ..
+            })
+        ));
+    }
+    #[test]
     fn stable_id_is_checked_for_every_row() {
         let mut data = json!({"sections":[{"kind":"list","name":"Ticket","headers":["ID","Titre"],"rows":[["1 042","Réseau"],["3","Copie"]],"keys":["Ticket:1042","id:3"]}]});
         let run = |v: &serde_json::Value| decode(&site(), Page::List, &v.to_string());
@@ -508,3 +643,6 @@ mod tests {
         assert!(!code.contains("document.cookie"));
     }
 }
+
+#[cfg(test)]
+mod fixture_pages;

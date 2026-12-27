@@ -76,7 +76,8 @@ const MAP: usize = 12;
 const ADMIN: usize = 13;
 const CANVAS: usize = 25;
 const LIBRARY: usize = 14;
-const PANELS: [&str; 15] = [
+const COLLECT: usize = 15;
+const PANELS: [&str; 16] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -92,6 +93,7 @@ const PANELS: [&str; 15] = [
     "Carte et tournées",
     "Administration",
     "Tickets • PostgreSQL et dossier",
+    "Collecte et conversations",
 ];
 const CASE_TASKS: [&str; 14] = [
     "Voir les copies",
@@ -388,16 +390,41 @@ impl Window {
                 let visible = match id {
                     ENTRY => matches!(
                         mode,
-                        ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY
+                        ACTIONS
+                            | ASSIST
+                            | CASES
+                            | ANALYSIS
+                            | TEAM
+                            | MAP
+                            | ADMIN
+                            | LIBRARY
+                            | COLLECT
                     ),
                     OPTION => matches!(
                         mode,
-                        ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
+                        ACTIONS
+                            | ASSIST
+                            | CASES
+                            | PROFILE_VIEW
+                            | TEAM
+                            | MAP
+                            | ADMIN
+                            | LIBRARY
+                            | COLLECT
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
                         mode,
-                        ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY
+                        ACTIONS
+                            | ASSIST
+                            | CASES
+                            | LOG
+                            | ANALYSIS
+                            | TEAM
+                            | MAP
+                            | ADMIN
+                            | LIBRARY
+                            | COLLECT
                     ),
                     _ => mode == READER,
                 };
@@ -409,6 +436,7 @@ impl Window {
             ASSIST => ("Demander", "Effacer"),
             ANALYSIS => ("Préparer", "Calculer"),
             TEAM | ADMIN | LIBRARY => ("Appliquer…", "Actualiser"),
+            COLLECT => ("Collecter…", "Effacer"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
             DAY | BOARD | AGENDA | QUEUE => ("Actualiser", ""),
@@ -613,11 +641,12 @@ impl Window {
             }
             let compose = matches!(
                 mode,
-                ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY
+                ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY | COLLECT
             );
             let start = match mode {
                 READER => 216,
-                ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY => 177,
+                ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
+                | COLLECT => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -627,7 +656,7 @@ impl Window {
             place(ENTRY, x, h - 175, pane, 81);
             let two = matches!(
                 mode,
-                ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY
+                ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY | COLLECT
             );
             place(
                 PRIMARY,
@@ -687,6 +716,7 @@ impl Window {
     }
 }
 struct App {
+    collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
     publication: Option<(String, Instant)>,
     outcome: Option<(u64, &'static str)>,
@@ -705,6 +735,7 @@ struct App {
 }
 impl App {
     fn reset(&mut self, status: &str) {
+        self.collection = None;
         self.transfer = None;
         self.generation = None;
         self.plan = None;
@@ -751,6 +782,19 @@ impl App {
         }
         if cmd == CONNECT && self.browser.is_some() {
             self.disconnect();
+            return Ok(());
+        }
+        if self.collecting() {
+            if cmd == SECOND {
+                self.disconnect();
+                self.win.status("Collecte arrêtée. Session fermée.");
+            } else {
+                unsafe {
+                    SendMessageW(self.win.item(PANEL), CB_SETCURSEL, COLLECT, 0);
+                }
+                self.win
+                    .status("Collecte en cours. Utilisez Arrêter pour fermer la session.");
+            }
             return Ok(());
         }
         if matches!(cmd, PANEL | OPTION | PRIMARY | SECOND) {
@@ -940,7 +984,12 @@ impl App {
                 self.win.links(self.view.as_ref());
             }
         }
+        if self.collecting() {
+            self.advance_collection();
+            return Ok(());
+        }
         match self.browser.as_ref().and_then(Browser::take) {
+            Some(Notice::Scanned(_)) => self.disconnect(),
             Some(Notice::Related(url)) => {
                 self.reset("Chargement…");
                 if let Some(browser) = &self.browser {
@@ -981,11 +1030,13 @@ impl App {
 }
 
 mod check;
+mod collect;
 mod panels;
 mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
+        collection: None,
         sync_job: None,
         publication: None,
         outcome: None,

@@ -392,6 +392,51 @@ impl Doc {
         doc.validate(site)?;
         Ok(doc)
     }
+    pub fn searchable(&self) -> Result<crate::conversations::Entry> {
+        let id = self.seed.ticket.id.parse::<u64>().map_err(|_| BAD)?;
+        let opened = self
+            .seed
+            .index_headers
+            .iter()
+            .zip(&self.seed.index_values)
+            .find(|(h, _)| {
+                matches!(
+                    h.trim().to_lowercase().as_str(),
+                    "date d’ouverture"
+                        | "date d'ouverture"
+                        | "date de création"
+                        | "opening date"
+                        | "created"
+                )
+            })
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
+        let mut entry =
+            crate::conversations::Entry::new(id, &self.seed.title, opened, &self.seed.status)?;
+        let mut sections = Vec::new();
+        if let Some(detail) = &self.detail {
+            for section in &detail.sections {
+                let Some(kind @ ("timeline" | "fields")) = section["kind"].as_str() else {
+                    continue;
+                };
+                let headers: Vec<String> =
+                    serde_json::from_value(section["data"]["headers"].clone()).map_err(|_| BAD)?;
+                let rows: Vec<Vec<String>> =
+                    serde_json::from_value(section["data"]["rows"].clone()).map_err(|_| BAD)?;
+                sections.push(glpi_pilot::ticket::treatment::Section {
+                    kind: kind.into(),
+                    name: section["name"].as_str().unwrap_or("").into(),
+                    headers,
+                    rows,
+                });
+            }
+        }
+        entry.read_sections(
+            &sections,
+            !self.detail_complete || !self.confirmed() || self.conflicts != 0,
+        );
+        Ok(entry)
+    }
     pub fn display(&self) -> String {
         let state = if self.confirmed() && self.detail_complete {
             "complète et confirmée"
@@ -677,6 +722,11 @@ mod tests {
         let a = sample();
         assert!(a.confirmed());
         let shown = a.display();
+        let mut q =
+            crate::conversations::Query::parse("impression;2026-10-20;2026-10-20", false, false)
+                .unwrap();
+        q.visit(&a.searchable().unwrap());
+        assert!(q.report().contains("Redémarrer"));
         for field in [
             "Résolu",
             "Matériel",

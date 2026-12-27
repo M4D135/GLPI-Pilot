@@ -33,8 +33,12 @@ mod actions;
 mod analysis;
 #[cfg(windows)]
 mod browser;
+#[cfg(any(windows, test))]
+mod conversations;
 #[cfg(windows)]
 mod fixture;
+#[cfg(any(windows, test))]
+mod harvest;
 #[cfg(windows)]
 mod journal;
 #[cfg(windows)]

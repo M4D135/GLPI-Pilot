@@ -1,0 +1,288 @@
+//! Two identical ID-ordered passes surround the conversation reads.
+//! URLs and offsets are created locally. No page-supplied link is followed.
+use crate::conversations::{Entry, Query};
+use glpi_pilot::{connector, ticket::treatment::Section};
+type Result<T> = std::result::Result<T, &'static str>;
+const DRIFT: &str =
+    "La liste GLPI a changé ou sa pagination est incohérente. Recommencez la collecte.";
+const COLUMNS: &str = "Affichez exactement une colonne ID et une colonne Titre dans GLPI.";
+const LIMIT: &str =
+    "Collecte interrompue. La limite de 64 Mio en mémoire ou de 100 000 tickets a été atteinte.";
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Step {
+    Index(u32),
+    Ticket(u64),
+    Done,
+}
+
+#[derive(Default)]
+pub struct Run {
+    columns: Vec<String>,
+    entries: Vec<Entry>,
+    modified: Vec<String>,
+    total: Option<usize>,
+    position: usize,
+    cursor: usize,
+    index_ready: bool,
+    verifying: bool,
+    done: bool,
+    bytes: usize,
+}
+
+fn column(headers: &[String], names: &[&str]) -> Result<Option<usize>> {
+    let mut matches = headers
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| names.contains(&name.trim().to_lowercase().as_str()));
+    let index = matches.next().map(|(i, _)| i);
+    if matches.next().is_some() {
+        return Err(COLUMNS);
+    }
+    Ok(index)
+}
+impl Run {
+    pub fn step(&self) -> Step {
+        if self.done {
+            Step::Done
+        } else if self.verifying || !self.index_ready {
+            Step::Index(self.position as u32)
+        } else {
+            Step::Ticket(self.entries[self.cursor].id)
+        }
+    }
+    pub fn status(&self) -> String {
+        let count = self.entries.len();
+        let total = self
+            .total
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| "total GLPI inconnu".into());
+        if self.done {
+            let incomplete = self.entries.iter().filter(|e| e.limited).count();
+            let hidden = self.entries.iter().map(|e| e.hidden).sum::<usize>();
+            return format!(
+                "{} titres relus sur {total} • {} conversations avec réserves • {hidden} élément(s) écarté(s) pour confidentialité.\r\nPérimètre de la liste GLPI autorisée. Données de cette session uniquement.",
+                count, incomplete
+            );
+        }
+        if self.verifying {
+            return format!(
+                "Contrôle des titres et de l’ordre • {} sur {count}",
+                self.position
+            );
+        }
+        if self.cursor < count {
+            return format!("Lecture des conversations • {} sur {count}", self.cursor);
+        }
+        format!("Lecture des titres • {count} sur {total}")
+    }
+    pub fn page(
+        &mut self,
+        headers: &[String],
+        rows: &[Vec<String>],
+        expected: Option<usize>,
+        more: bool,
+    ) -> Result<()> {
+        if !matches!(self.step(), Step::Index(_)) || rows.is_empty() || rows.len() > 1000 {
+            return Err(DRIFT);
+        }
+        if self.columns.is_empty() {
+            self.columns = headers.to_vec();
+            self.total = expected
+        }
+        if headers != self.columns || self.total != expected {
+            return Err(DRIFT);
+        }
+        let end = self.position + rows.len();
+        if end > 100_000 || expected.is_some_and(|x| x > 100_000) {
+            return Err(LIMIT);
+        }
+        if expected.is_some_and(|x| x < end || more != (end < x)) {
+            return Err(DRIFT);
+        }
+        let id = column(headers, &["id", "identifiant", "n°", "no"])?.ok_or(COLUMNS)?;
+        let title =
+            column(headers, &["titre", "title", "intitulé", "nom", "name"])?.ok_or(COLUMNS)?;
+        let opened = column(
+            headers,
+            &[
+                "date d'ouverture",
+                "date d’ouverture",
+                "date de création",
+                "opening date",
+                "created",
+            ],
+        )?;
+        let status = column(headers, &["statut", "état", "status"])?;
+        let modified = column(
+            headers,
+            &[
+                "dernière modification",
+                "date de modification",
+                "last update",
+                "dernière mise à jour",
+            ],
+        )?;
+        for (n, row) in rows.iter().enumerate() {
+            if row.len() != headers.len() {
+                return Err(DRIFT);
+            }
+            let value = |i: Option<usize>| i.map(|i| row[i].trim()).unwrap_or("");
+            let key = connector::read_id(&row[id]).map_err(|_| DRIFT)?;
+            if self.verifying {
+                let i = self.position + n;
+                let old = self.entries.get(i).ok_or(DRIFT)?;
+                if old.id != key
+                    || old.title != row[title].trim()
+                    || old.status != value(status)
+                    || opened.is_some() && !value(opened).is_empty() && old.opened != value(opened)
+                    || self.modified[i] != value(modified)
+                {
+                    return Err(DRIFT);
+                }
+            } else {
+                if self.entries.last().is_some_and(|last| last.id >= key) {
+                    return Err(DRIFT);
+                }
+                let entry = Entry::new(key, &row[title], value(opened), value(status))?;
+                self.bytes += entry.bytes() + value(modified).len();
+                if self.bytes > 64 * 1024 * 1024 {
+                    return Err(LIMIT);
+                }
+                self.entries.push(entry);
+                self.modified.push(value(modified).to_owned());
+            }
+        }
+        self.position = end;
+        if !more {
+            if self.verifying {
+                if end != self.entries.len() {
+                    return Err(DRIFT);
+                }
+                self.done = true
+            } else {
+                self.position = 0;
+                self.index_ready = true
+            }
+        }
+        Ok(())
+    }
+    pub fn detail(&mut self, id: u64, sections: &[Section], limited: bool) -> Result<()> {
+        if self.step() != Step::Ticket(id) {
+            return Err(DRIFT);
+        }
+        let entry = &mut self.entries[self.cursor];
+        let before = entry.bytes();
+        entry.read_sections(sections, limited);
+        self.bytes += entry.bytes().saturating_sub(before);
+        if self.bytes > 64 * 1024 * 1024 {
+            return Err(LIMIT);
+        }
+        self.cursor += 1;
+        if self.cursor == self.entries.len() {
+            self.verifying = true
+        }
+        Ok(())
+    }
+    pub fn search(&self, mut q: Query) -> Result<String> {
+        if !self.done {
+            return Err("Aucune collecte vérifiée dans cette session.");
+        }
+        for e in &self.entries {
+            q.visit(e)
+        }
+        Ok(format!("{}\r\n\r\n{}", self.status(), q.report()))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn push(run: &mut Run, id: &str, title: &str, total: usize, more: bool) -> Result<()> {
+        run.page(
+            &["ID".into(), "Titre".into()],
+            &[vec![id.into(), title.into()]],
+            Some(total),
+            more,
+        )
+    }
+    fn q() -> Query {
+        Query::parse("impression;2026-03-20;2026-03-20", true, false).unwrap()
+    }
+    #[test]
+    fn pages_followups_and_full_recheck() {
+        let mut r = Run::default();
+        push(&mut r, "5", "PC", 2, true).unwrap();
+        assert_eq!(r.step(), Step::Index(1));
+        push(&mut r, "9", "Demande", 2, false).unwrap();
+        assert_eq!(r.step(), Step::Ticket(5));
+        assert!(r.search(q()).is_err());
+        r.detail(5, &[], false).unwrap();
+        let section = Section {
+            name: "Traitement".into(),
+            kind: "timeline".into(),
+            headers: [
+                "Type",
+                "Date",
+                "Auteur",
+                "Contenu",
+                "Informations",
+                "Visibilité",
+            ]
+            .map(String::from)
+            .to_vec(),
+            rows: vec![
+                [
+                    "Suivi",
+                    "20/03/2026",
+                    "A",
+                    "impression bloquée",
+                    "",
+                    "Publique",
+                ]
+                .map(String::from)
+                .to_vec(),
+            ],
+        };
+        r.detail(9, &[section], false).unwrap();
+        assert_eq!(r.step(), Step::Index(0));
+        push(&mut r, "5", "PC", 2, true).unwrap();
+        assert!(r.search(q()).is_err());
+        push(&mut r, "9", "Demande", 2, false).unwrap();
+        assert_eq!(r.step(), Step::Done);
+        let text = r.search(q()).unwrap();
+        assert!(
+            text.contains("#9 • Demande")
+                && !text.contains("#5 • PC")
+                && text.contains("1 conversations avec réserves")
+        )
+    }
+    #[test]
+    fn refuses_repeated_ids_truncated_scope_and_changed_titles() {
+        let mut r = Run::default();
+        assert!(push(&mut r, "5", "PC", 2, false).is_err());
+        let mut r = Run::default();
+        push(&mut r, "5", "PC", 2, true).unwrap();
+        assert!(push(&mut r, "5", "PC", 2, false).is_err());
+        let mut r = Run::default();
+        push(&mut r, "5", "PC", 1, false).unwrap();
+        assert!(r.detail(6, &[], false).is_err());
+        r.detail(5, &[], false).unwrap();
+        assert!(push(&mut r, "5", "Autre", 1, false).is_err());
+        assert!(r.search(q()).is_err())
+    }
+    #[test]
+    fn unknown_total_never_claims_server_coverage() {
+        let mut r = Run::default();
+        let page = |r: &mut Run| {
+            r.page(
+                &["ID".into(), "Titre".into()],
+                &[vec!["42".into(), "Imprimante".into()]],
+                None,
+                false,
+            )
+        };
+        page(&mut r).unwrap();
+        r.detail(42, &[], true).unwrap();
+        page(&mut r).unwrap();
+        assert!(r.status().contains("total GLPI inconnu"))
+    }
+}

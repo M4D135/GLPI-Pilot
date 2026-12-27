@@ -1,0 +1,441 @@
+{
+  "headers": [
+    "Type",
+    "Date",
+    "Auteur",
+    "Contenu",
+    "Informations",
+    "Visibilit\u00E9"
+  ],
+  "rows": [
+    [
+      "Suivi",
+      "22/03/2027 08:04",
+      "\u00C9quipe",
+      "\u00C9cran bleu au d\u00E9marrage",
+      "",
+      "Publique"
+    ],
+    [
+      "Suivi",
+      "2027-03-23 23:59:59",
+      "\u00C9quipe",
+      "\u00C9cran bleu au retour de veille",
+      "",
+      "Publique"
+    ],
+    [
+      "Suivi",
+      "24/03/2027",
+      "Camille",
+      "R\u00E9seau v\u00E9rifi\u00E9",
+      "",
+      "Publique"
+    ],
+    [
+      "T\u00E2che",
+      "23/03/2027",
+      "Alex",
+      "V\u00E9rifier le c\u00E2ble",
+      "",
+      "Publique"
+    ],
+    [
+      "Suivi",
+      "inconnue",
+      "Camille",
+      "Deuxi\u00E8me c\u00E2ble",
+      "",
+      "Publique"
+    ],
+    [
+      "Solution",
+      "2027-03-26",
+      "Alex",
+      "Pilote mis \u00E0 jour",
+      "",
+      "Publique"
+    ]
+  ],
+  "name": "Traitement",
+  "kind": "timeline",
+  "searches": [
+    {
+      "term": "ecran bleu",
+      "hits": [
+        {
+          "sectionIndex": 0,
+          "rowIndex": 0,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 22/03/2027 08:04\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au d\u00E9marrage\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 1,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 2027-03-23 23:59:59\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au retour de veille\nInformations : \nVisibilit\u00E9 : Publique"
+        }
+      ]
+    },
+    {
+      "term": "r\u00E9seau",
+      "hits": [
+        {
+          "sectionIndex": 0,
+          "rowIndex": 2,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 24/03/2027\nAuteur : Camille\nContenu : R\u00E9seau v\u00E9rifi\u00E9\nInformations : \nVisibilit\u00E9 : Publique"
+        }
+      ]
+    },
+    {
+      "term": "CABLE",
+      "hits": [
+        {
+          "sectionIndex": 0,
+          "rowIndex": 3,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : T\u00E2che\nDate : 23/03/2027\nAuteur : Alex\nContenu : V\u00E9rifier le c\u00E2ble\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 4,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : inconnue\nAuteur : Camille\nContenu : Deuxi\u00E8me c\u00E2ble\nInformations : \nVisibilit\u00E9 : Publique"
+        }
+      ]
+    },
+    {
+      "term": "\u00E9quipe",
+      "hits": [
+        {
+          "sectionIndex": 0,
+          "rowIndex": 0,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 22/03/2027 08:04\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au d\u00E9marrage\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 1,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 2027-03-23 23:59:59\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au retour de veille\nInformations : \nVisibilit\u00E9 : Publique"
+        }
+      ]
+    },
+    {
+      "term": "Traitement",
+      "hits": [
+        {
+          "sectionIndex": 0,
+          "rowIndex": 0,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 22/03/2027 08:04\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au d\u00E9marrage\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 1,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 2027-03-23 23:59:59\nAuteur : \u00C9quipe\nContenu : \u00C9cran bleu au retour de veille\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 2,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : 24/03/2027\nAuteur : Camille\nContenu : R\u00E9seau v\u00E9rifi\u00E9\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 3,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : T\u00E2che\nDate : 23/03/2027\nAuteur : Alex\nContenu : V\u00E9rifier le c\u00E2ble\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 4,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Suivi\nDate : inconnue\nAuteur : Camille\nContenu : Deuxi\u00E8me c\u00E2ble\nInformations : \nVisibilit\u00E9 : Publique"
+        },
+        {
+          "sectionIndex": 0,
+          "rowIndex": 5,
+          "section": "Traitement",
+          "kind": "timeline",
+          "text": "Type : Solution\nDate : 2027-03-26\nAuteur : Alex\nContenu : Pilote mis \u00E0 jour\nInformations : \nVisibilit\u00E9 : Publique"
+        }
+      ]
+    },
+    {
+      "term": "introuvable",
+      "hits": []
+    }
+  ],
+  "filters": [
+    {
+      "type": "",
+      "author": "",
+      "from": null,
+      "to": null,
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "22/03/2027 08:04",
+            "\u00C9quipe",
+            "\u00C9cran bleu au d\u00E9marrage",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "2027-03-23 23:59:59",
+            "\u00C9quipe",
+            "\u00C9cran bleu au retour de veille",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "24/03/2027",
+            "Camille",
+            "R\u00E9seau v\u00E9rifi\u00E9",
+            "",
+            "Publique"
+          ],
+          [
+            "T\u00E2che",
+            "23/03/2027",
+            "Alex",
+            "V\u00E9rifier le c\u00E2ble",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "inconnue",
+            "Camille",
+            "Deuxi\u00E8me c\u00E2ble",
+            "",
+            "Publique"
+          ],
+          [
+            "Solution",
+            "2027-03-26",
+            "Alex",
+            "Pilote mis \u00E0 jour",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 0,
+        "total": 6
+      }
+    },
+    {
+      "type": "Suivi",
+      "author": "",
+      "from": null,
+      "to": null,
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "22/03/2027 08:04",
+            "\u00C9quipe",
+            "\u00C9cran bleu au d\u00E9marrage",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "2027-03-23 23:59:59",
+            "\u00C9quipe",
+            "\u00C9cran bleu au retour de veille",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "24/03/2027",
+            "Camille",
+            "R\u00E9seau v\u00E9rifi\u00E9",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "inconnue",
+            "Camille",
+            "Deuxi\u00E8me c\u00E2ble",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 0,
+        "total": 6
+      }
+    },
+    {
+      "type": "Suivi",
+      "author": "equipe",
+      "from": null,
+      "to": null,
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "22/03/2027 08:04",
+            "\u00C9quipe",
+            "\u00C9cran bleu au d\u00E9marrage",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "2027-03-23 23:59:59",
+            "\u00C9quipe",
+            "\u00C9cran bleu au retour de veille",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 0,
+        "total": 6
+      }
+    },
+    {
+      "type": "Suivi",
+      "author": "",
+      "from": "2027-03-22",
+      "to": "2027-03-23",
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "22/03/2027 08:04",
+            "\u00C9quipe",
+            "\u00C9cran bleu au d\u00E9marrage",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "2027-03-23 23:59:59",
+            "\u00C9quipe",
+            "\u00C9cran bleu au retour de veille",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 1,
+        "total": 6
+      }
+    },
+    {
+      "type": "",
+      "author": "",
+      "from": null,
+      "to": "2027-03-23",
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "22/03/2027 08:04",
+            "\u00C9quipe",
+            "\u00C9cran bleu au d\u00E9marrage",
+            "",
+            "Publique"
+          ],
+          [
+            "Suivi",
+            "2027-03-23 23:59:59",
+            "\u00C9quipe",
+            "\u00C9cran bleu au retour de veille",
+            "",
+            "Publique"
+          ],
+          [
+            "T\u00E2che",
+            "23/03/2027",
+            "Alex",
+            "V\u00E9rifier le c\u00E2ble",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 1,
+        "total": 6
+      }
+    },
+    {
+      "type": "",
+      "author": "",
+      "from": "2027-03-24",
+      "to": null,
+      "selected": {
+        "rows": [
+          [
+            "Suivi",
+            "24/03/2027",
+            "Camille",
+            "R\u00E9seau v\u00E9rifi\u00E9",
+            "",
+            "Publique"
+          ],
+          [
+            "Solution",
+            "2027-03-26",
+            "Alex",
+            "Pilote mis \u00E0 jour",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 1,
+        "total": 6
+      }
+    },
+    {
+      "type": "T\u00E2che",
+      "author": "",
+      "from": "2027-03-23",
+      "to": "2027-03-23",
+      "selected": {
+        "rows": [
+          [
+            "T\u00E2che",
+            "23/03/2027",
+            "Alex",
+            "V\u00E9rifier le c\u00E2ble",
+            "",
+            "Publique"
+          ]
+        ],
+        "unreadableDates": 0,
+        "total": 6
+      }
+    },
+    {
+      "type": "Suivi",
+      "author": "",
+      "from": "2027-03-30",
+      "to": null,
+      "selected": {
+        "rows": [],
+        "unreadableDates": 1,
+        "total": 6
+      }
+    }
+  ]
+}

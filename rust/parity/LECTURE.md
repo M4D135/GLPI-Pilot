@@ -1,0 +1,44 @@
+# Vérifier le portage des lectures GLPI
+
+La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operations.txt`. Ouvrir le fichier UTF-8 avec le séparateur tabulation. La deuxième colonne indique le fichier C# et la ligne de déclaration de chaque opération. Les chemins de la quatrième colonne partent de `rust/portal/src`.
+
+## Interpréter le relevé
+
+| État du portage | Nombre | Critère |
+| --- | ---: | --- |
+| Portée | 2 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Partielle | 95 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Non portée | 440 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+
+La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
+
+La colonne de comparaison est indépendante de celle du portage. Deux opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 532 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+
+- `conversation_reference.rs` compare le texte et les coordonnées de six recherches C# puis les lignes, les dates illisibles et les totaux de huit filtres. Ces filtres portent sur les passages d’une fiche. Les statistiques sur plusieurs fiches relèvent des essais Rust.
+- `actions.json` concerne les libellés, les destinataires et les effets attendus des six écritures. La référence antérieure reste inchangée.
+- `roundtrip-ordered.log` et `folderinterop.log` se trouvent dans `GLPI-Pilot-1d937b9-Rapports.zip`. Les deux clients y échangent des données fictives. Ces rapports concernent la révision précédente du transport.
+
+## Reproduire sur des données fictives
+
+Depuis la racine du dépôt complet, dans un répertoire de travail sans ancien fichier de sortie, régénérer les données avec le service C# du dépôt. L’option `--conversations` refuse de remplacer un fichier existant. L’adaptateur se trouve exclusivement dans le projet de tests de référence.
+
+```powershell
+dotnet run --project tests/RustReference/RustReference.csproj -c Release -p:PlaywrightPlatform=none -- --conversations "$PWD/verification-conversations.json"
+if ($LASTEXITCODE) {throw 'Échec de la référence'}
+if ((Get-FileHash ./verification-conversations.json).Hash -ne (Get-FileHash ./rust/parity/conversations.json).Hash) {throw 'Écart dans le jeu de référence'}
+$env:GLPI_TEST_CHROMIUM = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'
+if (!(Test-Path $env:GLPI_TEST_CHROMIUM)) {throw 'Indiquer le chemin du navigateur Chromium'}
+cargo test --locked --manifest-path rust/Cargo.toml -p glpi-pilot --lib --test conversation_reference --test operation_matrix -- --nocapture
+cargo test --locked --manifest-path rust/Cargo.toml -p pilot-portal --bin pilot-portal -- --nocapture
+cargo clippy --locked --manifest-path rust/Cargo.toml -p pilot-portal --all-targets -- -D warnings
+```
+
+Le test du navigateur local doit imprimer `DOM PASS`. Sans `GLPI_TEST_CHROMIUM`, seul ce passage est omis. Il emploie le lecteur du client sur un document synthétique à profil isolé, sans serveur. Deux pages de liste, un changement de filtre, un onglet Traitement, un mauvais identifiant et la recherche du symptôme dans le suivi sont contrôlés. Le document simule l’adresse du portail. Il ne valide pas l’authentification.
+
+Sur Windows, construire et lancer le contrôle interactif du paquet selon `rust/README.md`. Attendre la ligne `timeline symptom date statistics verification and erase without POST ok` et le `PASS` final. La compilation croisée ne vérifie pas cette interaction.
+
+## Étapes à qualifier
+
+- Contrôler les grandes chronologies paginées, les onglets personnalisés et le changement de profil sur une installation de recette autorisée.
+- Valider les statistiques métier avancées, la mise à jour et le retour arrière dans un environnement jetable.
+- Comparer la fenêtre d’origine état par état, puis les parcours d’apprentissage manuel et OpenCode, avant de remplacer les traitements historiques.

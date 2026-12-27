@@ -78,6 +78,7 @@ impl App {
                 ),
                 CASES => win.choices(OPTION, &CASE_TASKS),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
+                COLLECT => win.choices(OPTION, collect::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
                 MAP => win.choices(OPTION, work::MAPS),
                 ADMIN => win.choices(OPTION, work::ADMIN_TASKS),
@@ -169,6 +170,13 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == COLLECT {
+            if let Err(reason) = self.collect_command(cmd) {
+                self.win.set(OUTPUT, reason);
+                self.win.status(reason);
+            }
             return Ok(());
         }
         if matches!(mode, TEAM | MAP | ADMIN | LIBRARY) {

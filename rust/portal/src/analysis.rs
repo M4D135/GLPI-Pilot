@@ -268,6 +268,29 @@ impl Table {
 mod tests {
     use super::*;
     #[test]
+    fn help_examples_use_the_same_local_aggregations() {
+        let t = Table {
+            columns: ["Statut", "Titre", "Coût", "Catégorie"]
+                .map(String::from)
+                .to_vec(),
+            rows: vec![
+                ["En attente", "VPN", "4", "Réseau"]
+                    .map(String::from)
+                    .to_vec(),
+            ],
+        };
+        let prompts = HELP
+            .lines()
+            .filter_map(|line| line.strip_prefix("• "))
+            .collect::<Vec<_>>();
+        assert_eq!(prompts.len(), 3);
+        for prompt in prompts {
+            let plan = t.prepare(prompt, 1).unwrap();
+            let text = t.run(&plan, 1).unwrap();
+            assert!(!text.is_empty())
+        }
+    }
+    #[test]
     fn no_partial_clauses_or_stale_draft() {
         let t = Table {
             columns: ["Statut", "Titre", "Coût"].map(String::from).to_vec(),

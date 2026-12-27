@@ -108,6 +108,9 @@ fn response(uri: &str) -> (i32, &'static str) {
             200,
             r#"
 <!doctype html><meta charset="utf-8"><h1>Tickets</h1>
+<form><select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
+<select name="criteria[0][searchtype]"><option value="equals" selected>est</option></select>
+<select name="criteria[0][value]"><option value="all" selected>Tous</option></select></form>
 <table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th></tr></thead>
 <tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>Paris</td></tr>
 <tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td></tr></tbody></table>"#,
@@ -144,7 +147,7 @@ const DETAIL: &str = r#"<!doctype html><meta charset="utf-8">
 <a href="document.send.php?docid=13&amp;tickets_id=42">Blocs.pdf</a>
 <a href="document.send.php?docid=9&amp;tickets_id=43">NE_PAS_LIRE</a>
 <div class="timeline_history">
-<div class="h_item"><div class="h_content ITILFollowup"><div class="rich_text_container">Diagnostic initial</div></div></div>
+<div class="h_item"><div class="h_content ITILFollowup"><span class="h_date">20/12/2026 15:10</span><div class="rich_text_container">Diagnostic initial</div></div></div>
 <div class="h_item"><div class="h_content TicketTask"><div class="rich_text_container">Tester le client</div><span class="task-due">30/12/2026</span></div></div>
 <div class="h_item"><div class="h_content ITILSolution refused"><div class="rich_text_container">Relancer Outlook</div></div></div>
 </div></form>

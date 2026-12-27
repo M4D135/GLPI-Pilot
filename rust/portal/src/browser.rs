@@ -31,6 +31,7 @@ pub enum Notice {
     Clear(&'static str),
     Loaded(Page),
     Report(read::View),
+    Scanned(Box<read::Scan>),
     Related(String),
 }
 impl State {
@@ -309,7 +310,10 @@ impl Browser {
 
     pub fn take(&self) -> Option<Notice> {
         let notice = self.state.borrow_mut().result.take()?;
-        if matches!(notice, Notice::Report(_) | Notice::Related(_)) {
+        if matches!(
+            notice,
+            Notice::Report(_) | Notice::Scanned(_) | Notice::Related(_)
+        ) {
             if crate::policy::profile().active() == Role::User {
                 return Some(Notice::Clear(ROLE));
             }
@@ -441,13 +445,24 @@ impl Browser {
         result.pointer("/result/value").cloned()
     }
 
+    pub fn at(&self, address: &str) -> bool {
+        self.current().is_some() && self.state.borrow().ready.as_deref() == Some(address)
+    }
     pub fn read(&self) -> Result<()> {
+        self.read_page("")
+    }
+    pub fn read_page(&self, phase: &'static str) -> Result<()> {
         if crate::policy::profile().active() == Role::User {
             return Err(ROLE.into());
         }
         let uri = source(&self.web)?;
         let page = self.site.classify(&uri).ok_or(BLOCKED)?;
-        let js = read::script(&self.site, page).ok_or("Ouvrez une liste ou une fiche.")?;
+        let js = if phase.is_empty() {
+            read::script(&self.site, page)
+        } else {
+            read::build(&self.site, page, phase)
+        }
+        .ok_or("Ouvrez une liste ou une fiche.")?;
         let generation = {
             let mut state = self.state.borrow_mut();
             if state.ready.as_ref() != Some(&uri) {
@@ -471,12 +486,17 @@ impl Browser {
                     let report = if result.is_err() {
                         Err("Lecture interrompue.")
                     } else {
-                        read::decode(&site, page, &raw)
+                        if phase.is_empty() {
+                            read::decode(&site, page, &raw).map(Notice::Report)
+                        } else {
+                            read::scan(&site, page, &raw)
+                                .map(|scan| Notice::Scanned(Box::new(scan)))
+                        }
                     };
                     let mut state = state.borrow_mut();
                     state.pending = None;
                     state.result = Some(match report {
-                        Ok(view) => Notice::Report(view),
+                        Ok(notice) => notice,
                         Err(reason) => Notice::Clear(reason),
                     });
                     Ok(())

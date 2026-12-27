@@ -209,6 +209,29 @@ impl Library {
             pending
         ))
     }
+    pub fn search(
+        &self,
+        mut query: crate::conversations::Query,
+        role: impl Fn() -> Role,
+    ) -> Result<String> {
+        require(role(), false)?;
+        // Read a single current revision per ticket. Neither old versions nor
+        // alternative conflict payloads may inflate the results.
+        for key in self.keys("ticket/")? {
+            require(role(), false)?;
+            let id = key.strip_prefix("ticket/").ok_or(IO)?;
+            let rev = get::<i64>(&self.db, &key)?.ok_or(IO)?;
+            let (doc, _): (Doc, String) =
+                get(&self.db, &format!("history/{id}/{rev:020}"))?.ok_or(IO)?;
+            doc.validate(&self.state.site)?;
+            if doc.seed.ticket.id != id || doc.central_revision != rev {
+                return Err(IO);
+            }
+            query.visit(&doc.searchable()?);
+        }
+        require(role(), false)?;
+        Ok(query.report())
+    }
     pub fn show(&self, id: &str, history: bool) -> Result<String> {
         let latest = format!("ticket/{id}");
         let rev = get::<i64>(&self.db, &latest)?.ok_or("Ticket absent de la bibliothèque.")?;

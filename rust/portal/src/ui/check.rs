@@ -253,6 +253,46 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
     match *step {
         0 if status.starts_with("Connectez-vous") => {
             writeln!(file, "home ok")?;
+            pick(app, PANEL, COLLECT)?;
+            app.command(PRIMARY)?;
+            if !app.collecting() {
+                return Err("collecte non démarrée".into());
+            }
+            *step = -1;
+            return Ok(false);
+        }
+        -1 if !app.collecting() => {
+            if app.collection.is_none() {
+                writeln!(file, "collecte interrompue • {status}")?;
+                return Err(FAILED.into());
+            }
+            pick(app, OPTION, 2)?;
+            app.win.set(ENTRY, "diagnostic;2026-12-20;2026-12-20");
+            app.command(PRIMARY)?;
+            let found = app.win.get(OUTPUT);
+            if !found.contains("#42 • Messagerie bloquée")
+                || !found.contains("Diagnostic initial")
+                || found.contains("#75")
+                || fixture::posts() != 0
+            {
+                return Err("filtre de conversation isolée".into());
+            }
+            pick(app, OPTION, 3)?;
+            app.win.set(ENTRY, "diagnostic");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("En attente • 1") {
+                return Err("statistiques des suivis".into());
+            }
+            app.command(SECOND)?;
+            if app.collection.is_some() || app.win.get(OUTPUT).contains("Diagnostic initial") {
+                return Err("effacement de collecte".into());
+            }
+            writeln!(
+                file,
+                "timeline symptom date statistics verification and erase without POST ok"
+            )?;
+            pick(app, PANEL, READER)?;
+            *step = 0;
             app.command(LIST)?;
         }
         1 if app.view.is_some() => {
