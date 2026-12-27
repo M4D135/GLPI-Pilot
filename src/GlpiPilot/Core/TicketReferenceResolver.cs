@@ -8,6 +8,9 @@ public static class TicketReferenceResolver
 {
     private const string TicketListSuffix = "/front/ticket.php";
     private const string TicketFormSuffix = "/front/ticket.form.php";
+    private const string IdLength = "L’identifiant du ticket doit être un entier strictement positif, sans titre ni autre texte.";
+    private const string IdGroups = "Les espaces dans l’identifiant doivent uniquement séparer des groupes de trois chiffres.";
+    private const string IdDigits = "L’identifiant du ticket doit contenir uniquement des chiffres et être strictement positif. Aucun numéro n’est déduit d’un titre.";
     private static readonly HashSet<string> IdHeaders = new(StringComparer.OrdinalIgnoreCase) { "ID", "Identifiant", "Ticket ID" };
     private static readonly char[] GroupSpaces = { ' ', '\u00A0', '\u202F', '\u2007' };
 
@@ -68,18 +71,38 @@ public static class TicketReferenceResolver
             TargetUrlPolicy.PersistedTarget(portal.AbsoluteUri), StringComparison.Ordinal);
     }
 
+    // Browser reads accept a strict numeric identity. Free-text ticket search
+    // is deliberately more permissive and must not be used for navigation.
+    internal static string ReadId(string? value)
+    {
+#if GLPI_PILOT_RUST
+        string text = (value ?? "").Trim();
+        if (text.Length is 0 or > 64) throw Error(IdLength);
+        var result = RustInterop.Call<string>(new { kind = "glpiReadId", text });
+        return result switch
+        {
+            "groups" => throw Error(IdGroups),
+            "digits" => throw Error(IdDigits),
+            _ when result.Length is > 0 and <= 20 && result[0] != '0' && result.All(char.IsAsciiDigit) => result,
+            _ => throw Error(IdDigits)
+        };
+#else
+        return NormalizeId(value);
+#endif
+    }
+
     internal static string NormalizeId(string? value)
     {
         string text = (value ?? "").Trim();
         if (text.Length == 0 || text.Length > 64)
-            throw Error("L’identifiant du ticket doit être un entier strictement positif, sans titre ni autre texte.");
+            throw Error(IdLength);
         string[] groups = text.Split(GroupSpaces, StringSplitOptions.RemoveEmptyEntries);
         if (groups.Length > 1 && (groups[0].Length is < 1 or > 3 || groups.Skip(1).Any(group => group.Length != 3)))
-            throw Error("Les espaces dans l’identifiant doivent uniquement séparer des groupes de trois chiffres.");
+            throw Error(IdGroups);
         string digits = string.Concat(groups);
         if (digits.Length == 0 || digits.Any(c => c is < '0' or > '9') ||
             !ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) || id == 0)
-            throw Error("L’identifiant du ticket doit contenir uniquement des chiffres et être strictement positif. Aucun numéro n’est déduit d’un titre.");
+            throw Error(IdDigits);
         return id.ToString(CultureInfo.InvariantCulture);
     }
 

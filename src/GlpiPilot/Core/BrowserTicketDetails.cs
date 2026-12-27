@@ -278,10 +278,10 @@ public sealed partial class BrowserService
 
     private static TicketReference ValidateTicketReference(TicketReference ticket, AppSettings settings)
     {
-        var id = TicketReferenceResolver.NormalizeId(ticket.Id);
+        var id = TicketReferenceResolver.ReadId(ticket.Id);
         var target = TicketReferenceResolver.ReadHttpUrl(ticket.Url, "L’adresse de la fiche");
         var parameters = TicketReferenceResolver.ParseQuery(target);
-        if (parameters.Count(pair => pair.Key == "id") != 1 || TicketReferenceResolver.NormalizeId(parameters.First(pair => pair.Key == "id").Value) != id)
+        if (parameters.Count(pair => pair.Key == "id") != 1 || TicketReferenceResolver.ReadId(parameters.First(pair => pair.Key == "id").Value) != id)
             throw new InvalidOperationException("L’adresse de la fiche ne correspond pas à l’identifiant sélectionné.");
         var template = target.GetLeftPart(UriPartial.Path) + "?" + string.Join("&", parameters.Select(pair =>
             pair.Key + "=" + (pair.Key == "id" ? "{id}" : Uri.EscapeDataString(pair.Value))));
@@ -317,7 +317,7 @@ public sealed partial class BrowserService
             throw new InvalidOperationException("La navigation a quitté la fiche en consultation. Aucune donnée n’a été lue.");
         var identities = values.Where(pair => pair.Key == "id").ToArray();
         if (identities.Length != 1 || identities[0].Value.Length == 0) return false;
-        try { wrongTicket = TicketReferenceResolver.NormalizeId(identities[0].Value) != ticket.Id; }
+        try { wrongTicket = TicketReferenceResolver.ReadId(identities[0].Value) != ticket.Id; }
         catch (InvalidOperationException) { wrongTicket = true; }
         return !wrongTicket;
     }

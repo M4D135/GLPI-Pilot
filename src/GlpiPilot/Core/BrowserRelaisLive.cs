@@ -97,7 +97,7 @@ public sealed partial class BrowserService
         var id = LiveInput(q.TicketId, 20);
         if (q.Anywhere && q != new RelaisLiveQuery(q.Text, q.StatusCode, StatusGroup: q.StatusGroup, PreferRecent: q.PreferRecent) { Anywhere = true, Also = q.Also })
             throw new InvalidDataException("Une recherche dans tout le ticket ne prend que des mots et un statut.");
-        var normalized = q with { Text = LiveInput(q.Text, 200), Also = LiveInput(q.Also, 200), TicketId = id.Length == 0 ? "" : TicketReferenceResolver.NormalizeId(id),
+        var normalized = q with { Text = LiveInput(q.Text, 200), Also = LiveInput(q.Also, 200), TicketId = id.Length == 0 ? "" : TicketReferenceResolver.ReadId(id),
             Location = LiveInput(q.Location, 100), Equipment = LiveInput(q.Equipment, 100), Group = LiveInput(q.Group, 200), Entity = LiveInput(q.Entity, 200), Category = LiveInput(q.Category, 200), Technician = LiveInput(q.Technician, 200),
             StatusGroup = LiveInput(q.StatusGroup, 16), DateFrom = LiveInput(q.DateFrom, 10), DateTo = LiveInput(q.DateTo, 10) };
         if (normalized.Priority is < 1 or > 6 || normalized.StatusCode is < 1 or > 6 || normalized.StatusGroup is not ("" or "active" or "closed")
@@ -206,6 +206,21 @@ public sealed partial class BrowserService
     // Build probes and result pages from the requested criteria alone. The visible
     // table's URL is kept separately for restoration, never as the base of a query.
     private static List<string> LiveSearchPairs(IReadOnlyList<LiveCriterion> criteria, int nativeStart, bool preferRecent = false)
+#if GLPI_PILOT_RUST
+        => RustSearchPairs(criteria, nativeStart, preferRecent ? "recent" : "live");
+
+    private static List<string> RustSearchPairs(IReadOnlyList<LiveCriterion> criteria, int start, string mode) =>
+        RustInterop.Call<List<string>>(new
+        {
+            kind = "glpiSearch", mode, start,
+            criteria = criteria.Select(c => new { c.Field, c.Operator, c.Value, c.Link, c.Group })
+        });
+#else
+        => LiveSearchPairsReference(criteria, nativeStart, preferRecent);
+#endif
+
+    // Keep the independent form decoder (LiveNames) on the browser side.
+    private static List<string> LiveSearchPairsReference(IReadOnlyList<LiveCriterion> criteria, int nativeStart, bool preferRecent)
     {
         var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "start=" + nativeStart.ToString(CultureInfo.InvariantCulture) };
         // GLPI ticket option 19 is the native modification date. It
@@ -531,7 +546,7 @@ public sealed partial class BrowserService
     private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct,
         Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder, RelaisLivePage? listed = null)
     {
-        id = TicketReferenceResolver.NormalizeId(id);
+        id = TicketReferenceResolver.ReadId(id);
         var result = listed ?? await SearchRelaisLiveAsync(settings, new(TicketId: id), null, ct);
         if (scope.Length != 0 && scope != result.Scope) throw new InvalidOperationException("Le périmètre du ticket GLPI a changé.");
         if (result.Total != 1 || result.Rows.Count != 1 || result.Rows[0].Id != id)

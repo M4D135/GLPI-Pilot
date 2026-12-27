@@ -2,6 +2,8 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
+if (args is ["--connectors"]) return await ConnectorChecks.RunAsync();
+
 var tests = WorkOperationChecks.Create();
 tests.AddRange(WorkTicketChecks.Create());
 tests.AddRange(WorkBridgeChecks.Create());

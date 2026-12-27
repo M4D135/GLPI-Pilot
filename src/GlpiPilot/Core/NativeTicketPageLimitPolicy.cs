@@ -6,6 +6,49 @@ internal sealed record NativeTicketPageLimitEvidence(string Scope, int Count, in
 
 internal static class NativeTicketPageLimitPolicy
 {
+#if GLPI_PILOT_RUST
+    // Share only equality information for the active profile and headers.
+    // Neither the portal URL nor search criteria are needed to verify a page.
+    private static T Compare<T>(string mode, NativeTicketPageLimitEvidence left, NativeTicketPageLimitEvidence right,
+        int? inventoryTotal = null, int requestedLimit = 0)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Token(string label)
+        {
+            if (!labels.TryGetValue(label, out var token))
+                labels.Add(label, token = labels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return token;
+        }
+        object Page(NativeTicketPageLimitEvidence page) => new
+        {
+            scope = page.Scope == left.Scope ? "same" : "other", page.Count, page.Start, page.Limit,
+            headers = page.Headers.Select(Token).ToArray(), page.Ids
+        };
+        return RustInterop.Call<T>(new { kind = "glpiPage", mode, before = Page(left), after = Page(right), inventoryTotal, requestedLimit });
+    }
+
+    internal static bool MayCompare(bool ready, bool documentReady, bool pending, bool responseObserved) =>
+        RustInterop.Call<bool>(new { kind = "glpiReady", ready, documentReady, pending, responseObserved });
+
+    internal static bool SameObservation(NativeTicketPageLimitEvidence left, NativeTicketPageLimitEvidence right) =>
+        Compare<bool>("same", left, right);
+
+    internal static string? Refusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after) =>
+        Reason("refusal", before, after);
+
+    internal static string? ScopeRefusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after) =>
+        Reason("scope", before, after);
+
+    private static string? Reason(string mode, NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after)
+    {
+        string message = Compare<string>(mode, before, after);
+        return message.Length == 0 ? null : message;
+    }
+
+    internal static bool VerifiedGrowth(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after,
+        int? inventoryTotal, int requestedLimit) =>
+        Compare<bool>("growth", before, after, inventoryTotal, requestedLimit);
+#else
     // readyState can be "interactive" while a deferred script still prepares GLPI's profile/entity widgets.
     // The activity's pending flag also covers the real DOMContentLoaded barrier of the native navigation.
     internal static bool MayCompare(bool ready, bool documentReady, bool pending, bool responseObserved) =>
@@ -55,4 +98,5 @@ internal static class NativeTicketPageLimitPolicy
             return "Des tickets présents avant le changement de pagination ne figurent plus dans la page reçue.";
         return null;
     }
+#endif
 }

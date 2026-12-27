@@ -8,10 +8,18 @@ L’option MSBuild `PilotRust=true` raccorde le client GLPI-Pilot à `pilot_desk
 
 - Rust fournit les 188 ressources intégrées de l’interface via WebView2, sans serveur. Les messages du document local passent par le contrôle de l’origine, de l’enveloppe et du registre des opérations. Le client transmet ensuite le JSON d’origine au répartiteur C# pour préserver les nombres et les noms de propriétés.
 - Le rôle considéré par Rust vient de l’affectation du compte Windows, de son plafond et du choix local. Les changements de profil restent soumis aux contrôles de verrouillage et de simulation. Le client Windows garde la persistance, la relecture des règles Windows et l’invalidation des actions déjà préparées.
-- Rust choisit le profil de source par identifiant, retrouve la ligne d’un ticket par numéro, réconcilie les sélections après actualisation et filtre les listes de tickets et dossiers conservés. Le routage de l’assistant distingue une demande de résumé d’une demande d’aide. La session GLPI, la consultation distante et les mutations passent toujours par les connecteurs C#.
+- Rust choisit le profil de source par identifiant, retrouve la ligne d’un ticket par numéro, réconcilie les sélections après actualisation et filtre les listes de tickets et dossiers conservés. Le routage de l’assistant distingue une demande de résumé d’une demande d’aide. La session GLPI, l’envoi des requêtes dans le navigateur, la lecture du document retourné et les écritures restent en C#.
 - Dans **Ma journée**, Rust sélectionne les dossiers selon les sept filtres, tient compte de la mise en attente et calcule les rappels échus. Le contrôle avant notification réutilise la même règle. Un report qui se termine maintenant laisse passer le rappel. Un acquittement à l’heure exacte du rappel le masque. Les notifications restent dans le client Windows.
 - Pour le résumé de session, Rust décide quelles priorités, échéances et évolutions signaler. Le client rapproche les dossiers par clé, valide la comparabilité des relevés et formate les lignes en français. Les dates de rappel représentent un instant UTC. Les échéances du relevé suivent l’heure locale du poste. Seuls les indicateurs, codes et dates nécessaires passent dans ces deux appels, par lots de 512 dossiers au maximum.
 - Les échanges restent en mémoire, dans le processus du client. L’adaptateur traite les lignes par lots et ne journalise pas les messages. La DLL est chargée par son chemin absolu dans le dossier du client. Garder l’exécutable et la DLL issus de la même construction.
+
+### Connecteurs de lecture GLPI
+
+Avec `PilotRust=true`, la bibliothèque construit les paramètres de recherche de l’assistant et de l’index. L’assistant conserve les groupes de critères et peut trier sur la date de modification. L’index utilise des critères à plat et un tri par identifiant croissant. Le navigateur choisit l’origine de la requête et vérifie indépendamment les champs et le périmètre du formulaire reçu. La DLL ne reçoit ni les cookies de session ni l’adresse du portail.
+
+Pour ouvrir une fiche ou vérifier une redirection, Rust contrôle l’identifiant numérique strict. Une référence extraite d’un titre ou de texte libre ne suffit pas pour autoriser cette lecture. C# vérifie toujours l’installation, la route, les paramètres de consultation et l’identité demandée.
+
+Lors d’un changement de taille de page, le client transmet à Rust les identifiants et les compteurs observés. Il remplace le périmètre et les intitulés des colonnes par des codes d’égalité locaux. Rust vérifie la stabilité de la page, signale les pertes et doublons et n’accepte une hausse du total initial que dans les conditions d’inventaire prévues. Le navigateur conserve la restauration du filtre et la gestion de l’annulation.
 
 ### Construire et vérifier
 
@@ -28,7 +36,10 @@ dotnet publish tests/WorkplaceBridgeChecks/WorkplaceBridgeChecks.csproj -c Relea
 Copy-Item $dll .\artifacts\bureau-tickets
 $env:GLPI_TEST_CHROMIUM = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe
+.\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe --connectors
 ```
+
+La commande `--connectors` utilise Chromium ou Edge avec des réponses GLPI fictives interceptées par Playwright. Elle reprend les contrôles de pagination de `TicketLibraryAcquisitionChecks` et les parcours de `TicketSearchIndexChecks`. La variante Rust compare aussi les requêtes encodées aux constructeurs C# et vérifie les identifiants et les adresses de fiches. Le script Windows enregistre cette suite séparément dans `connectors.log`.
 
 Le test d’intégration lit le dossier `web` de la racine pour vérifier chaque ressource, puis pilote tout le document dans Chromium avec un adaptateur de fenêtre simulé. `PILOT_CHECK_SCREENSHOTS` peut désigner un dossier neuf pour les captures. Sous macOS, placer `libpilot_desktop.dylib` près de l’assembly de test et utiliser la variante Playwright de l’architecture locale.
 

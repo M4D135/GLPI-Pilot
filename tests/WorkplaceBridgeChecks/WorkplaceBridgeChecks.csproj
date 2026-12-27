@@ -12,5 +12,9 @@
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/bridge.js" Link="BrowserScripts/bridge.js" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/native-export.js" Link="BrowserScripts/native-export.js" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/ticket-details.js" Link="BrowserScripts/ticket-details.js" />
+    <Compile Include="../TicketLibraryAcquisitionChecks/NativePageLimitChecks.cs" Link="Connectors/NativePageLimitChecks.cs" />
+    <Compile Include="../TicketLibraryAcquisitionChecks/NativePageLimitPolicyChecks.cs" Link="Connectors/NativePageLimitPolicyChecks.cs" />
+    <Compile Include="../TicketSearchIndexChecks/BrowserChecks.cs" Link="Connectors/BrowserChecks.cs" />
+    <Compile Include="../TicketSearchIndexChecks/UiChecks.cs" Link="Connectors/UiChecks.cs" />
   </ItemGroup>
 </Project>

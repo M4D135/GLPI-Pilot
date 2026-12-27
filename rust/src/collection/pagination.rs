@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NativeTicketPageLimitEvidence {
     pub scope: String,
     pub count: i32,

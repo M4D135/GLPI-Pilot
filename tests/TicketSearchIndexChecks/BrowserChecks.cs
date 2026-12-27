@@ -68,6 +68,17 @@ internal static class BrowserChecks
         var anchor = await context.NewPageAsync(); await anchor.GotoAsync(source);
         var service = new BrowserService(); service.AttachForTesting(context, source);
         var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", ListTimeoutSeconds = 5, DetailTimeoutSeconds = 5 };
+        // A live assistant search uses the same native list but a different
+        // sort and page size. Its cursor must not affect the index below.
+        var request = new RelaisLiveQuery(Text: "Imprimante", PreferRecent: true);
+        var live = await service.SearchRelaisLiveAsync(settings, request, null, default);
+        Check(live.Total == total && live.Rows.Count == 25 && live.Rows[0].Id == "1" && live.NextCursor.Length > 0
+            && calls.Any(url => url.Contains("sort=19&order=DESC")), "live assistant requests recent tickets first");
+        var following = await service.SearchRelaisLiveAsync(settings, request, live.NextCursor, default);
+        Check(following.Start == 25 && following.Rows.Count == 25 && following.Rows[0].Id == "26"
+            && following.Rows[^1].Id == "50" && details == 0 && context.Pages.Count == 1 && anchor.Url == source,
+            "live continuation reads the next 25 tickets and leaves the original browser tab intact");
+        calls.Clear();
         var store = new TicketLibraryStore(Path.Combine(root, "browser.sqlite"));
         var filter = new TicketSearchIndexFilter { Text = "Imprimante", DateFrom = "2026-01-01", DateTo = "2026-12-31", Priority = 4, Technician = "Atelier", Group = "Atelier", Entity = "Atelier", Category = "Atelier" };
         var state = await store.BeginSearchIndexAsync("browser", "https://glpi-index.invalid/glpi", filter);

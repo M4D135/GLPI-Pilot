@@ -2,13 +2,25 @@
 //! persists operator state or executes a request from a web document.
 #![deny(unsafe_op_in_unsafe_fn)]
 use glpi_pilot::{
-    bridge, day,
+    bridge,
+    collection::pagination::{NativeTicketPageLimitEvidence, may_compare},
+    connector::{self, Criterion, SearchMode},
+    day,
     permissions::{self, Profile, Role},
     ticket, web,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum PageCheck {
+    Same,
+    Scope,
+    Refusal,
+    Growth,
+}
 
 #[derive(Deserialize)]
 #[serde(
@@ -69,6 +81,27 @@ enum Call<'a> {
         comparable: bool,
         now: i64,
         rows: Vec<day::BriefFacts>,
+    },
+    GlpiSearch {
+        mode: SearchMode,
+        start: u32,
+        criteria: Vec<Criterion>,
+    },
+    GlpiReadId {
+        text: String,
+    },
+    GlpiReady {
+        ready: bool,
+        document_ready: bool,
+        pending: bool,
+        response_observed: bool,
+    },
+    GlpiPage {
+        mode: PageCheck,
+        before: NativeTicketPageLimitEvidence,
+        after: NativeTicketPageLimitEvidence,
+        inventory_total: Option<i32>,
+        requested_limit: i32,
     },
     SourceProfile {
         ids: Vec<String>,
@@ -193,6 +226,41 @@ fn dispatch(input: &[u8]) -> Option<Value> {
                     .collect::<Vec<_>>()
             )
         }
+        Call::GlpiSearch {
+            mode,
+            start,
+            criteria,
+        } => json!(connector::search_pairs(mode, start, &criteria)),
+        Call::GlpiReadId { text } => match connector::read_id(&text) {
+            Ok(id) => json!(id.to_string()),
+            Err(connector::IdError::Groups) => json!("groups"),
+            Err(connector::IdError::Digits) => json!("digits"),
+        },
+        Call::GlpiReady {
+            ready,
+            document_ready,
+            pending,
+            response_observed,
+        } => json!(may_compare(
+            ready,
+            document_ready,
+            pending,
+            response_observed
+        )),
+        Call::GlpiPage {
+            mode,
+            before,
+            after,
+            inventory_total,
+            requested_limit,
+        } => match mode {
+            PageCheck::Same => json!(before.same_observation(&after)),
+            PageCheck::Scope => json!(before.scope_refusal(&after).unwrap_or_default()),
+            PageCheck::Refusal => json!(before.refusal(&after).unwrap_or_default()),
+            PageCheck::Growth => {
+                json!(before.verified_growth(&after, inventory_total, requested_limit))
+            }
+        },
         Call::SourceProfile { ids, id, create } => {
             // Only identities cross the ABI. A stale selection must never
             // silently create a source, nor change an ambiguous one.

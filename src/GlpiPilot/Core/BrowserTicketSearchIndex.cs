@@ -9,6 +9,26 @@ namespace GlpiPilot.Core;
 
 public sealed partial class BrowserService
 {
+    private static List<string> IndexSearchPairs(IReadOnlyList<LiveCriterion> criteria, int start, bool noDefault)
+#if GLPI_PILOT_RUST
+        => RustSearchPairs(criteria, start, noDefault ? "indexNoDefault" : "index");
+#else
+        => IndexSearchPairsReference(criteria, start, noDefault);
+#endif
+
+    private static List<string> IndexSearchPairsReference(IReadOnlyList<LiveCriterion> criteria, int start, bool noDefault)
+    {
+        var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "sort=2", "order=ASC", "start=" + start.ToString(CultureInfo.InvariantCulture) };
+        if (noDefault) pairs.Add("nodefault=1");
+        for (int i = 0; i < criteria.Count; i++)
+        {
+            var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]"; var criterion = criteria[i];
+            pairs.Add(QueryPair(prefix + "[field]", criterion.Field)); pairs.Add(QueryPair(prefix + "[searchtype]", criterion.Operator));
+            pairs.Add(QueryPair(prefix + "[value]", criterion.Value)); if (i > 0) pairs.Add(QueryPair(prefix + "[link]", criterion.Link));
+        }
+        return pairs;
+    }
+
     /// <summary>A durable account/profile/entity fingerprint; unlike a live citation it survives a browser restart.</summary>
     public async Task<string> ReadTicketSearchIndexScopeAsync(AppSettings settings, CancellationToken ct, bool history = false)
     {
@@ -163,14 +183,7 @@ public sealed partial class BrowserService
             }
             async Task<TicketSearchIndexPage> ReadPage(int start, bool preparePager = false)
             {
-                var pairs = new List<string> { "reset=reset", "is_deleted=0", "as_map=0", "browse=0", "sort=2", "order=ASC", "start=" + start.ToString(CultureInfo.InvariantCulture) };
-                if (initial.DefaultFilter) pairs.Add("nodefault=1");
-                for (int i = 0; i < criteria.Count; i++)
-                {
-                    var prefix = "criteria[" + i.ToString(CultureInfo.InvariantCulture) + "]"; var criterion = criteria[i];
-                    pairs.Add(QueryPair(prefix + "[field]", criterion.Field)); pairs.Add(QueryPair(prefix + "[searchtype]", criterion.Operator));
-                    pairs.Add(QueryPair(prefix + "[value]", criterion.Value)); if (i > 0) pairs.Add(QueryPair(prefix + "[link]", criterion.Link));
-                }
+                var pairs = IndexSearchPairs(criteria, start, initial.DefaultFilter);
                 searched = true; await Navigate(source.AbsoluteUri + "?" + string.Join('&', pairs));
                 await CheckScope();
                 var live = await LiveResultsAsync(page!, source, criteria, start, start, RelaisNativePageCap, ct, automatic);

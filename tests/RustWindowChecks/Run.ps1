@@ -59,6 +59,7 @@ $edge = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\E
 if (Test-Path $edge) { $env:GLPI_TEST_CHROMIUM = $edge }
 else { $failed++; 'Edge unavailable, browser tests omitted' | Out-File "$reports\summary.log" -Append }
 Invoke-PilotCheck 'workplace' "$root\workplace\WorkplaceBridgeChecks.exe" @() $root
+Invoke-PilotCheck 'connectors' "$root\workplace\WorkplaceBridgeChecks.exe" @('--connectors') $root
 if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
     # Windows OpenSSH runs in session 0. Only use the existing desktop of the
     # same operator. No password, elevation, trigger or persistent task.
