@@ -29,6 +29,12 @@ cargo clippy --locked --workspace --all-features --all-targets --manifest-path r
 
 Sous OpenSSH, ajouter `-InteractiveDesktop` pour vérifier la fenêtre sur le bureau interactif du même utilisateur. La tâche de contrôle temporaire est supprimée en fin de test. L’option `--check` du binaire doit être lancée dans un dossier de rapport neuf. L’essai utilise le domaine réservé `glpi.invalid` et intercepte les réponses dans WebView2. Il ne consulte pas de compte réel. Les tests de contrat de l’espace de travail complet utilisent des sources C# comme référence. Une archive de construction réduite peut être contrôlée avec `cargo test --locked --manifest-path rust/portal/Cargo.toml`.
 
+### Préparation des actions
+
+Le module Rust `ticket::actions` valide les six familles de formulaires sur des relevés fournis par un hôte de confiance. Il contrôle la destination, le champ, le bouton, les valeurs, le profil et l’absence de reçu incertain. Un aperçu est consommé par la confirmation et expire au bout de deux minutes. Le code relit la fiche avant et après l’enregistrement de l’intention. Un changement de session, de structure ou de contenu empêche l’appel d’envoi.
+
+La référence `parity/actions.json` provient de `TicketActionService.Operation`, `Audience` et `Effect` exécutés sous Windows pour les six actions, dans l’ordre affectation, statut, priorité, suivi, tâche et solution. Pour chacune, les valeurs de visibilité sont `public`, `private` et la chaîne vide. Les tests simulent l’écriture du reçu et l’envoi. Le client de consultation ne pilote pas encore les formulaires de modification. Il reste à raccorder l’inspection du formulaire, la confirmation opérateur, le journal durable et la vérification du résultat dans GLPI.
+
 ### Parité restant à établir
 
 Les 537 noms de `parity/operations.txt` inventorient les commandes du client de référence. Le nouveau client a ses propres commandes et ne reproduit pas tout ce contrat. Les tests de comparaison couvrent des fonctions précises. Il reste à raccorder entre autres les écritures confirmées, l’assistant complet, la conservation et le partage des dossiers, les fonctions hors ligne, l’administration, les tableaux de bord et les autres écrans. Conserver le client historique et ses tests pour contrôler les écarts.

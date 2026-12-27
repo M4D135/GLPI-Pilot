@@ -1,5 +1,6 @@
 //! Ticket identities and read-only summary requests. A match does not grant
 //! permission to open a ticket or to modify anything in GLPI.
+pub mod actions;
 mod asked;
 mod grammar;
 mod references;
