@@ -14,6 +14,7 @@ pub mod lanes;
 pub mod mcp;
 pub mod models;
 pub mod notes;
+pub mod observations;
 pub mod permissions;
 pub mod reading;
 pub mod session;

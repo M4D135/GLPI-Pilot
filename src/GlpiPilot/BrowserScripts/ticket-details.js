@@ -487,6 +487,46 @@
       alreadyActive: element.getAttribute('aria-selected') === 'true' || element.classList.contains('active') || !!element.closest('.ui-tabs-active'), proof, key };
   }
 
+  // A mention in prose is not proof of a relation. Use the same filter for
+  // the visible ticket and the library, including links inside timeline cards.
+  function reference(link, argument, passive = false) {
+    if (!visible(link) || unsafeElement(link) || secretGroup(link)
+      || link.closest('.nav-tabs,.ui-tabs-nav,[role=tablist],.search-pager,.tab_cadre_pager,.timeline_form,.h_controls')) return null;
+    const card = link.closest(TIMELINE_ITEMS);
+    if (card) {
+      const visibility = (card.getAttribute('data-visibility') || '').trim().toLowerCase();
+      const flag = (card.getAttribute('data-is-private') || '').trim().toLowerCase();
+      if (!['', 'public', 'publique', 'published'].includes(visibility) || !['', '0', 'false'].includes(flag)
+        || card.matches('.private,.is_private,.private-item')
+        || [...card.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)) return null;
+    }
+    let url;
+    try { url = new URL(link.href, location.href); } catch { return null; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.href.length > 8192) return null;
+    const keys = [...url.searchParams.keys()];
+    if (new Set(keys).size !== keys.length || keys.some(k => /password|token|csrf|secret|cookie|session|authorization|api.?key|delete|purge|update|save|add|restore|massiveaction|action|submit|force|clone/i.test(k))) return null;
+    const title = textOf(link);
+    if (!title) return null;
+    const path = argument.ticketPath || location.pathname;
+    const front = path.slice(0, path.lastIndexOf('/front/') + 1) + 'front/';
+    const document = url.pathname.endsWith('/front/document.send.php');
+    const form = /\/front\/(ticket|problem|change|computer|monitor|printer|networkequipment|peripheral|phone|software|user|group)\.form\.php$/.exec(url.pathname);
+    if (!document && !form) return passive ? {kind:'link', title, url:url.href, identity:'', relatedType:''} : null;
+    if (url.origin !== argument.origin || url.hash || url.pathname !== front + (document ? 'document.send.php' : form[1] + '.form.php')) return null;
+    const identity = url.searchParams.get(document ? 'docid' : 'id') || '';
+    if (!/^[0-9]{1,20}$/.test(identity) || /^0+$/.test(identity)) return null;
+    if (document) {
+      if (keys.some(key => !['docid','tickets_id','itemtype','items_id'].includes(key))
+        || ['tickets_id','items_id'].some(key => url.searchParams.has(key) && url.searchParams.get(key) !== argument.id)
+        || url.searchParams.has('itemtype') !== url.searchParams.has('items_id')
+        || (url.searchParams.has('itemtype') && url.searchParams.get('itemtype') !== 'Ticket')) return null;
+      return {kind:'document', identity, title, url:url.href, relatedType:''};
+    }
+    if (keys.length !== 1 || link.closest('.rich_text_container,.timeline-content-body,.item_content,[contenteditable=true]')
+      || (form[1] === 'ticket' && canonicalId(identity) === canonicalId(argument.id))) return null;
+    return {kind:'relation', identity, title, url:url.href, relatedType:form[1]};
+  }
+
   function observe(argument = {}) {
     if (location.origin !== argument.origin) return [];
     const identity = inspect({ id: argument.id, origin: argument.origin });
@@ -536,29 +576,13 @@
         waitingEnd: value(node, '[data-waiting-end],.waiting-end') || labelled(node, ['fin de mise en attente','waiting end']),
         waitingReason: value(node, '[data-waiting-reason],.waiting-reason') || labelled(node, ['motif attente','motif de mise en attente','waiting reason']) });
     }
-    const path = argument.ticketPath || location.pathname;
-    const installation = path.slice(0, path.lastIndexOf('/front/') + 1);
     for (const link of root.querySelectorAll('a[href]')) {
-      if (!visible(link) || unsafeElement(link) || secretGroup(link)) continue;
-      let url; try { url = new URL(link.href, location.href); } catch { continue; }
-      if (url.origin !== argument.origin || !url.pathname.startsWith(installation + 'front/') || url.username || url.password || url.hash || new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length
-        || [...url.searchParams.keys()].some(k => /delete|purge|update|add|token|action|submit|force|clone/i.test(k))) continue;
-      const endpoint = url.pathname.slice((installation + 'front/').length), title = textOf(link);
-      if (!title) continue;
-      if (endpoint === 'document.send.php' && /^\d+$/.test(url.searchParams.get('docid') || '')
-        && [...url.searchParams.keys()].every(k => ['docid','tickets_id','itemtype','items_id'].includes(k))
-        && ['tickets_id','items_id'].every(k => !url.searchParams.has(k) || url.searchParams.get(k) === argument.id)
-        && (!url.searchParams.has('itemtype') || url.searchParams.get('itemtype') === 'Ticket'))
-        values.push({kind:'document', identity:url.searchParams.get('docid'), title, url:url.href, sourceSection:argument.selector});
-      else {
-        const match = /^(ticket|problem|change|computer|monitor|printer|networkequipment|peripheral|phone|software|user|group)\.form\.php$/.exec(endpoint);
-        if (match && /^\d+$/.test(url.searchParams.get('id') || '') && [...url.searchParams.keys()].every(k => k === 'id'))
-          values.push({kind:'relation', identity:url.searchParams.get('id'), title, url:url.href, relatedType:match[1], sourceSection:argument.selector});
-      }
+      const item = reference(link, argument);
+      if (item) values.push(item);
       if (values.length >= 6000) break;
     }
     return values;
   }
 
-  window.__glpiPilotTicket = Object.freeze({ version: '1.4.0', inspect, read, tab, tabs, observe });
+  window.__glpiPilotTicket = Object.freeze({ version: '1.5.0', inspect, read, tab, tabs, observe, reference });
 })();

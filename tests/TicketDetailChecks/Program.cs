@@ -64,6 +64,10 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Menu : clé native stable après réordonnancement des sélecteurs", StableTabIdentity),
     ("Menu : panneau absent ou inactif ne reprend jamais les champs précédents", StrictTabScope),
     ("Menu : autre installation GLPI et cible secondaire ambiguë refusées", SameInstallation),
+    ("Références : relations fiables et documents visibles sans requête", ObservedReferences),
+    ("Références : rattachement des pièces jointes et redirections", AttachmentBinding),
+    ("Références : archivage contrôlé et reprise après modification", AttachmentArchive),
+    ("Références : échéances à la date d’observation et états inconnus", ObservedDeadlines),
     ("Observations : échéances rôles attentes relations et documents explicites", StructuredObservations),
     ("Actions : aperçu sans mutation puis une seule soumission vérifiée", AssistedPreviewAndOneWrite),
     ("Actions : statut, clôture et priorité sur le formulaire natif partagé", AssistedTicketFields),
@@ -640,10 +644,12 @@ async Task Frames()
 async Task PopupSso()
 {
     int visits = 0;
+    var challenge = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     await using var session = await Setup(modern, async (route, uri) =>
     {
         if (uri.Host == "idp-ticket.test")
         {
+            challenge.TrySetResult();
             await route.FulfillAsync(new() { ContentType = "text/html", Body = "<title>Validation SSO</title><form id='login'><input autocomplete='one-time-code' value='NEVER_OTP_831'></form>" });
             return true;
         }
@@ -651,9 +657,19 @@ async Task PopupSso()
         await route.FulfillAsync(new() { ContentType = "text/html", Body = "<title>Connexion de la fiche</title><form id='login'><input type='password'></form><script>setTimeout(()=>window.open('http://idp-ticket.test/login','ticket-sso-popup'),250)</script>" });
         return true;
     });
+    var navigation = Stopwatch.StartNew();
     var pending = Read(session);
+    // Browser startup and the initial navigation can outlast the popup check
+    // on a busy machine. Start that check when the mock IdP receives its GET.
+    // The ticket read and the whole test still have their original deadlines.
+    if (await Task.WhenAny(challenge.Task, pending) == pending)
+    {
+        await pending;
+        throw new InvalidOperationException("La fiche a terminé sa lecture sans demander la fenêtre SSO.");
+    }
     var timer = Stopwatch.StartNew();
     while (session.Service.TicketPage?.Url != "http://idp-ticket.test/login" && timer.Elapsed.TotalSeconds < 4) await Task.Delay(50);
+    Console.WriteLine($"INFO SSO popup · requête à {navigation.ElapsedMilliseconds - timer.ElapsedMilliseconds} ms, sélection en {timer.ElapsedMilliseconds} ms");
     Require(session.Service.TicketPage?.Url == "http://idp-ticket.test/login", "TicketPage ne désigne pas le challenge SSO pour l’affichage volontaire.");
     Require(ReferenceEquals(session.Service.ActivePage, session.Search), "Challenge SSO affecte ActivePage.");
     // Emulate a successful external identity-provider return. The reader itself
@@ -684,6 +700,116 @@ async Task ReadOnly()
     Require(await page.EvaluateAsync<int>("window.formSubmissions+window.businessClicks+window.tabClicks+window.__focusCalls") == 0, "La lecture automatique a déclenché une action ou un focus JS.");
     Require(await page.Locator("#name").InputValueAsync() == result.Title && await page.Locator("#status").InputValueAsync() == "En attente" && await page.Locator("#private").IsCheckedAsync(), "Contrôles de la fiche modifiés.");
     Require(!session.Requests.Any(request => request.Method != "GET"), "La lecture automatique a envoyé un formulaire.");
+}
+
+async Task ObservedReferences()
+{
+    const string html = """
+        <!doctype html><title>Références</title><form id="itil-form"><input name="id" type="hidden" value="42">
+          <label for="name">Titre</label><input id="name" name="name" value="Liens"></form>
+        <div class="timeline_history" id="refs">
+          <a href="ticket.form.php?id=17">Ticket 17</a>
+          <a href="problem.form.php?id=42">Problème 42</a>
+          <a href="document.send.php?docid=8">Pièce simple</a>
+          <a href="document.send.php?docid=9&amp;items_id=42&amp;itemtype=Ticket">Pièce liée</a>
+          <a href="ticket.form.php?id=0042">Exclu soi</a>
+          <a href="ticket.form.php?id=0">Exclu création</a>
+          <a href="ticket.form.php?id=18&amp;%69d=19">Exclu doublon</a>
+          <a href="ticket.form.php?id=18&amp;withtemplate=1">Exclu modèle</a>
+          <a href="/autre/front/ticket.form.php?id=14">Exclu installation</a>
+          <a href="document.send.php?docid=9&amp;items_id=42">Exclu incomplet</a>
+          <a href="document.send.php?docid=11&amp;tickets_id=43">Exclu autre ticket</a>
+          <div class="h_item ITILFollowup"><div class="h_content"><div class="rich_text_container">
+            <a href="ticket.form.php?id=33">Exclu mention</a></div></div></div>
+          <div class="h_item private-item"><a href="document.send.php?docid=13">Exclu privé</a></div>
+          <div class="h_item" data-visibility="inconnue"><a href="ticket.form.php?id=31">Exclu ambigu</a></div>
+          <span data-sensitive><a href="document.send.php?docid=14">Exclu sensible</a></span>
+        </div>
+        """;
+    await using var session = await Setup(html);
+    var result = await Read(session);
+    var links = result.ObservedItems.Where(item => item.Kind is "relation" or "document").ToList();
+    Require(links.Select(item => (item.Kind, item.RelatedType, item.Identity)).SequenceEqual(new[]
+    {
+        ("relation", "ticket", "17"), ("relation", "problem", "42"), ("document", "", "8"), ("document", "", "9")
+    }), "Relation fictive ou pièce jointe incohérente retenue.");
+    Require(links.All(item => TicketLinkPolicy.Validate(result.Ticket, item).AbsoluteUri == item.Url), "Référence non réutilisable.");
+    Require(!session.Requests.Any(request => request.Method != "GET" || request.Path.Contains("document.send", StringComparison.Ordinal)),
+        "Un document a été téléchargé pendant la lecture.");
+}
+
+Task AttachmentBinding()
+{
+    var ticket = new TicketReference("42", detailUrl);
+    bool Valid(string query, bool redirect)
+    {
+        var item = new TicketObservedItem { Kind = "document", Identity = "7", Url = new Uri(new Uri(detailUrl), "document.send.php?" + query).AbsoluteUri };
+        try { TicketLinkPolicy.Validate(ticket, item, redirect); return true; }
+        catch (InvalidDataException) { return false; }
+    }
+    Require(Valid("docid=7", false) && !Valid("docid=7", true)
+        && Valid("docid=7&tickets_id=42", true) && Valid("items_id=42&docid=7&itemtype=Ticket", true),
+        "Rattachement direct ou après redirection incorrect.");
+    foreach (var query in new[] { "docid=7&itemtype=Ticket", "docid=7&items_id=42", "docid=7&tickets_id=42&items_id=42",
+        "docid=7&items_id=42&itemtype=Problem", "docid=7&%64ocid=7", "docid=7&add=1", "docid=8", "docid=7&&tickets_id=42" })
+        Require(!Valid(query, false), "Lien de pièce non vérifié.");
+    return Task.CompletedTask;
+}
+
+async Task AttachmentArchive()
+{
+    var root = Directory.CreateTempSubdirectory("GLPI-Pilot-Checks-Archive-").FullName;
+    try
+    {
+        var item = new ObjectDocumentRef(new("42", detailUrl), new()
+        {
+            Kind = "document", Identity = "7", Title = @"..\CON.pdf.exe",
+            Url = new Uri(new Uri(detailUrl), "document.send.php?docid=7&tickets_id=42").AbsoluteUri
+        }, new string('A', 64));
+        int downloads = 0;
+        Task Download(string file, CancellationToken ct) { downloads++; return File.WriteAllTextAsync(file, "fixture", ct); }
+        Task<bool> Save() => GlpiAttachmentArchive.SaveAsync(root, item, Download, default);
+        Require(await Save() && !await Save() && downloads == 1, "La pièce déjà vérifiée a été redemandée.");
+        var folder = Path.Combine(root, "Ticket-42");
+        var first = Directory.GetFiles(folder).Single();
+        Require(Path.GetExtension(first) == ".bin", "Extension de pièce non admise.");
+        await File.WriteAllTextAsync(first, "annotation");
+        Require(await Save() && !await Save() && downloads == 2 && await File.ReadAllTextAsync(first) == "annotation",
+            "La version modifiée n’a pas été conservée.");
+        var cancelled = item with { SourceHash = new string('B', 64) };
+        try
+        {
+            await GlpiAttachmentArchive.SaveAsync(root, cancelled, async (path, ct) =>
+            { await File.WriteAllTextAsync(path, "fragment", ct); throw new OperationCanceledException(); }, default);
+            throw new InvalidOperationException("Annulation perdue.");
+        }
+        catch (OperationCanceledException) { }
+        Require(Directory.GetFiles(folder).Length == 2, "Un téléchargement incomplet a été conservé.");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
+Task ObservedDeadlines()
+{
+    var at = new DateTimeOffset(new DateTime(2026, 10, 21, 12, 0, 0, DateTimeKind.Local));
+    var detail = new TicketDetailResult { ReadAt = at.AddDays(1) };
+    void Add(string id, string due, string status = "À faire", string end = "", string done = "") =>
+        detail.ObservedItems.Add(new() { Kind = "task", Identity = id, Title = id, ObservedAt = at, Date = "01/10/2026",
+            Due = due, Status = status, CompletedAt = done, PlannedStart = "12/10/2026", PlannedEnd = end });
+    Add("sans", "");
+    Add("limite", "21/10/2026 12:00");
+    Add("retard", "21/10/2026 11:59");
+    Add("plan", "", end: "20/10/2026 09:00");
+    Add("invalide", "illisible", end: "20/10/2026 09:00");
+    Add("inconnu", "20/10/2026 09:00", status: "indéfini");
+    Add("fin", "20/10/2026 09:00", done: "19/10/2026 12:00");
+    var report = TicketInsightService.Analyze(detail, at.AddDays(2));
+    var tasks = report.Tasks.ToDictionary(task => task.Title);
+    Require(report.OverdueTasks == 2 && tasks["retard"].Overdue == true && tasks["plan"].Overdue == true
+        && tasks["sans"].Due == null && tasks["limite"].Overdue == false && tasks["invalide"].Due == null
+        && tasks["inconnu"].Overdue == null && tasks["fin"].Completed == true && tasks["fin"].Overdue == false,
+        "Échéance déduite d’une date sans rapport, d’un état inconnu ou de l’horloge actuelle.");
+    return Task.CompletedTask;
 }
 
 async Task StructuredObservations()

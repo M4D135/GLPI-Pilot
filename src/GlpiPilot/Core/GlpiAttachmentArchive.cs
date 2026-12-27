@@ -25,7 +25,12 @@ internal static class GlpiAttachmentArchive
             if (Convert.ToHexString(await SHA256.HashDataAsync(saved, ct)).Equals(hash, StringComparison.OrdinalIgnoreCase)) return false;
         }
         var extension = Path.GetExtension(item.Document.Title).ToLowerInvariant();
+#if GLPI_PILOT_RUST
+        var suffix = extension.Length is >= 2 and <= 5 && extension.Skip(1).All(char.IsAsciiLetter) ? extension : "";
+        extension = RustInterop.Call<string>(new { kind = "glpiAttachmentExtension", suffix });
+#else
         if (extension is not (".pdf" or ".txt" or ".csv" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".docx" or ".xlsx" or ".pptx" or ".zip" or ".odt" or ".ods")) extension = ".bin";
+#endif
         var staging = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".download");
         try
         {

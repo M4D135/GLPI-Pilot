@@ -718,6 +718,7 @@ public sealed partial class BrowserService
         foreach (var item in observed)
         {
             if (result.ObservedItems.Count >= 6000) { result.Warnings.Add("L’index structuré est limité à 6 000 éléments ; les autres éléments ne sont pas comptés."); break; }
+            if (item.Kind is "document" or "relation" && !TicketLinkPolicy.IsObserved(ticket, item)) continue;
             item.SourceSection = name; item.SourceTabSelector = definition.TabSelector; item.SourceSelector = definition.Selector; item.ObservedAt = result.ReadAt;
             if (observedKeys.Add((item.Kind, item.Identity, item.Title, item.Url, item.Date))) result.ObservedItems.Add(item);
         }

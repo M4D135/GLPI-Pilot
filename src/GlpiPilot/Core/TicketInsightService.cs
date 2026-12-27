@@ -16,6 +16,10 @@ public sealed record TicketInsightReport(IReadOnlyList<TicketTaskInsight> Tasks,
 
 public static class TicketInsightService
 {
+#if GLPI_PILOT_RUST
+    private sealed record TaskDeadline(string Source, bool? Completed, bool? Overdue);
+#endif
+
     public static TicketInsightReport Analyze(TicketDetailResult detail, DateTimeOffset now)
     {
         var items = (detail.ObservedItems ?? new()).Concat(ObserveTables(detail)).GroupBy(item => (item.Kind, Identity: item.Identity.Length > 0 ? item.Identity : string.Join("|", item.Title, item.Date, item.Status, item.Due, item.PlannedStart, item.PlannedEnd, item.RequestedAt, item.WaitingStart, item.WaitingEnd)))
@@ -24,11 +28,33 @@ public static class TicketInsightService
         var tasks = items.Where(i => i.Kind == "task").Select(i =>
         {
             var readAt = i.ObservedAt ?? detail.ReadAt;
+            var end = Date(i.PlannedEnd);
+            var explicitDue = i.Due.Length > 0;
+            var parsedDue = Date(i.Due);
+#if GLPI_PILOT_RUST
+            // No free-form status, task text or person crosses this boundary.
+            var status = Key(i.Status);
+            if (status is not ("fait" or "faite" or "terminee" or "termine" or "done" or "completed" or "2"
+                or "a faire" or "en cours" or "todo" or "to do" or "not done" or "1")) status = "";
+            var deadline = RustInterop.Call<TaskDeadline>(new
+            {
+                kind = "glpiDeadline", task = new
+                {
+                    observed = readAt.LocalDateTime.Ticks, @explicit = explicitDue, due = parsedDue?.Ticks,
+                    plannedEnd = end?.Ticks, finished = Date(i.CompletedAt).HasValue, status
+                }
+            });
+            var due = deadline.Source switch { "due" => parsedDue, "plannedEnd" => end, _ => null };
+            var completed = deadline.Completed;
+            var overdue = deadline.Overdue;
+#else
             var completed = Completion(i.Status, i.CompletedAt);
-            var due = Date(i.Due.Length > 0 ? i.Due : i.PlannedEnd);
-            return new TicketTaskInsight(i.Title, i.Owner, due, Date(i.PlannedStart), Date(i.PlannedEnd), completed,
-                due.HasValue && completed.HasValue ? due.Value < readAt.LocalDateTime && !completed.Value : null,
-                i.SourceSection + " · état et dates explicitement affichés ; une date de création n’est jamais une échéance") { ObservedAt = readAt };
+            var due = explicitDue ? parsedDue : end;
+            bool? overdue = due.HasValue && completed.HasValue ? due.Value < readAt.LocalDateTime && !completed.Value : null;
+#endif
+            return new TicketTaskInsight(i.Title, i.Owner, due, Date(i.PlannedStart), end, completed, overdue,
+                i.SourceSection + (explicitDue ? " · échéance affichée" : end.HasValue ? " · fin planifiée" : " · échéance inconnue")
+                    + " · comparaison à la date de lecture") { ObservedAt = readAt };
         }).ToArray();
         var validations = items.Where(i => i.Kind == "validation").Select(i =>
         {
@@ -112,12 +138,14 @@ public static class TicketInsightService
         }
     }
 
+#if !GLPI_PILOT_RUST
     private static bool? Completion(string status, string completedAt)
     {
         if (TicketReadingService.TryDate(completedAt, out _)) return true;
         return Key(status) switch { "fait" or "faite" or "terminee" or "termine" or "done" or "completed" or "2" => true,
             "a faire" or "en cours" or "todo" or "to do" or "not done" or "1" => false, _ => null };
     }
+#endif
     private static string Role(string value) => Key(value) switch { "requester" or "demandeur" => "Demandeur", "technician" or "technicien" => "Technicien", _ => "Non déterminée" };
     private static string Key(string value) => TicketIntelligenceService.Normalize(value);
 }

@@ -8,7 +8,7 @@ use glpi_pilot::{
     bridge, browser,
     collection::pagination::{NativeTicketPageLimitEvidence, may_compare},
     connector::{self, Criterion, SearchMode},
-    day, decoding,
+    day, decoding, observations,
     permissions::{self, Profile, Role},
     reading, session, ticket, web,
 };
@@ -128,6 +128,15 @@ enum Call<'a> {
     },
     GlpiWindow {
         facts: reading::Window,
+    },
+    GlpiLink {
+        link: observations::Link,
+    },
+    GlpiDeadline {
+        task: observations::Task,
+    },
+    GlpiAttachmentExtension {
+        suffix: String,
     },
     GlpiFields {
         fields: Vec<Vec<decoding::Control>>,
@@ -319,6 +328,9 @@ fn dispatch(input: &[u8]) -> Option<Value> {
         Call::GlpiReceipt { id } => json!(session::receipt(&id)),
         Call::GlpiList { facts } => json!(facts.check()),
         Call::GlpiWindow { facts } => json!(facts.select()),
+        Call::GlpiLink { link } => json!(link.allowed()),
+        Call::GlpiDeadline { task } => json!(task.assess()),
+        Call::GlpiAttachmentExtension { suffix } => json!(observations::extension(&suffix)),
         Call::GlpiFields { fields } => json!(
             fields
                 .iter()

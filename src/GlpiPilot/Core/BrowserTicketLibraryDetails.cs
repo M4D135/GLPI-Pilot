@@ -46,13 +46,11 @@ public sealed partial class BrowserService
           const hiddenEvents=[...root.querySelectorAll('.h_item,.timeline-item,[data-timeline-item]')].some(e=>!visible(e));
           const links=[];let linkOverflow=false;
           for(const a of root.querySelectorAll('a[href]')){
-            if(!visible(a)||business(a)||a.closest('.nav-tabs,.ui-tabs-nav,[role=tablist],.search-pager,.tab_cadre_pager,.timeline_form,.h_controls'))continue;
-            let u;try{u=new URL(a.href)}catch{continue}
-            if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.href.length>8192||[...u.searchParams.keys()].some(k=>/(?:password|token|csrf|secret|cookie|session|authorization|api.?key|delete|purge|update|save|add|restore|massiveaction)/i.test(k)))continue;
-            const label=text(a);if(!label)continue;
+            if(business(a))continue;
+            const ref=window.__glpiPilotTicket.reference(a,arg,true);
+            if(!ref)continue;
             if(links.length>=5000){linkOverflow=true;break}
-            const kind=/\/front\/document\.(?:send|form)\.php$/i.test(u.pathname)||a.hasAttribute('download')?'document':'link';
-            links.push({label,url:u.href,kind});
+            links.push({...ref,label:ref.title});
           }
           return {ready:true,discovered:0,unsupported:0,keys:[],overflow:false,pager: pagers.length>0,emptyPage,
             rangeStart:rangeValid?range[0]:null,rangeEnd:rangeValid?range[1]:null,rangeTotal:rangeValid?range[2]:null,
@@ -84,6 +82,8 @@ public sealed partial class BrowserService
     }
     private sealed class LibraryDetailLink
     {
+        [JsonPropertyName("identity")] public string Identity { get; set; } = "";
+        [JsonPropertyName("relatedType")] public string RelatedType { get; set; } = "";
         [JsonPropertyName("label")] public string Label { get; set; } = "";
         [JsonPropertyName("url")] public string Url { get; set; } = "";
         [JsonPropertyName("kind")] public string Kind { get; set; } = "";
@@ -208,11 +208,13 @@ public sealed partial class BrowserService
                 }
                 if (part.Sections.Any(section => !section.Data.Complete || section.Data.Warnings.Any(warning => warning.Contains("limite", StringComparison.OrdinalIgnoreCase) || warning.Contains("masqu", StringComparison.OrdinalIgnoreCase))))
                 { coverage.Limitations.Add("Une section de détail est limitée ou comporte du contenu masqué."); tabComplete = false; }
+                dom.Links.RemoveAll(link => link.Kind != "link" && !TicketLinkPolicy.IsObserved(ticket,
+                    new() { Kind = link.Kind, Url = link.Url, Identity = link.Identity, RelatedType = link.RelatedType }));
                 foreach (var link in dom.Links)
                 {
                     hasDocuments |= link.Kind == "document";
                     if (!part.ObservedItems.Any(item => item.Url == link.Url && item.Title == link.Label))
-                        part.ObservedItems.Add(new() { Kind = link.Kind, Title = link.Label, Url = link.Url, SourceTabKey = tab.Key, SourceTabSelector = tab.Selector, SourceSection = "Liens et documents", ObservedAt = result.ReadAt });
+                        part.ObservedItems.Add(new() { Kind = link.Kind, Title = link.Label, Url = link.Url, Identity = link.Identity, RelatedType = link.RelatedType, SourceTabKey = tab.Key, SourceTabSelector = tab.Selector, SourceSection = "Liens et documents", ObservedAt = result.ReadAt });
                 }
                 if (dom.Links.Count > 0)
                     part.Sections.Add(new()
