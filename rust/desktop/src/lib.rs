@@ -2,7 +2,7 @@
 //! persists operator state or executes a request from a web document.
 #![deny(unsafe_op_in_unsafe_fn)]
 use glpi_pilot::{
-    bridge,
+    bridge, day,
     permissions::{self, Profile, Role},
     ticket, web,
 };
@@ -59,6 +59,16 @@ enum Call<'a> {
     Search {
         query: String,
         rows: Vec<Vec<Option<String>>>,
+    },
+    Day {
+        scope: u8,
+        now: i64,
+        rows: Vec<day::DayFacts>,
+    },
+    Briefing {
+        comparable: bool,
+        now: i64,
+        rows: Vec<day::BriefFacts>,
     },
     SourceProfile {
         ids: Vec<String>,
@@ -156,6 +166,30 @@ fn dispatch(input: &[u8]) -> Option<Value> {
                     .enumerate()
                     .filter(|(_, row)| search.matches(row.iter().filter_map(Option::as_deref)))
                     .map(|(i, _)| i)
+                    .collect::<Vec<_>>()
+            )
+        }
+        Call::Day { scope, now, rows } => {
+            if rows.len() > 512 || scope > 6 {
+                return None;
+            }
+            json!(
+                rows.iter()
+                    .map(|row| row.decide(scope, now))
+                    .collect::<Option<Vec<_>>>()?
+            )
+        }
+        Call::Briefing {
+            comparable,
+            now,
+            rows,
+        } => {
+            if rows.len() > 512 {
+                return None;
+            }
+            json!(
+                rows.iter()
+                    .map(|row| row.changes(comparable, now))
                     .collect::<Vec<_>>()
             )
         }

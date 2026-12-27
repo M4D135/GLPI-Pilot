@@ -255,19 +255,40 @@ public sealed partial class PilotApplication
         var projection = WorkBuildProjection(ct); var doc = WorkDocument(); var now = DateTimeOffset.Now;
         var scope = Number(a, "scope", doc.DayScope, 0, 6); var search = Text(a, "search", 300, doc.DaySearch);
         var page = Number(a, "page", 0, 0, 100000); var size = Number(a, "pageSize", 50, 1, 100);
+        var saved = doc.Tickets.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+#if GLPI_PILOT_RUST
+        var selected = RustDesktop.Day(projection.Day,
+            row => RustDesktop.DayFacts.From(row.Personal, row.Mine, row.Active, saved.Contains(row.Personal.Key)), scope, now, ct);
+#else
         bool Due(PersonalTicket p) => p.ReminderAt <= now && (!p.ReminderAcknowledgedAt.HasValue || p.ReminderAcknowledgedAt < p.ReminderAt) && !(p.SnoozedUntil > now);
-        var filtered = projection.Day.Where(row => scope switch
+        var selected = projection.Day.Where(row => scope switch
         {
             1 => row.Mine, 2 => row.Personal.QueueOrder.HasValue, 3 => row.Personal.Pinned, 4 => Due(row.Personal),
-            5 => row.Personal.SnoozedUntil > now, 6 => doc.Tickets.Any(p => p.Key == row.Personal.Key),
+            5 => row.Personal.SnoozedUntil > now, 6 => saved.Contains(row.Personal.Key),
             _ => !(row.Personal.SnoozedUntil > now) && (row.Personal.QueueOrder.HasValue || Due(row.Personal) || row.Mine && row.Active != false || row.Personal.Pinned)
-        }).Where(row => search.Length == 0 || TicketReadingService.Contains(row.Personal.Id + " " + row.Personal.Title + " " + row.City + " " + row.Personal.Notes, search))
-            .OrderBy(row => row.Personal.QueueOrder ?? int.MaxValue).ThenByDescending(row => Due(row.Personal)).ThenByDescending(row => row.Personal.Pinned).ThenBy(row => row.Personal.Id).ToArray();
+        }).Select(row => (Row: row, Due: Due(row.Personal)));
+#endif
+        bool Matches(WorkDayRow row) => search.Length == 0 || TicketReadingService.Contains(row.Personal.Id + " " + row.Personal.Title + " " + row.City + " " + row.Personal.Notes, search);
+        var filtered = selected.Where(entry => Matches(entry.Row)).OrderBy(entry => entry.Row.Personal.QueueOrder ?? int.MaxValue)
+            .ThenByDescending(entry => entry.Due).ThenByDescending(entry => entry.Row.Personal.Pinned).ThenBy(entry => entry.Row.Personal.Id).ToArray();
+        object View((WorkDayRow Row, bool Due) entry)
+        {
+            var row = entry.Row;
+            return new { ticketKey = row.Personal.Key, row.RowIndex, id = row.Personal.Id, title = row.Personal.Title,
+                row.Status, row.City, row.Due, row.Active, row.InSource, row.Mine, row.Priority, row.Personal.QueueOrder,
+                row.Personal.Pinned, row.Personal.ReminderAt, row.Personal.SnoozedUntil, reminderDue = entry.Due, saved = saved.Contains(row.Personal.Key) };
+        }
         var personalKey = TechnicianDashboardService.IdentityKey(Settings.Dashboard.PersonalTechnician); var source = Result;
         var sourceKey = source?.Provenance is { SearchVerified: true, ScopeVerified: true } ? SnapshotStore.SourceKey(source) : "";
         var baselineScope = sourceKey.Length == 0 || source is null ? "" : TicketActionService.Hash(sourceKey + "\n" + personalKey + "\n" + SnapshotStore.SchemaFingerprint(source.Headers) + "\n" + SnapshotStore.RulesFingerprint(EffectiveSettings));
         var observations = projection.Day.Where(row => row.InSource).Take(5000).Select(row => new PersonalDayObservation(row.Personal.Key, row.Personal.Id, row.Personal.Title, row.Status, row.Due, row.Mine, row.Priority)).ToArray();
-        var briefing = TicketDailyBriefing.Build(_workplacePrevious.DayBaseline, _workplacePrevious.DayBaselineScope, _workplacePrevious.DayBaselineAt, observations, baselineScope, _workplacePrevious.LastSessionStartedAt, source?.ExtractedAt, now, source?.Complete ?? false);
+        var briefing = TicketDailyBriefing.Build(_workplacePrevious.DayBaseline, _workplacePrevious.DayBaselineScope,
+            _workplacePrevious.DayBaselineAt, observations, baselineScope, _workplacePrevious.LastSessionStartedAt,
+            source?.ExtractedAt, now, source?.Complete ?? false
+#if GLPI_PILOT_RUST
+            , RustDesktop.Briefing
+#endif
+        );
         var stamp = baselineScope + "|" + source?.ExtractedAt.ToUnixTimeMilliseconds();
         if (!IsHistorical && baselineScope.Length > 0 && stamp != _workplaceBriefingStamp)
         { var changed = doc.Copy(); changed.DayBaseline = observations.ToList(); changed.DayBaselineScope = baselineScope; changed.DayBaselineAt = source?.ExtractedAt; WorkSave(changed); _workplaceBriefingStamp = stamp; }
@@ -276,7 +297,7 @@ public sealed partial class PilotApplication
         {
             revision = Revision, scope, search, page, pageSize = size, total = filtered.Length, sourceDate = source?.ExtractedAt, complete = source?.Complete ?? false,
             personalTechnician = personalKey, personalName = projection.Workload?.Technicians.FirstOrDefault(t => t.Key == personalKey)?.Name ?? "",
-            rows = filtered.Skip(page * size).Take(size).Select(row => new { ticketKey = row.Personal.Key, row.RowIndex, id = row.Personal.Id, title = row.Personal.Title, row.Status, row.City, row.Due, row.Active, row.InSource, row.Mine, row.Priority, row.Personal.QueueOrder, row.Personal.Pinned, row.Personal.ReminderAt, row.Personal.SnoozedUntil, reminderDue = Due(row.Personal), saved = doc.Tickets.Any(p => p.Key == row.Personal.Key) }).ToArray(),
+            rows = filtered.Skip(page * size).Take(size).Select(View).ToArray(),
             briefing, tours, templates = doc.ChecklistTemplates, doc.DesktopReminders
         };
     }
@@ -284,7 +305,11 @@ public sealed partial class PilotApplication
     {
         // This may run beside an operation: only an operation opens and keeps the shared document.
         var doc = _workplaceDocument ?? WorkplaceStore.Load(DataPath("workplace.json")); var now = DateTimeOffset.Now;
+#if GLPI_PILOT_RUST
+        var due = RustDesktop.Day(doc.Tickets, p => RustDesktop.DayFacts.From(p), 4, now, ct).Select(entry => entry.Row).ToArray();
+#else
         var due = doc.Tickets.Where(p => p.ReminderAt <= now && (!p.ReminderAcknowledgedAt.HasValue || p.ReminderAcknowledgedAt < p.ReminderAt) && !(p.SnoozedUntil > now)).ToArray();
+#endif
         Publish("workplace.reminders.due", new { count = due.Length });
         if (!doc.DesktopReminders || !NotificationPolicy.CanNotify()) return new { count = due.Length, notified = false, deferred = true };
         var pending = due.Where(p => !_workplaceNotified.TryGetValue(p.Key, out var at) || at < p.ReminderAt).ToArray();

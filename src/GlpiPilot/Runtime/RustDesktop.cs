@@ -74,6 +74,32 @@ internal static class RustDesktop
             foreach (var i in Call<int[]>(new { kind="search", query, rows=chunk })) yield return offset + i;
     }
 
+    internal readonly record struct DayFacts(bool Mine, bool? Active, bool Saved, bool Pinned, bool Queued,
+        long? Reminder, long? Acknowledged, long? SnoozedUntil)
+    {
+        internal static DayFacts From(PersonalTicket p, bool mine = false, bool? active = null, bool saved = true) =>
+            new(mine, active, saved, p.Pinned, p.QueueOrder.HasValue,
+                p.ReminderAt?.UtcTicks, p.ReminderAcknowledgedAt?.UtcTicks, p.SnoozedUntil?.UtcTicks);
+    }
+
+    internal readonly record struct DayDecision(bool Visible, bool Due);
+
+    internal static IEnumerable<(T Row, bool Due)> Day<T>(IEnumerable<T> rows, Func<T, DayFacts> describe,
+        int scope, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var batch in rows.Chunk(Batch))
+        {
+            ct.ThrowIfCancellationRequested();
+            var results = Call<DayDecision[]>(new { kind = "day", scope, now = now.UtcTicks, rows = batch.Select(describe) });
+            if (results.Length != batch.Length) throw new InvalidDataException("Réponse de la journée incomplète.");
+            for (int i = 0; i < results.Length; ++i)
+                if (results[i].Visible) yield return (batch[i], results[i].Due);
+        }
+    }
+
+    internal static TicketDailyBriefing.Changes[] Briefing(bool comparable, long now, TicketDailyBriefing.Facts[] rows) =>
+        Call<TicketDailyBriefing.Changes[]>(new { kind = "briefing", comparable, now, rows });
+
     internal static int SourceIndex(AppSettings settings, string id, bool create)
     {
         int index=Call<int>(new { kind="sourceProfile", ids=settings.Sources.Select(s=>s.Id), id, create });

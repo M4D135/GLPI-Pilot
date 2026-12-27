@@ -141,6 +141,32 @@ public static class WorkOperationChecks
     {
         Test("Personal identity drives real day projection", async f =>
         { await f.Call("workplace.technicians.me", new { technicianKey = "Alice" }); var day = await f.Call("workplace.day.get", new { scope = 1 }); Check(I(day, "total") == 2 && day.GetProperty("rows").EnumerateArray().All(row => row.GetProperty("mine").GetBoolean())); });
+        Test("Day scopes, notes, queue, acknowledgement and snooze share the same reminder state", async f =>
+        {
+            await f.Call("workplace.technicians.me", new { technicianKey = "Alice" });
+            var key = await f.Key();
+            var now = DateTimeOffset.UtcNow;
+            await f.Call("workplace.personal.save", new { ticketKey = key, queued = true, pinned = true,
+                reminderAt = now.AddMinutes(-10).ToString("O"), notes = "Réunion technique" });
+            async Task<int> Count(int scope, string search = "") =>
+                I(await f.Call("workplace.day.get", new { scope, search }), "total");
+            async Task CheckScopes(params int[] counts)
+            {
+                for (int scope = 0; scope < counts.Length; ++scope)
+                    Check(await Count(scope) == counts[scope], $"Day scope {scope}");
+            }
+            await CheckScopes(2, 2, 1, 1, 1, 0, 1);
+            var first = await f.Call("workplace.day.get", new { pageSize = 1, scope = 0 });
+            var row = first.GetProperty("rows")[0];
+            Check(S(row, "id") == "42" && row.GetProperty("reminderDue").GetBoolean());
+            Check(await Count(0, "reunion") == 1 && await Count(0, "inexistant") == 0);
+            await f.Call("workplace.personal.save", new { ticketKey = key, snoozedUntil = now.AddHours(1).ToString("O") });
+            await CheckScopes(1, 2, 1, 1, 0, 1, 1);
+            await f.Call("workplace.personal.save", new { ticketKey = key, snoozedUntil = now.AddMinutes(-1).ToString("O"), acknowledge = true });
+            await CheckScopes(2, 2, 1, 1, 0, 0, 1);
+            await f.Call("workplace.personal.save", new { ticketKey = key, reminderAt = now.AddMinutes(-2).ToString("O") });
+            Check(await Count(4) == 1);
+        });
         Test("Saved absence stays unverified", async f =>
         { var key = await f.Key(); var source = WorkFixture.SourceData(); source.Rows.RemoveAt(0); f.App.LoadFixture(source); var day = await f.Call("workplace.day.get", new { scope = 6 }); var row = day.GetProperty("rows").EnumerateArray().Single(r => S(r, "ticketKey") == key); Check(!row.GetProperty("inSource").GetBoolean() && S(row, "status").Contains("non vérifié")); });
         Test("Historical day inspection preserves current baseline", async f =>

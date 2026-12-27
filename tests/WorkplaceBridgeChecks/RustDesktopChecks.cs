@@ -9,6 +9,8 @@ internal static partial class RustDesktopChecks
 {
     internal static List<(string Name, Func<Task> Run)> Create() => new()
     {
+        ("Rust day decisions match seven C# scopes across batches, offsets and tick boundaries", Day),
+        ("Rust personal briefing matches the C# report for changes, history and limits", Briefing),
         ("Rust ticket numbers follow a refreshed result across batch boundaries", Rows),
         ("Rust profile persists, restricts operations and refuses elevation", Profiles),
         ("Rust WebView admission dispatches only registered, local, unambiguous calls", Admission),

@@ -108,6 +108,48 @@ namespace GlpiPilot.Desktop
                         return t.personal.id==='42'&&t.rowIndex===1?'ok':'ticket';
                         """;
                     await Probe(ticket);
+                    await Probe("""
+                        const t=await api.call('workplace.ticket.open',{ticketId:'42'});
+                        const ticketKey=t.personal.key;
+                        await api.call('workplace.personal.save',{ticketKey,pinned:true,queued:true,
+                            reminderAt:new Date(Date.now()-60000).toISOString()});
+                        const day=scope=>api.call('workplace.day.get',{scope});
+                        const due=await day(4);
+                        if(due.total!==1||due.rows[0].id!=='42'||!due.rows[0].reminderDue) return 'reminder';
+                        if((await day(2)).total!==1||(await day(3)).total!==1) return 'queue';
+                        return 'ok';
+                        """);
+                    await core.ExecuteScriptAsync("document.querySelector('.nav-item[data-page=home]').click()");
+                    await Probe("""
+                        const pause=()=>new Promise(resolve=>setTimeout(resolve,100));
+                        for(let i=0;i<150;i++){
+                            const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='File personnelle');
+                            if(!b||b.disabled){await pause();continue}
+                            b.click();
+                            break;
+                        }
+                        for(let i=0;i<150;i++){
+                            const row=[...document.querySelectorAll('.home-ticket-row')].find(x=>x.textContent.includes('#42'));
+                            if(row&&row.textContent.includes('Rappel à traiter')&&row.textContent.includes('Épinglé')){
+                                row.scrollIntoView({block:'center',behavior:'instant'});
+                                return 'ok';
+                            }
+                            await pause();
+                        }
+                        return 'personal queue';
+                        """);
+                    await Task.Delay(400,ct);
+                    await using (var png = File.Open("rust-day.png",FileMode.CreateNew))
+                        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,png).WaitAsync(ct);
+                    await Probe("""
+                        const day=scope=>api.call('workplace.day.get',{scope});
+                        const ticketKey=(await day(4)).rows[0].ticketKey;
+                        await api.call('workplace.personal.save',{ticketKey,snoozedUntil:new Date(Date.now()+3600000).toISOString()});
+                        if((await day(4)).total!==0||(await day(5)).total!==1) return 'snooze';
+                        await api.call('workplace.personal.save',{ticketKey,snoozedUntil:'',acknowledge:true});
+                        return (await day(4)).total===0 && (await day(5)).total===0 ? 'ok' : 'ack';
+                        """);
+                    Console.WriteLine("PASS day queue, pins, reminder, snooze, acknowledgement");
                     await Switch("user",".relais-user-main");
                     await Probe("""
                         const session=await api.call('session.get');

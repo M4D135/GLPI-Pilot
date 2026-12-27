@@ -111,7 +111,11 @@ public static class WorkBrowserChecks
             if (cacheDetail) Fixture.App.ReadFixture(detail ?? WorkFixture.Detail());
             _context = await _browser!.NewContextAsync(new() { ViewportSize = new() { Width = 1480, Height = 1050 }, Locale = "fr-FR" }); Page = await _context.NewPageAsync(); Page.PageError += (_, error) => Errors.Add(error);
 #if !GLPI_PILOT_RUST
-            var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
+            // Out-of-tree builds use the same repository root as the Rust resource checks.
+            var web = File.Exists("web/index.html") ? Path.GetFullPath("web")
+                : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
+            if (!File.Exists(Path.Combine(web, "index.html")))
+                throw new DirectoryNotFoundException("Run the browser checks from the repository root.");
 #endif
             await Page.RouteAsync("**/*", async route =>
             {
