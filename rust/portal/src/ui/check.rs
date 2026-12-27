@@ -34,6 +34,37 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     pick(app, PANEL, DAY)?;
     check(app.win.get(OUTPUT).contains("★ Ticket #42"), "pin")?;
     writeln!(file, "DPAPI case note pin day ok")?;
+    {
+        let dir = std::env::current_dir()?.join("test-workspace");
+        let mut st = crate::workspace::Store::open(&dir, fixture::HOME, Role::Tech)?;
+        st.edit().enter("PAR;Paris;48.85;2.35")?;
+        st.edit().enter("LYO;Lyon;45.76;4.83")?;
+        st.save(Role::Tech, false)?;
+    }
+    pick(app, PANEL, MAP)?;
+    check(
+        app.win.get(OUTPUT).contains("Paris")
+            && unsafe { IsWindowVisible(app.win.item(CANVAS)) } != 0,
+        "map",
+    )?;
+    pick(app, OPTION, 2)?;
+    app.win.set(ENTRY, "PAR,LYO");
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("2 étapes"), "route")?;
+    pick(app, PANEL, TEAM)?;
+    check(
+        !app.win.get(OUTPUT).contains("Note locale de contrôle")
+            && app.win.get(OUTPUT).contains("Aucun registre"),
+        "public/private",
+    )?;
+    if policy::profile().active() == Role::Tech {
+        pick(app, PANEL, ADMIN)?;
+        check(
+            app.win.get(OUTPUT).contains("Profil insuffisant"),
+            "admin ceiling",
+        )?;
+    }
+    writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;
     pick(app, OPTION, 8)?;
     app.win.set(ENTRY, "2098-01-15 12:45");
@@ -224,6 +255,27 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             }
             pick(app, PANEL, READER)?;
             writeln!(file, "dashboard ok")?;
+            {
+                let dir = std::env::current_dir()?.join("test-workspace");
+                let mut store = crate::workspace::Store::open(&dir, fixture::HOME, Role::Tech)?;
+                store.edit().enter("PAR;Paris;48.85;2.35")?;
+                store.save(Role::Tech, false)?;
+            }
+            pick(app, PANEL, MAP)?;
+            pick(app, OPTION, 5)?;
+            app.win.set(ENTRY, "Lieu");
+            app.command(PRIMARY)?;
+            let map = app.win.get(OUTPUT);
+            if !map.contains("Paris • 1 ticket(s)")
+                || !map.contains("1 sans correspondance")
+                || map.contains("Messagerie")
+            {
+                return Err("Regroupement géographique de la liste".into());
+            }
+            writeln!(
+                file,
+                "ticket map explicit column unknown place no private title ok"
+            )?;
             pick(app, PANEL, ANALYSIS)?;
             app.win.set(ENTRY, "tickets en attente par statut");
             app.command(PRIMARY)?;

@@ -34,6 +34,7 @@ try{
       'Optional Relais pack: keep Relais/bin, Relais/models and third-party notices together.',
       'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.','')|Set-Content $notice -Encoding UTF8
     Get-Content "$repo\licenses\WebView2-SDK-LICENSE.txt" -Raw -Encoding UTF8|Add-Content $notice -Encoding UTF8
+    Get-Content "$repo\licenses\NaturalEarth-PUBLIC-DOMAIN.txt" -Raw -Encoding UTF8|Add-Content $notice -Encoding UTF8
     $info=cargo metadata --locked --offline --format-version 1 --manifest-path $manifest --filter-platform ($hostLine -replace '^host: ','') | ConvertFrom-Json
     if($LASTEXITCODE){throw 'Dependency metadata failed'}
     $ids=@{}

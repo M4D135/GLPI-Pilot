@@ -1,24 +1,21 @@
 //! Explicit, per-Windows-user local copies. Never persist live browser state,
 //! authentication material, action capabilities or executable content.
-use crate::{policy, read::View};
+use crate::{policy, read::View, team, workspace};
 use glpi_pilot::{day::DayFacts, permissions::Role};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
-    io::{Read, Write},
-    os::windows::ffi::OsStrExt,
+    fs::File,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
     time::{SystemTime, UNIX_EPOCH},
 };
-use windows_sys::Win32::{
-    Foundation::LocalFree, Security::Cryptography::*, Storage::FileSystem::*,
-};
+use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
 type Result<T> = std::result::Result<T, &'static str>;
 const FAILED: &str = "Dossiers locaux indisponibles, occupés ou illisibles.";
 const MAX: usize = 16 * 1024 * 1024;
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Copy {
     title: String,
@@ -39,7 +36,7 @@ fn now() -> i64 {
         .unwrap_or_default()
         .as_secs() as i64
 }
-fn protect(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+pub(crate) fn protect(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     if input.is_empty() || input.len() > MAX {
         return Err(FAILED);
     }
@@ -82,6 +79,146 @@ fn protect(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
         Ok(data)
     }
 }
+
+fn location(check: bool) -> Result<PathBuf> {
+    let dir = if check {
+        std::env::current_dir()
+            .map_err(|_| FAILED)?
+            .join("test-cases")
+    } else {
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(FAILED)?)
+            .join("GLPI-Pilot")
+            .join("dossiers")
+    };
+
+    Ok(dir)
+}
+struct Locked {
+    _lease: File,
+    path: PathBuf,
+    db: Library,
+}
+fn open(dir: &Path, site: &str) -> Result<Locked> {
+    team::make_local(dir)?;
+    let path = dir.join(format!("{:x}.v1", Sha256::digest(site)));
+    let lock = team::exclusive(&path.with_extension("lock"))?;
+    lock.try_lock()
+        .map_err(|_| "Un autre client utilise ces dossiers.")?;
+    let db = if path.try_exists().map_err(|_| FAILED)? {
+        serde_json::from_slice(&protect(&team::read(&path, MAX)?, false)?).map_err(|_| FAILED)?
+    } else {
+        Library::new()
+    };
+    Ok(Locked {
+        _lease: lock,
+        path,
+        db,
+    })
+}
+fn persist(path: &Path, db: &Library) -> Result<()> {
+    let bytes = protect(&serde_json::to_vec(db).map_err(|_| FAILED)?, true)?;
+    team::write(path, &bytes, true)
+}
+#[derive(PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archive {
+    version: u32,
+    site: String,
+    rows: Library,
+}
+pub enum Maintenance<'a> {
+    Inspect,
+    Save,
+    Restore(&'a str),
+    Reset,
+}
+pub fn maintain(
+    site: &str,
+    action: Maintenance,
+    confirm: impl FnOnce(&str) -> Result<()>,
+) -> Result<String> {
+    workspace::require(policy::profile().active(), true)?;
+    administer(
+        &location(false)?,
+        site,
+        action,
+        || policy::profile().active(),
+        confirm,
+    )
+}
+fn administer(
+    dir: &Path,
+    site: &str,
+    action: Maintenance,
+    role: impl Fn() -> Role,
+    confirm: impl FnOnce(&str) -> Result<()>,
+) -> Result<String> {
+    workspace::require(role(), true)?;
+    let Locked { _lease, path, db } = open(dir, site)?;
+    let folder = path.with_extension("archives");
+    let summary = format!(
+        "{} dossiers • {} notes privées • {} brouillons • {} rappels",
+        db.len(),
+        db.values().filter(|v| !v.note.is_empty()).count(),
+        db.values().filter(|v| !v.draft.is_empty()).count(),
+        db.values().filter(|v| v.reminder.is_some()).count()
+    );
+    let valid = |name: &str| {
+        name.strip_prefix("dossiers-")
+            .and_then(|v| v.strip_suffix(".bak"))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|v| v.is_ascii_hexdigit()))
+    };
+    let exists = folder.try_exists().map_err(|_| FAILED)?;
+    if exists {
+        team::directory(&folder)?;
+    }
+    let (intent,next)=match action{
+        Maintenance::Inspect=>{
+            let mut list=Vec::new();
+            if exists{
+                for entry in std::fs::read_dir(&folder).map_err(|_|FAILED)?{
+                    let entry=entry.map_err(|_|FAILED)?;
+                    if let Some(name)=entry.file_name().to_str()&&valid(name)&&entry.file_type().map_err(|_|FAILED)?.is_file(){list.push(name.to_owned())}
+                }
+            }
+            list.sort();
+            workspace::require(role(),true)?;
+            return Ok(format!("{summary}\r\nArchives personnelles sur ce poste\r\n{}",list.join("\r\n")))
+        }
+        Maintenance::Save=>("Sauvegarder les dossiers de ce site sur ce poste ?".to_owned(),None),
+        Maintenance::Restore(name)=>{
+            if !valid(name)||!exists{return Err(FAILED)}
+            let data:Archive=workspace::decode(&folder.join(name))?;
+            if data.version!=1||data.site!=site{return Err(FAILED)}
+            (format!("Sauvegarder puis remplacer les dossiers par les {} copies de {name} ?",data.rows.len()),Some(data.rows))
+        }
+        Maintenance::Reset=>("Sauvegarder puis effacer les dossiers, les notes et les brouillons locaux de ce site ?".to_owned(),Some(Library::new()))
+    };
+    confirm(&format!(
+        "{site}\n{summary}\n{intent}\nLe GLPI distant et les contributions partagées resteront inchangés."
+    ))?;
+    workspace::require(role(), true)?;
+    team::make_local(&folder)?;
+    let name = format!("dossiers-{}.bak", team::guid()?);
+    let backup = folder.join(&name);
+    let before = Archive {
+        version: 1,
+        site: site.into(),
+        rows: db,
+    };
+    team::write(&backup, &workspace::sealed(&before)?, false)?;
+    let verified: Archive = workspace::decode(&backup)?;
+    if verified != before {
+        return Err(FAILED);
+    }
+    if let Some(rows) = next {
+        workspace::require(role(), true)?;
+        persist(&path, &rows)?;
+    }
+    Ok(format!(
+        "Opération locale terminée. Copie précédente vérifiée • {name}"
+    ))
+}
 pub enum Edit<'a> {
     Save(&'a View),
     Note(&'a str),
@@ -103,37 +240,11 @@ pub fn library(
     if policy::profile().active() == Role::User {
         return Err(FAILED);
     }
-    let dir = if check {
-        std::env::current_dir()
-            .map_err(|_| FAILED)?
-            .join("test-cases")
-    } else {
-        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(FAILED)?)
-            .join("GLPI-Pilot")
-            .join("dossiers")
-    };
-    fs::create_dir_all(&dir).map_err(|_| FAILED)?;
-    let path = dir.join(format!("{:x}.v1", Sha256::digest(site)));
-    let lock = File::options()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(path.with_extension("lock"))
-        .map_err(|_| FAILED)?;
-    lock.try_lock()
-        .map_err(|_| "Un autre client utilise ces dossiers.")?;
-    let mut db: Library = match File::open(&path) {
-        Ok(file) => {
-            let mut data = Vec::new();
-            file.take(MAX as u64 + 1)
-                .read_to_end(&mut data)
-                .map_err(|_| FAILED)?;
-            serde_json::from_slice(&protect(&data, false)?).map_err(|_| FAILED)?
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Library::new(),
-        _ => return Err(FAILED),
-    };
+    let Locked {
+        _lease,
+        path,
+        mut db,
+    } = open(&location(check)?, site)?;
     if let Some((id, op)) = change {
         match op {
             Edit::Save(view) => {
@@ -197,24 +308,8 @@ pub fn library(
                 }
             }
         }
-        let bytes = protect(&serde_json::to_vec(&db).map_err(|_| FAILED)?, true)?;
-        let tmp = path.with_extension(format!("tmp-{}-{}", std::process::id(), now()));
-        let mut f = File::create_new(&tmp).map_err(|_| FAILED)?;
-        let write = f.write_all(&bytes).and_then(|_| f.sync_all());
-        drop(f);
-        let wide = |p: &std::path::Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-        if write.is_err()
-            || unsafe {
-                MoveFileExW(
-                    wide(&tmp).as_ptr(),
-                    wide(&path).as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            } == 0
-        {
-            let _ = fs::remove_file(tmp);
-            return Err(FAILED);
-        }
+        workspace::require(policy::profile().active(), false)?;
+        persist(&path, &db)?;
     }
     let rows = db.iter().map(|(id, r)| Row(*id, r)).collect::<Vec<_>>();
     Ok(render(&rows))
@@ -381,5 +476,78 @@ mod tests {
         let mid = cipher.len() / 2;
         cipher[mid] ^= 1;
         assert!(super::protect(&cipher, false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod maintenance_tests {
+    use super::*;
+    use Maintenance::*;
+    #[test]
+    fn private_restore_requires_current_rights_and_verified_snapshot() {
+        let dir = std::env::temp_dir().join(format!("glpi-local-{}", team::guid().unwrap()));
+        let site = "https://a.invalid/";
+        let locked = open(&dir, site).unwrap();
+        let db = BTreeMap::from([(
+            42,
+            Copy {
+                title: "titre".into(),
+                note: "note privée".into(),
+                text: "synthétique".into(),
+                draft: "brouillon".into(),
+                pinned: true,
+                queue: Some(3),
+                reminder: Some(12),
+                modified: 1,
+            },
+        )]);
+        persist(&locked.path, &db).unwrap();
+        let folder = locked.path.with_extension("archives");
+        assert!(open(&dir, site).is_err());
+        drop(locked);
+        let admin = || Role::Admin;
+        let ok = |_: &str| Ok(());
+        assert!(administer(&dir, site, Reset, || Role::Tech, ok).is_err());
+        assert!(administer(&dir, site, Reset, admin, |_| Err("annulé")).is_err());
+        let allowed = std::cell::Cell::new(true);
+        assert!(
+            administer(
+                &dir,
+                site,
+                Reset,
+                || if allowed.get() { admin() } else { Role::Tech },
+                |_| {
+                    allowed.set(false);
+                    Ok(())
+                }
+            )
+            .is_err()
+        );
+        assert!(!folder.exists());
+        assert!(open(&dir, site).unwrap().db == db);
+        let result = administer(&dir, site, Reset, admin, ok).unwrap();
+        let name = result.split_whitespace().last().unwrap();
+        assert!(open(&dir, site).unwrap().db.is_empty());
+        assert!(
+            administer(&dir, site, Inspect, admin, ok)
+                .unwrap()
+                .contains(name)
+        );
+        let other = "https://b.invalid/";
+        let snapshot = folder.join(name);
+        let dest = open(&dir, other).unwrap().path.with_extension("archives");
+        team::make_local(&dest).unwrap();
+        std::fs::copy(&snapshot, dest.join(name)).unwrap();
+        assert!(administer(&dir, other, Restore(name), admin, ok).is_err());
+        assert!(administer(&dir, site, Restore("../bad.bak"), admin, ok).is_err());
+        administer(&dir, site, Restore(name), admin, ok).unwrap();
+        assert!(open(&dir, site).unwrap().db == db);
+        let mut bytes = std::fs::read(&snapshot).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("brouillon"));
+        bytes[40] ^= 1;
+        std::fs::write(&snapshot, bytes).unwrap();
+        assert!(administer(&dir, site, Restore(name), admin, ok).is_err());
+        assert!(open(&dir, site).unwrap().db == db);
+        std::fs::remove_dir_all(dir).unwrap()
     }
 }

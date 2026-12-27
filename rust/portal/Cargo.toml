@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 glpi-pilot = { path = ".." }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value","float_roundtrip"] }
 url = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 regex = "1"

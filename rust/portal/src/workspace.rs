@@ -1,0 +1,351 @@
+//! Per-site, per-Windows-user local store. Only pending public changes may
+//! cross the shared-folder boundary. Admin backups do not rewind the journal.
+use crate::{
+    atlas::Atlas,
+    desk,
+    team::{self, Cache, INVALID, IO, Item, Result},
+};
+use glpi_pilot::permissions::Role;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+};
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Data {
+    version: u32,
+    revision: u64,
+    site: String,
+    folder: PathBuf,
+    cache: Cache,
+    atlas: Atlas,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backup {
+    version: u32,
+    site: String,
+    atlas: Atlas,
+}
+pub struct Store {
+    _lock: File,
+    root: PathBuf,
+    data: Data,
+}
+// DPAPI provides user isolation. The outer checksum detects accidental
+// changes to the complete file, including the DPAPI metadata.
+pub(crate) fn sealed<T: Serialize>(v: &T) -> Result<Vec<u8>> {
+    let bytes = desk::protect(&serde_json::to_vec(v).map_err(|_| INVALID)?, true)?;
+    let mut result = Sha256::digest(&bytes).to_vec();
+    result.extend(bytes);
+    Ok(result)
+}
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(p: &Path) -> Result<T> {
+    let bytes = team::read(p, 16 * 1024 * 1024)?;
+    let (expected, payload) = bytes.split_at_checked(32).ok_or(INVALID)?;
+    if expected != &Sha256::digest(payload)[..] {
+        return Err(INVALID);
+    }
+    serde_json::from_slice(&desk::protect(payload, false)?).map_err(|_| INVALID)
+}
+pub fn require(actual: Role, admin: bool) -> Result<()> {
+    if actual == Role::User || admin && actual != Role::Admin {
+        return Err("Profil insuffisant pour cette opération.");
+    }
+    Ok(())
+}
+impl Store {
+    pub fn open(base: &Path, installation: &str, role: Role) -> Result<Self> {
+        require(role, false)?;
+        let site = format!("{:x}", Sha256::digest(installation));
+        let root = base.join(&site);
+        team::make_local(&root)?;
+        team::directory(&root)?;
+        let lock = team::exclusive(&root.join("local.lock"))?;
+        let path = root.join("workspace.v1");
+        let data = if path.try_exists().map_err(|_| IO)? {
+            decode::<Data>(&path)?
+        } else {
+            Data {
+                version: 1,
+                site: site.clone(),
+                ..Data::default()
+            }
+        };
+        if data.version != 1 || data.site != site {
+            return Err(INVALID);
+        }
+        data.atlas.validate()?;
+        Ok(Self {
+            root,
+            data,
+            _lock: lock,
+        })
+    }
+    pub fn save(&mut self, role: Role, admin: bool) -> Result<()> {
+        require(role, admin)?;
+        self.data.atlas.validate()?;
+        self.data.revision = self.data.revision.checked_add(1).ok_or(INVALID)?;
+        let bytes = sealed(&self.data)?;
+        team::write(&self.root.join("workspace.v1"), &bytes, true)
+    }
+    pub fn attach(&mut self, path: &Path, create: bool, role: impl Fn() -> Role) -> Result<()> {
+        require(role(), create)?;
+        if !self.data.cache.identity.is_empty() {
+            return Err("Un registre est déjà associé. Détachez-le avant de changer de dossier.");
+        }
+        self.data.cache.exchange(path, create, false, role)?;
+        self.data.folder = path.to_owned();
+        Ok(())
+    }
+    pub fn detach(&mut self, role: Role) -> Result<()> {
+        require(role, false)?;
+        if !self.data.cache.pending.is_empty() || !self.data.cache.conflicts.is_empty() {
+            return Err("Traitez les contributions en attente et les conflits avant de détacher.");
+        }
+        self.data.folder.clear();
+        self.data.cache = Cache::default();
+        Ok(())
+    }
+    pub fn folder(&self) -> &Path {
+        &self.data.folder
+    }
+    pub fn cache(&mut self) -> Result<&mut Cache> {
+        if self.data.cache.identity.is_empty() {
+            Err("Associez un dossier d’équipe.")
+        } else {
+            Ok(&mut self.data.cache)
+        }
+    }
+    pub fn sync(&mut self, send: bool, role: impl Fn() -> Role) -> Result<String> {
+        if self.data.folder.as_os_str().is_empty() {
+            return Err("Associez un registre partagé.");
+        }
+        self.data
+            .cache
+            .exchange(&self.data.folder, false, send, role)
+    }
+    pub fn atlas(&self) -> &Atlas {
+        &self.data.atlas
+    }
+    pub fn edit(&mut self) -> &mut Atlas {
+        &mut self.data.atlas
+    }
+    pub fn revision(&self) -> u64 {
+        self.data.revision
+    }
+    pub fn changes(&self) -> Vec<String> {
+        self.data
+            .cache
+            .pending
+            .values()
+            .map(|c| item_text(&c.item))
+            .collect()
+    }
+    pub fn appointments(&self) -> String {
+        let mut entries: Vec<_> = self
+            .data
+            .cache
+            .items
+            .values()
+            .filter_map(Item::appointment)
+            .collect();
+        entries.sort();
+        format!(
+            "Calendrier reçu • {} intervention(s) en lecture seule\r\n{}",
+            entries.len(),
+            entries.join("\r\n")
+        )
+    }
+    pub fn overview(&self) -> String {
+        let c = &self.data.cache;
+        let mut lines = vec![format!(
+            "Équipe • {} à publier • {} conflit(s)\r\n{}",
+            c.pending.len(),
+            c.conflicts.len(),
+            if c.identity.is_empty() {
+                "Aucun registre associé.".into()
+            } else {
+                self.folder().display().to_string()
+            }
+        )];
+        for item in c.items.values().filter(|x| !x.deleted && x.writable()) {
+            lines.push(format!("R{} • {}", item.central_revision, item_text(item)));
+        }
+        let other = c
+            .items
+            .values()
+            .filter(|x| !x.deleted && !x.writable())
+            .count();
+        if other > 0 {
+            lines.push(format!(
+                "{other} documents spécialisés conservés en lecture seule."
+            ))
+        }
+        for change in c.pending.values() {
+            lines.push(format!("En attente • {}", item_text(&change.item)));
+        }
+        for (id, mine) in &c.conflicts {
+            if let Some(other) = c.items.get(id) {
+                lines.push(format!(
+                    "Conflit\r\nVotre version\r\n{}\r\nVersion de l’équipe\r\n{}",
+                    item_text(mine),
+                    item_text(other)
+                ))
+            }
+        }
+        lines.join("\r\n\r\n")
+    }
+    pub fn backup(&self, role: Role) -> Result<String> {
+        require(role, true)?;
+        let name = format!("atlas-{}.bak", team::guid()?);
+        let backup = Backup {
+            version: 1,
+            site: self.data.site.clone(),
+            atlas: self.data.atlas.clone(),
+        };
+        let path = self.root.join(&name);
+        team::write(&path, &sealed(&backup)?, false)?;
+        let verified: Backup = decode(&path)?;
+        if verified.site != backup.site
+            || verified.version != backup.version
+            || verified.atlas != backup.atlas
+        {
+            return Err(INVALID);
+        }
+        Ok(name)
+    }
+    pub fn backups(&self, role: Role) -> Result<Vec<String>> {
+        require(role, true)?;
+        let mut names = vec![];
+        for entry in fs::read_dir(&self.root).map_err(|_| IO)? {
+            let entry = entry.map_err(|_| IO)?;
+            if let Some(name) = entry.file_name().to_str()
+                && valid_name(name)
+                && entry.file_type().map_err(|_| IO)?.is_file()
+            {
+                names.push(name.to_owned())
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+    pub fn restore(&mut self, role: Role, name: &str) -> Result<()> {
+        require(role, true)?;
+        if !valid_name(name) {
+            return Err(INVALID);
+        }
+        let backup: Backup = decode(&self.root.join(name))?;
+        if backup.version != 1 || backup.site != self.data.site {
+            return Err(INVALID);
+        }
+        backup.atlas.validate()?;
+        self.data.atlas = backup.atlas;
+        Ok(())
+    }
+}
+fn valid_name(s: &str) -> bool {
+    s.strip_prefix("atlas-")
+        .and_then(|v| v.strip_suffix(".bak"))
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+pub fn item_text(x: &Item) -> String {
+    format!(
+        "{} • {} • {} {}\r\nAuteur • {}\r\n{}\r\n{}\r\n{}",
+        x.kind,
+        if x.deleted { "retiré" } else { &x.status },
+        x.ticket_key,
+        x.assignee,
+        x.author,
+        x.title,
+        x.body,
+        x.id
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn encrypted_admin_backups_are_scoped_and_locked() {
+        let root = std::env::temp_dir().join(format!("glpi-admin-{}", team::guid().unwrap()));
+        let mut store = Store::open(&root, "https://a.invalid/", Role::Tech).unwrap();
+        assert!(Store::open(&root, "https://a.invalid/", Role::Admin).is_err());
+        assert!(Store::open(&root, "https://b.invalid/", Role::User).is_err());
+        store.edit().enter("un;Référence fictive;48.9;2.3").unwrap();
+        assert!(store.backup(Role::Tech).is_err());
+        assert!(store.save(Role::Tech, true).is_err());
+        let name = store.backup(Role::Admin).unwrap();
+        let path = store.root.join(&name);
+        let mut data = fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&data).contains("fictive"));
+        *store.edit() = Atlas::default();
+        assert!(store.restore(Role::Admin, "../atlas-1.bak").is_err());
+        store.restore(Role::Admin, &name).unwrap();
+        assert_eq!(store.atlas().places.len(), 1);
+        store.save(Role::Admin, true).unwrap();
+        data[8] ^= 1;
+        fs::write(&path, data).unwrap();
+        assert!(store.restore(Role::Admin, &name).is_err());
+        drop(store);
+        let loaded = Store::open(&root, "https://a.invalid/", Role::Tech).unwrap();
+        assert_eq!(loaded.atlas().places.len(), 1);
+        drop(loaded);
+        fs::remove_dir_all(root).unwrap()
+    }
+
+    #[test]
+    fn offline_contribution_survives_restart_and_never_contains_local_map() {
+        let dir = std::env::temp_dir().join(format!("glpi-offline-{}", team::guid().unwrap()));
+        let share = dir.join("common");
+        team::make_local(&share).unwrap();
+        let base = dir.join("A");
+        let site = "https://a.invalid/";
+        let tech = || Role::Tech;
+        let mut a = Store::open(&base, site, Role::Admin).unwrap();
+        a.attach(&share, true, || Role::Admin).unwrap();
+        a.edit().enter("HQ;Lieu confidentiel;49;2").unwrap();
+        a.save(Role::Admin, true).unwrap();
+        let mut b = Store::open(&dir.join("B"), site, Role::Tech).unwrap();
+        b.attach(&share, false, tech).unwrap();
+        let public = Item::new("knowledge", "VPN", "Procédure publique", "", "").unwrap();
+        let id = public.id.clone();
+        let absent = dir.join("offline");
+        fs::rename(&share, &absent).unwrap();
+        a.cache().unwrap().stage(public.change().unwrap()).unwrap();
+        assert!(a.sync(true, tech).is_err());
+        assert!(a.detach(Role::Tech).is_err());
+        a.save(Role::Tech, false).unwrap();
+        drop(a);
+        fs::rename(absent, &share).unwrap();
+        let mut a = Store::open(&base, site, Role::Tech).unwrap();
+        assert_eq!(a.changes().len(), 1);
+        assert!(a.sync(true, || Role::User).is_err());
+        assert!(!b.sync(false, tech).unwrap().is_empty());
+        assert!(b.cache().unwrap().items.is_empty());
+        a.sync(true, tech).unwrap();
+        // Simulate exit after central commit but before the new cursor is durable.
+        drop(a);
+        let mut a = Store::open(&base, site, Role::Tech).unwrap();
+        a.sync(true, tech).unwrap();
+        assert!(a.changes().is_empty());
+        b.sync(false, tech).unwrap();
+        assert_eq!(b.cache().unwrap().items[&id].central_revision, 1);
+        assert!(b.overview().contains("Procédure publique"));
+        assert!(!b.overview().contains("confidentiel"));
+        let log = share.join("GLPI-Pilot-Shared").join("team");
+        let text = fs::read_to_string(log.join("00000000000000000001.json")).unwrap();
+        for local in ["confidentiel", "HQ", "https://a.invalid/", "places", "tour"] {
+            assert!(!text.contains(local))
+        }
+        assert!(!log.join("00000000000000000002.json").exists());
+        a.detach(Role::Tech).unwrap();
+        assert_eq!(a.atlas().places.len(), 1);
+        assert!(a.cache().is_err());
+        drop((a, b));
+        fs::remove_dir_all(dir).unwrap()
+    }
+}

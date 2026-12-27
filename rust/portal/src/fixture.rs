@@ -108,9 +108,9 @@ fn response(uri: &str) -> (i32, &'static str) {
             200,
             r#"
 <!doctype html><meta charset="utf-8"><h1>Tickets</h1>
-<table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th></tr></thead>
-<tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td></tr>
-<tr><td>75</td><td>Installation du poste</td><td>Résolu</td></tr></tbody></table>"#,
+<table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th></tr></thead>
+<tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>Paris</td></tr>
+<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td></tr></tbody></table>"#,
         ),
         "front/document.send.php?docid=8&tickets_id=42" => (200, "%PDF-1.6\nfixture\n%%EOF"),
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),

@@ -71,7 +71,11 @@ const PROFILE_VIEW: usize = 7;
 const ANALYSIS: usize = 8;
 const AGENDA: usize = 9;
 const QUEUE: usize = 10;
-const PANELS: [&str; 11] = [
+const TEAM: usize = 11;
+const MAP: usize = 12;
+const ADMIN: usize = 13;
+const CANVAS: usize = 25;
+const PANELS: [&str; 14] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -83,6 +87,9 @@ const PANELS: [&str; 11] = [
     "Assistant • analyse",
     "Agenda",
     "File de travail",
+    "Équipe • synchronisation",
+    "Carte et tournées",
+    "Administration",
 ];
 const CASE_TASKS: [&str; 14] = [
     "Voir les copies",
@@ -196,7 +203,7 @@ impl Window {
                 hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
                 ..Default::default()
             };
-            if RegisterClassW(&class) == 0 {
+            if RegisterClassW(&class) == 0 || !crate::cartography::register(module) {
                 return Err(FAILED.into());
             }
             let dpi = GetDpiForSystem().max(96) as i32;
@@ -237,6 +244,7 @@ impl Window {
                 (NUMBER, "N° de ticket"),
                 (TICKET, "Ouvrir"),
                 (READ, "Relire la page"),
+                (CANVAS, ""),
                 (PANEL, ""),
                 (SUMMARY, "Lecture du ticket"),
                 (OPTION, ""),
@@ -266,6 +274,7 @@ impl Window {
                             | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
                         WS_EX_CLIENTEDGE,
                     ),
+                    CANVAS => (crate::cartography::CLASS, 0, WS_EX_CLIENTEDGE),
                     OUTPUT => (
                         w!("EDIT"),
                         WS_TABSTOP
@@ -375,10 +384,19 @@ impl Window {
             SendMessageW(self.item(PANEL), CB_SETCURSEL, mode, 0);
             for id in [SUMMARY, FILTER, LINKS, OPEN, ENTRY, OPTION, PRIMARY, SECOND] {
                 let visible = match id {
-                    ENTRY => matches!(mode, ACTIONS | ASSIST | CASES | ANALYSIS),
-                    OPTION => matches!(mode, ACTIONS | ASSIST | CASES | PROFILE_VIEW),
+                    ENTRY => matches!(
+                        mode,
+                        ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN
+                    ),
+                    OPTION => matches!(
+                        mode,
+                        ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN
+                    ),
                     PRIMARY => mode != READER,
-                    SECOND => matches!(mode, ACTIONS | ASSIST | CASES | LOG | ANALYSIS),
+                    SECOND => matches!(
+                        mode,
+                        ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN
+                    ),
                     _ => mode == READER,
                 };
                 ShowWindow(self.item(id), if visible { SW_SHOWNA } else { SW_HIDE });
@@ -388,6 +406,8 @@ impl Window {
             ACTIONS => ("Aperçu…", "Relire les choix"),
             ASSIST => ("Demander", "Effacer"),
             ANALYSIS => ("Préparer", "Calculer"),
+            TEAM | ADMIN => ("Appliquer…", "Actualiser"),
+            MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
             DAY | BOARD | AGENDA | QUEUE => ("Actualiser", ""),
             PROFILE_VIEW => ("Appliquer au client", ""),
@@ -573,10 +593,29 @@ impl Window {
             let pane = w - split - 30;
             let x = split + 14;
             let mode = self.selected(PANEL);
-            let compose = matches!(mode, ACTIONS | ASSIST | CASES | ANALYSIS);
+            ShowWindow(
+                self.item(CANVAS),
+                if mode == MAP { SW_SHOWNA } else { SW_HIDE },
+            );
+            ShowWindow(
+                self.item(WELCOME),
+                if mode != MAP && browser.is_none() {
+                    SW_SHOWNA
+                } else {
+                    SW_HIDE
+                },
+            );
+            place(CANVAS, 16, 102, split - 16, h - 150);
+            if let Some(b) = browser {
+                b.visible(mode != MAP)?;
+            }
+            let compose = matches!(
+                mode,
+                ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN
+            );
             let start = match mode {
                 READER => 216,
-                ACTIONS | ASSIST | CASES | PROFILE_VIEW => 177,
+                ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -584,7 +623,10 @@ impl Window {
             place(SUMMARY, x, 140, pane, 270);
             place(OPTION, x, 140, pane, 270);
             place(ENTRY, x, h - 175, pane, 81);
-            let two = matches!(mode, ACTIONS | ASSIST | CASES | LOG | ANALYSIS);
+            let two = matches!(
+                mode,
+                ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN
+            );
             place(
                 PRIMARY,
                 x,
@@ -643,6 +685,7 @@ impl Window {
     }
 }
 struct App {
+    sync_job: Option<work::Job>,
     outcome: Option<(u64, &'static str)>,
     plan: Option<crate::analysis::Plan>,
     assistant: Assistant,
@@ -663,6 +706,7 @@ impl App {
         self.generation = None;
         self.plan = None;
         self.ocr = None;
+        crate::cartography::update(self.win.item(CANVAS), vec![], false);
         self.win.panel(READER);
         let _ = self.win.layout(self.browser.as_ref());
         self.win.links(None);
@@ -673,6 +717,7 @@ impl App {
         self.win.status(status);
     }
     fn disconnect(&mut self) {
+        self.sync_job = None;
         self.outcome = None;
         self.ocr = None;
         self.assistant = Assistant::default();
@@ -820,6 +865,7 @@ impl App {
         Ok(())
     }
     fn tick(&mut self) -> Result<()> {
+        self.poll_sync();
         if self.ocr.as_ref().is_some_and(|job| job.is_finished())
             && let Some(job) = self.ocr.take()
         {
@@ -851,7 +897,17 @@ impl App {
         if (self.browser.is_some()
             || matches!(
                 self.win.selected(PANEL),
-                CASES | DAY | AGENDA | QUEUE | BOARD | LOG | ANALYSIS | ACTIONS
+                CASES
+                    | DAY
+                    | AGENDA
+                    | QUEUE
+                    | BOARD
+                    | LOG
+                    | ANALYSIS
+                    | ACTIONS
+                    | MAP
+                    | TEAM
+                    | ADMIN
             ))
             && self.next_policy <= Instant::now()
         {
@@ -921,9 +977,11 @@ impl App {
 
 mod check;
 mod panels;
+mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
+        sync_job: None,
         outcome: None,
         plan: None,
         ocr: None,

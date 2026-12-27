@@ -3,6 +3,10 @@
 #[cfg(windows)]
 mod assistant;
 #[cfg(windows)]
+mod atlas;
+#[cfg(windows)]
+mod cartography;
+#[cfg(windows)]
 mod desk;
 #[cfg(windows)]
 mod ocr;
@@ -11,6 +15,10 @@ mod ocr;
 mod process;
 #[cfg(windows)]
 mod schedule;
+#[cfg(windows)]
+mod team;
+#[cfg(windows)]
+mod workspace;
 #[cfg(windows)]
 use ui::wide;
 #[cfg(windows)]

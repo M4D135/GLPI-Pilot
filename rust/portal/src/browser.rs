@@ -278,6 +278,12 @@ impl Browser {
         Ok(())
     }
 
+    pub fn visible(&self, on: bool) -> Result<()> {
+        unsafe {
+            self.controller.SetIsVisible(on)?;
+        }
+        Ok(())
+    }
     pub fn bounds(&self, rect: RECT) -> Result<()> {
         unsafe {
             self.controller.SetBounds(rect)?;

@@ -19,7 +19,7 @@ impl App {
             EnableWindow(self.win.item(ENTRY), (!busy).into());
         }
     }
-    fn site(&self) -> Option<Site> {
+    pub(super) fn site(&self) -> Option<Site> {
         self.browser
             .as_ref()
             .map(|b| b.site.clone())
@@ -39,6 +39,7 @@ impl App {
         let mode = self.win.selected(PANEL);
         let win = &self.win;
         if cmd == PANEL {
+            crate::cartography::update(win.item(CANVAS), vec![], false);
             self.plan = None;
             self.ocr = None;
             if self.transfer.is_some() || self.started.is_some() {
@@ -73,6 +74,9 @@ impl App {
                         .collect::<Vec<_>>(),
                 ),
                 CASES => win.choices(OPTION, &CASE_TASKS),
+                TEAM => win.choices(OPTION, work::SHARING),
+                MAP => win.choices(OPTION, work::MAPS),
+                ADMIN => win.choices(OPTION, work::ADMIN_TASKS),
                 _ => (),
             }
             self.win.layout(self.browser.as_ref())?;
@@ -161,6 +165,17 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if matches!(mode, TEAM | MAP | ADMIN) {
+            if let Err(e) = self.work(mode, cmd) {
+                let win = &self.win;
+                if mode == MAP {
+                    crate::cartography::update(win.item(CANVAS), vec![], false);
+                }
+                win.set(OUTPUT, e);
+                win.status(e);
+            }
             return Ok(());
         }
         if mode == ANALYSIS {
