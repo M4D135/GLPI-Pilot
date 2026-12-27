@@ -403,9 +403,12 @@ name = "pilot-portal"
 version = "6.4.0"
 dependencies = [
  "base64",
+ "chrono",
  "glpi-pilot",
+ "regex",
  "serde",
  "serde_json",
+ "sha2",
  "url",
  "webview2-com",
  "windows",

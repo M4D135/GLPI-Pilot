@@ -1,0 +1,385 @@
+//! Explicit, per-Windows-user local copies. Never persist live browser state,
+//! authentication material, action capabilities or executable content.
+use crate::{policy, read::View};
+use glpi_pilot::{day::DayFacts, permissions::Role};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{Read, Write},
+    os::windows::ffi::OsStrExt,
+    ptr::{null, null_mut},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use windows_sys::Win32::{
+    Foundation::LocalFree, Security::Cryptography::*, Storage::FileSystem::*,
+};
+type Result<T> = std::result::Result<T, &'static str>;
+const FAILED: &str = "Dossiers locaux indisponibles, occupés ou illisibles.";
+const MAX: usize = 16 * 1024 * 1024;
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Copy {
+    title: String,
+    text: String,
+    note: String,
+    pinned: bool,
+    #[serde(default)]
+    queue: Option<u64>,
+    #[serde(default)]
+    draft: String,
+    reminder: Option<i64>,
+    modified: i64,
+}
+type Library = BTreeMap<u64, Copy>;
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+fn protect(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+    if input.is_empty() || input.len() > MAX {
+        return Err(FAILED);
+    }
+    let src = CRYPT_INTEGER_BLOB {
+        cbData: input.len() as u32,
+        pbData: input.as_ptr().cast_mut(),
+    };
+    let mut dst = CRYPT_INTEGER_BLOB::default();
+    // DPAPI allocates a single LocalFree-owned output buffer. No machine-wide scope.
+    unsafe {
+        let ok = if encrypt {
+            CryptProtectData(
+                &src,
+                null(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut dst,
+            )
+        } else {
+            CryptUnprotectData(
+                &src,
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut dst,
+            )
+        };
+        if ok == 0 || dst.pbData.is_null() {
+            return Err(FAILED);
+        }
+        let data = std::slice::from_raw_parts(dst.pbData, dst.cbData as usize).to_vec();
+        LocalFree(dst.pbData.cast());
+        if data.len() > MAX {
+            return Err(FAILED);
+        }
+        Ok(data)
+    }
+}
+pub enum Edit<'a> {
+    Save(&'a View),
+    Note(&'a str),
+    Pin,
+    Remind,
+    Schedule(i64),
+    Queue,
+    First,
+    Draft(&'a str),
+    ClearReminder,
+    Remove,
+}
+pub fn library(
+    site: &str,
+    check: bool,
+    change: Option<(u64, Edit<'_>)>,
+    render: impl FnOnce(&[Row]) -> String,
+) -> Result<String> {
+    if policy::profile().active() == Role::User {
+        return Err(FAILED);
+    }
+    let dir = if check {
+        std::env::current_dir()
+            .map_err(|_| FAILED)?
+            .join("test-cases")
+    } else {
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(FAILED)?)
+            .join("GLPI-Pilot")
+            .join("dossiers")
+    };
+    fs::create_dir_all(&dir).map_err(|_| FAILED)?;
+    let path = dir.join(format!("{:x}.v1", Sha256::digest(site)));
+    let lock = File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))
+        .map_err(|_| FAILED)?;
+    lock.try_lock()
+        .map_err(|_| "Un autre client utilise ces dossiers.")?;
+    let mut db: Library = match File::open(&path) {
+        Ok(file) => {
+            let mut data = Vec::new();
+            file.take(MAX as u64 + 1)
+                .read_to_end(&mut data)
+                .map_err(|_| FAILED)?;
+            serde_json::from_slice(&protect(&data, false)?).map_err(|_| FAILED)?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Library::new(),
+        _ => return Err(FAILED),
+    };
+    if let Some((id, op)) = change {
+        match op {
+            Edit::Save(view) => {
+                let text = view.render("", 0);
+                if text.len() > 512 * 1024 {
+                    return Err("Fiche trop volumineuse pour une copie locale.");
+                }
+                let row = db.entry(id).or_insert_with(|| Copy {
+                    title: String::new(),
+                    text: String::new(),
+                    note: String::new(),
+                    pinned: false,
+                    queue: None,
+                    draft: String::new(),
+                    reminder: None,
+                    modified: 0,
+                });
+                row.title = view.title.clone();
+                row.text = text;
+                row.modified = now();
+            }
+            Edit::Remove => {
+                db.remove(&id);
+            }
+            op => {
+                let next = db
+                    .values()
+                    .filter_map(|c| c.queue)
+                    .max()
+                    .unwrap_or(0)
+                    .saturating_add(1);
+                if matches!(op, Edit::First) {
+                    for c in db.values_mut() {
+                        c.queue = c.queue.map(|i| i.saturating_add(1))
+                    }
+                }
+                let row = db.get_mut(&id).ok_or("Enregistrez d’abord la fiche.")?;
+                match op {
+                    Edit::Note(s) if !s.trim().is_empty() && s.len() <= 8000 => {
+                        if row.note.len() + s.len() > 32_000 {
+                            return Err("Limite des notes atteinte.");
+                        }
+                        row.note.push_str("\r\n");
+                        row.note.push_str(s.trim())
+                    }
+                    Edit::Pin => row.pinned = !row.pinned,
+                    Edit::Queue => {
+                        row.queue = if row.queue.is_some() {
+                            None
+                        } else {
+                            Some(next)
+                        }
+                    }
+                    Edit::First => row.queue = Some(0),
+                    Edit::Draft(s) if s.len() <= 16_000 => row.draft = s.trim().to_owned(),
+                    Edit::Schedule(at) if at > now() => row.reminder = Some(at),
+                    Edit::Schedule(_) => return Err("Choisissez une date future."),
+                    Edit::Remind => row.reminder = Some(now() + 3600),
+                    Edit::ClearReminder => row.reminder = None,
+                    _ => return Err("Note vide ou trop longue."),
+                }
+            }
+        }
+        let bytes = protect(&serde_json::to_vec(&db).map_err(|_| FAILED)?, true)?;
+        let tmp = path.with_extension(format!("tmp-{}-{}", std::process::id(), now()));
+        let mut f = File::create_new(&tmp).map_err(|_| FAILED)?;
+        let write = f.write_all(&bytes).and_then(|_| f.sync_all());
+        drop(f);
+        let wide = |p: &std::path::Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        if write.is_err()
+            || unsafe {
+                MoveFileExW(
+                    wide(&tmp).as_ptr(),
+                    wide(&path).as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            } == 0
+        {
+            let _ = fs::remove_file(tmp);
+            return Err(FAILED);
+        }
+    }
+    let rows = db.iter().map(|(id, r)| Row(*id, r)).collect::<Vec<_>>();
+    Ok(render(&rows))
+}
+pub struct Row<'a>(u64, &'a Copy);
+pub fn display(rows: &[Row], today: bool, id: Option<u64>) -> String {
+    let mut lines = vec![
+        if today {
+            "Ma journée • épingles et rappels arrivés à échéance"
+        } else {
+            "Dossiers locaux • copies hors ligne"
+        }
+        .to_owned(),
+    ];
+    let stamp = now();
+    for Row(n, c) in rows {
+        if id.is_some_and(|id| id != *n) {
+            continue;
+        }
+        let facts = DayFacts {
+            queued: c.queue.is_some(),
+            pinned: c.pinned,
+            saved: true,
+            reminder: c.reminder,
+            ..Default::default()
+        };
+        let Some(d) = facts
+            .decide(if today { 0 } else { 6 }, stamp)
+            .filter(|d| d.visible)
+        else {
+            continue;
+        };
+        let reminder = match c.reminder {
+            Some(_) if d.due => " • rappel échu".into(),
+            Some(t) => format!(" • rappel dans {} min", (t - stamp + 59) / 60),
+            None => String::new(),
+        };
+        let pin = if c.pinned { "★ " } else { "" };
+        let reminder = if c.queue.is_some() {
+            format!("{reminder} • en file")
+        } else {
+            reminder
+        };
+        lines.push(format!(
+            "{pin}{} • copie de {} min{reminder}",
+            c.title,
+            (stamp - c.modified).max(0) / 60
+        ));
+        if id.is_some() {
+            lines.push(format!(
+                "Notes privées{}\r\n\r\nBrouillon privé\r\n{}\r\n\r\n{}",
+                c.note, c.draft, c.text
+            ))
+        }
+    }
+    if lines.len() == 1 {
+        lines.push("Aucun dossier correspondant.".into())
+    }
+    lines.join("\r\n\r\n")
+}
+pub fn agenda(rows: &[Row], queue: bool) -> String {
+    let mut list = rows
+        .iter()
+        .filter_map(|Row(_, c)| {
+            if queue {
+                c.queue.map(|i| (i as i64, c))
+            } else {
+                c.reminder.map(|t| (t, c))
+            }
+        })
+        .collect::<Vec<_>>();
+    list.sort_by_key(|(k, _)| *k);
+    let mut lines = vec![
+        if queue {
+            "File de travail • ordre de traitement"
+        } else {
+            "Agenda local • heure de ce poste"
+        }
+        .to_owned(),
+    ];
+    let stamp = now();
+    for (index, (k, c)) in list.into_iter().enumerate() {
+        let prefix = if queue {
+            format!("{}.", index + 1)
+        } else {
+            format!(
+                "{}{}",
+                if k <= stamp { "Échu • " } else { "" },
+                crate::schedule::show(k)
+            )
+        };
+        lines.push(format!("{prefix}   {}", c.title));
+    }
+    if lines.len() == 1 {
+        lines.push("Aucune entrée. Utilisez Dossiers locaux pour en ajouter.".into())
+    }
+    lines.join("\r\n\r\n")
+}
+pub fn compare(rows: &[Row], id: u64, view: &View) -> String {
+    let Some(Row(_, saved)) = rows.iter().find(|r| r.0 == id) else {
+        return "Aucune copie pour cette fiche.".into();
+    };
+    let live = view.render("", 0);
+    let mut delta = BTreeMap::new();
+    for line in saved.text.lines() {
+        *delta.entry(line).or_insert(0i32) -= 1
+    }
+    for line in live.lines() {
+        *delta.entry(line).or_insert(0i32) += 1
+    }
+    let mut out = vec![format!(
+        "#{} • lignes visibles uniquement. Une absence peut venir d’un onglet masqué.",
+        id
+    )];
+    for (line, n) in delta {
+        if n != 0 && !line.trim().is_empty() {
+            out.push(format!(
+                "{} ×{}   {line}",
+                if n > 0 { "Actuelle" } else { "Copie" },
+                n.abs()
+            ));
+        }
+    }
+    if out.len() == 1 {
+        out.push("Aucun écart entre les lignes visibles.".into())
+    }
+    out.join("\r\n\r\n")
+}
+pub fn dashboard(view: &View) -> String {
+    let mut counts = BTreeMap::new();
+    for row in &view.rows {
+        if !row.first().is_some_and(|s| s.starts_with('#')) {
+            continue;
+        }
+        let label = row
+            .iter()
+            .find_map(|s| {
+                s.split_once(" • ")
+                    .filter(|(k, _)| {
+                        matches!(k.to_lowercase().as_str(), "statut" | "status" | "état")
+                    })
+                    .map(|(_, v)| v)
+            })
+            .unwrap_or("Non renseigné");
+        *counts.entry(label).or_insert(0usize) += 1;
+    }
+    let mut text = format!(
+        "Répartition par statut • page courante\r\n{} tickets\r\n",
+        counts.values().sum::<usize>()
+    );
+    for (name, n) in counts {
+        text.push_str(&format!("\r\n{n:>4}   {name}"))
+    }
+    text
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dpapi_corruption_is_not_a_blank_workspace() {
+        let plain = b"synthetic note under windows";
+        let mut cipher = super::protect(plain, true).unwrap();
+        assert!(!cipher.windows(plain.len()).any(|x| x == plain));
+        assert_eq!(super::protect(&cipher, false).unwrap(), plain);
+        let mid = cipher.len() / 2;
+        cipher[mid] ^= 1;
+        assert!(super::protect(&cipher, false).is_err());
+    }
+}

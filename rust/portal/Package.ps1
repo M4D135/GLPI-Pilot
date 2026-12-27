@@ -31,7 +31,8 @@ try{
     }
     $notice=Join-Path $out 'NOTICE.txt'
     @('GLPI-Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
-      'GLPI DOM adapters: src/GlpiPilot/BrowserScripts/bridge.js and ticket-details.js.','')|Set-Content $notice -Encoding UTF8
+      'Optional Relais pack: keep Relais/bin, Relais/models and third-party notices together.',
+      'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.','')|Set-Content $notice -Encoding UTF8
     Get-Content "$repo\licenses\WebView2-SDK-LICENSE.txt" -Raw -Encoding UTF8|Add-Content $notice -Encoding UTF8
     $info=cargo metadata --locked --offline --format-version 1 --manifest-path $manifest --filter-platform ($hostLine -replace '^host: ','') | ConvertFrom-Json
     if($LASTEXITCODE){throw 'Dependency metadata failed'}

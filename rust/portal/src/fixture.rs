@@ -6,6 +6,55 @@ use windows::{
 };
 
 pub const HOME: &str = "https://glpi.invalid/support/";
+thread_local! {
+    static POSTS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
+    static UPDATED:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
+}
+pub fn posts() -> u32 {
+    POSTS.get()
+}
+fn write_result(uri: &str, data: &[u8]) -> Option<String> {
+    let s = std::str::from_utf8(data).ok()?;
+    let field = |name: &str| -> Option<&str> {
+        let part = s.split_once(&format!("name=\"{name}\"\r\n\r\n"))?.1;
+        Some(part.split_once("\r\n--")?.0)
+    };
+    let path = uri.strip_prefix(HOME)?.strip_prefix("front/")?;
+    if path == "ticket.form.php" {
+        if field("id")? != "42" || field("update")? != "save" {
+            return None;
+        }
+        let (name, value) = match (
+            field("status")?,
+            field("priority")?,
+            field("_users_id_assign")?,
+        ) {
+            ("2", "1", "1") => ("status", "2"),
+            ("1", "2", "1") => ("priority", "2"),
+            ("1", "1", "2") => ("_users_id_assign", "2"),
+            _ => return None,
+        };
+        return Some(format!(
+            "<form id=itil-form><input name=id value=42><select name={name}><option selected value={value}>OK</option></select></form>"
+        ));
+    }
+    if field("tickets_id")? != "42" || field("add")? != "ok" {
+        return None;
+    }
+    let class = match path {
+        "itilfollowup.form.php" if field("is_private")? == "1" => "ITILFollowup",
+        "tickettask.form.php" if field("is_private")? == "0" => "TicketTask",
+        "itilsolution.form.php" => "ITILSolution",
+        _ => return None,
+    };
+    let content = field("content")?;
+    if !content.starts_with("Contrôle isolé") || !content.contains("[Référence GLPI Pilot : ") {
+        return None;
+    }
+    Some(format!(
+        "<form id=itil-form><input name=id value=42></form><div class=timeline_history><div class='h_content {class}'>{content}</div></div>"
+    ))
+}
 pub fn install(web: &ICoreWebView2, env: ICoreWebView2Environment) -> windows::core::Result<()> {
     unsafe {
         web.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
@@ -15,7 +64,24 @@ pub fn install(web: &ICoreWebView2, env: ICoreWebView2Environment) -> windows::c
                 let mut uri=PWSTR::null();
                 a.Request()?.Uri(&mut uri)?;
                 let uri=CoTaskMemPWSTR::from(uri).to_string();
-                let (code,text)=response(&uri);
+                let mut method=PWSTR::null();
+                a.Request()?.Method(&mut method)?;
+                let method=CoTaskMemPWSTR::from(method).to_string();
+                let (code,text)=if method=="POST"{
+                    POSTS.set(posts()+1);
+                    let mut data=[0u8;16384];
+                    let mut read=0;
+                    if let Ok(stream)=a.Request()?.Content(){
+                        let _=stream.Read(data.as_mut_ptr().cast(),data.len() as u32,Some(&mut read));
+                    }
+                    let data=&data[..read as usize];
+                    let response=write_result(&uri,data);
+                    let ok=response.is_some();
+                    UPDATED.set(response);
+                    if data.windows(b"Sans relecture".len()).any(|x|x==b"Sans relecture"){(200,"accepted".into())}else if !ok{(503,"unknown".into())}else{(200,"done".into())}
+                }else if uri==format!("{HOME}front/ticket.form.php?id=42")&&UPDATED.with(|v|v.borrow().is_some()){
+                    (200,UPDATED.take().unwrap())
+                }else{let(code,html)=response(&uri);(code,html.to_owned())};
                 let binary=uri==format!("{HOME}front/document.send.php?docid=8&tickets_id=42");
                 let headers=if binary{w!("Content-Type: application/pdf\r\nCache-Control: no-store")}else{
                   w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'")};
@@ -81,4 +147,18 @@ const DETAIL: &str = r#"<!doctype html><meta charset="utf-8">
 <div class="h_item"><div class="h_content ITILFollowup"><div class="rich_text_container">Diagnostic initial</div></div></div>
 <div class="h_item"><div class="h_content TicketTask"><div class="rich_text_container">Tester le client</div><span class="task-due">30/12/2026</span></div></div>
 <div class="h_item"><div class="h_content ITILSolution refused"><div class="rich_text_container">Relancer Outlook</div></div></div>
-</div></form>"#;
+</div></form>
+<form action="ticket.form.php" method="post">
+<input type="hidden" name="id" value="42">
+<select name="status"><option value="1">Nouveau</option><option value="2">En cours</option></select>
+<select name="priority"><option value="1">Basse</option><option value="2">Haute</option></select>
+<select name="_users_id_assign"><option value="1">Agent A</option><option value="2">Agent B</option></select>
+<button name="update" type="submit" value="save">Modifier</button></form>
+<form action="itilfollowup.form.php" method="post"><input type="hidden" name="tickets_id" value="42">
+<input id="privacy" type="hidden" name="is_private" value="1">
+<textarea name="content"></textarea><button type="submit" name="add" value="ok">Ajouter</button></form>
+<form action="tickettask.form.php" method="post"><input type="hidden" name="tickets_id" value="42">
+<input type="hidden" name="is_private" value="0">
+<textarea name="content"></textarea><button type="submit" name="add" value="ok">Ajouter</button></form>
+<form action="itilsolution.form.php" method="post"><input type="hidden" name="tickets_id" value="42">
+<textarea name="content"></textarea><button type="submit" name="add" value="ok">Ajouter</button></form>"#;

@@ -376,6 +376,65 @@ impl Browser {
         Ok(())
     }
 
+    pub fn binding(&self) -> Option<glpi_pilot::ticket::actions::Binding> {
+        let revision = self.current()?;
+        let state = self.state.borrow();
+        let uri = state.ready.as_ref()?;
+        let Page::Ticket(ticket) = self.site.classify(uri)? else {
+            return None;
+        };
+        if *uri != self.site.ticket(ticket) || state.pending.is_some() {
+            return None;
+        }
+        Some(glpi_pilot::ticket::actions::Binding {
+            installation: self.site.home().into(),
+            ticket,
+            revision,
+            frame: state.navigation,
+            role: crate::policy::profile().active(),
+            live: true,
+            locked: false,
+            unresolved: false,
+        })
+    }
+
+    /// Called only from the outer native command loop, never a COM callback.
+    /// No browser messages or remote debugging listener are enabled.
+    pub fn evaluate(&self, expression: String) -> Option<serde_json::Value> {
+        let binding = self.binding()?;
+        let (tx, rx) = mpsc::channel();
+        let params = HSTRING::from(
+            serde_json::json!({"expression":expression,"returnByValue":true,
+            "awaitPromise":true,"silent":true,"timeout":25000})
+            .to_string(),
+        );
+        let web = self.web.clone();
+        CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+            Box::new(move |handler| unsafe {
+                web.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Runtime.evaluate"),
+                    &params,
+                    &handler,
+                )
+                .map_err(Into::into)
+            }),
+            Box::new(move |result, raw| {
+                result?;
+                if raw.len() <= 2_097_152 {
+                    let _ = tx.send(raw);
+                }
+                Ok(())
+            }),
+        )
+        .ok()?;
+        let raw = rx.try_recv().ok()?;
+        let result = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+        if result.get("exceptionDetails").is_some() || self.binding()? != binding {
+            return None;
+        }
+        result.pointer("/result/value").cloned()
+    }
+
     pub fn read(&self) -> Result<()> {
         if crate::policy::profile().active() == Role::User {
             return Err(ROLE.into());

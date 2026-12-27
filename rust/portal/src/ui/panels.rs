@@ -1,0 +1,374 @@
+//! Native controls for the workspace, explicit actions and local assistant.
+use super::*;
+impl App {
+    pub(super) fn advice(&self) {
+        let busy = self.assistant.busy() || self.ocr.is_some();
+        self.win.set(
+            PRIMARY,
+            if busy {
+                "Arrêter"
+            } else if self.win.selected(OPTION) == 2 {
+                "Lire une capture…"
+            } else {
+                "Demander"
+            },
+        );
+        self.win.set(OUTPUT, &self.assistant.show());
+        unsafe {
+            EnableWindow(self.win.item(OPTION), (!busy).into());
+            EnableWindow(self.win.item(ENTRY), (!busy).into());
+        }
+    }
+    fn site(&self) -> Option<Site> {
+        self.browser
+            .as_ref()
+            .map(|b| b.site.clone())
+            .or_else(|| Site::parse(&self.win.get(HOST)))
+    }
+    pub(super) fn live(&self) -> std::result::Result<&Browser, &'static str> {
+        let b = self
+            .browser
+            .as_ref()
+            .ok_or("Connectez-vous et ouvrez un ticket.")?;
+        if self.view.is_none() || self.generation.is_none() || self.generation != b.current() {
+            return Err("Relisez la fiche avant de poursuivre.");
+        }
+        Ok(b)
+    }
+    pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
+        let mode = self.win.selected(PANEL);
+        let win = &self.win;
+        if cmd == PANEL {
+            self.plan = None;
+            self.ocr = None;
+            if self.transfer.is_some() || self.started.is_some() {
+                unsafe {
+                    SendMessageW(win.item(PANEL), CB_SETCURSEL, READER, 0);
+                }
+                win.status("Attendez la fin de la lecture ou du transfert.");
+                return Ok(());
+            }
+            win.panel(mode);
+            unsafe {
+                EnableWindow(win.item(OPTION), 1);
+                EnableWindow(win.item(ENTRY), 1);
+            }
+            match mode {
+                ACTIONS => win.choices(OPTION, &actions::KINDS.map(|k| k.operation())),
+                ASSIST => win.choices(
+                    OPTION,
+                    &[
+                        "Fiches • autre piste à chaque clic",
+                        "Génération locale • Relais",
+                        "Reconnaître le texte d’une capture",
+                    ],
+                ),
+                PROFILE_VIEW => win.choices(
+                    OPTION,
+                    &policy::cap()
+                        .choices()
+                        .iter()
+                        .copied()
+                        .map(policy::label)
+                        .collect::<Vec<_>>(),
+                ),
+                CASES => win.choices(OPTION, &CASE_TASKS),
+                _ => (),
+            }
+            self.win.layout(self.browser.as_ref())?;
+        }
+        let win = &self.win;
+        if mode == READER {
+            self.paint();
+            self.win.status(if self.browser.is_none() {
+                HELP
+            } else {
+                "Lecture de la page courante."
+            });
+            return Ok(());
+        }
+        let option = win.selected(OPTION);
+        let text = win.get(ENTRY);
+        let role = policy::profile().active();
+        if mode == ASSIST {
+            let mut status = "Question locale uniquement. L’assistant ne peut pas agir sur GLPI.";
+            match cmd {
+                SECOND => {
+                    self.ocr = None;
+                    self.assistant = Assistant::default();
+                    win.set(ENTRY, "");
+                }
+                PRIMARY if self.assistant.busy() || self.ocr.is_some() => {
+                    self.ocr = None;
+                    self.assistant.cancel();
+                    status = "Demande annulée.";
+                }
+                PRIMARY if option == 2 => {
+                    let path = if self.check && self.check_ai {
+                        std::env::current_dir()?.join("test-ocr.png")
+                    } else if self.check {
+                        return Ok(());
+                    } else if let Some(p) = win.picture() {
+                        p
+                    } else {
+                        return Ok(());
+                    };
+                    if !self.check
+                        && !text.is_empty()
+                        && !win.confirm("Remplacer la question par le texte de la capture ?")
+                    {
+                        return Ok(());
+                    }
+                    self.ocr =
+                        Some(std::thread::Builder::new().spawn(move || crate::ocr::read(&path))?);
+                    status = "Lecture locale de la capture…";
+                }
+                PRIMARY => {
+                    status =
+                        self.assistant
+                            .ask(&text, option == 1)
+                            .err()
+                            .unwrap_or(if option == 1 {
+                                "Vérification du moteur et du modèle…"
+                            } else {
+                                "Fiche locale. Demandez à nouveau pour voir une autre piste."
+                            })
+                }
+                _ => (),
+            }
+            self.advice();
+            win.status(status);
+            return Ok(());
+        }
+        if mode == PROFILE_VIEW {
+            if cmd == PRIMARY {
+                if !policy::select(option) {
+                    win.status("Profil non autorisé.");
+                    return Ok(());
+                }
+                self.disconnect();
+                unsafe {
+                    SendMessageW(self.win.item(PANEL), CB_SETCURSEL, PROFILE_VIEW, 0);
+                }
+                self.tools(PANEL)?;
+                self.win
+                    .status("Profil appliqué pour cette fenêtre. Session GLPI fermée.");
+                return Ok(());
+            }
+            win.set(OUTPUT,&format!("Profil actif • {}\r\nPlafond du client • {}\r\n\r\nChanger de profil ferme la connexion et efface les brouillons. Le réglage est limité à cette fenêtre.\r\n\r\n{}",policy::label(role),policy::label(policy::cap()),crate::assistant::inventory()));
+            return Ok(());
+        }
+        if role == Role::User {
+            self.disconnect();
+            self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == ANALYSIS {
+            let report = (|| -> std::result::Result<&'static str, &'static str> {
+                if self.generation.is_none()
+                    || self.generation != self.browser.as_ref().and_then(Browser::current)
+                {
+                    return Err("Ouvrez une liste avant de demander une analyse.");
+                }
+                let table = self
+                    .view
+                    .as_ref()
+                    .and_then(|v| v.table.as_ref())
+                    .ok_or("Ouvrez une liste avant de demander une analyse.")?;
+                let revision = self.generation.ok_or("Lecture expirée.")?;
+                match cmd {
+                    PRIMARY => {
+                        self.plan = None;
+                        let plan = table.prepare(&text, revision)?;
+                        win.set(OUTPUT,&format!("Aperçu de la demande\r\n{}\r\n\r\n{} tickets sur la page courante\r\nColonnes • {}\r\n\r\nCalcul sur ce poste uniquement.",text,table.rows.len(),table.columns.join(", ")));
+                        self.plan = Some(plan);
+                    }
+                    SECOND => {
+                        let plan = self
+                            .plan
+                            .take()
+                            .filter(|p| p.question == text)
+                            .ok_or("Question modifiée ou absente. Cliquez sur Préparer.")?;
+                        win.set(OUTPUT, &table.run(&plan, revision)?);
+                    }
+                    _ => win.set(OUTPUT, crate::analysis::HELP),
+                }
+                Ok("Analyse de la page uniquement. Aucun accès réseau.")
+            })();
+            match report {
+                Ok(s) => win.status(s),
+                Err(s) => {
+                    win.status(s);
+                    win.set(OUTPUT, s);
+                }
+            }
+            return Ok(());
+        }
+        let result = (|| -> std::result::Result<&'static str, &'static str> {
+            match mode {
+                ACTIONS => {
+                    let b = self.live()?;
+                    let kind = *actions::KINDS.get(option).ok_or("Action invalide.")?;
+                    if cmd == PRIMARY {
+                        let proposal = actions::Proposal::prepare(b, kind, &text, self.check)?;
+                        let yes = !self.check && win.confirm(&proposal.message);
+                        if yes {
+                            win.set(ENTRY, "");
+                            win.status("Envoi unique et relecture…");
+                        }
+                        let result = proposal.send(b, self.check, yes);
+                        if yes {
+                            win.set(OUTPUT, result.as_ref().unwrap_or_else(|e| e));
+                        }
+                        return result;
+                    }
+                    if cmd == OPTION {
+                        win.set(ENTRY, "")
+                    }
+                    win.set(OUTPUT, &actions::options(b, kind)?);
+                    return Ok("Vérifiez les valeurs puis choisissez Aperçu.");
+                }
+                LOG => {
+                    let b = self.live()?;
+                    let confirm = |s: &str| !self.check && win.confirm(s);
+                    win.set(
+                        OUTPUT,
+                        &actions::history(b, self.check, (cmd == SECOND).then_some(confirm))?,
+                    );
+                    return Ok(
+                        "Après une incertitude, vérifiez le résultat dans GLPI avant de débloquer.",
+                    );
+                }
+                BOARD => {
+                    self.live()?;
+                    let view = self
+                        .view
+                        .as_ref()
+                        .filter(|v| v.sections.is_empty())
+                        .ok_or("Ouvrez une liste de tickets pour obtenir la répartition.")?;
+                    win.set(OUTPUT, &desk::dashboard(view));
+                    return Ok("Calcul sur la page courante uniquement.");
+                }
+                CASES | DAY | AGENDA | QUEUE => {
+                    let site = self
+                        .site()
+                        .ok_or("Indiquez l’adresse GLPI pour retrouver les copies de ce site.")?;
+                    if self.check && site.home() != fixture::HOME {
+                        return Err("Site inattendu.");
+                    }
+                    let task = if mode == CASES && cmd == PRIMARY {
+                        option
+                    } else {
+                        0
+                    };
+                    if matches!(mode, AGENDA | QUEUE) {
+                        let display = desk::library(site.home(), self.check, None, |rows| {
+                            desk::agenda(rows, mode == QUEUE)
+                        })?;
+                        win.set(OUTPUT, &display);
+                        return Ok(
+                            "Copies locales • modifiez les rappels et la file dans Dossiers locaux.",
+                        );
+                    }
+                    if task == 12 || task == 13 {
+                        let b = self
+                            .live()?
+                            .binding()
+                            .ok_or("Relisez le ticket à comparer ou à transmettre.")?;
+                        let view = self.view.as_ref().ok_or("Fiche absente.")?;
+                        if task == 12 {
+                            win.set(
+                                OUTPUT,
+                                &desk::library(site.home(), self.check, None, |rows| {
+                                    desk::compare(rows, b.ticket, view)
+                                })?,
+                            );
+                        } else {
+                            win.set(OUTPUT,&format!("Relève à vérifier • usage interne\r\n{}\r\n\r\n{}\r\n\r\nDerniers éléments visibles\r\n{}",site.ticket(b.ticket),view.render("",1),view.render("",2)));
+                        }
+                        return Ok("Lecture locale. Aucun envoi ni changement du dossier.");
+                    }
+                    let mut focus = None;
+                    let change = match task {
+                        0 => None,
+                        1 => {
+                            let b = self
+                                .live()?
+                                .binding()
+                                .ok_or("Ouvrez une fiche et relisez-la.")?;
+                            let view = self.view.as_ref().ok_or("Fiche absente.")?;
+                            if !self.check&&!win.confirm(&format!("Conserver ou actualiser la copie locale du ticket #{} de {} ?\nLe contenu visible sera chiffré pour votre compte Windows et restera accessible après déconnexion. Les pièces jointes sont exclues.",b.ticket,site.home())){return Ok("Annulé.")}
+                            if self.live()?.binding().as_ref() != Some(&b) {
+                                return Err("La fiche a changé.");
+                            }
+                            Some((b.ticket, Edit::Save(view)))
+                        }
+                        _ => {
+                            let id = connector::read_id(win.get(NUMBER).trim()).map_err(
+                                |_| "Indiquez le numéro du dossier en haut de la fenêtre.",
+                            )?;
+                            let edit=match task{
+                                2=>{focus=Some(id);None},
+                                3=>{focus=Some(id);Some(Edit::Note(&text))},
+                                4=>Some(Edit::Pin),
+                                5=>Some(Edit::Remind),
+                                6=>Some(Edit::ClearReminder),
+                                8=>Some(Edit::Schedule(crate::schedule::parse(&text)?)),
+                                9=>Some(Edit::Queue),
+                                10=>Some(Edit::First),
+                                11 if !text.trim().is_empty()&&(self.check||win.confirm(&format!("Remplacer le brouillon privé du dossier #{id} par le texte saisi ?")))=>{focus=Some(id);Some(Edit::Draft(&text))},
+                                7 if !self.check&&win.confirm(&format!("Supprimer la copie locale et les notes privées du ticket #{id} de {} ?",site.home()))=>Some(Edit::Remove),
+                                _=>return Ok("Opération annulée.")
+                            };
+                            edit.map(|op| (id, op))
+                        }
+                    };
+                    let report = desk::library(site.home(), self.check, change, |rows| {
+                        desk::display(rows, mode == DAY, focus)
+                    })?;
+                    win.set(OUTPUT, &report);
+                    if cmd == PRIMARY && matches!(task, 3 | 8 | 11) {
+                        win.set(ENTRY, "")
+                    }
+                    return Ok(if task == 0 {
+                        "Dossiers de ce site • indiquez le numéro en haut, puis choisissez l’opération."
+                    } else {
+                        "Copie locale uniquement. Aucune modification envoyée à GLPI."
+                    });
+                }
+                _ => (),
+            }
+            Ok("")
+        })();
+        match result {
+            Ok(s) => win.status(s),
+            Err(s) => {
+                win.status(s);
+                if cmd != PRIMARY {
+                    win.set(OUTPUT, s)
+                }
+            }
+        }
+        // Never allow a later action to reuse stale values (including sibling
+        // selects), nor navigate through a POST in the history. Issue only a GET.
+        if matches!(result, Ok(actions::VERIFIED) | Err(actions::UNCERTAIN))
+            && cmd == PRIMARY
+            && mode == ACTIONS
+            && win.get(ENTRY).is_empty()
+            && let Some(b) = self.browser.as_ref()
+            && let Some(binding) = b.binding()
+        {
+            b.go(&b.site.ticket(binding.ticket))?;
+            self.outcome = Some((
+                binding.ticket,
+                if result.is_ok() {
+                    "Modification vérifiée dans GLPI. Fiche actualisée."
+                } else {
+                    actions::UNCERTAIN
+                },
+            ));
+            self.generation = None;
+        }
+        Ok(())
+    }
+}

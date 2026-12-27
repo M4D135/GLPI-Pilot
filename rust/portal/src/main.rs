@@ -1,9 +1,28 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod assistant;
+#[cfg(windows)]
+mod desk;
+#[cfg(windows)]
+mod ocr;
+#[cfg(windows)]
+#[path = "../../src/bin/native/process.rs"]
+mod process;
+#[cfg(windows)]
+mod schedule;
+#[cfg(windows)]
+use ui::wide;
+#[cfg(windows)]
+mod actions;
+#[cfg(any(windows, test))]
+mod analysis;
+#[cfg(windows)]
 mod browser;
 #[cfg(windows)]
 mod fixture;
+#[cfg(windows)]
+mod journal;
 #[cfg(windows)]
 mod policy;
 #[cfg(any(windows, test))]

@@ -117,6 +117,7 @@ pub struct Reference {
 }
 #[derive(Debug)]
 pub struct View {
+    pub table: Option<crate::analysis::Table>,
     pub title: String,
     pub rows: Vec<Vec<String>>,
     pub links: Vec<Reference>,
@@ -229,7 +230,7 @@ fn list(s: Section) -> Read<View> {
     let mut ids = HashSet::new();
     let mut bytes = 0;
     let mut rows = vec![];
-    for (row, key) in s.rows.into_iter().zip(s.keys) {
+    for (row, key) in s.rows.iter().cloned().zip(s.keys) {
         if row.len() != s.headers.len() {
             return Err(INVALID);
         }
@@ -251,6 +252,10 @@ fn list(s: Section) -> Read<View> {
     let title = format!("{} ticket(s) sur cette page", rows.len());
     rows.extend(s.warnings.into_iter().map(|w| vec![w]));
     Ok(View {
+        table: Some(crate::analysis::Table {
+            columns: s.headers,
+            rows: s.rows,
+        }),
         title,
         rows,
         links: vec![],
@@ -421,6 +426,7 @@ pub fn decode(site: &Site, page: Page, raw: &str) -> Read<View> {
         }
     }
     Ok(View {
+        table: None,
         title: format!("Ticket #{id}   {}", data.title),
         rows,
         links,

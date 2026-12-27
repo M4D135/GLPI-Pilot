@@ -2,7 +2,7 @@
 
 Le portage avance en parallèle de l’application Windows. Une variante du client utilise la bibliothèque Rust pour les tickets, les profils et le chargement de l’interface. Elle reste destinée aux essais dans un dossier séparé. L’interface utilise HTML, CSS et JavaScript dans WebView2.
 
-## Client Windows autonome de consultation
+## Client Windows autonome en Rust
 
 Le paquet **pilot-portal** lance une fenêtre Win32 écrite en Rust. Sur Windows x64, extraire le paquet dans un dossier neuf et lancer `pilot-portal.exe`. Le moteur Microsoft Edge WebView2 doit être installé. Avec la cible GNU, conserver le chargeur Microsoft signé `WebView2Loader.dll` à côté du programme.
 
@@ -10,9 +10,9 @@ Le paquet **pilot-portal** lance une fenêtre Win32 écrite en Rust. Sur Windows
 2. Saisir un titre et choisir **Voir les tickets**, ou ouvrir un numéro. Afficher la colonne ID dans GLPI. La page doit présenter un seul tableau de tickets identifiable. Le client lit uniquement la page courante. Utiliser les commandes de pagination du portail et **Relire la page** après un chargement dynamique.
 3. Choisir la synthèse, le traitement complet, un type d’événement ou les documents et relations. La recherche dans le contenu d’une fiche conserve la section et le numéro de ligne. Seules les entrées datées peuvent servir de dernière intervention. Les dates non reconnues restent visibles dans l’historique.
 4. Choisir un lien observé en bas du volet. Le client vérifie à nouveau sa présence sur la fiche. Pour un document, choisir un nom neuf en conservant l’extension proposée. Le fichier est limité à 50 Mio. Un téléchargement refusé, annulé ou invalidé ne doit pas remplacer une copie précédente.
-5. **Déconnexion** ferme la session privée locale. Les documents enregistrés restent sur le poste. Les actions manuelles dans le portail GLPI restent réelles. Le client ne soumet aucun formulaire automatiquement.
+5. **Déconnexion** ferme la session privée locale. Les documents enregistrés restent sur le poste. Le volet Actions permet aussi des écritures réelles après confirmation de l’opérateur.
 
-Le processus natif n’appelle ni .NET, ni Playwright, ni la DLL hybride. Le navigateur système exécute les deux adaptateurs DOM JavaScript du projet. Les opérations du volet passent par les commandes Win32. La page distante ne reçoit pas de pont de commandes. La navigation principale reste dans la racine choisie. Une authentification nécessitant une fenêtre secondaire ou une redirection vers une autre origine, les installations HTTP, les cadres secondaires, les redirections de documents et les fiches sans ID vérifiable restent hors du périmètre. Aucun serveur local ni port de débogage ne sont nécessaires.
+Le processus natif n’appelle ni .NET, ni Playwright, ni la DLL hybride. Le navigateur système exécute les adaptateurs DOM JavaScript de lecture et d’écriture du projet. Les opérations du volet passent par les commandes Win32. La page distante ne reçoit pas de pont de commandes. La navigation principale reste dans la racine choisie. Une authentification nécessitant une fenêtre secondaire ou une redirection vers une autre origine, les installations HTTP, les cadres secondaires, les redirections de documents et les fiches sans ID vérifiable restent hors du périmètre. Aucun serveur local ni port de débogage ne sont nécessaires.
 
 ### Construction et contrôle
 
@@ -29,15 +29,29 @@ cargo clippy --locked --workspace --all-features --all-targets --manifest-path r
 
 Sous OpenSSH, ajouter `-InteractiveDesktop` pour vérifier la fenêtre sur le bureau interactif du même utilisateur. La tâche de contrôle temporaire est supprimée en fin de test. L’option `--check` du binaire doit être lancée dans un dossier de rapport neuf. L’essai utilise le domaine réservé `glpi.invalid` et intercepte les réponses dans WebView2. Il ne consulte pas de compte réel. Les tests de contrat de l’espace de travail complet utilisent des sources C# comme référence. Une archive de construction réduite peut être contrôlée avec `cargo test --locked --manifest-path rust/portal/Cargo.toml`.
 
-### Préparation des actions
+### Modifier une fiche
 
-Le module Rust `ticket::actions` valide les six familles de formulaires sur des relevés fournis par un hôte de confiance. Il contrôle la destination, le champ, le bouton, les valeurs, le profil et l’absence de reçu incertain. Un aperçu est consommé par la confirmation et expire au bout de deux minutes. Le code relit la fiche avant et après l’enregistrement de l’intention. Un changement de session, de structure ou de contenu empêche l’appel d’envoi.
+1. Ouvrir la fiche par numéro, puis afficher dans GLPI le formulaire voulu. Choisir **Actions GLPI**. Les actions prises en charge sont le statut, la priorité, l’affectation, le suivi, la tâche et la solution.
+2. Choisir une seule action. Indiquer l’identifiant d’une option proposée ou le texte à transmettre. Pour les suivis et tâches, la visibilité doit être déterminée. Le volet refuse un formulaire ambigu ou non reconnu.
+3. Choisir **Aperçu…**. Vérifier la destination, la fiche, le contenu avant et après, les autres champs, le public et les effets possibles. Le bouton par défaut est **Non**. Un aperçu expire après deux minutes. Le texte d’un ajout comporte une référence pour permettre la relecture.
+4. Si l’opérateur confirme, le client contrôle le profil et compare le formulaire avec l’aperçu avant et après l’écriture durable d’une intention. Il prépare le corps dans WebView2, garde les champs d’authentification dans le navigateur, tente un POST et recherche le résultat avec un nouveau GET. Les autres actions manuelles de la page GLPI restent indépendantes de ce journal.
+5. En cas de doute, consulter **Journal** et vérifier le ticket sur GLPI. Une réponse HTTP favorable seule ne prouve rien. Le journal interdit un nouvel envoi tant que l’opérateur n’a pas constaté le résultat et sélectionné **Vérification…**. Cette commande lève le blocage local sans réémettre le POST. Une intention restée sans conclusion après un arrêt brutal suit la même règle. La protection est limitée au compte Windows et au poste.
 
-La référence `parity/actions.json` provient de `TicketActionService.Operation`, `Audience` et `Effect` exécutés sous Windows pour les six actions, dans l’ordre affectation, statut, priorité, suivi, tâche et solution. Pour chacune, les valeurs de visibilité sont `public`, `private` et la chaîne vide. Les tests simulent l’écriture du reçu et l’envoi. Le client de consultation ne pilote pas encore les formulaires de modification. Il reste à raccorder l’inspection du formulaire, la confirmation opérateur, le journal durable et la vérification du résultat dans GLPI.
+Les formulaires de la page principale doivent fournir un identifiant vérifiable. Les contrôles hors liste, les formulaires concurrents pour la même action, les pièces jointes à transmettre et les aperçus trop longs nécessitent de rester dans GLPI. Les installations qui affichent leurs historiques ou affectations uniquement par chargement différé peuvent exiger une vérification manuelle.
 
-### Parité restant à établir
+### Volets de travail
 
-Les 537 noms de `parity/operations.txt` inventorient les commandes du client de référence. Le nouveau client a ses propres commandes et ne reproduit pas tout ce contrat. Les tests de comparaison couvrent des fonctions précises. Il reste à raccorder entre autres les écritures confirmées, l’assistant complet, la conservation et le partage des dossiers, les fonctions hors ligne, l’administration, les tableaux de bord et les autres écrans. Conserver le client historique et ses tests pour contrôler les écarts.
+- **Assistant** recherche les fiches embarquées ou lance une génération locale dans un processus séparé. La question et la fiche source passent par un tube nommé. La génération n’obtient aucun accès aux commandes du client. L’historique limité reste en mémoire. **Effacer** le vide. La reconnaissance de texte Windows lit un fichier PNG, JPEG ou BMP choisi par l’utilisateur. Corriger le texte et retirer les données sensibles avant toute question.
+- Pour la génération, placer le pack vérifié dans `Relais` ou `wad\relais` près du programme, avec les sous-dossiers `bin` et `models`. Le moteur et les poids sont contrôlés par empreinte. Les fiches restent utilisables sans le pack. L’archive légère n’embarque pas le modèle.
+- **Assistant • analyse** travaille sur les colonnes d’une liste visible. Par exemple, préparer « tickets en attente par statut » ou « tickets dont le titre contient "VPN" ». Vérifier le périmètre, puis choisir **Calculer**. Toute modification du texte ou de la lecture invalide la préparation. Les requêtes inconnues et colonnes ambiguës sont refusées. **Tableau de bord** indique la répartition des statuts de la page.
+- **Dossiers locaux** conserve sur demande une copie du texte visible sans les fichiers joints. Les copies, notes, brouillons, épingles, rappels et positions de file utilisent DPAPI pour le compte Windows dans `%LOCALAPPDATA%\GLPI-Pilot\dossiers`. Ils restent après déconnexion. Indiquer le même site et le numéro voulu pour rouvrir une copie hors ligne. La relève et la comparaison de lignes ne transmettent rien. Une ligne absente peut correspondre à un onglet masqué.
+- **Ma journée**, **Agenda** et **File de travail** reprennent ces copies. Les rappels utilisent l’heure locale du poste et sont consultés dans ces volets, sans service en arrière-plan. **Profils et moteur** permet de réduire le rôle dans la fenêtre sous le plafond existant. Un changement ferme la session. Le verrouillage Windows invalide le contexte de travail.
+
+### Vérification et limites
+
+Le contrôle `Check.ps1` utilise une installation fictive interceptée. Il vérifie les six POST, la mutation d’une option, du ticket, du destinataire ou d’un autre champ, les clics concurrents, une erreur 503 et un HTTP 200 sans preuve. La commande `-WithAssistant` ajoute la génération, son annulation et la lecture d’une image synthétique. Elle nécessite le pack `Relais` à côté du client et une langue OCR Windows. Les tests de la référence `parity/actions.json` comparent les libellés, audiences et effets du client historique.
+
+Les 537 noms de `parity/operations.txt` sont un inventaire. Le client Windows autonome ne reproduit pas tout ce contrat. Les comptes et formulaires d’une installation GLPI réelle restent à qualifier. Les fonctions d’assistance avancée, le partage et la synchronisation d’équipe, les connecteurs métier, la collecte, les statistiques et cartes, l’administration, les déploiements et les mises à jour restent à compléter. Le dépôt conserve le client historique comme référence. Le paquet autonome se construit sans C# ni Playwright et utilise encore WebView2, les adaptateurs JavaScript et le moteur llama.cpp facultatif.
 
 ## Client Windows avec bibliothèque Rust
 

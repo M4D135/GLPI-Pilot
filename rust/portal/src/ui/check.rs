@@ -1,0 +1,434 @@
+//! Isolated UI exercise. Only run with the intercepted fixture installation.
+use super::*;
+fn pick(app: &mut App, id: usize, index: usize) -> Result<()> {
+    unsafe {
+        SendMessageW(app.win.item(id), CB_SETCURSEL, index, 0);
+    }
+    app.command(id)
+}
+fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
+    use actions::Proposal;
+    use glpi_pilot::ticket::actions::Kind;
+    let check = |ok: bool, name: &str| -> Result<()> {
+        if !ok {
+            return Err(name.into());
+        }
+        Ok(())
+    };
+    pick(app, PANEL, CASES)?;
+    pick(app, OPTION, 1)?;
+    app.command(PRIMARY)?;
+    if !app.win.get(OUTPUT).contains("#42") {
+        writeln!(file, "save error {}", app.win.get(STATUS))?;
+        return Err("save".into());
+    }
+    pick(app, OPTION, 3)?;
+    app.win.set(ENTRY, "Note locale de contrôle");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Note locale de contrôle"),
+        "note",
+    )?;
+    pick(app, OPTION, 4)?;
+    app.command(PRIMARY)?;
+    pick(app, PANEL, DAY)?;
+    check(app.win.get(OUTPUT).contains("★ Ticket #42"), "pin")?;
+    writeln!(file, "DPAPI case note pin day ok")?;
+    pick(app, PANEL, CASES)?;
+    pick(app, OPTION, 8)?;
+    app.win.set(ENTRY, "2098-01-15 12:45");
+    app.command(PRIMARY)?;
+    pick(app, OPTION, 9)?;
+    app.command(PRIMARY)?;
+    pick(app, OPTION, 11)?;
+    app.win.set(ENTRY, "Proposition de relève");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Proposition de relève"),
+        "local draft",
+    )?;
+    pick(app, OPTION, 12)?;
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("Aucun écart"), "case diff")?;
+    pick(app, PANEL, QUEUE)?;
+    check(app.win.get(OUTPUT).contains("1.   Ticket #42"), "queue")?;
+    pick(app, PANEL, AGENDA)?;
+    check(app.win.get(OUTPUT).contains("15/01/2098 12:45"), "calendar")?;
+    writeln!(file, "schedule queue draft comparison ok")?;
+    pick(app, PANEL, ASSIST)?;
+    app.win.set(ENTRY, "Mon clavier est en QWERTY.");
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("Espace"), "sheet")?;
+    pick(app, PANEL, ACTIONS)?;
+    check(
+        app.win.get(ENTRY).is_empty() && fixture::posts() == 0,
+        "assistant separation",
+    )?;
+    if !app.win.get(OUTPUT).contains("En cours") {
+        writeln!(file, "status options {}", app.win.get(STATUS))?;
+        return Err("status options".into());
+    }
+    app.win.set(ENTRY, "2");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(STATUS) == "Envoi annulé." && fixture::posts() == 0,
+        "cancel",
+    )?;
+    writeln!(file, "offline QWERTY isolation choices cancel ok")?;
+    let b = app.live()?;
+    check(b.site.home() == fixture::HOME && app.check, "fixture")?;
+    let stale = Proposal::prepare(b, Kind::Followup, "Contrôle isolé", true)?;
+    check(stale.message.contains("Privé"), "audience")?;
+    b.evaluate("document.getElementById('privacy').value='0'".into())
+        .ok_or("mutate")?;
+    check(
+        stale.send(b, true, true).is_err() && fixture::posts() == 0,
+        "privacy mutation",
+    )?;
+    b.evaluate("document.getElementById('privacy').value='1'".into())
+        .ok_or("reset")?;
+    writeln!(file, "visibility changed no POST ok")?;
+    for (tamper, restore) in [
+        (
+            "document.querySelector('[name=status]').options[1].text='Autre'",
+            "document.querySelector('[name=status]').options[1].text='En cours'",
+        ),
+        (
+            "document.querySelector('#itil-form [name=id]').value='74'",
+            "document.querySelector('#itil-form [name=id]').value='42'",
+        ),
+        (
+            "document.querySelector('[name=status]').form.action='https://else.invalid/front/ticket.form.php'",
+            "document.querySelector('[name=status]').form.action='ticket.form.php'",
+        ),
+        (
+            "document.querySelector('[name=priority]').value='2'",
+            "document.querySelector('[name=priority]').value='1'",
+        ),
+    ] {
+        let stale = Proposal::prepare(b, Kind::Status, "2", true)?;
+        b.evaluate(tamper.into()).ok_or("change form")?;
+        check(
+            stale.send(b, true, true).is_err() && fixture::posts() == 0,
+            "mutated form",
+        )?;
+        b.evaluate(restore.into()).ok_or("restore form")?;
+    }
+    b.evaluate(
+        "(()=>{try{window.chrome.webview.postMessage({confirm:true})}catch{}return true})()".into(),
+    )
+    .ok_or("message")?;
+    check(fixture::posts() == 0, "web message")?;
+    writeln!(
+        file,
+        "option ticket origin sibling and web message rejected ok"
+    )?;
+    let duplicate = Proposal::prepare(b, Kind::Status, "2", true)?;
+    for (i, kind) in actions::KINDS.into_iter().enumerate() {
+        let text = if kind.choices() {
+            "2"
+        } else {
+            "Contrôle isolé"
+        };
+        let proposal = Proposal::prepare(b, kind, text, true)?;
+        let outcome = proposal.send(b, true, true);
+        writeln!(file, "{kind:?} POST {} {outcome:?}", fixture::posts())?;
+        check(
+            outcome == Ok(actions::VERIFIED) && fixture::posts() == i as u32 + 1,
+            "readback",
+        )?;
+    }
+    check(
+        duplicate.send(b, true, true).is_err() && fixture::posts() == 6,
+        "duplicate",
+    )?;
+    let failure = Proposal::prepare(b, Kind::Followup, "Simulation 503", true)?;
+    check(
+        failure.send(b, true, true) == Err(actions::UNCERTAIN) && fixture::posts() == 7,
+        "503",
+    )?;
+    check(
+        Proposal::prepare(b, Kind::Task, "Attendre", true).is_err(),
+        "reopen pending",
+    )?;
+    pick(app, PANEL, LOG)?;
+    check(
+        app.win.get(OUTPUT).contains("À vérifier"),
+        "pending journal",
+    )?;
+    let log = actions::history(app.live()?, true, Some(|_: &str| true))?;
+    check(
+        log.contains("contrôlé") && !log.contains("À vérifier") && fixture::posts() == 7,
+        "manual review",
+    )?;
+    writeln!(
+        file,
+        "duplicate refused 503 persisted manual review no replay ok"
+    )?;
+    let missing = Proposal::prepare(app.live()?, Kind::Task, "Sans relecture", true)?;
+    check(
+        missing.send(app.live()?, true, true) == Err(actions::UNCERTAIN) && fixture::posts() == 8,
+        "unverified 200",
+    )?;
+    check(
+        Proposal::prepare(app.live()?, Kind::Task, "Ne pas renvoyer", true).is_err(),
+        "reopen 200 pending",
+    )?;
+    writeln!(file, "200 without readback remains pending ok")?;
+    pick(app, PANEL, READER)?;
+    Ok(())
+}
+
+pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) -> Result<bool> {
+    let status = app.win.get(STATUS);
+    let output = app.win.get(OUTPUT);
+    let open = |app: &mut App, id: &str| {
+        app.win.set(NUMBER, id);
+        app.command(TICKET)
+    };
+    let follow = |app: &mut App, id: &str| -> Result<()> {
+        let index = app
+            .view
+            .as_ref()
+            .and_then(|v| v.links.iter().position(|link| link.identity == id))
+            .ok_or("Lien absent")?;
+        unsafe {
+            SendMessageW(app.win.item(LINKS), CB_SETCURSEL, index, 0);
+        }
+        app.command(OPEN)
+    };
+    match *step {
+        0 if status.starts_with("Connectez-vous") => {
+            writeln!(file, "home ok")?;
+            app.command(LIST)?;
+        }
+        1 if app.view.is_some() => {
+            for term in ["#42", "Messagerie bloquée", "#75", "Installation du poste"] {
+                if !output.contains(term) {
+                    writeln!(file, "list missing {term}")?;
+                    return Err(FAILED.into());
+                }
+            }
+            app.win.set(FILTER, "messagerie bloquee");
+            app.command(FILTER)?;
+            let filtered = app.win.get(OUTPUT);
+            if !filtered.contains("#42") || filtered.contains("#75") {
+                return Err("Filtre".into());
+            }
+            writeln!(file, "list filter ok")?;
+            pick(app, PANEL, BOARD)?;
+            if !app.win.get(OUTPUT).contains("2 tickets")
+                || !app.win.get(OUTPUT).contains("En attente")
+            {
+                return Err("dashboard".into());
+            }
+            pick(app, PANEL, READER)?;
+            writeln!(file, "dashboard ok")?;
+            pick(app, PANEL, ANALYSIS)?;
+            app.win.set(ENTRY, "tickets en attente par statut");
+            app.command(PRIMARY)?;
+            app.win.set(ENTRY, "tickets clos");
+            app.command(SECOND)?;
+            if !app.win.get(STATUS).starts_with("Question modifiée") {
+                return Err("revised draft".into());
+            }
+            app.win.set(ENTRY, "tickets en attente par statut");
+            app.command(PRIMARY)?;
+            app.command(SECOND)?;
+            if !app.win.get(OUTPUT).contains("En attente • 1") {
+                return Err("analytics".into());
+            }
+            pick(app, PANEL, READER)?;
+            writeln!(file, "French local analysis and revised draft ok")?;
+            open(app, "42")?;
+        }
+        2 if app.view.is_some() => {
+            for term in [
+                "#42",
+                "Envoi impossible",
+                "Oui",
+                "Suivi",
+                "Tâche",
+                "Solution refusée",
+                "30/12/2026",
+                "Capture.pdf",
+                "Poste lié",
+            ] {
+                if !output.contains(term) {
+                    writeln!(file, "missing {term}")?;
+                    return Err(FAILED.into());
+                }
+            }
+            if output.contains("NE_PAS_LIRE") {
+                return Err("Exclusion".into());
+            }
+            writeln!(
+                file,
+                "fields timeline deadlines documents relations exclusions ok"
+            )?;
+            app.win.mode(1);
+            app.command(SUMMARY)?;
+            let summary = app.win.get(OUTPUT);
+            if !summary.contains("Suivi · entrées lues")
+                || !summary.contains("Tâche · entrées lues")
+            {
+                return Err("Synthèse".into());
+            }
+            app.win.mode(4);
+            app.command(SUMMARY)?;
+            let tasks = app.win.get(OUTPUT);
+            if !tasks.contains("Tester le client") || tasks.contains("Relancer Outlook") {
+                return Err("Tâches".into());
+            }
+            app.win.mode(0);
+            app.win.set(FILTER, "diagnostic");
+            app.command(FILTER)?;
+            let hit = app.win.get(OUTPUT);
+            if !hit.contains("Contenu : Diagnostic initial") || hit.contains("Relancer Outlook") {
+                return Err("Recherche".into());
+            }
+            app.win.set(FILTER, "");
+            app.command(FILTER)?;
+            writeln!(file, "summary tasks search ok")?;
+            verify_tools(app, file)?;
+            follow(app, "8")?;
+        }
+        3 if app.transfer.is_none() => {
+            let name = "ticket-42-document-8.pdf";
+            if status != transfer::SAVED || std::fs::read(name)? != b"%PDF-1.6\nfixture\n%%EOF" {
+                writeln!(file, "document failed: {status}")?;
+                return Err(FAILED.into());
+            }
+            std::fs::remove_file(name)?;
+            writeln!(file, "download ok")?;
+            follow(app, "10")?;
+        }
+        4..=6 if app.transfer.is_none() => {
+            if !status.starts_with("Transfert refusé")
+                || std::path::Path::new(&format!("ticket-42-document-{}.pdf", *step + 6)).exists()
+            {
+                return Err(FAILED.into());
+            }
+            writeln!(
+                file,
+                "{} refused ok",
+                ["html", "oversize", "redirect"][*step as usize - 4]
+            )?;
+            follow(app, &(*step + 7).to_string())?;
+        }
+        7 if app.transfer.is_none() => {
+            let name = "ticket-42-document-13.pdf";
+            if status != transfer::SAVED || std::fs::read(name)? != vec![b'Z'; 580_123] {
+                return Err(FAILED.into());
+            }
+            std::fs::remove_file(name)?;
+            writeln!(file, "multi block download ok")?;
+            follow(app, "75")?;
+        }
+        8 if output.contains("Poste ouvert") => {
+            writeln!(file, "relation open ok")?;
+            open(app, "43")?;
+        }
+        9 if status.starts_with("La fiche ne correspond") && output.is_empty() => {
+            writeln!(file, "identity rejected ok")?;
+            open(app, "44")?;
+        }
+        10 if status == DENIED && output.is_empty() => {
+            writeln!(file, "403 rejected ok")?;
+            open(app, "45")?;
+        }
+        11 if status.starts_with("Terminez la connexion") && output.is_empty() => {
+            writeln!(file, "authentication required ok")?;
+            app.command(CONNECT)?;
+            if app.browser.is_some() || app.view.is_some() {
+                return Err(FAILED.into());
+            }
+            writeln!(file, "disconnect ok")?;
+            if fixture::posts() != 8 {
+                return Err("navigation replay".into());
+            }
+            pick(app, PANEL, CASES)?;
+            pick(app, OPTION, 2)?;
+            app.win.set(NUMBER, "42");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("Note locale de contrôle") {
+                return Err("offline case".into());
+            }
+            pick(app, PANEL, PROFILE_VIEW)?;
+            let user = policy::cap().choices().len() - 1;
+            pick(app, OPTION, user)?;
+            app.command(PRIMARY)?;
+            if policy::profile().active() != Role::User {
+                return Err("profile".into());
+            }
+            pick(app, PANEL, CASES)?;
+            if app.win.get(STATUS) != PROFILE || !app.win.get(OUTPUT).is_empty() {
+                return Err("profile protection".into());
+            }
+            policy::session(true);
+            policy::session(false);
+            if !policy::blocked() || !policy::needs_clear() || policy::blocked() {
+                return Err("lock reset".into());
+            }
+            writeln!(
+                file,
+                "offline case profile isolation lock barrier no navigation replay ok"
+            )?;
+            if !app.check_ai {
+                return Ok(true);
+            }
+            pick(app, PANEL, ASSIST)?;
+            pick(app, OPTION, 1)?;
+            app.win.set(ENTRY, "Mon clavier est en QWERTY.");
+            app.command(PRIMARY)?;
+            if !app.assistant.busy() {
+                return Err("model startup".into());
+            }
+        }
+        12 if !app.assistant.busy() => {
+            if !output.contains("Proposition à vérifier")
+                || !output.contains("QWERTY")
+                || !output.contains("Source •")
+            {
+                writeln!(file, "generation issue {status}")?;
+                return Err("generation".into());
+            }
+            writeln!(file, "local generation and source ok")?;
+            app.command(PRIMARY)?;
+        }
+        13 if app.assistant.started() => {
+            app.command(PRIMARY)?;
+            if app.assistant.busy() || fixture::posts() != 8 {
+                return Err("model cancellation".into());
+            }
+            writeln!(file, "local generation cancel no POST ok")?;
+            pick(app, OPTION, 2)?;
+            app.win.set(ENTRY, "");
+            app.command(PRIMARY)?;
+        }
+        14 if app.ocr.is_none() => {
+            if !app.win.get(ENTRY).contains("4257") || app.assistant.busy() || fixture::posts() != 8
+            {
+                writeln!(file, "OCR issue {status}")?;
+                return Err("OCR".into());
+            }
+            writeln!(file, "local OCR editable question no action ok")?;
+            return Ok(true);
+        }
+        _ => {
+            if matches!(*step, 1 | 2)
+                && app.started.is_none()
+                && status != "Chargement…"
+                && !status.starts_with("Chargement du portail")
+                && !status.starts_with("La page a changé")
+                && !status.starts_with("Lecture des éléments")
+            {
+                writeln!(file, "stage {}: {status}", step)?;
+                return Err(FAILED.into());
+            }
+            return Ok(false);
+        }
+    }
+    *step += 1;
+    Ok(false)
+}

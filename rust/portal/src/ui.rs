@@ -1,7 +1,10 @@
 //! Native commands live outside the web page. Only the STA reads or changes
 //! HWNDs and WebView2 objects. A posted command avoids reentrancy from COM.
 use crate::{
+    actions,
+    assistant::Assistant,
     browser::{Browser, DENIED, Notice},
+    desk::{self, Edit},
     fixture, policy,
     read::View,
     site::{Page, Site},
@@ -21,7 +24,7 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
+        System::{LibraryLoader::GetModuleHandleW, RemoteDesktop::*},
         UI::{
             Controls::{Dialogs::*, EM_SETCUEBANNER, EM_SETLIMITTEXT},
             HiDpi::*,
@@ -52,6 +55,51 @@ const TICK: usize = 16;
 const LINKS: usize = 17;
 const OPEN: usize = 18;
 const WELCOME: usize = 19;
+const PANEL: usize = 20;
+const OPTION: usize = 21;
+const ENTRY: usize = 22;
+const PRIMARY: usize = 23;
+const SECOND: usize = 24;
+const READER: usize = 0;
+const ACTIONS: usize = 1;
+const ASSIST: usize = 2;
+const LOG: usize = 3;
+const CASES: usize = 4;
+const DAY: usize = 5;
+const BOARD: usize = 6;
+const PROFILE_VIEW: usize = 7;
+const ANALYSIS: usize = 8;
+const AGENDA: usize = 9;
+const QUEUE: usize = 10;
+const PANELS: [&str; 11] = [
+    "Lecture",
+    "Actions GLPI",
+    "Assistant",
+    "Journal",
+    "Dossiers locaux",
+    "Ma journée",
+    "Tableau de bord",
+    "Profils et moteur",
+    "Assistant • analyse",
+    "Agenda",
+    "File de travail",
+];
+const CASE_TASKS: [&str; 14] = [
+    "Voir les copies",
+    "Conserver la fiche ouverte",
+    "Lire une copie par numéro",
+    "Ajouter une note privée",
+    "Épingler / détacher",
+    "Rappeler dans une heure",
+    "Acquitter le rappel",
+    "Retirer la copie locale",
+    "Planifier • AAAA-MM-JJ HH:MM",
+    "Ajouter / retirer de la file",
+    "Placer en tête de file",
+    "Conserver un brouillon privé",
+    "Comparer avec la fiche ouverte",
+    "Préparer une relève",
+];
 const HELP: &str = "Indiquez le répertoire HTTPS de GLPI, puis choisissez Connexion.";
 const FAILED: &str =
     "La fenêtre n’a pas pu démarrer. Vérifiez le composant Microsoft Edge WebView2.";
@@ -59,7 +107,7 @@ const PROFILE: &str = "Profil utilisateur • La lecture de tickets requiert le 
 const NAME: *const u16 = w!("GlpiPilotPortalRust64");
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -67,11 +115,23 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         let command = match msg {
             WM_COMMAND
                 if wp >> 16 == BN_CLICKED as usize
-                    || (matches!(wp & 0xffff, LINKS | SUMMARY)
+                    || (matches!(wp & 0xffff, LINKS | SUMMARY | PANEL | OPTION)
                         && wp >> 16 == CBN_SELCHANGE as usize)
                     || (wp & 0xffff == FILTER && wp >> 16 == EN_CHANGE as usize) =>
             {
                 wp & 0xffff
+            }
+            WM_WTSSESSION_CHANGE => {
+                match wp as u32 {
+                    WTS_SESSION_LOCK | WTS_REMOTE_DISCONNECT | WTS_CONSOLE_DISCONNECT => {
+                        policy::session(true)
+                    }
+                    WTS_SESSION_UNLOCK | WTS_REMOTE_CONNECT | WTS_CONSOLE_CONNECT => {
+                        policy::session(false)
+                    }
+                    _ => (),
+                }
+                return 0;
             }
             WM_SIZE => RESIZE,
             WM_CLOSE => QUIT,
@@ -93,7 +153,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let dpi = GetDpiForWindow(hwnd).max(96) as i32;
                 info.ptMinTrackSize = POINT {
                     x: 850 * dpi / 96,
-                    y: 510 * dpi / 96,
+                    y: 580 * dpi / 96,
                 };
                 return 0;
             }
@@ -116,6 +176,7 @@ struct Window {
 impl Drop for Window {
     fn drop(&mut self) {
         unsafe {
+            WTSUnRegisterSessionNotification(self.hwnd);
             KillTimer(self.hwnd, 1);
             DestroyWindow(self.hwnd);
             DeleteObject(self.font);
@@ -176,22 +237,34 @@ impl Window {
                 (NUMBER, "N° de ticket"),
                 (TICKET, "Ouvrir"),
                 (READ, "Relire la page"),
+                (PANEL, ""),
                 (SUMMARY, "Lecture du ticket"),
+                (OPTION, ""),
                 (FILTER, "Filtrer les lignes affichées"),
                 (
                     WELCOME,
                     "Consulter les tickets GLPI\r\n\r\nSaisissez l’adresse de votre installation puis ouvrez une session privée.\r\n\r\nVous pourrez chercher un titre ou un numéro, consulter les suivis et enregistrer les documents de la fiche.\r\n\r\nSeuls les éléments visibles sont repris dans le volet de lecture.",
                 ),
                 (OUTPUT, ""),
+                (ENTRY, ""),
+                (PRIMARY, ""),
+                (SECOND, ""),
                 (STATUS, HELP),
                 (LINKS, ""),
                 (OPEN, "Ouvrir"),
             ] {
                 let (class, flags, ex) = match id {
-                    LINKS | SUMMARY => (
+                    LINKS | SUMMARY | PANEL | OPTION => (
                         w!("COMBOBOX"),
                         WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
                         0,
+                    ),
+                    ENTRY => (
+                        w!("EDIT"),
+                        WS_TABSTOP
+                            | WS_VSCROLL
+                            | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
+                        WS_EX_CLIENTEDGE,
                     ),
                     OUTPUT => (
                         w!("EDIT"),
@@ -249,9 +322,14 @@ impl Window {
                     wide(name).as_ptr() as isize,
                 );
             }
+            win.choices(PANEL, &PANELS);
+            SendMessageW(win.item(ENTRY), EM_SETLIMITTEXT, 8000, 0);
             win.mode(0);
+            win.panel(READER);
             win.layout(None)?;
-            if SetTimer(hwnd, 1, 120, None) == 0 {
+            if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0
+                || SetTimer(hwnd, 1, 120, None) == 0
+            {
                 return Err(FAILED.into());
             }
             ShowWindow(hwnd, if check { SW_SHOWNOACTIVATE } else { SW_SHOW });
@@ -279,6 +357,57 @@ impl Window {
     }
     fn status(&self, s: &str) {
         self.set(STATUS, s)
+    }
+    fn selected(&self, id: usize) -> usize {
+        unsafe { SendMessageW(self.item(id), CB_GETCURSEL, 0, 0).max(0) as usize }
+    }
+    fn choices(&self, id: usize, items: &[&str]) {
+        unsafe {
+            SendMessageW(self.item(id), CB_RESETCONTENT, 0, 0);
+            for item in items {
+                SendMessageW(self.item(id), CB_ADDSTRING, 0, wide(item).as_ptr() as isize);
+            }
+            SendMessageW(self.item(id), CB_SETCURSEL, 0, 0);
+        }
+    }
+    fn panel(&self, mode: usize) {
+        unsafe {
+            SendMessageW(self.item(PANEL), CB_SETCURSEL, mode, 0);
+            for id in [SUMMARY, FILTER, LINKS, OPEN, ENTRY, OPTION, PRIMARY, SECOND] {
+                let visible = match id {
+                    ENTRY => matches!(mode, ACTIONS | ASSIST | CASES | ANALYSIS),
+                    OPTION => matches!(mode, ACTIONS | ASSIST | CASES | PROFILE_VIEW),
+                    PRIMARY => mode != READER,
+                    SECOND => matches!(mode, ACTIONS | ASSIST | CASES | LOG | ANALYSIS),
+                    _ => mode == READER,
+                };
+                ShowWindow(self.item(id), if visible { SW_SHOWNA } else { SW_HIDE });
+            }
+        }
+        let (primary, second) = match mode {
+            ACTIONS => ("Aperçu…", "Relire les choix"),
+            ASSIST => ("Demander", "Effacer"),
+            ANALYSIS => ("Préparer", "Calculer"),
+            CASES => ("Appliquer", "Liste"),
+            DAY | BOARD | AGENDA | QUEUE => ("Actualiser", ""),
+            PROFILE_VIEW => ("Appliquer au client", ""),
+            LOG => ("Relire le journal", "Vérification…"),
+            _ => ("", ""),
+        };
+        self.set(PRIMARY, primary);
+        self.set(SECOND, second);
+        self.set(ENTRY, "");
+        self.set(OUTPUT, "");
+    }
+    fn confirm(&self, message: &str) -> bool {
+        unsafe {
+            MessageBoxW(
+                self.hwnd,
+                wide(message).as_ptr(),
+                w!("GLPI-Pilot • Confirmation opérateur"),
+                MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2,
+            ) == IDYES
+        }
     }
     fn mode(&self, index: usize) {
         unsafe {
@@ -311,6 +440,26 @@ impl Window {
                 },
             );
         }
+    }
+    fn picture(&self) -> Option<std::path::PathBuf> {
+        let mut name = vec![0u16; 32768];
+        let mut dialog = OPENFILENAMEW {
+            lStructSize: size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: self.hwnd,
+            lpstrFile: name.as_mut_ptr(),
+            nMaxFile: name.len() as u32,
+            lpstrTitle: w!("Lire une capture avec la reconnaissance de texte Windows"),
+            lpstrFilter: w!("Images\0*.png;*.jpg;*.jpeg;*.bmp\0\0"),
+            Flags: OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS | OFN_FILEMUSTEXIST,
+            ..Default::default()
+        };
+        if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+            return None;
+        }
+        let end = name.iter().position(|c| *c == 0)?;
+        Some(std::path::PathBuf::from(
+            String::from_utf16(&name[..end]).ok()?,
+        ))
     }
     fn choose(&self, item: &crate::read::Reference) -> Option<std::path::PathBuf> {
         let mut name = wide(&item.suggested());
@@ -372,11 +521,14 @@ impl Window {
                 };
                 let regular = font(15, 400);
                 let bold = font(18, 600);
-                for id in (1..=10).chain([HOME, LOGO, SUMMARY, LINKS, OPEN, WELCOME]) {
+                for id in (1..=10).chain([
+                    HOME, LOGO, SUMMARY, LINKS, OPEN, WELCOME, PANEL, OPTION, ENTRY, PRIMARY,
+                    SECOND,
+                ]) {
                     SendMessageW(
                         self.item(id),
                         WM_SETFONT,
-                        if matches!(id, LOGO | SUMMARY) {
+                        if matches!(id, LOGO | PANEL) {
                             bold
                         } else {
                             regular
@@ -418,9 +570,31 @@ impl Window {
             place(NUMBER, w - 391, 55, 132, 30);
             place(TICKET, w - 251, 53, 89, 33);
             place(READ, w - 153, 53, 138, 33);
-            place(SUMMARY, split + 14, 99, w - split - 30, 270);
-            place(FILTER, split + 14, 140, w - split - 30, 29);
-            place(OUTPUT, split + 14, 180, w - split - 30, h - 272);
+            let pane = w - split - 30;
+            let x = split + 14;
+            let mode = self.selected(PANEL);
+            let compose = matches!(mode, ACTIONS | ASSIST | CASES | ANALYSIS);
+            let start = match mode {
+                READER => 216,
+                ACTIONS | ASSIST | CASES | PROFILE_VIEW => 177,
+                _ => 140,
+            };
+            let bottom = if compose { h - 183 } else { h - 93 };
+            place(PANEL, x, 99, pane, 300);
+            place(SUMMARY, x, 140, pane, 270);
+            place(OPTION, x, 140, pane, 270);
+            place(ENTRY, x, h - 175, pane, 81);
+            let two = matches!(mode, ACTIONS | ASSIST | CASES | LOG | ANALYSIS);
+            place(
+                PRIMARY,
+                x,
+                h - 84,
+                if two { pane / 2 - 4 } else { pane },
+                33,
+            );
+            place(SECOND, x + pane / 2 + 4, h - 84, pane - pane / 2 - 4, 33);
+            place(FILTER, split + 14, 177, w - split - 30, 29);
+            place(OUTPUT, x, start, pane, bottom - start);
             place(LINKS, split + 14, h - 80, w - split - 151, 240);
             place(OPEN, w - 128, h - 84, 112, 33);
             place(STATUS, 16, h - 39, w - 32, 32);
@@ -456,7 +630,11 @@ impl Window {
                         }
                     }
                 }
-                if IsDialogMessageW(self.hwnd, &msg) == 0 {
+                if (msg.hwnd == self.item(ENTRY)
+                    && msg.message == WM_KEYDOWN
+                    && msg.wParam == VK_RETURN as usize)
+                    || IsDialogMessageW(self.hwnd, &msg) == 0
+                {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -465,6 +643,12 @@ impl Window {
     }
 }
 struct App {
+    outcome: Option<(u64, &'static str)>,
+    plan: Option<crate::analysis::Plan>,
+    assistant: Assistant,
+    ocr: Option<std::thread::JoinHandle<crate::ocr::Output>>,
+    generation: Option<u64>,
+    check_ai: bool,
     transfer: Option<transfer::Transfer>,
     browser: Option<Browser>,
     win: Window,
@@ -476,6 +660,11 @@ struct App {
 impl App {
     fn reset(&mut self, status: &str) {
         self.transfer = None;
+        self.generation = None;
+        self.plan = None;
+        self.ocr = None;
+        self.win.panel(READER);
+        let _ = self.win.layout(self.browser.as_ref());
         self.win.links(None);
         self.view = None;
         self.started = None;
@@ -484,6 +673,9 @@ impl App {
         self.win.status(status);
     }
     fn disconnect(&mut self) {
+        self.outcome = None;
+        self.ocr = None;
+        self.assistant = Assistant::default();
         self.reset(HELP);
         self.win.set(QUERY, "");
         self.win.set(FILTER, "");
@@ -492,6 +684,9 @@ impl App {
         self.win.connected(false);
     }
     fn paint(&self) {
+        if self.win.selected(PANEL) != READER {
+            return;
+        }
         if let Some(view) = &self.view {
             self.win.set(
                 OUTPUT,
@@ -508,6 +703,9 @@ impl App {
         if cmd == CONNECT && self.browser.is_some() {
             self.disconnect();
             return Ok(());
+        }
+        if matches!(cmd, PANEL | OPTION | PRIMARY | SECOND) {
+            return self.tools(cmd);
         }
         if self.browser.is_none() && cmd != CONNECT {
             return Ok(());
@@ -622,7 +820,41 @@ impl App {
         Ok(())
     }
     fn tick(&mut self) -> Result<()> {
-        if self.browser.is_some() && self.next_policy <= Instant::now() {
+        if self.ocr.as_ref().is_some_and(|job| job.is_finished())
+            && let Some(job) = self.ocr.take()
+        {
+            let result = job.join().unwrap_or(Err("Lecture interrompue."));
+            if self.win.selected(PANEL) == ASSIST {
+                if let Ok(ref text) = result {
+                    self.win.set(ENTRY, text);
+                }
+                self.advice();
+                self.win.status(
+                    result.err().unwrap_or(
+                        "Texte reconnu. Vérifiez-le puis choisissez Fiches ou Génération.",
+                    ),
+                );
+            }
+        }
+        if let Some(result) = self.assistant.poll() {
+            if self.win.selected(PANEL) == ASSIST {
+                self.advice();
+                self.win.status(
+                    result
+                        .err()
+                        .unwrap_or("Proposition générée localement. Vérifiez la fiche source."),
+                );
+            }
+        } else if self.assistant.started() && self.win.selected(PANEL) == ASSIST {
+            self.win.status("Génération locale en cours…")
+        }
+        if (self.browser.is_some()
+            || matches!(
+                self.win.selected(PANEL),
+                CASES | DAY | AGENDA | QUEUE | BOARD | LOG | ANALYSIS | ACTIONS
+            ))
+            && self.next_policy <= Instant::now()
+        {
             self.next_policy = Instant::now() + Duration::from_secs(2);
             if policy::profile().active() == Role::User {
                 self.disconnect();
@@ -667,18 +899,39 @@ impl App {
                 self.started = None;
                 self.win.mode(0);
                 self.win.links(Some(&view));
+                self.generation = self.browser.as_ref().and_then(Browser::current);
                 self.view = Some(view);
                 self.paint();
-                self.win.status("Lecture terminée • Seule la page visible est incluse. Après un changement d’onglet, choisissez Relire la page.");
+                if let Some((id, message)) = self.outcome.take()
+                    && self
+                        .browser
+                        .as_ref()
+                        .and_then(Browser::binding)
+                        .is_some_and(|b| b.ticket == id)
+                {
+                    self.win.status(message);
+                } else {
+                    self.win.status("Lecture terminée • Seule la page visible est incluse. Après un changement d’onglet, choisissez Relire la page.");
+                }
             }
         }
         Ok(())
     }
 }
 
+mod check;
+mod panels;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
+        outcome: None,
+        plan: None,
+        ocr: None,
+        assistant: Assistant::default(),
+        generation: None,
+        check_ai: std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "--check-ai"),
         transfer: None,
         browser: None,
         win: Window::new(check)?,
@@ -699,7 +952,15 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let start = Instant::now();
     let mut step = 0;
     loop {
-        match app.win.next() {
+        let event = app.win.next();
+        if policy::needs_clear() {
+            app.disconnect();
+            app.win.status("Session interrompue. Reconnectez-vous.");
+        }
+        if event != QUIT && policy::blocked() {
+            continue;
+        }
+        match event {
             QUIT => {
                 if check {
                     return Err("Interruption".into());
@@ -719,180 +980,23 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
             }
         }
         if let Some(file) = &mut report {
-            if start.elapsed() > Duration::from_secs(50) {
+            if start.elapsed() > Duration::from_secs(if app.check_ai { 230 } else { 50 }) {
                 writeln!(file, "timeout stage {step}")?;
                 return Err("Délai".into());
             }
-            if verify(&mut app, file, &mut step)? {
+            if check::verify(&mut app, file, &mut step)? {
                 return Ok(());
             }
         }
     }
 }
-fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) -> Result<bool> {
-    let status = app.win.get(STATUS);
-    let output = app.win.get(OUTPUT);
-    let open = |app: &mut App, id: &str| {
-        app.win.set(NUMBER, id);
-        app.command(TICKET)
-    };
-    let follow = |app: &mut App, id: &str| -> Result<()> {
-        let index = app
-            .view
-            .as_ref()
-            .and_then(|v| v.links.iter().position(|link| link.identity == id))
-            .ok_or("Lien absent")?;
-        unsafe {
-            SendMessageW(app.win.item(LINKS), CB_SETCURSEL, index, 0);
-        }
-        app.command(OPEN)
-    };
-    match *step {
-        0 if status.starts_with("Connectez-vous") => {
-            writeln!(file, "home ok")?;
-            app.command(LIST)?;
-        }
-        1 if app.view.is_some() => {
-            for term in ["#42", "Messagerie bloquée", "#75", "Installation du poste"] {
-                if !output.contains(term) {
-                    writeln!(file, "list missing {term}")?;
-                    return Err(FAILED.into());
-                }
-            }
-            app.win.set(FILTER, "messagerie bloquee");
-            app.command(FILTER)?;
-            let filtered = app.win.get(OUTPUT);
-            if !filtered.contains("#42") || filtered.contains("#75") {
-                return Err("Filtre".into());
-            }
-            writeln!(file, "list filter ok")?;
-            open(app, "42")?;
-        }
-        2 if app.view.is_some() => {
-            for term in [
-                "#42",
-                "Envoi impossible",
-                "Oui",
-                "Suivi",
-                "Tâche",
-                "Solution refusée",
-                "30/12/2026",
-                "Capture.pdf",
-                "Poste lié",
-            ] {
-                if !output.contains(term) {
-                    writeln!(file, "missing {term}")?;
-                    return Err(FAILED.into());
-                }
-            }
-            if output.contains("NE_PAS_LIRE") {
-                return Err("Exclusion".into());
-            }
-            writeln!(
-                file,
-                "fields timeline deadlines documents relations exclusions ok"
-            )?;
-            app.win.mode(1);
-            app.command(SUMMARY)?;
-            let summary = app.win.get(OUTPUT);
-            if !summary.contains("Suivi · entrées lues")
-                || !summary.contains("Tâche · entrées lues")
-            {
-                return Err("Synthèse".into());
-            }
-            app.win.mode(4);
-            app.command(SUMMARY)?;
-            let tasks = app.win.get(OUTPUT);
-            if !tasks.contains("Tester le client") || tasks.contains("Relancer Outlook") {
-                return Err("Tâches".into());
-            }
-            app.win.mode(0);
-            app.win.set(FILTER, "diagnostic");
-            app.command(FILTER)?;
-            let hit = app.win.get(OUTPUT);
-            if !hit.contains("Contenu : Diagnostic initial") || hit.contains("Relancer Outlook") {
-                return Err("Recherche".into());
-            }
-            app.win.set(FILTER, "");
-            app.command(FILTER)?;
-            writeln!(file, "summary tasks search ok")?;
-            follow(app, "8")?;
-        }
-        3 if app.transfer.is_none() => {
-            let name = "ticket-42-document-8.pdf";
-            if status != transfer::SAVED || std::fs::read(name)? != b"%PDF-1.6\nfixture\n%%EOF" {
-                writeln!(file, "document failed: {status}")?;
-                return Err(FAILED.into());
-            }
-            std::fs::remove_file(name)?;
-            writeln!(file, "download ok")?;
-            follow(app, "10")?;
-        }
-        4..=6 if app.transfer.is_none() => {
-            if !status.starts_with("Transfert refusé")
-                || std::path::Path::new(&format!("ticket-42-document-{}.pdf", *step + 6)).exists()
-            {
-                return Err(FAILED.into());
-            }
-            writeln!(
-                file,
-                "{} refused ok",
-                ["html", "oversize", "redirect"][*step as usize - 4]
-            )?;
-            follow(app, &(*step + 7).to_string())?;
-        }
-        7 if app.transfer.is_none() => {
-            let name = "ticket-42-document-13.pdf";
-            if status != transfer::SAVED || std::fs::read(name)? != vec![b'Z'; 580_123] {
-                return Err(FAILED.into());
-            }
-            std::fs::remove_file(name)?;
-            writeln!(file, "multi block download ok")?;
-            follow(app, "75")?;
-        }
-        8 if output.contains("Poste ouvert") => {
-            writeln!(file, "relation open ok")?;
-            open(app, "43")?;
-        }
-        9 if status.starts_with("La fiche ne correspond") && output.is_empty() => {
-            writeln!(file, "identity rejected ok")?;
-            open(app, "44")?;
-        }
-        10 if status == DENIED && output.is_empty() => {
-            writeln!(file, "403 rejected ok")?;
-            open(app, "45")?;
-        }
-        11 if status.starts_with("Terminez la connexion") && output.is_empty() => {
-            writeln!(file, "authentication required ok")?;
-            app.command(CONNECT)?;
-            if app.browser.is_some() || app.view.is_some() {
-                return Err(FAILED.into());
-            }
-            writeln!(file, "disconnect ok")?;
-            return Ok(true);
-        }
-        _ => {
-            if matches!(*step, 1 | 2)
-                && app.started.is_none()
-                && status != "Chargement…"
-                && !status.starts_with("Chargement du portail")
-                && !status.starts_with("La page a changé")
-                && !status.starts_with("Lecture des éléments")
-            {
-                writeln!(file, "stage {}: {status}", step)?;
-                return Err(FAILED.into());
-            }
-            return Ok(false);
-        }
-    }
-    *step += 1;
-    Ok(false)
-}
 
 pub fn run() -> Result<()> {
     let mut report = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
         [] => None,
-        [flag] if flag == "--check" => Some(std::fs::File::create_new("portal-check.txt")?),
+        [flag] if flag == "--check" || flag == "--check-ai" => {
+            Some(std::fs::File::create_new("portal-check.txt")?)
+        }
         _ => return Err("Argument inconnu".into()),
     };
     unsafe {
@@ -900,6 +1004,9 @@ pub fn run() -> Result<()> {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     }
     let result = run_window(report.as_mut());
+    if let (Err(e), Some(f)) = (&result, &mut report) {
+        writeln!(f, "failure {e}")?;
+    }
     unsafe {
         CoUninitialize();
     }

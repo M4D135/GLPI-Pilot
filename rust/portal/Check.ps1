@@ -1,14 +1,26 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop)
+      [switch]$InteractiveDesktop,[switch]$WithAssistant)
+$flag=if($WithAssistant){"--check-ai"}else{"--check"}
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Client).Path
 $dir=Split-Path -Parent $exe
 if (Test-Path -LiteralPath $Reports) {throw 'Choose a new reports directory.'}
 $reportsDir=(New-Item -ItemType Directory -Path $Reports).FullName
+if($WithAssistant){
+    Add-Type -AssemblyName System.Drawing
+    $bmp=New-Object System.Drawing.Bitmap 880,150
+    $graphics=[System.Drawing.Graphics]::FromImage($bmp)
+    $font=New-Object System.Drawing.Font 'Arial',48
+    try {
+        $graphics.Clear([System.Drawing.Color]::White)
+        $graphics.DrawString("Ticket 4257",$font,[System.Drawing.Brushes]::Black,40,20)
+        $bmp.Save((Join-Path $reportsDir 'test-ocr.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+    }finally{$font.Dispose();$graphics.Dispose();$bmp.Dispose()}
+}
 $log=Join-Path $reportsDir 'portal-check.txt'
-if (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin @('pilot-portal.exe','WebView2Loader.dll','NOTICE.txt') }) {
+if (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin @('pilot-portal.exe','WebView2Loader.dll','NOTICE.txt') -and !($WithAssistant -and $_.PSIsContainer -and $_.Name -eq 'Relais') }) {
     throw 'Test the isolated package only.'
 }
 if (Test-Path "$dir\WebView2Loader.dll") {
@@ -19,13 +31,13 @@ if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
     $me=[Security.Principal.WindowsIdentity]::GetCurrent().Name
     if ((Get-CimInstance Win32_ComputerSystem).UserName -ne $me) {throw 'No matching desktop'}
     $task='GLPI-Pilot-Check-'+[Guid]::NewGuid().ToString('N')
-    $action=New-ScheduledTaskAction -Execute $exe -Argument '--check' -WorkingDirectory $reportsDir
+    $action=New-ScheduledTaskAction -Execute $exe -Argument $flag -WorkingDirectory $reportsDir
     $principal=New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
-    $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+    $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
     $null=Register-ScheduledTask -TaskName $task -Principal $principal -Action $action -Settings $settings
     try {
         Start-ScheduledTask -TaskName $task
-        $limit=(Get-Date).AddSeconds(90)
+        $limit=(Get-Date).AddSeconds(260)
         $children=@()
         do {
             Start-Sleep -Milliseconds 400
@@ -45,7 +57,7 @@ if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
         'Temporary check removed'|Set-Content "$reportsDir\desktop-cleanup.txt" -Encoding ASCII
     }
 }else{
-    $result=(Start-Process -FilePath $exe -ArgumentList '--check' -WorkingDirectory $reportsDir -Wait -PassThru).ExitCode
+    $result=(Start-Process -FilePath $exe -ArgumentList $flag -WorkingDirectory $reportsDir -Wait -PassThru).ExitCode
 }
 if (!(Test-Path $log)) {throw "No result. Exit $result"}
 Get-Content $log -Encoding UTF8

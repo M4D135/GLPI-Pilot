@@ -116,6 +116,46 @@ fn preferred() -> Option<String> {
     }
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
+// A session may narrow the configured profile, never extend it.
+thread_local! {static SESSION:std::cell::Cell<Option<Role>>=const{std::cell::Cell::new(None)};}
+thread_local! {
+    static LOCKED:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+    static INVALID:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+}
+pub fn session(locked: bool) {
+    LOCKED.set(locked);
+    if locked {
+        INVALID.set(true)
+    }
+}
+pub fn blocked() -> bool {
+    LOCKED.get() || INVALID.get()
+}
+pub fn needs_clear() -> bool {
+    INVALID.replace(false)
+}
+pub fn cap() -> Role {
+    Profile::from_assignment(assignment(), preferred().as_deref()).active()
+}
+pub fn select(index: usize) -> bool {
+    let Some(&role) = cap().choices().get(index) else {
+        return false;
+    };
+    SESSION.set(Some(role));
+    true
+}
+pub fn label(r: Role) -> &'static str {
+    match r {
+        Role::Tech => "Technicien",
+        Role::Admin => "Administrateur",
+        Role::User => "Utilisateur",
+    }
+}
 pub fn profile() -> Profile {
-    Profile::from_assignment(assignment(), preferred().as_deref())
+    let ceiling = if blocked() { Role::User } else { cap() };
+    let role = SESSION
+        .get()
+        .filter(|r| ceiling.choices().contains(r))
+        .unwrap_or(ceiling);
+    Profile::from_assignment(Some((ceiling, role, false)), None)
 }
