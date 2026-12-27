@@ -13,7 +13,7 @@ internal static class TicketCreateChecks
         string mode="", identity="Technicien Nord"; bool simple=false; int posts=0,passed=0;
         var posted=new List<string>();
         // Observe only this isolated synthetic fixture; never collect request bodies or headers.
-        // The timeline is printed only when the central creation receipt fails its existing assertion.
+        // Log only synthetic navigation metadata when a receipt assertion fails.
         var timeline=new System.Collections.Concurrent.ConcurrentQueue<object>();
         var requestIds=new System.Collections.Concurrent.ConcurrentDictionary<IRequest,int>();
         var pageIds=new System.Collections.Concurrent.ConcurrentDictionary<IPage,int>();
@@ -161,8 +161,16 @@ internal static class TicketCreateChecks
         Assert(help.FormUrl.EndsWith("helpdesk.public.php?create_ticket=1")&&simpleResult.State=="created"&&posts==2,"formulaire simplifié et injection GLPI authentifiée");
         Assert(posted[1].Contains("name=\"add\"")&&posted[1].Contains(title)&&posted[1].Contains("name=\"_glpi_csrf_token\""),
             "formulaire simplifié multipart, bouton et champs cachés natifs conservés");
-        simple=false; mode=""; var noticePreview=await Prepare();mode="notice";var fromNotice=await Confirm(noticePreview);
-        Assert(fromNotice.State=="created"&&fromNotice.TicketId=="431","notice native après redirection vers la même URL");
+        simple=false; mode="";
+        timeline.Clear();
+        traceClock.Restart();
+        Volatile.Write(ref tracing,true);
+        app.Log += s => { if (s.StartsWith("CRÉATION · résultat non confirmé (", StringComparison.Ordinal)) Trace("unverified",()=>s); };
+        var noticePreview=await Prepare();mode="notice";var fromNotice=await Confirm(noticePreview);
+        Volatile.Write(ref tracing,false);
+        if (fromNotice.State != "created" || fromNotice.TicketId != "431")
+            Console.Error.WriteLine("NOTICE FAILURE "+JsonSerializer.Serialize(new{posts, timeline=timeline.ToArray()}, PilotApplication.Json));
+        Assert(posts==3 && fromNotice.State=="created"&&fromNotice.TicketId=="431","notice native après redirection vers la même URL et un seul POST");
         foreach(string failure in new[]{"wrong","unknown","forbidden"})
         {
             mode="";var draft=await Prepare();mode=failure;var answer=await Confirm(draft);

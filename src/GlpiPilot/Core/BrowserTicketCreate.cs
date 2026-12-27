@@ -408,6 +408,7 @@ public sealed partial class BrowserService
         await _ticketReadGate.WaitAsync(ct);
         PendingCreate? p = null;
         bool attempted = false;
+        var phase = "envoi";
         try
         {
             if (_pendingCreate?.Preview.Token != token || _pendingCreate == null) throw new InvalidOperationException("Cet aperçu a expiré ou a déjà été utilisé.");
@@ -450,6 +451,7 @@ public sealed partial class BrowserService
             attempted = true;
             try { await p.Page.EvaluateAsync(CreateFormScript,CreateArgs(baseUrl,"submit",preview.Title,preview.Description,before.Snapshot)).WaitAsync(ct); }
             catch (PlaywrightException) when (p.Permit.Consumed) { /* A committed native navigation can destroy the old JavaScript context. */ }
+            phase = "réponse";
             var response = await p.Permit.Response.Task.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(settings.DetailTimeoutSeconds,4,25)),ct);
             if (response.Status is < 200 or >= 400) return UnknownCreate();
             TicketReference? candidate = null;
@@ -459,24 +461,32 @@ public sealed partial class BrowserService
             {
                 // A redirection can return to the same URL with a flash message. GLPI can also
                 // redirect with JavaScript after HTML output. Wait for a new receipt document.
+                phase = "notice";
                 candidate = await ReadCreationNoticeAsync(p.Page, baseUrl, token, p.ExistingNotices, settings.DetailTimeoutSeconds, ct);
                 if (candidate == null) return UnknownCreate();
             }
             // The POST response exposes its headers before Chromium finishes following its
             // native redirect. Read the receipt independently, without navigating that form
             // again or granting another submission. The existing family cleanup owns both pages.
+            phase = "ouverture";
             var receiptPage = await LiveNewPageAsync(p.Page.Context,ct);
             OwnTicketPage(receiptPage,p.Page);
             await GuardCreatePageAsync(receiptPage,p.Installation,new CreatePermit());
             await LiveGotoAsync(receiptPage,candidate.Url,settings,ct);
+            phase = "périmètre";
             await CheckCreateSupportIdentityAsync(settings,receiptPage,p.Installation,p.SupportIdentity,ct);
             await CheckLiveScopeAsync(receiptPage,new Uri(baseUrl+"ticket.php"),p.Scope,ct);
+            phase = "fiche";
             await using var evidence = await receiptPage.WaitForFunctionAsync(CreateReceiptDetailScript,new { @base=baseUrl,url=candidate.Url,id=candidate.Id,title=preview.Title,description=preview.Description },
                 new() { Timeout=Math.Clamp(settings.DetailTimeoutSeconds,3,12)*1000 }).WaitAsync(ct);
             return new("created",candidate.Id,candidate.Url,"Ticket #"+candidate.Id+" créé et relu dans GLPI.");
         }
         catch (Exception ex) when (attempted && ex is PlaywrightException or TimeoutException or OperationCanceledException or InvalidOperationException)
-        { return UnknownCreate(); }
+        {
+            // Fixed stage and exception type only. No address, form data or raw browser message.
+            Log?.Invoke($"CRÉATION · résultat non confirmé ({phase}, {ex.GetType().Name}).");
+            return UnknownCreate();
+        }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         { throw new InvalidOperationException("Le formulaire ou le droit de création GLPI n’a pas pu être vérifié. Préparez un nouvel aperçu."); }
         finally { try { if (p != null) await CloseTicketFamilyAsync(p.Page); } finally { _ticketReadGate.Release(); } }
@@ -498,7 +508,10 @@ public sealed partial class BrowserService
             }
             """.Replace("LINKS",CreateReceiptLinkScript,StringComparison.Ordinal);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds,3,12)));
+        // A 200 POST can commit one page which then redirects via script to
+        // a second one. Allow both loads, keeping the previous 12 s upper bound.
+        var noticeSeconds = Math.Min(12, 2 * Math.Clamp(timeoutSeconds, 3, 12));
+        limit.CancelAfter(TimeSpan.FromSeconds(noticeSeconds));
         while (!page.IsClosed)
         {
             limit.Token.ThrowIfCancellationRequested();

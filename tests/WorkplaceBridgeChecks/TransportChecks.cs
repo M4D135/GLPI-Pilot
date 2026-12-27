@@ -56,8 +56,10 @@ public sealed partial class BrowserService
         var receipt = ReadCreationNoticeAsync(page, front, "test", [old], 3, default);
         await page.ReloadAsync();
         await page.SetContentAsync("<div class='alert-success'><a href='?id=6'>Old</a></div>");
-        await Task.Delay(200);
-        Require(!receipt.IsCompleted, "Old receipt");
+        // The confirmation page can spend a full detail interval in transit
+        // before its JavaScript redirect reaches the same URL on Windows.
+        await Task.Delay(3300);
+        Require(!receipt.IsCompleted, "Old receipt or timeout before the second document");
         await page.EvaluateAsync("() => document.querySelector('a').href='?id=7'");
         Require((await receipt)?.Id == "7" && posts == 0, "Delayed receipt");
         await page.SetContentAsync("<div class='alert-success'><a href='?id=7'>First</a><a href='?id=8'>Second</a></div>");
