@@ -2,7 +2,7 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
-if (args is ["--connectors"]) return await ConnectorChecks.RunAsync();
+if (args is ["--connectors"] or ["--creation"]) return await ConnectorChecks.RunAsync(args[0] == "--creation");
 
 var tests = WorkOperationChecks.Create();
 tests.AddRange(WorkTicketChecks.Create());

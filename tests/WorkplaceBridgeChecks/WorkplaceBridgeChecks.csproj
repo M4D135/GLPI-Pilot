@@ -16,5 +16,6 @@
     <Compile Include="../TicketLibraryAcquisitionChecks/NativePageLimitPolicyChecks.cs" Link="Connectors/NativePageLimitPolicyChecks.cs" />
     <Compile Include="../TicketSearchIndexChecks/BrowserChecks.cs" Link="Connectors/BrowserChecks.cs" />
     <Compile Include="../TicketSearchIndexChecks/UiChecks.cs" Link="Connectors/UiChecks.cs" />
+    <Compile Include="../RelaisLiveChecks/TicketCreateChecks.cs" Link="Connectors/TicketCreateChecks.cs" />
   </ItemGroup>
 </Project>

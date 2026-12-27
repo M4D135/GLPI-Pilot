@@ -7,7 +7,7 @@ use glpi_pilot::{
     connector::{self, Criterion, SearchMode},
     day,
     permissions::{self, Profile, Role},
-    ticket, web,
+    session, ticket, web,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -81,6 +81,32 @@ enum Call<'a> {
         comparable: bool,
         now: i64,
         rows: Vec<day::BriefFacts>,
+    },
+    GlpiSignIn {
+        facts: session::SignIn,
+    },
+    GlpiPlan {
+        request: session::Request,
+        seconds: i32,
+    },
+    GlpiServer {
+        status: u16,
+    },
+    GlpiDownload {
+        status: u16,
+        remaining: u8,
+        location: bool,
+        html: bool,
+        length: Option<i64>,
+    },
+    GlpiRoute {
+        facts: session::Route,
+    },
+    GlpiWrite {
+        facts: session::Write,
+    },
+    GlpiReceipt {
+        id: String,
     },
     GlpiSearch {
         mode: SearchMode,
@@ -226,6 +252,19 @@ fn dispatch(input: &[u8]) -> Option<Value> {
                     .collect::<Vec<_>>()
             )
         }
+        Call::GlpiSignIn { facts } => json!(facts.next()),
+        Call::GlpiPlan { request, seconds } => json!(request.plan(seconds)),
+        Call::GlpiServer { status } => json!(session::server(status)),
+        Call::GlpiDownload {
+            status,
+            remaining,
+            location,
+            html,
+            length,
+        } => json!(session::download(status, remaining, location, html, length)),
+        Call::GlpiRoute { facts } => json!(facts.decide()),
+        Call::GlpiWrite { facts } => json!(facts.authorize()),
+        Call::GlpiReceipt { id } => json!(session::receipt(&id)),
         Call::GlpiSearch {
             mode,
             start,

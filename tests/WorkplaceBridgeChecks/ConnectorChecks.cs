@@ -4,7 +4,7 @@ using Microsoft.Playwright;
 // pager POST. They never use a real profile, GLPI account, or listening port.
 internal static class ConnectorChecks
 {
-    internal static async Task<int> RunAsync()
+    internal static async Task<int> RunAsync(bool creation)
     {
         string? executable = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
         if (!File.Exists(executable)) throw new InvalidOperationException("Set GLPI_TEST_CHROMIUM before running the GLPI connectors.");
@@ -15,6 +15,12 @@ internal static class ConnectorChecks
         {
             using var playwright = await Playwright.CreateAsync();
             await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = executable, Headless = true });
+            if (creation)
+            {
+                await GlpiPilot.Core.BrowserService.CheckTransportAsync(browser);
+                await TicketCreateChecks.RunAsync(browser, new GlpiPilot.Runtime.WorkplaceTestHost());
+                return 0;
+            }
             var tests = NativePageLimitChecks.Create(browser).ToList();
             tests.Insert(0, ("Native page evidence", () =>
             {

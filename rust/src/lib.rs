@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod calendar;
 pub mod collection;
 pub mod connector;
+pub mod session;
 pub mod context;
 pub mod day;
 pub mod desktop;

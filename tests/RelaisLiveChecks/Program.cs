@@ -13,7 +13,7 @@ if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(b
 if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
 if (args.Contains("--only-user-harness")) { await PublicFaqChecks.RunAsync(browser, withHarness: true); return; }
 if (args.Contains("--only-user-history")) { await PublicFaqChecks.RunAsync(browser, withHistory: true); return; }
-if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
+if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser, new AgentJourney.NoDialogs()); return; }
 if (args.Contains("--only-manual-learning")) { await ManualLearningUiChecks.RunAsync(browser); return; }
 if (args.Contains("--only-precedents")) { await WrittenJourney.RunAsync(browser, onlyPrecedents: true); await ManualLearningUiChecks.RunAsync(browser); return; }
 if (args.Contains("--only-written")) { await WrittenJourney.RunAsync(browser); return; }
@@ -34,7 +34,7 @@ if (!args.Contains("--only-agent"))
 {
     await RunJourney("SupportLoginChecks", () => SupportLoginChecks.RunAsync(browser));
     await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true, withModel: args.Contains("--with-model")));
-    await RunJourney("TicketCreateChecks", () => TicketCreateChecks.RunAsync(browser));
+    await RunJourney("TicketCreateChecks", () => TicketCreateChecks.RunAsync(browser, new AgentJourney.NoDialogs()));
     // These three script the engines and expect no weights beside them: the step without a model runs them. Real weights in the pack
     // would rank their invented tickets by meaning, and a resident engine would be handed over to their fake component.
     if (!args.Contains("--with-model"))

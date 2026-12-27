@@ -119,6 +119,10 @@ public sealed partial class BrowserService
         if (!explicitlyConfirmed) throw new InvalidOperationException("Une confirmation explicite de l’aperçu est nécessaire pour cette action.");
         await _ticketReadGate.WaitAsync(ct);
         var submitted = false;
+#if GLPI_PILOT_RUST
+        WriteGate? gate = null;
+        IPage? guarded = null;
+#endif
         try
         {
             if (!_pendingTicketActions.Remove(previewToken, out var pending)) throw new InvalidOperationException("Cet aperçu est absent ou a déjà été consommé. Aucun nouvel envoi n’a été effectué.");
@@ -134,6 +138,11 @@ public sealed partial class BrowserService
             if (matches.Length != 1) throw new InvalidOperationException("La structure du formulaire a changé depuis l’aperçu. Prévisualisez-le à nouveau avant confirmation.");
             CompareActionValues(pending.State, matches[0].State);
             var state = matches[0].State; var adapter = pending.Request.Adapter;
+#if GLPI_PILOT_RUST
+            gate = new WriteGate(pending.Frame, TicketActionService.Installation(pending.Ticket), create: false);
+            guarded = pending.Page;
+            await guarded.RouteAsync("**/*", gate.Handle);
+#endif
             var field = pending.Frame.Locator("css=" + state.FieldSelector);
             if (TicketActionService.UsesChoices(adapter.Kind))
             {
@@ -155,21 +164,30 @@ public sealed partial class BrowserService
             if (final.Length != 1 || NormalizeActionText(final[0].State.Current) != NormalizeActionText(pending.Request.Value)) throw new InvalidOperationException("Le formulaire n’a pas conservé la valeur prévue. Aucun envoi n’a été déclenché.");
             var beforeFields = System.Text.Json.JsonSerializer.Deserialize<string[][]>(state.Snapshot)!;
             var afterFields = System.Text.Json.JsonSerializer.Deserialize<string[][]>(final[0].State.Snapshot)!;
-            if (!beforeFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair)).SequenceEqual(afterFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair))))
+            bool unchanged = beforeFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair)).SequenceEqual(afterFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair)));
+            if (!unchanged)
                 throw new InvalidOperationException("Un autre champ a changé pendant la préparation. Aucun envoi n’a été déclenché ; inspectez le formulaire.");
             ct.ThrowIfCancellationRequested();
             var submit = pending.Frame.Locator("css=" + final[0].State.SubmitSelector).Filter(new() { Visible = true });
             if (await submit.CountAsync().WaitAsync(ct) != 1 || await submit.GetAttributeAsync("value").WaitAsync(ct) is string actual && actual != state.SubmitValue)
                 throw new InvalidOperationException("Le bouton de soumission a changé. Aucun envoi n’a été déclenché.");
             var filled = await DocumentAsync(pending.Page, ct); var filledFrame = await pending.Frame.EvaluateAsync<double>(DocumentAge).WaitAsync(ct);
+#if GLPI_PILOT_RUST
+            gate.Arm(explicitlyConfirmed, pending.Preview.ExpiresAt, ReferenceEquals(TicketPage, pending.Page),
+                state.Destination, state.Destination == pending.State.Destination && final[0].State.Destination == state.Destination,
+                NormalizeActionText(final[0].State.Current) == NormalizeActionText(pending.Request.Value), unchanged, ct);
+#endif
             submitted = true; // From here any interruption is ambiguous and must never trigger an automatic retry.
-            var patience = Math.Clamp(settings.DetailTimeoutSeconds, 5, 600) * 1000;
+            var patience = GlpiTransport.Begin("action", settings.DetailTimeoutSeconds).TimeoutMs;
             using var sending = new FormSending(pending.Page, state.ActionPath);
             // The page presses its own button, once. A click of the mouse waits until the page is drawn: where nothing is drawn, it never comes.
             try { await submit.EvaluateAsync("button => { button.focus(); button.click(); }", null, new() { Timeout = patience }).WaitAsync(ct); }
             catch (Exception error) when (error is TimeoutException or PlaywrightException) { /* What left the page tells what happened. */ }
             // To leave the page before GLPI has answered could cut the sending on its way.
             await sending.AnsweredAsync(patience, ct);
+#if GLPI_PILOT_RUST
+            gate.Revoke();
+#endif
             await ReadBackAsync(pending, sending, filled, filledFrame, patience, ct);
             if (!sending.Left)
             {
@@ -198,7 +216,20 @@ public sealed partial class BrowserService
             return new(false, "Résultat indéterminé après déclenchement de la soumission. Vérifiez la fiche GLPI avant toute nouvelle action ; l’envoi n’a pas été répété.");
         }
         catch (PlaywrightException) { throw new InvalidOperationException("Le formulaire n’est plus exploitable ; aucune soumission n’a été déclenchée. Inspectez-le à nouveau."); }
-        finally { _ticketReadGate.Release(); }
+        finally
+        {
+#if GLPI_PILOT_RUST
+            gate?.Revoke();
+            try
+            {
+                if (gate != null && guarded is { IsClosed: false }) await guarded.UnrouteAsync("**/*", gate.Handle);
+            }
+            catch (PlaywrightException) { /* A closed page cannot reuse the revoked permit. */ }
+            finally { _ticketReadGate.Release(); }
+#else
+            _ticketReadGate.Release();
+#endif
+        }
     }
     private static string NormalizeActionText(string value) => Regex.Replace(value, @"\s+", " ").Trim();
 

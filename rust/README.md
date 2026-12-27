@@ -21,6 +21,14 @@ Pour ouvrir une fiche ou vérifier une redirection, Rust contrôle l’identifia
 
 Lors d’un changement de taille de page, le client transmet à Rust les identifiants et les compteurs observés. Il remplace le périmètre et les intitulés des colonnes par des codes d’égalité locaux. Rust vérifie la stabilité de la page, signale les pertes et doublons et n’accepte une hausse du total initial que dans les conditions d’inventaire prévues. Le navigateur conserve la restauration du filtre et la gestion de l’annulation.
 
+### Connexion, réseau et écritures
+
+Dans la variante hybride, `rust/src/session.rs` choisit la suite du parcours SSO à partir des états observés dans la page et des délais. Un mot de passe ou une validation humaine visible suspend la reprise. La restauration des filtres est limitée à une tentative, la recherche de la cible à trois reprises et le rafraîchissement du portail à deux. La saisie, le fournisseur d’identité et les cookies restent dans le navigateur.
+
+Rust fixe les délais de recherche, de formulaire et de téléchargement, classe les réponses HTTP et décide de suivre ou de refuser chaque redirection de document. Le client contrôle de nouveau l’installation et la référence du ticket à chaque étape. Le téléchargement refuse les pages HTML et vérifie la limite de 50 Mio avant et après lecture du corps. Playwright exécute les requêtes avec la session existante. Le navigateur assure TLS et le transport HTTP.
+
+Pour créer un ticket, changer son statut, sa priorité ou son attribution, ou ajouter un suivi, une tâche ou une solution, la confirmation reste obligatoire. La page conserve ses champs natifs et sa protection CSRF. Rust vérifie les conditions d’envoi et classe les requêtes. Le client réserve une autorisation par formulaire, la consomme atomiquement avant de transmettre le POST et la révoque en cas d’annulation. Le formulaire de création exige une navigation depuis le cadre principal. Les actions acceptent aussi un envoi AJAX depuis le cadre inspecté. Un résultat incertain impose une vérification manuelle et ne relance jamais l’écriture.
+
 ### Construire et vérifier
 
 Depuis la racine du dépôt, sur Windows avec le SDK .NET 10 du dépôt et Rust x64, les commandes suivantes utilisent la cible MSVC et des répertoires neufs. La compilation croisée GNU est également possible. Dans ce cas, adapter le chemin de la DLL.
@@ -37,7 +45,10 @@ Copy-Item $dll .\artifacts\bureau-tickets
 $env:GLPI_TEST_CHROMIUM = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe --connectors
+.\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe --creation
 ```
+
+La commande `--creation` contrôle les réponses HTTP, l’envoi concurrent, l’annulation et les créations sur des formulaires fictifs. Le paquet de contrôle Windows ajoute `AutomationChecks` avec le filtre `SSO` et `TicketDetailChecks` avec le filtre `Actions :`. Les deux hôtes utilisent la même commande de publication que `WorkplaceBridgeChecks`, dans des dossiers séparés avec la même DLL. L’option `--documents` de `TicketDetailChecks` remplace uniquement les réponses de l’API Playwright pour vérifier les redirections, les refus et la préservation des fichiers existants. Les tests de session interceptent les requêtes dans le navigateur. Ils ne nécessitent ni portail réel ni compte GLPI.
 
 La commande `--connectors` utilise Chromium ou Edge avec des réponses GLPI fictives interceptées par Playwright. Elle reprend les contrôles de pagination de `TicketLibraryAcquisitionChecks` et les parcours de `TicketSearchIndexChecks`. La variante Rust compare aussi les requêtes encodées aux constructeurs C# et vérifie les identifiants et les adresses de fiches. Le script Windows enregistre cette suite séparément dans `connectors.log`.
 

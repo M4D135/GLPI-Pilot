@@ -4,6 +4,8 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using Microsoft.Playwright;
 
+if (args is ["--documents"]) return await DocumentTransportChecks.RunAsync();
+
 var browserPath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 if (string.IsNullOrWhiteSpace(browserPath)) { Console.Error.WriteLine("Définir GLPI_TEST_CHROMIUM vers un Chromium de test installé."); return 2; }
 using var playwright = await Playwright.CreateAsync();
@@ -63,11 +65,14 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Actions : statut, clôture et priorité sur le formulaire natif partagé", AssistedTicketFields),
     ("Actions : choix fermé ou retiré et refus de la transition au serveur", AssistedStatusRefusals),
     ("Actions : un formulaire que GLPI retient est annoncé non envoyé", AssistedNothingSent),
-    ("Actions : installation identité structure et aperçu périmé refusés", AssistedRejectsUnsafeAndStale),
+    ("Actions : changements du formulaire depuis l’aperçu ou pendant la saisie", AssistedStale),
     ("Actions : l’aperçu dit si le demandeur verra le message", AssistedAudience),
     ("Actions : résultat ambigu sans aucune relance automatique", AssistedAmbiguousNeverRetries),
     ("Documents : téléchargement explicite authentifié et refus du HTML SSO", AuthenticatedDocumentDownload)
 };
+// One browser context per case. Give each the same deadline as all other
+// checks rather than sharing a single timeout across eleven initializations.
+checks.AddRange(UnsafeForms());
 checks.AddRange(ColdTicketChecks.Cases(browser, modern, listUrl, detailUrl));
 checks.AddRange(QuietReadingChecks.Cases(browser, modern));
 var filter = Environment.GetEnvironmentVariable("GLPI_TEST_FILTER");
@@ -757,26 +762,33 @@ async Task AssistedNothingSent()
     await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
 }
 
-async Task AssistedRejectsUnsafeAndStale()
+IEnumerable<(string Name, Func<Task> Run)> UnsafeForms()
 {
-    foreach (var unsafeHtml in new[]
+    foreach (var (name, unsafeHtml) in new[]
     {
-        TicketFieldsForm("2","2").Replace("action=\"/glpi/front/ticket.form.php?id=42\"", "action=\"/glpi/front/ticket.form.php?id=43\"", StringComparison.Ordinal),
-        TicketFieldsForm("2","2").Replace("name=\"update\"", "name=\"update\" formaction=\"/glpi/front/ticket.form.php?id=99\"", StringComparison.Ordinal),
-        ActionFixture("solution", extraFields:"<input type='hidden' name='id' value='5'>"),
-        ActionFixture("solution", extraFields:"<input type='checkbox' name='_sol_to_kb' value='1' checked>"),
-        ActionFixture("followup", actionOverride:"http://foreign-ticket.test/glpi/front/itilfollowup.form.php"),
-        ActionFixture("followup", actionOverride:"/other/front/itilfollowup.form.php"),
-        ActionFixture("followup", extraFields:"<input type='hidden' name='delete' value='1'>"),
-        ActionFixture("followup").Replace("name='items_id' value='42'", "name='items_id' value='43'", StringComparison.Ordinal),
-        ActionFixture("followup").Replace("method='post'", "method='get'", StringComparison.Ordinal),
-        ActionFixture("followup").Replace("method='post'", "method='post' target='search-page'", StringComparison.Ordinal)
+        ("autre ticket", TicketFieldsForm("2","2").Replace("action=\"/glpi/front/ticket.form.php?id=42\"", "action=\"/glpi/front/ticket.form.php?id=43\"", StringComparison.Ordinal)),
+        ("bouton vers un autre ticket", TicketFieldsForm("2","2").Replace("name=\"update\"", "name=\"update\" formaction=\"/glpi/front/ticket.form.php?id=99\"", StringComparison.Ordinal)),
+        ("identifiant caché supplémentaire", ActionFixture("solution", extraFields:"<input type='hidden' name='id' value='5'>")),
+        ("publication en base de connaissances", ActionFixture("solution", extraFields:"<input type='checkbox' name='_sol_to_kb' value='1' checked>")),
+        ("autre origine", ActionFixture("followup", actionOverride:"http://foreign-ticket.test/glpi/front/itilfollowup.form.php")),
+        ("autre installation", ActionFixture("followup", actionOverride:"/other/front/itilfollowup.form.php")),
+        ("suppression cachée", ActionFixture("followup", extraFields:"<input type='hidden' name='delete' value='1'>")),
+        ("mauvaise référence", ActionFixture("followup").Replace("name='items_id' value='42'", "name='items_id' value='43'", StringComparison.Ordinal)),
+        ("méthode GET", ActionFixture("followup").Replace("method='post'", "method='get'", StringComparison.Ordinal)),
+        ("cible différente", ActionFixture("followup").Replace("method='post'", "method='post' target='search-page'", StringComparison.Ordinal))
     })
     {
-        await using var session = await Setup(unsafeHtml); await Read(session);
-        Require((await session.Service.LearnTicketActionsAsync(new("42", detailUrl), session.Settings, CancellationToken.None)).Count == 0, "Formulaire dangereux appris.");
-        Require(!session.Requests.Any(request => request.Method == "POST"), "Inspection dangereuse a soumis.");
+        yield return ("Actions : formulaire refusé, " + name, async () =>
+        {
+            await using var session = await Setup(unsafeHtml); await Read(session);
+            Require((await session.Service.LearnTicketActionsAsync(new("42", detailUrl), session.Settings, CancellationToken.None)).Count == 0, "Formulaire dangereux appris.");
+            Require(!session.Requests.Any(request => request.Method == "POST"), "Inspection dangereuse a soumis.");
+        });
     }
+}
+
+async Task AssistedStale()
+{
     await using (var session = await Setup(ActionFixture("followup")))
     {
         await Read(session); var ticket = new TicketReference("42", detailUrl);

@@ -31,7 +31,7 @@ public sealed partial class BrowserService
         try
         {
             var response = await page.GotoAsync(address, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = timeout }).WaitAsync(ct);
-            Reached(installation, response is { Status: >= 500 } ? GlpiReach.Silent : GlpiReach.Answered);
+            Reached(installation, GlpiTransport.Server(response?.Status ?? 0) is "gateway" or "server" ? GlpiReach.Silent : GlpiReach.Answered);
             return response;
         }
         catch (TimeoutException) when (!ct.IsCancellationRequested)
@@ -53,8 +53,10 @@ public sealed partial class BrowserService
     /// <summary>A gateway that finds nobody behind it, or a GLPI closed for maintenance, is no answer of GLPI. Any other error may be that of one page.</summary>
     private static void EnsureServed(IResponse? response)
     {
-        if (response is { Status: 502 or 503 or 504 }) throw new GlpiSilentException($"GLPI ne répond pas (erreur {response.Status} de son serveur). Réessayez dans un moment.");
-        if (response is { Status: >= 500 }) throw new InvalidOperationException($"GLPI n’a pas pu afficher cette page (erreur {response.Status} de son serveur).");
+        if (response == null) return;
+        var state = GlpiTransport.Server(response.Status);
+        if (state == "gateway") throw new GlpiSilentException($"GLPI ne répond pas (erreur {response.Status} de son serveur). Réessayez dans un moment.");
+        if (state == "server") throw new InvalidOperationException($"GLPI n’a pas pu afficher cette page (erreur {response.Status} de son serveur).");
     }
 
     /// <summary>The name that Chromium or Firefox gives to a page that never came. Empty for a page that closes, or that another one replaces.</summary>

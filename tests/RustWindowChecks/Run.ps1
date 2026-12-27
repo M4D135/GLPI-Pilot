@@ -5,6 +5,8 @@ $root = $PSScriptRoot
 Set-Location -LiteralPath $root
 if (!(Test-Path -LiteralPath "$root\checks\RustWindowChecks.exe") -or
     !(Test-Path -LiteralPath "$root\workplace\WorkplaceBridgeChecks.exe") -or
+    !(Test-Path -LiteralPath "$root\details\TicketDetailChecks.exe") -or
+    !(Test-Path -LiteralPath "$root\automation\AutomationChecks.exe") -or
     !(Test-Path -LiteralPath "$root\reference.json")) {throw 'Incomplete test pack'}
 $reports = Join-Path $root 'results'
 if (!$WindowOnly) {
@@ -31,7 +33,7 @@ function Invoke-PilotCheck([string]$Name, [string]$Exe, [string[]]$Params, [stri
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process @start
     $null = $proc.Handle
-    $timeout = if ($Name -eq 'webview') { 165000 } else { 480000 }
+    $timeout = if ($Name -eq 'webview') { 165000 } elseif ($Name -eq 'connectors') { 900000 } else { 480000 }
     if (!$proc.WaitForExit($timeout)) {
         # Only the test process started above and its descendants.
         taskkill.exe /PID $proc.Id /T /F | Out-Null
@@ -58,6 +60,18 @@ Invoke-PilotCheck 'parity' "$root\parity.exe" @('reference.json') $root
 $edge = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'
 if (Test-Path $edge) { $env:GLPI_TEST_CHROMIUM = $edge }
 else { $failed++; 'Edge unavailable, browser tests omitted' | Out-File "$reports\summary.log" -Append }
+# Use only the synthetic fixtures intercepted by the browser. The document
+# integration fixture opens a listener and is not included in the Actions group.
+try {
+    $env:GLPI_TEST_FILTER = 'SSO'
+    Invoke-PilotCheck 'signin' "$root\automation\AutomationChecks.exe" @() $root
+    $env:GLPI_TEST_FILTER = 'Actions :'
+    Invoke-PilotCheck 'actions' "$root\details\TicketDetailChecks.exe" @() $root
+} finally {
+    Remove-Item Env:\GLPI_TEST_FILTER -ErrorAction SilentlyContinue
+}
+Invoke-PilotCheck 'documents' "$root\details\TicketDetailChecks.exe" @('--documents') $root
+Invoke-PilotCheck 'creation' "$root\workplace\WorkplaceBridgeChecks.exe" @('--creation') $root
 Invoke-PilotCheck 'workplace' "$root\workplace\WorkplaceBridgeChecks.exe" @() $root
 Invoke-PilotCheck 'connectors' "$root\workplace\WorkplaceBridgeChecks.exe" @('--connectors') $root
 if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
@@ -101,7 +115,7 @@ $os=Get-CimInstance Win32_OperatingSystem
 $pc=Get-CimInstance Win32_ComputerSystem
 [pscustomobject]@{computer=$pc.Model;windows=$os.Caption;build=$os.BuildNumber;date=(Get-Date -Format o);failures=$failed} |
     ConvertTo-Json | Set-Content "$reports\machine.json" -Encoding UTF8
-foreach ($file in @('checks\pilot_desktop.dll','workplace\pilot_desktop.dll','reference.json')) {
+foreach ($file in @('checks\pilot_desktop.dll','workplace\pilot_desktop.dll','automation\pilot_desktop.dll','details\pilot_desktop.dll','reference.json')) {
     "$((Get-FileHash -LiteralPath $file).Hash)  $file" | Out-File "$reports\hashes.txt" -Append -Encoding ASCII
 }
 Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $reports -File | Where-Object Length -gt 0 | ForEach-Object FullName) -DestinationPath "$root\reports.zip"

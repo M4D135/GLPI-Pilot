@@ -139,7 +139,7 @@ public sealed partial class BrowserService
 
     private async Task LiveGotoAsync(IPage page, string address, AppSettings settings, CancellationToken ct)
     {
-        var response = await AskGlpiAsync(page, address, Math.Clamp(settings.ListTimeoutSeconds, 5, 120) * 1000, settings, ct);
+        var response = await AskGlpiAsync(page, address, GlpiTransport.Begin("search", settings.ListTimeoutSeconds).TimeoutMs, settings, ct);
         EnsureServed(response);
         if (response is { Status: >= 400 }) throw new InvalidOperationException("GLPI a refusé la lecture ou la ressource est absente.");
     }

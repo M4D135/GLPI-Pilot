@@ -19,9 +19,16 @@ public sealed partial class BrowserService
 
     private sealed class CreatePermit
     {
+#if GLPI_PILOT_RUST
+        internal WriteGate Gate { get; set; } = null!;
+        public bool Consumed => Gate.Consumed;
+        public TaskCompletionSource<IResponse> Response => Gate.Response;
+#else
+        public bool Consumed => Volatile.Read(ref Available) == 0;
         public string Destination { get; set; } = "";
         public int Available;
         public TaskCompletionSource<IResponse> Response { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+#endif
     }
 
     private sealed record PendingCreate(IPage Page, string Installation, string Scope, CreateState Form, CreatePermit Permit,
@@ -99,14 +106,14 @@ public sealed partial class BrowserService
         try
         {
             var response = await page.GotoAsync(baseUrl + "ticket.form.php", new() { WaitUntil = WaitUntilState.DOMContentLoaded,
-                Timeout = Math.Clamp(settings.ListTimeoutSeconds, 5, 600) * 1000 }).WaitAsync(ct);
+                Timeout = GlpiTransport.Begin("form", settings.ListTimeoutSeconds).TimeoutMs }).WaitAsync(ct);
             if (response is { Status: >= 400 })
-                throw new InvalidOperationException(response.Status switch
+                throw new InvalidOperationException(GlpiTransport.Server(response.Status) switch
                 {
-                    401 => CreateProblem("session"),
-                    403 => CreateProblem("denied"),
-                    404 => "La page de création est introuvable. Vérifiez l’adresse de l’installation GLPI.",
-                    >= 500 => "Le serveur GLPI ne peut pas fournir le formulaire de création. Réessayez plus tard.",
+                    "login" => CreateProblem("session"),
+                    "denied" => CreateProblem("denied"),
+                    "missing" => "La page de création est introuvable. Vérifiez l’adresse de l’installation GLPI.",
+                    "gateway" or "server" => "Le serveur GLPI ne peut pas fournir le formulaire de création. Réessayez plus tard.",
                     _ => "GLPI a refusé le chargement du formulaire de création. Vérifiez l’accès au portail."
                 });
         }
@@ -120,6 +127,11 @@ public sealed partial class BrowserService
 
     private static async Task GuardCreatePageAsync(IPage page, string installation, CreatePermit permit)
     {
+#if GLPI_PILOT_RUST
+        permit.Gate = new WriteGate(page.MainFrame, installation, create: true);
+        await page.RouteAsync("**/*", permit.Gate.Handle);
+        page.Response += permit.Gate.Observe;
+#else
         string baseUrl = installation + "/front/";
         IRequest? sent = null;
         await page.RouteAsync("**/*", async r =>
@@ -140,6 +152,7 @@ public sealed partial class BrowserService
             await r.AbortAsync();
         });
         page.Response += (_, res) => { if (ReferenceEquals(res.Request,sent)) permit.Response.TrySetResult(res); };
+#endif
     }
 
     private async Task<(IPage Page, CreatePermit Permit, CreateState State, string Scope)> OpenCreateAsync(
@@ -425,11 +438,18 @@ public sealed partial class BrowserService
                 throw new InvalidOperationException("Le formulaire GLPI n’a pas conservé les valeurs de l’aperçu.");
             ct.ThrowIfCancellationRequested();
             await p.Page.EvaluateAsync("token=>document.documentElement.dataset.glpiPilotPreview=token",token).WaitAsync(ct);
+#if GLPI_PILOT_RUST
+            p.Permit.Gate.Arm(confirmed, preview.ExpiresAt, p.Page.Context == _context && p.Page.Url == preview.FormUrl
+                && HasMatchingBrowserContext(settings), before.Action, before.Action == filled.Action && before.Action == p.Form.Action,
+                filled.Title == preview.Title && filled.Description.Replace("\r\n","\n") == preview.Description,
+                filled.Snapshot == before.Snapshot && filled.Fields.SequenceEqual(before.Fields), ct);
+#else
             p.Permit.Destination = before.Action;
             Interlocked.Exchange(ref p.Permit.Available,1);
+#endif
             attempted = true;
             try { await p.Page.EvaluateAsync(CreateFormScript,CreateArgs(baseUrl,"submit",preview.Title,preview.Description,before.Snapshot)).WaitAsync(ct); }
-            catch (PlaywrightException) when (Volatile.Read(ref p.Permit.Available) == 0) { /* A committed native navigation can destroy the old JavaScript context. */ }
+            catch (PlaywrightException) when (p.Permit.Consumed) { /* A committed native navigation can destroy the old JavaScript context. */ }
             var response = await p.Permit.Response.Task.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(settings.DetailTimeoutSeconds,4,25)),ct);
             if (response.Status is < 200 or >= 400) return UnknownCreate();
             TicketReference? candidate = null;
@@ -439,23 +459,8 @@ public sealed partial class BrowserService
             {
                 // A redirection can return to the same URL with a flash message. GLPI can also
                 // redirect with JavaScript after HTML output. Wait for a new receipt document.
-                var receipt = await p.Page.WaitForFunctionAsync("""
-                    a=>{
-                        if(document.readyState==='loading'||document.documentElement.dataset.glpiPilotPreview===a.token)return false;
-                        if(!location.href.startsWith(a.base)||!['ticket.form.php','ticket.php','helpdesk.public.php','tracking.injector.php'].includes(location.pathname.split('/').pop()))return false;
-                        if(location.href.startsWith(a.base+'ticket.form.php?id='))return [location.href];
-                        const links=(LINKS)(a.base).filter(u=>!a.seen.includes(u));
-                        return links.length?links:false;
-                    }
-                    """.Replace("LINKS",CreateReceiptLinkScript,StringComparison.Ordinal),new { token,@base=baseUrl,seen=p.ExistingNotices },
-                    new() { Timeout=Math.Clamp(settings.DetailTimeoutSeconds,3,12)*1000 }).WaitAsync(ct);
-                await using (receipt)
-                {
-                    var urls=await receipt.EvaluateAsync<string[]>("links=>links").WaitAsync(ct);
-                    var candidates=urls.Select(url=>CreateReceiptUrl(url,baseUrl)).OfType<TicketReference>().Distinct().ToArray();
-                    if(candidates.Length!=1)return UnknownCreate();
-                    candidate=candidates[0];
-                }
+                candidate = await ReadCreationNoticeAsync(p.Page, baseUrl, token, p.ExistingNotices, settings.DetailTimeoutSeconds, ct);
+                if (candidate == null) return UnknownCreate();
             }
             // The POST response exposes its headers before Chromium finishes following its
             // native redirect. Read the receipt independently, without navigating that form
@@ -477,12 +482,50 @@ public sealed partial class BrowserService
         finally { try { if (p != null) await CloseTicketFamilyAsync(p.Page); } finally { _ticketReadGate.Release(); } }
     }
 
+    // A script may replace the document again at the very same URL. Collect
+    // values in one evaluation instead of keeping a JS handle across navigations.
+    // Only the observation is repeated. Nothing here navigates or arms a form.
+    private static async Task<TicketReference?> ReadCreationNoticeAsync(IPage page, string baseUrl,
+        string token, string[] seen, int timeoutSeconds, CancellationToken ct)
+    {
+        var script = """
+            a=>{
+                if(document.readyState==='loading'||!document.documentElement||
+                   document.documentElement.dataset.glpiPilotPreview===a.token)return [];
+                if(!location.href.startsWith(a.base)||!['ticket.form.php','ticket.php','helpdesk.public.php','tracking.injector.php'].includes(location.pathname.split('/').pop()))return [];
+                if(location.href.startsWith(a.base+'ticket.form.php?id='))return [location.href];
+                return (LINKS)(a.base).filter(u=>!a.seen.includes(u));
+            }
+            """.Replace("LINKS",CreateReceiptLinkScript,StringComparison.Ordinal);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds,3,12)));
+        while (!page.IsClosed)
+        {
+            limit.Token.ThrowIfCancellationRequested();
+            try
+            {
+                var links = await page.EvaluateAsync<string[]>(script, new { token, @base = baseUrl, seen }).WaitAsync(limit.Token);
+                if (links.Length > 0) return links.Length == 1 ? CreateReceiptUrl(links[0], baseUrl) : null;
+            }
+            catch (PlaywrightException ex) when (!page.IsClosed &&
+                (ex.Message.Contains("Execution context was destroyed", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("Cannot find context with specified id", StringComparison.OrdinalIgnoreCase)))
+            { /* Reading can resume on the replacement document. */ }
+            await Task.Delay(150, limit.Token);
+        }
+        return null;
+    }
+
     private static TicketReference? CreateReceiptUrl(string url,string baseUrl)
     {
         string prefix=baseUrl+"ticket.form.php?id=";
         if(!url.StartsWith(prefix,StringComparison.Ordinal))return null;
         string id=url[prefix.Length..];
+#if GLPI_PILOT_RUST
+        return id.Length <= 19 && RustInterop.Call<bool>(new { kind = "glpiReceipt", id }) ? new(id,url) : null;
+#else
         return id.Length is >=1 and <=19 && id[0]!='0' && id.All(char.IsAsciiDigit) ? new(id,url) : null;
+#endif
     }
 
     private static TicketCreateResult UnknownCreate() => new("unverified","","","La création n’a pas pu être vérifiée. Consultez vos tickets dans GLPI avant toute nouvelle tentative.");

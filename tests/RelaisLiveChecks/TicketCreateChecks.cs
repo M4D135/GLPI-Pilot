@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal static class TicketCreateChecks
 {
-    internal static async Task RunAsync(IBrowser browser)
+    internal static async Task RunAsync(IBrowser browser, IPilotHost host)
     {
         const string prefix="https://create.invalid/glpi/front/", title="Panne <atelier>", description="Écran noir\nVérifier <HDMI> & câble.";
         await using var context=await browser.NewContextAsync();
@@ -179,7 +179,7 @@ internal static class TicketCreateChecks
         {
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE","1");
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT",scratch);
-            await using var runtime=new PilotApplication(new AgentJourney.NoDialogs(),(_,_)=>{},settings,app);
+            await using var runtime=new PilotApplication(host,(_,_)=>{},settings,app);
             async Task<JsonElement> Call(string name,object args)=>JsonSerializer.SerializeToElement(await runtime.ExecuteAsync(name,JsonSerializer.SerializeToElement(args)),PilotApplication.Json);
             string installation=ObjectIdentity.Installation(anchor.Url), prepare="relais.ticket.create.prepare",confirm="relais.ticket.create.confirm";
             var args=new{installation,title,description};

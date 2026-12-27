@@ -271,11 +271,36 @@ public sealed partial class BrowserService
             // Explicitly mapped custom pages may legitimately expose their table at a root URL.
             var rootNeedsTickets = TargetUrlPolicy.IsPortalRoot(target) && !probe.ExplicitReady
                 && !(samePath && settings.TableHeaderFingerprint.Length > 0 && TargetUrlPolicy.SamePage(settings.TableTargetUrl, target));
+#if GLPI_PILOT_RUST
+            // Only observations and elapsed times cross the native boundary.
+            var step = RustInterop.Call<string>(new
+            {
+                kind = "glpiSignIn", facts = new
+                {
+                    probe.Password, probe.Challenge, probe.Login, probe.Authenticated, probe.Search, probe.Table,
+                    probe.Native, probe.ExplicitReady, nativeMode = settings.AutoMode == "native",
+                    fallback = settings.Automation.AutomaticPaginationFallback, samePath, sameOrigin,
+                    needsTickets = rootNeedsTickets, includesSearch = samePath && TargetUrlPolicy.IncludesSearch(page.Url, target),
+                    reentered = reenteredAfterAuth, stableMs = (long)stableFor.TotalMilliseconds,
+                    sinceRetryMs = (long)(timer.Elapsed - lastRetryAt).TotalMilliseconds, retries = targetRetries, refreshes = loginRefreshes
+                }
+            });
+#else
             var dataReady = probe.Readable && (settings.AutoMode != "native" || probe.Search || probe.Native || probe.ExplicitReady
                 || probe.Table && (probe.Authenticated || settings.Automation.AutomaticPaginationFallback));
+            var authenticatedLanding = !probe.Challenge && !probe.Login && (probe.Authenticated || probe.Search || probe.ExplicitReady);
+            var step = "wait";
             if (dataReady && samePath && !rootNeedsTickets && stableFor.TotalMilliseconds >= 700)
+                step = !reenteredAfterAuth && !TargetUrlPolicy.IncludesSearch(page.Url, target) ? "restore" : "ready";
+            else if (probe.Challenge && stableFor.TotalMilliseconds >= 600) step = "human";
+            else if ((!samePath || rootNeedsTickets) && sameOrigin && authenticatedLanding && stableFor.TotalSeconds >= 1
+                && targetRetries < 3 && (timer.Elapsed - lastRetryAt).TotalSeconds >= 1) step = "recover";
+            else if (sameOrigin && probe.Login && !probe.Challenge && loginRefreshes < 2
+                && stableFor.TotalSeconds >= (loginRefreshes == 0 ? 8 : 20) && (timer.Elapsed - lastRetryAt).TotalSeconds >= 8) step = "refresh";
+#endif
+            if (step is "ready" or "restore")
             {
-                if (samePath && !reenteredAfterAuth && !TargetUrlPolicy.IncludesSearch(page.Url, target))
+                if (step == "restore")
                 {
                     reenteredAfterAuth = true; targetRetries++;
                     Log?.Invoke("CIBLE · les paramètres ne sont plus dans l’adresse affichée ; réouverture unique de la recherche complète mémorisée.");
@@ -293,7 +318,7 @@ public sealed partial class BrowserService
                 return page;
             }
 
-            if (probe.Challenge && stableFor.TotalMilliseconds >= 600)
+            if (step == "human")
             {
                 await RevealAuthenticationAsync(page, ct);
                 if (!probe.Password && await TryRememberSsoAsync(page, settings, ct)) { stableSince = timer.Elapsed; continue; }
@@ -304,8 +329,7 @@ public sealed partial class BrowserService
                 if (await TryRememberSsoAsync(authenticationPopup, settings, ct)) { stableSince = timer.Elapsed; continue; }
             }
 
-            var authenticatedLanding = !probe.Challenge && !probe.Login && (probe.Authenticated || probe.Search || probe.ExplicitReady);
-            if ((!samePath || rootNeedsTickets) && sameOrigin && authenticatedLanding && stableFor.TotalSeconds >= 1 && targetRetries < 3 && (timer.Elapsed - lastRetryAt).TotalSeconds >= 1)
+            if (step == "recover")
             {
                 if (await TryRecoverTicketNavigationAsync(page, settings, ct))
                 { lastRetryAt = timer.Elapsed; stableSince = timer.Elapsed; continue; }
@@ -324,7 +348,7 @@ public sealed partial class BrowserService
 
             // A stale portal login screen sometimes needs a GET after SSO has completed.
             // Never refresh an identity-provider page, password form or MFA challenge.
-            if (sameOrigin && probe.Login && !probe.Challenge && loginRefreshes < 2 && stableFor.TotalSeconds >= (loginRefreshes == 0 ? 8 : 20) && (timer.Elapsed - lastRetryAt).TotalSeconds >= 8)
+            if (step == "refresh")
             {
                 loginRefreshes++;
                 Log?.Invoke($"SSO · écran du portail inchangé ; actualisation automatique {loginRefreshes}/2.");

@@ -10,6 +10,7 @@ public sealed partial class BrowserService
         public string Selector { get; set; } = "";
         public string Kind { get; set; } = "";
         public string ActionPath { get; set; } = "";
+        public string Destination { get; set; } = "";
         public string FieldName { get; set; } = "";
         public string SubmitSelector { get; set; } = "";
         public string FieldSelector { get; set; } = "";
@@ -112,7 +113,7 @@ public sealed partial class BrowserService
           const snapshot=JSON.stringify(publicFields.map(e=>[e.name,value(e)]));
           const other=publicFields.filter(e=>e!==input && !['id','tickets_id','items_id','itemtype','type'].includes(e.name)).map(e=>e.name+' : '+(e.tagName==='SELECT'?norm(e.selectedOptions[0]?.textContent):value(e))).join('\n') || 'Aucun autre champ métier.';
           if(other.length>18000 || value(input).length>20000) continue;
-          result.push({selector:css(form),kind,actionPath:url.pathname,submitSelector:css(submit[0]),fieldSelector:css(input),fieldName:input.name,submitName:submit[0].name,submitValue:submit[0].value,current:value(input),structure,snapshot,otherFields:other,visibility,editorId,hiddenSelectWidget,choices});
+          result.push({selector:css(form),kind,actionPath:url.pathname,destination:url.href,submitSelector:css(submit[0]),fieldSelector:css(input),fieldName:input.name,submitName:submit[0].name,submitValue:submit[0].value,current:value(input),structure,snapshot,otherFields:other,visibility,editorId,hiddenSelectWidget,choices});
         }
       }
       return JSON.stringify(result);

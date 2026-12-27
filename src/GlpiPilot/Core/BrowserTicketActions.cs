@@ -16,27 +16,32 @@ public sealed partial class BrowserService
         {
             if (_context == null) await OpenAsync(settings, ct, background: true);
             if (_context == null) throw new InvalidOperationException("Session navigateur indisponible.");
-            for (var redirect = 0; redirect <= 3; redirect++)
+            var plan = GlpiTransport.Begin("document", settings.DownloadTimeoutSeconds);
+            for (var remaining = plan.MaxRedirects; remaining >= 0; remaining--)
             {
-                var response = await _context.APIRequest.GetAsync(address.AbsoluteUri, new() { MaxRedirects = 0, Timeout = Math.Clamp(settings.DownloadTimeoutSeconds, 10, 3600) * 1000 }).WaitAsync(ct);
+                var response = await _context.APIRequest.GetAsync(address.AbsoluteUri, new() { MaxRedirects = 0, Timeout = plan.TimeoutMs }).WaitAsync(ct);
                 try
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (response.Status is >= 300 and < 400)
+                    response.Headers.TryGetValue("location", out var location);
+                    bool html = response.Headers.TryGetValue("content-type", out var media) && media.Contains("text/html", StringComparison.OrdinalIgnoreCase);
+                    long? size = response.Headers.TryGetValue("content-length", out var value) && long.TryParse(value, out var length) ? length : null;
+                    const string large = "Ce document dépasse 50 Mo. Ouvrez-le directement dans GLPI.";
+                    switch (GlpiTransport.Download(response.Status, remaining, !string.IsNullOrWhiteSpace(location), html, size))
                     {
-                        if (!response.Headers.TryGetValue("location", out var location) || redirect == 3) throw new InvalidOperationException("Le téléchargement redirige sans destination exploitable.");
-                        var next = new Uri(address, location);
-                        address = TicketLinkPolicy.Validate(ticket, new TicketObservedItem { Kind = document.Kind, Identity = document.Identity, Url = next.AbsoluteUri });
-                        continue;
+                        case "redirect":
+                            var next = new Uri(address, location);
+                            address = TicketLinkPolicy.Validate(ticket, new TicketObservedItem { Kind = document.Kind, Identity = document.Identity, Url = next.AbsoluteUri });
+                            continue;
+                        case "stop": throw new InvalidOperationException("Le téléchargement redirige sans destination exploitable.");
+                        case "html": throw new InvalidOperationException("Le serveur renvoie une page HTML. Vérifiez l’authentification avant de télécharger ce document.");
+                        case "oversize": throw new InvalidOperationException(large);
+                        case "body" when response.Ok: break;
+                        default: throw new InvalidOperationException("Le document n’est pas accessible dans la session courante (HTTP " + response.Status + ").");
                     }
-                    if (!response.Ok) throw new InvalidOperationException("Le document n’est pas accessible dans la session courante (HTTP " + response.Status + ").");
-                    if (response.Headers.TryGetValue("content-type", out var media) && media.Contains("text/html", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Le serveur renvoie une page HTML ; vérifiez l’authentification avant de télécharger ce document.");
-                    const int limit = 50 * 1024 * 1024;
-                    if (response.Headers.TryGetValue("content-length", out var size) && long.TryParse(size, out var length) && length > limit)
-                        throw new InvalidOperationException("Ce document dépasse 50 Mo ; ouvrez-le directement dans GLPI.");
                     var bytes = await response.BodyAsync().WaitAsync(ct);
-                    if (bytes.Length > limit) throw new InvalidOperationException("Ce document dépasse 50 Mo ; ouvrez-le directement dans GLPI.");
+                    if (GlpiTransport.Download(response.Status, remaining, false, false, bytes.LongLength) != "body")
+                        throw new InvalidOperationException(large);
                     await File.WriteAllBytesAsync(temporary, bytes, ct); ct.ThrowIfCancellationRequested();
                     File.Move(temporary, path, overwrite: true); return;
                 }
