@@ -42,7 +42,8 @@
   }
 
   function unsafeElement(element) {
-    if (element.matches('script,style,noscript,template,input[type="hidden"],input[type="password"],input[type="file"],[data-sensitive],[autocomplete="current-password"],[autocomplete="new-password"],[autocomplete="one-time-code"]')) return true;
+    if (element.closest('[data-sensitive]')) return true;
+    if (element.matches('script,style,noscript,template,input[type="hidden"],input[type="password"],input[type="file"],[autocomplete="current-password"],[autocomplete="new-password"],[autocomplete="one-time-code"]')) return true;
     if (sensitive([element.getAttribute('name'), element.getAttribute('id'), element.getAttribute('aria-label')].filter(Boolean).join(' '))) return true;
     return false;
   }
@@ -54,21 +55,32 @@
       .some(widget => widget?.matches('.select2,.select2-container') && visible(widget));
   }
 
-  function controlValue(element) {
+  function controlValue(element, decode = false) {
+    // Each pair holds a structural control type and a local value. Only
+    // the type goes to Rust. Never collect unselected options or raw HTML.
+    const part = (kind, value) => decode ? [kind, value] : value;
     if (unsafeElement(element)) return null;
-    if (element instanceof HTMLSelectElement) return isSelectVisible(element)
-      ? [...element.selectedOptions].map(option => tidy(option.textContent)).join('\n') : null;
+    if (element instanceof HTMLSelectElement) {
+      if (!isSelectVisible(element)) return null;
+      const selected = [...element.selectedOptions].map(option => tidy(option.textContent));
+      if (decode && selected.length) return selected.flatMap(value => ['selected', value]);
+      return part('selected', selected.join('\n'));
+    }
     if (element instanceof HTMLTextAreaElement) {
       const rich = richEditorValue(element);
-      if (rich !== null) return rich;
+      if (rich !== null) return part('rich', rich);
     }
     if (!visible(element)) return null;
-    if (element instanceof HTMLTextAreaElement) return element.value;
+    if (element instanceof HTMLTextAreaElement) return part('text', element.value);
     if (!(element instanceof HTMLInputElement)) return null;
     if (['button', 'submit', 'reset', 'image', 'file', 'hidden', 'password'].includes(element.type)) return null;
-    if (element.type === 'checkbox') return element.checked ? 'Oui' : 'Non';
-    if (element.type === 'radio') return element.checked ? tidy([...element.labels || []].map(label => label.textContent).join(' ')) || 'Oui' : null;
-    return element.value;
+    if (element.type === 'checkbox') return decode ? [element.checked ? 'checked' : 'unchecked', ''] : element.checked ? 'Oui' : 'Non';
+    if (element.type === 'radio') {
+      if (!element.checked) return null;
+      const label = tidy([...element.labels || []].map(label => label.textContent).join(' '));
+      return decode ? [label ? 'radio' : 'emptyRadio', label] : label || 'Oui';
+    }
+    return part('text', element.value);
   }
 
   // TinyMCE hides its source textarea. Only a visible, explicitly associated
@@ -90,9 +102,10 @@
       if (!body || body.nodeType !== Node.ELEMENT_NODE) return null;
       function walk(node) {
         if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
-        if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script,style,template,noscript,form,input,select,textarea,button,[hidden],[aria-hidden="true"]')) return '';
+        if (node.nodeType !== Node.ELEMENT_NODE || unsafeElement(node) || secretGroup(node)
+          || node.matches('form,input,select,textarea,button,[hidden],[inert],[aria-hidden="true"]')) return '';
         const style = node.ownerDocument.defaultView.getComputedStyle(node);
-        if (style.display === 'none' || style.visibility === 'hidden') return '';
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return '';
         if (node.localName === 'br') return '\n';
         if (node.localName === 'img') return node.getAttribute('alt') || '';
         const value = [...node.childNodes].map(walk).join('');
@@ -129,10 +142,11 @@
     return walk(root, true).replace(/\r\n?/g, '\n').replace(/[\t \u00A0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function fieldValue(element) {
+  function fieldValue(element, decode) {
     const controls = (element.matches('input,select,textarea') ? [element] : [...element.querySelectorAll('input,select,textarea')])
       .filter(control => !unsafeElement(control) && (visible(control) || control instanceof HTMLSelectElement && isSelectVisible(control) || control instanceof HTMLTextAreaElement && richEditorValue(control) !== null));
-    const values = controls.map(controlValue).filter(value => value !== null);
+    const values = controls.map(control => controlValue(control, decode)).filter(value => value !== null);
+    if (decode) return values.length ? values.flat() : ['text', textOf(element, true)];
     return values.length ? values.join('\n') : textOf(element, true);
   }
 
@@ -243,7 +257,7 @@
     };
   }
 
-  function fields(root, maximum) {
+  function fields(root, maximum, decode = false) {
     const rows = [], used = new Set(), seen = new Set();
     let excluded = false;
     const add = (name, value, element) => {
@@ -251,7 +265,7 @@
       if (!name || element.closest(TIMELINE + ',.timeline_form,.approbation_form') || element.querySelector('input[type="file"],.dropzone,.fileupload,.fileupload-container')) return;
       if (sensitive(name) || unsafeElement(element)) { excluded = true; return; }
       if (seen.has(element)) return;
-      seen.add(element); rows.push([name, value]);
+      seen.add(element); rows.push(decode ? [name, ...value] : [name, value]);
       if (element.matches('input,select,textarea')) used.add(element);
       for (const control of element.querySelectorAll('input,select,textarea')) used.add(control);
     };
@@ -261,7 +275,7 @@
       const value = group.querySelector(':scope > .field-container') || group.querySelector('.field-container');
       if (!label || !value) continue;
       if (sensitive(label.textContent)) { excluded = true; for (const control of group.querySelectorAll('input,select,textarea')) used.add(control); continue; }
-      add(textOf(label), fieldValue(value), value);
+      add(textOf(label), fieldValue(value, decode), value);
     }
     const tables = (root.matches('table') ? [root] : []).concat([...root.querySelectorAll('table')]);
     for (const table of tables.filter(visible)) {
@@ -275,7 +289,7 @@
           if (value.localName !== 'td') continue;
           if (sensitive(label.textContent)) { excluded = true; for (const control of value.querySelectorAll('input,select,textarea')) used.add(control); index++; continue; }
           if (label.querySelector('table') || value.querySelector('table')) continue;
-          add(textOf(label), fieldValue(value), value); index++;
+          add(textOf(label), fieldValue(value, decode), value); index++;
         }
       }
     }
@@ -285,7 +299,7 @@
       const containingTable = control.closest(TABLE);
       if (containingTable && dataTable(containingTable)) continue;
       if (unsafeElement(control)) { if (visible(control)) excluded = true; continue; }
-      const value = controlValue(control);
+      const value = controlValue(control, decode);
       if (value === null) continue;
       const labels = [...control.labels || []].filter(visible).map(label => textOf(label));
       add(labels.join(' ') || control.getAttribute('aria-label') || control.getAttribute('name') || '', value, control);
@@ -295,18 +309,13 @@
     return { headers: ['Champ', 'Valeur'], rows: rows.slice(0, maximum), totalRows: rows.length, warnings };
   }
 
-  function timelineData(root, maximum) {
+  function timelineData(root, maximum, decode = false) {
+    const frames = [];
     const items = [...root.querySelectorAll(TIMELINE_ITEMS)].filter(item => visible(item) && !item.parentElement?.closest(TIMELINE_ITEMS));
     const rows = [];
     for (const item of items) {
       const content = item.querySelector('.h_content,.timeline-content,.timeline-item-content') || item;
       const signature = [content.className, item.className, item.getAttribute('data-itemtype'), item.getAttribute('data-type')].join(' ');
-      const type = /ITILContent|original-description/i.test(signature) ? 'Description initiale'
-        : /ITILFollowup|followup/i.test(signature) ? 'Suivi'
-        : /ITILTask|TicketTask|task/i.test(signature) ? 'Tâche'
-        : /ITILSolution|Solution/i.test(signature) ? 'Solution'
-        : /Document_Item|document/i.test(signature) ? 'Document'
-        : /Validation/i.test(signature) ? 'Validation' : 'Événement';
       const visibleText = selector => { const element = item.querySelector(selector); return element && visible(element) ? textOf(element) : ''; };
       const date = visibleText('.h_date,time,.timeline-date,[data-timeline-date]');
       const author = visibleText('.h_user_name,.timeline-author,[data-timeline-author]') || visibleText('.h_user');
@@ -316,21 +325,39 @@
       const details = metadata && visible(metadata) ? textOf(metadata) : '';
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
-      // From the 9.5 to the 12, GLPI marks on the frame of a solution what the requester answered. The words of its footer change, this mark does not.
-      const refused = type === 'Solution' && content.classList.contains('refused') ? 'Solution refusée' : '';
       // GLPI marks what is private, never what is public. Since GLPI 12 the icon is hidden from screen readers: the mark itself is read, not its icon.
-      const privacy = [...content.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
-        || ['private', 'is_private', 'private-item'].some(name => item.classList.contains(name)) ? 'Privé' : '';
+      const locked = [...content.querySelectorAll('.private,.is_private,.is-private,.fa-lock,.ti-lock,[title="Private"],[title="Privé"],[aria-label="Private"],[aria-label="Privé"]')].some(visible)
+        || ['private', 'is_private', 'private-item'].some(name => item.classList.contains(name));
       // Only structural attributes on the timeline item can grant visibility.
       // The rich text and footer can contain arbitrary words supplied by the author.
       const visibility = (item.getAttribute('data-visibility') || '').trim().toLowerCase();
       const privateFlag = (item.getAttribute('data-is-private') || '').trim().toLowerCase();
+      if (!text && !date && !author && !details) continue;
+      if (decode) {
+        if (rows.length < maximum) {
+          // Limit the vocabulary. Do not copy arbitrary classes or attributes.
+          const marks = [...new Set(signature.toLowerCase().match(/itilcontent|original-description|followup|task|solution|document|validation/g) || [])];
+          frames.push({ marks, locked, refused: content.classList.contains('refused'),
+            visibility: /^(?:public|publique|published|private|privée|privé|internal|)$/.test(visibility) ? visibility : '?',
+            privateFlag: /^(?:0|1|true|false|)$/.test(privateFlag) ? privateFlag : '?' });
+        }
+        rows.push([date, author, text, state, details]);
+        continue;
+      }
+      const type = /ITILContent|original-description/i.test(signature) ? 'Description initiale'
+        : /ITILFollowup|followup/i.test(signature) ? 'Suivi'
+        : /ITILTask|TicketTask|task/i.test(signature) ? 'Tâche'
+        : /ITILSolution|Solution/i.test(signature) ? 'Solution'
+        : /Document_Item|document/i.test(signature) ? 'Document'
+        : /Validation/i.test(signature) ? 'Validation' : 'Événement';
+      // From the 9.5 to the 12, GLPI marks on the frame of a solution what the requester answered. The words of its footer change, this mark does not.
+      const refused = type === 'Solution' && content.classList.contains('refused') ? 'Solution refusée' : '';
+      const privacy = locked ? 'Privé' : '';
       const markedPrivate = ['private', 'privée', 'privé', 'internal'].includes(visibility) || ['1', 'true'].includes(privateFlag);
       const markedPublic = ['public', 'publique', 'published'].includes(visibility) || ['0', 'false'].includes(privateFlag);
       const ambiguous = visibility && !['public', 'publique', 'published', 'private', 'privée', 'privé', 'internal'].includes(visibility)
         || privateFlag && !['0', '1', 'true', 'false'].includes(privateFlag);
       const audience = privacy || markedPrivate ? 'Privée' : ambiguous ? 'Ambiguë' : markedPublic ? 'Publique' : '';
-      if (!text && !date && !author && !details) continue;
       rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, refused, privacy, details].filter(Boolean).join('\n'), audience]);
     }
     const warnings = [];
@@ -338,7 +365,7 @@
     if (allItems > items.length) warnings.push('Certains événements sont masqués par la vue GLPI ; seuls les événements affichés sont lus.');
     if (rows.length > maximum) warnings.push('La limite de lignes de cette section a été atteinte.');
     if (!rows.length) warnings.push('Aucun événement de traitement visible dans cette section.');
-    return { headers: ['Type', 'Date', 'Auteur', 'Contenu', 'Informations', 'Visibilité'], rows: rows.slice(0, maximum), totalRows: rows.length, warnings };
+    return { frames, headers: ['Type', 'Date', 'Auteur', 'Contenu', 'Informations', 'Visibilité'], rows: rows.slice(0, maximum), totalRows: rows.length, warnings };
   }
 
   function tableData(table, maximum) {
@@ -399,8 +426,8 @@
     if (argument.kind === 'table') {
       if (!root.matches(TABLE)) return { found: false, matches: 1, reason: 'Le sélecteur ne désigne pas un tableau.', headers: [], rows: [], totalRows: 0, warnings: [] };
       result = tableData(root, maximum);
-    } else if (argument.kind === 'fields') result = fields(root, maximum);
-    else if (argument.kind === 'timeline') result = timelineData(root, maximum);
+    } else if (argument.kind === 'fields') result = fields(root, maximum, argument.decode);
+    else if (argument.kind === 'timeline') result = timelineData(root, maximum, argument.decode);
     else if (argument.kind === 'text') {
       const value = textOf(root);
       result = { headers: ['Texte'], rows: value ? [[value]] : [], totalRows: value ? 1 : 0, warnings: [] };

@@ -33,6 +33,10 @@ var checks = new List<(string Name, Func<Task> Run)>
 {
     ("Legacy : champs visibles, choix sélectionnés, multiline et exclusions sensibles", LegacyFields),
     ("GLPI moderne : labels, champs statiques, cases et radios sans options parasites", ModernFields),
+    ("Champs mixtes : sélections multiples, texte vide, cases et radio", MixedFields),
+    ("Description : portée, colonnes et historique privé", DescriptionSource),
+    ("Traitement : confidentialité et refus indépendants du texte libre", ConfidentialTimelineBodies),
+    ("Traitement : lots, précédence et visibilité sur les limites", TimelineBatches),
     ("Tableaux : tfoot exclu, tables imbriquées distinctes, colonne sensible retirée", NestedTables),
     ("Sections configurées : texte, nom, absence, ambiguïté et limite signalés", ManualSections),
     ("Onglet GLPI legacy : clic de consultation POST existant et lecture du tableau", () => RemoteTab(false)),
@@ -149,7 +153,8 @@ async Task<FixtureSession> SetupTreatment(Func<IRoute, Uri, Task<bool>>? extra =
 
 async Task RichDescription()
 {
-    await using var session = await SetupTreatment();
+    const string privateFragment = "&lt;span data-sensitive&gt;NEVER_RICH&lt;/span&gt;&lt;div inert&gt;NEVER_INERT&lt;/div&gt;";
+    await using var session = await Setup(treatment.Replace("&lt;/p&gt;", privateFragment + "&lt;/p&gt;", StringComparison.Ordinal));
     session.Settings.TicketDetails.AutoReadTreatment = false;
     var result = await Read(session);
     var fields = Section(result, "#tabsbody");
@@ -315,6 +320,95 @@ async Task SameInstallation()
     await using var session = await Setup(bad);
     var result = await Read(session);
     Require(result.Tabs.Count == 1 && !session.Requests.Any(request => request.Path.EndsWith("common.tabs.php", StringComparison.Ordinal)), "Onglet d’une autre installation ou cible ambiguë accepté.");
+}
+
+async Task MixedFields()
+{
+    const string extra = """
+        <div class="form-field"><label>Combinaison :</label><div class="field-container">
+          <select multiple><option selected>A &amp; B</option><option>NEVER_CHOICE</option><option selected>C</option></select>
+          <input value=""><input type="checkbox" checked><input type="checkbox">
+          <input type="radio" name="test"><input type="radio" name="test" checked>
+          <textarea>Étage 2&#10;Bureau 3</textarea><input type="password" value="NEVER_PASSWORD">
+          <span data-sensitive><input aria-label="Note" value="NEVER_CONTAINER"></span>
+        </div></div>
+        """;
+    await using var session = await Setup(modern.Insert(modern.IndexOf("</form>", StringComparison.Ordinal), extra));
+    var result = await Read(session);
+    Require(Value(Section(result, "#itil-form"), "Combinaison") == "A & B\nC\n\nOui\nNon\nOui\nÉtage 2\nBureau 3",
+        "Ordre, sélection ou retour à la ligne du champ composite perdu.");
+    Require(!All(result).Contains("NEVER_", StringComparison.Ordinal), "Une valeur exclue a traversé la lecture.");
+}
+
+Task DescriptionSource()
+{
+    static string ReadDescription(params string[] row) => RelaisTicketView.Described("timeline", row);
+    Require(ReadDescription("Description initiale", "", "", "  Texte\nsuite  ", "", "") == "Texte\nsuite"
+        && ReadDescription("Description", "", "", "à exclure", "Téléphone\nPrivé") == ""
+        && ReadDescription("Description initiale", "", "", "à exclure", "", "Ambiguë") == ""
+        && ReadDescription("Description", "", "") == ""
+        && ReadDescription("Suivi", "", "", "Description publiée", "", "Publique") == ""
+        && RelaisTicketView.Described("fields", ["Description", " ligne", "suivante "]) == "ligne suivante",
+        "Une mauvaise source a été retenue pour le problème.");
+    return Task.CompletedTask;
+}
+
+async Task ConfidentialTimelineBodies()
+{
+    const string body = """
+        <div class="timeline_history" id="treatment-timeline">
+          <div class="h_item ITILContent"><div class="h_content"><div class="rich_text_container">
+            <p>Message sur le mot de passe.</p><span hidden>NEVER_HIDDEN_BODY</span>
+            <span aria-hidden="true">NEVER_ARIA_BODY</span><span data-sensitive>NEVER_SENSITIVE_BODY</span></div></div></div>
+          <div class="h_item ITILFollowup" data-is-private="0"><div class="h_content">Ce suivi cite un ancien message privé.</div></div>
+          <div class="h_item ITILTask" data-is-private="1"><div class="h_content">Cette tâche est publique.</div></div>
+          <div class="h_item ITILSolution" data-visibility="public"><div class="h_content accepted">La première solution refusée a été revue.</div></div>
+        </div>
+        """;
+    await using var session = await SetupTreatment(async (route, uri) =>
+    {
+        if (!uri.AbsolutePath.EndsWith("common.tabs.php", StringComparison.Ordinal) || !uri.Query.Contains("Ticket%241", StringComparison.Ordinal)) return false;
+        await route.FulfillAsync(new() { ContentType = "text/html", Body = body }); return true;
+    });
+    var result = await Read(session);
+    var data = Section(result, "#treatment-timeline").Data;
+    var rows = data.Rows;
+    Require(rows.Count == 4 && RelaisTicketView.Described("timeline", rows[0]) == "Message sur le mot de passe."
+        && TicketLibrarySearch.IsSharedHistory(data.Headers, rows[1]) && TicketLibrarySearch.IsWithheld(rows[2])
+        && TicketLibrarySearch.IsExplicitlyPublicSolution(data.Headers, rows[3]) && rows[3][4] == ""
+        && rows[3][3].Contains("solution refusée", StringComparison.Ordinal)
+        && !All(result).Contains("NEVER_", StringComparison.Ordinal), "Texte libre confondu avec les marques de la fiche.");
+}
+
+async Task TimelineBatches()
+{
+    var body = "<div class='timeline_history' id='treatment-timeline'>"
+        + string.Concat(Enumerable.Range(0, 255).Select(i => $"<div class='h_item ITILFollowup'><div class='h_content'>Suivi {i}</div></div>"))
+        + """
+        <div class="h_item" data-itemtype="ITILSolution" data-visibility="PUBLIC" data-is-private="unknown">
+          <div class="h_content refused"><div class="rich_text_container">Texte A</div><div class="b_right">Public</div></div></div>
+        <div class="h_item TicketTask" data-visibility="public" data-is-private="1">
+          <span class="h_user_name">Picture Camille</span><div class="h_content refused ITILSolution">
+          <span class="state" title="En cours">État</span><div class="rich_text_container">Texte B</div></div></div>
+        <div class="h_item original-description"><div class="h_content"><div class="rich_text_container">Texte C</div></div></div>
+        <div class="h_item" data-itemtype="ITILSolution" data-is-private="false"><div class="h_content">Texte D</div></div>
+        <div class="h_item"><div class="h_content">Hors limite</div></div></div>
+        """;
+    await using var session = await SetupTreatment(async (route, uri) =>
+    {
+        if (!uri.AbsolutePath.EndsWith("common.tabs.php", StringComparison.Ordinal) || !uri.Query.Contains("Ticket%241", StringComparison.Ordinal)) return false;
+        await route.FulfillAsync(new() { ContentType = "text/html", Body = body }); return true;
+    });
+    session.Settings.TicketDetails.MaxRowsPerSection = 259;
+    var data = Section(await Read(session), "#treatment-timeline").Data;
+    var rows = data.Rows;
+    Require(!data.Complete && rows.Count == 259 && data.ExpectedTotal == 260 && rows[254][3] == "Suivi 254"
+        && rows[255].SequenceEqual(new[] { "Solution", "", "", "Texte A", "Solution refusée\nPublic", "Ambiguë" })
+        && rows[256].SequenceEqual(new[] { "Tâche", "", "Camille", "Texte B", "En cours", "Privée" })
+        && RelaisTicketView.Described("timeline", rows[257]) == "Texte C"
+        && !TicketLibrarySearch.IsExplicitlyPublicSolution(data.Headers, rows[255])
+        && !TicketLibrarySearch.IsSharedHistory(data.Headers, rows[256])
+        && TicketLibrarySearch.IsExplicitlyPublicSolution(data.Headers, rows[258]), "Contenu ou audience incorrects entre deux lots.");
 }
 
 async Task LegacyFields()

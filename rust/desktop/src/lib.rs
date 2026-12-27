@@ -8,7 +8,7 @@ use glpi_pilot::{
     bridge, browser,
     collection::pagination::{NativeTicketPageLimitEvidence, may_compare},
     connector::{self, Criterion, SearchMode},
-    day,
+    day, decoding,
     permissions::{self, Profile, Role},
     reading, session, ticket, web,
 };
@@ -128,6 +128,17 @@ enum Call<'a> {
     },
     GlpiWindow {
         facts: reading::Window,
+    },
+    GlpiFields {
+        fields: Vec<Vec<decoding::Control>>,
+    },
+    GlpiTimeline {
+        frames: Vec<decoding::Frame>,
+    },
+    GlpiDescription {
+        timeline: bool,
+        width: usize,
+        withheld: bool,
     },
     GlpiSection {
         facts: reading::Section,
@@ -308,6 +319,23 @@ fn dispatch(input: &[u8]) -> Option<Value> {
         Call::GlpiReceipt { id } => json!(session::receipt(&id)),
         Call::GlpiList { facts } => json!(facts.check()),
         Call::GlpiWindow { facts } => json!(facts.select()),
+        Call::GlpiFields { fields } => json!(
+            fields
+                .iter()
+                .map(|row| decoding::field(row))
+                .collect::<Option<Vec<_>>>()?
+        ),
+        Call::GlpiTimeline { frames } => json!(
+            frames
+                .iter()
+                .map(decoding::Frame::decode)
+                .collect::<Vec<_>>()
+        ),
+        Call::GlpiDescription {
+            timeline,
+            width,
+            withheld,
+        } => json!(decoding::description(timeline, width, withheld)),
         Call::GlpiSection { facts } => json!(facts.read()),
         Call::GlpiObjections { events } => json!(reading::objections(&events)?),
         Call::GlpiExcerpts { events } => json!(reading::excerpts(&events)),
@@ -444,6 +472,27 @@ mod tests {
     fn call(j: Value) -> Value {
         dispatch(&serde_json::to_vec(&j).unwrap()).unwrap()
     }
+    #[test]
+    fn decoding_is_structural_and_rejects_unexpected_content() {
+        let frame = json!({"marks":["solution"],"locked":false,"refused":true,
+            "visibility":"public","privateFlag":"true"});
+        let mut command = json!({"kind":"glpiTimeline","frames":[frame]});
+        assert_eq!(
+            call(command.clone()),
+            json!([{"kind":"Solution","refusal":"Solution refusée","privacy":"","audience":"Privée"}])
+        );
+        command["frames"][0]["body"] = json!("public");
+        assert!(dispatch(&serde_json::to_vec(&command).unwrap()).is_none());
+        assert_eq!(
+            call(json!({"kind":"glpiFields","fields":[["text","checked"]]})),
+            json!([[null, "Oui"]])
+        );
+        assert_eq!(
+            call(json!({"kind":"glpiDescription","timeline":true,"width":6,"withheld":true})),
+            "skip"
+        );
+    }
+
     #[test]
     fn roles_are_bounded_by_windows() {
         let p = call(

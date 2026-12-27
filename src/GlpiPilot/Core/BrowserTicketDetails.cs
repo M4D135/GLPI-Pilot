@@ -66,7 +66,74 @@ public sealed partial class BrowserService
         [JsonPropertyName("rows")] public List<string[]> Rows { get; set; } = new();
         [JsonPropertyName("totalRows")] public int TotalRows { get; set; }
         [JsonPropertyName("warnings")] public List<string> Warnings { get; set; } = new();
+#if GLPI_PILOT_RUST
+        [JsonPropertyName("frames")] public List<TimelineFrame> Frames { get; set; } = new();
+#endif
     }
+
+#if GLPI_PILOT_RUST
+    private sealed class TimelineFrame
+    {
+        [JsonPropertyName("marks")] public required string[] Marks { get; init; }
+        [JsonPropertyName("locked")] public required bool Locked { get; init; }
+        [JsonPropertyName("refused")] public required bool Refused { get; init; }
+        [JsonPropertyName("visibility")] public required string Visibility { get; init; }
+        [JsonPropertyName("privateFlag")] public required string PrivateFlag { get; init; }
+    }
+
+    private sealed record DecodedEvent(string Kind, string Refusal, string Privacy, string Audience);
+
+    // Keep the text, including author names, selected options and editor contents,
+    // in the host. A malformed batch fails before a section can be published.
+    private static void DecodeTicketRows(TicketDomData data, string kind, CancellationToken ct)
+    {
+        if (kind is not ("fields" or "timeline")) return;
+        static InvalidDataException Invalid() => new("Données de décodage de la fiche incohérentes.");
+        if (kind == "timeline" && data.Frames.Count != data.Rows.Count) throw Invalid();
+        const int batchSize = 256;
+        for (int first = 0; first < data.Rows.Count; first += batchSize)
+        {
+            ct.ThrowIfCancellationRequested();
+            var count = Math.Min(batchSize, data.Rows.Count - first);
+            if (kind == "fields")
+            {
+                // Raw rows alternate type and local value after the field name.
+                var fields = new string[count][];
+                for (int i = 0; i < count; i++)
+                {
+                    var row = data.Rows[first + i];
+                    if (row.Length < 3 || row.Length % 2 == 0) throw Invalid();
+                    fields[i] = row.Where((_, index) => index % 2 == 1).ToArray();
+                    if (fields[i].Any(tag => tag is not ("text" or "rich" or "selected" or "checked" or "unchecked" or "radio" or "emptyRadio"))) throw Invalid();
+                }
+                var replacements = RustInterop.Call<string?[][]>(new { kind = "glpiFields", fields });
+                if (replacements.Length != count) throw Invalid();
+                for (int i = 0; i < count; i++)
+                {
+                    var row = data.Rows[first + i];
+                    if (replacements[i].Length != fields[i].Length) throw Invalid();
+                    var values = replacements[i].Select((replacement, index) => replacement ?? row[2 + 2 * index]);
+                    data.Rows[first + i] = [row[0], string.Join('\n', values)];
+                }
+                continue;
+            }
+
+            var frames = data.Frames.GetRange(first, count);
+            var events = RustInterop.Call<DecodedEvent[]>(new { kind = "glpiTimeline", frames });
+            if (events.Length != count) throw Invalid();
+            for (int i = 0; i < count; i++)
+            {
+                var row = data.Rows[first + i];
+                if (row.Length != 5) throw Invalid();
+                var item = events[i];
+                var author = row[1].StartsWith("Picture", StringComparison.OrdinalIgnoreCase) ? row[1][7..].Trim() : row[1].Trim();
+                var info = new[] { row[3], item.Refusal, item.Privacy, row[4] };
+                data.Rows[first + i] = [item.Kind, row[0], author, row[2], string.Join('\n', info.Where(value => value.Length > 0)), item.Audience];
+            }
+        }
+    }
+#endif
+
     private sealed class TicketDomTab
     {
         [JsonPropertyName("allowed")] public bool Allowed { get; set; }
@@ -604,12 +671,19 @@ public sealed partial class BrowserService
         var identity = await ReadTicketJsonAsync<TicketDomInspection>(frame, "arg => window.__glpiPilotTicket.inspect(arg)", new { id = ticket.Id, origin = Origin(ticket.Url) }, ct);
         if (identity.WrongId || identity.Authentication)
             throw new InvalidOperationException("La fiche a changé ou attend une authentification. La lecture a été arrêtée.");
-        var data = await ReadTicketJsonAsync<TicketDomData>(frame, "arg => window.__glpiPilotTicket.read(arg)", new { selector = definition.Selector, kind = definition.Kind, maxRows = maximum, id = ticket.Id, origin = Origin(ticket.Url) }, ct);
+        var data = await ReadTicketJsonAsync<TicketDomData>(frame, "arg => window.__glpiPilotTicket.read(arg)", new
+        {
+#if GLPI_PILOT_RUST
+            decode = true,
+#endif
+            selector = definition.Selector, kind = definition.Kind, maxRows = maximum, id = ticket.Id, origin = Origin(ticket.Url)
+        }, ct);
         EnsureTicketPageIdentity(page, ticket);
         if (Origin(frame.Url) != Origin(ticket.Url)) throw new InvalidOperationException("Le cadre de la fiche a changé d’origine. La lecture a été arrêtée.");
         if (!data.Found) { result.Warnings.Add((definition.Name.Length > 0 ? definition.Name : "Section") + " : " + data.Reason); return; }
         var name = definition.Name.Length > 0 ? definition.Name : "Section " + (result.Sections.Count + 1);
 #if GLPI_PILOT_RUST
+        DecodeTicketRows(data, definition.Kind, ct);
         var state = RustInterop.Call<string>(new
         {
             kind = "glpiSection", facts = new

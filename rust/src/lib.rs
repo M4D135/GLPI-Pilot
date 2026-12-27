@@ -7,6 +7,7 @@ pub mod collection;
 pub mod connector;
 pub mod context;
 pub mod day;
+pub mod decoding;
 pub mod desktop;
 pub mod history;
 pub mod lanes;

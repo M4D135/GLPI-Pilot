@@ -180,9 +180,24 @@ internal sealed class RelaisTicketView
     }
 
     /// <summary>The text of the row that describes the problem, empty for every other row and for a description kept private.</summary>
-    internal static string Described(string kind, string[] row) => kind == "timeline"
-        ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) && !TicketLibrarySearch.IsWithheld(row) ? row[3].Trim() : ""
-        : row.Length > 1 && TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description" ? string.Join(' ', row.Skip(1)).Trim() : "";
+    internal static string Described(string kind, string[] row)
+    {
+        bool timeline = kind == "timeline";
+        if (row.Length < 2 || !(timeline ? row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase)
+            : TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description")) return "";
+        bool withheld = timeline && TicketLibrarySearch.IsWithheld(row);
+#if GLPI_PILOT_RUST
+        return RustInterop.Call<string>(new { kind = "glpiDescription", timeline, width = row.Length, withheld }) switch
+        {
+            "body" when timeline && !withheld && row.Length > 3 => row[3].Trim(),
+            "values" when !timeline => string.Join(' ', row.Skip(1)).Trim(),
+            _ => ""
+        };
+#else
+        if (!timeline) return string.Join(' ', row.Skip(1)).Trim();
+        return row.Length > 3 && !withheld ? row[3].Trim() : "";
+#endif
+    }
 
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
     /// follow-ups are internal to the helpdesk.</summary>
