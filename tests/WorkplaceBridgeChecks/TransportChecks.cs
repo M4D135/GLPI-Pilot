@@ -122,9 +122,17 @@ public sealed partial class BrowserService
             if (!ok) throw new InvalidDataException(description);
             passed++;
         }
+        // Chromium reports the failed request before committing its error page.
+        // Observe that navigation before testing recovery in the same tab.
+        var errorPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnNavigation(object? sender, IFrame frame)
+        {
+            if (frame == page.MainFrame) errorPage.TrySetResult();
+        }
         foreach (var code in new[] { 200, 401, 403, 404, 429, 500, 502, 503, 504, 0 })
         {
             status = code;
+            if (code == 0) page.FrameNavigated += OnNavigation;
             string result;
             try { await service.LiveGotoAsync(page, form, settings, default); result = "ok"; }
             catch (GlpiSilentException) { result = "silent"; }
@@ -132,6 +140,8 @@ public sealed partial class BrowserService
             Require(result == (code switch { 200 => "ok", 0 or 502 or 503 or 504 => "silent", _ => "error" })
                 && service.Reach(settings)?.State == (code == 0 || code >= 500 ? GlpiReach.Silent : GlpiReach.Answered), "HTTP " + code);
         }
+        await errorPage.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        page.FrameNavigated -= OnNavigation;
         status = 200;
         await service.LiveGotoAsync(page, form, settings, default);
         Require(service.Reach(settings)?.State == GlpiReach.Answered, "Network recovery");

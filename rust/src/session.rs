@@ -100,7 +100,7 @@ pub enum Request {
 #[serde(rename_all = "camelCase")]
 pub struct Transport {
     pub(crate) timeout_ms: i32,
-    pub(crate) max_redirects: u8,
+    pub max_redirects: u8,
 }
 
 impl Request {

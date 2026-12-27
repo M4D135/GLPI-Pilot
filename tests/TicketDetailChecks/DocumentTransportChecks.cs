@@ -29,7 +29,7 @@ internal static class DocumentTransportChecks
             IBrowserContext Context(IAPIRequestContext? requests) => DocumentDouble.For<IBrowserContext>((method, _) => method.Name switch
             {
                 "get_APIRequest" when requests != null => requests,
-                "get_Pages" => Array.Empty<IPage>(),
+                "get_Browser" => null, "get_Pages" => Array.Empty<IPage>(),
                 "SetDefaultTimeout" or "SetDefaultNavigationTimeout" or "add_Close" or "add_Page" => null,
                 _ => throw new Exception("Unexpected context call " + method.Name)
             });

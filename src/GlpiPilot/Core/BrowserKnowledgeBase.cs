@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text;
 using Microsoft.Playwright;
 
 namespace GlpiPilot.Core;
@@ -21,10 +23,17 @@ public sealed partial class BrowserService
         const shelf=help?location.pathname:root+'/front/knowbaseitem.php',sheet=help?location.pathname:root+'/front/knowbaseitem.form.php';
         const flat=text=>(text||'').replace(/[\s\u00a0]+/g,' ').trim().replace(/ ?\(\.\.\.\)$/,'…');
         const tab=async asked=>{
+          // A template has no browsing context. Article scripts, frames and images stay inert.
+          const parse=html=>{
+            const template=document.createElement('template');
+            template.innerHTML=html;
+            return template.content;
+          };
+          if(typeof a.html==='string')return parse(a.html);
           const url=new URL(root+'/ajax/common.tabs.php',location.origin);
           for(const [key,value] of Object.entries(asked))url.searchParams.set(key,value);
           const reply=await fetch(url,{credentials:'same-origin',redirect:'error',cache:'no-store'});
-          return reply.ok?new DOMParser().parseFromString(await reply.text(),'text/html'):null;
+          return reply.ok?parse(await reply.text()):null;
         };
         """;
     private const string KnowledgeShelf = KnowledgeTabs + """
@@ -36,13 +45,7 @@ public sealed partial class BrowserService
         };
         """;
     // What is typed there now: nothing at all when this profile has no list.
-    private const string KnowledgeTyped = "async ()=>{" + KnowledgeShelf + "const [,box]=await shown(null);return box?box.getAttribute('value')||'':null;}";
-    private const string KnowledgeReturn = "async a=>{" + KnowledgeShelf + """
-          // What the person typed meanwhile in another tab stays.
-          const [,box]=await shown(null);
-          if(box&&a.queries.includes(box.getAttribute('value')||''))await shown(a.before);
-        }
-        """;
+    private const string KnowledgeTyped = "async a=>{" + KnowledgeShelf + "const [,box]=await shown(a.query);return box?box.getAttribute('value')||'':null;}";
     private const string KnowledgeList = "async a=>{" + KnowledgeShelf + """
           const [found,box]=await shown(a.query);
           if(!box)return null;
@@ -92,7 +95,7 @@ public sealed partial class BrowserService
         Func<IReadOnlyList<GlpiArticle>, CancellationToken, Task<IReadOnlyList<GlpiArticle>>> choose, CancellationToken ct)
     {
         query = LiveInput(query, 200);
-        return query.Length == 0 ? [] : await InKnowledgeBaseAsync(settings, [query], async page =>
+        return query.Length == 0 ? [] : await InKnowledgeBaseAsync(settings, async page =>
         {
             var listed = await ListedArticlesAsync(page, query, ArticlesListed, ct);
             return listed.Count == 0 ? [] : await WholeArticlesAsync(page, (await choose(listed, ct)).Take(ArticlesOpened), ct);
@@ -105,7 +108,7 @@ public sealed partial class BrowserService
     {
         var asked = articles.Select(article => (article.Url, Query: LiveInput(article.Query, 200))).Where(article => article.Query.Length > 0).ToList();
         if (asked.Count == 0) return;
-        await InKnowledgeBaseAsync(settings, asked.Select(article => article.Query).ToArray(), async page =>
+        await InKnowledgeBaseAsync(settings, async page =>
         {
             foreach (var (url, query) in asked) told(url, (await ListedArticlesAsync(page, query, ArticlesCompared, ct)).Any(article => article.Url == url));
             return asked;
@@ -113,11 +116,11 @@ public sealed partial class BrowserService
     }
 
     // Null when the profile does not open the knowledge base.
-    private async Task<T?> InKnowledgeBaseAsync<T>(AppSettings settings, string[] queries, Func<IPage, Task<T>> read, CancellationToken ct) where T : class
+    private async Task<T?> InKnowledgeBaseAsync<T>(AppSettings settings, Func<KnowledgeSession, Task<T>> read, CancellationToken ct) where T : class
     {
         var installation = ObjectIdentity.Installation(settings.PortalUrl);
         await _ticketReadGate.WaitAsync(ct);
-        IPage? page = null; string? before = null;
+        IPage? page = null; string? before = null; KnowledgeSession? source = null;
         try
         {
             if (!HasMatchingBrowserContext(settings) || _context is not { } context) throw new InvalidOperationException("Ouvrez une session GLPI.");
@@ -127,10 +130,14 @@ public sealed partial class BrowserService
             if (response is { Status: 403 or 404 }) return null;
             // The same proof as for the published help: a page of this GLPI, with a way out, that belongs to somebody.
             if (response is { Status: >= 400 } || (await RelaisSupportIdentityAsync(page, installation, ct)).Length == 0) throw new InvalidOperationException("La session GLPI n’est pas ouverte.");
-            before = await page.EvaluateAsync<string?>(KnowledgeTyped).WaitAsync(ct);
-            return before is null ? null : await read(page);
+            source = TrackKnowledge(page, settings, installation, false);
+            before = await KnowledgeInputAsync(source, null, ct);
+            if (before == null) return null;
+            var result = await read(source);
+            source.Check();
+            return result;
         }
-        finally { await LeaveKnowledgeAsync(page, queries, before); }
+        finally { await LeaveKnowledgeAsync(page, before, source); }
     }
 
     /// <summary>Ends once the last reading has left the knowledge base as the person had it.</summary>
@@ -138,9 +145,9 @@ public sealed partial class BrowserService
 
     // GLPI remembers the last search of the session, and shows it to the person who opens the knowledge base next. Theirs is put back however the
     // reading ended, a question that was stopped included. The answer does not wait for it; the next reading of GLPI does.
-    private Task LeaveKnowledgeAsync(IPage? page, string[] queries, string? before)
+    private Task LeaveKnowledgeAsync(IPage? page, string? before, KnowledgeSession? source)
     {
-        if (page is null || before is null || queries.Contains(before)) return CloseAsync();
+        if (page is null || before is null || source?.LastQuery is not { } last || last == before) return CloseAsync();
         KnowledgeLeft = PutBackAsync();
         return Task.CompletedTask;
 
@@ -149,25 +156,93 @@ public sealed partial class BrowserService
             try
             {
                 using var limit = new CancellationTokenSource(KnowledgeLeaving);
-                await page!.EvaluateAsync(KnowledgeReturn, new { queries, before }).WaitAsync(limit.Token);
+                var shown = await KnowledgeInputAsync(source, null, limit.Token);
+                if (shown == last)
+                    await KnowledgeInputAsync(source, before, limit.Token);
             }
-            catch (Exception error) when (error is PlaywrightException or TimeoutException or OperationCanceledException)
+            catch (Exception error) when (error is PlaywrightException or TimeoutException or OperationCanceledException or InvalidOperationException or InvalidDataException)
             { Log?.Invoke("BASE DE CONNAISSANCES · la recherche d’avant n’a pas été remise dans GLPI."); }
             finally { await CloseAsync(); }
         }
         async Task CloseAsync() { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }
 
-    private static async Task<List<GlpiArticle>> ListedArticlesAsync(IPage page, string query, int most, CancellationToken ct) =>
-        (await page.EvaluateAsync<string[][]?>(KnowledgeList, new { query, most }).WaitAsync(ct) ?? [])
-            .Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
+    private sealed record KnowledgeSession(IPage Page, string Installation, bool Faq, int TimeoutMs, Func<bool> Current)
+    {
+        // A batch can include the initial query or a value retyped in another tab.
+        // Only undo the last search we actually attempted.
+        public string? LastQuery { get; set; }
+        public void Check()
+        {
+            if (!Current()) throw new InvalidOperationException(ChangedSession);
+        }
+    }
 
-    private static async Task<List<GlpiArticle>> WholeArticlesAsync(IPage page, IEnumerable<GlpiArticle> articles, CancellationToken ct)
+    private KnowledgeSession TrackKnowledge(IPage page, AppSettings settings, string installation, bool faq)
+    {
+        var path = installation + (faq ? SupportHelp : "/front/knowbaseitem.php");
+        if (page.Url.Split('?', '#')[0] != path) throw new InvalidOperationException(ChangedSession);
+        var revision = Interlocked.Read(ref _sessionRevision);
+        var context = page.Context;
+        _navigationTimes.TryGetValue(page, out var observed);
+        bool Current() => !page.IsClosed && IsCurrentContext(context, settings) && revision == Interlocked.Read(ref _sessionRevision)
+            && page.Url.Split('?', '#')[0] == path && _navigationTimes.TryGetValue(page, out var latest) && latest == observed
+            && (!faq || HasRelaisSupportSession(settings));
+        return new(page, installation, faq, Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000, Current);
+    }
+
+    private async Task<T> KnowledgeReadAsync<T>(KnowledgeSession source, string script, string? query,
+        string? id, int most, CancellationToken ct)
+    {
+        source.Check();
+        ct.ThrowIfCancellationRequested();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(source.TimeoutMs);
+        string? html = null;
+        try
+        {
+#if GLPI_PILOT_RUST
+            if (UseChromiumStream(source.Page.Context))
+            {
+                var installation = new Uri(source.Installation);
+                var sheet = source.Faq ? SupportHelp : id == null ? "/front/knowbaseitem.php" : "/front/knowbaseitem.form.php";
+                var target = installation.AbsolutePath.TrimEnd('/') + sheet;
+                var type = id == null ? "Knowbase" : "KnowbaseItem";
+                var suffix = $"_target={Uri.EscapeDataString(target)}&_itemtype={type}&_glpi_tab={type}%241";
+                if (id != null) suffix += "&id=" + Uri.EscapeDataString(id);
+                else if (query != null) suffix += "&contains=" + Uri.EscapeDataString(query);
+                var address = new Uri(source.Installation + "/ajax/common.tabs.php?" + suffix);
+                using var buffer = new MemoryStream();
+                await ReadAuthenticatedAsync(source.Page.Context, address, null, buffer, source.Current, limit.Token);
+                html = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            }
+#endif
+            source.Check();
+            var value = await source.Page.EvaluateAsync<T>(script, new { query, id, most, html }).WaitAsync(limit.Token);
+            source.Check();
+            return value;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new TimeoutException("Le délai de lecture de la base de connaissances est dépassé."); }
+    }
+
+    private Task<string?> KnowledgeInputAsync(KnowledgeSession source, string? query, CancellationToken ct) =>
+        KnowledgeReadAsync<string?>(source, KnowledgeTyped, query, null, 0, ct);
+
+    private async Task<List<GlpiArticle>> ListedArticlesAsync(KnowledgeSession source, string query, int most, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        source.LastQuery = query;
+        return (await KnowledgeReadAsync<string[][]?>(source, KnowledgeList, query, null, most, ct) ?? [])
+            .Where(row => row is { Length: 5 }).Select(row => new GlpiArticle(row[0], row[1], row[2], row[3], row[4].Length > 0)).ToList();
+    }
+
+    private async Task<List<GlpiArticle>> WholeArticlesAsync(KnowledgeSession source, IEnumerable<GlpiArticle> articles, CancellationToken ct)
     {
         var read = new List<GlpiArticle>();
         foreach (var article in articles)
         {
-            var whole = await page.EvaluateAsync<string[]?>(KnowledgeArticle, new { id = article.Id, most = ArticleCharacters }).WaitAsync(ct);
+            var whole = await KnowledgeReadAsync<string[]?>(source, KnowledgeArticle, null, article.Id, ArticleCharacters, ct);
             if (whole is { Length: 2 }) read.Add(article with { Title = whole[0].Length > 0 ? whole[0] : article.Title, Text = whole[1] });
         }
         return read;

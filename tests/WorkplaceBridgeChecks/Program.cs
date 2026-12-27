@@ -3,6 +3,7 @@ using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
 #if GLPI_PILOT_RUST
+if (args is ["--authenticated"]) return await ConnectorChecks.RunAsync(false, true);
 // Explicit smoke test. Never part of the isolated, offline test run.
 if (args is ["--public-http"] && OperatingSystem.IsWindows())
 {

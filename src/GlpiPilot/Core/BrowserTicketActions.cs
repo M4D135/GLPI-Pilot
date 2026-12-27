@@ -28,6 +28,21 @@ public sealed partial class BrowserService
     private static string? Header(IAPIResponse response, string name) =>
         response.Headers.FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
 
+    private Uri DocumentRedirect(IBrowserContext context, TicketReference ticket, TicketObservedItem document,
+        Uri address, string location)
+    {
+        if (!Uri.TryCreate(address, location, out var next))
+            throw new InvalidDataException("Adresse de redirection invalide.");
+        if (IsAuthenticationUrl(next.AbsoluteUri) || next.AbsolutePath.EndsWith("/index.php", StringComparison.OrdinalIgnoreCase))
+        {
+            InvalidateSession(context);
+            throw new InvalidOperationException("Reconnectez-vous au portail GLPI avant de télécharger ce document.");
+        }
+        return TicketLinkPolicy.Validate(ticket, new TicketObservedItem
+            { Kind = document.Kind, Identity = document.Identity, Url = next.AbsoluteUri },
+            requireTicket: TicketLinkPolicy.HasTicketBinding(address));
+    }
+
     public async Task DownloadTicketDocumentAsync(TicketReference ticket, TicketObservedItem document, AppSettings settings, string path, CancellationToken ct)
     {
         _ = ValidateTicketReference(ticket, settings);
@@ -36,20 +51,44 @@ public sealed partial class BrowserService
         var destination = Path.GetFullPath(path);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
         var initial = _context;
+        var queuedRevision = Interlocked.Read(ref _sessionRevision);
         Task<IAPIResponse>? draining = null;
         await _ticketReadGate.WaitAsync(ct);
         try
         {
             var context = await TicketContextAsync(ticket, settings, ct);
-            if (initial is not null && !ReferenceEquals(initial, context)) throw new InvalidOperationException(ChangedSession);
             var revision = Interlocked.Read(ref _sessionRevision);
+            if (initial is not null && (!ReferenceEquals(initial, context) || revision != queuedRevision))
+                throw new InvalidOperationException(ChangedSession);
             bool Current() => IsCurrentContext(context, settings) && revision == Interlocked.Read(ref _sessionRevision);
             var seconds = settings.DownloadTimeoutSeconds;
             var step = GlpiTransport.Advance("start", seconds, 0, Current());
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(step.TimeoutMs);
             var token = deadline.Token;
+            void Publish()
+            {
+                lock (_bindingLock)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!Current()) throw new InvalidOperationException(ChangedSession);
+                    File.Move(temporary, destination, overwrite: true);
+                }
+            }
             const string large = "Ce document dépasse 50 Mo. Ouvrez-le directement dans GLPI.";
+#if GLPI_PILOT_RUST
+            if (UseChromiumStream(context))
+            {
+                Uri Redirect(Uri previous, string location) => DocumentRedirect(context, ticket, document, previous, location);
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    await ReadAuthenticatedAsync(context, address, Redirect, output, Current, token);
+                    output.Flush();
+                }
+                Publish();
+                return;
+            }
+#endif
             while (step.Next is "get" or "redirect")
             {
                 token.ThrowIfCancellationRequested();
@@ -80,16 +119,7 @@ public sealed partial class BrowserService
                     switch (step.Next)
                     {
                         case "redirect":
-                            if (!Uri.TryCreate(address, location, out var next))
-                                throw new InvalidDataException("Adresse de redirection invalide.");
-                            if (IsAuthenticationUrl(next.AbsoluteUri) || next.AbsolutePath.EndsWith("/index.php", StringComparison.OrdinalIgnoreCase))
-                            {
-                                InvalidateSession(context);
-                                throw new InvalidOperationException("Reconnectez-vous au portail GLPI avant de télécharger ce document.");
-                            }
-                            address = TicketLinkPolicy.Validate(ticket, new TicketObservedItem
-                                { Kind = document.Kind, Identity = document.Identity, Url = next.AbsoluteUri },
-                                requireTicket: TicketLinkPolicy.HasTicketBinding(address));
+                            address = DocumentRedirect(context, ticket, document, address, location!);
                             continue;
                         case "stale": throw new InvalidOperationException(ChangedSession);
                         case "stop": throw new InvalidOperationException("Le téléchargement redirige sans destination exploitable.");
@@ -108,12 +138,7 @@ public sealed partial class BrowserService
                     await File.WriteAllBytesAsync(temporary, bytes, token);
                 }
                 finally { await response.DisposeAsync(); }
-                lock (_bindingLock)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (!Current()) throw new InvalidOperationException(ChangedSession);
-                    File.Move(temporary, destination, overwrite: true);
-                }
+                Publish();
                 return;
             }
             throw new InvalidOperationException(ChangedSession);
@@ -136,12 +161,14 @@ public sealed partial class BrowserService
         var target = TicketLinkPolicy.Validate(ticket, relation);
         if (relation.Kind != "relation") throw new InvalidOperationException("Sélectionnez une relation lue dans la fiche.");
         var initial = _context;
+        var queuedRevision = Interlocked.Read(ref _sessionRevision);
         await _ticketReadGate.WaitAsync(ct);
         try
         {
             var context = await TicketContextAsync(ticket, settings, ct);
-            if (initial is not null && !ReferenceEquals(initial, context)) throw new InvalidOperationException(ChangedSession);
             var revision = Interlocked.Read(ref _sessionRevision);
+            if (initial is not null && (!ReferenceEquals(initial, context) || revision != queuedRevision))
+                throw new InvalidOperationException(ChangedSession);
             var page = await NewWorkPageAsync(context, ct);
             try
             {

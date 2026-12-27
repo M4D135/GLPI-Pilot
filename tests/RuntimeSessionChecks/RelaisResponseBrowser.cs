@@ -30,6 +30,7 @@ internal sealed class RelaisResponseBrowser
     internal Func<string, Exception?>? ReadFailure { get; set; }
     internal string Scope { get; set; } = "scope-initial";
     private readonly IBrowserContext _context;
+    private event EventHandler<IPage>? PageOpened;
     private readonly List<IPage> _pages = [];
     private string _faqSearch = "";
 
@@ -37,6 +38,8 @@ internal sealed class RelaisResponseBrowser
     {
         _context = CleanupForwarder.Create<IBrowserContext>(null!, (method, args) =>
         {
+            if (method.Name == "add_Page") PageOpened += (EventHandler<IPage>?)args![0];
+            if (method.Name == "remove_Page") PageOpened -= (EventHandler<IPage>?)args![0];
             if (method.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal)) return (true, null);
             return method.Name switch
             {
@@ -124,6 +127,7 @@ internal sealed class RelaisResponseBrowser
             }
         });
         _pages.Add(page);
+        PageOpened?.Invoke(_context, page);
         return page;
     }
 
@@ -139,7 +143,6 @@ internal sealed class RelaisResponseBrowser
         var script = (string)args![0]!;
         if (!method.IsGenericMethod)
         {
-            if (script.Contains("shown(a.before)", StringComparison.Ordinal)) PutBack.Add(JsonSerializer.SerializeToElement(args[1]).GetProperty("before").GetString()!);
             return Task.FromResult<JsonElement?>(null);
         }
         var argument = JsonSerializer.SerializeToElement(args.Length > 1 ? args[1] : null);
@@ -150,10 +153,19 @@ internal sealed class RelaisResponseBrowser
             Events.Add("scope:" + Scope);
             value = Recognized && argument.TryGetProperty("observed", out var observed) && observed.ValueKind == JsonValueKind.True ? JsonSerializer.Serialize(new[] { Scope, "compte-essai" }) : Scope;
         }
-        else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal) && method.GetGenericArguments()[0] == typeof(string)) value = Typed;
+        else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal) && method.GetGenericArguments()[0] == typeof(string))
+        {
+            if (argument.TryGetProperty("query", out var restored) && restored.ValueKind == JsonValueKind.String)
+            {
+                Typed = restored.GetString()!;
+                PutBack.Add(Typed);
+            }
+            value = Typed;
+        }
         else if (script.Contains("_glpi_tab:'Knowbase$1'", StringComparison.Ordinal))
         {
             Events.Add("articles");
+            Typed = argument.GetProperty("query").GetString()!;
             if (ArticleFailure is not null) return Task.FromException<string[][]?>(ArticleFailure);
             value = Articles.Select(article => new[] { article.Id, article.Title, RelaisVectors.Cut(article.Text, 60), article.Url, article.Published ? "1" : "" }).ToArray();
         }

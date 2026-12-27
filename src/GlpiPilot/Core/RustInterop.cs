@@ -64,6 +64,17 @@ internal static class RustInterop
         }, CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int BrowserIo(int operation, IntPtr buffer, int capacity);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Authenticated(uint kind, BrowserIo io);
+    private static readonly Authenticated Transfer = Marshal.GetDelegateForFunctionPointer<Authenticated>(
+        NativeLibrary.GetExport(Library, "pilot_authenticated_v1"));
+
+    // One native invocation per logical transfer, never a size probe. The
+    // synchronous callback is rooted by the marshaler until Transfer returns.
+    internal static int Download(bool knowledge, BrowserIo io) => Transfer(knowledge ? 2u : 1u, io);
+
     internal static byte[]? ReadAsset(string name)
     {
         var key = Encoding.UTF8.GetBytes(name);

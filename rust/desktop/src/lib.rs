@@ -1,6 +1,7 @@
-//! The JSON dispatcher is pure. Public search alone has a separate, one-shot
-//! Windows transport. Authenticated requests stay with the browser context.
+//! The JSON dispatcher is pure. The two network transports are one-shot calls.
+//! Authenticated requests use the browser’s own network context.
 #![deny(unsafe_op_in_unsafe_fn)]
+mod authenticated;
 #[cfg(any(test, windows))]
 mod public_http;
 use glpi_pilot::{

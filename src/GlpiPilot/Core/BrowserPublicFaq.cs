@@ -63,6 +63,7 @@ public sealed partial class BrowserService
         await _ticketReadGate.WaitAsync(ct);
         IPage? page=null; string? original=null,before=null; bool searched=false;
         string identity="";
+        KnowledgeSession? source=null;
         async Task CheckIdentity(IPage current,CancellationToken cancellation)
         {
             if(RequireRelaisSupportIdentity(settings)!=identity || await RelaisSupportIdentityAsync(current,installation,cancellation)!=identity)
@@ -98,10 +99,11 @@ public sealed partial class BrowserService
             // opens it on a first article, whose number follows the address.
             if(IsSupportHome(portal.Url,installation))
             {
-                before=await page.EvaluateAsync<string?>(KnowledgeTyped).WaitAsync(ct);
+                source=TrackKnowledge(page,settings,installation,true);
+                before=await KnowledgeInputAsync(source,null,ct);
                 if(before==null)return [];
-                var published=(await ListedArticlesAsync(page,query,ArticlesListed,ct)).Where(article=>article.Published).Take(PublishedOpened);
-                var articles=await WholeArticlesAsync(page,published,ct);
+                var published=(await ListedArticlesAsync(source,query,ArticlesListed,ct)).Where(article=>article.Published).Take(PublishedOpened);
+                var articles=await WholeArticlesAsync(source,published,ct);
                 await CheckIdentity(page,ct);
                 return articles.Select(article=>new RelaisPublicFaqHit(article.Title,article.Text,article.Url)).ToList();
             }
@@ -130,7 +132,7 @@ public sealed partial class BrowserService
         }
         finally
         {
-            if(before!=null)await LeaveKnowledgeAsync(page,[query],before);
+            if(before!=null)await LeaveKnowledgeAsync(page,before,source);
             else try
             {
                 // Both GLPI versions remember the FAQ search in the server session. Do not overwrite
